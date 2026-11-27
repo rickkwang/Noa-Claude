@@ -1,7 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import katex from "katex"
 import "katex/dist/katex.min.css"
-import { ArrowUpRight, Check, Copy, X } from "../lib/icons"
+import { ArrowUpRight, Check, ChevronDown, Copy, Expand, X } from "../lib/icons"
 
 export async function copyContent(element: HTMLElement | null, fallback: string) {
   if (!element) return navigator.clipboard.writeText(fallback)
@@ -33,7 +33,7 @@ export function PreviewDialog({ title, onClose, children }: { title: string; onC
     return () => dialog.close()
   }, [])
   return <dialog ref={ref} aria-label={title} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === event.currentTarget) onClose() }} className="noa-content-preview m-auto h-[min(85vh,900px)] w-[min(90vw,1200px)] max-w-none rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] p-0 text-[var(--text-primary)] backdrop:bg-black/40">
-    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose}><X size={18} /></button></div>
+    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose} className="-me-1.5 flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"><X size={18} /></button></div>
     <div className="h-[calc(100%_-_3rem)] overflow-auto p-5">{children}</div>
   </dialog>
 }
@@ -48,14 +48,19 @@ export function MathText({ text, display, pending = false }: { text: string; dis
   return <Tag className={display ? "my-4 overflow-x-auto" : undefined} dangerouslySetInnerHTML={markup} />
 }
 
-export function Diagram({ code }: { code: string }) {
-  const id = useId().replace(/:/g, "")
+function useDarkTheme() {
   const [dark, setDark] = useState(() => typeof document !== "undefined" && document.documentElement.dataset.theme === "dark")
   useEffect(() => {
     const observer = new MutationObserver(() => setDark(document.documentElement.dataset.theme === "dark"))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
     return () => observer.disconnect()
   }, [])
+  return dark
+}
+
+export function Diagram({ code }: { code: string }) {
+  const id = useId().replace(/:/g, "")
+  const dark = useDarkTheme()
   const [svg, setSvg] = useState("")
   const svgMarkup = useMemo(() => ({ __html: svg }), [svg])
   const [error, setError] = useState<string>()
@@ -79,6 +84,89 @@ export function Diagram({ code }: { code: string }) {
     {copyError && <p role="status" className="px-4 text-caption">Could not copy diagram source.</p>}
     {source || error ? <><pre className="noa-selectable overflow-auto p-4 text-[length:var(--code-font-size)]">{code}</pre>{error && <p role="status" className="px-4 pb-3 text-caption text-[var(--text-secondary)]">Diagram unavailable: {error}</p>}</> : svg ? <div className="noa-diagram overflow-auto p-4" dangerouslySetInnerHTML={svgMarkup} /> : <p role="status" className="p-4 text-caption">Rendering diagram…</p>}
     {expanded && <PreviewDialog title="Diagram preview" onClose={() => setExpanded(false)}><div className="noa-diagram" dangerouslySetInnerHTML={svgMarkup} /></PreviewDialog>}
+  </div>
+}
+
+// Data-series colors, light then dark; the frame adds them as --series-1 to --series-8.
+const WIDGET_SERIES = {
+  light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
+  dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"],
+}
+
+// Last measured height of each finished visual at a frame width, so a frame that mounts again (a reopened task, a
+// row scrolled back into view) starts at its size instead of growing in from zero.
+const widgetHeights = new Map<string, number>()
+
+// Sandboxed HTML/SVG that follows the app theme and grows with its content; while `done` is false it re-renders
+// each longer prefix without running scripts. The frame loads a file, not srcdoc: srcdoc inherits the app's CSP,
+// which blocks inline scripts.
+// With `fill` the frame takes its container's height and scrolls, for whole pages previewed in a dialog.
+export function WidgetFrame({ code, done, title, fill = false }: { code: string; done: boolean; title: string; fill?: boolean }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [height, setHeight] = useState(0)
+  // Read before paint: the cached height depends on the width the frame lays out at.
+  useLayoutEffect(() => {
+    const cached = widgetHeights.get(`${ref.current?.offsetWidth}:${code}`)
+    if (cached !== undefined) setHeight(cached)
+  }, [])
+  const dark = useDarkTheme()
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== ref.current?.contentWindow) return
+      // The frame cannot open windows itself; a link opens only while the user's click is still active, so a script
+      // cannot open pages on its own.
+      const url = event.data?.noaWidgetOpen
+      if (typeof url === "string" && /^https?:\/\//i.test(url) && navigator.userActivation?.isActive) window.open(url, "_blank", "noopener,noreferrer")
+      if (typeof event.data?.noaWidgetHeight !== "number") return
+      setHeight(event.data.noaWidgetHeight)
+      if (done && !fill) widgetHeights.set(`${ref.current.offsetWidth}:${code}`, event.data.noaWidgetHeight)
+    }
+    window.addEventListener("message", onMessage)
+    return () => window.removeEventListener("message", onMessage)
+  }, [code, done, fill])
+  useEffect(() => {
+    if (!loaded) return
+    const style = getComputedStyle(document.body)
+    const token = (name: string) => style.getPropertyValue(name).trim()
+    const vars: Record<string, string> = {
+      "--text-primary": token("--text-primary"),
+      "--text-secondary": token("--text-secondary"),
+      "--text-muted": token("--text-tertiary"),
+      "--text-accent": token("--accent-color"),
+      "--surface-1": token("--bg-secondary"),
+      "--surface-2": token("--bg-card"),
+      "--bg-neutral": token("--fill-hover"),
+      "--border": token("--border-default"),
+      "--border-strong": token("--border-strong"),
+      "--font-sans": style.fontFamily,
+      // Chat text size, which the user can scale.
+      "--font-size": token("--text-body"),
+    }
+    WIDGET_SERIES[dark ? "dark" : "light"].forEach((color, i) => { vars[`--series-${i + 1}`] = color })
+    ref.current?.contentWindow?.postMessage({ vars, scheme: getComputedStyle(document.documentElement).colorScheme }, "*")
+  }, [loaded, dark])
+  useEffect(() => {
+    if (loaded) ref.current?.contentWindow?.postMessage({ code, done }, "*")
+  }, [loaded, code, done])
+  return <iframe ref={ref} title={title} sandbox="allow-scripts" src={fill ? "/widget.html?fill" : "/widget.html"} onLoad={() => setLoaded(true)} style={fill ? undefined : { height }} className={`block w-full border-0 ${fill ? "h-full" : done ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`} />
+}
+
+const WIDGET_BUTTON = "flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"
+
+// A visual the agent drew with ShowWidget; it streams in as the call's arguments arrive.
+export function Widget({ title, code, done }: { title: string; code: string; done: boolean }) {
+  const [source, setSource] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const name = title || "Visual"
+  return <div className="not-prose my-2">
+    <div data-copy-exclude className="mb-2 flex items-center gap-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
+      <span title={title} className={`me-1 min-w-0 truncate ${done ? "" : "noa-shimmer"}`}>{done ? "Made a visual" : "Making a visual"}</span>
+      {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size={14} /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size={14} className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
+    </div>
+    {source && <pre className="noa-selectable mb-2 max-h-80 overflow-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-[length:var(--code-font-size)]">{code}</pre>}
+    <div className="overflow-hidden rounded-lg border border-[var(--border-default)] p-3"><WidgetFrame code={code} done={done} title={name} /></div>
+    {expanded && <PreviewDialog title={name} onClose={() => setExpanded(false)}><WidgetFrame code={code} done title={name} /></PreviewDialog>}
   </div>
 }
 

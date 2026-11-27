@@ -84,7 +84,7 @@ const PARTIAL_KEYS = ["file_path", "command", "pattern", "query", "url"]
 
 // Arguments stream as JSON text; read the leading top-level string fields so the label can
 // name its target before the complete call arrives.
-function partialInput(json: string): Record<string, unknown> {
+export function partialInput(json: string, keys = PARTIAL_KEYS): Record<string, unknown> {
   const input: Record<string, unknown> = {}
   let i = json.indexOf("{") + 1
   if (i === 0) return input
@@ -119,7 +119,7 @@ function partialInput(json: string): Record<string, unknown> {
     if (json[i] === '"') {
       const value = readString()
       if (!value) break
-      if (PARTIAL_KEYS.includes(key.raw)) { const text = decode(value.raw); if (text !== undefined) input[key.raw] = text }
+      if (keys.includes(key.raw)) { const text = decode(value.raw); if (text !== undefined) input[key.raw] = text }
       if (!value.closed) break
     } else {
       // Skip a non-string value, including nested objects and arrays.
@@ -606,7 +606,7 @@ function isImageActivity(block: Pick<ToolBlock, "name" | "input" | "images">): b
 }
 
 function isStandaloneActivity(block: Pick<ToolBlock, "name" | "input" | "images">): boolean {
-  return block.name === "Agent" || block.name === "Task" || block.name === "Hook" || block.name === "ExitPlanMode" || block.name === "AskUserQuestion" || ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(block.name) || isImageActivity(block)
+  return block.name === "Agent" || block.name === "Task" || block.name === "Hook" || block.name === "ExitPlanMode" || block.name === "AskUserQuestion" || block.name === "ShowWidget" || ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(block.name) || isImageActivity(block)
 }
 
 export function groupActivityBlocks(blocks: Block[]): ActivityUnit[] {

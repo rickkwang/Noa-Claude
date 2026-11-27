@@ -1,7 +1,7 @@
 import { Children, Fragment, cloneElement, isValidElement, createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type ReactNode } from "react"
 import { type Token, type Tokens } from "marked"
 import { MAX_INLINE_LINE, parseBlocks, parseInline, parseStreaming, type MarkdownPrefix } from "./markdownGrammar"
-import { Diagram, MarkdownTable, MathText, PreviewDialog } from "./RichContent"
+import { Diagram, MarkdownTable, MathText, PreviewDialog, WidgetFrame } from "./RichContent"
 export { parseBlocks } from "./markdownGrammar"
 import { Lightbox, type LightboxItem } from "./Lightbox"
 import hljs from "highlight.js/lib/common"
@@ -404,7 +404,7 @@ export function CodeBlock({ lang, code, complete = true, title }: { lang: string
       </div>
       {copyError && <span role="status" className="px-3 text-caption text-[#C24444]">Could not copy. Try again.</span>}
       <pre className="noa-selectable m-0 overflow-auto px-3 pt-0 pb-3 font-mono font-normal text-[length:var(--code-font-size)] leading-[max(1.5em,20px)]" style={{ whiteSpace: wrap ? "pre-wrap" : "pre", overflowWrap: wrap ? "anywhere" : undefined }}><code className="hljs" style={{ fontSize: "inherit", fontFamily: "inherit", fontWeight: "inherit", background: "transparent", padding: 0 }} dangerouslySetInnerHTML={html} /></pre>
-      {preview && <PreviewDialog title="Code preview" onClose={() => setPreview(false)}><iframe title="Code preview" sandbox="" className="h-full w-full border-0 bg-white" srcDoc={"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'\">" + code} /></PreviewDialog>}
+      {preview && <PreviewDialog title="Code preview" onClose={() => setPreview(false)}><WidgetFrame code={code} done fill title="Code preview" /></PreviewDialog>}
     </div>
   )
 }

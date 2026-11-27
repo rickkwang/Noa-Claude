@@ -537,7 +537,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       onWheel={(event) => { pendingPrevious.current = undefined; if (event.deltaY < 0) userScrollAt.current = performance.now() }}
       onTouchMove={() => { userScrollAt.current = performance.now() }}
       onKeyDown={() => { userScrollAt.current = performance.now() }}
-      onPointerDownCapture={(event) => { pendingPrevious.current = undefined; userScrollAt.current = performance.now(); userPointerDown.current = event.button === 0 }}
+      onPointerDownCapture={(event) => {
+        pendingPrevious.current = undefined
+        userScrollAt.current = performance.now()
+        userPointerDown.current = event.button === 0
+        // Opening a section grows it downward from where it was clicked; following the bottom would push it up instead.
+        if (event.target instanceof Element && event.target.closest("[aria-expanded]")) pinnedRef.current = false
+      }}
       onMouseUp={captureSelection}
       onKeyUp={captureSelection}
       onFocusCapture={(event) => {
@@ -931,16 +937,20 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
     : null
 
   if (canCollapse && activityCollapsed) {
+    // Children sit in the same slots, with the same keys, as in the expanded view below, so toggling keeps the
+    // visible items mounted; a remounted visual would reload and grow in again.
     return (
       <div className="group flex flex-col gap-3">
-        {runs.map((run, i) => run.kind === "status" ? <StatusBlock key={`status-${i}`} block={run.block} /> : run.kind === "subagents" ? renderSubagents(run, i, true) : run.kind === "agents" && run.blocks.some(block => tasks?.some(task => task.status === "running" && (task.id === block.id || task.toolUseId === block.id))) ? <SubagentActivity key={`agents-${i}`} blocks={run.blocks} tasks={tasks} trackedTaskIds={trackedTaskIds} onOpenTask={onOpenTask} /> : run.kind === "standalone" && (run.block.name === "ExitPlanMode" || tasks?.some(task => task.status === "running" && (task.id === run.block.id || task.toolUseId === run.block.id))) ? renderStandalone(run.block, i) : null)}
         <WorkedFor
           durationMs={durationMs}
           count={durationMs === undefined ? collapsedCount : undefined}
           collapsed
           onToggle={toggleActivity}
         />
-        {renderText(runs[finalIndex] as Extract<ActivityRun, { kind: "text" }>, finalIndex)}
+        {null}
+        {runs.map((run, i) => i === finalIndex ? renderText(run as Extract<ActivityRun, { kind: "text" }>, i) : run.kind === "status" ? <StatusBlock key={i} block={run.block} /> : run.kind === "subagents" ? renderSubagents(run, i, true) : run.kind === "agents" && run.blocks.some(block => tasks?.some(task => task.status === "running" && (task.id === block.id || task.toolUseId === block.id))) ? <SubagentActivity key={`agents-${i}`} blocks={run.blocks} tasks={tasks} trackedTaskIds={trackedTaskIds} onOpenTask={onOpenTask} /> : run.kind === "standalone" && (run.block.name === "ExitPlanMode" || run.block.name === "ShowWidget" || tasks?.some(task => task.status === "running" && (task.id === run.block.id || task.toolUseId === run.block.id))) ? renderStandalone(run.block, i) : null)}
+        {null}
+        {null}
         {turnDiff}
       </div>
     )

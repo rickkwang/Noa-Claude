@@ -1,0 +1,78 @@
+<!doctype html>
+<!-- Frame for agent-drawn visuals: renders each fragment it is sent, runs its scripts in order once the fragment
+     is complete, and reports the content height. Loaded sandboxed with an opaque origin, so it reaches neither the
+     app nor its storage. -->
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
+<style>
+:root{--radius:8px;--font-mono:ui-monospace,"SF Mono",Menlo,monospace}
+/* Names used by visuals saved before the variables above, so old transcripts still render. */
+:root{--widget-text:var(--text-primary);--widget-text-muted:var(--text-secondary);--widget-border:var(--border);--widget-surface:var(--surface-1);--widget-raised:var(--surface-2);--widget-shadow:none;--widget-accent:var(--text-accent);--widget-font:var(--font-sans);--widget-series-1:var(--series-1);--widget-series-2:var(--series-2);--widget-series-3:var(--series-3);--widget-series-4:var(--series-4);--widget-series-5:var(--series-5);--widget-series-6:var(--series-6)}
+html,body{margin:0;background:transparent;overflow:hidden}
+body{color:var(--text-primary);font:var(--font-size,14px)/1.7 var(--font-sans)}
+input,select,textarea,button{font-family:inherit}
+h1,h2,h3,h4,h5,h6{color:var(--text-primary);font-weight:500}
+#root{display:flow-root}
+/* Whole-page preview: the frame fills its dialog, so 100vh and 100% layouts get its height, and it scrolls. */
+.fill,.fill body,.fill #root{height:100%}.fill body{overflow:auto}
+svg{max-width:100%;height:auto}
+.t{font-size:14px;fill:var(--text-primary)}.ts{font-size:12px;fill:var(--text-secondary)}.th{font-size:14px;fill:var(--text-primary);font-weight:500}
+.box{fill:var(--surface-1);stroke:var(--border-strong)}.arr{stroke:var(--text-muted);fill:none;stroke-width:1.5}
+</style>
+</head><body><div id="root"></div><script>
+// Color ramps for SVG: c-<name> on a shape, or on a <g> wrapping shapes and text, fills it with the ramp's lightest
+// stop in light mode and its darkest in dark mode, and colors its text classes to stay readable on that fill.
+// Stops per ramp: 50, 100, 200, 600, 800.
+const RAMPS = {
+  purple: ["#EEEDFE", "#CECBF6", "#AFA9EC", "#534AB7", "#3C3489"],
+  teal: ["#E1F5EE", "#9FE1CB", "#5DCAA5", "#0F6E56", "#085041"],
+  coral: ["#FAECE7", "#F5C4B3", "#F0997B", "#993C1D", "#712B13"],
+  pink: ["#FBEAF0", "#F4C0D1", "#ED93B1", "#993556", "#72243E"],
+  gray: ["#F1EFE8", "#D3D1C7", "#B4B2A9", "#5F5E5A", "#444441"],
+  blue: ["#E6F1FB", "#B5D4F4", "#85B7EB", "#185FA5", "#0C447C"],
+  green: ["#EAF3DE", "#C0DD97", "#97C459", "#3B6D11", "#27500A"],
+  amber: ["#FAEEDA", "#FAC775", "#EF9F27", "#854F0B", "#633806"],
+  red: ["#FCEBEB", "#F7C1C1", "#F09595", "#A32D2D", "#791F1F"],
+}
+const rampStyle = document.createElement("style")
+rampStyle.textContent = Object.entries(RAMPS).map(([name, [s50, s100, s200, s600, s800]]) => {
+  const c = `.c-${name}`
+  return `g${c}>:is(rect,ellipse,circle,polygon),:is(rect,ellipse,circle,polygon)${c}{fill:light-dark(${s50},${s800});stroke:light-dark(${s600},${s200})}`
+    + `${c}>:is(.t,.th){fill:light-dark(${s800},${s100})}${c}>.ts{fill:light-dark(${s600},${s200})}`
+}).join("")
+document.head.append(rampStyle)
+document.documentElement.classList.toggle("fill", location.search === "?fill")
+const root = document.getElementById("root")
+// The sandbox allows no popups; the app opens http(s) links, and only during the user's click.
+addEventListener("click", event => {
+  const link = event.target instanceof Element && event.target.closest("a[href]")
+  const href = link && (link instanceof SVGElement ? link.href.baseVal : link.getAttribute("href"))
+  if (!href || href.startsWith("#")) return
+  const url = new URL(href, location.href)
+  if (url.protocol !== "http:" && url.protocol !== "https:") return
+  event.preventDefault()
+  parent.postMessage({ noaWidgetOpen: url.href }, "*")
+})
+let ran = false
+async function runScripts() {
+  for (const old of [...root.querySelectorAll("script")]) {
+    const script = document.createElement("script")
+    for (const attr of old.attributes) script.setAttribute(attr.name, attr.value)
+    script.textContent = old.textContent
+    const loaded = script.src ? new Promise(resolve => { script.onload = script.onerror = resolve }) : undefined
+    old.replaceWith(script)
+    await loaded
+  }
+}
+addEventListener("message", event => {
+  if (event.source !== parent) return
+  const { vars, scheme, code, done } = event.data || {}
+  if (vars) for (const [name, value] of Object.entries(vars)) document.documentElement.style.setProperty(name, value)
+  // A frame whose color scheme differs from the app's is painted opaque, so it follows the app's.
+  if (scheme) document.documentElement.style.colorScheme = scheme
+  if (typeof code !== "string" || ran) return
+  root.innerHTML = code
+  if (done) { ran = true; runScripts() }
+})
+new ResizeObserver(() => parent.postMessage({ noaWidgetHeight: root.offsetHeight }, "*")).observe(root)
+</script></body></html>

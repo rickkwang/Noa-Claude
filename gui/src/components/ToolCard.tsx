@@ -1,12 +1,13 @@
 import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 import type { AgentTask, Block, ToolBlock } from "../agent/reducer"
-import { formatElapsed, shellStepLabel, toolActivityLabel, toolDiffStats, toolElapsedMs, toolRowSteps, toolShellSteps, type ShellStep } from "../agent/toolActivity"
+import { formatElapsed, partialInput, shellStepLabel, toolActivityLabel, toolDiffStats, toolElapsedMs, toolRowSteps, toolShellSteps, type ShellStep } from "../agent/toolActivity"
 import { BookOpen, Check, ChevronRight, ChevronUp, Copy, Edit2, FileText, Globe, List, Photo, Search, Stop, Terminal, Tool, Users, X } from "../lib/icons"
 import { diffLines } from "diff"
 import { Collapsible } from "./Collapsible"
 import { Lightbox, type LightboxItem } from "./Lightbox"
 import { CodeBlock, Markdown, OutputContext } from "./Markdown"
+import { Widget } from "./RichContent"
 import { SubagentActivity } from "./SubagentActivity"
 import { ThinkingActivity } from "./ThinkingActivity"
 
@@ -59,6 +60,11 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
     return () => clearInterval(timer)
   }, [live])
 
+  if (block.name === "ShowWidget") {
+    const done = typeof block.input.widget_code === "string"
+    const input = done ? block.input : partialInput(block.partialJson, ["title", "widget_code"])
+    if (typeof input.widget_code === "string" && input.widget_code) return <Widget title={typeof input.title === "string" ? input.title : ""} code={input.widget_code} done={done} />
+  }
   if (block.name === "Agent" || block.name === "Task") return <SubagentActivity blocks={[block]} tasks={tasks ?? (task ? [task] : [])} onOpenTask={onOpenTask} details={!onOpenTask && task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} /> : undefined} />
 
   return (

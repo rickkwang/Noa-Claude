@@ -78,6 +78,7 @@ export const Download = glyph("arrow-down-line-horizontal");
 export const ExternalLink = glyph("open-link");
 export const Globe = vectorIcon("globe");
 export const ArrowUpRight = glyph("arrow-up-right-md");
+export const Expand = vectorIcon("arrows-expand");
 export const Eye = glyph("eye");
 export function EyeOff({ size = 16, className, style }: IconProps) {
   return (
