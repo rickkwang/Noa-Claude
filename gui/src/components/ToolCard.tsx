@@ -1,6 +1,7 @@
 import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 import type { AgentTask, Block, ToolBlock } from "../agent/reducer"
+import { parseAutoModeDenial, type AutoModeDenialInfo } from "../agent/autoModeDenial"
 import { formatElapsed, partialInput, shellStepLabel, toolActivityLabel, toolDiffStats, toolElapsedMs, toolRowSteps, toolShellSteps, type ShellStep } from "../agent/toolActivity"
 import { BookOpen, Check, ChevronRight, ChevronUp, Copy, Edit2, FileText, Globe, List, Photo, Search, Stop, Terminal, Tool, Users, X } from "../lib/icons"
 import { diffLines } from "diff"
@@ -41,7 +42,9 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
   const rawCode = rawOpen ? (block.rawResult !== undefined ? JSON.stringify(block.rawResult, null, 2) : block.output) : undefined
   const [now, setNow] = useState(Date.now())
   const Icon = toolIcon(block, step ?? steps?.[0])
-  const diffStats = toolDiffStats(block)
+  const autoModeDenial = parseAutoModeDenial(block)
+  // A call auto mode stopped never ran, so it has no diff to report.
+  const diffStats = autoModeDenial ? undefined : toolDiffStats(block)
   const elapsed = toolElapsedMs(block, now)
   const elapsedLabel = block.name === "Bash" && !step && elapsed !== undefined
     ? block.status === "running"
@@ -65,7 +68,7 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
     const input = done ? block.input : partialInput(block.partialJson, ["title", "widget_code"])
     if (typeof input.widget_code === "string" && input.widget_code) return <Widget title={typeof input.title === "string" ? input.title : ""} code={input.widget_code} done={done} />
   }
-  if (block.name === "Agent" || block.name === "Task") return <SubagentActivity blocks={[block]} tasks={tasks ?? (task ? [task] : [])} onOpenTask={onOpenTask} details={!onOpenTask && task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} /> : undefined} />
+  if ((block.name === "Agent" || block.name === "Task") && (!autoModeDenial || task)) return <SubagentActivity blocks={[block]} tasks={tasks ?? (task ? [task] : [])} onOpenTask={onOpenTask} details={!onOpenTask && task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} /> : undefined} />
 
   return (
     <div className="group/tool not-prose text-body" data-tool-activity={block.id}>
@@ -83,6 +86,11 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
           <span>{label.action}</span>
           {label.detail && <span> {label.detail}</span>}
         </span>
+        {autoModeDenial && (
+          <span data-auto-mode-denial={autoModeDenial.kind} className="shrink-0 text-[var(--text-secondary)]">
+            {autoModeDenial.label}
+          </span>
+        )}
         {elapsedLabel && <span className="shrink-0 tabular-nums opacity-80">{elapsedLabel}</span>}
         {diffStats && (
           <span className="shrink-0 text-caption tabular-nums">
@@ -94,7 +102,10 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
       </button>
       <Collapsible open={open}>
         <div className={`mt-1 mb-2 flex flex-col gap-2 [&>.noa-code-block]:my-0 ${block.name === "Bash" && !task ? "" : "ps-1"}`}>
-          {task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} onOpenTask={onOpenTask} /> : <ToolBody block={block} active={active} onRaw={() => setRawOpen(true)} onCollapse={() => setOpen(false)} />}
+          {autoModeDenial && <AutoModeDenialNote denial={autoModeDenial} />}
+          {task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} onOpenTask={onOpenTask} />
+            : autoModeDenial && !DENIED_INPUT_TOOLS.has(block.name) ? null
+            : <ToolBody block={autoModeDenial ? { ...block, output: undefined } : block} denied={!!autoModeDenial} active={active} onRaw={() => setRawOpen(true)} onCollapse={() => setOpen(false)} />}
           {!!block.images?.length && (
             <ToolImages
               images={block.images}
@@ -221,7 +232,23 @@ function basename(path: string): string {
   return path.split("/").filter(Boolean).pop() ?? path
 }
 
-function ToolBody({ block, active, onRaw, onCollapse }: { block: ToolBlock; active: boolean; onRaw: () => void; onCollapse: () => void }) {
+// Tools whose input still shows what an auto mode denial stopped; others show only the note.
+const DENIED_INPUT_TOOLS = new Set(["Bash", "Write", "Edit", "MultiEdit"])
+
+// Replaces the raw denial text the agent reads with one plain sentence for the user.
+function AutoModeDenialNote({ denial }: { denial: AutoModeDenialInfo }) {
+  if (denial.kind === "unavailable" || denial.kind === "overflow")
+    return <p role="status" className="m-0 text-[var(--text-secondary)]">{denial.reason}</p>
+  const reason = denial.category && denial.reason !== denial.category ? `${denial.reason} (${denial.category})` : denial.reason
+  return (
+    <p role="status" className="m-0 text-[var(--text-secondary)]">
+      {denial.label}
+      {reason && <>: <bdi className="break-words text-[var(--text-primary)]">{reason}</bdi></>}
+    </p>
+  )
+}
+
+function ToolBody({ block, denied = false, active, onRaw, onCollapse }: { block: ToolBlock; denied?: boolean; active: boolean; onRaw: () => void; onCollapse: () => void }) {
   const i = block.input
   const output = block.output?.trim() ? <CodeBlock lang="output" code={block.output} /> : null
   const image = /\.(?:avif|gif|jpe?g|png|webp)$/i.test(str(i.file_path))
@@ -269,7 +296,7 @@ function ToolBody({ block, active, onRaw, onCollapse }: { block: ToolBlock; acti
     case "TaskGet":
       return <><TaskChecklist block={block} active={active} />{output}</>
     case "Bash":
-      return <ShellOutput block={block} onCollapse={onCollapse} />
+      return <ShellOutput block={block} denied={denied} onCollapse={onCollapse} />
     case "Read":
     case "Grep":
     case "Glob":
@@ -436,7 +463,7 @@ function ToolImages({ images, onOpen, preview, onPreview }: {
   )
 }
 
-function ShellOutput({ block, onCollapse }: { block: ToolBlock; onCollapse: () => void }) {
+function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: boolean; onCollapse: () => void }) {
   const command = str(block.input.command)
   const output = block.output ?? ""
   const [copied, setCopied] = useState<"all" | "command" | "output">()
@@ -466,6 +493,7 @@ function ShellOutput({ block, onCollapse }: { block: ToolBlock; onCollapse: () =
   }
 
   const status = block.status === "running" ? null
+    : denied ? "Did not run"
     : block.status === "error" ? `Exit code ${block.exitCode ?? "unknown"}`
     : block.status === "unknown" ? "Connection lost"
     : block.status === "stopped" || block.interrupted ? "Stopped"
@@ -491,7 +519,7 @@ function ShellOutput({ block, onCollapse }: { block: ToolBlock; onCollapse: () =
             <ChevronUp size={14} />
           </button>
         </div>
-        {status && <span className={`flex items-center gap-1 ${block.status === "error" ? "text-[#C24444]" : ""}`}>{status}</span>}
+        {status && <span className={`flex items-center gap-1 ${block.status === "error" && !denied ? "text-[#C24444]" : ""}`}>{status}</span>}
       </div>
       <div className="group/command relative">
         <pre
@@ -533,7 +561,7 @@ function ShellOutput({ block, onCollapse }: { block: ToolBlock; onCollapse: () =
             {copied === "output" ? <Check size={12} /> : <Copy size={12} />}
           </button>
         </div>
-      ) : block.status === "running" ? null : (
+      ) : block.status === "running" || denied ? null : (
         <div className="mt-2 px-3 text-caption text-[var(--sidebar-text-muted,#898781)]">No output</div>
       )}
       {copyError && <span role="status" className="mt-2 block px-3 text-caption text-[#C24444]">Could not copy. Try again.</span>}

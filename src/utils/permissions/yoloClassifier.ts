@@ -1798,9 +1798,10 @@ async function classifyYoloActionXml(
           ? 'Stage 2 classifier error — blocking based on stage 1 assessment. Retry, or run with --debug for details.'
           : 'Classifier unavailable — blocking for safety. Retry, or run with --debug for details.',
       model,
-      // A stage-2 API error is unavailability, not a verdict: the stage-1 block
-      // is only the fallback reason, and the denial counter must not count it.
-      unavailable: stage1Usage === undefined || !tooLong,
+      // Any non-overflow API error (stage 1 or stage 2) is unavailability, not a
+      // verdict, so the denial counter must not count it. Prompt-too-long is a
+      // deterministic overflow handled via transcriptTooLong, not unavailability.
+      unavailable: !tooLong,
       parseFailure: stage1ParseFailure || undefined,
       stage2Failed: stage1Usage !== undefined,
       errorKind: classifyErrorKind(error),
@@ -2368,7 +2369,9 @@ async function runClassifierWithProbeFallback(
   const probeInconclusive =
     isProbe &&
     !probeFailed &&
-    (result.unavailable === true || result.stage2Failed === true)
+    (result.unavailable === true ||
+      result.stage2Failed === true ||
+      result.transcriptTooLong === true)
 
   if (probeLease) {
     completeClassifierProbe(

@@ -94,6 +94,7 @@ import { validateHookUpdatedInput } from '../../services/tools/hookUpdatedInput.
 import {
   AUTO_REJECT_MESSAGE,
   buildClassifierRefusalMessage,
+  buildClassifierOverflowMessage,
   buildClassifierUnavailableMessage,
   buildYoloRejectionMessage,
   DONT_ASK_REJECT_MESSAGE,
@@ -873,8 +874,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       }
 
       // Log classifier decision for metrics (including overhead telemetry)
-      const yoloDecision = classifierResult.unavailable
-        ? 'unavailable'
+      const yoloDecision =
+        classifierResult.unavailable || classifierResult.transcriptTooLong
+          ? 'unavailable'
         : classifierResult.refusedBySafeguard
           ? 'refused'
           : classifierResult.shouldBlock
@@ -1045,8 +1047,9 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
 
       if (classifierResult.shouldBlock) {
         // Transcript exceeded the classifier's context window — deterministic
-        // error, won't recover on retry. Skip iron_gate and fall back to
-        // normal prompting so the user can approve/deny manually.
+        // error, won't recover on retry. Skip the denial counter, deny without
+        // raising a permission prompt, and mark overflow so the next turn compacts;
+        // headless runs with no compaction pending abort instead.
         if (classifierResult.transcriptTooLong) {
           // The transcript only grows, so retrying cannot succeed. With prompts
           // available the call is denied without a prompt, and the overflow is
@@ -1077,9 +1080,11 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
                 reason: transcriptReason,
               },
               toolDenialKind: 'automode-unavailable',
-              message: compactPending
-                ? `${toolName} was not reviewed and did not run: the conversation is too long for auto mode's classifier, and no permission prompt is raised for this tool. This is not a judgment that the action is unsafe. Noa Claude will try to compact the conversation before the next request; if this action is still needed after that, issue it again.`
-                : `${toolName} was not reviewed: the auto mode classifier transcript exceeded its context window, and no permission prompt is raised for this tool. This is not a judgment that the action is unsafe; the same call will hit the same limit until the conversation is shorter.`,
+              message: buildClassifierOverflowMessage(
+                toolName,
+                compactPending,
+                true,
+              ),
             }
           }
           if (toolName === ASK_USER_QUESTION_TOOL_NAME) {
@@ -1098,7 +1103,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
                 reason: transcriptReason,
               },
               toolDenialKind: 'automode-unavailable',
-              message: `${toolName} was not reviewed and did not run: the conversation is too long for auto mode's classifier. Noa Claude will try to compact the conversation before the next request; if this action is still needed after that, issue it again and it will be reviewed normally.`,
+              message: buildClassifierOverflowMessage(toolName, true, false),
             }
           }
           if (appState.toolPermissionContext.shouldAvoidPermissionPrompts) {

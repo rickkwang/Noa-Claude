@@ -128,6 +128,16 @@ test("activity runs group consecutive reasoning and tool calls", () => {
   ])
 })
 
+test("an Agent call auto mode stopped joins the tool run instead of the subagent group", () => {
+  const read = { kind: "tool" as const, id: "read", name: "Read", input: { file_path: "/repo/a.ts" }, partialJson: "", status: "done" as const }
+  const agent = { kind: "tool" as const, id: "agent", name: "Agent", input: { description: "Inspect repo" }, partialJson: "", status: "error" as const }
+  const denied = { ...agent, output: "Permission for this action was denied by the Noa Claude auto mode classifier. Reason: [Scope Escalation]. " }
+
+  expect(groupActivityRuns(groupActivityBlocks([read, denied]))).toMatchObject([{ kind: "activity", blocks: [{ id: "read" }, { id: "agent" }] }])
+  expect(toolActivityLabel(denied).action).toBe("Subagent not started:")
+  expect(groupActivityRuns(groupActivityBlocks([read, { ...agent, output: "Agent crashed" }]))).toMatchObject([{ kind: "activity" }, { kind: "agents" }])
+})
+
 test("shell commands that only read, search or list files become file actions", () => {
   const steps = (command: string) => shellActivitySteps(command)?.map(step => shellStepLabel(step, true)).map(label => `${label.action} ${label.detail}`.trim())
   expect(steps(`sed -n 280,340p gui/src/components/MessageList.tsx && echo "===760-1010===" && sed -n '760,1010p' gui/src/agent/toolActivity.ts`))

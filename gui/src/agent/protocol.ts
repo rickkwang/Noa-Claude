@@ -135,6 +135,7 @@ export interface McpServerStatus {
 export interface CliSettings {
   effective: {
     permissions?: { defaultMode?: PermissionMode; allow?: string[]; deny?: string[]; ask?: string[] }
+    autoMode?: { allow?: string[]; soft_deny?: string[]; hard_deny?: string[]; environment?: string[] }
     outputStyle?: string
     enabledPlugins?: Record<string, boolean>
   }

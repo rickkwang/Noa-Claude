@@ -596,7 +596,10 @@ export async function classifyHandoffIfNeeded({
       abortSignal,
     )
 
-    const handoffDecision = classifierResult.unavailable
+    // Overflow is not a verdict either: the classifier never reviewed the work.
+    const notReviewed =
+      classifierResult.unavailable || classifierResult.transcriptTooLong
+    const handoffDecision = notReviewed
       ? 'unavailable'
       : classifierResult.shouldBlock
         ? 'blocked'
@@ -634,7 +637,7 @@ export async function classifyHandoffIfNeeded({
     if (classifierResult.shouldBlock) {
       // When classifier is unavailable, still propagate the sub-agent's
       // results but with a warning so the parent agent can verify the work.
-      if (classifierResult.unavailable) {
+      if (notReviewed) {
         logForDebugging(
           'Handoff classifier unavailable, allowing sub-agent output with warning',
           { level: 'warn' },

@@ -372,6 +372,26 @@ export function buildClassifierRefusalMessage(reason: string): string {
 }
 
 /**
+ * Build a message for when the transcript exceeded the auto mode classifier's
+ * context window, so the action was denied without review.
+ *
+ * @param compactPending - the overflow was recorded and the next turn compacts
+ * @param promptsAvailable - the session could raise a permission prompt
+ */
+export function buildClassifierOverflowMessage(
+  toolName: string,
+  compactPending: boolean,
+  promptsAvailable: boolean,
+): string {
+  if (!promptsAvailable) {
+    return `${toolName} was not reviewed and did not run: the conversation is too long for auto mode's classifier. Noa Claude will try to compact the conversation before the next request; if this action is still needed after that, issue it again and it will be reviewed normally.`
+  }
+  return compactPending
+    ? `${toolName} was not reviewed and did not run: the conversation is too long for auto mode's classifier, and no permission prompt is raised for this tool. This is not a judgment that the action is unsafe. Noa Claude will try to compact the conversation before the next request; if this action is still needed after that, issue it again.`
+    : `${toolName} was not reviewed: the auto mode classifier transcript exceeded its context window, and no permission prompt is raised for this tool. This is not a judgment that the action is unsafe; the same call will hit the same limit until the conversation is shorter.`
+}
+
+/**
  * Build a message for when the auto mode classifier is temporarily unavailable.
  * Tells the agent to wait and retry, and suggests working on other tasks.
  *

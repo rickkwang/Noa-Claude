@@ -1,4 +1,5 @@
 import type { Block, ToolBlock, SubagentBlock } from "./reducer"
+import { parseAutoModeDenial } from "./autoModeDenial"
 
 interface ToolActivityLabel {
   action: string
@@ -54,7 +55,7 @@ export function groupActivityRuns(units: ActivityUnit[]): ActivityRun[] {
       else runs.push({ kind: "subagents", blocks: [unit.block] })
     } else if (unit.kind === "thinking") blocks.push(unit.block)
     else for (const block of unit.blocks) {
-      if (block.name === "Agent" || block.name === "Task") {
+      if (isSubagentCall(block)) {
         flush()
         const previous = runs.at(-1)
         if (previous?.kind === "agents") previous.blocks.push(block)
@@ -149,7 +150,7 @@ const THREAD_TOOLS: Record<string, [string, string, string]> = {
   mcp__noa_session__resolve_thread: ["Updated a thread", "Updating a thread", "Couldn’t update a thread"],
 }
 
-export function toolActivityLabel(source: Pick<ToolBlock, "name" | "input" | "status" | "images"> & { partialJson?: string }, threadTitle?: (id: string) => string | undefined): ToolActivityLabel {
+export function toolActivityLabel(source: Pick<ToolBlock, "name" | "input" | "status" | "images"> & { partialJson?: string; output?: string }, threadTitle?: (id: string) => string | undefined): ToolActivityLabel {
   const block = source.status === "running" && source.partialJson && !Object.keys(source.input).length
     ? { ...source, input: partialInput(source.partialJson) }
     : source
@@ -231,7 +232,7 @@ export function toolActivityLabel(source: Pick<ToolBlock, "name" | "input" | "st
     case "Agent":
     case "Task":
       return {
-        action: failed ? "Subagent failed:" : stopped ? "Subagent stopped:" : running ? "Starting subagent:" : "Ran subagent:",
+        action: failed ? (parseAutoModeDenial(block) ? "Subagent not started:" : "Subagent failed:") : stopped ? "Subagent stopped:" : running ? "Starting subagent:" : "Ran subagent:",
         detail: oneLine(block.input.description) || block.name,
       }
     default:
@@ -605,8 +606,13 @@ function isImageActivity(block: Pick<ToolBlock, "name" | "input" | "images">): b
     (block.name === "Read" && /\.(?:avif|gif|jpe?g|png|webp)$/i.test(oneLine(block.input.file_path)))
 }
 
-function isStandaloneActivity(block: Pick<ToolBlock, "name" | "input" | "images">): boolean {
-  return block.name === "Agent" || block.name === "Task" || block.name === "Hook" || block.name === "ExitPlanMode" || block.name === "AskUserQuestion" || block.name === "ShowWidget" || ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(block.name) || isImageActivity(block)
+// An Agent call auto mode stopped never started a subagent; it renders as an ordinary tool row.
+function isSubagentCall(block: Pick<ToolBlock, "name" | "status" | "output">): boolean {
+  return (block.name === "Agent" || block.name === "Task") && !parseAutoModeDenial(block)
+}
+
+function isStandaloneActivity(block: Pick<ToolBlock, "name" | "input" | "images" | "status" | "output">): boolean {
+  return isSubagentCall(block) || block.name === "Hook" || block.name === "ExitPlanMode" || block.name === "AskUserQuestion" || block.name === "ShowWidget" || ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"].includes(block.name) || isImageActivity(block)
 }
 
 export function groupActivityBlocks(blocks: Block[]): ActivityUnit[] {

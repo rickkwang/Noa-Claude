@@ -1,4 +1,5 @@
 import type { AgentState, McpAction } from "../../agent/reducer"
+import { collectAutoModeDenials } from "../../agent/autoModeDenial"
 import type { PermissionMode } from "../../agent/protocol"
 import { Check, ChevronDown } from "../../lib/icons"
 import { findModel } from "../../lib/models"
@@ -58,6 +59,16 @@ export function ConfigurationPage({
   const modelOptions: [string, string][] = agent.models.map((m) => [m.value, m.displayName])
   if (agent.model && !activeModel) modelOptions.unshift([agent.model, agent.model])
   const effortOptions: [string, string][] = [["default", "Default"], ...(activeModel?.supportsEffort ? activeModel.supportedEffortLevels ?? [] : []).map((level): [string, string] => [level, level])]
+  const autoModeDenials = collectAutoModeDenials(agent.turns)
+  const autoModeRules = agent.cliSettings?.effective.autoMode
+  const hasAutoModeRules = Boolean(
+    autoModeRules?.allow?.length ||
+      autoModeRules?.soft_deny?.length ||
+      autoModeRules?.hard_deny?.length ||
+      autoModeRules?.environment?.length,
+  )
+  const showAutoModeSection =
+    agent.permissionMode === "auto" || hasAutoModeRules || autoModeDenials.length > 0
 
   return (
     <>
@@ -167,6 +178,81 @@ export function ConfigurationPage({
           })
         )}
       </Section>
+      {showAutoModeSection && (
+        <Section title="Auto mode">
+          {autoModeDenials.length > 0 ? (
+            <details data-auto-mode-denials className="group" open>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
+                <span className="font-medium">Recent blocks in this chat</span>
+                <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+                  {autoModeDenials.length} {autoModeDenials.length === 1 ? "block" : "blocks"}
+                  <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
+              <ul className="noa-selectable m-0 max-h-64 list-none overflow-y-auto border-t border-[var(--divider-subtle)] px-4 py-1 text-caption leading-5">
+                {autoModeDenials.map((denial) => (
+                  <li
+                    key={denial.id}
+                    className="flex flex-col gap-0.5 border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 truncate text-[var(--text-primary)]">
+                        {denial.toolName}
+                        {denial.target && <span className="font-mono text-[var(--text-secondary)]"> {denial.target}</span>}
+                      </span>
+                      <span className="shrink-0 text-[var(--sidebar-text-muted)]">{denial.category ?? denial.label}</span>
+                    </div>
+                    {denial.reason && denial.reason !== denial.category && (
+                      <span className="break-words text-[var(--text-secondary)]">{denial.reason}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : (
+            <Row label="Recent blocks in this chat" description="No actions blocked by auto mode" />
+          )}
+          {hasAutoModeRules ? (
+            (
+              [
+                ["allow", "Allow rules"],
+                ["soft_deny", "Soft deny rules"],
+                ["hard_deny", "Hard deny rules"],
+                ["environment", "Environment"],
+              ] as const
+            ).map(([kind, label]) => {
+              const rules = autoModeRules?.[kind] ?? []
+              if (!rules.length) return null
+              return (
+                <details key={kind} data-auto-mode-kind={kind} className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
+                    <span className="font-medium">{label}</span>
+                    <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+                      {rules.length} {rules.length === 1 ? "rule" : "rules"}
+                      <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                    </span>
+                  </summary>
+                  <ul className="noa-selectable m-0 max-h-64 list-none overflow-y-auto border-t border-[var(--divider-subtle)] px-4 py-1 font-mono text-caption leading-5">
+                    {rules.map((rule, index) => (
+                      <li
+                        key={index}
+                        className="whitespace-pre-wrap break-words border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                      >
+                        {rule}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )
+            })
+          ) : agent.cliSettings ? (
+            <Row
+              label="Classifier rules"
+              description="Using built-in defaults (customize in settings.json under autoMode)"
+            />
+          ) : null}
+        </Section>
+      )}
     </>
   )
 }

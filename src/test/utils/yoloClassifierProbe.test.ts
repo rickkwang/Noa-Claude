@@ -495,7 +495,7 @@ describe('auto mode classifier probe', () => {
           shouldBlock: true,
           reason: 'prompt is too long',
           model,
-          unavailable: true,
+          unavailable: false,
           transcriptTooLong: true,
           errorKind: 'http_400',
         }
@@ -509,6 +509,38 @@ describe('auto mode classifier probe', () => {
     expect(models).toEqual(['probe-model'])
     expect(result.fallbackFrom).toBeUndefined()
     expect(getClassifierProbeState()).toBe('unprobed')
+  })
+
+  test('marks stage 1 prompt-too-long as transcriptTooLong without unavailable', async () => {
+    const result = await _classifyYoloActionXmlForTesting(
+      [],
+      'system prompt',
+      'user prompt',
+      [{ type: 'text', text: 'action' }],
+      'probe-model',
+      { systemPrompt: 10, toolCalls: 5, userPrompts: 5 },
+      new AbortController().signal,
+      {
+        mainLoopTokens: 10,
+        classifierChars: 20,
+        classifierTokensEst: 5,
+        transcriptEntries: 1,
+        messages: 1,
+        action: 'action',
+      },
+      'both',
+      async () => {
+        throw new Error('400 prompt is too long: 210000 tokens > 200000 maximum')
+      },
+    )
+
+    expect(result).toMatchObject({
+      shouldBlock: true,
+      unavailable: false,
+      transcriptTooLong: true,
+      stage2Failed: false,
+      model: 'probe-model',
+    })
   })
 
   test('preserves primary-attempt telemetry across a fallback retry', async () => {
