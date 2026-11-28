@@ -1,65 +1,29 @@
-// @ts-nocheck
-import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
-import type { EffortLevel } from '../effort.js'
+/**
+ * Internal model override compatibility stub.
+ * Noa does not ship unreleased internal model overrides.
+ */
 
 export type AntModel = {
-  alias: string
   model: string
-  label: string
-  description?: string
-  defaultEffortValue?: number
-  defaultEffortLevel?: EffortLevel
-  contextWindow?: number
-  defaultMaxTokens?: number
-  upperMaxTokensLimit?: number
-  /** Model defaults to adaptive thinking and rejects `thinking: { type: 'disabled' }`. */
-  alwaysOnThinking?: boolean
-}
-
-export type AntModelSwitchCalloutConfig = {
-  modelAlias?: string
-  description: string
-  version: string
+  aliases?: string[]
+  defaultEffort?: string
 }
 
 export type AntModelOverrideConfig = {
-  defaultModel?: string
-  defaultModelEffortLevel?: EffortLevel
-  defaultSystemPromptSuffix?: string
   antModels?: AntModel[]
-  switchCallout?: AntModelSwitchCalloutConfig
+  defaultModel?: string
+  defaultSystemPromptSuffix?: string
+  defaultEffort?: string
 }
 
-// @[MODEL LAUNCH]: Update tengu_ant_model_override with new ant-only models
-// @[MODEL LAUNCH]: Keep ant-only codename literals behind USER_TYPE === 'ant' so they stay out of external builds.
 export function getAntModelOverrideConfig(): AntModelOverrideConfig | null {
-  if (process.env.USER_TYPE !== 'ant') {
-    return null
-  }
-  return getFeatureValue_CACHED_MAY_BE_STALE<AntModelOverrideConfig | null>(
-    'tengu_ant_model_override',
-    null,
-  )
+  return null
 }
 
 export function getAntModels(): AntModel[] {
-  if (process.env.USER_TYPE !== 'ant') {
-    return []
-  }
-  return getAntModelOverrideConfig()?.antModels ?? []
+  return []
 }
 
-export function resolveAntModel(
-  model: string | undefined,
-): AntModel | undefined {
-  if (process.env.USER_TYPE !== 'ant') {
-    return undefined
-  }
-  if (model === undefined) {
-    return undefined
-  }
-  const lower = model.toLowerCase()
-  return getAntModels().find(
-    m => m.alias === model || lower.includes(m.model.toLowerCase()),
-  )
+export function resolveAntModel(_model: string): AntModel | null {
+  return null
 }

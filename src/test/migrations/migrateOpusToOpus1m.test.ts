@@ -18,6 +18,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  setMockSubscriptionType(null)
   resetSettingsCache()
   rmSync(configDir, { recursive: true, force: true })
   if (ORIGINAL_CONFIG_DIR === undefined) delete process.env.CLAUDE_CONFIG_DIR
