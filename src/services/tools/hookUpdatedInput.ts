@@ -115,7 +115,7 @@ export async function validateHookUpdatedInput(
     ) {
       return {
         ok: false,
-        message: `${label} returned updatedInput with a key starting with "${RESERVED_KEY_PREFIX}" (in any letter case). Only Claude Code sets such keys. The tool was not run.`,
+        message: `${label} returned updatedInput with a key starting with "${RESERVED_KEY_PREFIX}" (in any letter case). Only Noa Claude sets such keys. The tool was not run.`,
       }
     }
   }
