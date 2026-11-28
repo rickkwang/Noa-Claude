@@ -2,7 +2,7 @@ import { defaultShortcuts, formatBinding, type ShortcutBindings } from "../lib/s
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
 import { isSubagentTask, type AgentState } from "../agent/reducer"
 import type { TurnDiff } from "../agent/protocol"
-import { MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneFiles, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom, Plus } from "../lib/icons"
+import { Folder, MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom, Plus } from "../lib/icons"
 import { browserVersion, closeBrowser, dismissWebUrl, localWebUrls, openBrowser, projectBrowser, selectBrowser, subscribeBrowser } from "../lib/browserTabs"
 import { BrowserPanel } from "./BrowserPanel"
 import { closeTerminal, moveTerminal, openTerminal, selectTerminal, snapshotTerminals, subscribeTerminals, terminalsVersion, terminalTabs } from "../lib/terminalSessions"
@@ -34,7 +34,7 @@ const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 const SOURCES = { turn: "Last turn", all: "Uncommitted", unstaged: "Unstaged", staged: "Staged", branch: "Branch comparison", commit: "Committed" } as const
 
 const TOOLS = {
-  files: { title: "Files", icon: PaneFiles },
+  files: { title: "Files", icon: Folder },
   changes: { title: "Changes", icon: PaneChanges },
   subagents: { title: "Subagents", icon: PaneSubagents },
   threads: { title: "Threads", icon: PaneThreads },

@@ -42,13 +42,12 @@
   border-radius: 0;
 }
 /* The right column's leading edge is a straight hairline, no corner: it is the same ring as the conversation
-   surface's edge, but square. Across the 44px tab row it shrinks to a centred 16px tick, like a toolbar separator.
-   It stays a border (cut by border-image) because the browser tab's native page view paints over anything drawn inside. */
+   surface's edge, but square, running the full height.
+   It stays a border because the browser tab's native page view paints over anything drawn inside. */
 @property --noa-right-edge { syntax: '<color>'; inherits: false; initial-value: transparent; }
 .noa-right-surface {
   --noa-right-edge: var(--border-default, rgba(45,45,43,0.078));
-  border-left: 0.5px solid transparent;
-  border-image: linear-gradient(to bottom, transparent 14px, var(--noa-right-edge) 14px 30px, transparent 30px 44px, var(--noa-right-edge) 44px) 0 0 0 1;
+  border-left: 0.5px solid var(--noa-right-edge);
 }
 .noa-right-surface[data-flush="true"] {
   --noa-right-edge: transparent;
@@ -1305,16 +1304,16 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 .noa-panel-body.is-code { scrollbar-gutter: auto; }
 .noa-file-root { padding-top: 8px; padding-bottom: 0; padding-left: 20px; }
 .noa-file-root-chip { display: inline-flex; min-width: 0; max-width: 70%; align-items: center; gap: 5px; height: 26px; padding: 0; border-radius: 8px; color: var(--text-primary); }
-.noa-file-root-chip > svg { color: var(--sidebar-text-muted); }
 .noa-file-root-chip > svg { flex-shrink: 0; }
 .noa-file-search { display: flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 8px 12px 4px; }
 .noa-file-search-field { display: flex; min-width: 0; flex: 1; align-items: center; gap: 5px; height: 30px; padding: 0 7px; border: 1px solid var(--border-default); border-radius: 8px; background: transparent; color: var(--sidebar-text-muted); transition: border-color 120ms; }
 .noa-file-search-field:focus-within { border-color: var(--border-strong); }
 .noa-file-search-field input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text-primary); }
 .noa-file-search-field input::placeholder { color: var(--sidebar-text-muted); }
-/* The root and search icons sit centred in the rows' 16px icon slot, so icons and labels share one column. */
+/* The root and search icons sit centred in the rows' 16px icon slot, so icons and labels share one column,
+   which the panel tab above starts on too. */
 .noa-file-search-field svg { flex-shrink: 0; }
-.noa-file-root-chip > svg, .noa-file-search-field > svg { margin-inline: 1px; }
+.noa-file-search-field > svg { margin-inline: 1px; }
 /* No right padding: the scroll body already reserves an 8px scrollbar strip there, which makes the gap match the left. */
 /* With the scroller's 8px gutter, rows end 12px from the panel edge on both sides. */
 .noa-file-tree { padding: 4px 4px 8px 12px; font-size: 13px; }

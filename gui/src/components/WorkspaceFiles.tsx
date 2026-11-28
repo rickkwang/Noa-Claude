@@ -573,7 +573,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {!selected && changes && currentStatus?.isGit && (currentStatus.additions > 0 || currentStatus.deletions > 0) && <span className="noa-row-stats"><span className="is-added">+{currentStatus.additions}</span><span className="is-removed">-{currentStatus.deletions}</span></span>}
       {!selected && <button type="button" className={button} aria-label={changes ? "Refresh changes" : "Refresh files"} title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size={14} /></button>}
   </div>
-  const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size={14} />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
+  const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size={16} />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
   const rootMenu = <>
         <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false }} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.open = false }}>
           <summary role="button" className={button} aria-label="File actions" title="File actions"><MoreHorizontal size={16} /></summary>

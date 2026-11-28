@@ -27,10 +27,10 @@ interface PanelTabStripProps {
   onReorder?: (from: string, to: string) => void
 }
 
-// Fitting tabs into the strip: a title stops at TITLE_MAX; around it a tab has 14px + 16px icon + 6px before the title,
+// Fitting tabs into the strip: a title stops at TITLE_MAX; around it a tab has 13px + 16px icon + 5px before the title,
 // a 30px close seat and a 3px gap; long tabs shrink to TAB_FLOOR. The row keeps 3px + 8px of inset and 32px for each control.
 const TITLE_MAX = 140
-const TAB_CHROME = 14 + 16 + 6 + 30 + 3
+const TAB_CHROME = 13 + 16 + 5 + 30 + 3
 const TAB_FLOOR = 112
 const ROW_INSET = 3 + 8 + 4
 const CONTROL_WIDTH = 28 + 4
@@ -203,9 +203,9 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       title={tab.title}
                       onClick={() => onSelect(tab.key)}
                       onAuxClick={(event) => { if (event.button === 1) onClose(tab.key) }}
-                      className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-[14px] pe-[30px] text-start text-[length:var(--text-chat-sm)] ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
+                      className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-[13px] pe-[30px] text-start text-[length:var(--text-chat-sm)] ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
                     >
-                      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <span className="flex min-w-0 flex-1 items-center gap-[5px]">
                         <Icon size={16} className="shrink-0" />
                         <span className="noa-tab-title">{tab.title}</span>
                       </span>
