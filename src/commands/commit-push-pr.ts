@@ -4,9 +4,13 @@ import {
   getAttributionTexts,
   getEnhancedPRAttribution,
 } from '../utils/attribution.js'
+import { detectRepoVisibility } from '../utils/commitAttribution.js'
 import { getDefaultBranch } from '../utils/git.js'
 import { executeShellCommandsInPrompt } from '../utils/promptShellExecution.js'
-import { getUndercoverInstructions, isUndercover } from '../utils/undercover.js'
+import {
+  getStripAttributionInstructions,
+  shouldStripAgentAttribution,
+} from '../utils/undercover.js'
 
 const ALLOWED_TOOLS = [
   'Bash(git checkout --branch:*)',
@@ -36,30 +40,17 @@ function getPromptContent(
   const username = process.env.USER || ''
 
   let prefix = ''
-  // Reviewer suggestion is Anthropic-internal (anthropics/claude-code GitHub org).
-  // Default to empty so noa/external users don't get a broken --reviewer arg
-  // pointing at an org they have no access to.
-  let reviewerArg = ''
-  let addReviewerArg = ''
-  let changelogSection = `
+  const changelogSection = `
 
 ## Changelog
 <!-- CHANGELOG:START -->
 [If this PR contains user-facing changes, add a changelog entry here. Otherwise, remove this section.]
 <!-- CHANGELOG:END -->`
-  let slackStep = `
+  const slackStep = `
 
 5. After creating/updating the PR, check if the user's AGENTS.md or CLAUDE.md mentions posting to Slack channels. If it does, use ToolSearch to search for "slack send message" tools. If ToolSearch finds a Slack tool, ask the user if they'd like you to post the PR URL to the relevant Slack channel. Only post if the user confirms. If ToolSearch returns no results or errors, skip this step silently—do not mention the failure, do not attempt workarounds, and do not try alternative approaches.`
-  if (process.env.USER_TYPE === 'ant') {
-    if (isUndercover()) {
-      prefix = getUndercoverInstructions() + '\n'
-      changelogSection = ''
-      slackStep = ''
-    } else {
-      // Anthropic-internal default flow: suggest the canonical reviewer.
-      reviewerArg = ' and `--reviewer anthropics/claude-code`'
-      addReviewerArg = ' (and add `--add-reviewer anthropics/claude-code`)'
-    }
+  if (shouldStripAgentAttribution()) {
+    prefix = getStripAttributionInstructions() + '\n'
   }
 
   return `${prefix}## Context
@@ -95,7 +86,7 @@ EOF
 )"
 \`\`\`
 3. Push the branch to origin
-4. If a PR already exists for this branch (check the gh pr view output above), update the PR title and body using \`gh pr edit\` to reflect the current diff${addReviewerArg}. Otherwise, create a pull request using \`gh pr create\` with heredoc syntax for the body${reviewerArg}.
+4. If a PR already exists for this branch (check the gh pr view output above), update the PR title and body using \`gh pr edit\` to reflect the current diff. Otherwise, create a pull request using \`gh pr create\` with heredoc syntax for the body.
    - IMPORTANT: Keep PR titles short (under 70 characters). Use the body for details.
 \`\`\`
 gh pr create --title "Short, descriptive title" --body "$(cat <<'EOF'
@@ -125,6 +116,8 @@ const command = {
   progressMessage: 'creating commit and PR',
   source: 'builtin',
   async getPromptForCommand(args, context) {
+    // Ensure repo visibility is resolved before reading attribution/policy
+    await detectRepoVisibility()
     // Get default branch and enhanced PR attribution
     const [defaultBranch, prAttribution] = await Promise.all([
       getDefaultBranch(),

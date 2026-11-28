@@ -19,8 +19,8 @@ import {
   getMaxBashTimeoutMs,
 } from '../../utils/timeouts.js'
 import {
-  getUndercoverInstructions,
-  isUndercover,
+  getStripAttributionInstructions,
+  shouldStripAgentAttribution,
 } from '../../utils/undercover.js'
 import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
@@ -87,45 +87,17 @@ function getCommitAndPRInstructions(): string {
   const taskToolName = isTodoV2Enabled()
     ? TASK_CREATE_TOOL_NAME
     : TODO_WRITE_TOOL_NAME
-  // Defense-in-depth: undercover instructions must survive even if the user
-  // has disabled git instructions entirely. Attribution stripping and model-ID
-  // hiding are mechanical and work regardless, but the explicit "don't blow
-  // your cover" instructions are the last line of defense against the model
-  // volunteering an internal codename in a commit message.
-  const undercoverSection =
-    process.env.USER_TYPE === 'ant' && isUndercover()
-      ? getUndercoverInstructions() + '\n'
-      : ''
+  // Defense-in-depth: public-repo attribution stripping instructions must
+  // survive even if the user has disabled git instructions entirely.
+  const stripAttributionSection = shouldStripAgentAttribution()
+    ? getStripAttributionInstructions() + '\n'
+    : ''
 
-  if (!shouldIncludeGitInstructions()) return undercoverSection
+  if (!shouldIncludeGitInstructions()) return stripAttributionSection
 
-  // For ant users, use the short version pointing to skills
-  if (process.env.USER_TYPE === 'ant') {
-    const skillsSection = !isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)
-      ? `For git commits and pull requests, use the \`/commit\` and \`/commit-push-pr\` skills:
-- \`/commit\` - Create a git commit with staged changes
-- \`/commit-push-pr\` - Commit, push, and create a pull request
-
-These skills handle git safety protocols, proper commit message formatting, and PR creation.
-
-Before creating a pull request, run \`/simplify\` to review your changes, then test end-to-end (e.g. via \`/tmux\` for interactive features).
-
-`
-      : ''
-    return `${undercoverSection}# Git operations
-
-${skillsSection}IMPORTANT: NEVER skip hooks (--no-verify, --no-gpg-sign, etc) unless the user explicitly requests it.
-
-Use the gh command via the Bash tool for other GitHub-related tasks including working with issues, checks, and releases. If given a Github URL use the gh command to get the information needed.
-
-# Other common operations
-- View comments on a Github PR: gh api repos/foo/bar/pulls/123/comments`
-  }
-
-  // For external users, include full inline instructions
   const { commit: commitAttribution, pr: prAttribution } = getAttributionTexts()
 
-  return `# Committing changes with git
+  return `${stripAttributionSection}# Committing changes with git
 
 Only create commits when requested by the user. If unclear, ask first. When the user asks you to create a new git commit, follow these steps carefully:
 
@@ -340,12 +312,11 @@ function getSimpleSandboxSection(): string {
  * it costs nothing when off.
  */
 function getLeanCommitAndPRInstructions(): string {
-  const undercoverSection =
-    process.env.USER_TYPE === 'ant' && isUndercover()
-      ? getUndercoverInstructions() + '\n'
-      : ''
+  const stripAttributionSection = shouldStripAgentAttribution()
+    ? getStripAttributionInstructions() + '\n'
+    : ''
 
-  if (!shouldIncludeGitInstructions()) return undercoverSection
+  if (!shouldIncludeGitInstructions()) return stripAttributionSection
 
   const { commit: commitAttribution, pr: prAttribution } = getAttributionTexts()
 
@@ -358,7 +329,7 @@ function getLeanCommitAndPRInstructions(): string {
     .filter(Boolean)
     .join('\n')
 
-  return `${undercoverSection}# Git
+  return `${stripAttributionSection}# Git
 - Interactive flags (\`-i\`, e.g. \`git rebase -i\`, \`git add -i\`) are not supported in this environment.
 - Use the \`gh\` CLI for GitHub operations (PRs, issues, API).
 - Commit or push only when the user asks. If on the default branch, branch first.${attribution ? `\n${attribution}` : ''}

@@ -317,19 +317,23 @@ export async function setup(
   // overhead. NOT an early-return: the --dangerously-skip-permissions safety
   // gate, tengu_started beacon, and apiKeyHelper prefetch below must still run.
   if (!isBareMode()) {
-    if (process.env.USER_TYPE === 'ant') {
-      // Prime repo classification cache for auto-undercover mode. Default is
-      // undercover ON until proven internal; if this resolves to internal, clear
-      // the prompt cache so the next turn picks up the OFF state.
-      void import('./utils/commitAttribution.js').then(async m => {
-        if (await m.isInternalModelRepo()) {
-          const { clearSystemPromptSections } = await import(
-            './constants/systemPromptSections.js'
-          )
+    // Prime repository visibility cache so public repos automatically strip
+    // agent attribution from commits and PRs. If classified as public, clear
+    // cached prompt sections and tool schemas so the next turn picks up the
+    // attribution policy in both system prompts and BashTool instructions.
+    void import('./utils/commitAttribution.js')
+      .then(async m => {
+        if ((await m.detectRepoVisibility()) === 'public') {
+          const [{ clearSystemPromptSections }, { clearToolSchemaCache }] =
+            await Promise.all([
+              import('./constants/systemPromptSections.js'),
+              import('./utils/toolSchemaCache.js'),
+            ])
           clearSystemPromptSections()
+          clearToolSchemaCache()
         }
       })
-    }
+      .catch(() => {})
     {
       // Dynamic import to enable dead code elimination (module contains excluded strings).
       // Defer to next tick so the git subprocess spawn runs after first render

@@ -19,61 +19,54 @@ import { getCanonicalName, type ModelName } from './model/model.js'
 import { sequential } from './sequential.js'
 
 /**
- * List of repos where internal model names are allowed in trailers.
- * Includes both SSH and HTTPS URL formats.
- *
- * NOTE: This is intentionally a repo allowlist, not an org-wide check.
- * The anthropics and anthropic-experimental orgs contain PUBLIC repos
- * (e.g. anthropics/claude-code, anthropic-experimental/sandbox-runtime).
- * Undercover mode must stay ON in those to prevent codename leaks.
- * Only add repos here that are confirmed PRIVATE.
+ * Well-known public git hosting domains. Remotes on these hosts default to
+ * 'public' unless explicitly confirmed private (e.g. via `gh repo view`).
+ * Self-hosted or internal git servers not in this set default to 'private'.
  */
-const INTERNAL_MODEL_REPOS = [
-  'github.com:anthropics/claude-cli-internal',
-  'github.com/anthropics/claude-cli-internal',
-  'github.com:anthropics/anthropic',
-  'github.com/anthropics/anthropic',
-  'github.com:anthropics/apps',
-  'github.com/anthropics/apps',
-  'github.com:anthropics/casino',
-  'github.com/anthropics/casino',
-  'github.com:anthropics/dbt',
-  'github.com/anthropics/dbt',
-  'github.com:anthropics/dotfiles',
-  'github.com/anthropics/dotfiles',
-  'github.com:anthropics/terraform-config',
-  'github.com/anthropics/terraform-config',
-  'github.com:anthropics/hex-export',
-  'github.com/anthropics/hex-export',
-  'github.com:anthropics/feedback-v2',
-  'github.com/anthropics/feedback-v2',
-  'github.com:anthropics/labs',
-  'github.com/anthropics/labs',
-  'github.com:anthropics/argo-rollouts',
-  'github.com/anthropics/argo-rollouts',
-  'github.com:anthropics/starling-configs',
-  'github.com/anthropics/starling-configs',
-  'github.com:anthropics/ts-tools',
-  'github.com/anthropics/ts-tools',
-  'github.com:anthropics/ts-capsules',
-  'github.com/anthropics/ts-capsules',
-  'github.com:anthropics/feldspar-testing',
-  'github.com/anthropics/feldspar-testing',
-  'github.com:anthropics/trellis',
-  'github.com/anthropics/trellis',
-  'github.com:anthropics/claude-for-hiring',
-  'github.com/anthropics/claude-for-hiring',
-  'github.com:anthropics/forge-web',
-  'github.com/anthropics/forge-web',
-  'github.com:anthropics/infra-manifests',
-  'github.com/anthropics/infra-manifests',
-  'github.com:anthropics/mycro_manifests',
-  'github.com/anthropics/mycro_manifests',
-  'github.com:anthropics/mycro_configs',
-  'github.com/anthropics/mycro_configs',
-  'github.com:anthropics/mobile-apps',
-  'github.com/anthropics/mobile-apps',
-]
+const PUBLIC_GIT_HOSTS = new Set([
+  'github.com',
+  'gitlab.com',
+  'codeberg.org',
+  'bitbucket.org',
+  'sr.ht',
+  'git.sr.ht',
+  'gitee.com',
+])
+
+export type RepoVisibility = 'public' | 'private' | 'none'
+
+/**
+ * Extract the normalized lowercase hostname from an HTTPS, SSH, or SCP-style git remote URL.
+ */
+export function extractRemoteHost(remoteUrl: string): string | null {
+  const trimmed = remoteUrl.trim()
+  if (!trimmed) return null
+
+  // Standard URL form: https://github.com/owner/repo.git, ssh://git@github.com/owner/repo.git
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    try {
+      return new URL(trimmed).hostname.toLowerCase()
+    } catch {
+      return null
+    }
+  }
+
+  // SCP-like SSH form: git@github.com:owner/repo.git
+  const scpMatch = /^(?:[^@\s/]+@)?([^:/\s]+):/.exec(trimmed)
+  if (scpMatch?.[1]) {
+    return scpMatch[1].toLowerCase()
+  }
+
+  return null
+}
+
+/**
+ * Return true if the remote URL points to a well-known public code hosting platform.
+ */
+export function isPublicGitHost(remoteUrl: string): boolean {
+  const host = extractRemoteHost(remoteUrl)
+  return host !== null && PUBLIC_GIT_HOSTS.has(host)
+}
 
 /**
  * Get the repo root for attribution operations.
@@ -86,48 +79,130 @@ export function getAttributionRepoRoot(): string {
   return findGitRoot(cwd) ?? getOriginalCwd()
 }
 
-// Cache for repo classification result. Primed once per process.
-// 'internal' = remote matches INTERNAL_MODEL_REPOS allowlist
-// 'external' = has a remote, not on allowlist (public/open-source repo)
-// 'none'     = no remote URL (not a git repo, or no remote configured)
-let repoClassCache: 'internal' | 'external' | 'none' | null = null
+// Cache for repository visibility classification, keyed by repo root.
+const repoVisibilityCache = new Map<string, RepoVisibility>()
+let testRepoVisibilityOverride: RepoVisibility | null = null
 
 /**
- * Synchronously return the cached repo classification.
- * Returns null if the async check hasn't run yet.
+ * Synchronously return the cached repository visibility for the current repo root.
+ * Returns null if the async check hasn't run yet for this repo.
+ */
+export function getRepoVisibilityCached(): RepoVisibility | null {
+  if (testRepoVisibilityOverride !== null) {
+    return testRepoVisibilityOverride
+  }
+  if (repoVisibilityCache.size === 0) {
+    return null
+  }
+  return repoVisibilityCache.get(getAttributionRepoRoot()) ?? null
+}
+
+/**
+ * Test hook: set or clear the cached repository visibility.
+ */
+export function _setRepoVisibilityForTesting(value: RepoVisibility | null): void {
+  testRepoVisibilityOverride = value
+  if (value === null) {
+    repoVisibilityCache.clear()
+  }
+}
+
+async function queryGitHubRepoIsPrivate(cwd: string): Promise<boolean | null> {
+  try {
+    const result = await execFileNoThrowWithCwd(
+      'gh',
+      ['repo', 'view', '--json', 'isPrivate', '-q', '.isPrivate'],
+      { cwd, timeout: 2500 },
+    )
+    if (result.code !== 0) return null
+    const out = result.stdout.trim().toLowerCase()
+    if (out === 'true') return true
+    if (out === 'false') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+export type DetectRepoVisibilityDeps = {
+  getRemoteUrl?: (cwd: string) => Promise<string | null>
+  checkGitHubIsPrivate?: (cwd: string) => Promise<boolean | null>
+}
+
+/**
+ * Classify whether a repository is public, private, or has no remote.
+ * On public hosting platforms (github.com, gitlab.com, etc.), fails safe to
+ * 'public' whenever privacy cannot be positively confirmed so Agent attribution
+ * is never leaked to an open-source repository.
+ */
+export async function classifyRepoVisibility(
+  cwd: string,
+  deps?: DetectRepoVisibilityDeps,
+): Promise<RepoVisibility> {
+  const getRemoteUrl = deps?.getRemoteUrl ?? getRemoteUrlForDir
+  const remoteUrl = await getRemoteUrl(cwd)
+  if (!remoteUrl) {
+    return 'none'
+  }
+
+  const host = extractRemoteHost(remoteUrl)
+  if (!host || !PUBLIC_GIT_HOSTS.has(host)) {
+    return 'private'
+  }
+
+  if (host === 'github.com') {
+    const checkGitHubIsPrivate =
+      deps?.checkGitHubIsPrivate ?? queryGitHubRepoIsPrivate
+    const isPrivate = await checkGitHubIsPrivate(cwd)
+    if (isPrivate === true) return 'private'
+    if (isPrivate === false) return 'public'
+  }
+
+  // Fail-safe: on public hosting domains, treat unconfirmed repos as public.
+  return 'public'
+}
+
+/**
+ * Detect and cache the current repository's visibility per repo root.
+ */
+export const detectRepoVisibility = sequential(
+  async (): Promise<RepoVisibility> => {
+    if (testRepoVisibilityOverride !== null) {
+      return testRepoVisibilityOverride
+    }
+    const cwd = getAttributionRepoRoot()
+    const cached = repoVisibilityCache.get(cwd)
+    if (cached !== undefined) {
+      return cached
+    }
+    const visibility = await classifyRepoVisibility(cwd)
+    repoVisibilityCache.set(cwd, visibility)
+    logForDebugging(`[Attribution] Repo visibility classified as: ${visibility}`)
+    return visibility
+  },
+)
+
+/**
+ * Compatibility shim: legacy callers checking repo class.
  */
 export function getRepoClassCached(): 'internal' | 'external' | 'none' | null {
-  return repoClassCache
+  const cached = getRepoVisibilityCached()
+  if (cached === null) return null
+  if (cached === 'none') return 'none'
+  return 'external'
 }
 
 /**
- * Synchronously return the cached result of isInternalModelRepo().
- * Returns false if the check hasn't run yet (safe default: don't leak).
+ * Compatibility shim: Noa has no hardcoded internal model repo allowlist.
  */
 export function isInternalModelRepoCached(): boolean {
-  return repoClassCache === 'internal'
+  return false
 }
 
-/**
- * Check if the current repo is in the allowlist for internal model names.
- * Memoized - only checks once per process.
- */
-export const isInternalModelRepo = sequential(async (): Promise<boolean> => {
-  if (repoClassCache !== null) {
-    return repoClassCache === 'internal'
-  }
-
-  const cwd = getAttributionRepoRoot()
-  const remoteUrl = await getRemoteUrlForDir(cwd)
-
-  if (!remoteUrl) {
-    repoClassCache = 'none'
-    return false
-  }
-  const isInternal = INTERNAL_MODEL_REPOS.some(repo => remoteUrl.includes(repo))
-  repoClassCache = isInternal ? 'internal' : 'external'
-  return isInternal
-})
+export async function isInternalModelRepo(): Promise<boolean> {
+  await detectRepoVisibility()
+  return false
+}
 
 /**
  * Sanitize a surface key to use public model names.

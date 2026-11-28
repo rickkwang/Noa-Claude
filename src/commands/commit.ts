@@ -1,8 +1,12 @@
 // @ts-nocheck
 import type { Command } from '../commands.js'
 import { getAttributionTexts } from '../utils/attribution.js'
+import { detectRepoVisibility } from '../utils/commitAttribution.js'
 import { executeShellCommandsInPrompt } from '../utils/promptShellExecution.js'
-import { getUndercoverInstructions, isUndercover } from '../utils/undercover.js'
+import {
+  getStripAttributionInstructions,
+  shouldStripAgentAttribution,
+} from '../utils/undercover.js'
 
 const ALLOWED_TOOLS = [
   'Bash(git add:*)',
@@ -13,10 +17,9 @@ const ALLOWED_TOOLS = [
 function getPromptContent(): string {
   const { commit: commitAttribution } = getAttributionTexts()
 
-  let prefix = ''
-  if (process.env.USER_TYPE === 'ant' && isUndercover()) {
-    prefix = getUndercoverInstructions() + '\n'
-  }
+  const prefix = shouldStripAgentAttribution()
+    ? getStripAttributionInstructions() + '\n'
+    : ''
 
   return `${prefix}## Context
 
@@ -64,6 +67,7 @@ const command = {
   progressMessage: 'creating commit',
   source: 'builtin',
   async getPromptForCommand(_args, context) {
+    await detectRepoVisibility()
     const promptContent = getPromptContent()
     const finalContent = await executeShellCommandsInPrompt(
       promptContent,

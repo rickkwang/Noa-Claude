@@ -62,15 +62,9 @@ describe('launcher config dir precedence', () => {
 })
 
 describe('OAuth config filename suffix', () => {
-  const cases = [
-    [{ CLAUDE_CODE_CUSTOM_OAUTH_URL: 'https://claude.fedstart.com' }, '-custom-oauth'],
-    [{ USER_TYPE: 'ant', USE_LOCAL_OAUTH: 'yes' }, '-local-oauth'],
-    [{ USER_TYPE: 'ant', USE_STAGING_OAUTH: '1' }, '-staging-oauth'],
-    [{ USER_TYPE: 'external', USE_STAGING_OAUTH: '1' }, ''],
-  ] as const
-  test.each(cases)('resolves %o to %s', (env, expected) => {
-    const allowInternalOauth = 'USER_TYPE' in env && env.USER_TYPE === 'ant'
-    expect(getOauthConfigFileSuffix(env, allowInternalOauth)).toBe(expected)
+  test('always resolves to empty suffix for production config', () => {
+    expect(getOauthConfigFileSuffix({})).toBe('')
+    expect(getOauthConfigFileSuffix({ USE_STAGING_OAUTH: '1' }, false)).toBe('')
   })
 })
 
@@ -174,22 +168,6 @@ describe('launcher provider defaults', () => {
       script: `const { validateLauncherConfiguration } = await import('./launcher-config.js'); validateLauncherConfiguration(['bun', 'noa', '-p']);`,
     })
     expect(result.status).toBe(0)
-  })
-
-  test('reads the same custom OAuth config file as the runtime', () => {
-    const result = runLauncherFixture({
-      name: 'custom-oauth',
-      globalConfig: { launcherProvider: 'anthropic' },
-      globalConfigFile: '.config-custom-oauth.json',
-      script: RESOLVE_PROVIDER_SCRIPT,
-      env: { CLAUDE_CODE_CUSTOM_OAUTH_URL: 'https://claude.fedstart.com' },
-    })
-    if (result.status !== 0) throw new Error(result.stderr)
-    expect(JSON.parse(result.stdout)).toEqual({
-      baseUrl: null,
-      model: null,
-      provider: 'anthropic',
-    })
   })
 
   test('has no third-party default for a fresh unauthenticated install', () => {
