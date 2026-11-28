@@ -11,6 +11,13 @@ const CLIPS = {
   "working.mp4": "avatar_video_working.mp4",
   "making_something.mp4": "avatar_video_making_something.mp4",
 }
+// The same clips on a black ground, which Muse caches only for some avatars.
+const DARK_CLIPS = {
+  "idle_dark.mp4": "avatar_video_default_dark.mp4",
+  "working_dark.mp4": "avatar_video_working_dark.mp4",
+  "making_something_dark.mp4": "avatar_video_making_something_dark.mp4",
+}
+const FILES = ["still.webp", ...Object.keys(CLIPS), ...Object.keys(DARK_CLIPS)]
 
 const avatarDir = () => join(getClaudeConfigHomeDir(), "avatar")
 
@@ -26,11 +33,12 @@ function state() {
     // Changes with every import, so the page can drop the media it has cached; null when there is no avatar.
     version: statSync(join(dir, "still.webp"), { throwIfNoEntry: false })?.mtimeMs ?? null,
     clips: Object.keys(CLIPS).filter((name) => existsSync(join(dir, name))).length,
+    dark: Object.keys(DARK_CLIPS).every((name) => existsSync(join(dir, name))),
   }
 }
 
 function remove() {
-  for (const name of ["still.webp", ...Object.keys(CLIPS)]) rmSync(join(avatarDir(), name), { force: true })
+  for (const name of FILES) rmSync(join(avatarDir(), name), { force: true })
 }
 
 function importFromMuse() {
@@ -38,7 +46,7 @@ function importFromMuse() {
   if (!still) throw new Error("No Muse avatar found. Create one in the Muse desktop app first.")
   const dir = avatarDir()
   mkdirSync(dir, { recursive: true })
-  const copies = Object.entries({ ...CLIPS, "still.webp": basename(still) })
+  const copies = Object.entries({ ...CLIPS, ...DARK_CLIPS, "still.webp": basename(still) })
     .map(([name, source]) => ({ from: join(dirname(still), source), to: join(dir, name) }))
     .filter(({ from }) => existsSync(from))
   try {
@@ -67,7 +75,7 @@ export function avatarRequest(method: string): Response {
 
 export async function avatarFile(request: Request, name: string): Promise<Response> {
   const dir = avatarDir()
-  if ((name !== "still.webp" && !Object.hasOwn(CLIPS, name)) || !existsSync(join(dir, name)))
+  if (!FILES.includes(name) || !existsSync(join(dir, name)))
     return new Response("Not found", { status: 404 })
   return name.endsWith(".mp4") ? mediaResponse(dir, name, request) : new Response(Bun.file(join(dir, name)))
 }

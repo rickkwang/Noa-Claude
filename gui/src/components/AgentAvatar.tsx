@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AVATAR_CHANGED, avatarRequest } from "../api"
+import { AVATAR_CHANGED, avatarRequest, type AvatarState } from "../api"
 
 export type AvatarClip = "idle" | "working" | "making_something" | "still"
 
@@ -16,7 +16,10 @@ const FADE_MS = 500
  */
 export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarClip; name?: string; inset: number; reduceMotion: boolean }) {
   const [shown, setShown] = useState(clip)
-  const [version, setVersion] = useState<number | null>(null)
+  const [avatar, setAvatar] = useState<AvatarState>()
+  const [darkTheme, setDarkTheme] = useState(() => document.documentElement.dataset.theme === "dark")
+  const version = avatar?.version ?? null
+  const dark = darkTheme && !!avatar?.dark
   const since = useRef(0)
   // The last status stays in place while its line collapses.
   const status = useRef("")
@@ -25,10 +28,18 @@ export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarC
   const target = reduceMotion || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "still" : clip
 
   useEffect(() => {
-    const load = () => void avatarRequest().then((avatar) => setVersion(avatar.version)).catch(() => {})
+    const load = () => void avatarRequest().then(setAvatar).catch(() => {})
     load()
     window.addEventListener(AVATAR_CHANGED, load)
     return () => window.removeEventListener(AVATAR_CHANGED, load)
+  }, [])
+
+  useEffect(() => {
+    const root = document.documentElement
+    const observer = new MutationObserver(() => setDarkTheme(root.dataset.theme === "dark"))
+    setDarkTheme(root.dataset.theme === "dark")
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] })
+    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -46,30 +57,37 @@ export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarC
       for (const name of CLIPS) if (name !== shown) videos.current[name]?.pause()
     }, FADE_MS)
     return () => clearTimeout(timer)
-  }, [shown, version])
+  }, [shown, version, dark])
 
   if (version === null) return null
+  const source = (video: string) => `/api/avatar/${video}${dark ? "_dark" : ""}.mp4?v=${version}`
   return (
-    <div key={version} aria-hidden="true" data-agent-avatar={shown} className="pointer-events-none absolute -top-9 flex -translate-x-1/2 flex-col items-center" style={{ left: `calc(50% - ${inset / 2}px)` }}>
-      <div className="relative isolate z-10 size-14 overflow-hidden rounded-full bg-white shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]">
-        <img src={`/api/avatar/still.webp?v=${version}`} alt="" className="absolute inset-0 size-full object-cover" />
-        {CLIPS.map((video) => (
-          // The incoming clip fades in over the outgoing one, which stays opaque underneath until the fade ends.
-          <video
-            key={video}
-            ref={(node) => { videos.current[video] = node }}
-            src={`/api/avatar/${video}.mp4?v=${version}`}
-            muted
-            loop
-            playsInline
-            preload="auto"
-            className={`absolute inset-0 size-full object-cover transition-opacity ${shown === video ? "z-10 opacity-100 duration-500" : shown === "still" ? "opacity-0 duration-500" : "opacity-0 delay-500 duration-0"}`}
-          />
-        ))}
+    <div key={`${version}-${dark}`} aria-hidden="true" data-agent-avatar={shown} className="pointer-events-none absolute -top-9 flex -translate-x-1/2 flex-col items-center" style={{ left: `calc(50% - ${inset / 2}px)` }}>
+      <div className={`relative isolate z-10 size-14 overflow-hidden rounded-full ${dark ? "bg-[var(--bg-primary)]" : "bg-white"} shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]`}>
+        {/* The layers composite as one group, so lightening turns only the dark clips' black ground into the page color. */}
+        <div className={`absolute inset-0 isolate ${dark ? "bg-black mix-blend-lighten" : ""}`}>
+          {/* Dark has no still image, so the first frame of its idle clip stands in. */}
+          {dark ? <video src={source("idle")} muted playsInline preload="auto" className="absolute inset-0 size-full object-cover" />
+            : <img src={`/api/avatar/still.webp?v=${version}`} alt="" className="absolute inset-0 size-full object-cover" />}
+          {CLIPS.map((video) => (
+            // The incoming clip fades in over the outgoing one, which stays opaque underneath until the fade ends.
+            <video
+              key={video}
+              ref={(node) => { videos.current[video] = node }}
+              src={source(video)}
+              muted
+              loop
+              playsInline
+              preload="auto"
+              className={`absolute inset-0 size-full object-cover transition-opacity ${shown === video ? "z-10 opacity-100 duration-500" : shown === "still" ? "opacity-0 duration-500" : "opacity-0 delay-500 duration-0"}`}
+            />
+          ))}
+        </div>
         <span className="absolute inset-0 z-20 rounded-full shadow-[inset_0_0.5px_1px_1px_rgba(0,0,0,0.075)]" />
       </div>
       {name && (
-        <div className="-mt-1 flex w-max max-w-80 flex-col items-center overflow-hidden rounded-[18px] bg-[var(--bg-card)] px-2.5 py-1.5 font-ui shadow-[0_2px_8px_0_#11111214,0_2px_16px_0_#1111120a] transition-[opacity,translate] duration-200 starting:translate-y-1.5 starting:opacity-0">
+        // On dark themes the card color is too close to the page, so the pill takes a lighter fill.
+        <div className={`-mt-1 flex w-max max-w-80 flex-col items-center overflow-hidden rounded-[15px] ${darkTheme ? "bg-[color-mix(in_srgb,var(--bg-primary)_88%,var(--text-primary))]" : "bg-[var(--bg-card)]"} px-3 py-1 font-ui shadow-[0_2px_8px_0_#11111214,0_2px_16px_0_#1111120a] transition-[opacity,translate] duration-200 starting:translate-y-1.5 starting:opacity-0`}>
           <span className="max-w-full truncate text-[13px] font-medium leading-[18px] text-[var(--text-primary)]">{name}</span>
           <span className={`block overflow-hidden whitespace-nowrap text-[11px] leading-[13px] transition-[width,height,opacity] duration-200 [interpolate-size:allow-keywords] ${STATUS[clip] ? "h-[13px] w-auto opacity-100" : "h-0 w-0 opacity-0"} ${status.current === STATUS.still ? "text-[#0088ff]" : "text-[var(--text-secondary)]"}`}>{status.current}</span>
         </div>

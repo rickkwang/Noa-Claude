@@ -42,6 +42,8 @@ export interface AvatarState {
   museAvailable: boolean
   version: number | null
   clips: number
+  /** Every animation also has a version for dark themes. */
+  dark: boolean
 }
 
 /** Fired on the window after the avatar is imported or removed. */
