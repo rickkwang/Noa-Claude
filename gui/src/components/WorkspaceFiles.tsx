@@ -160,6 +160,9 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   // A manual refresh settles when the load it started (or a later one) finishes: the changes list
   // loads through the status request, everything else through the preview/tree request.
   const refreshWaiter = useRef<{ tick: number; status: boolean; done: (ok: boolean) => void }>(undefined)
+  // What the preview/tree request last asked for, and the error its last failure showed.
+  const requested = useRef("")
+  const requestError = useRef<string>(undefined)
   const settleRefresh = (loadTick: number, status: boolean, ok: boolean) => {
     const waiter = refreshWaiter.current
     if (!waiter || waiter.status !== status || loadTick < waiter.tick) return
@@ -223,9 +226,13 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     return () => controller.abort()
   }, [cwd, scope, tick, refreshKey, active, changes])
   useEffect(() => {
-    if (!active || editing) return
+    // Coming back from the editor or a hidden tab starts over, dropping errors raised meanwhile.
+    if (!active || editing) { requested.current = ""; return }
     const controller = new AbortController()
-    setLoading(true); setError(undefined)
+    // A poll of the same target keeps the empty state or error on screen until it has an answer; resetting them here made them blink.
+    const target = JSON.stringify([cwd, selected, view, scope, search, context])
+    if (requested.current !== target) { setLoading(true); setError(undefined) }
+    requested.current = target
     const request = selected
       ? load<Preview>(view === "diff" ? "diff" : "file", cwd, { path: selected, scope, context }, controller.signal).then((body) => {
           if (controller.signal.aborted) return
@@ -244,7 +251,12 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
           const body = await load<{ entries: Entry[]; truncated: boolean }>("files", cwd, { path }, controller.signal)
           return [path, body] as const
         })).then((entries) => { setTree(Object.fromEntries(entries.map(([path, body]) => [path, body.entries]))); setTruncated(entries.some(([, body]) => body.truncated)) })
-    request.then(() => { if (!controller.signal.aborted) settleRefresh(tick, false, true) }, (e) => { if (!controller.signal.aborted) { setError(e.message); settleRefresh(tick, false, false) } }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    request.then(() => {
+      if (controller.signal.aborted) return
+      const failed = requestError.current
+      setError((shown) => shown === failed ? undefined : shown)
+      settleRefresh(tick, false, true)
+    }, (e) => { if (!controller.signal.aborted) { requestError.current = e.message; setError(e.message); settleRefresh(tick, false, false) } }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [cwd, selected, view, scope, expanded, search, changes, tick, refreshKey, active, editing, context])
 
@@ -330,12 +342,14 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     if (!active || contentQuery === undefined) return
     if (!contentQuery) { setGrep(undefined); return }
     const controller = new AbortController()
+    let failed: string | undefined
     setGrepping(true)
     load<{ matches: GrepMatch[] }>("grep", cwd, { q: contentQuery, max: String(GREP_REQUEST) }, controller.signal)
       .then((body) => setGrep({ query: contentQuery, ...groupMatches(body.matches) }))
-      .catch((e) => { if (!controller.signal.aborted) setError(e.message) })
+      .catch((e) => { if (!controller.signal.aborted) { failed = e.message; setError(failed) } })
       .finally(() => { if (!controller.signal.aborted) setGrepping(false) })
-    return () => controller.abort()
+    // The next search drops this one's error, and no other: a save error can be on screen too.
+    return () => { controller.abort(); setError((shown) => shown === failed ? undefined : shown) }
   }, [cwd, contentQuery, refreshKey, active])
 
   // While editing, say so when the file changes or disappears on disk (saving would refuse either way).
