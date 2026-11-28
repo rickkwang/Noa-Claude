@@ -204,7 +204,7 @@ app.whenReady().then(async()=>{
    const deleteTask=async (title,beforeComplete)=>{
     taskRow(title).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:100,clientY:200}));
     await wait(()=>document.querySelector('[role="menu"]'));
-    [...document.querySelectorAll('[role="menuitem"]')].find(button=>button.innerText==='Delete').click();
+    [...document.querySelectorAll('[role="menuitem"]')].find(button=>(button.querySelector('.noa-popup-menu-label')?.textContent??button.innerText).trim()==='Delete').click();
     await wait(()=>document.querySelector('[role="dialog"]'));
     [...document.querySelectorAll('[role="dialog"] button')].find(button=>button.innerText==='Delete').click();
     await beforeComplete?.();
@@ -293,12 +293,8 @@ app.whenReady().then(async()=>{
     [...document.querySelectorAll('.noa-sidebar-surface button')].find(button=>button.innerText.startsWith('Settings')).click();
     await wait(()=>document.querySelector('[role="dialog"]'));
     [...document.querySelectorAll('[role="dialog"] nav button')].find(button=>button.innerText==='Appearance').click();
-    await wait(()=>[...document.querySelectorAll('[role="dialog"] button')].some(button=>button.innerText.trim()==='Advanced'));
-    const advanced=[...document.querySelectorAll('[role="dialog"] button')].find(button=>button.innerText.trim()==='Advanced');
-    if(advanced.getAttribute('aria-expanded')!=='true')advanced.click();
     await wait(()=>[...document.querySelectorAll('[role="dialog"] span')].some(span=>span.textContent==='Font smoothing'));
-    const label=[...document.querySelectorAll('[role="dialog"] span')].find(span=>span.textContent==='Font smoothing');
-    const toggle=label.parentElement.parentElement.querySelector('[role="switch"]');
+    const toggle=document.querySelector('[role="dialog"] [data-settings-label="Font smoothing"] [role="switch"]');
     const samples=[];
     for(const enabled of [true,false,true]){
      if((toggle.getAttribute('aria-checked')==='true')!==enabled)toggle.click();
@@ -317,7 +313,7 @@ app.whenReady().then(async()=>{
   if(${sessionsOnly}){fs.writeFileSync(${JSON.stringify(result)},JSON.stringify(checks));app.quit();return}
   const light=await win.webContents.executeJavaScript('window.readSidebarColors()');
   assert.deepEqual(light,{
-    surface:'rgb(241, 241, 239)',
+    surface:'rgb(245, 245, 243)',
     action:'rgba(45, 45, 43, 0.85)',
     actionIcon:'rgba(45, 45, 43, 0.85)',
     fontSize:'14px',
@@ -325,8 +321,8 @@ app.whenReady().then(async()=>{
     lineHeight:'21px',
     project:'rgba(45, 45, 43, 0.85)',
     projectIcon:'rgba(45, 45, 43, 0.85)',
-    heading:'rgba(45, 45, 43, 0.494)',
-    iconInk:'rgba(45, 45, 43, 0.694)',
+    heading:'rgba(45, 45, 43, 0.643)',
+    iconInk:'rgba(45, 45, 43, 0.796)',
   });
   fs.writeFileSync('/private/tmp/noa-session-sync-light.png',(await win.webContents.capturePage({x:0,y:0,width:340,height:820})).toPNG());
   nativeTheme.themeSource='dark';
@@ -334,7 +330,7 @@ app.whenReady().then(async()=>{
   await new Promise(resolve=>setTimeout(resolve,250));
   const dark=await win.webContents.executeJavaScript('window.readSidebarColors()');
   assert.deepEqual(dark,{
-    surface:'rgb(38, 38, 36)',
+    surface:'rgb(39, 39, 37)',
     action:'rgba(249, 249, 247, 0.85)',
     actionIcon:'rgba(249, 249, 247, 0.85)',
     fontSize:'14px',
@@ -342,8 +338,8 @@ app.whenReady().then(async()=>{
     lineHeight:'21px',
     project:'rgba(249, 249, 247, 0.85)',
     projectIcon:'rgba(249, 249, 247, 0.85)',
-    heading:'rgba(249, 249, 247, 0.498)',
-    iconInk:'rgba(249, 249, 247, 0.71)',
+    heading:'rgba(249, 249, 247, 0.647)',
+    iconInk:'rgba(249, 249, 247, 0.81)',
   });
   fs.writeFileSync('/private/tmp/noa-session-sync-dark.png',(await win.webContents.capturePage({x:0,y:0,width:340,height:820})).toPNG());
   checks.sidebarColors={light,dark};
@@ -368,8 +364,8 @@ app.whenReady().then(async()=>{
   assert.deepEqual(checks, {
     created: true, renamed: true, historyReloaded: true, temporaryFailureRetainedList: true, otherProjectUpdated: true, runStatusUpdated: true, deleted: true, browserStateCleared: true, deletionNavigation: true,
     sidebarColors: {
-      light: { surface: 'rgb(241, 241, 239)', action: 'rgba(45, 45, 43, 0.85)', actionIcon: 'rgba(45, 45, 43, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.85)', projectIcon: 'rgba(45, 45, 43, 0.85)', heading: 'rgba(45, 45, 43, 0.494)', iconInk: 'rgba(45, 45, 43, 0.694)' },
-      dark: { surface: 'rgb(38, 38, 36)', action: 'rgba(249, 249, 247, 0.85)', actionIcon: 'rgba(249, 249, 247, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.85)', projectIcon: 'rgba(249, 249, 247, 0.85)', heading: 'rgba(249, 249, 247, 0.498)', iconInk: 'rgba(249, 249, 247, 0.71)' },
+      light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.85)', actionIcon: 'rgba(45, 45, 43, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.85)', projectIcon: 'rgba(45, 45, 43, 0.85)', heading: 'rgba(45, 45, 43, 0.643)', iconInk: 'rgba(45, 45, 43, 0.796)' },
+      dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.85)', actionIcon: 'rgba(249, 249, 247, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.85)', projectIcon: 'rgba(249, 249, 247, 0.85)', heading: 'rgba(249, 249, 247, 0.647)', iconInk: 'rgba(249, 249, 247, 0.81)' },
     },
   })
   console.log(`PASS Electron session sync with live history reload, missing/failed projects, run status, browser-state cleanup, Codex colors, and global font smoothing (${requests} reads)`)

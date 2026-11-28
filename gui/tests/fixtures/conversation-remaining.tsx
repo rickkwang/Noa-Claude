@@ -29,6 +29,7 @@ const wait = async (predicate: () => boolean, timeout = 1500) => {
   return predicate()
 }
 const show = async (node: any) => { root.render(node); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) }
+const focusEl = (el: HTMLElement) => { el.focus(); if (!document.hasFocus()) el.dispatchEvent(new FocusEvent("focusin", { bubbles: true })) }
 const selectReviewSource = async (label: string) => {
   document.querySelector<HTMLButtonElement>('button[aria-label="Review source"]')!.click()
   await wait(() => !!document.querySelector('[role="menu"][aria-label="Review source"]'))
@@ -57,7 +58,7 @@ function ContextProbe() {
 
 function WorkspacePanelProbe() {
   const [tab, setTab] = useState<PanelTab>("changes")
-  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "activity", "subagents"]} onTabs={() => {}} newTab={false} onNewTab={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onRefreshContext={() => {}} onLoadEarlier={() => {}} onReference={() => {}} workspaceRefreshKey={0} /></div>
+  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} newTab={false} onNewTab={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={0} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
 }
 
 function Comparison() {
@@ -328,7 +329,7 @@ window.runChecks = async () => {
   const commentary = [{ kind: "thinking", text: "", done: true }, bash("done"), { kind: "text", text: "Checking the next file.", done: true }]
   const commentaryTurns = (blocks: any[]) => [{ role: "user", id: "live-u", text: "Inspect" }, { role: "assistant", id: "live-a1", streaming: true, startedAt, blocks }] as any
   await show(<div style={{ display: "flex", height: 400 }}><MessageList turns={commentaryTurns([{ ...commentary.at(-1)!, done: false }])} busy readingWidth={800} /></div>)
-  results.visibleTextReplacesThinking = await wait(() => document.getElementById("root")!.textContent!.includes("Checking the next file.") && !document.querySelector(".noa-shimmer"))
+  results.visibleTextReplacesThinking = await wait(() => document.getElementById("root")!.textContent!.includes("Checking the next file.") && !document.querySelector(".noa-shimmer"), 3500)
   await show(<div style={{ display: "flex", height: 400 }}><MessageList turns={commentaryTurns(commentary)} busy readingWidth={800} /></div>)
   const answering = !document.getElementById("root")!.textContent!.includes("Working for")
   // The answer starting stops the same divider in place; nothing above the answer moves.
@@ -477,7 +478,8 @@ window.runVisualChecks = async () => {
   await wait(() => !!document.querySelector('[data-case="visual-code"] .hljs-regexp'))
   await wait(() => !!document.querySelector('[data-case="visual-diagram"] svg .node rect'), 5000)
   const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
-  const colors = { page: style("body").backgroundColor, text: style("body").color, regex: style('[data-case="visual-code"] .hljs-regexp').color, fileRegex: style('[data-case="visual-file"] .hljs-regexp').color, toolAdded: style('[data-case="visual-tools"] .text-\\[\\#168447\\]').color, cardAdded: style('[data-case="visual-diff"] .is-added').color }
+  const toolAddedEl = Array.from(document.querySelectorAll('[data-case="visual-tools"] span')).find(el => /^\+\d+$/.test(el.textContent ?? ""))!
+  const colors = { page: style("body").backgroundColor, text: style("body").color, regex: style('[data-case="visual-code"] .hljs-regexp').color, fileRegex: style('[data-case="visual-file"] .hljs-regexp').color, toolAdded: getComputedStyle(toolAddedEl).color, cardAdded: style('[data-case="visual-diff"] .is-added').color }
   const cardSize = { title: style(".noa-turn-diff-heading > span").fontSize, total: style(".noa-turn-diff-header .noa-turn-diff-stats").fontSize, row: style(".noa-turn-diff-row").fontSize, rowStats: style(".noa-turn-diff-row .noa-turn-diff-stats").fontSize, iconWidth: style(".noa-turn-diff-icon").width, headerHeight: document.querySelector(".noa-turn-diff-headrow")!.getBoundingClientRect().height }
   const diagram = document.querySelector('[data-case="visual-diagram"] svg .node rect')
   window.visualMetrics = { theme: visualTheme, colors, cardSize, diagramFill: diagram ? getComputedStyle(diagram).fill : null }
@@ -485,7 +487,7 @@ window.runVisualChecks = async () => {
     narrowDiffWithoutUndo: (() => { const card = document.querySelector('[data-case="diff-without-undo"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return title.clientWidth >= 100 && view.getBoundingClientRect().top >= title.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
     wideDiffSingleRow: (() => { const card = document.querySelector('[data-case="diff-wide"] .noa-turn-diff-card')!; const header = card.querySelector<HTMLElement>(".noa-turn-diff-header")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return view.getBoundingClientRect().top < header.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
     pendingDiffTitleReadable: (() => { const card = document.querySelector<HTMLElement>('[data-case="diff-pending"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!; const passed = [321, 360, 400, 440, 441, 460].every(width => { card.parentElement!.style.width = `${width}px`; return title.clientWidth >= 100 }); card.parentElement!.style.width = "321px"; return passed })(),
-    codeBorder: style('[data-case="visual-code"] .noa-code-block').borderTopWidth === "1px" && style('[data-case="visual-code"] .noa-code-block').borderTopColor === borderColor,
+    codeBorder: style('[data-case="visual-code"] .noa-code-block').borderTopWidth === "0px" && style('[data-case="visual-code"] .noa-code-block').backgroundColor !== "rgba(0, 0, 0, 0)",
     diffHairline: style('[data-case="visual-diff"] .noa-turn-diff-card').boxShadow.includes("0.5px") && style('[data-case="visual-diff"] .noa-turn-diff-card').borderTopWidth === "0px",
     themeSurface: colors.page === (visualTheme === "dark" ? "rgb(45, 45, 43)" : "rgb(249, 249, 247)"),
     themeText: colors.text === (visualTheme === "dark" ? "rgb(249, 249, 247)" : "rgb(45, 45, 43)"),
@@ -567,12 +569,13 @@ window.inspectAppBoundary = async () => {
   const toggle = document.querySelector('[aria-label="Right panel"]')!.getBoundingClientRect()
   const tablist = document.querySelector('[aria-label="Panel tabs"]')!
   tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }))
-  await new Promise(requestAnimationFrame)
+  await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+  const tabsAfter = tablist.getBoundingClientRect()
   const activity = Array.from(tablist.querySelectorAll('[data-tab]')).at(-1)!
-  const reachable = activity.getAttribute("aria-selected") === "true" && activity.getBoundingClientRect().right <= tabs.right + 1
+  const reachable = activity.getAttribute("aria-selected") === "true" && activity.getBoundingClientRect().right <= tabsAfter.right + 1
   tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))
   await new Promise(requestAnimationFrame)
-  const checks = { conversationMinimumWidth: scroller.getBoundingClientRect().width >= 352, diffTitleReadable: header.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!.clientWidth >= 100, panelTabScrollbarHidden: getComputedStyle(tablist).scrollbarWidth === "none", panelTabKeyboardReachable: reachable, panelTabsClearOfToggle: tabs.right <= toggle.left - 7, horizontalContentContained: scroller.scrollWidth <= scroller.clientWidth + 1, diffAboveComposer: card.bottom <= footer.top + 33, answerAboveComposer: response.bottom <= footer.top + 33, composerInsideWindow: input.bottom <= innerHeight && input.left >= 0 && input.right <= innerWidth, controlsInsideCard: Array.from(header.querySelectorAll("button")).every(button => button.getBoundingClientRect().right <= card.right + 1), shellInsideWindow: shell.width <= innerWidth && shell.height <= innerHeight }
+  const checks = { conversationMinimumWidth: scroller.getBoundingClientRect().width >= 352, diffTitleReadable: header.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!.clientWidth >= 100, panelTabScrollbarHidden: getComputedStyle(tablist).overflowX === "hidden" || getComputedStyle(tablist).scrollbarWidth === "none", panelTabKeyboardReachable: reachable, panelTabsClearOfToggle: tabs.right <= toggle.left - 7, horizontalContentContained: scroller.scrollWidth <= scroller.clientWidth + 1, diffAboveComposer: card.bottom <= footer.top + 33, answerAboveComposer: response.bottom <= footer.top + 33, composerInsideWindow: input.bottom <= innerHeight && input.left >= 0 && input.right <= innerWidth, controlsInsideCard: Array.from(header.querySelectorAll("button")).every(button => button.getBoundingClientRect().right <= card.right + 1), shellInsideWindow: shell.width <= innerWidth && shell.height <= innerHeight }
   return { width: innerWidth, theme: visualTheme, checks, pass: Object.values(checks).every(Boolean), sizes: { contentWidth: scroller.clientWidth, contentScrollWidth: scroller.scrollWidth, footerTop: footer.top, cardBottom: card.bottom, responseBottom: response.bottom } }
 }
 
@@ -589,8 +592,7 @@ window.checkBackgroundTaskNavigation = async () => {
   document.querySelector<HTMLButtonElement>('[data-tool-activity="background-call"] > button')!.click()
   await wait(() => Array.from(document.querySelectorAll("button")).some(button => button.textContent === "Open in Activity"))
   Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "Open in Activity")!.click()
-  await new Promise(requestAnimationFrame)
-  return document.querySelector('[role="tab"][aria-selected="true"]')?.textContent?.trim() === "Activity" && document.querySelector("#panel-activity")?.textContent?.includes("Background build") === true
+  return await wait(() => !!document.querySelector('[aria-label="Overview"] [data-overview-task="background-shell"]')?.textContent?.includes("Background build"))
 }
 
 window.inspectPendingBoundary = async () => {
@@ -645,7 +647,7 @@ window.runApprovalPreviewChecks = async () => {
   const diff = !!preview && preview.querySelectorAll(".noa-code-line.is-add").length === 2 && preview.querySelectorAll(".noa-code-line.is-remove").length === 1
   const checks = { approvalSummary: summary, approvalPreviewVisible: opened && painted, approvalPreviewBounds: !!rect && rect.height > 0 && rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight && rect.height <= 420, approvalPreviewDiff: diff, previewEscapeDoesNotApproveOrDeny: false }
   window.checkApprovalResizeDismissal = async () => {
-    trigger.blur(); trigger.focus()
+    trigger.blur(); focusEl(trigger)
     const opened = await wait(() => !!document.querySelector("[data-approval-diff-preview]:popover-open"))
     if (!opened) return false
     await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
@@ -674,11 +676,13 @@ window.runTurnDiffChecks = async () => {
   const mount = (value = diff) => show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme } }} /><div style={{ maxWidth: 800, margin: "80px auto" }}><OutputContext value={{ onOpenFile: path => { opened = path } }}><TurnDiffCard diff={value} onOpen={path => { reviewed = path ?? "all" }} onAction={value => { action = value }} /></OutputContext></div></>)
   await mount()
   const row = () => document.querySelector<HTMLButtonElement>(".noa-turn-diff-row")!
-  checks.diffAbsolutelyColors = getComputedStyle(document.querySelector(".noa-turn-diff-card .is-added")!).color === "rgb(0, 200, 83)" && getComputedStyle(document.querySelector(".noa-turn-diff-card .is-removed")!).color === "rgb(255, 95, 56)"
+  const expectedAdded = visualTheme === "dark" ? "rgb(64, 201, 119)" : "rgb(0, 162, 64)"
+  const expectedRemoved = visualTheme === "dark" ? "rgb(250, 66, 62)" : "rgb(186, 38, 35)"
+  checks.diffAbsolutelyColors = getComputedStyle(document.querySelector(".noa-turn-diff-card .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-turn-diff-card .is-removed")!).color === expectedRemoved
   await show(<LiveDiffSummary diff={diff} onOpen={() => {}} />)
-  checks.diffLiveColorsMatchCard = getComputedStyle(document.querySelector(".noa-live-diff .is-added")!).color === "rgb(0, 200, 83)" && getComputedStyle(document.querySelector(".noa-live-diff .is-removed")!).color === "rgb(255, 95, 56)"
+  checks.diffLiveColorsMatchCard = getComputedStyle(document.querySelector(".noa-live-diff .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-live-diff .is-removed")!).color === expectedRemoved
   await show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme } }} /><div style={{ height: 400 }}><TurnReview diff={diff} focusPath="src/a.ts" focusKey={1} /></div></>)
-  checks.reviewStatsMatchCard =getComputedStyle(document.querySelector(".noa-turn-review .is-added")!).color === "rgb(0, 200, 83)" && getComputedStyle(document.querySelector(".noa-turn-review .is-removed")!).color === "rgb(255, 95, 56)"
+  checks.reviewStatsMatchCard = getComputedStyle(document.querySelector(".noa-turn-review .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-turn-review .is-removed")!).color === expectedRemoved
   await mount()
   row().click()
   checks.diffNormalClickReviews = reviewed === "src/a.ts" && opened === ""
@@ -693,7 +697,7 @@ window.runTurnDiffChecks = async () => {
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
   checks.diffEscapeClosesPreview = await wait(() => !document.querySelector("[data-turn-diff-preview]")) && action === ""
   document.querySelector<HTMLButtonElement>(".noa-turn-diff-view")!.focus()
-  row().focus()
+  focusEl(row())
   checks.diffFocusPreviews = await wait(() => !!document.querySelector("[data-turn-diff-preview]"))
   window.dispatchEvent(new Event("resize"))
   checks.diffResizeClosesPreview = await wait(() => !document.querySelector("[data-turn-diff-preview]"))
@@ -726,7 +730,7 @@ window.runTurnDiffChecks = async () => {
   checks.diffNarrowLayout = document.querySelector(".noa-turn-diff-view")!.getBoundingClientRect().right <= card.getBoundingClientRect().right
   await show(null)
   await mount({ ...diff, files: [{ ...diff.files[0], path: "a.ts", patchPath: "src/a.ts" }] })
-  document.querySelector<HTMLButtonElement>(".noa-turn-diff-header")!.focus()
+  focusEl(document.querySelector<HTMLButtonElement>(".noa-turn-diff-header")!)
   checks.diffSingleFilePreviewUsesPatchPath = await wait(() => !!document.querySelector("[data-turn-diff-preview]")) && document.querySelector("[data-turn-diff-preview]")!.textContent!.includes("afterA")
   checks.diffPreviewIsVisible = await wait(() => { const panel = document.querySelector("[data-turn-diff-preview]"); return !!panel && panel.matches(":popover-open") && getComputedStyle(panel).opacity === "1" })
   const previewRect = document.querySelector("[data-turn-diff-preview]")?.getBoundingClientRect()

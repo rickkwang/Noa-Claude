@@ -109,7 +109,7 @@ export function ConfigurationPage({
       </Section>
       <Section title="Configuration sources">
         {agent.cliSettings ? (
-          agent.cliSettings.sources.length ? (
+          agent.cliSettings.sources?.length ? (
             agent.cliSettings.sources.map(({ source, settings: values }) => (
               <Row
                 key={source}
