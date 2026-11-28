@@ -517,7 +517,7 @@ function SidebarView({
         aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
         className="noa-sidebar-search noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
-        <Magnifier size={16} className="shrink-0" />
+        <Magnifier size={14} className="shrink-0" />
         Search
       </button>
 
@@ -526,7 +526,7 @@ function SidebarView({
         onClick={() => onNewSession()}
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
-        <SquarePen size={16} className="shrink-0" />
+        <SquarePen size={14} className="shrink-0" />
         New task
       </button>
 
@@ -536,7 +536,7 @@ function SidebarView({
         onClick={onSchedule}
         className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${scheduleOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
       >
-        <Clock size={16} className="shrink-0" />
+        <Clock size={14} className="shrink-0" />
         Scheduled
       </button>
 
@@ -547,7 +547,7 @@ function SidebarView({
         onClick={onCustomize}
         className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${customizeOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
       >
-        <SlidersHorizontal size={16} className="shrink-0" />
+        <SlidersHorizontal size={14} className="shrink-0" />
         Customize
       </button>
 
@@ -563,7 +563,7 @@ function SidebarView({
                   className="group flex min-w-0 flex-1 items-center gap-1 pl-[5px] text-chat-sm text-[var(--text-tertiary,#898781)] font-ui"
                 >
                   Pinned
-                  <ChevronRight size={12} className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${pinsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`} />
+                  <ChevronRight size={14} className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${pinsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`} />
                 </button>
               </div>
               <Collapsible open={pinsOpen} duration={300} fade>
@@ -595,7 +595,7 @@ function SidebarView({
               </Collapsible>
             </section>
           )}
-          <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-4 gap-0.5 shrink-0 z-10 mb-1 overflow-visible">
+          <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 mb-1 overflow-visible">
             <button
               type="button"
               aria-expanded={projectsOpen}
@@ -604,7 +604,7 @@ function SidebarView({
             >
               Projects
               <ChevronRight
-                size={12}
+                size={14}
                 className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${projectsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`}
               />
             </button>
@@ -724,7 +724,7 @@ function SidebarView({
           </Collapsible>
           {projects.length > 0 && (
             <section aria-label="Recents" className="mt-2">
-              <div className="group/recents h-[30px] flex items-center pl-[10px] pr-4 gap-0.5">
+              <div className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
                 <button
                   type="button"
                   aria-expanded={!recentsPrefs.collapsed}
@@ -734,7 +734,7 @@ function SidebarView({
                   Recents
                   {/* Expanded, the chevron shows only on hover, as in Codex. */}
                   <ChevronRight
-                    size={12}
+                    size={14}
                     className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${recentsPrefs.collapsed ? "" : "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}
                   />
                   {/* A collapsed list still shows that one of its tasks is working. */}
@@ -920,7 +920,7 @@ function DragOverlay({ drag }: { drag: DragState }) {
       className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-[30px] max-w-80 items-center gap-2 overflow-hidden rounded-lg font-ui text-body"
       style={{ left: drag.left, top: drag.top, paddingLeft: drag.kind === "project" ? 7 : 8, paddingRight: 12 }}
     >
-      {drag.kind === "project" && <Folder size={16} className="shrink-0" />}
+      {drag.kind === "project" && <Folder size={14} className="shrink-0" />}
       <span className="min-w-0 truncate">{drag.label}</span>
     </div>,
     document.body,
@@ -987,9 +987,9 @@ function ProjectRow({
         {/* A 16px folder icon in the row ink, centred on the New task icon's column so names line up
             with the search and New task labels. Open folders swap to the open shape. */}
         {open ? (
-          <FolderOpen size={16} className="shrink-0" />
+          <FolderOpen size={14} className="shrink-0" />
         ) : (
-          <Folder size={16} className="shrink-0" />
+          <Folder size={14} className="shrink-0" />
         )}
         <span
           className={`min-w-0 flex-1 truncate text-body ${project.missing ? "text-[var(--sidebar-text-muted,#898781)] line-through" : ""}`}
@@ -1014,7 +1014,7 @@ function ProjectRow({
             }}
             className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
           >
-            <MoreHorizontal size={16} />
+            <MoreHorizontal size={14} />
           </button>
           {menu && (
             <PopupMenu
@@ -1045,7 +1045,7 @@ function ProjectRow({
               }}
               className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
             >
-              <SquarePen size={13} />
+              <SquarePen size={14} />
             </button>
           )}
         </span>
@@ -1230,7 +1230,7 @@ function SessionRow({
               const trigger = event.currentTarget
               setMenu((current) => (current ? undefined : { anchor: anchorBelow(trigger), trigger }))
             }}
-            className={`flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press ${
+            className={`flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press translate-x-1 ${
               status
                 // Collapsed to nothing while hidden so the status dot sits at the row's edge, not left of an invisible button.
                 ? "-ml-1 w-0 overflow-hidden opacity-0 group-hover:ml-0 group-hover:w-6 group-hover:opacity-100 group-focus-within:ml-0 group-focus-within:w-6 group-focus-within:opacity-100 aria-expanded:ml-0 aria-expanded:w-6 aria-expanded:opacity-100"
