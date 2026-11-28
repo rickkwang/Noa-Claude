@@ -65,11 +65,6 @@ import {
   isSourceInBlocklist,
 } from './marketplaceHelpers.js'
 import {
-  OFFICIAL_MARKETPLACE_NAME,
-  OFFICIAL_MARKETPLACE_SOURCE,
-} from './officialMarketplace.js'
-import { fetchOfficialMarketplaceFromGcs } from './officialMarketplaceGcs.js'
-import {
   deletePluginDataDir,
   getPluginSeedDirs,
   getPluginsDirectory,
@@ -94,34 +89,6 @@ import {
 type LoadedPluginMarketplace = {
   marketplace: PluginMarketplace
   cachePath: string
-}
-
-const LEGACY_OFFICIAL_MARKETPLACE_REPOS = new Set([
-  'anthropics/claude-plugins-official',
-  'rickkwang/Noa-Claude',
-])
-
-function normalizeKnownMarketplacesConfig(
-  config: KnownMarketplacesConfig,
-): KnownMarketplacesConfig {
-  const entry = config[OFFICIAL_MARKETPLACE_NAME]
-  if (
-    entry?.source.source === 'github' &&
-    LEGACY_OFFICIAL_MARKETPLACE_REPOS.has(entry.source.repo)
-  ) {
-    return {
-      ...config,
-      [OFFICIAL_MARKETPLACE_NAME]: {
-        ...entry,
-        source: OFFICIAL_MARKETPLACE_SOURCE,
-      },
-    }
-  }
-  return config
-}
-
-function isOfficialMarketplaceExternalRefreshEnabled(): boolean {
-  return isEnvTruthy(process.env.CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE)
 }
 
 /**
@@ -183,38 +150,10 @@ export type DeclaredMarketplace = {
 /**
  * Get declared marketplace intent from merged settings and --add-dir sources.
  * This is what SHOULD exist — used by the reconciler to find gaps.
- *
- * The official marketplace is implicitly declared with `sourceIsFallback: true`
- * when any enabled plugin references it.
  */
 export function getDeclaredMarketplaces(): Record<string, DeclaredMarketplace> {
-  const implicit: Record<string, DeclaredMarketplace> = {}
-
-  // Only the official marketplace can be implicitly declared — it's the one
-  // built-in source we know. Other marketplaces have no default source to inject.
-  // Explicitly-disabled entries (value: false) don't count.
-  const enabledPlugins = {
-    ...getAddDirEnabledPlugins(),
-    ...(getInitialSettings().enabledPlugins ?? {}),
-  }
-  for (const [pluginId, value] of Object.entries(enabledPlugins)) {
-    if (
-      value &&
-      parsePluginIdentifier(pluginId).marketplace === OFFICIAL_MARKETPLACE_NAME
-    ) {
-      implicit[OFFICIAL_MARKETPLACE_NAME] = {
-        source: OFFICIAL_MARKETPLACE_SOURCE,
-        sourceIsFallback: true,
-      }
-      break
-    }
-  }
-
-  // Lowest precedence: implicit < --add-dir < merged settings.
-  // An explicit extraKnownMarketplaces entry for claude-plugins-official
-  // in --add-dir or settings wins.
+  // Lowest precedence: --add-dir < merged settings.
   return {
-    ...implicit,
     ...getAddDirExtraMarketplaces(),
     ...(getInitialSettings().extraKnownMarketplaces ?? {}),
   }
@@ -307,7 +246,7 @@ export async function loadKnownMarketplacesConfig(): Promise<KnownMarketplacesCo
       })
       throw new ConfigParseError(errorMsg, configFile, data)
     }
-    return normalizeKnownMarketplacesConfig(parsed.data)
+    return parsed.data
   } catch (error) {
     if (isENOENT(error)) {
       return {}
@@ -355,8 +294,7 @@ export async function loadKnownMarketplacesConfigSafe(): Promise<KnownMarketplac
 export async function saveKnownMarketplacesConfig(
   config: KnownMarketplacesConfig,
 ): Promise<void> {
-  const normalized = normalizeKnownMarketplacesConfig(config)
-  const parsed = KnownMarketplacesFileSchema().safeParse(normalized)
+  const parsed = KnownMarketplacesFileSchema().safeParse(config)
   const configFile = getKnownMarketplacesFile()
 
   if (!parsed.success) {
@@ -2370,36 +2308,6 @@ export async function refreshAllMarketplaces(): Promise<void> {
     if (entry.source.source === 'settings') {
       continue
     }
-    // inc-5046: same GCS intercept as refreshMarketplace() — bulk update
-    // hits this path on `noa plugin marketplace update` (no name arg).
-    if (name === OFFICIAL_MARKETPLACE_NAME) {
-      if (!isOfficialMarketplaceExternalRefreshEnabled()) {
-        logForDebugging(
-          `Skipping official marketplace bulk refresh: official marketplace is disabled`,
-        )
-        continue
-      }
-      const sha = await fetchOfficialMarketplaceFromGcs(
-        entry.installLocation,
-        getMarketplacesCacheDir(),
-      )
-      if (sha !== null) {
-        config[name]!.lastUpdated = new Date().toISOString()
-        continue
-      }
-      if (
-        !getFeatureValue_CACHED_MAY_BE_STALE(
-          'tengu_plugin_official_mkt_git_fallback',
-          true,
-        )
-      ) {
-        logForDebugging(
-          `Skipping official marketplace bulk refresh: GCS failed, git fallback disabled`,
-        )
-        continue
-      }
-      // fall through to git
-    }
     try {
       const { cachePath } = await loadAndCacheMarketplace(entry.source)
       config[name]!.lastUpdated = new Date().toISOString()
@@ -2490,49 +2398,6 @@ export async function refreshMarketplace(
             `Run: noa plugin marketplace remove "${name}" and re-add it.`,
         )
       }
-    }
-
-    // inc-5046: official marketplace fetches from a GCS mirror instead of
-    // git-cloning GitHub. Special-cased by NAME (not a new source type) so
-    // no data migration is needed — existing known_marketplaces.json entries
-    // still say source:'github', which is true (GCS is a mirror).
-    if (name === OFFICIAL_MARKETPLACE_NAME) {
-      if (!isOfficialMarketplaceExternalRefreshEnabled()) {
-        throw new Error(
-          'Official marketplace refresh is disabled. Set CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE=1 to enable external marketplace refresh.',
-        )
-      }
-      const sha = await fetchOfficialMarketplaceFromGcs(
-        installLocation,
-        getMarketplacesCacheDir(),
-      )
-      if (sha !== null) {
-        config[name] = { ...entry, lastUpdated: new Date().toISOString() }
-        await saveKnownMarketplacesConfig(config)
-        return
-      }
-      // GCS failed — fall through to git ONLY if the kill-switch allows.
-      // Default true (backend write perms are pending as of inc-5046); flip
-      // to false via GrowthBook once the backend is confirmed live so new
-      // clients NEVER hit GitHub for the official marketplace.
-      if (
-        !getFeatureValue_CACHED_MAY_BE_STALE(
-          'tengu_plugin_official_mkt_git_fallback',
-          true,
-        )
-      ) {
-        // Throw, don't return — every other failure path in this function
-        // throws, and callers like ManageMarketplaces.tsx:259 increment
-        // updatedCount on any non-throwing return. A silent return would
-        // report "Updated 1 marketplace" when nothing was refreshed.
-        throw new Error(
-          'Official marketplace GCS fetch failed and git fallback is disabled',
-        )
-      }
-      logForDebugging('Official marketplace GCS failed; falling back to git', {
-        level: 'warn',
-      })
-      // ...falls through to source.source === 'github' branch below
     }
 
     // Update based on source type

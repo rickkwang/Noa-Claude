@@ -26,7 +26,6 @@ import { getPluginErrorMessage } from '../../types/plugin.js'
 import { errorMessage } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js'
-import { getInstallCounts } from '../../utils/plugins/installCounts.js'
 import {
   isPluginInstalled,
   loadInstalledPluginsV2,
@@ -97,13 +96,14 @@ export function _formatAvailablePluginsWarningForTesting(
 export async function _loadAvailablePluginsForTesting(
   deps?: {
     loadConfig?: typeof loadKnownMarketplacesConfig
-    loadInstallCounts?: typeof getInstallCounts
+    loadInstallCounts?: () => Promise<Map<string, number> | undefined>
     loadMarketplaces?: typeof loadMarketplacesWithGracefulDegradation
     isPluginInstalledFn?: typeof isPluginInstalled
   },
 ): Promise<{ available: AvailablePluginEntry[]; warning?: string }> {
   const loadConfig = deps?.loadConfig ?? loadKnownMarketplacesConfig
-  const loadInstallCounts = deps?.loadInstallCounts ?? getInstallCounts
+  const loadInstallCounts =
+    deps?.loadInstallCounts ?? (async () => undefined)
   const loadMarketplaces =
     deps?.loadMarketplaces ?? loadMarketplacesWithGracefulDegradation
   const isInstalled = deps?.isPluginInstalledFn ?? isPluginInstalled
@@ -128,7 +128,7 @@ export async function _loadAvailablePluginsForTesting(
     }
   }
 
-  let installCounts: Awaited<ReturnType<typeof getInstallCounts>> = undefined
+  let installCounts: Map<string, number> | undefined = undefined
   try {
     installCounts = await loadInstallCounts()
   } catch (error) {

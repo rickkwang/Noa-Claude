@@ -21,7 +21,6 @@ import {
   getDeclaredMarketplaces,
   registerSeedMarketplaces,
 } from './marketplaceManager.js'
-import { detectAndUninstallDelistedPlugins } from './pluginBlocklist.js'
 import { clearPluginCache } from './pluginLoader.js'
 import { reconcileMarketplaces } from './reconciler.js'
 import {
@@ -147,13 +146,6 @@ export async function installPluginsForHeadless(): Promise<boolean> {
     // still sync marketplace data that may have been cloned in a previous run.
     if (zipCacheMode) {
       await syncMarketplacesToZipCache()
-    }
-
-    // Delisting enforcement
-    const newlyDelisted = await detectAndUninstallDelistedPlugins()
-    metrics.delisted_count = newlyDelisted.length
-    if (newlyDelisted.length > 0) {
-      pluginsChanged = true
     }
 
     if (pluginsChanged) {

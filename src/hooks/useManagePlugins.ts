@@ -19,7 +19,6 @@ import { getPluginCommands } from '../utils/plugins/loadPluginCommands.js'
 import { loadPluginHooks } from '../utils/plugins/loadPluginHooks.js'
 import { loadPluginLspServers } from '../utils/plugins/lspPluginIntegration.js'
 import { loadPluginMcpServers } from '../utils/plugins/mcpPluginIntegration.js'
-import { detectAndUninstallDelistedPlugins } from '../utils/plugins/pluginBlocklist.js'
 import { getFlaggedPlugins } from '../utils/plugins/pluginFlagging.js'
 import { loadAllPlugins } from '../utils/plugins/pluginLoader.js'
 
@@ -53,9 +52,6 @@ export function useManagePlugins({
     try {
       // Load all plugins - capture errors array
       const { enabled, disabled, errors } = await loadAllPlugins()
-
-      // Detect delisted plugins, auto-uninstall them, and record as flagged.
-      await detectAndUninstallDelistedPlugins()
 
       // Notify if there are flagged plugins pending dismissal
       const flagged = getFlaggedPlugins()

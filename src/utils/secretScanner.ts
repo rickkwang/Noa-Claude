@@ -1,28 +1,15 @@
-// @ts-nocheck
 /**
- * Client-side secret scanner for team memory (PSR M22174).
+ * Local secret scanner for Noa Claude file-write protection.
  *
- * Scans content for credentials before upload so secrets never leave the
- * user's machine. Uses a curated subset of high-confidence rules from
- * gitleaks (https://github.com/gitleaks/gitleaks, MIT license) — only
- * rules with distinctive prefixes that have near-zero false-positive
- * rates are included. Generic keyword-context rules are omitted.
- *
- * Rule IDs and regexes sourced directly from the public gitleaks config:
- * https://github.com/gitleaks/gitleaks/blob/master/config/gitleaks.toml
- *
- * JS regex notes:
- *   - gitleaks uses Go regex; inline (?i) and mode groups (?-i:...) are
- *     not portable to JS. Affected rules are rewritten with explicit
- *     character classes ([a-zA-Z0-9] instead of (?i)[a-z0-9]).
- *   - Trailing boundary alternations like (?:[\x60'"\s;]|\\[nr]|$) from
- *     Go regex are kept (JS $ matches end-of-string in default mode).
+ * Scans content for high-confidence credentials using a curated subset of
+ * distinctive-prefix rules from gitleaks (MIT license) so false-positive rates
+ * stay near zero. Generic keyword-context rules are omitted.
  */
 
-import { capitalize } from '../../utils/stringUtils.js'
+import { capitalize } from './stringUtils.js'
 
 type SecretRule = {
-  /** Gitleaks rule ID (kebab-case), used in labels and analytics */
+  /** Gitleaks rule ID (kebab-case), used in labels */
   id: string
   /** Regex source, lazily compiled on first scan */
   source: string
@@ -37,13 +24,7 @@ export type SecretMatch = {
   label: string
 }
 
-// ─── Curated rules ──────────────────────────────────────────────
-// High-confidence patterns from gitleaks with distinctive prefixes.
-// Ordered roughly by likelihood of appearing in dev-team content.
-
-// Anthropic API key prefix, assembled at runtime so the literal byte
-// sequence isn't present in the external bundle. join() is not
-// constant-folded by the minifier.
+// Assembled at runtime so literal key prefixes do not appear verbatim in bundles.
 const ANT_KEY_PFX = ['sk', 'ant', 'api'].join('-')
 
 const SECRET_RULES: SecretRule[] = [
@@ -87,7 +68,6 @@ const SECRET_RULES: SecretRule[] = [
   },
   {
     id: 'huggingface-access-token',
-    // gitleaks: hf_(?i:[a-z]{34}) → JS: hf_[a-zA-Z]{34}
     source: '\\b(hf_[a-zA-Z]{34})(?:[\\x60\'"\\s;]|\\\\[nr]|$)',
   },
 
@@ -141,7 +121,6 @@ const SECRET_RULES: SecretRule[] = [
   },
   {
     id: 'sendgrid-api-token',
-    // gitleaks: SG\.(?i)[a-z0-9=_\-\.]{66} → JS: case-insensitive via flag
     source: '\\b(SG\\.[a-zA-Z0-9=_\\-.]{66})(?:[\\x60\'"\\s;]|\\\\[nr]|$)',
   },
 
@@ -160,8 +139,6 @@ const SECRET_RULES: SecretRule[] = [
   },
   {
     id: 'hashicorp-tf-api-token',
-    // gitleaks: (?i)[a-z0-9]{14}\.(?-i:atlasv1)\.[a-z0-9\-_=]{60,70}
-    // → JS: case-insensitive hex+alnum prefix, literal "atlasv1", case-insensitive suffix
     source: '[a-zA-Z0-9]{14}\\.atlasv1\\.[a-zA-Z0-9\\-_=]{60,70}',
   },
   {
@@ -170,7 +147,6 @@ const SECRET_RULES: SecretRule[] = [
   },
   {
     id: 'postman-api-token',
-    // gitleaks: PMAK-(?i)[a-f0-9]{24}\-[a-f0-9]{34} → JS: use [a-fA-F0-9]
     source:
       '\\b(PMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34})(?:[\\x60\'"\\s;]|\\\\[nr]|$)',
   },
@@ -224,7 +200,6 @@ const SECRET_RULES: SecretRule[] = [
   },
 ]
 
-// Lazily compiled pattern cache — compile once on first scan.
 let compiledRules: Array<{ id: string; re: RegExp }> | null = null
 
 function getCompiledRules(): Array<{ id: string; re: RegExp }> {
@@ -237,12 +212,7 @@ function getCompiledRules(): Array<{ id: string; re: RegExp }> {
   return compiledRules
 }
 
-/**
- * Convert a gitleaks rule ID (kebab-case) to a human-readable label.
- * e.g., "github-pat" → "GitHub PAT", "aws-access-token" → "AWS Access Token"
- */
 function ruleIdToLabel(ruleId: string): string {
-  // Words where the canonical capitalization differs from title case
   const specialCase: Record<string, string> = {
     aws: 'AWS',
     gcp: 'GCP',
@@ -295,23 +265,20 @@ export function scanForSecrets(content: string): SecretMatch[] {
   return matches
 }
 
-/**
- * Redact any matched secrets in-place with [REDACTED].
- * Unlike scanForSecrets, this returns the content with spans replaced
- * so the surrounding text can still be written to disk safely.
- */
 let redactRules: RegExp[] | null = null
 
+/**
+ * Redact any matched secrets in-place with [REDACTED].
+ */
 export function redactSecrets(content: string): string {
   redactRules ??= SECRET_RULES.map(
     r => new RegExp(r.source, (r.flags ?? '').replace('g', '') + 'g'),
   )
+  let result = content
   for (const re of redactRules) {
-    // Replace only the captured group, not the full match — patterns include
-    // boundary chars (space, quote, ;) outside the group that must survive.
-    content = content.replace(re, (match, g1) =>
+    result = result.replace(re, (match, g1) =>
       typeof g1 === 'string' ? match.replace(g1, '[REDACTED]') : '[REDACTED]',
     )
   }
-  return content
+  return result
 }

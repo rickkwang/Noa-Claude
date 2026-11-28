@@ -6,7 +6,6 @@ import { c as _c } from "react/compiler-runtime";
  */
 /* eslint-disable custom-rules/no-process-exit -- CLI subcommand handlers intentionally exit */
 
-import { cwd } from 'process';
 import React from 'react';
 import { WelcomeV2 } from '../../components/LogoV2/WelcomeV2.js';
 import type { Root } from '../../ink.js';
@@ -48,23 +47,14 @@ export async function setupTokenHandler(root: Root): Promise<void> {
   process.exit(0);
 }
 
-export async function installHandler(target: string | undefined, options: {
+export async function installHandler(_target: string | undefined, _options: {
   force?: boolean;
 }): Promise<void> {
-  const {
-    setup
-  } = await import('../../setup.js');
-  await setup(cwd(), 'default', false, false, undefined, false);
-  const {
-    install
-  } = await import('../../commands/install.js');
-  await new Promise<void>(resolve => {
-    const args: string[] = [];
-    if (target) args.push(target);
-    if (options.force) args.push('--force');
-    void install.call(result => {
-      void resolve();
-      process.exit(result.includes('failed') ? 1 : 0);
-    }, {}, args);
-  });
+  const { NOA_CURL_INSTALL_COMMAND } = await import('../../utils/distribution.js');
+  console.log(
+    `Self-install from upstream release buckets is not used in Noa Claude.\n` +
+    `Install via:\n  ${NOA_CURL_INSTALL_COMMAND}\n` +
+    `Or build locally from source with:\n  bun run compile`,
+  );
+  process.exit(0);
 }
