@@ -1541,15 +1541,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         className={`noa-content-surface ${moving ? "" : "transition-[left,border-radius,border-left-color] duration-500 ease-in-out"}`}
         style={{ left: sidebarWidth }}
       />
-      {/* One titlebar rule across both columns; shown only while the outer right panel is open in single-pane mode. */}
-      {outerRightOpen && !customizeOpen && (
-        <div
-          aria-hidden="true"
-          data-titlebar-divider
-          className={`pointer-events-none absolute z-40 h-[0.5px] bg-[var(--divider-subtle,#E6E2DA)] ${moving ? "" : "transition-[left] duration-500 ease-in-out"}`}
-          style={{ top: 43.5, left: !isNewTask ? sidebarWidth : `calc(100% - ${rightWidth}px)`, right: 0 }}
-        />
-      )}
       {outerRightOpen && !customizeOpen && (
         <ResizeHandle
           label="Resize right panel"
