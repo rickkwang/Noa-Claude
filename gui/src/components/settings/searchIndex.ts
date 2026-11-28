@@ -114,6 +114,7 @@ export function buildSettingsSearchIndex({
         { label: "Output width", keywords: ["compact", "comfortable", "wide", "reading width"] },
         { label: "Reduce motion", keywords: ["animations", "transitions"] },
         { label: "Pointer cursors" },
+        { label: "Muse avatar", keywords: ["avatar", "import", "profile picture", "animation"] },
         { label: "Reset appearance", keywords: ["restore", "default"] },
       ],
     },

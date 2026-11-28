@@ -84,6 +84,7 @@ export interface ProviderInfo {
 }
 
 export interface AccountInfo {
+  displayName?: string
   email?: string
   organization?: string
   subscriptionType?: string

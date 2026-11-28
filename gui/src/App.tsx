@@ -23,6 +23,7 @@ import {
   type SessionSummary,
 } from "./api"
 import { greetingFor } from "./lib/mascotGreeting"
+import { AgentAvatar } from "./components/AgentAvatar"
 import { AddProjectDialog } from "./components/AddProjectDialog"
 import { useConfirm } from "./components/ConfirmDialog"
 import { openPath } from "./components/FileMenu"
@@ -1999,6 +2000,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 />
               </div>
             </div>
+            <AgentAvatar
+              inset={overviewDockInset}
+              reduceMotion={settings.appearance.motion === "reduced"}
+              // A Claude subscription session goes by its account name; anything else by the git user name.
+              name={(state.account?.subscriptionType && state.account.displayName) || userName}
+              clip={state.permissions.length || state.elicitations.length ? "still"
+                : !state.busy ? "idle"
+                : state.turns.some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "tool" && block.status === "running" && /^(Write|Edit|NotebookEdit)$/.test(block.name))) ? "making_something"
+                : "working"}
+            />
             <OverviewPanel
               state={state}
               cwd={session.cwd}

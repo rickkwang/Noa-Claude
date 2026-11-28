@@ -193,7 +193,7 @@ import {
   type PromptVariant,
 } from 'src/services/PromptSuggestion/promptSuggestion.js'
 import { getLastCacheSafeParams } from 'src/utils/forkedAgent.js'
-import { getAccountInformation, isAnthropicAuthEnabled } from 'src/utils/auth.js'
+import { getAccountInformation, getOauthAccountInfo, isAnthropicAuthEnabled } from 'src/utils/auth.js'
 import { OAuthService } from 'src/services/oauth/index.js'
 import { installOAuthTokens } from 'src/cli/handlers/auth.js'
 import { getAPIProvider } from 'src/utils/model/providers.js'
@@ -2950,6 +2950,7 @@ function runHeadlessStreaming(
       providers: await listProviderChoices(),
       model: getMainLoopModel(),
       account: {
+        displayName: accountInfo?.subscription ? getOauthAccountInfo()?.displayName : undefined,
         email: accountInfo?.email,
         organization: accountInfo?.organization,
         subscriptionType: accountInfo?.subscription,
@@ -5057,6 +5058,7 @@ async function handleInitializeRequest(
     models: modelInfos,
     providers: await listProviderChoices(),
     account: {
+      displayName: accountInfo?.subscription ? getOauthAccountInfo()?.displayName : undefined,
       email: accountInfo?.email,
       organization: accountInfo?.organization,
       subscriptionType: accountInfo?.subscription,

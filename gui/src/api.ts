@@ -38,6 +38,23 @@ export async function fetchSessions(cwd: string | undefined, signal?: AbortSigna
   return (await response.json()) as SessionSummary[]
 }
 
+export interface AvatarState {
+  museAvailable: boolean
+  version: number | null
+  clips: number
+}
+
+/** Fired on the window after the avatar is imported or removed. */
+export const AVATAR_CHANGED = "noa:avatar-changed"
+
+export async function avatarRequest(method?: "POST" | "DELETE"): Promise<AvatarState> {
+  const response = await fetch("/api/avatar", { method })
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  if (method) window.dispatchEvent(new Event(AVATAR_CHANGED))
+  return body as AvatarState
+}
+
 export async function fetchProjects(): Promise<ProjectInfo[]> {
   const response = await fetch("/api/projects")
   return response.ok ? ((await response.json()) as ProjectInfo[]) : []

@@ -5,6 +5,7 @@ import type { ServerWebSocket } from "bun"
 import { SESSION_ID, deleteSession, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
 import { addProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
+import { avatarFile, avatarRequest } from "./avatar"
 import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
@@ -310,6 +311,8 @@ Bun.serve<BridgeSocketData>({
       return route.handler({ req, url, cwd, server })
     }
 
+    if (url.pathname === "/api/avatar") return avatarRequest(req.method)
+    if (url.pathname.startsWith("/api/avatar/")) return avatarFile(req, url.pathname.slice("/api/avatar/".length))
     if (url.pathname === "/api/projects") {
       if (!["GET", "POST", "DELETE"].includes(req.method)) return json({ error: "Method not allowed" }, 405)
       return projectsRequest(req, url)

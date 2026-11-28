@@ -1087,6 +1087,7 @@ export const ModelInfoSchema = lazySchema(() =>
 export const AccountInfoSchema = lazySchema(() =>
   z
     .object({
+      displayName: z.string().optional(),
       email: z.string().optional(),
       organization: z.string().optional(),
       subscriptionType: z.string().optional(),
