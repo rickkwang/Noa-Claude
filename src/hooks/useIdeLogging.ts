@@ -23,7 +23,6 @@ export function useIdeLogging(mcpClients: MCPServerConnection[]): void {
       return
     }
 
-    // Find the IDE client from the MCP clients list
     const ideClient = getConnectedIdeClient(mcpClients)
     if (ideClient) {
       // Register the log event handler

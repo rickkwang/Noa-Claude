@@ -1,6 +1,4 @@
-// Pure comparison of two bridge run-list polls, kept free of Electron so it can be tested.
-// Compares the previous poll with the current run list and returns what to announce.
-// `previous` is null on the first poll: runs that already exist are not announced.
+// A null previous poll seeds the baseline without announcing existing runs.
 function diffRuns(previous, runs) {
   const next = new Map()
   const notices = []

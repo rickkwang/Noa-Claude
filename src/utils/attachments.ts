@@ -4204,7 +4204,6 @@ async function getTeammateMailboxAttachments(
           `[SwarmMailbox] Processing shutdown_approved from ${teammateToRemove}`,
         )
 
-        // Find the teammate ID by name
         const teammateId = appState.teamContext?.teammates
           ? Object.entries(appState.teamContext.teammates).find(
               ([, t]) => t.name === teammateToRemove,

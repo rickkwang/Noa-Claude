@@ -91,7 +91,6 @@ export function applyPermissionUpdate(
         `Applying permission update: Adding ${update.rules.length} ${update.behavior} rule(s) to destination '${update.destination}': ${jsonStringify(ruleStrings)}`,
       )
 
-      // Determine which collection to update based on behavior
       const ruleKind =
         update.behavior === 'allow'
           ? 'alwaysAllowRules'
@@ -119,7 +118,6 @@ export function applyPermissionUpdate(
         `Replacing all ${update.behavior} rules for destination '${update.destination}' with ${update.rules.length} rule(s): ${jsonStringify(ruleStrings)}`,
       )
 
-      // Determine which collection to update based on behavior
       const ruleKind =
         update.behavior === 'allow'
           ? 'alwaysAllowRules'
@@ -161,7 +159,6 @@ export function applyPermissionUpdate(
         `Applying permission update: Removing ${update.rules.length} ${update.behavior} rule(s) from source '${update.destination}': ${jsonStringify(ruleStrings)}`,
       )
 
-      // Determine which collection to update based on behavior
       const ruleKind =
         update.behavior === 'allow'
           ? 'alwaysAllowRules'

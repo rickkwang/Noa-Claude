@@ -74,7 +74,6 @@ export async function seedBundledChangelogCache(): Promise<void> {
 
   const cachePath = getChangelogCachePath()
 
-  // Ensure cache directory exists
   await mkdir(dirname(cachePath), { recursive: true })
 
   // Write bundled release notes to cache file

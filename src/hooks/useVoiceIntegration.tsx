@@ -649,7 +649,7 @@ export function useVoiceKeybindingHandler({
 
   // Backward-compat bridge: REPL.tsx doesn't yet wire handleKeyDown to
   // <Box onKeyDown>. Subscribe via useInput and adapt InputEvent →
-  // KeyboardEvent until the consumer is migrated (separate PR).
+  // KeyboardEvent until the consumer passes handleKeyDown directly.
   // TODO(onKeyDown-migration): remove once REPL passes handleKeyDown.
   useInput((_input, _key, event) => {
     const kbEvent = new KeyboardEvent(event.keypress);

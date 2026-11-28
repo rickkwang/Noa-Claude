@@ -31,14 +31,7 @@ import { sleep } from '../utils/sleep.js'
 
 const DEFAULT_STT_LANGUAGE = 'en'
 
-// Maps language names (English and native) to BCP-47 codes supported by
-// the voice_stream Deepgram backend.  Keys must be lowercase.
-//
-// This list must be a SUBSET of the server-side supported_language_codes
-// allowlist (GrowthBook: speech_to_text_voice_stream_config).
-// If the CLI sends a code the server rejects, the WebSocket closes with
-// 1008 "Unsupported language" and voice breaks.  Unsupported languages
-// fall back to DEFAULT_STT_LANGUAGE so recording still works.
+// Keys are lowercase because normalization folds the input before lookup.
 const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
   english: 'en',
   chinese: 'zh',
@@ -93,8 +86,6 @@ const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
   norsk: 'no',
 }
 
-// Subset of the GrowthBook speech_to_text_voice_stream_config allowlist.
-// Sending a code not in the server allowlist closes the connection.
 const SUPPORTED_LANGUAGE_CODES = new Set([
   'en',
   'zh',
@@ -119,11 +110,7 @@ const SUPPORTED_LANGUAGE_CODES = new Set([
   'no',
 ])
 
-// Normalize a language preference string (from settings.language) to a
-// BCP-47 code supported by the voice_stream endpoint.  Returns the
-// default language if the input cannot be resolved.  When the input is
-// non-empty but unsupported, fellBackFrom is set to the original input so
-// callers can surface a warning.
+// Preserve unsupported non-empty input in fellBackFrom so callers can warn about the fallback.
 export function normalizeLanguageForSTT(language: string | undefined): {
   code: string
   fellBackFrom?: string
@@ -178,7 +165,7 @@ const REPEAT_FALLBACK_MS = 600
 export const FIRST_PRESS_FALLBACK_MS = 2000
 
 // How long (ms) to keep a focus-mode session alive without any speech
-// before tearing it down to free the WebSocket connection. Re-arms on
+// before tearing it down to release the recognizer. Re-arms on
 // the next focus cycle (blur → refocus).
 const FOCUS_SILENCE_TIMEOUT_MS = 5_000
 
@@ -237,17 +224,13 @@ export function useVoice({
   const recordingStartRef = useRef(0)
   // Incremented on each startRecordingSession(). Callbacks capture their
   // generation and bail if a newer session has started — prevents a zombie
-  // slow-connecting WS from an abandoned session from overwriting
+  // late connection from an abandoned session from overwriting
   // connectionRef mid-way through the next session.
   const sessionGenRef = useRef(0)
   // True if the early-error retry fired during this session.
   // Tracked for the tengu_voice_recording_completed analytics event.
   const retryUsedRef = useRef(false)
-  // Full audio captured this session, kept for silent-drop replay. ~1% of
-  // sessions get a sticky-broken CE pod that accepts audio but returns zero
-  // transcripts (anthropics/anthropic#287008 session-sticky variant); when
-  // finalize() resolves via no_data_timeout with hadAudioSignal=true, we
-  // replay the buffer on a fresh WS once. Bounded: 32KB/s × ~60s max ≈ 2MB.
+  // Keep the original audio for one replay if finalization returns no data.
   const fullAudioRef = useRef<Buffer[]>([])
   const silentDropRetriedRef = useRef(false)
   // Bumped when the early-error retry is scheduled. Captured per
@@ -289,7 +272,7 @@ export function useVoice({
   const cleanup = useCallback((): void => {
     // Stale any in-flight session (main connection isStale(), replay
     // isStale(), finishRecording continuation). Without this, disabling
-    // voice during the replay window lets the stale replay open a WS,
+    // voice during the replay window lets the stale replay open a connection,
     // accumulate transcript, and inject it after voice was torn down.
     sessionGenRef.current++
     if (cleanupTimerRef.current) {
@@ -341,7 +324,7 @@ export function useVoice({
     focusTriggeredRef.current = false
     updateState('processing')
     voiceModule?.stopRecording()
-    // Capture duration BEFORE the finalize round-trip so that the WebSocket
+    // Capture duration BEFORE the finalize round-trip so that the recognition
     // wait time is not included (otherwise a quick tap looks like > 2s).
     // All ref-backed values are captured here, BEFORE the async boundary —
     // a keypress during the finalize wait can start a new session and reset
@@ -351,10 +334,7 @@ export function useVoice({
     const hadAudioSignal = hasAudioSignalRef.current
     const retried = retryUsedRef.current
     const focusFlushedChars = focusFlushedCharsRef.current
-    // wsConnected distinguishes "backend received audio but dropped it" (the
-    // bug backend PR #287008 fixes) from "WS handshake never completed" —
-    // in the latter case audio is still in audioBuffer, never reached the
-    // server, but hasAudioSignalRef is already true from ambient noise.
+    // Audio detected before readiness does not mean the recognizer received it.
     const wsConnected = everConnectedRef.current
     // Capture generation BEFORE the .then() — if a new session starts during
     // the finalize wait, sessionGenRef has already advanced by the time the
@@ -364,9 +344,7 @@ export function useVoice({
     const isStale = () => sessionGenRef.current !== myGen
     logForDebugging('[voice] Recording stopped')
 
-    // Send finalize and wait for the WebSocket to close before reading the
-    // accumulated transcript.  The close handler promotes any unreported
-    // interim text to final, so we must wait for it to fire.
+    // Await finalization before reading transcript state so the final callback can update it.
     const finalizePromise: Promise<FinalizeSource | undefined> =
       connectionRef.current
         ? connectionRef.current.finalize()
@@ -375,12 +353,7 @@ export function useVoice({
     void finalizePromise
       .then(async finalizeSource => {
         if (isStale()) return
-        // Silent-drop replay: when the server accepted audio (wsConnected),
-        // the mic captured real signal (hadAudioSignal), but finalize timed
-        // out with zero transcript — the ~1% session-sticky CE-pod bug.
-        // Replay the buffered audio on a fresh connection once. A 250ms
-        // backoff clears the same-pod rapid-reconnect race (same gap as the
-        // early-error retry path below).
+        // Replay once if a connected recognizer saw audio but returned no data.
         if (
           finalizeSource === 'no_data_timeout' &&
           hadAudioSignal &&
@@ -464,15 +437,7 @@ export function useVoice({
           `[voice] Final transcript assembled (${String(text.length)} chars): "${text.slice(0, 200)}"`,
         )
 
-        // Tracks silent-drop rate: transcriptChars=0 + hadAudioSignal=true
-        // + recordingDurationMs>2000 = the bug backend PR #287008 fixes.
-        // focusFlushedCharsRef makes transcriptChars accurate for focus mode
-        // (where each final is injected immediately and accumulatedRef reset).
-        //
-        // NOTE: this fires only on the finishRecording() path. The onError
-        // fallthrough and !conn (no-OAuth) paths bypass this → don't compute
-        // COUNT(completed)/COUNT(started) as a success rate; the silent-drop
-        // denominator (completed events only) is internally consistent.
+        // Count text flushed during focus mode; failed starts do not emit this event.
         logEvent('tengu_voice_recording_completed', {
           transcriptChars: text.length + focusFlushedChars,
           recordingDurationMs,
@@ -498,8 +463,6 @@ export function useVoice({
           // mode either, and recording was > 2s (short recordings = accidental
           // taps → silently return to idle).
           if (!wsConnected) {
-            // WS never connected → audio never reached backend. Not a silent
-            // drop; a connection failure (slow OAuth refresh, network, etc).
             onErrorRef.current?.(
               'Voice connection failed. Check your network and try again.',
             )
@@ -634,7 +597,6 @@ export function useVoice({
     }
   }, [enabled, focusMode, isFocused])
 
-  // ── Start a new recording session (voice_stream connect + audio) ──
   async function startRecordingSession(): Promise<void> {
     if (!voiceModule) {
       onErrorRef.current?.(
@@ -684,13 +646,9 @@ export function useVoice({
       return { ...prev, voiceError: null }
     })
 
-    // Buffer audio chunks while the WebSocket connects. Once the connection
-    // is ready (onReady fires), buffered chunks are flushed and subsequent
-    // chunks are sent directly.
+    // Buffer microphone input so recording can start before the recognizer is ready.
     const audioBuffer: Buffer[] = []
 
-    // Start recording IMMEDIATELY — audio is buffered until the WebSocket
-    // opens, eliminating the 1-2s latency from waiting for OAuth + WS connect.
     logForDebugging(
       '[voice] startRecording: buffering audio while WebSocket connects',
     )
@@ -762,22 +720,10 @@ export function useVoice({
         getSystemLocaleLanguage() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
     })
 
-    // Retry once if the connection errors before delivering any transcript.
-    // The conversation-engine proxy can reject rapid reconnects (~1/N_pods
-    // same-pod collision) or CE's Deepgram upstream can fail during its own
-    // teardown window (anthropics/anthropic#287008 surfaces this as
-    // TranscriptError instead of silent-drop). A 250ms backoff clears both.
-    // Audio captured during the retry window routes to audioBuffer (via the
-    // connectionRef.current null check in the recording callback above) and
-    // is flushed by the second onReady.
+    // Audio captured during a retry is buffered until the new connection is ready.
     let sawTranscript = false
 
-    // Connect WebSocket in parallel with audio recording.
-    // Gather keyterms first (async but fast — no model calls), then connect.
-    // Bail from callbacks if a newer session has started. Prevents a
-    // slow-connecting zombie WS (e.g. user released, pressed again, first
-    // WS still handshaking) from firing onReady/onError into the new
-    // session and corrupting its connectionRef / triggering a bogus retry.
+    // Ignore callbacks from older sessions so they cannot overwrite the active connection.
     const isStale = () => sessionGenRef.current !== myGen
 
     const attemptConnect = (keyterms: string[]): void => {
@@ -824,10 +770,7 @@ export function useVoice({
                 })
               }
             } else if (!isFinal) {
-              // Active interim speech resets the focus silence timer.
-              // Nova 3 disables auto-finalize so isFinal is never true
-              // mid-stream — without this, the 5s timer fires during
-              // active speech and tears down the session.
+              // Interim speech must keep focus mode alive even before a final transcript.
               if (focusTriggeredRef.current) {
                 armFocusSilenceTimer()
               }
@@ -851,7 +794,7 @@ export function useVoice({
             }
             // Swallow errors from superseded attempts. Covers conn 1's
             // trailing close after retry is scheduled, AND the current
-            // conn's ws close event after its ws error already surfaced
+            // connection's close event after its error already surfaced
             // below (gen bumped at surface).
             if (attemptGenRef.current !== myAttemptGen) {
               logForDebugging(
@@ -859,14 +802,7 @@ export function useVoice({
               )
               return
             }
-            // Early-failure retry: server error before any transcript =
-            // likely a transient upstream race (CE rejection, Deepgram
-            // not ready). Clear connectionRef so audio re-buffers, back
-            // off, reconnect. Skip if the user has already released the
-            // key (state left 'recording') — no point retrying a session
-            // they've ended. Fatal errors (Cloudflare bot challenge, auth
-            // rejection) are the same failure on every retry attempt, so
-            // fall through to surface the message.
+            // Retry only while recording: a released key or fatal error makes reconnecting pointless.
             if (
               !opts?.fatal &&
               !sawTranscript &&
@@ -894,8 +830,7 @@ export function useVoice({
                 return
               }
             }
-            // Surfacing — bump gen so this conn's trailing close-error
-            // (ws fires error then close 1006) is swallowed above.
+            // Invalidate the attempt so later callbacks cannot report the same failure twice.
             attemptGenRef.current++
             logError(new Error(`[voice] voice_stream error: ${error}`))
             onErrorRef.current?.(`Voice stream error: ${error}`)
@@ -910,7 +845,7 @@ export function useVoice({
           },
           onReady: conn => {
             // Only proceed if we're still in recording state AND this is
-            // still the current session. A zombie late-connecting WS from
+            // still the current session. A late connection from
             // an abandoned session can pass the 'recording' check if the
             // user has since started a new session.
             if (isStale() || stateRef.current !== 'recording') {
@@ -918,17 +853,9 @@ export function useVoice({
               return
             }
 
-            // The WebSocket is now truly open — assign connectionRef so
-            // subsequent audio callbacks send directly instead of buffering.
             connectionRef.current = conn
             everConnectedRef.current = true
 
-            // Flush all audio chunks that were buffered while the WebSocket
-            // was connecting.  This is safe because onReady fires from the
-            // WebSocket 'open' event, guaranteeing send() will not be dropped.
-            //
-            // Coalesce into ~1s slices rather than one ws.send per chunk
-            // — fewer WS frames means less overhead on both ends.
             const SLICE_TARGET_BYTES = 32_000 // ~1s at 16kHz/16-bit/mono
             if (audioBuffer.length > 0) {
               let totalBytes = 0
@@ -955,8 +882,7 @@ export function useVoice({
             }
             audioBuffer.length = 0
 
-            // Reset the release timer now that the WebSocket is ready.
-            // Only arm it if auto-repeat has been seen — otherwise the OS
+            // Only arm the release timer after auto-repeat — otherwise the OS
             // key repeat delay (~500ms) hasn't elapsed yet and the timer
             // would fire prematurely.
             if (releaseTimerRef.current) {

@@ -162,7 +162,6 @@ export function BrowseMarketplace({
         });
         setMarketplaces(marketplaceInfos);
 
-        // Handle marketplace loading errors/warnings
         const successCount = count(marketplaces_0, m => m.data !== null);
         const errorResult = formatMarketplaceLoadingErrors(failures, successCount);
         if (errorResult) {

@@ -1366,7 +1366,6 @@ async function cacheMarketplaceFromUrl(
   )
 
   safeCallProgress(onProgress, 'Saving marketplace to cache')
-  // Ensure cache directory exists
   const cacheDir = join(cachePath, '..')
   await fs.mkdir(cacheDir)
 
@@ -1465,7 +1464,6 @@ async function loadAndCacheMarketplace(
   const fs = getFsImplementation()
   const cacheDir = getMarketplacesCacheDir()
 
-  // Ensure cache directory exists
   await fs.mkdir(cacheDir)
 
   let temporaryCachePath: string

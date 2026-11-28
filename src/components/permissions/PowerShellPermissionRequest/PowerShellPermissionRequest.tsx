@@ -153,7 +153,6 @@ export function PowerShellPermissionRequest(props: PermissionRequestProps): Reac
         {
           const trimmedFeedback = acceptFeedback.trim();
           logUnaryPermissionEvent('tool_use_single', toolUseConfirm, 'accept');
-          // Log accept submission with feedback context
           logEvent('tengu_accept_submitted', {
             toolName: toolNameForAnalytics,
             isMcp: toolUseConfirm.tool.isMcp ?? false,
@@ -178,7 +177,6 @@ export function PowerShellPermissionRequest(props: PermissionRequestProps): Reac
         {
           const trimmedFeedback = rejectFeedback.trim();
 
-          // Log reject submission with feedback context
           logEvent('tengu_reject_submitted', {
             toolName: toolNameForAnalytics,
             isMcp: toolUseConfirm.tool.isMcp ?? false,

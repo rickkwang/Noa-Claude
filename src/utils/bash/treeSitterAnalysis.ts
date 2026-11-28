@@ -50,9 +50,7 @@ export type DangerousPatterns = {
   hasProcessSubstitution: boolean
   /** Has ${...} parameter expansion */
   hasParameterExpansion: boolean
-  /** Has heredoc */
   hasHeredoc: boolean
-  /** Has comment */
   hasComment: boolean
 }
 

@@ -187,7 +187,6 @@ export function logError(error: unknown): void {
     // Always add to in-memory log (no dependencies needed)
     addToInMemoryErrorLog(errorInfo)
 
-    // If sink not attached, queue the event
     if (errorLogSink === null) {
       errorQueue.push({ type: 'error', error: err })
       return
@@ -288,7 +287,6 @@ function parseISOString(s: string): Date {
 
 export function logMCPError(serverName: string, error: unknown): void {
   try {
-    // If sink not attached, queue the event
     if (errorLogSink === null) {
       errorQueue.push({ type: 'mcpError', serverName, error })
       return
@@ -302,7 +300,6 @@ export function logMCPError(serverName: string, error: unknown): void {
 
 export function logMCPDebug(serverName: string, message: string): void {
   try {
-    // If sink not attached, queue the event
     if (errorLogSink === null) {
       errorQueue.push({ type: 'mcpDebug', serverName, message })
       return

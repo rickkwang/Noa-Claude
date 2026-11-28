@@ -454,7 +454,6 @@ export const FileEditTool = buildTool({
         cwd,
       )
       if (newSkillDirs.length > 0) {
-        // Store discovered dirs for attachment display
         for (const dir of newSkillDirs) {
           dynamicSkillDirTriggers?.add(dir)
         }
@@ -462,7 +461,6 @@ export const FileEditTool = buildTool({
         addSkillDirectories(newSkillDirs).catch(() => {})
       }
 
-      // Activate conditional skills whose path patterns match this file
       activateConditionalSkillsForPaths([absoluteFilePath], cwd)
     }
 

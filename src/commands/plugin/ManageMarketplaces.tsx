@@ -113,7 +113,6 @@ export function ManageMarketplaces({
         });
         setMarketplaceStates(states);
 
-        // Handle marketplace loading errors/warnings
         const successCount = count(marketplaces, m => m.data !== null);
         const errorResult = formatMarketplaceLoadingErrors(failures, successCount);
         if (errorResult) {

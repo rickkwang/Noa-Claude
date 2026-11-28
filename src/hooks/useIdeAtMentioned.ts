@@ -38,7 +38,6 @@ export function useIdeAtMentioned(
   const ideClientRef = useRef<ConnectedMCPServer | undefined>(undefined)
 
   useEffect(() => {
-    // Find the IDE client from the MCP clients list
     const ideClient = getConnectedIdeClient(mcpClients)
 
     if (ideClientRef.current !== ideClient) {

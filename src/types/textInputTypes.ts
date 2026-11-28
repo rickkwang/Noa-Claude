@@ -63,9 +63,6 @@ export type BaseTextInputProps = {
    */
   readonly showCursor?: boolean
 
-  /**
-   * Highlight pasted text
-   */
   readonly highlightPastedText?: boolean
 
   /**

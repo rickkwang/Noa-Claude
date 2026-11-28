@@ -329,7 +329,7 @@ export function configureProgramOptions(program: CommanderCommand): void {
     new Option('--sdk-url <url>', 'Use remote WebSocket endpoint for SDK I/O streaming (only with -p and stream-json format)').hideHelp()
   );
 
-  // Enable teleport/remote flags for all builds but keep them undocumented until GA
+  // Keep these flags parseable even when cloud sessions are unavailable.
   program
     .addOption(new Option('--teleport [session]', 'Resume a teleport session, optionally specify session ID').hideHelp())
     .addOption(new Option('--remote [description]', 'Create a remote session with the given description').hideHelp());

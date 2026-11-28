@@ -202,7 +202,6 @@ export async function processSessionStartHooks(
     updateWatchPaths(allWatchPaths)
   }
 
-  // If hooks provided additional context, add it as a message
   if (additionalContexts.length > 0) {
     const contextMessage = createAttachmentMessage({
       type: 'hook_additional_context',

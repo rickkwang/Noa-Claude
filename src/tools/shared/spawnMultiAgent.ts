@@ -315,7 +315,6 @@ async function handleSpawnSplitPane(
     throw new Error('name and prompt are required for spawn operation')
   }
 
-  // Get team name from input or inherit from leader's team context
   const appState = getAppState()
   const teamName = input.team_name || appState.teamContext?.teamName
 
@@ -376,7 +375,6 @@ async function handleSpawnSplitPane(
   // Check if we're inside tmux to determine session naming
   const insideTmux = await isInsideTmux()
 
-  // Assign a unique color to this teammate
   const teammateColor = assignTeammateColor(teammateId)
 
   // Create a pane in the swarm view
@@ -483,7 +481,6 @@ async function handleSpawnSplitPane(
     toolUseId: context.toolUseId,
   })
 
-  // Register agent in the team file
   const teamFile = await readTeamFileAsync(teamName)
   if (!teamFile) {
     throw new Error(
@@ -554,7 +551,6 @@ async function handleSpawnSeparateWindow(
     throw new Error('name and prompt are required for spawn operation')
   }
 
-  // Get team name from input or inherit from leader's team context
   const appState = getAppState()
   const teamName = input.team_name || appState.teamContext?.teamName
 
@@ -578,7 +574,6 @@ async function handleSpawnSeparateWindow(
   // Ensure the swarm session exists
   await ensureSession(SWARM_SESSION_NAME)
 
-  // Assign a unique color to this teammate
   const teammateColor = assignTeammateColor(teammateId)
 
   // Create a new window for this teammate
@@ -697,7 +692,6 @@ async function handleSpawnSeparateWindow(
     toolUseId: context.toolUseId,
   })
 
-  // Register agent in the team file
   const teamFile = await readTeamFileAsync(teamName)
   if (!teamFile) {
     throw new Error(
@@ -849,7 +843,6 @@ async function handleSpawnInProcess(
     throw new Error('name and prompt are required for spawn operation')
   }
 
-  // Get team name from input or inherit from leader's team context
   const appState = getAppState()
   const teamName = input.team_name || appState.teamContext?.teamName
 
@@ -868,7 +861,6 @@ async function handleSpawnInProcess(
   // Generate deterministic agent ID from name and team
   const teammateId = formatAgentId(sanitizedName, teamName)
 
-  // Assign a unique color to this teammate
   const teammateColor = assignTeammateColor(teammateId)
 
   // Look up custom agent definition if agent_type is provided
@@ -984,7 +976,6 @@ async function handleSpawnInProcess(
     }
   })
 
-  // Register agent in the team file
   const teamFile = await readTeamFileAsync(teamName)
   if (!teamFile) {
     throw new Error(

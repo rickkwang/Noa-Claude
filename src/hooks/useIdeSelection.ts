@@ -70,7 +70,6 @@ export function useIdeSelection(
   const currentIDERef = useRef<ConnectedMCPServer | null>(null)
 
   useEffect(() => {
-    // Find the IDE client from the MCP clients list
     const ideClient = getConnectedIdeClient(mcpClients)
 
     // If the IDE client changed, we need to re-register handlers.

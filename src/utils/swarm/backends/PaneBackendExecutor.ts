@@ -93,7 +93,6 @@ export class PaneBackendExecutor implements TeammateExecutor {
     }
 
     try {
-      // Assign a unique color to this teammate
       const teammateColor = config.color ?? assignTeammateColor(agentId)
 
       // Create a pane in the swarm view
@@ -126,7 +125,6 @@ export class PaneBackendExecutor implements TeammateExecutor {
         .filter(Boolean)
         .join(' ')
 
-      // Build CLI flags to propagate to teammate
       const appState = this.context.getAppState()
       let inheritedFlags = buildInheritedCliFlags({
         planModeRequired: config.planModeRequired,
@@ -175,7 +173,6 @@ export class PaneBackendExecutor implements TeammateExecutor {
         })
       }
 
-      // Send initial instructions to teammate via mailbox
       await writeToMailbox(
         config.name,
         {

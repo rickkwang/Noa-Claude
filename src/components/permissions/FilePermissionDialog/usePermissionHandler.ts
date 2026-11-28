@@ -70,7 +70,6 @@ function handleAcceptOnce(
 
   logPermissionEvent('accept', completionType, languageName, messageId)
 
-  // Log accept submission with feedback context
   logEvent('tengu_accept_submitted', {
     toolName: sanitizeToolNameForAnalytics(
       toolUseConfirm.tool.name,
@@ -158,7 +157,6 @@ function handleReject(
     options?.hasFeedback,
   )
 
-  // Log reject submission with feedback context
   logEvent('tengu_reject_submitted', {
     toolName: sanitizeToolNameForAnalytics(
       toolUseConfirm.tool.name,

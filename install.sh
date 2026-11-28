@@ -112,9 +112,7 @@ resolve_install_ref() {
   done
 
   if [[ -n "$tags" ]]; then
-    # API order is by creation date, not version — a maintenance release cut
-    # later (v1.9.2 after v1.10.0) sorts first. Pick the semver max instead.
-    # (Same reason /releases/latest is unusable: GitHub defines it by created_at.)
+    # GitHub orders releases by creation date, so take the semver maximum to avoid choosing a newer backport.
     INSTALL_REF="$(
       printf '%s\n' "$tags" | while IFS= read -r t; do
         printf '%s\t%s\n' "${t#v}" "$t"

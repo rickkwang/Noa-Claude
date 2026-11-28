@@ -201,7 +201,6 @@ export class InProcessBackend implements TeammateExecutor {
       return false
     }
 
-    // Get current AppState to find the task
     const state = this.context.getAppState()
     const task = findTeammateTaskByAgentId(agentId, state.tasks)
 
@@ -266,7 +265,6 @@ export class InProcessBackend implements TeammateExecutor {
       return false
     }
 
-    // Get current AppState to find the task
     const state = this.context.getAppState()
     const task = findTeammateTaskByAgentId(agentId, state.tasks)
 
@@ -303,7 +301,6 @@ export class InProcessBackend implements TeammateExecutor {
       return false
     }
 
-    // Get current AppState to find the task
     const state = this.context.getAppState()
     const task = findTeammateTaskByAgentId(agentId, state.tasks)
 

@@ -2718,7 +2718,6 @@ function runHeadlessStreaming(
                   `[print.ts] Processing shutdown_approved from ${teammateToRemove}`,
                 )
 
-                // Find the teammate ID by name
                 const teammateId = refreshedState.teamContext?.teammates
                   ? Object.entries(refreshedState.teamContext.teammates).find(
                       ([, t]) => t.name === teammateToRemove,
@@ -5615,7 +5614,6 @@ async function loadInitialMessages(
     }
   }
 
-  // Handle teleport in print mode
   if (options.teleport) {
     try {
       if (!isPolicyAllowed('allow_remote_sessions')) {

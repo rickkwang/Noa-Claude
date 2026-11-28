@@ -53,12 +53,7 @@ function fileNameWords(filePath: string): string[] {
 
 const MAX_KEYTERMS = 50
 
-/**
- * Build a list of keyterms for the voice_stream STT endpoint.
- *
- * Combines hardcoded global coding terms with session context (project name,
- * git branch, recent files) without any model calls.
- */
+/** Derive speech recognition hints from coding terms and local session context without a model call. */
 export async function getVoiceKeyterms(
   recentFiles?: ReadonlySet<string>,
 ): Promise<string[]> {

@@ -594,7 +594,7 @@ async function extractMcpbContents(
     const mode = modes[filePath]
     if (mode && mode & 0o111) {
       // Swallow EPERM/ENOTSUP (NFS root_squash, some FUSE mounts) — losing +x
-      // is the pre-PR behavior and better than aborting mid-extraction.
+      // is preferable to aborting mid-extraction.
       await chmod(fullPath, mode & 0o777).catch(() => {})
     }
 
@@ -703,7 +703,6 @@ export async function loadMcpbFile(
 
   logForDebugging(`Loading MCPB from source: ${source}`)
 
-  // Check cache first
   const metadata = await loadCacheMetadata(cacheDir, source)
   if (metadata && !(await checkMcpbChanged(source, pluginPath))) {
     logForDebugging(

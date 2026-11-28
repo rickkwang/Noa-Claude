@@ -7,8 +7,7 @@
  * won't resolve the platform UI face (`.AppleSystemUIFont`) by name, so that
  * name silently renders a different face.
  *
- * Keep SYSTEM_FONT_STACK in sync with `--font-ui` in `src/index.css`,
- * which paints before this module runs.
+ * Match the first-paint `--font-ui` fallback in `src/styles/noa.css`.
  */
 
 export const SYSTEM_DEFAULT_FONT = 'system-default';

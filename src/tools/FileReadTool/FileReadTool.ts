@@ -528,7 +528,6 @@ export const FileReadTool = buildTool({
     if (!isEnvTruthy(process.env.CLAUDE_CODE_SIMPLE)) {
       const newSkillDirs = await discoverSkillDirsForPaths([fullFilePath], cwd)
       if (newSkillDirs.length > 0) {
-        // Store discovered dirs for attachment display
         for (const dir of newSkillDirs) {
           context.dynamicSkillDirTriggers?.add(dir)
         }
@@ -536,7 +535,6 @@ export const FileReadTool = buildTool({
         addSkillDirectories(newSkillDirs).catch(() => {})
       }
 
-      // Activate conditional skills whose path patterns match this file
       activateConditionalSkillsForPaths([fullFilePath], cwd)
     }
 

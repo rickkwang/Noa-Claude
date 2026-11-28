@@ -335,7 +335,7 @@ export async function extractZipToDirectory(
     const mode = modes[relPath]
     if (mode && mode & 0o111) {
       // Swallow EPERM/ENOTSUP (NFS root_squash, some FUSE mounts) — losing +x
-      // is the pre-PR behavior and better than aborting mid-extraction.
+      // is preferable to aborting mid-extraction.
       await chmod(fullPath, mode & 0o777).catch(() => {})
     }
   }

@@ -1,12 +1,4 @@
-/**
- * Noa native speech-to-text (STT) service.
- *
- * Supports two provider families with zero upstream Anthropic coupling:
- * 1. OpenAI-compatible `/audio/transcriptions` HTTP API (OpenAI, Groq,
- *    Faster-Whisper, vLLM, etc.)
- * 2. Local offline Whisper CLI (`mlx_whisper`, `whisper-cli`, `whisper`,
- *    or a custom `NOA_STT_LOCAL_CMD`)
- */
+/** Transcribes via an OpenAI-compatible HTTP endpoint or an offline Whisper command. */
 
 import { spawn, spawnSync } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'

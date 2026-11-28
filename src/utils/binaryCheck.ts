@@ -22,7 +22,6 @@ export async function isBinaryInstalled(command: string): Promise<boolean> {
   // Trim the command to handle whitespace
   const trimmedCommand = command.trim()
 
-  // Check cache first
   const cached = binaryCache.get(trimmedCommand)
   if (cached !== undefined) {
     logForDebugging(

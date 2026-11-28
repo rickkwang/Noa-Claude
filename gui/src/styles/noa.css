@@ -158,10 +158,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
 }
 
 @theme {
-  /* `font-ui` is the app-wide "use the UI font" utility (~80 call
-     sites). This value only paints until ThemeInjector applies the user's chosen font, so
-     it must match SYSTEM_FONT_STACK in src/lib/fontFamily.ts — otherwise the
-     first frame renders in a different face than every frame after it. */
+  /* Match SYSTEM_FONT_STACK so applying the default theme does not change the first-paint font. */
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   /* The one serif face, first-paint value; ThemeInjector applies the Appearance "Serif font" choice and
      must match SERIF_FONT_STACK in src/lib/fontFamily.ts. `.noa-serif` (below) applies it with the weight
@@ -176,7 +173,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   --font-weight-bold: 700;
   --font-weight-medium: 500;
 
-  /* Codex Electron's first-paint token ramp; ThemeInjector scales it with the UI size. */
+  /* First-paint defaults; ThemeInjector scales them with the UI font size. */
   --text-body: 14px;
   --text-micro: calc(var(--text-body) - 3px);
   --text-caption: calc(var(--text-body) - 2px);
@@ -290,8 +287,7 @@ html {
 }
 
 body {
-  /* Pre-hydration fallback only; ThemeInjector overrides this with the
-     resolved user font once settings load. See --font-ui above. */
+  /* Use the first-paint font until ThemeInjector applies the user's font setting. */
   font-family: var(--font-ui);
   background-color: var(--bg-primary, #FCFCFB);
   color: var(--text-primary, #2D2D2B);

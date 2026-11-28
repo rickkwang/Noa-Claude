@@ -236,7 +236,6 @@ export async function* handleStopHooks(
         })
       }
 
-      // Check if we were aborted during hook execution
       if (toolUseContext.abortController.signal.aborted) {
         logEvent('tengu_pre_stop_hooks_cancelled', {
           queryChainId: toolUseContext.queryTracking

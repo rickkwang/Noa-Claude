@@ -716,7 +716,6 @@ export function useInboxPoller({
         // Remove the teammate from teamContext.teammates so the count is accurate
         const teammateToRemove = parsed.from
         if (teammateToRemove && currentAppState.teamContext?.teammates) {
-          // Find the teammate ID by name
           const teammateId = Object.entries(
             currentAppState.teamContext.teammates,
           ).find(([, t]) => t.name === teammateToRemove)?.[0]

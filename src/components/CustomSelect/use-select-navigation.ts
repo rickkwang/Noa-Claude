@@ -325,12 +325,10 @@ export const reducer = <T>(state: State<T>, action: Action<T>): State<T> => {
         return state
       }
 
-      // Check if the item is already in view
       if (
         item.index >= state.visibleFromIndex &&
         item.index < state.visibleToIndex
       ) {
-        // Already visible, just update focus
         return {
           ...state,
           focusedValue: action.value,
@@ -424,9 +422,6 @@ export type SelectNavigation<T> = {
    */
   options: OptionWithDescription<T>[]
 
-  /**
-   * Visible options.
-   */
   visibleOptions: Array<OptionWithDescription<T> & { index: number }>
 
   /**

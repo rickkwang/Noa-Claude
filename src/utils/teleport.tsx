@@ -1,7 +1,4 @@
-/**
- * Cloud session teleportation stub.
- * Cloud session teleporting is unavailable in Noa.
- */
+/** Retains the cloud session API without enabling cloud teleportation. */
 
 import type { SDKMessage } from '../entrypoints/agentSdkTypes.js'
 import type { Message } from '../types/message.js'

@@ -5,8 +5,7 @@ import { ElicitationCard } from "./ElicitationCard"
 import { MessageList } from "./MessageList"
 import { PermissionCard } from "./PermissionCard"
 
-// A thread opened beside the project chat: its conversation, any question or approval it waits on, and a reply box.
-// It attaches to the thread's own run, so answering here is the same as answering in the thread.
+// Replies and approvals go to the existing thread run, not the project chat.
 export function ThreadPane({ thread, onOpenFull }: { thread: { id: string; cwd: string }; onOpenFull: () => void }) {
   const [runtimeId] = useState(() => crypto.randomUUID())
   const { state, sendMessage, interrupt, answerPermission, answerElicitation, loadEarlier } = useAgent({ cwd: thread.cwd, resume: thread.id, sessionKey: 0, runtimeId, persistPreview: false })

@@ -129,9 +129,6 @@ export type SelectProps<T> = {
   /** Move focus to the row under the mouse pointer, like upstream's /model list. */
   readonly focusOnHover?: boolean;
 
-  /**
-   * Default value.
-   */
   readonly defaultValue?: T;
 
   /**

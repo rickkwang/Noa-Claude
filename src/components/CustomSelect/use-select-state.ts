@@ -74,9 +74,6 @@ export type SelectState<T> = {
    */
   options: OptionWithDescription<T>[]
 
-  /**
-   * Visible options.
-   */
   visibleOptions: Array<OptionWithDescription<T> & { index: number }>
 
   /**

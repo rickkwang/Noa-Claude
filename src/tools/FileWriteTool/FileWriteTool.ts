@@ -304,7 +304,6 @@ export const FileWriteTool = buildTool({
     const cwd = getCwd()
     const newSkillDirs = await discoverSkillDirsForPaths([fullFilePath], cwd)
     if (newSkillDirs.length > 0) {
-      // Store discovered dirs for attachment display
       for (const dir of newSkillDirs) {
         dynamicSkillDirTriggers?.add(dir)
       }
@@ -312,7 +311,6 @@ export const FileWriteTool = buildTool({
       addSkillDirectories(newSkillDirs).catch(() => {})
     }
 
-    // Activate conditional skills whose path patterns match this file
     activateConditionalSkillsForPaths([fullFilePath], cwd)
 
     await diagnosticTracker.beforeFileEdited(fullFilePath)

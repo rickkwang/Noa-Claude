@@ -84,7 +84,6 @@ export function parsePartialPath(
 export async function scanDirectory(
   dirPath: string,
 ): Promise<DirectoryEntry[]> {
-  // Check cache first
   const cached = directoryCache.get(dirPath)
   if (cached) {
     return cached

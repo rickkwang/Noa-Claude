@@ -1120,7 +1120,6 @@ async function run(): Promise<CommanderCommand> {
       setPrintOutputFormat(outputFormat ?? 'text');
     }
 
-    // Extract teleport option
     const teleport = (options as {
       teleport?: string | true;
     }).teleport ?? null;
@@ -3182,8 +3181,7 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      // --remote and --teleport both create/resume remote web sessions.
-      // Remote Control (--rc) is a separate feature gated in initReplBridge.ts.
+      // This policy gates cloud sessions, not the separate Remote Control feature.
       if (remote !== null || teleport) {
         const policyLimitsWaitStartMs = Date.now();
         await waitForPolicyLimitsToLoad();
@@ -3342,7 +3340,6 @@ async function run(): Promise<CommanderCommand> {
             }
             await validateGitState();
 
-            // Use progress UI for teleport
             const {
               teleportWithProgress
             } = await import('./components/TeleportProgress.js');
