@@ -1,9 +1,9 @@
-// @ts-nocheck
-// Voice keyterms for improving STT accuracy in the voice_stream endpoint.
-//
-// Provides domain-specific vocabulary hints (Deepgram "keywords") so the STT
-// engine correctly recognises coding terminology, project names, and branch
-// names that would otherwise be misheard.
+/**
+ * Voice keyterms for improving speech-to-text accuracy.
+ *
+ * Provides domain-specific vocabulary hints (coding terminology, project name,
+ * git branch, recent filenames) so the STT engine recognises technical terms.
+ */
 
 import { basename } from 'path'
 import { getProjectRoot } from '../bootstrap/state.js'
@@ -12,9 +12,7 @@ import { getBranch } from '../utils/git.js'
 // ─── Global keyterms ────────────────────────────────────────────────
 
 const GLOBAL_KEYTERMS: readonly string[] = [
-  // Terms Deepgram consistently mangles without keyword hints.
-  // Note: "Claude" and "Anthropic" are already server-side base keyterms.
-  // Avoid terms nobody speaks aloud as-spelled (stdout → "standard out").
+  'Noa',
   'MCP',
   'symlink',
   'grep',

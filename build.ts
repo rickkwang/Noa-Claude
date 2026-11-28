@@ -31,9 +31,9 @@ const dev = args.includes('--dev')
 // AUTO_MODE flag (below), which ships enabled in the baseline build so shift+tab
 // reaches auto mode. TRANSCRIPT_CLASSIFIER no longer gates anything.
 //
-// VOICE_MODE builds, but is omitted from both lists: no native audio capture
-// recorder is shipped in this build, so /voice throws, and its
-// STT endpoint needs claude.ai OAuth. Its branches stay in source, inert.
+// VOICE_MODE ships enabled in defaultFeatures using Noa's native SoX/arecord
+// local capture and pluggable STT backends (OpenAI-compatible Whisper API or
+// local offline Whisper CLI).
 //
 // The remaining never-buildable flags (BG_SESSIONS, DIRECT_CONNECT,
 // FORK_SUBAGENT, KAIROS_GITHUB_WEBHOOKS, MCP_SKILLS, REVIEW_ARTIFACT,
@@ -129,6 +129,7 @@ const defaultFeatures = [
   'AGENT_TRIGGERS',
   'EXTRACT_MEMORIES',
   'VERIFICATION_AGENT',
+  'VOICE_MODE',
 ]
 const featureSet = new Set<string>(defaultFeatures)
 

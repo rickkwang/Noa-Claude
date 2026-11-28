@@ -1,11 +1,10 @@
 // @ts-nocheck
-// React hook for hold-to-talk voice input using Anthropic voice_stream STT.
+// React hook for hold-to-talk voice input using Noa's native STT backends.
 //
-// Hold the keybinding to record; release to stop and submit.  Auto-repeat
+// Hold the keybinding to record; release to stop and transcribe. Auto-repeat
 // key events reset an internal timer — when no keypress arrives within
-// RELEASE_TIMEOUT_MS the recording stops automatically.  Uses the native
-// audio module (macOS) or SoX for recording, and Anthropic's voice_stream
-// endpoint (conversation_engine) for STT.
+// RELEASE_TIMEOUT_MS the recording stops automatically. Uses SoX/arecord for
+// local PCM capture and OpenAI-compatible or local Whisper CLI for STT.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSetVoiceState } from '../context/voice.js'
@@ -20,7 +19,7 @@ import {
   type FinalizeSource,
   isVoiceStreamAvailable,
   type VoiceStreamConnection,
-} from '../services/voiceStreamSTT.js'
+} from '../services/voiceSTT.js'
 import { logForDebugging } from '../utils/debug.js'
 import { toError } from '../utils/errors.js'
 import { getSystemLocaleLanguage } from '../utils/intl.js'
@@ -42,6 +41,11 @@ const DEFAULT_STT_LANGUAGE = 'en'
 // fall back to DEFAULT_STT_LANGUAGE so recording still works.
 const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
   english: 'en',
+  chinese: 'zh',
+  中文: 'zh',
+  汉语: 'zh',
+  普通话: 'zh',
+  mandarin: 'zh',
   spanish: 'es',
   español: 'es',
   espanol: 'es',
@@ -93,6 +97,7 @@ const LANGUAGE_NAME_TO_CODE: Record<string, string> = {
 // Sending a code not in the server allowlist closes the connection.
 const SUPPORTED_LANGUAGE_CODES = new Set([
   'en',
+  'zh',
   'es',
   'fr',
   'ja',

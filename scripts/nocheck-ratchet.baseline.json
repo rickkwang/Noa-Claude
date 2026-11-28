@@ -149,8 +149,6 @@
     "src/commands/usage-credits/usage-credits.tsx",
     "src/commands/usage/usage.tsx",
     "src/commands/version.ts",
-    "src/commands/voice/index.ts",
-    "src/commands/voice/voice.ts",
     "src/components/AgentProgressLine.tsx",
     "src/components/App.tsx",
     "src/components/ApproveApiKey.tsx",
@@ -879,9 +877,6 @@
     "src/services/tokenEstimation.ts",
     "src/services/toolUseSummary/toolUseSummaryGenerator.ts",
     "src/services/vcr.ts",
-    "src/services/voice.ts",
-    "src/services/voiceKeyterms.ts",
-    "src/services/voiceStreamSTT.ts",
     "src/setup.ts",
     "src/skills/bundled/batch.ts",
     "src/skills/bundled/debug.ts",
@@ -1585,7 +1580,6 @@
     "src/vim/operators.ts",
     "src/vim/textObjects.ts",
     "src/vim/transitions.ts",
-    "src/vim/types.ts",
-    "src/voice/voiceModeEnabled.ts"
+    "src/vim/types.ts"
   ]
 }
