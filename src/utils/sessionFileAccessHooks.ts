@@ -32,9 +32,6 @@ import {
 const teamMemPaths = feature('TEAMMEM')
   ? (require('../memdir/teamMemPaths.js') as typeof import('../memdir/teamMemPaths.js'))
   : null
-const teamMemWatcher = feature('TEAMMEM')
-  ? (require('../services/teamMemorySync/watcher.js') as typeof import('../services/teamMemorySync/watcher.js'))
-  : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { getSubagentLogName } from './agentContext.js'
@@ -191,11 +188,9 @@ async function handleSessionFileAccess(
         break
       case FILE_EDIT_TOOL_NAME:
         logEvent('tengu_team_mem_file_edit', { ...subagentProps })
-        teamMemWatcher?.notifyTeamMemoryWrite()
         break
       case FILE_WRITE_TOOL_NAME:
         logEvent('tengu_team_mem_file_write', { ...subagentProps })
-        teamMemWatcher?.notifyTeamMemoryWrite()
         break
     }
   }
