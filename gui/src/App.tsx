@@ -1155,6 +1155,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     onBranchChange: useEvent(() => setRefreshTick((n) => n + 1)),
     onWorktree: useEvent((on: boolean) => toggleWorktree(on)),
     onSend: useEvent((content: UserContent) => sendComposer(content)),
+    onReconnect: useEvent(() => reconnect(true)),
     onCommand: useEvent((action: string, value?: string) => {
       if (action === "btw" && inCoordinator && value) return sendComposer(`Side question: ${value}\n\nAnswer it in a new thread so the threads already running are not interrupted.`)
       else if (action === "fork") {
@@ -1329,6 +1330,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const overviewDockInset = overviewDockedVisible ? 280 + 8 + 12 : 0
   const openOverview = () => { if (!overviewVisible) toggleOverview() }
   const openDiagnostics = () => { openOverview(); setShowDiagnostics(true) }
+  // The composer remounts per session key, so a send that triggered the reconnect is handed to the next mount by key.
+  const [sendOnConnectKey, setSendOnConnectKey] = useState<number>()
+  const reconnect = (thenSend: boolean) => {
+    setSendOnConnectKey(thenSend ? session.key + 1 : undefined)
+    setSession((s) => ({ ...s, resume: activeId, key: s.key + 1 }))
+  }
+  // An error the transcript already shows on a turn is not repeated above the composer.
+  const looseError = state.error && !state.turns.some(turn => turn.role === "assistant" && turn.error === state.error) ? state.error : undefined
+  // Without a reported error, the last line the agent logged before exiting (not a stack frame) is the likeliest cause.
+  const startFailure = state.startFailed ? state.logs.findLast(line => !/^agent exited \(code |^\s+at /.test(line)) : undefined
   // Subagents open their transcript in the right panel; background processes live in the Overview's Tasks card.
   const openTask = (id?: string) => {
     const task = id ? state.tasks.find(task => task.id === id) : undefined
@@ -1919,22 +1930,23 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   </p>
                 )}
                 {state.connection === "closed" && (
-                  <div role="status" className="flex items-center gap-1 px-2 text-caption text-[var(--text-tertiary)]">
-                    <span className="mr-1 text-[color-mix(in_srgb,var(--text-danger)_65%,var(--text-primary))]">Agent disconnected</span>
-                    <button
-                      type="button"
-                      className="h-5 rounded px-1.5 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-                      onClick={() => setSession((s) => ({ ...s, resume: activeId, key: s.key + 1 }))}
-                    >
-                      Reconnect
-                    </button>
-                    <button
-                      type="button"
-                      className="h-5 rounded px-1.5 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-                      onClick={openDiagnostics}
-                    >
-                      Diagnostics
-                    </button>
+                  <div role="alert" className="noa-approval-card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl border border-[var(--border-default)] px-4 py-3 font-ui text-[var(--text-primary)]">
+                    <div className="min-w-[12rem] flex-1">
+                      <p className="m-0 text-[length:var(--font-text-md-size)] font-medium leading-5">{state.startFailed ? "Noa couldn’t start" : "Noa disconnected"}</p>
+                      {(looseError || (state.startFailed ? startFailure : state.turns.length > 0)) && (
+                        <p className="m-0 mt-0.5 break-words text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]">
+                          {looseError ?? (state.startFailed ? startFailure : "Your conversation is saved.")}
+                        </p>
+                      )}
+                    </div>
+                    <div className="ms-auto flex shrink-0 gap-2">
+                      <button type="button" onClick={openDiagnostics} className="noa-approval-button noa-press border border-[var(--border-default)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)]">
+                        Diagnostics
+                      </button>
+                      <button type="button" onClick={() => reconnect(false)} className="noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] hover:opacity-80">
+                        Reconnect
+                      </button>
+                    </div>
                   </div>
                 )}
                 {(state.permissions.length > 0 || state.elicitations.length > 0) && (
@@ -1965,9 +1977,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   />
                 )}
                 {state.notice && <p role="status" className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">{state.notice}</p>}
-                {state.error && !state.turns.some(turn => turn.role === "assistant" && turn.error === state.error) && (
+                {looseError && state.connection !== "closed" && (
                   <p role="alert" className="m-0 break-words px-1 text-caption text-[#C24444]">
-                    {state.error}
+                    {looseError}
                   </p>
                 )}
                 {nextSteps.length > 0 && (
@@ -2028,6 +2040,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   mode={state.permissionMode}
                   commands={state.commands}
                   onSend={composerEvents.onSend}
+                  onReconnect={composerEvents.onReconnect}
+                  sendOnConnect={sendOnConnectKey === session.key}
                   onCommand={composerEvents.onCommand}
                   onInterrupt={interrupt}
                   onModel={setModel}

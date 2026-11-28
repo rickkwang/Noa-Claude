@@ -101,6 +101,8 @@ export const isSubagentTask = (task: AgentTask) => !task.taskType || ["local_age
 
 export interface AgentState {
   connection: "connecting" | "ready" | "closed"
+  // The connection closed before Noa finished starting.
+  startFailed?: boolean
   // Set while another Noa process writes this task and the view is read-only.
   external?: { pid: number; status?: string }
   sessionId?: string
@@ -291,7 +293,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "exit": {
       const unfinished = state.busy || state.turns.some(t => t.role === "assistant" && (t.streaming || t.blocks.some(b => b.kind === "tool" && (b.status === "running" || b.status === "unknown"))))
       const error = unfinished && !state.stopping ? `Agent exited before completing this turn (code ${action.code ?? "unknown"}).` : undefined
-      return { ...state, connection: "closed", contextLoading: false, busy: false, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
+      return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
         turns: unfinished ? stampTurn(settlePending(state.turns, "stopped"), undefined, state.stopping, error) : state.turns,
         tasks: state.tasks.map(task => task.status === "running" || task.status === "unknown" ? { ...task, status: "stopped", turns: settlePending(task.turns, "stopped") } : task), error: error ?? state.error }
     }
@@ -302,6 +304,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
       return {
         ...state,
         connection: action.status,
+        startFailed: action.status === "closed" ? state.connection === "connecting" : false,
         contextLoading: action.status === "closed" ? false : state.contextLoading,
         turns,
         tasks: action.status === "closed" ? state.tasks.map(task => task.status === "running" ? { ...task, status: "unknown", turns: settlePending(task.turns, "unknown") } : task) : state.tasks,
@@ -315,7 +318,6 @@ export function reducer(state: AgentState, action: Action): AgentState {
         auth: action.status === "closed" && state.auth && state.auth.status !== "complete"
           ? { ...state.auth, status: "error", error: "Noa disconnected during sign-in. Reconnect and try again." }
           : state.auth,
-        error: state.error ?? (action.status === "closed" && state.connection === "connecting" ? "Noa could not start. Open Activity → Diagnostics for details." : undefined),
       }
     }
     case "user-sent":

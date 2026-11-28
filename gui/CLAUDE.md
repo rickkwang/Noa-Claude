@@ -29,8 +29,8 @@ Do not use `open_application` with "Electron" to show the Noa GUI window. It can
 
 ## Claude desktop app as style reference
 
-用户对 Noa GUI 样式不满意时会说"参考 Claude Code 桌面端"。它的前端打包在 `/Applications/Claude.app/Contents/Resources/ion-dist.asar`，用 `bunx --bun @electron/asar extract` 解到 scratchpad，文案在 `i18n/en-US.json`（按 id 反查 `assets/v1/*.js` 里的组件 className）。
+用户对 Noa GUI 样式不满意时会说"参考 Claude Code 桌面端"。它的前端打包在 `/Applications/Claude.app/Contents/Resources/ion-dist.asar`，用 `node gui/node_modules/@electron/asar/bin/asar.js extract <asar> <dir>` 解到 scratchpad（`bunx` 在沙箱里写不了 tempdir），文案在 `i18n/en-US.json`（按 id 反查 `assets/v1/*.js` 里的组件 className）。
 
-它的风格偏克制：状态用 footnote 字号的纯文字/小 pill（如断连只把文字染成 `text-danger`），不做卡片、不用强调色按钮。（2026-11-06 观察的快照，未重新抽取核实；ion-dist.asar 路径已核实存在。）
+它的风格偏克制：行内状态用 footnote 字号的纯文字，不用强调色。会话出错（启动失败、断连）用一张浅底卡片（`rounded-card bg-alpha-1`）：一句标题、最多一句原因、右侧操作按钮。（2026-11-28 解包核实。）
 
 借鉴时只取视觉度量，见上一节；注释里不写参照来源，见根目录 CLAUDE.md 的 Conventions。

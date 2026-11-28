@@ -74,6 +74,10 @@ interface ComposerProps {
   mode?: PermissionMode
   commands: SlashCommand[]
   onSend: (content: UserContent) => Promise<boolean>
+  /** Restarts a closed session; a send made while closed reconnects first. */
+  onReconnect?: () => void
+  /** Mounted by a send-triggered reconnect: hold that send until the new session is ready. */
+  sendOnConnect?: boolean
   onCommand: (action: GuiCommandAction, value?: string) => Promise<boolean> | void
   onInterrupt: () => void
   onModel: (model: string) => void
@@ -144,6 +148,8 @@ export const Composer = memo(function Composer({
   mode,
   commands,
   onSend,
+  onReconnect,
+  sendOnConnect,
   onCommand,
   onInterrupt,
   onModel,
@@ -563,10 +569,13 @@ export const Composer = memo(function Composer({
 
   // Typing never waits for the CLI to start; a send made while it is still connecting
   // is held and goes out as soon as the connection is ready.
-  const [sendWhenReady, setSendWhenReady] = useState(false)
+  const [sendWhenReady, setSendWhenReady] = useState(!!sendOnConnect)
   useEffect(() => {
     if (!sendWhenReady) return
-    if (connection === "closed" || forking) setSendWhenReady(false)
+    if (connection === "closed" || forking) {
+      setSendWhenReady(false)
+      if (connection === "closed") setAttachmentError("Noa didn’t start, so your message wasn’t sent.")
+    }
     // Wait for attachments still being read, or submit() would return early and drop the held send.
     else if (!disabled && !loadingImages && imagesLoaded) { setSendWhenReady(false); submit() }
   }, [sendWhenReady, connection, disabled, forking, loadingImages, imagesLoaded])
@@ -614,7 +623,13 @@ export const Composer = memo(function Composer({
   function submit() {
     const trimmed = text.trim()
     if (!trimmed && !images.length && !files.length) return
-    if (disabled) { if (connection === "connecting" && !readOnly && !forking) setSendWhenReady(true); return }
+    if (disabled) {
+      if (readOnly || forking) return
+      if (connection !== "closed") setSendWhenReady(true)
+      // The next mount reads the draft during render, before this one's unmount flush.
+      else if (onReconnect) { persistDraft({ key: draftKey, text }); onReconnect() }
+      return
+    }
     if (loadingImages || !imagesLoaded) return
     const parsed = trimmed.match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/)
     if (parsed) {
@@ -1028,7 +1043,7 @@ export const Composer = memo(function Composer({
               aria-activedescendant={mentionOpen && mentionItems[mentionIndex] ? `noa-file-option-${mentionIndex}` : menuOpen && menuItems[menuIndex] ? `noa-slash-option-${menuIndex}` : undefined}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => { setComposing(false); compositionEndAt.current = performance.now() }}
-              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? "Noa disconnected" : disabled ? "Starting Noa…" : busy ? followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…" : idlePlaceholder}
+              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? onReconnect ? "Send to reconnect" : "Noa disconnected" : disabled ? "Starting Noa…" : busy ? followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…" : idlePlaceholder}
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
@@ -1039,7 +1054,7 @@ export const Composer = memo(function Composer({
           <button
             type="button"
             onClick={busy && !editDraft?.queued && empty ? onInterrupt : submit}
-            disabled={(!busy || editDraft?.queued) && (connection === "closed" || forking || !!readOnly && disabled || sendWhenReady || loadingImages || !imagesLoaded || empty)}
+            disabled={(!busy || editDraft?.queued) && (connection === "closed" && !onReconnect || forking || !!readOnly && disabled || sendWhenReady || loadingImages || !imagesLoaded || empty)}
             aria-label={editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? followUpMode === "steer" ? "Steer" : "Queue message" : "Run task"}
             title={editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn" : "Run task"}
             data-action={busy && empty ? "stop" : busy ? followUpMode : "send"}

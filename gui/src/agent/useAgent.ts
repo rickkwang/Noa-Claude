@@ -237,7 +237,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         if (!isCurrent()) return
         dispatch({
           type: "error",
-          text: "Noa did not finish starting within 20 seconds. Open Activity → Diagnostics for details.",
+          text: "Startup timed out after 20 seconds.",
         })
         socket.close()
       }, INITIALIZE_TIMEOUT_MS)
