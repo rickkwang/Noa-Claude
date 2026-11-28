@@ -152,6 +152,7 @@ export const SquarePen = glyph("square-and-pencil");
 export const Stop = glyph("stop-fill");
 export const Trash2 = glyph("trash");
 export const Link = glyph("link");
+export const User = glyph("person");
 export const Users = glyph("person-2");
 export const X = glyph("xmark-md");
 // The right and bottom panels' tools: their tabs, the new-tab menu and the empty panel.

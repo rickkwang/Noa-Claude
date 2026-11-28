@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { AVATAR_CHANGED, avatarRequest, type AvatarState } from "../api"
 
 export type AvatarClip = "idle" | "working" | "making_something" | "still"
@@ -11,10 +11,10 @@ const DWELL_MS = 1000
 const FADE_MS = 500
 
 /**
- * The user's imported animated avatar with a name pill, centered over the top of the pane.
- * Renders nothing until an avatar is imported.
+ * The user's imported animated avatar. With `onOpen` it floats over the top of the pane with a name pill and
+ * opens the profile; without, it sits beside the name at the top of the profile. Renders nothing until an avatar is imported.
  */
-export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarClip; name?: string; inset: number; reduceMotion: boolean }) {
+export function AgentAvatar({ clip, name, inset = 0, reduceMotion, visible, onOpen }: { clip: AvatarClip; name?: string; inset?: number; reduceMotion: boolean; visible: boolean; onOpen?: () => void }) {
   const [shown, setShown] = useState(clip)
   const [avatar, setAvatar] = useState<AvatarState>()
   const [darkTheme, setDarkTheme] = useState(() => document.documentElement.dataset.theme === "dark")
@@ -52,18 +52,24 @@ export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarC
   }, [target, shown])
 
   useEffect(() => {
-    void videos.current[shown]?.play().catch(() => {})
+    if (visible) void videos.current[shown]?.play().catch(() => {})
     const timer = setTimeout(() => {
-      for (const name of CLIPS) if (name !== shown) videos.current[name]?.pause()
+      for (const name of CLIPS) if (!visible || name !== shown) videos.current[name]?.pause()
     }, FADE_MS)
     return () => clearTimeout(timer)
-  }, [shown, version, dark])
+  }, [shown, version, dark, visible])
 
   if (version === null) return null
+  const Frame = onOpen ? "button" : "div"
+  const statusColor = status.current === STATUS.still ? "text-[#0088ff]" : "text-[var(--text-secondary)]"
   const source = (video: string) => `/api/avatar/${video}${dark ? "_dark" : ""}.mp4?v=${version}`
   return (
-    <div key={`${version}-${dark}`} aria-hidden="true" data-agent-avatar={shown} className="pointer-events-none absolute -top-9 flex -translate-x-1/2 flex-col items-center" style={{ left: `calc(50% - ${inset / 2}px)` }}>
-      <div className={`relative isolate z-10 size-14 overflow-hidden rounded-full ${dark ? "bg-[var(--bg-primary)]" : "bg-white"} shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]`}>
+    <div key={`${version}-${dark}`} data-agent-avatar={shown} className={onOpen
+      // The floating one leaves quickly as the profile opens, and comes back once the column is on its way out.
+      ? `pointer-events-none absolute -top-9 flex -translate-x-1/2 flex-col items-center ${visible ? "transition-opacity delay-200 duration-300" : "invisible opacity-0 transition-[opacity,visibility] duration-150"}`
+      : "min-w-0 flex-1"} style={onOpen && { left: `calc(50% - ${inset / 2}px)` }}>
+      <Frame {...(onOpen && { type: "button" as const, onClick: onOpen, "aria-label": "Profile", title: "Profile", "data-wave-no-drop": true, style: { WebkitAppRegion: "no-drag" } as CSSProperties })} className={onOpen ? "pointer-events-auto flex cursor-pointer flex-col items-center" : "flex items-center gap-3"}>
+      <div className={`relative isolate z-10 size-14 shrink-0 overflow-hidden rounded-full ${dark ? "bg-[var(--bg-primary)]" : "bg-white"} ${onOpen ? "shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]" : ""}`}>
         {/* The layers composite as one group, so lightening turns only the dark clips' black ground into the page color. */}
         <div className={`absolute inset-0 isolate ${dark ? "bg-black mix-blend-lighten" : ""}`}>
           {/* Dark has no still image, so the first frame of its idle clip stands in. */}
@@ -85,13 +91,19 @@ export function AgentAvatar({ clip, name, inset, reduceMotion }: { clip: AvatarC
         </div>
         <span className="absolute inset-0 z-20 rounded-full shadow-[inset_0_0.5px_1px_1px_rgba(0,0,0,0.075)]" />
       </div>
-      {name && (
+      {onOpen ? name && (
         // On dark themes the card color is too close to the page, so the pill takes a lighter fill.
         <div className={`-mt-1 flex w-max max-w-80 flex-col items-center overflow-hidden rounded-[15px] ${darkTheme ? "bg-[color-mix(in_srgb,var(--bg-primary)_88%,var(--text-primary))]" : "bg-[var(--bg-card)]"} px-3 py-1 font-ui shadow-[0_2px_8px_0_#11111214,0_2px_16px_0_#1111120a] transition-[opacity,translate] duration-200 starting:translate-y-1.5 starting:opacity-0`}>
           <span className="max-w-full truncate text-[13px] font-medium leading-[18px] text-[var(--text-primary)]">{name}</span>
-          <span className={`block overflow-hidden whitespace-nowrap text-[11px] leading-[13px] transition-[width,height,opacity] duration-200 [interpolate-size:allow-keywords] ${STATUS[clip] ? "h-[13px] w-auto opacity-100" : "h-0 w-0 opacity-0"} ${status.current === STATUS.still ? "text-[#0088ff]" : "text-[var(--text-secondary)]"}`}>{status.current}</span>
+          <span className={`block overflow-hidden whitespace-nowrap text-[11px] leading-[13px] transition-[width,height,opacity] duration-200 [interpolate-size:allow-keywords] ${STATUS[clip] ? "h-[13px] w-auto opacity-100" : "h-0 w-0 opacity-0"} ${statusColor}`}>{status.current}</span>
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-body font-medium text-[var(--text-primary)]">{name}</span>
+          <span className={`text-caption leading-4 ${STATUS[clip] ? statusColor : "text-[var(--sidebar-text-muted)]"}`}>{STATUS[clip] || "Idle"}</span>
         </div>
       )}
+      </Frame>
     </div>
   )
 }

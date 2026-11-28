@@ -57,6 +57,37 @@ export async function avatarRequest(method?: "POST" | "DELETE"): Promise<AvatarS
   return body as AvatarState
 }
 
+export interface MemoryFile {
+  key: "instructions" | "memory"
+  /** Set for a file the memory index links to: its path inside the memory folder. */
+  name?: string
+  path: string
+  /** Where the file really is, when `path` is a symlink. */
+  target?: string
+  content: string
+  /** Empty for a file that does not exist yet. */
+  revision: string
+  modifiedAt: number | null
+}
+
+async function memoryResponse<T>(response: Response): Promise<T> {
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  return body as T
+}
+
+export async function fetchMemory(cwd: string): Promise<MemoryFile[]> {
+  return memoryResponse(await fetch(`/api/memory${query(cwd)}`))
+}
+
+export async function fetchMemoryTopic(cwd: string, name: string): Promise<MemoryFile> {
+  return memoryResponse(await fetch(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`))
+}
+
+export async function saveMemory(cwd: string, { key, name }: MemoryFile, edit: { content: string; revision: string }): Promise<MemoryFile> {
+  return memoryResponse(await fetch(`/api/memory${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name, ...edit }) }))
+}
+
 export async function fetchProjects(): Promise<ProjectInfo[]> {
   const response = await fetch("/api/projects")
   return response.ok ? ((await response.json()) as ProjectInfo[]) : []

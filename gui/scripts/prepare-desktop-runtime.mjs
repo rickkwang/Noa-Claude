@@ -111,7 +111,7 @@ async function bundle(options) {
 await bundle({
   entrypoints: [
     join(gui, "server", "main.ts"),
-    ...["stats.ts", "format.ts", "model/model.ts", "sessionStorage.ts"].map((file) => join(repo, "src", "utils", file)),
+    ...["stats.ts", "format.ts", "git.ts", "model/model.ts", "sessionStorage.ts"].map((file) => join(repo, "src", "utils", file)),
   ],
   root: repo,
   outdir: runtimeRepo,

@@ -15,8 +15,9 @@ interface PanelTabStripProps {
   onSelect: (key: string) => void
   onClose: (key: string) => void
   onContextMenu?: (key: string, event: MouseEvent) => void
-  onNew: (button: HTMLElement) => void
-  newLabel: string
+  // Without it the strip has no new-tab button.
+  onNew?: (button: HTMLElement) => void
+  newLabel?: string
   // Panel controls after the strip; they never shrink with the tabs.
   trailing?: ReactNode
   className?: string
@@ -240,7 +241,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
               <ChevronDown size={16} />
             </button>
           )}
-          <button
+          {onNew && <button
             type="button"
             aria-label={newLabel}
             title={newLabel}
@@ -249,7 +250,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
             className="noa-terminal-action flex size-7 shrink-0 items-center justify-center rounded-[10px]"
           >
             <Plus size={16} />
-          </button>
+          </button>}
         </div>
       </div>
       {trailing}

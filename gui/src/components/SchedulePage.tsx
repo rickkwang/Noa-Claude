@@ -56,12 +56,14 @@ function ago(ms: number): string {
   return `${Math.round(minutes / 1440)}d ago`
 }
 
-function nextLabel(ms: number): string {
+export function nextLabel(ms: number): string {
   const when = new Date(ms)
   const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
   const days = Math.round((new Date(when).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000)
   return days <= 0 ? `today at ${time}` : days === 1 ? `tomorrow at ${time}` : `${when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${time}`
 }
+
+export const scheduleProject = (projects: ProjectInfo[], cwd: string) => projects.find((project) => project.path === cwd || project.sources.includes(cwd))?.name ?? cwd.split("/").pop() ?? cwd
 
 // A native select with the chevron drawn over it; `width` sizes the wrapper and the select fills it.
 function Select({ width, children, ...props }: { width: string } & React.SelectHTMLAttributes<HTMLSelectElement>) {
@@ -113,7 +115,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const [sort, setSort] = useState<Sort>("name")
   const [compose, setCompose] = useState<{ request: string; cwd: string }>()
   const usable = projects.filter((project) => !project.missing)
-  const projectName = (cwd: string) => projects.find((project) => project.path === cwd || project.sources.includes(cwd))?.name ?? cwd.split("/").pop() ?? cwd
+  const projectName = (cwd: string) => scheduleProject(projects, cwd)
 
   const refresh = useCallback(() => fetchSchedules().then(setTasks, (e: Error) => setError(e.message)), [])
   useEffect(() => {

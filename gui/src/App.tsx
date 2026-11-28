@@ -23,7 +23,8 @@ import {
   type SessionSummary,
 } from "./api"
 import { greetingFor } from "./lib/mascotGreeting"
-import { AgentAvatar } from "./components/AgentAvatar"
+import { AgentAvatar, type AvatarClip } from "./components/AgentAvatar"
+import { AgentProfile } from "./components/AgentProfile"
 import { AddProjectDialog } from "./components/AddProjectDialog"
 import { useConfirm } from "./components/ConfirmDialog"
 import { openPath } from "./components/FileMenu"
@@ -135,7 +136,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [settings, setSettings] = useAppSettings()
   const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>({})
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsPage, setSettingsPage] = useState<"mcp">()
+  const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance">()
   const [page, setPage] = useState<"customize" | "schedule">()
   // Either full-window page.
   const customizeOpen = page !== undefined
@@ -159,7 +160,12 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [refreshTick, setRefreshTick] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [rightOpen, setRightOpen] = useState(() => loadPaneSideState(session.resume).open)
+  const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume).open)
+  // The agent profile takes over the right column until it is closed: the panel toggle only collapses and expands it
+  // meanwhile. Showing something in the right panel closes it.
+  const [profile, setProfile] = useState<"open" | "collapsed">()
+  const profileOpen = profile === "open"
+  const setRightOpen = (value: boolean | ((open: boolean) => boolean)) => { setProfile(undefined); setRightOpenState(value) }
   const [primarySideRatio, setPrimarySideRatio] = useState(() => loadPaneSideState(session.resume).widthRatio)
   const [searchOpen, setSearchOpen] = useState(false)
   // The translucent veil animates only for dock motion (never on first paint, when the flag is still off). The flag is derived
@@ -167,7 +173,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // frame late and the veil would snap to its destination instead of transitioning.
   const [dockMotion, setDockMotion] = useState(false)
   const [dockedOpen, setDockedOpen] = useState(sidebarOpen)
-  const [dockedRightOpen, setDockedRightOpen] = useState(rightOpen)
+  const [dockedRight, setDockedRight] = useState(rightOpen ? "panel" : "")
+  // The column last changed from one content to the other, rather than opening or closing.
+  const [columnSwap, setColumnSwap] = useState(false)
   const [splitMotionSuppressed, setSplitMotionSuppressed] = useState(false)
   // The bottom terminal panel: hiding it keeps its shells running.
   const [terminalOpen, setTerminalOpen] = useState(false)
@@ -258,7 +266,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setSyncedSideKey(session.key)
     // A session without its own saved state keeps the panel as it is, as before split view.
     const nextSide = loadPaneSideState(session.resume, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
-    setRightOpen(nextSide.open)
+    // Not `setRightOpen`: restoring another task's panel leaves an open profile where it is.
+    setRightOpenState(nextSide.open)
     setPrimarySideRatio(nextSide.widthRatio)
     setRightTabs(nextSide.tabs)
     selectRightTab(nextSide.tab)
@@ -388,17 +397,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     localStorage.setItem("noa-agent.current", JSON.stringify({ cwd: session.cwd, resume: activeId, runtimeId: session.runtimeId }))
   }, [session.cwd, session.runtimeId, activeId])
+  const columnToggled = profile ? profileOpen : rightOpen
   const panelToggle = (
     <button
       type="button"
-      onClick={() => setRightOpen((o) => !o)}
+      onClick={() => profile ? setProfile(profileOpen ? "collapsed" : "open") : setRightOpen((o) => !o)}
       data-right-panel-toggle=""
       className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]"
       title="Right panel"
       aria-label="Right panel"
-      aria-pressed={rightOpen}
+      aria-pressed={columnToggled}
     >
-      {rightOpen ? <SidebarOpen size={16} style={{ transform: "scaleX(-1)" }} /> : <SidebarClosed size={16} style={{ transform: "scaleX(-1)" }} />}
+      {columnToggled ? <SidebarOpen size={16} style={{ transform: "scaleX(-1)" }} /> : <SidebarClosed size={16} style={{ transform: "scaleX(-1)" }} />}
     </button>
   )
 
@@ -1199,7 +1209,12 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     window.addEventListener("resize", resize)
     return () => { window.removeEventListener("resize", resize); clearTimeout(timer) }
   }, [])
-  const outerRightOpen = rightOpen && !splitActive
+  const outerRightOpen = profile ? profileOpen : rightOpen && !splitActive
+  // Which of the two the column shows; it keeps showing that one while it slides shut.
+  const [lastColumnProfile, setColumnProfile] = useState(false)
+  // In split view the column only ever holds the profile.
+  const columnProfile = !!profile || (splitActive || !rightOpen) && lastColumnProfile
+  if (columnProfile !== lastColumnProfile) setColumnProfile(columnProfile)
   const [prevSplitActive, setPrevSplitActive] = useState(splitActive)
   const splitJustChanged = prevSplitActive !== splitActive
   if (splitJustChanged) {
@@ -1218,17 +1233,20 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   }, [splitMotionSuppressed])
   const sidebarJustChanged = dockedOpen !== sidebarOpen
-  const rightJustChanged = dockedRightOpen !== outerRightOpen
+  // What the column shows, to tell a swap from the column opening or closing.
+  const rightShown = !outerRightOpen ? "" : columnProfile ? "profile" : "panel"
+  const rightJustChanged = dockedRight !== rightShown
   if (sidebarJustChanged || rightJustChanged) {
     setDockedOpen(sidebarOpen)
-    setDockedRightOpen(outerRightOpen)
+    setDockedRight(rightShown)
+    if (rightJustChanged) setColumnSwap(!!dockedRight && !!rightShown)
     if (sidebarJustChanged || (!splitJustChanged && !splitMotionSuppressed)) setDockMotion(true)
   }
   useEffect(() => {
     if (!dockMotion) return
     const timer = setTimeout(() => setDockMotion(false), 520)
     return () => clearTimeout(timer)
-  }, [dockMotion, sidebarOpen, outerRightOpen])
+  }, [dockMotion, sidebarOpen, rightShown])
   const moving = resizing || windowResizing || splitMotionSuppressed
   const animate = moving ? "" : "transition-[width,--noa-edge-fade,border-radius,--noa-right-edge] duration-500 ease-in-out"
   // Closed panes keep their content width while the outer edge slides away.
@@ -1244,7 +1262,22 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [rightRatio, rightWindowMax, defaultRatio])
   const rightDesired = Math.round(320 + (rightRatio ?? defaultRatio) * (rightWindowMax - 320))
   const rightTarget = Math.min(rightDesired, rightMax)
+  const avatarClip: AvatarClip = state.permissions.length || state.elicitations.length ? "still"
+    : !state.busy ? "idle"
+    : state.turns.some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "tool" && block.status === "running" && /^(Write|Edit|NotebookEdit)$/.test(block.name))) ? "making_something"
+    : "working"
+  const avatar = {
+    reduceMotion: settings.appearance.motion === "reduced",
+    // A Claude subscription session goes by its account name; anything else by the git user name.
+    name: (state.account?.subscriptionType && state.account.displayName) || userName,
+    clip: avatarClip,
+  }
   const rightWidth = outerRightOpen ? rightTarget : 0
+  // The panel and the profile share the column and its width. On a swap the old content goes at once and the new
+  // fades in, so the two never show through each other; closing fades the content as it slides.
+  const columnLayer = (top: boolean) => `${top ? "noa-edge-fade-left " : ""}absolute inset-y-0 right-0 h-full ${top && outerRightOpen
+    ? moving ? "" : `transition-opacity ${columnSwap ? "duration-200 ease-out" : "duration-500 ease-in-out"}`
+    : `invisible opacity-0 ${moving || outerRightOpen ? "" : "transition-[opacity,visibility] duration-500 ease-in-out"}`}`
   // When split view is active, the primary pane owns its own inline right sidebar sized within column 0.
   const [primaryInlineRightMounted, setPrimaryInlineRightMounted] = useState(() => splitActive && rightOpen)
   if (splitActive && rightOpen && !primaryInlineRightMounted) setPrimaryInlineRightMounted(true)
@@ -1571,7 +1604,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         data-right-panel-container
         data-flush={outerRightOpen ? undefined : true}
         inert={!outerRightOpen || customizeOpen ? true : undefined}
-        className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${customizeOpen || splitActive ? "hidden" : ""} ${animate}`}
+        className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${customizeOpen || splitActive && !columnProfile ? "hidden" : ""} ${animate}`}
         // No-drag and above the titlebar, so the tab row can sit level with the panel toggle.
         style={
           {
@@ -1581,18 +1614,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           } as React.CSSProperties
         }
       >
-        <div
-          className={`noa-edge-fade-left absolute inset-y-0 right-0 h-full ${moving ? "" : "transition-opacity duration-500 ease-in-out"}`}
-          style={{ width: rightTarget, opacity: outerRightOpen ? 1 : 0 }}
-        >
-          {!splitActive && (
+        {!splitActive && (
+          <div className={columnLayer(!columnProfile)} style={{ width: rightTarget }}>
             <HoldWhileResizing held={moving}>
               <RightPanel
                 shortcuts={settings.shortcuts}
                 state={state}
                 onStopTask={stopTask}
                 cwd={session.cwd}
-                open={outerRightOpen}
+                open={outerRightOpen && !columnProfile}
                 tabs={rightTabs}
                 onTabs={setRightTabs}
                 newTab={rightNewTab}
@@ -1619,7 +1649,21 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onCloseThread={() => setThreadPaneId(undefined)}
               />
             </HoldWhileResizing>
-          )}
+          </div>
+        )}
+        <div className={columnLayer(columnProfile)} style={{ width: rightTarget }}>
+          {/* Kept mounted, so it opens with its avatar already loaded and where it was left. */}
+          <AgentProfile
+            cwd={session.cwd}
+            projects={projects}
+            open={profileOpen}
+            covered={customizeOpen}
+            refreshKey={refreshTick}
+            avatar={<AgentAvatar {...avatar} visible={profileOpen} />}
+            onClose={() => setProfile(undefined)}
+            onEditAvatar={() => { setSettingsPage("appearance"); setSettingsOpen(true) }}
+            onOpenSchedule={sidebarSchedule}
+          />
         </div>
       </div>
 
@@ -1991,16 +2035,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 />
               </div>
             </div>
-            <AgentAvatar
-              inset={overviewDockInset}
-              reduceMotion={settings.appearance.motion === "reduced"}
-              // A Claude subscription session goes by its account name; anything else by the git user name.
-              name={(state.account?.subscriptionType && state.account.displayName) || userName}
-              clip={state.permissions.length || state.elicitations.length ? "still"
-                : !state.busy ? "idle"
-                : state.turns.some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "tool" && block.status === "running" && /^(Write|Edit|NotebookEdit)$/.test(block.name))) ? "making_something"
-                : "working"}
-            />
+            <AgentAvatar {...avatar} visible={!profileOpen} inset={overviewDockInset} onOpen={() => setProfile("open")} />
             <OverviewPanel
               state={state}
               cwd={session.cwd}

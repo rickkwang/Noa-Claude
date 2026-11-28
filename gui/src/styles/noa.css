@@ -1573,6 +1573,13 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-panel-toolbar > .noa-panel-button:first-child:not(.is-text) { margin-left: 4px; }
 /* The title after it starts on the 37px label column (the file header's 2px gap plus this pulls it back 1px). */
 .noa-panel-toolbar > .noa-panel-button:first-child + .noa-panel-title { padding-left: 0; margin-left: -1px; }
+/* The agent profile keeps to its tab's columns: Back centres under the tab icon, and text starts where the icon does. */
+.noa-agent-profile .noa-panel-toolbar > .noa-panel-button:first-child { margin-left: 8px; }
+/* No reserved scrollbar strip, which would push the trailing icons off the corner button's centre. */
+.noa-agent-profile .noa-panel-body { scrollbar-gutter: auto; }
+.noa-agent-profile .noa-panel-notice { padding-inline: 20px; font-size: var(--text-caption); }
+.noa-agent-profile .noa-panel-error { padding-inline: 20px; }
+.noa-agent-profile .noa-file-editor { padding-inline: 20px; }
 
 /* Top scroll fade: the top edge fades over 40px once scrolled (scroll-driven); the bottom is covered by the floating composer. */
 @property --top-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }

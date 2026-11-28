@@ -6,6 +6,7 @@ import { SESSION_ID, deleteSession, historyPage, listSessions, loadHistory, rena
 import { addProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
 import { avatarFile, avatarRequest } from "./avatar"
+import { memoryRequest } from "./memory"
 import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
@@ -102,6 +103,8 @@ function workspaceRoute(path: string, methods: string[]) {
 for (const path of ["/api/files", "/api/changes", "/api/diff", "/api/editors", "/api/grep", "/api/commits", "/api/patch"]) workspaceRoute(path, ["GET"])
 for (const path of ["/api/file", "/api/branches", "/api/worktree"]) workspaceRoute(path, ["GET", "POST"])
 for (const path of ["/api/git-action", "/api/open-in"]) workspaceRoute(path, ["POST"])
+
+cwdRoutes["/api/memory"] = { methods: ["GET", "POST"], handler: ({ req, cwd }) => memoryRequest(req, cwd) }
 
 cwdRoutes["/api/media"] = {
   methods: ["GET", "HEAD"],
