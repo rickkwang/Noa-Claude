@@ -310,10 +310,7 @@ import {
   switchToAnthropicAccount,
 } from 'src/utils/providerProfile.js'
 import { clearProviderSwitchCaches } from 'src/utils/providerSwitch.js'
-import {
-  resetAutoModeGateCheck,
-  resetBypassPermissionsCheck,
-} from 'src/utils/permissions/bypassPermissionsKillswitch.js'
+import { resetAutoModeGateCheck } from 'src/utils/permissions/bypassPermissionsKillswitch.js'
 import { refreshGrowthBookAfterAuthChange } from 'src/services/analytics/growthbook.js'
 import { resetUserCache } from 'src/utils/user.js'
 import { getGlobalConfig } from 'src/utils/config.js'
@@ -2920,7 +2917,6 @@ function runHeadlessStreaming(
     resetUserCache()
     resetCostState()
     refreshGrowthBookAfterAuthChange()
-    resetBypassPermissionsCheck()
     resetAutoModeGateCheck()
     setMainLoopModelOverride(undefined)
     activeUserSpecifiedModel = undefined
@@ -5191,7 +5187,7 @@ function handleSetPermissionMode(
           subtype: 'error',
           request_id: requestId,
           error:
-            'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions',
+            'Cannot set permission mode to bypassPermissions because bypass is not available in this session (remote session without --dangerously-skip-permissions, running as root, background session without recorded consent, or CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)',
         },
       })
       return toolPermissionContext

@@ -416,7 +416,7 @@ export function useReplBridge(messages: Message[], setMessages: (action: React.S
                 if (!store.getState().toolPermissionContext.isBypassPermissionsModeAvailable) {
                   return {
                     ok: false,
-                    error: 'Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions'
+                    error: 'Cannot set permission mode to bypassPermissions because bypass is not available in this session (remote session without --dangerously-skip-permissions, running as root, background session without recorded consent, or CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)'
                   };
                 }
               }

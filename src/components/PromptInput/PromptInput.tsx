@@ -79,12 +79,12 @@ import { logError } from '../../utils/log.js';
 import { setActiveProviderProfileModel } from '../../utils/providerProfile.js';
 import { getDefaultMainLoopModelSetting, isOpus1mMergeEnabled, modelDisplayString } from '../../utils/model/model.js';
 import { setAutoModeActive } from '../../utils/permissions/autoModeState.js';
-import { cyclePermissionMode, getNextPermissionMode } from '../../utils/permissions/getNextPermissionMode.js';
+import { getNextPermissionMode } from '../../utils/permissions/getNextPermissionMode.js';
 import { transitionPermissionMode } from '../../utils/permissions/permissionSetup.js';
 import { getPlatform } from '../../utils/platform.js';
 import type { ProcessUserInputContext } from '../../utils/processUserInput/processUserInput.js';
 import { editPromptInEditor } from '../../utils/promptEditor.js';
-import { hasAutoModeOptIn } from '../../utils/settings/settings.js';
+import { hasAutoModeOptIn, hasSkipDangerousModePermissionPrompt } from '../../utils/settings/settings.js';
 import { findBtwTriggerPositions } from '../../utils/sideQuestion.js';
 import { findSlashCommandPositions } from '../../utils/suggestions/commandSuggestions.js';
 import { findSlackChannelPositions, getKnownChannelsVersion, hasSlackMcpServer, subscribeKnownChannels } from '../../utils/suggestions/slackChannelSuggestions.js';
@@ -99,6 +99,7 @@ import type { Theme } from '../../utils/theme.js';
 import { findThinkingTriggerPositions, getRainbowColor, isUltrathinkEnabled, modelThinkingCannotBeDisabled } from '../../utils/thinking.js';
 import { findTokenBudgetPositions } from '../../utils/tokenBudget.js';
 import { AutoModeOptInDialog } from '../AutoModeOptInDialog.js';
+import { BypassPermissionsModeDialog } from '../BypassPermissionsModeDialog.js';
 import { BridgeDialog } from '../BridgeDialog.js';
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js';
 import { getVisibleAgentTasks, useCoordinatorTaskCount } from '../CoordinatorAgentStatus.js';
@@ -425,6 +426,7 @@ function PromptInput({
   const [showThinkingToggle, setShowThinkingToggle] = useState(false);
   const [showAutoModeOptIn, setShowAutoModeOptIn] = useState(false);
   const [previousModeBeforeAuto, setPreviousModeBeforeAuto] = useState<PermissionMode | null>(null);
+  const [showBypassConsent, setShowBypassConsent] = useState(false);
   const autoModeOptInTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // Check if cursor is on the first line of input
@@ -1420,6 +1422,44 @@ function PromptInput({
     }
   }, [helpOpen]);
 
+  // Applies a cycled-to mode with its side effects (e.g. strip dangerous
+  // permissions, activate classifier).
+  const applyPermissionMode = useCallback((nextMode: PermissionMode) => {
+    const preparedContext = transitionPermissionMode(toolPermissionContext.mode, nextMode, toolPermissionContext);
+
+    // Track when user enters plan mode
+    if (nextMode === 'plan') {
+      saveGlobalConfig(current => ({
+        ...current,
+        lastPlanModeUse: Date.now()
+      }));
+    }
+
+    // Set the mode via setAppState directly because setToolPermissionContext
+    // intentionally preserves the existing mode (to prevent coordinator mode
+    // corruption from workers). Then call setToolPermissionContext to trigger
+    // recheck of queued permission prompts.
+    setAppState(prev => ({
+      ...prev,
+      toolPermissionContext: {
+        ...preparedContext,
+        mode: nextMode
+      }
+    }));
+    setToolPermissionContext({
+      ...preparedContext,
+      mode: nextMode
+    });
+
+    // If this is a teammate, update config.json so team lead sees the change
+    syncTeammateMode(nextMode, teamContext?.teamName);
+
+    // Close help tips if they're open when mode is cycled
+    if (helpOpen) {
+      setHelpOpen(false);
+    }
+  }, [toolPermissionContext, teamContext, setAppState, setToolPermissionContext, helpOpen]);
+
   // Handler for chat:cycleMode - cycle through permission modes
   const handleCycleMode = useCallback(() => {
     // When viewing a teammate, cycle their mode instead of the leader's
@@ -1429,7 +1469,11 @@ function PromptInput({
         mode: viewedTeammate.permissionMode
       };
       // Pass undefined for teamContext (unused but kept for API compatibility)
-      const nextMode = getNextPermissionMode(teammateContext, undefined);
+      let nextMode = getNextPermissionMode(teammateContext, undefined);
+      // Bypass consent is given from the main session, not while viewing a teammate.
+      if (nextMode === 'bypassPermissions' && !hasSkipDangerousModePermissionPrompt()) {
+        nextMode = 'default';
+      }
       logEvent('tengu_mode_cycle', {
         to: nextMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
       });
@@ -1461,7 +1505,7 @@ function PromptInput({
 
     // Compute the next mode without triggering side effects first
     logForDebugging(`[auto-mode] handleCycleMode: currentMode=${toolPermissionContext.mode} isAutoModeAvailable=${toolPermissionContext.isAutoModeAvailable} showAutoModeOptIn=${showAutoModeOptIn} timeoutPending=${!!autoModeOptInTimeoutRef.current}`);
-    const nextMode = getNextPermissionMode(toolPermissionContext, teamContext);
+    let nextMode = getNextPermissionMode(toolPermissionContext, teamContext);
 
     // Check if user is entering auto mode for the first time. Gated on the
     // persistent settings flag (hasAutoModeOptIn) rather than the broader
@@ -1475,7 +1519,7 @@ function PromptInput({
         setPreviousModeBeforeAuto(toolPermissionContext.mode);
 
         // Only update the UI mode label — do NOT call transitionPermissionMode
-        // or cyclePermissionMode yet; we haven't confirmed with the user.
+        // or applyPermissionMode yet; we haven't confirmed with the user.
         setAppState(prev => ({
           ...prev,
           toolPermissionContext: {
@@ -1517,51 +1561,37 @@ function PromptInput({
           autoModeOptInTimeoutRef.current = null;
         }
         setPreviousModeBeforeAuto(null);
-        // Fall through — mode is 'auto', cyclePermissionMode below goes to 'default'.
+        // Fall through — mode is 'auto', the cycle below goes on from there.
       }
 
-    // Now that we know this is NOT the first-time auto mode path,
-    // call cyclePermissionMode to apply side effects (e.g. strip
-    // dangerous permissions, activate classifier)
-    const {
-      context: preparedContext
-    } = cyclePermissionMode(toolPermissionContext, teamContext);
+    // Shift+tab past the bypass consent dialog skips bypass.
+    if (showBypassConsent) {
+      setShowBypassConsent(false);
+      nextMode = 'default';
+    } else if (nextMode === 'bypassPermissions' && !hasSkipDangerousModePermissionPrompt()) {
+      // Unlike auto, keep the current mode until the user accepts: permission
+      // checks read this mode directly, so a staged label would already bypass.
+      setShowBypassConsent(true);
+      if (helpOpen) {
+        setHelpOpen(false);
+      }
+      return;
+    }
     logEvent('tengu_mode_cycle', {
       to: nextMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
     });
+    applyPermissionMode(nextMode);
+  }, [toolPermissionContext, teamContext, viewingAgentTaskId, viewedTeammate, setAppState, setToolPermissionContext, helpOpen, showAutoModeOptIn, showBypassConsent, applyPermissionMode]);
 
-    // Track when user enters plan mode
-    if (nextMode === 'plan') {
-      saveGlobalConfig(current => ({
-        ...current,
-        lastPlanModeUse: Date.now()
-      }));
-    }
-
-    // Set the mode via setAppState directly because setToolPermissionContext
-    // intentionally preserves the existing mode (to prevent coordinator mode
-    // corruption from workers). Then call setToolPermissionContext to trigger
-    // recheck of queued permission prompts.
-    setAppState(prev => ({
-      ...prev,
-      toolPermissionContext: {
-        ...preparedContext,
-        mode: nextMode
-      }
-    }));
-    setToolPermissionContext({
-      ...preparedContext,
-      mode: nextMode
-    });
-
-    // If this is a teammate, update config.json so team lead sees the change
-    syncTeammateMode(nextMode, teamContext?.teamName);
-
-    // Close help tips if they're open when mode is cycled
-    if (helpOpen) {
-      setHelpOpen(false);
-    }
-  }, [toolPermissionContext, teamContext, viewingAgentTaskId, viewedTeammate, setAppState, setToolPermissionContext, helpOpen, showAutoModeOptIn]);
+  const handleBypassConsentAccept = useCallback(() => {
+    setShowBypassConsent(false);
+    // Settings may have disabled bypass while the dialog was open.
+    applyPermissionMode(toolPermissionContext.isBypassPermissionsModeAvailable ? 'bypassPermissions' : 'default');
+  }, [applyPermissionMode, toolPermissionContext]);
+  const handleBypassConsentDecline = useCallback(() => {
+    setShowBypassConsent(false);
+    applyPermissionMode('default');
+  }, [applyPermissionMode]);
 
   // Handler for auto mode opt-in dialog acceptance
   const handleAutoModeOptInAccept = useCallback(() => {
@@ -2241,7 +2271,7 @@ function PromptInput({
   // slot's overflowY:hidden clip (same pattern as SuggestionsOverlay).
   // Must be called before early returns below to satisfy rules-of-hooks.
   // Memoized so the portal useEffect doesn't churn on every PromptInput render.
-  const autoModeOptInDialog = useMemo(() => showAutoModeOptIn ? <AutoModeOptInDialog onAccept={handleAutoModeOptInAccept} onDecline={handleAutoModeOptInDecline} /> : null, [showAutoModeOptIn, handleAutoModeOptInAccept, handleAutoModeOptInDecline]);
+  const autoModeOptInDialog = useMemo(() => showAutoModeOptIn ? <AutoModeOptInDialog onAccept={handleAutoModeOptInAccept} onDecline={handleAutoModeOptInDecline} /> : showBypassConsent ? <BypassPermissionsModeDialog onAccept={handleBypassConsentAccept} onDecline={handleBypassConsentDecline} /> : null, [showAutoModeOptIn, handleAutoModeOptInAccept, handleAutoModeOptInDecline, showBypassConsent, handleBypassConsentAccept, handleBypassConsentDecline]);
   useSetPromptOverlayDialog(isFullscreenEnvEnabled() ? autoModeOptInDialog : null);
   if (showBashesDialog) {
     return <BackgroundTasksDialog onDone={() => setShowBashesDialog(false)} toolUseContext={getToolUseContext(messages, [], new AbortController(), mainLoopModel)} initialDetailTaskId={typeof showBashesDialog === 'string' ? showBashesDialog : undefined} />;
@@ -2413,7 +2443,7 @@ function PromptInput({
     // bottom row. Keeping Notifications mounted prevents AutoUpdater's
     // initial-check effect from re-firing on every slash-completion
     // toggle (PR#22413).
-    <Box position="absolute" marginTop={briefOwnsGap ? -2 : -1} height={suggestions.length === 0 && !showAutoModeOptIn ? 1 : 0} width="100%" paddingLeft={2} paddingRight={1} flexDirection="column" justifyContent="flex-end" overflow="hidden">
+    <Box position="absolute" marginTop={briefOwnsGap ? -2 : -1} height={suggestions.length === 0 && !showAutoModeOptIn && !showBypassConsent ? 1 : 0} width="100%" paddingLeft={2} paddingRight={1} flexDirection="column" justifyContent="flex-end" overflow="hidden">
           <Notifications apiKeyStatus={apiKeyStatus} autoUpdaterResult={autoUpdaterResult} debug={debug} isAutoUpdating={isAutoUpdating} verbose={verbose} messages={messages} onAutoUpdaterResult={onAutoUpdaterResult} onChangeIsUpdating={setIsAutoUpdating} ideSelection={ideSelection} mcpClients={mcpClients} isInputWrapped={isInputWrapped} />
         </Box> : null}
     </Box>;

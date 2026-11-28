@@ -19,6 +19,7 @@ import { execFileNoThrow } from '../../utils/execFileNoThrow.js';
 import { truncateToWidth } from '../../utils/format.js';
 import { getNextPermissionMode } from '../../utils/permissions/getNextPermissionMode.js';
 import { getModeColor, type PermissionMode, permissionModeFromString, permissionModeSymbol } from '../../utils/permissions/PermissionMode.js';
+import { hasSkipDangerousModePermissionPrompt } from '../../utils/settings/settings.js';
 import { jsonStringify } from '../../utils/slowOperations.js';
 import { IT2_COMMAND, isInsideTmuxSync } from '../../utils/swarm/backends/detection.js';
 import { ensureBackendsRegistered, getBackendByType, getCachedBackend } from '../../utils/swarm/backends/registry.js';
@@ -84,7 +85,8 @@ export function TeamsDialog({
   }, [dialogLevel, teammateStatuses]);
 
   // Get isBypassPermissionsModeAvailable from AppState
-  const isBypassAvailable = useAppState(s => s.toolPermissionContext.isBypassPermissionsModeAvailable);
+  // Teammates may cycle into bypass only after its consent dialog was accepted.
+  const isBypassAvailable = useAppState(s => s.toolPermissionContext.isBypassPermissionsModeAvailable) && hasSkipDangerousModePermissionPrompt();
   const goBackToList = (): void => {
     setDialogLevel({
       type: 'teammateList',

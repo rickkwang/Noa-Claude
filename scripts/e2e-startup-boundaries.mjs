@@ -16,6 +16,8 @@ const definitions = [
   { name: 'verify-key-latch', verifyKey: true },
   { name: 'latch-usage', latchUsage: true, trust: true },
   { name: 'bypass-mode-prompt', tmuxMode: true, trust: true },
+  // Shift+Tab into bypass without recorded consent opens the warning first; the mode only changes on accept.
+  { name: 'bypass-cycle-consent', bypassCycle: true, trust: true },
   { name: 'effort-sent-state', effortState: true, trust: true },
   { name: 'project-untrusted', trust: false, run: false },
   { name: 'project-untrusted-bidi', trust: false, run: false, projectName: 'project\u202eevil' },
@@ -143,7 +145,7 @@ try {
         execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: project });
         execFileSync('git', ['commit', '--allow-empty', '-qm', 'base'], { cwd: project });
       }
-      if (c.cd || c.latchUsage || c.worktreeExit || c.tmuxMode || c.effortState) {
+      if (c.cd || c.latchUsage || c.worktreeExit || c.tmuxMode || c.effortState || c.bypassCycle) {
         const target = join(dir, 'target'); mkdirSync(target); execFileSync('git', ['init', '-q'], { cwd: target });
         const socket = 'noa-startup-' + process.pid, tmux = (...a) => execFileSync('tmux', ['-L', socket, ...a], { encoding: 'utf8' });
         const sh = v => "'" + v.replaceAll("'", "'\\''") + "'";
@@ -193,6 +195,43 @@ try {
             await until('post-exit input', () => screen().includes('Run the post-exit fixture.'));
             tmux('send-keys', '-t', 'cd', 'Enter');
             await until('post-exit request', () => requests.some(r => JSON.stringify(r.body?.messages ?? []).includes('Run the post-exit fixture.')));
+          } else if (c.bypassCycle) {
+            const footer = () => screen().match(/(manual mode|plan mode|accept edits|auto mode|bypass permissions) on/)?.[1];
+            const warning = 'WARNING: Noa Claude running in Bypass Permissions mode';
+            // Cycle until the consent dialog opens; the footer must never show bypass before accepting.
+            const cycleToConsent = async () => {
+              for (let i = 0; i < 6 && !screen().includes(warning); i++) {
+                const before = footer();
+                tmux('send-keys', '-t', 'cd', 'BTab');
+                await until('mode change or consent dialog', () => screen().includes(warning) || footer() !== before);
+                assert.notEqual(footer(), 'bypass permissions', 'entered bypass before consent');
+              }
+              await until('bypass consent dialog', () => screen().includes(warning));
+            };
+            await cycleToConsent();
+            const modeUnderDialog = footer();
+            assert.notEqual(modeUnderDialog, 'bypass permissions');
+            await until('decline option', () => screen().includes('No, use default mode'));
+            tmux('send-keys', '-t', 'cd', 'Escape');
+            await until('declined to manual mode', () => !screen().includes(warning) && footer() === 'manual mode');
+            assert.equal(JSON.parse(readFileSync(join(config, 'settings.json'), 'utf8')).skipDangerousModePermissionPrompt, undefined);
+            await cycleToConsent();
+            tmux('send-keys', '-t', 'cd', 'Down');
+            await until('accept selected', () => /❯\s*(\d+\.\s*)?Yes, I accept/.test(screen()));
+            tmux('send-keys', '-t', 'cd', 'Enter');
+            await until('bypass mode after accept', () => !screen().includes(warning) && footer() === 'bypass permissions');
+            assert.equal(JSON.parse(readFileSync(join(config, 'settings.json'), 'utf8')).skipDangerousModePermissionPrompt, true);
+            // Consent is recorded: the next round enters bypass without the dialog.
+            tmux('send-keys', '-t', 'cd', 'BTab');
+            await until('left bypass', () => footer() === 'manual mode');
+            for (let i = 0; i < 6 && footer() !== 'bypass permissions'; i++) {
+              const before = footer();
+              tmux('send-keys', '-t', 'cd', 'BTab');
+              await until('mode change', () => footer() !== before);
+              assert.ok(!screen().includes(warning), 'consent dialog shown again after acceptance');
+            }
+            assert.equal(footer(), 'bypass permissions');
+            observation = { name: c.name, screen: screen(), projects: readConfig().projects, requests, modeUnderDialog };
           } else if (c.worktreeExit) {
             const listing = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: project, encoding: 'utf8' });
             const wt = [...listing.matchAll(/^worktree (.+)$/gm)].map(m => m[1]).find(p => p !== realpathSync(project));

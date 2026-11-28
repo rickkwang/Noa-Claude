@@ -11,9 +11,7 @@ import { stripSignatureBlocks } from './messages.js'
 import { clearModelStringsCache } from './model/modelStrings.js'
 import {
   checkAndDisableAutoModeIfNeeded,
-  checkAndDisableBypassPermissionsIfNeeded,
   resetAutoModeGateCheck,
-  resetBypassPermissionsCheck,
 } from './permissions/bypassPermissionsKillswitch.js'
 import { resetClassifierProbeState } from './permissions/autoModeState.js'
 import { resetUserCache } from './user.js'
@@ -72,12 +70,7 @@ export function onProviderSwitch(context: LocalJSXCommandContext): void {
   refreshGrowthBookAfterAuthChange()
 
   // Reset killswitch gate checks and re-run with new credentials
-  resetBypassPermissionsCheck()
   const appState = context.getAppState()
-  void checkAndDisableBypassPermissionsIfNeeded(
-    appState.toolPermissionContext,
-    context.setAppState,
-  )
 
   if (feature('AUTO_MODE')) {
     resetAutoModeGateCheck()

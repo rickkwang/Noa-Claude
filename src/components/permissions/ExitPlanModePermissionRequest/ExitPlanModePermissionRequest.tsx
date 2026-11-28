@@ -31,7 +31,7 @@ import { getPewterLedgerVariant, isPlanModeInterviewPhaseEnabled } from '../../.
 import { getPlan, getPlanFilePath } from '../../../utils/plans.js';
 import { editFileInEditor, editPromptInEditor } from '../../../utils/promptEditor.js';
 import { getCurrentSessionTitle, getTranscriptPath, saveAgentName, saveCustomTitle } from '../../../utils/sessionStorage.js';
-import { getSettings_DEPRECATED } from '../../../utils/settings/settings.js';
+import { getSettings_DEPRECATED, hasSkipDangerousModePermissionPrompt } from '../../../utils/settings/settings.js';
 import { type OptionWithDescription, Select } from '../../CustomSelect/index.js';
 import { Markdown } from '../../Markdown.js';
 import { PermissionDialog } from '../PermissionDialog.js';
@@ -137,9 +137,10 @@ export function ExitPlanModePermissionRequest({
   const usage = toolUseConfirm.assistantMessage.message.usage;
   const {
     mode,
-    isAutoModeAvailable,
-    isBypassPermissionsModeAvailable
+    isAutoModeAvailable
   } = toolPermissionContext;
+  // Offer bypass only once its consent dialog has been accepted.
+  const isBypassPermissionsModeAvailable = toolPermissionContext.isBypassPermissionsModeAvailable && hasSkipDangerousModePermissionPrompt();
   const options = useMemo(() => buildPlanApprovalOptions({
     showClearContext,
     usedPercent: showClearContext ? getContextUsedPercent(usage, mode) : null,

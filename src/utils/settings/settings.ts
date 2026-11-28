@@ -31,6 +31,7 @@ import { profileCheckpoint } from '../startupProfiler.js'
 import {
   type EditableSettingSource,
   getEnabledSettingSources,
+  isSettingSourceEnabled,
   type SettingSource,
 } from './constants.js'
 import { markInternalWrite } from './internalWrites.js'
@@ -958,13 +959,15 @@ export function getSettingsWithErrors(): SettingsWithErrors {
 
 /**
  * Returns true if any trusted settings source has accepted the bypass
- * permissions mode dialog. projectSettings is intentionally excluded —
- * a malicious project could otherwise auto-bypass the dialog (RCE risk).
+ * permissions mode dialog. Project-scoped sources (projectSettings and
+ * localSettings) are intentionally excluded — a malicious repository could
+ * otherwise auto-bypass the dialog (RCE risk). User settings count only
+ * while that source is enabled (--setting-sources).
  */
 export function hasSkipDangerousModePermissionPrompt(): boolean {
   return !!(
-    getSettingsForSource('userSettings')?.skipDangerousModePermissionPrompt ||
-    getSettingsForSource('localSettings')?.skipDangerousModePermissionPrompt ||
+    (isSettingSourceEnabled('userSettings') &&
+      getSettingsForSource('userSettings')?.skipDangerousModePermissionPrompt) ||
     getSettingsForSource('flagSettings')?.skipDangerousModePermissionPrompt ||
     getSettingsForSource('policySettings')?.skipDangerousModePermissionPrompt
   )

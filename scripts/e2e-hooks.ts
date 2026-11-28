@@ -30,8 +30,10 @@ const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
 const results: Array<Record<string, unknown>> = []
 const failures: string[] = []
 const context: any = { getAppState: () => ({ sessionHooks: new Map() }), options: { tools: [], mainLoopModel: 'claude-haiku-5-5' } }
-function configure(hook?: object, event = 'PreToolUse') {
-  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ model: 'claude-haiku-5-5', hooks: hook ? { [event]: [{ hooks: [hook] }] } : {} }))
+const { resetSettingsCache } = await import('../src/utils/settings/settingsCache.js')
+function configure(hook?: object, event = 'PreToolUse', extra: object = {}) {
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ model: 'claude-haiku-5-5', hooks: hook ? { [event]: [{ hooks: [hook] }] } : {}, ...extra }))
+  resetSettingsCache()
   updateHooksConfigSnapshot()
 }
 async function dispatch(signal = new AbortController().signal) {
@@ -211,6 +213,27 @@ await check('plugin environment hooks load, watch, and unload', async () => {
     assert.equal(readFileSync(log, 'utf8'), before, 'removed plugin still received events')
     return { cwdDispatched: true, fileDispatched: true, removedPluginSilent: true }
   } finally { await load([]); await runCleanupFunctions() }
+})
+
+await check('PermissionRequest hook cannot enter bypass without recorded consent', async () => {
+  const output = { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedPermissions: [
+    { type: 'setMode', mode: 'bypassPermissions', destination: 'session' },
+    { type: 'addRules', rules: [{ toolName: 'Read' }], behavior: 'allow', destination: 'session' },
+  ] } } }
+  const updatesFor = async (extra: object) => {
+    configure({ type: 'command', command: `printf '%s\\n' ${quote(JSON.stringify(output))}`, timeout: 1 }, 'PermissionRequest', extra)
+    let updates: Array<{ type: string }> | undefined
+    for await (const result of hooks.executePermissionRequestHooks('Read', 'bypass-hook', {}, context)) {
+      if (result.permissionRequestResult) updates = (result.permissionRequestResult as any).updatedPermissions
+    }
+    assert.ok(updates, 'hook decision missing')
+    return updates.map(u => u.type)
+  }
+  const withoutConsent = await updatesFor({})
+  const withConsent = await updatesFor({ skipDangerousModePermissionPrompt: true })
+  assert.deepEqual(withoutConsent, ['addRules'], 'bypass setMode survived without consent, or other updates were dropped')
+  assert.deepEqual(withConsent, ['setMode', 'addRules'], 'bypass setMode dropped despite recorded consent')
+  return { withoutConsent, withConsent }
 })
 
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: resolve(import.meta.dir, '..'), encoding: 'utf8' }).trim()

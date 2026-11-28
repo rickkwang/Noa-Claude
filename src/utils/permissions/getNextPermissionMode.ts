@@ -6,7 +6,6 @@ import type { PermissionMode } from './PermissionMode.js'
 import {
   getAutoModeUnavailableReason,
   isAutoModeGateEnabled,
-  transitionPermissionMode,
 } from './permissionSetup.js'
 
 // Checks both the cached isAutoModeAvailable (set at startup by
@@ -71,27 +70,5 @@ export function getNextPermissionMode(
     default:
       // Any future modes — always fall back to default
       return 'default'
-  }
-}
-
-/**
- * Computes the next permission mode and prepares the context for it.
- * Handles any context cleanup needed for the target mode (e.g., stripping
- * dangerous permissions when entering auto mode).
- *
- * @returns The next mode and the context to use (with dangerous permissions stripped if needed)
- */
-export function cyclePermissionMode(
-  toolPermissionContext: ToolPermissionContext,
-  teamContext?: { leadAgentId: string },
-): { nextMode: PermissionMode; context: ToolPermissionContext } {
-  const nextMode = getNextPermissionMode(toolPermissionContext, teamContext)
-  return {
-    nextMode,
-    context: transitionPermissionMode(
-      toolPermissionContext.mode,
-      nextMode,
-      toolPermissionContext,
-    ),
   }
 }

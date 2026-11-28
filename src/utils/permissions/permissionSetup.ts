@@ -14,7 +14,6 @@ import type {
   ToolPermissionRulesBySource,
 } from '../../Tool.js'
 import { isBgSession } from '../background/bgJob.js'
-import { getGlobalConfig } from '../config.js'
 import { getCwd } from '../cwd.js'
 import { isEnvTruthy } from '../envUtils.js'
 import type { SettingSource } from '../settings/constants.js'
@@ -45,8 +44,6 @@ const autoModeStateModule = feature('AUTO_MODE')
 
 import { resolve } from 'path'
 import {
-  checkSecurityRestrictionGate,
-  checkStatsigFeatureGate_CACHED_MAY_BE_STALE,
   getDynamicConfig_BLOCKS_ON_INIT,
   getFeatureValue_CACHED_MAY_BE_STALE,
 } from 'src/services/analytics/growthbook.js'
@@ -69,7 +66,6 @@ import {
 } from '../../utils/fsOperations.js'
 import { modelSupportsAutoMode } from '../betas.js'
 import { logForDebugging } from '../debug.js'
-import { gracefulShutdown } from '../gracefulShutdown.js'
 import { getMainLoopModel } from '../model/model.js'
 import {
   CROSS_PLATFORM_CODE_EXEC,
@@ -704,14 +700,20 @@ function isSymlinkTo({
  * Safely convert CLI flags to a PermissionMode
  */
 function isBackgroundBypassBlocked(): boolean {
+  return isBgSession() && !hasSkipDangerousModePermissionPrompt()
+}
+
+/**
+ * Root may not enter bypass unless it runs inside a sandbox (e.g. devspaces
+ * that require root).
+ */
+export function isRootOutsideSandbox(): boolean {
   return (
-    isBgSession() &&
-    !getGlobalConfig().bypassPermissionsModeAccepted &&
-    !getEnabledSettingSources().some(
-      source =>
-        (source === 'userSettings' || source === 'policySettings') &&
-        getSettingsForSource(source)?.skipDangerousModePermissionPrompt,
-    )
+    process.platform !== 'win32' &&
+    typeof process.getuid === 'function' &&
+    process.getuid() === 0 &&
+    process.env.IS_SANDBOX !== '1' &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_BUBBLEWRAP)
   )
 }
 
@@ -764,20 +766,8 @@ export function initialPermissionModeFromCLI({
 
   const backgroundBypassBlocked = isBackgroundBypassBlocked()
 
-  // Check GrowthBook gate first - highest precedence
-  const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
-      'tengu_disable_bypass_permissions_mode',
-    )
-
-  // Then check settings - lower precedence
-  const settingsDisableBypassPermissionsMode =
-    settings.permissions?.disableBypassPermissionsMode === 'disable'
-
-  // Statsig gate takes precedence over settings
   const disableBypassPermissionsMode =
-    growthBookDisableBypassPermissionsMode ||
-    settingsDisableBypassPermissionsMode
+    settings.permissions?.disableBypassPermissionsMode === 'disable'
 
   // Sync circuit-breaker check (cached GB read). Prevents the
   // AutoModeOptInDialog from showing in showSetupScreens() when auto can't
@@ -855,7 +845,6 @@ export function initialPermissionModeFromCLI({
     const inherited = permissionModeFromString(inheritedPermissionMode)
     if (
       inherited === 'bypassPermissions' &&
-      !getGlobalConfig().bypassPermissionsModeAccepted &&
       !hasSkipDangerousModePermissionPrompt()
     ) {
       logForDebugging(
@@ -871,18 +860,10 @@ export function initialPermissionModeFromCLI({
 
   for (const mode of orderedModes) {
     if (mode === 'bypassPermissions' && disableBypassPermissionsMode) {
-      if (growthBookDisableBypassPermissionsMode) {
-        logForDebugging('bypassPermissions mode is disabled by Statsig gate', {
-          level: 'warn',
-        })
-        notification =
-          'Bypass permissions mode was disabled by your organization policy'
-      } else {
-        logForDebugging('bypassPermissions mode is disabled by settings', {
-          level: 'warn',
-        })
-        notification = 'Bypass permissions mode was disabled by settings'
-      }
+      logForDebugging('bypassPermissions mode is disabled by settings', {
+        level: 'warn',
+      })
+      notification = 'Bypass permissions mode was disabled by settings'
       continue // Skip this mode if it's disabled
     }
     if (mode === 'bypassPermissions' && backgroundBypassBlocked) {
@@ -1037,12 +1018,9 @@ export async function initializeToolPermissionContext({
   }
 
   // Check if bypassPermissions mode is available.
-  // Local interactive sessions expose it to all users unless disabled by policy
-  // or settings. Remote sessions still require an explicit startup request.
-  const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
-      'tengu_disable_bypass_permissions_mode',
-    )
+  // Local sessions expose it unless disabled by settings; entering it
+  // mid-session still requires recorded consent. Remote sessions require an
+  // explicit startup request.
   const settings = getSettings_DEPRECATED() || {}
   const settingsDisableBypassPermissionsMode =
     settings.permissions?.disableBypassPermissionsMode === 'disable'
@@ -1052,8 +1030,8 @@ export async function initializeToolPermissionContext({
     allowDangerouslySkipPermissions
   const isBypassPermissionsModeAvailable =
     bypassPermissionsAvailabilityRequested &&
-    !growthBookDisableBypassPermissionsMode &&
     !settingsDisableBypassPermissionsMode &&
+    !isRootOutsideSandbox() &&
     !isBackgroundBypassBlocked() &&
     !isEnvTruthy(process.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)
 
@@ -1379,13 +1357,6 @@ export async function verifyAutoModeGateAccess(
   }
 }
 
-/**
- * Core logic to check if bypassPermissions should be disabled based on Statsig gate
- */
-export function shouldDisableBypassPermissions(): Promise<boolean> {
-  return checkSecurityRestrictionGate('tengu_disable_bypass_permissions_mode')
-}
-
 function isAutoModeDisabledBySettings(): boolean {
   const settings = getSettings_DEPRECATED() || {}
   return (
@@ -1491,22 +1462,11 @@ export function hasAutoModeOptInAnySource(): boolean {
 }
 
 /**
- * Checks if bypassPermissions mode is currently disabled by Statsig gate or settings.
- * This is a synchronous version that uses cached Statsig values.
+ * Checks if bypassPermissions mode is currently disabled by settings.
  */
 export function isBypassPermissionsModeDisabled(): boolean {
-  const growthBookDisableBypassPermissionsMode =
-    checkStatsigFeatureGate_CACHED_MAY_BE_STALE(
-      'tengu_disable_bypass_permissions_mode',
-    )
   const settings = getSettings_DEPRECATED() || {}
-  const settingsDisableBypassPermissionsMode =
-    settings.permissions?.disableBypassPermissionsMode === 'disable'
-
-  return (
-    growthBookDisableBypassPermissionsMode ||
-    settingsDisableBypassPermissionsMode
-  )
+  return settings.permissions?.disableBypassPermissionsMode === 'disable'
 }
 
 /**
@@ -1528,32 +1488,6 @@ export function createDisabledBypassPermissionsContext(
     ...updatedContext,
     isBypassPermissionsModeAvailable: false,
   }
-}
-
-/**
- * Asynchronously checks if the bypassPermissions mode should be disabled based on Statsig gate
- * and returns an updated toolPermissionContext if needed
- */
-export async function checkAndDisableBypassPermissions(
-  currentContext: ToolPermissionContext,
-): Promise<void> {
-  // Only proceed if bypassPermissions mode is available
-  if (!currentContext.isBypassPermissionsModeAvailable) {
-    return
-  }
-
-  const shouldDisable = await shouldDisableBypassPermissions()
-  if (!shouldDisable) {
-    return
-  }
-
-  // Gate is enabled, need to disable bypassPermissions mode
-  logForDebugging(
-    'bypassPermissions mode is being disabled by Statsig gate (async check)',
-    { level: 'warn' },
-  )
-
-  void gracefulShutdown(1, 'bypass_permissions_disabled')
 }
 
 export function isDefaultPermissionModeAuto(): boolean {

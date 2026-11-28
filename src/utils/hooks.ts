@@ -54,6 +54,7 @@ import type { AgentId } from '../types/ids.js'
 import {
   getSettings_DEPRECATED,
   getSettingsForSource,
+  hasSkipDangerousModePermissionPrompt,
 } from './settings/settings.js'
 import {
   logEvent,
@@ -675,7 +676,28 @@ function processHookJSONOutput({
       case 'PermissionRequest':
         // Extract the permission request decision
         if (json.hookSpecificOutput.decision) {
-          result.permissionRequestResult = json.hookSpecificOutput.decision
+          let decision = json.hookSpecificOutput.decision
+          // A hook may not enter bypass before the user has accepted its
+          // consent dialog; the rest of the decision still applies.
+          const isBypassUpdate = (update: PermissionUpdate) =>
+            update.type === 'setMode' && update.mode === 'bypassPermissions'
+          if (
+            decision.behavior === 'allow' &&
+            decision.updatedPermissions?.some(isBypassUpdate) &&
+            !hasSkipDangerousModePermissionPrompt()
+          ) {
+            logForDebugging(
+              'PermissionRequest hook setMode bypassPermissions ignored — bypass consent was never recorded',
+              { level: 'warn' },
+            )
+            decision = {
+              ...decision,
+              updatedPermissions: decision.updatedPermissions.filter(
+                update => !isBypassUpdate(update),
+              ),
+            }
+          }
+          result.permissionRequestResult = decision
           // Also update permissionBehavior for consistency
           result.permissionBehavior =
             json.hookSpecificOutput.decision.behavior === 'allow'
