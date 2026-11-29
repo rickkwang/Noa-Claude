@@ -574,7 +574,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (opts.model) args.push("--model", opts.model)
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
   if (isPersonalCwd(opts.cwd)) {
-    args.push("--append-system-prompt", buildPersonalSystemPrompt())
+    // Replace the default coding system prompt with the dedicated Personal Agent prompt;
+    // session MCP tool prompts still ride on the initialize request's appendSystemPrompt.
+    args.push("--system-prompt", buildPersonalSystemPrompt())
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }

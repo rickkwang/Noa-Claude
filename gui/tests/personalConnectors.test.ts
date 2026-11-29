@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { personalMcpConfigPath } from "../server/personal"
+import { buildPersonalSystemPrompt, formatLocalTimeContext, personalMcpConfigPath } from "../server/personal"
 import { getPersonalConnectorsState, personalConnectorsAction } from "../server/personalConnectors"
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts } from "../server/personalMac"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -138,5 +138,19 @@ describe("personalConnectors & personalMac", () => {
       "a b",
       "foo bar",
     ])
+  })
+
+  test("buildPersonalSystemPrompt includes exact local time context and discretion boundaries", () => {
+    const sample = new Date("2026-11-29T15:17:00Z")
+    const timeLine = formatLocalTimeContext(sample)
+    expect(timeLine).toMatch(/^[A-Z][a-z]+, \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(.+, UTC[+-]\d{2}:\d{2}\)$/)
+
+    const prompt = buildPersonalSystemPrompt(sample)
+    expect(prompt).toContain(`Current local time: ${timeLine}`)
+    expect(prompt).toContain("## Discretion & Privacy Boundaries")
+    expect(prompt).toContain("Never leak private personal context into Coding project threads")
+    expect(prompt).toContain("## IDENTITY.md")
+    expect(prompt).toContain("## SOUL.md")
+    expect(prompt).toContain("## USER.md")
   })
 })
