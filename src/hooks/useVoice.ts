@@ -9,10 +9,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSetVoiceState } from '../context/voice.js'
 import { useTerminalFocus } from '../ink/hooks/use-terminal-focus.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../services/analytics/index.js'
 import { getVoiceKeyterms } from '../services/voiceKeyterms.js'
 import {
   connectVoiceStream,
@@ -368,10 +364,6 @@ export function useVoice({
           logForDebugging(
             `[voice] Silent-drop detected (no_data_timeout, ${String(fullAudioRef.current.length)} chunks); replaying on fresh connection`,
           )
-          logEvent('tengu_voice_silent_drop_replay', {
-            recordingDurationMs,
-            chunkCount: fullAudioRef.current.length,
-          })
           if (connectionRef.current) {
             connectionRef.current.close()
             connectionRef.current = null
@@ -438,15 +430,6 @@ export function useVoice({
         )
 
         // Count text flushed during focus mode; failed starts do not emit this event.
-        logEvent('tengu_voice_recording_completed', {
-          transcriptChars: text.length + focusFlushedChars,
-          recordingDurationMs,
-          hadAudioSignal,
-          retried,
-          silentDropRetried: silentDropRetriedRef.current,
-          wsConnected,
-          focusTriggered,
-        })
 
         if (connectionRef.current) {
           connectionRef.current.close()
@@ -708,17 +691,6 @@ export function useVoice({
 
     const rawLanguage = getInitialSettings().language
     const stt = normalizeLanguageForSTT(rawLanguage)
-    logEvent('tengu_voice_recording_started', {
-      focusTriggered: focusTriggeredRef.current,
-      sttLanguage:
-        stt.code as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      sttLanguageIsDefault: !rawLanguage?.trim(),
-      sttLanguageFellBack: stt.fellBackFrom !== undefined,
-      // ISO 639 subtag from Intl (bounded set, never user text). undefined if
-      // Intl failed — omitted from the payload, no retry cost (cached).
-      systemLocaleLanguage:
-        getSystemLocaleLanguage() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
 
     // Audio captured during a retry is buffered until the new connection is ready.
     let sawTranscript = false
@@ -813,7 +785,6 @@ export function useVoice({
                 logForDebugging(
                   `[voice] early voice_stream error (pre-transcript), retrying once: ${error}`,
                 )
-                logEvent('tengu_voice_stream_early_retry', {})
                 connectionRef.current = null
                 attemptGenRef.current++
                 setTimeout(

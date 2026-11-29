@@ -2,7 +2,6 @@
 import { c as _c } from "react/compiler-runtime";
 import { homedir } from 'os';
 import React from 'react';
-import { logEvent } from 'src/services/analytics/index.js';
 import type { Command } from '../../commands.js';
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js';
 import { Box, Link, Text } from '../../ink.js';
@@ -132,17 +131,6 @@ export function TrustDialog(t0) {
   if ($[13] !== hasAnyBashExecution) {
     t12 = () => {
       const isHomeDir = homedir() === getCwd();
-      logEvent("tengu_trust_dialog_shown", {
-        isHomeDir,
-        hasMcpServers,
-        hasHooks,
-        hasBashExecution: hasAnyBashExecution,
-        hasApiKeyHelper,
-        hasAwsCommands,
-        hasGcpCommands,
-        hasOtelHeadersHelper,
-        hasDangerousEnvVars
-      });
     };
     t13 = [hasMcpServers, hasHooks, hasAnyBashExecution, hasApiKeyHelper, hasAwsCommands, hasGcpCommands, hasOtelHeadersHelper, hasDangerousEnvVars];
     $[13] = hasAnyBashExecution;
@@ -161,17 +149,6 @@ export function TrustDialog(t0) {
         return;
       }
       const isHomeDir_0 = homedir() === getCwd();
-      logEvent("tengu_trust_dialog_accept", {
-        isHomeDir: isHomeDir_0,
-        hasMcpServers,
-        hasHooks,
-        hasBashExecution: hasAnyBashExecution,
-        hasApiKeyHelper,
-        hasAwsCommands,
-        hasGcpCommands,
-        hasOtelHeadersHelper,
-        hasDangerousEnvVars
-      });
       saveCurrentProjectConfig(_temp5);
       onDone();
     };

@@ -2,7 +2,6 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { getInitialSettings, getSettingsForSource } from './settings/settings.js'
 import { getEnabledSettingSources } from './settings/constants.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { getAPIProvider, isFirstPartyAnthropicBaseUrl } from './model/providers.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import {
@@ -10,10 +9,6 @@ import {
   getActiveProviderEffortLevels,
 } from './model/providerModels.js'
 import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
-import {
-  getAntModelOverrideConfig,
-  resolveAntModel,
-} from './model/antModels.js'
 import { isEnvTruthy } from './envUtils.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
 
@@ -551,10 +546,7 @@ const OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT: OpusDefaultEffortConfig = {
 }
 
 export function getOpusDefaultEffortConfig(): OpusDefaultEffortConfig {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_grey_step2',
-    OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT,
-  )
+  const config = (OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT)
   return {
     ...OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT,
     ...config,

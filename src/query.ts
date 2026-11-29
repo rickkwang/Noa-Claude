@@ -26,10 +26,7 @@ import {
   shouldInjectIdleClearedNotice,
 } from './services/compact/apiMicrocompact.js'
 import * as reactiveCompact from './services/compact/reactiveCompact.js'
-import {
-  logEvent,
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-} from 'src/services/analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/index.js'
 import { ImageSizeError } from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
 import { findToolByName, type ToolUseContext } from './Tool.js'
@@ -126,7 +123,6 @@ import {
 import { roughTokenCountEstimationForMessages } from './services/tokenEstimation.js'
 import { ESCALATED_MAX_TOKENS, getModelMaxOutputTokens } from './utils/context.js'
 import { getStopHookBlockCap, isEnvTruthy } from './utils/envUtils.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from './services/analytics/growthbook.js'
 import { SLEEP_TOOL_NAME } from './tools/SleepTool/prompt.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { executePostSamplingHooks } from './utils/hooks/postSamplingHooks.js'
@@ -778,12 +774,6 @@ async function* queryLoop(
     // refilled past the threshold within a few turns of the previous
     // compact, 3 times in a row. Compaction can't win — end the turn.
     if (rapidRefillTripped !== undefined) {
-      logEvent('tengu_auto_compact_rapid_refill_breaker', {
-        consecutiveRapidRefills: rapidRefillTripped,
-        turnsSincePreviousCompact: autoCompactTracking?.turnCounter ?? -1,
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
       yield createAssistantAPIErrorMessage({
         content: AUTOCOMPACT_THRASHING_MESSAGE,
         error: 'invalid_request',
@@ -799,32 +789,6 @@ async function* queryLoop(
         compactionUsage,
       } = compactionResult
 
-      logEvent('tengu_auto_compact_succeeded', {
-        originalMessageCount: messages.length,
-        compactedMessageCount:
-          compactionResult.summaryMessages.length +
-          (compactionResult.messagesToKeep?.length ?? 0) +
-          compactionResult.attachments.length +
-          compactionResult.hookResults.length,
-        preCompactTokenCount,
-        postCompactTokenCount,
-        truePostCompactTokenCount,
-        compactionInputTokens: compactionUsage?.input_tokens,
-        compactionOutputTokens: compactionUsage?.output_tokens,
-        compactionCacheReadTokens:
-          compactionUsage?.cache_read_input_tokens ?? 0,
-        compactionCacheCreationTokens:
-          compactionUsage?.cache_creation_input_tokens ?? 0,
-        compactionTotalTokens: compactionUsage
-          ? compactionUsage.input_tokens +
-            (compactionUsage.cache_creation_input_tokens ?? 0) +
-            (compactionUsage.cache_read_input_tokens ?? 0) +
-            compactionUsage.output_tokens
-          : 0,
-
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
 
       // task_budget: capture pre-compact final context window before
       // messagesForQuery is replaced with postCompactMessages below.
@@ -1026,12 +990,6 @@ async function* queryLoop(
           mainLoopModel: picked,
           exceeds200kTokens,
         })
-        logEvent('tengu_live_model_switch', {
-          from_model:
-            currentModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          to_model:
-            switchedModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
         currentModel = switchedModel
         toolUseContext = {
           ...toolUseContext,
@@ -1190,11 +1148,6 @@ async function* queryLoop(
               for (const msg of assistantMessages) {
                 yield { type: 'tombstone' as const, message: msg }
               }
-              logEvent('tengu_orphaned_messages_tombstoned', {
-                orphanedMessageCount: assistantMessages.length,
-                queryChainId: queryChainIdForAnalytics,
-                queryDepth: queryTracking.depth,
-              })
 
               assistantMessages.length = 0
               toolResults.length = 0
@@ -1347,11 +1300,6 @@ async function* queryLoop(
             for (const msg of assistantMessages) {
               yield { type: 'tombstone' as const, message: msg }
             }
-            logEvent('tengu_orphaned_messages_tombstoned', {
-              orphanedMessageCount: assistantMessages.length,
-              queryChainId: queryChainIdForAnalytics,
-              queryDepth: queryTracking.depth,
-            })
             assistantMessages.length = 0
             toolResults.length = 0
             toolUseBlocks.length = 0
@@ -1373,11 +1321,6 @@ async function* queryLoop(
             for (const msg of assistantMessages) {
               yield { type: 'tombstone' as const, message: msg }
             }
-            logEvent('tengu_orphaned_messages_tombstoned', {
-              orphanedMessageCount: assistantMessages.length,
-              queryChainId: queryChainIdForAnalytics,
-              queryDepth: queryTracking.depth,
-            })
             assistantMessages.length = 0
             toolResults.length = 0
             toolUseBlocks.length = 0
@@ -1432,16 +1375,6 @@ async function* queryLoop(
             // block (e.g. capybara) to an unprotected fallback (e.g. opus) 400s.
             // Strip before retry so the fallback model gets clean history.
 
-            logEvent('tengu_model_fallback_triggered', {
-              original_model:
-                innerError.originalModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              fallback_model:
-                currentModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              entrypoint:
-                'cli' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              queryChainId: queryChainIdForAnalytics,
-              queryDepth: queryTracking.depth,
-            })
 
             // Yield system message about fallback — use 'warning' level so
             // users see the notification without needing verbose mode
@@ -1467,15 +1400,6 @@ async function* queryLoop(
       logError(error)
       const errorMessage =
         error instanceof Error ? error.message : String(error)
-      logEvent('tengu_query_error', {
-        assistantMessages: assistantMessages.length,
-        toolUses: assistantMessages.flatMap(_ =>
-          _.message.content.filter(content => content.type === 'tool_use'),
-        ).length,
-
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
 
       // Consume the previous turn's tool-use summary before the error
       // returns below — otherwise the already-resolved Haiku result is
@@ -1663,12 +1587,6 @@ async function* queryLoop(
           !hasAttemptedReactiveCompact &&
           consecutiveRapidRefills >= RAPID_REFILL_MAX_CONSECUTIVE
         ) {
-          logEvent('tengu_auto_compact_rapid_refill_breaker', {
-            consecutiveRapidRefills,
-            turnsSincePreviousCompact: tracking?.turnCounter ?? -1,
-            queryChainId: queryChainIdForAnalytics,
-            queryDepth: queryTracking.depth,
-          })
           const thrashing = createAssistantAPIErrorMessage({
             content: AUTOCOMPACT_THRASHING_MESSAGE,
             error: 'invalid_request',
@@ -1765,10 +1683,7 @@ async function* queryLoop(
         // override check), then falls through to multi-turn recovery if
         // 64k also hits the cap.
         // 3P default: false (not validated on Bedrock/Vertex)
-        const capEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-          'tengu_otk_slot_v1',
-          false,
-        )
+        const capEnabled = (false)
         const modelLimits = getModelMaxOutputTokens(currentModel)
         const escalatedMaxTokens = capEnabled
           ? ESCALATED_MAX_TOKENS
@@ -1780,9 +1695,6 @@ async function* queryLoop(
           maxOutputTokensOverride === undefined &&
           !process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS
         ) {
-          logEvent('tengu_max_tokens_escalate', {
-            escalatedTo: escalatedMaxTokens,
-          })
           state = nextState(state, {
             messages: messagesForQuery,
             toolUseContext,
@@ -1984,11 +1896,6 @@ async function* queryLoop(
           })
           continue
         }
-        logEvent('tengu_empty_assistant_turn_prevented', {
-          assistantMessages: assistantMessages.length,
-          queryChainId: queryChainIdForAnalytics,
-          queryDepth: queryTracking.depth,
-        })
         yield createAssistantAPIErrorMessage({
           content:
             'Noa Claude finished thinking but produced no response. Please retry your request.',
@@ -2067,14 +1974,6 @@ async function* queryLoop(
         const blockCount = stopHookBlockingCount + 1
         // maxTurns still wins over the block cap (upstream order).
         if (maxTurns && nextTurnCountOnBlock > maxTurns) {
-          logEvent('tengu_stop_hook_block_count', {
-            count: blockCount,
-            is_subagent: !!toolUseContext.agentId,
-            hit_max_turns: true,
-            hit_cap: false,
-            queryChainId: queryChainIdForAnalytics,
-            queryDepth: queryTracking.depth,
-          })
           yield createAttachmentMessage({
             type: 'max_turns_reached',
             maxTurns,
@@ -2088,14 +1987,6 @@ async function* queryLoop(
         // default 8, CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=0 disables).
         const blockCap = getStopHookBlockCap()
         if (blockCap > 0 && blockCount > blockCap) {
-          logEvent('tengu_stop_hook_block_count', {
-            count: blockCount,
-            is_subagent: !!toolUseContext.agentId,
-            hit_max_turns: false,
-            hit_cap: true,
-            queryChainId: queryChainIdForAnalytics,
-            queryDepth: queryTracking.depth,
-          })
           yield createSystemMessage(
             `A hook blocked the turn from ending ${blockCount} consecutive times — overriding and ending turn. ` +
               `For Stop/SubagentStop hooks, check stop_hook_active in the input and return success while it's true. ` +
@@ -2163,11 +2054,6 @@ async function* queryLoop(
               `Token budget early stop: diminishing returns at ${decision.completionEvent.pct}%`,
             )
           }
-          logEvent('tengu_token_budget_completed', {
-            ...decision.completionEvent,
-            queryChainId: queryChainIdForAnalytics,
-            queryDepth: queryTracking.depth,
-          })
         }
       }
 
@@ -2408,17 +2294,7 @@ async function* queryLoop(
     queryCheckpoint('query_tool_execution_start')
 
     if (streamingToolExecutor) {
-      logEvent('tengu_streaming_tool_execution_used', {
-        tool_count: toolUseBlocks.length,
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
     } else {
-      logEvent('tengu_streaming_tool_execution_not_used', {
-        tool_count: toolUseBlocks.length,
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
     }
 
     const toolUpdates = streamingToolExecutor
@@ -2569,27 +2445,12 @@ async function* queryLoop(
 
     if (tracking?.compacted) {
       tracking.turnCounter++
-      logEvent('tengu_post_autocompact_turn', {
-        turnId:
-          tracking.turnId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        turnCounter: tracking.turnCounter,
-
-        queryChainId: queryChainIdForAnalytics,
-        queryDepth: queryTracking.depth,
-      })
     }
 
     // Be careful to do this after tool calls are done, because the API
     // will error if we interleave tool_result messages with regular user messages.
 
     // Instrumentation: Track message count before attachments
-    logEvent('tengu_query_before_attachments', {
-      messagesForQueryCount: messagesForQuery.length,
-      assistantMessagesCount: assistantMessages.length,
-      toolResultsCount: toolResults.length,
-      queryChainId: queryChainIdForAnalytics,
-      queryDepth: queryTracking.depth,
-    })
 
     // Get queued commands snapshot before processing attachments.
     // These will be sent as attachments so Noa Claude can respond to them in the current turn.
@@ -2695,12 +2556,6 @@ async function* queryLoop(
         tr.type === 'attachment' && tr.attachment.type === 'edited_text_file',
     )
 
-    logEvent('tengu_query_after_attachments', {
-      totalToolResultsCount: toolResults.length,
-      fileChangeAttachmentCount,
-      queryChainId: queryChainIdForAnalytics,
-      queryDepth: queryTracking.depth,
-    })
 
     // Refresh tools between turns so newly-connected MCP servers become available
     if (updatedToolUseContext.options.refreshTools) {

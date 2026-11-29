@@ -3,7 +3,6 @@ import chalk from 'chalk'
 import { lstat, readlink, rm, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { logEvent } from 'src/services/analytics/index.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { canonicalPath, getOwnInstallRoot } from 'src/utils/distribution.js'
 import { getClaudeConfigHomeDir } from 'src/utils/envUtils.js'
@@ -62,7 +61,6 @@ async function confirmYesNo(prompt: string): Promise<boolean> {
 export async function uninstall(
   options: UninstallOptions = {},
 ): Promise<void> {
-  logEvent('tengu_uninstall_command', { purge: String(!!options.purge) })
 
   const configHome = getClaudeConfigHomeDir()
   const installDir = getOwnInstallRoot()

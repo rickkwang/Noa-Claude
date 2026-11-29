@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import type { PermissionResult } from '../../types/permissions.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'

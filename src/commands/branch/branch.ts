@@ -3,7 +3,6 @@ import { randomUUID, type UUID } from 'crypto'
 import { mkdir, rename, writeFile } from 'fs/promises'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
-import { logEvent } from '../../services/analytics/index.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
 import type {
   ContentReplacementEntry,
@@ -280,10 +279,6 @@ export async function call(
       forkLog,
     } = await createConversationFork(customTitle)
 
-    logEvent('tengu_conversation_forked', {
-      message_count: serializedMessages.length,
-      has_custom_title: !!title,
-    })
 
     // Resume into the fork
     const titleInfo = title ? ` "${title}"` : ''

@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { logEvent } from 'src/services/analytics/index.js'
 import {
   getCurrentProjectConfig,
   saveCurrentProjectConfig,
@@ -98,12 +97,8 @@ export function migrateEnableAllProjectMcpServersToSettings(): void {
       })
     }
 
-    logEvent('tengu_migrate_mcp_approval_fields_success', {
-      migratedCount: fieldsToRemove.length,
-    })
   } catch (e: unknown) {
     // Migration failures must not break startup.
     logError(e)
-    logEvent('tengu_migrate_mcp_approval_fields_error', {})
   }
 }

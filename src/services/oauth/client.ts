@@ -2,10 +2,6 @@
 // OAuth client for handling authentication flows with Claude services
 import axios from 'axios'
 import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from 'src/services/analytics/index.js'
-import {
   ALL_OAUTH_SCOPES,
   CLAUDE_AI_INFERENCE_SCOPE,
   CLAUDE_AI_OAUTH_SCOPES,
@@ -141,7 +137,6 @@ export async function exchangeCodeForTokens(
         : `Token exchange failed (${response.status}): ${response.statusText}`,
     )
   }
-  logEvent('tengu_oauth_token_exchange_success', {})
   return response.data
 }
 
@@ -184,7 +179,6 @@ export async function refreshOAuthToken(
     const expiresAt = Date.now() + expiresIn * 1000
     const scopes = parseScopes(data.scope)
 
-    logEvent('tengu_oauth_token_refresh_success', {})
 
     // Skip the extra /api/oauth/profile round-trip when we already have both
     // the global-config profile fields AND the secure-storage subscription data.
@@ -263,14 +257,6 @@ export async function refreshOAuthToken(
       axios.isAxiosError(error) && error.response?.data
         ? JSON.stringify(error.response.data)
         : undefined
-    logEvent('tengu_oauth_token_refresh_failure', {
-      error: (error as Error)
-        .message as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      ...(responseBody && {
-        responseBody:
-          responseBody as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      }),
-    })
     throw error
   }
 }
@@ -304,10 +290,6 @@ export async function fetchAndStoreUserRoles(
       : current.oauthAccount,
   }))
 
-  logEvent('tengu_oauth_roles_stored', {
-    org_role:
-      data.organization_role as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  })
 }
 
 export async function createAndStoreApiKey(
@@ -321,24 +303,10 @@ export async function createAndStoreApiKey(
     const apiKey = response.data?.raw_key
     if (apiKey) {
       await saveApiKey(apiKey)
-      logEvent('tengu_oauth_api_key', {
-        status:
-          'success' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        statusCode: response.status,
-      })
       return apiKey
     }
     return null
   } catch (error) {
-    logEvent('tengu_oauth_api_key', {
-      status:
-        'failure' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      error: (error instanceof Error
-        ? error.message
-        : String(
-            error,
-          )) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     throw error
   }
 }
@@ -416,7 +384,6 @@ export async function fetchProfileInfo(accessToken: string): Promise<{
     result.subscriptionCreatedAt = profile.organization.subscription_created_at
   }
 
-  logEvent('tengu_oauth_profile_fetch_success', {})
 
   return { ...result, rawProfile: profile }
 }

@@ -1,6 +1,5 @@
 // @ts-nocheck
 import type { UUID } from 'crypto'
-import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { type SpinnerMode } from '../components/Spinner/types.js'
 import { type PromptInputMode } from '../types/textInputTypes.js'
@@ -71,12 +70,6 @@ export function handleActiveTurnSubmission(
     logForDebugging(
       `[interrupt] Aborting current turn: streamMode=${streamMode}`,
     )
-    logEvent('tengu_cancel', {
-      source:
-        'interrupt_on_submit' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      streamMode:
-        streamMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     abortController?.abort('interrupt')
   }
 

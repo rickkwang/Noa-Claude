@@ -18,7 +18,6 @@ import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import { hasEmbeddedSearchTools } from '../utils/embeddedTools.js'
 import { isUndercover } from '../utils/undercover.js'
-import { getAntModelOverrideConfig } from '../utils/model/antModels.js'
 import type { Command } from '../types/command.js'
 import type {
   ConnectedMCPServer,
@@ -26,12 +25,6 @@ import type {
 } from '../services/mcp/types.js'
 import { prependBullets } from './systemPromptCoreSections.js'
 import type { SubagentSteer } from '../utils/subagentSteer.js'
-
-export function getAntModelOverrideSection(): string | null {
-  return null
-  if (isUndercover()) return null
-  return getAntModelOverrideConfig()?.defaultSystemPromptSuffix || null
-}
 
 export function getLanguageSection(
   languagePreference: string | undefined,

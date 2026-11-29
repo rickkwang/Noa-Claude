@@ -74,10 +74,6 @@ import {
   getTotalInputTokens,
   getTotalOutputTokens,
 } from '../../bootstrap/state.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../../services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
 import {
   clearClassifierChecking,
@@ -704,21 +700,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
             logForDebugging(
               `Skipping auto mode classifier for ${tool.name}: would be allowed in acceptEdits mode`,
             )
-            logEvent('tengu_auto_mode_decision', {
-              decision:
-                'allowed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              toolName: sanitizeToolNameForAnalytics(tool.name),
-              inProtectedNamespace: isInProtectedNamespace(),
-              // msg_id of the agent completion that produced this tool_use —
-              // the action at the bottom of the classifier transcript. Joins
-              // the decision back to the main agent's API response.
-              agentMsgId: assistantMessage.message
-                .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              confidence:
-                'high' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              fastPath:
-                'acceptEdits' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            })
             return {
               behavior: 'allow',
               updatedInput: acceptEditsResult.updatedInput ?? input,
@@ -744,18 +725,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         logForDebugging(
           `Skipping auto mode classifier for ${tool.name}: tool is on the safe allowlist`,
         )
-        logEvent('tengu_auto_mode_decision', {
-          decision:
-            'allowed' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          toolName: sanitizeToolNameForAnalytics(tool.name),
-          inProtectedNamespace: isInProtectedNamespace(),
-          agentMsgId: assistantMessage.message
-            .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          confidence:
-            'high' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          fastPath:
-            'allowlist' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
         return {
           behavior: 'allow',
           updatedInput: input,
@@ -826,11 +795,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         )
       }
       if (!modeUnchanged && !stillClassifierEligible()) {
-        logEvent('tengu_auto_mode_fallback_to_ask', {
-          reason:
-            'mode_changed_while_queued' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          toolName: sanitizeToolNameForAnalytics(tool.name),
-        })
         if (currentMode === 'dontAsk') {
           return {
             behavior: 'deny',
@@ -904,130 +868,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         classifierAttemptCosts.length > 0
           ? classifierAttemptCosts.reduce((sum, cost) => sum + cost, 0)
           : undefined
-      logEvent('tengu_auto_mode_decision', {
-        decision:
-          yoloDecision as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        toolName: sanitizeToolNameForAnalytics(tool.name),
-        inProtectedNamespace: isInProtectedNamespace(),
-        // Classifier-queue overhead (undefined when the queue is disabled).
-        classifierQueueDepth: classifierDequeueInfo?.queueDepth,
-        classifierQueueWaitMs: classifierDequeueInfo?.queueWaitMs,
-        // msg_id of the agent completion that produced this tool_use —
-        // the action at the bottom of the classifier transcript.
-        agentMsgId: assistantMessage.message
-          .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierModel:
-          classifierResult.model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        consecutiveDenials: countsAsDenial
-          ? denialState.consecutiveDenials + 1
-          : classifierResult.shouldBlock
-            ? denialState.consecutiveDenials
-            : 0,
-        totalDenials: denialState.totalDenials + (countsAsDenial ? 1 : 0),
-        // Overhead telemetry: token usage and latency for the classifier API call
-        classifierInputTokens: classifierResult.usage?.inputTokens,
-        classifierOutputTokens: classifierResult.usage?.outputTokens,
-        classifierCacheReadInputTokens:
-          classifierResult.usage?.cacheReadInputTokens,
-        classifierCacheCreationInputTokens:
-          classifierResult.usage?.cacheCreationInputTokens,
-        classifierDurationMs: classifierResult.durationMs,
-        classifierFallbackFromModel:
-          classifierResult.fallbackFrom as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierFallbackFromInputTokens:
-          classifierResult.fallbackFromTelemetry?.usage?.inputTokens,
-        classifierFallbackFromOutputTokens:
-          classifierResult.fallbackFromTelemetry?.usage?.outputTokens,
-        classifierFallbackFromCacheReadInputTokens:
-          classifierResult.fallbackFromTelemetry?.usage?.cacheReadInputTokens,
-        classifierFallbackFromCacheCreationInputTokens:
-          classifierResult.fallbackFromTelemetry?.usage
-            ?.cacheCreationInputTokens,
-        classifierFallbackFromDurationMs:
-          classifierResult.fallbackFromTelemetry?.durationMs,
-        classifierFallbackFromCostUSD: fallbackFromCostUSD,
-        classifierFallbackFromStage:
-          classifierResult.fallbackFromTelemetry
-            ?.stage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierFallbackFromStage1InputTokens:
-          classifierResult.fallbackFromTelemetry?.stage1Usage?.inputTokens,
-        classifierFallbackFromStage1OutputTokens:
-          classifierResult.fallbackFromTelemetry?.stage1Usage?.outputTokens,
-        classifierFallbackFromStage1DurationMs:
-          classifierResult.fallbackFromTelemetry?.stage1DurationMs,
-        classifierFallbackFromStage1RequestId:
-          classifierResult.fallbackFromTelemetry
-            ?.stage1RequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierFallbackFromStage1MsgId:
-          classifierResult.fallbackFromTelemetry
-            ?.stage1MsgId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierFallbackFromStage2InputTokens:
-          classifierResult.fallbackFromTelemetry?.stage2Usage?.inputTokens,
-        classifierFallbackFromStage2OutputTokens:
-          classifierResult.fallbackFromTelemetry?.stage2Usage?.outputTokens,
-        classifierFallbackFromStage2DurationMs:
-          classifierResult.fallbackFromTelemetry?.stage2DurationMs,
-        classifierFallbackFromStage2RequestId:
-          classifierResult.fallbackFromTelemetry
-            ?.stage2RequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierFallbackFromStage2MsgId:
-          classifierResult.fallbackFromTelemetry
-            ?.stage2MsgId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        // Character lengths of the prompt components sent to the classifier
-        classifierSystemPromptLength:
-          classifierResult.promptLengths?.systemPrompt,
-        classifierToolCallsLength: classifierResult.promptLengths?.toolCalls,
-        classifierUserPromptsLength:
-          classifierResult.promptLengths?.userPrompts,
-        // Session totals at time of classifier call (for computing overhead %).
-        // These are main-transcript-only — sideQuery (used by the classifier)
-        // does NOT call addToTotalSessionCost, so classifier tokens are excluded.
-        sessionInputTokens: getTotalInputTokens(),
-        sessionOutputTokens: getTotalOutputTokens(),
-        sessionCacheReadInputTokens: getTotalCacheReadInputTokens(),
-        sessionCacheCreationInputTokens: getTotalCacheCreationInputTokens(),
-        classifierCostUSD,
-        classifierStage:
-          classifierResult.stage as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierStage1InputTokens: classifierResult.stage1Usage?.inputTokens,
-        classifierStage1OutputTokens:
-          classifierResult.stage1Usage?.outputTokens,
-        classifierStage1CacheReadInputTokens:
-          classifierResult.stage1Usage?.cacheReadInputTokens,
-        classifierStage1CacheCreationInputTokens:
-          classifierResult.stage1Usage?.cacheCreationInputTokens,
-        classifierStage1DurationMs: classifierResult.stage1DurationMs,
-        classifierStage1RequestId:
-          classifierResult.stage1RequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierStage1MsgId:
-          classifierResult.stage1MsgId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierStage1CostUSD:
-          classifierResult.stage1Usage && classifierResult.model
-            ? calculateCostFromTokens(
-                classifierResult.model,
-                classifierResult.stage1Usage,
-              )
-            : undefined,
-        classifierStage2InputTokens: classifierResult.stage2Usage?.inputTokens,
-        classifierStage2OutputTokens:
-          classifierResult.stage2Usage?.outputTokens,
-        classifierStage2CacheReadInputTokens:
-          classifierResult.stage2Usage?.cacheReadInputTokens,
-        classifierStage2CacheCreationInputTokens:
-          classifierResult.stage2Usage?.cacheCreationInputTokens,
-        classifierStage2DurationMs: classifierResult.stage2DurationMs,
-        classifierStage2RequestId:
-          classifierResult.stage2RequestId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierStage2MsgId:
-          classifierResult.stage2MsgId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        classifierStage2CostUSD:
-          classifierResult.stage2Usage && classifierResult.model
-            ? calculateCostFromTokens(
-                classifierResult.model,
-                classifierResult.stage2Usage,
-              )
-            : undefined,
-      })
 
       if (classifierResult.durationMs !== undefined) {
         addToTurnClassifierDuration(classifierResult.durationMs)
@@ -1296,19 +1136,6 @@ function handleDenialLimitExceeded(
     ? `${totalCount} actions were blocked this session. Please review the transcript before continuing.`
     : `${consecutiveCount} consecutive actions were blocked. Please review the transcript before continuing.`
 
-  logEvent('tengu_auto_mode_denial_limit_exceeded', {
-    limit: (hitTotalLimit
-      ? 'total'
-      : 'consecutive') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    mode: (isHeadless
-      ? 'headless'
-      : 'cli') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    messageID: assistantMessage.message
-      .id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    consecutiveDenials: consecutiveCount,
-    totalDenials: totalCount,
-    toolName: sanitizeToolNameForAnalytics(tool.name),
-  })
 
   if (isHeadless) {
     throw new AbortError(

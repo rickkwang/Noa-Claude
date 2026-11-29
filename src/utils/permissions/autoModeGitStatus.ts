@@ -2,7 +2,6 @@ import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../git.js'
 import { getCwd } from '../cwd.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 
@@ -61,10 +60,7 @@ export function isGitStatusMetaEnabled(): boolean {
   if (isEnvTruthy(env)) return true
   if (isEnvDefinedFalsy(env)) return false
 
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_auto_mode_config',
-    {} as { gitStatusType?: boolean },
-  )
+  const config = ({} as { gitStatusType?: boolean })
   if (typeof config?.gitStatusType === 'boolean') return config.gitStatusType
   return GIT_STATUS_SITE_DEFAULT
 }

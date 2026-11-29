@@ -44,17 +44,9 @@ const autoModeStateModule = feature('AUTO_MODE')
 
 import { resolve } from 'path'
 import {
-  getDynamicConfig_BLOCKS_ON_INIT,
-  getFeatureValue_CACHED_MAY_BE_STALE,
-} from 'src/services/analytics/growthbook.js'
-import {
   addDirHelpMessage,
   validateDirectoryForWorkspace,
 } from '../../commands/add-dir/validation.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../../services/analytics/index.js'
 import { AGENT_TOOL_NAME } from '../../tools/AgentTool/constants.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -811,9 +803,6 @@ export function initialPermissionModeFromCLI({
         `settings defaultMode "${settingsMode}" is not supported in CLAUDE_CODE_REMOTE — only acceptEdits, plan, default, and auto are allowed`,
         { level: 'warn' },
       )
-      logEvent('tengu_ccr_unsupported_default_mode_ignored', {
-        mode: settingsMode as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
     }
     // auto from settings requires the same gate check as from CLI
     else if (!trustedDefaultMode) {
@@ -1167,10 +1156,10 @@ export async function verifyAutoModeGateAccess(
   // after GrowthBook initialization and is the authoritative source for
   // isAutoModeAvailable. The sync startup path uses stale cache; this
   // corrects it. Circuit breaker (enabled==='disabled') takes effect here.
-  const autoModeConfig = await getDynamicConfig_BLOCKS_ON_INIT<{
+  const autoModeConfig = ({} as {
     enabled?: AutoModeEnabledState
     disableFastMode?: boolean
-  }>('tengu_auto_mode_config', {})
+  })
   const enabledState = parseAutoModeEnabledState(autoModeConfig?.enabled)
   const disabledBySettings = isAutoModeDisabledBySettings()
   // Treat settings-disable the same as GrowthBook 'disabled' for circuit-breaker
@@ -1402,9 +1391,9 @@ function parseAutoModeEnabledState(value: unknown): AutoModeEnabledState {
  * auto mode in their mode pickers.
  */
 export function getAutoModeEnabledState(): AutoModeEnabledState {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE<{
+  const config = ({} as {
     enabled?: AutoModeEnabledState
-  }>('tengu_auto_mode_config', {})
+  })
   return parseAutoModeEnabledState(config?.enabled)
 }
 
@@ -1420,9 +1409,7 @@ const NO_CACHED_AUTO_MODE_CONFIG = Symbol('no-cached-auto-mode-config')
 export function getAutoModeEnabledStateIfCached():
   | AutoModeEnabledState
   | undefined {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE<
-    { enabled?: AutoModeEnabledState } | typeof NO_CACHED_AUTO_MODE_CONFIG
-  >('tengu_auto_mode_config', NO_CACHED_AUTO_MODE_CONFIG)
+  const config = (NO_CACHED_AUTO_MODE_CONFIG as { enabled?: AutoModeEnabledState } | typeof NO_CACHED_AUTO_MODE_CONFIG)
   if (config === NO_CACHED_AUTO_MODE_CONFIG) return undefined
   return parseAutoModeEnabledState(config?.enabled)
 }

@@ -7,7 +7,6 @@ import {
   setProjectRoot,
 } from '../../bootstrap/state.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
-import { logEvent } from '../../services/analytics/index.js'
 import type { Tool } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { clearMemoryFileCaches } from '../../utils/claudemd.js'
@@ -250,11 +249,6 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
         })
       }
 
-      logEvent('tengu_worktree_kept', {
-        mid_session: true,
-        commits,
-        changed_files: changedFiles,
-      })
 
       const tmuxNote = tmuxSessionName
         ? ` Tmux session ${tmuxSessionName} is still running; reattach with: tmux attach -t ${tmuxSessionName}`
@@ -278,11 +272,6 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
     await cleanupWorktree()
     restoreSessionToOriginalCwd(originalCwd, projectRootIsWorktree)
 
-    logEvent('tengu_worktree_removed', {
-      mid_session: true,
-      commits,
-      changed_files: changedFiles,
-    })
 
     const discardParts: string[] = []
     if (commits > 0) {

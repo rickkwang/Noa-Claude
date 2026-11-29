@@ -3,10 +3,7 @@
 // All permission approve/reject events flow through logPermissionDecision(),
 // which fans out to Statsig analytics, OTel telemetry, and code-edit metrics.
 import { feature } from 'bun:bundle'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from 'src/services/analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/index.js'
 import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import { getCodeEditToolDecisionCounter } from '../../bootstrap/state.js'
 import type { Tool as ToolType, ToolUseContext } from '../../Tool.js'
@@ -113,36 +110,18 @@ function logApprovalEvent(
 ): void {
   if (source === 'config') {
     // Auto-approved by allowlist in settings -- no user wait time
-    logEvent(
-      'tengu_tool_use_granted_in_config',
-      baseMetadata(messageId, tool.name, undefined),
-    )
     return
   }
   if (
     (feature('BASH_CLASSIFIER') || feature('AUTO_MODE')) &&
     source.type === 'classifier'
   ) {
-    logEvent(
-      'tengu_tool_use_granted_by_classifier',
-      baseMetadata(messageId, tool.name, waitMs),
-    )
     return
   }
   switch (source.type) {
     case 'user':
-      logEvent(
-        source.permanent
-          ? 'tengu_tool_use_granted_in_prompt_permanent'
-          : 'tengu_tool_use_granted_in_prompt_temporary',
-        baseMetadata(messageId, tool.name, waitMs),
-      )
       break
     case 'hook':
-      logEvent('tengu_tool_use_granted_by_permission_hook', {
-        ...baseMetadata(messageId, tool.name, waitMs),
-        permanent: source.permanent ?? false,
-      })
       break
     default:
       break
@@ -158,22 +137,8 @@ function logRejectionEvent(
 ): void {
   if (source === 'config') {
     // Denied by denylist in settings
-    logEvent(
-      'tengu_tool_use_denied_in_config',
-      baseMetadata(messageId, tool.name, undefined),
-    )
     return
   }
-  logEvent('tengu_tool_use_rejected_in_prompt', {
-    ...baseMetadata(messageId, tool.name, waitMs),
-    // Distinguish hook rejections from user rejections via separate fields
-    ...(source.type === 'hook'
-      ? { isHook: true }
-      : {
-          hasFeedback:
-            source.type === 'user_reject' ? source.hasFeedback : false,
-        }),
-  })
 }
 
 // Single entry point for all permission decision logging. Called by permission

@@ -14,8 +14,6 @@ import {
   recordAutoModeClassifierCall,
   setLastClassifierRequests,
 } from '../../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
-import { logEvent } from '../../services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import { getCacheControl } from '../../services/api/claude.js'
 import { parsePromptTooLongTokenCounts } from '../../services/api/errors.js'
@@ -31,7 +29,6 @@ import { isDebugMode, logForDebugging } from '../debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
 import { extractTextContent } from '../messages.js'
-import { resolveAntModel } from '../model/antModels.js'
 import { CLAUDE_SONNET_5_CONFIG } from '../model/configs.js'
 import {
   getCanonicalName,
@@ -664,10 +661,6 @@ function toCompactBlock(
       logForDebugging(
         `toAutoClassifierInput failed for ${block.name}: ${errorMessage(e)}`,
       )
-      logEvent('tengu_auto_mode_malformed_tool_input', {
-        toolName:
-          block.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
       encoded = input
     }
     if (encoded === '') return ''
@@ -1201,10 +1194,7 @@ function combineUsage(a: ClassifierUsage, b: ClassifierUsage): ClassifierUsage {
  */
 const CLASSIFIER_DEFAULT_MAX_RETRIES = 4
 function getClassifierMaxRetries(): number {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_auto_mode_config',
-    {} as AutoModeConfig,
-  )
+  const config = ({} as AutoModeConfig)
   const t = config?.maxRetries
   return typeof t === 'number' && Number.isInteger(t) && t >= 0
     ? t
@@ -2167,10 +2157,7 @@ function getClassifierProbeIdentity(model: string): string {
  * then the main loop model.
  */
 function getClassifierModel(sessionModel = getMainLoopModel()): string {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_auto_mode_config',
-    {} as AutoModeConfig,
-  )
+  const config = ({} as AutoModeConfig)
   if (config?.model) return config.model
 
   const mainModel = sessionModel
@@ -2206,10 +2193,7 @@ async function resolveClassifierModel(
   signal?: AbortSignal,
   sessionModel = getMainLoopModel(),
 ): Promise<ResolvedClassifierModel> {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_auto_mode_config',
-    {} as AutoModeConfig,
-  )
+  const config = ({} as AutoModeConfig)
   if (config?.model) {
     return { model: config.model }
   }
@@ -2440,10 +2424,7 @@ export const _parseXmlCategoryForTesting = parseXmlCategory
  * config — there is no single-stage tool_use fallback to resolve to.
  */
 function getTwoStageMode(): TwoStageMode {
-  const config = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_auto_mode_config',
-    {} as AutoModeConfig,
-  )
+  const config = ({} as AutoModeConfig)
   const v = config?.twoStageClassifier
   return v === 'fast' || v === 'thinking' ? v : 'both'
 }
@@ -2514,21 +2495,6 @@ function logAutoModeOutcome(
   },
 ): void {
   const { classifierType, failureKind, ...rest } = extra ?? {}
-  logEvent('tengu_auto_mode_outcome', {
-    outcome:
-      outcome as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    classifierModel:
-      model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    ...(classifierType !== undefined && {
-      classifierType:
-        classifierType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...(failureKind !== undefined && {
-      failureKind:
-        failureKind as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    }),
-    ...rest,
-  })
 }
 
 /**

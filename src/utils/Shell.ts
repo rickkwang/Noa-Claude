@@ -6,7 +6,6 @@ import memoize from 'lodash-es/memoize.js'
 import { tmpdir } from 'os'
 import { isAbsolute, resolve } from 'path'
 import { join as posixJoin } from 'path/posix'
-import { logEvent } from 'src/services/analytics/index.js'
 import {
   getOriginalCwd,
   getSessionId,
@@ -416,7 +415,6 @@ export async function exec(
             void onCwdChangedForHooks(cwd, newCwd)
           }
         } catch {
-          logEvent('tengu_shell_set_cwd', { success: false })
         }
       }
       // Clean up the temp file used for cwd tracking
@@ -473,9 +471,6 @@ export function setCwd(path: string, relativeTo?: string): void {
   else setCwdState(physicalPath)
   if (process.env.NODE_ENV !== 'test') {
     try {
-      logEvent('tengu_shell_set_cwd', {
-        success: true,
-      })
     } catch (_error) {
       // Ignore logging errors to prevent test failures
     }

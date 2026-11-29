@@ -1,9 +1,5 @@
 // @ts-nocheck
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../analytics/index.js'
 import { getSessionsSinceLastShown, recordTipShown } from './tipHistory.js'
 import { getRelevantTips } from './tipRegistry.js'
 import type { Tip, TipContext } from './types.js'
@@ -59,9 +55,4 @@ export function recordShownTip(tip: Tip): void {
   // Record in history
   recordTipShown(tip.id)
 
-  logEvent('tengu_tip_shown', {
-    tipIdLength:
-      tip.id as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    cooldownSessions: tip.cooldownSessions,
-  })
 }

@@ -4,7 +4,6 @@ import {
   getPromptCache1hEligible,
 } from '../bootstrap/state.js'
 import { currentLimits } from '../services/claudeAiLimits.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { isClaudeAISubscriber } from './auth.js'
 import { isEnvTruthy } from './envUtils.js'
 import {
@@ -151,10 +150,7 @@ export function getPromptCache1hDiagnostic(
   const latchedAllowlist = getPromptCache1hAllowlist()
   const allowlist =
     latchedAllowlist ??
-    (getFeatureValue_CACHED_MAY_BE_STALE<{ allowlist?: string[] }>(
-      'tengu_prompt_cache_1h_config',
-      {},
-    ).allowlist ?? [])
+    (({} as { allowlist?: string[] }).allowlist ?? [])
 
   if (!userEligible) {
     return {

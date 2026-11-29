@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
-import { getFeatureValue_CACHED_WITH_REFRESH } from '../../services/analytics/growthbook.js'
 import { DEFAULT_CRON_JITTER_CONFIG } from '../../utils/cronTasks.js'
 import {
   isEnvTruthy,
@@ -47,11 +46,7 @@ export function isKairosCronEnabled(): boolean {
     ? !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_CRON) &&
         !isRestrictedMode() &&
         !isSafeMode() &&
-        getFeatureValue_CACHED_WITH_REFRESH(
-          'tengu_kairos_cron',
-          true,
-          KAIROS_CRON_REFRESH_MS,
-        )
+        (true)
     : false
 }
 
@@ -65,11 +60,7 @@ export function isKairosCronEnabled(): boolean {
  * scheduler via isKairosCronEnabled).
  */
 export function isDurableCronEnabled(): boolean {
-  return getFeatureValue_CACHED_WITH_REFRESH(
-    'tengu_kairos_cron_durable',
-    true,
-    KAIROS_CRON_REFRESH_MS,
-  )
+  return (true)
 }
 
 export const CRON_CREATE_TOOL_NAME = 'CronCreate'

@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { logEvent } from 'src/services/analytics/index.js'
 import { openBrowser } from '../../utils/browser.js'
 import { AuthCodeListener } from './auth-code-listener.js'
 import * as client from './client.js'
@@ -59,9 +58,6 @@ export class OAuthService {
       this.authCodeListener = new AuthCodeListener()
       this.port = await this.authCodeListener.start()
     } catch (error) {
-      logEvent('tengu_oauth_callback_listener_unavailable', {
-        error: error instanceof Error ? error.message : String(error),
-      })
       this.authCodeListener = null
       this.port = null
     }
@@ -111,7 +107,6 @@ export class OAuthService {
 
     // Check if the automatic flow is still active (has a pending response)
     const isAutomaticFlow = this.authCodeListener?.hasPendingResponse() ?? false
-    logEvent('tengu_oauth_auth_code_received', { automatic: isAutomaticFlow })
 
     try {
       // Exchange authorization code for tokens

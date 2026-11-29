@@ -9,7 +9,6 @@ import { COMMAND_NAME_TAG } from '../../constants/xml.js'
 import { stringWidth } from '../../ink/stringWidth.js'
 import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
 } from '../../services/analytics/index.js'
 import { count } from '../../utils/array.js'
 import { logForDebugging } from '../../utils/debug.js'

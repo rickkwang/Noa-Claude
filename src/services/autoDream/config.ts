@@ -4,7 +4,6 @@
 // agent / task registry / message builder chain that autoDream.ts pulls in.
 
 import { getInitialSettings } from '../../utils/settings/settings.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 
 /**
  * Whether background memory consolidation should run. User setting
@@ -14,10 +13,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
 export function isAutoDreamEnabled(): boolean {
   const setting = getInitialSettings().autoDreamEnabled
   if (setting !== undefined) return setting
-  const gb = getFeatureValue_CACHED_MAY_BE_STALE<{ enabled?: unknown } | null>(
-    'tengu_onyx_plover',
-    null,
-  )
+  const gb = (null as { enabled?: unknown } | null)
   return gb?.enabled === true
 }
 
@@ -34,10 +30,7 @@ export function isAutoDreamEnabled(): boolean {
 export function getAutoDreamModel(): string | undefined {
   const setting = getInitialSettings().autoDreamModel
   if (typeof setting === 'string' && setting.length > 0) return setting
-  const gb = getFeatureValue_CACHED_MAY_BE_STALE<{ model?: unknown } | null>(
-    'tengu_onyx_plover',
-    null,
-  )
+  const gb = (null as { model?: unknown } | null)
   if (typeof gb?.model === 'string' && gb.model.length > 0) return gb.model
   return undefined
 }

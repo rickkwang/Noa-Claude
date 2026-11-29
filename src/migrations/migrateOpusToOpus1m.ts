@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { logEvent } from '../services/analytics/index.js'
 import { getSubscriptionType } from '../utils/auth.js'
 import {
   getDefaultMainLoopModelSetting,
@@ -33,7 +32,6 @@ export function migrateOpusToOpus1m(): void {
   try {
     if (model === 'opus[1m]' && getSubscriptionType() === 'pro') {
       updateSettingsForSource('userSettings', { model: 'opus' })
-      logEvent('tengu_opus1m_to_opus_pro_migration', {})
       return
     }
   } catch {
@@ -57,5 +55,4 @@ export function migrateOpusToOpus1m(): void {
       : migrated
   updateSettingsForSource('userSettings', { model: modelToSet })
 
-  logEvent('tengu_opus_to_opus1m_migration', {})
 }

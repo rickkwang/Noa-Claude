@@ -3,11 +3,6 @@ import { constants as fsConstants } from 'fs'
 import { access, writeFile } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
-import { getDynamicConfig_BLOCKS_ON_INIT } from 'src/services/analytics/growthbook.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from 'src/services/analytics/index.js'
 import {
   usesCurlInstallerBuild,
 } from './distribution.js'
@@ -74,9 +69,9 @@ export async function assertMinVersion(): Promise<void> {
   }
 
   try {
-    const versionConfig = await getDynamicConfig_BLOCKS_ON_INIT<{
+    const versionConfig = ({ minVersion: '0.0.0' } as {
       minVersion: string
-    }>('tengu_version_config', { minVersion: '0.0.0' })
+    })
 
     if (
       versionConfig.minVersion &&
@@ -122,10 +117,7 @@ export async function getMaxVersionMessage(): Promise<string | undefined> {
 
 async function getMaxVersionConfig(): Promise<MaxVersionConfig> {
   try {
-    return await getDynamicConfig_BLOCKS_ON_INIT<MaxVersionConfig>(
-      'tengu_max_version_config',
-      {},
-    )
+    return ({} as MaxVersionConfig)
   } catch (error) {
     logError(error as Error)
     return {}
@@ -415,11 +407,6 @@ export async function installGlobalPackage(
     logError(
       new AutoUpdaterError('Another process is currently installing an update'),
     )
-    logEvent('tengu_auto_updater_lock_contention', {
-      pid: process.pid,
-      currentVersion:
-        MACRO.VERSION as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     return 'in_progress'
   }
 
@@ -428,10 +415,6 @@ export async function installGlobalPackage(
     // Check if we're using npm from Windows path in WSL
     if (!env.isRunningWithBun() && env.isNpmFromWindowsPath()) {
       logError(new Error('Windows NPM detected in WSL environment'))
-      logEvent('tengu_auto_updater_windows_npm_in_wsl', {
-        currentVersion:
-          MACRO.VERSION as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
       // biome-ignore lint/suspicious/noConsole:: intentional console output
       console.error(`
 Error: Windows NPM detected in WSL

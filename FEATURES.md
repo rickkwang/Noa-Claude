@@ -216,9 +216,9 @@ Build-scope exclusions:
 
 ## Runtime GrowthBook Gates That Always Resolve to Defaults
 
-There is no GrowthBook client: `src/services/analytics/growthbook.ts` keeps the
-gate API and returns each gate's in-code default (boolean gates without one
-return `false`). The guarded branches are kept but are inert:
+There is no GrowthBook client or gate shim: all former GrowthBook gates have
+been folded to their in-code defaults (boolean gates without one resolve to
+`false`). For example:
 
 - `tengu_otk_slot_v1` (default `false`) — max_output_tokens same-request 8k→64k
   escalate retry in query.ts never fires; multi-turn recovery still applies.

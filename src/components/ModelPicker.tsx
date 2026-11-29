@@ -6,7 +6,6 @@ import * as React from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { useExitOnCtrlCDWithKeybindings } from 'src/hooks/useExitOnCtrlCDWithKeybindings.js';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS, logEvent } from 'src/services/analytics/index.js';
 import { getFastModeModelDisplay, isFastModeAvailable, isFastModeCooldown, isFastModeEnabled } from 'src/utils/fastMode.js';
 import { BaseText, Box, Text } from '../ink.js';
 import { useKeybindings } from '../keybindings/useKeybinding.js';
@@ -260,9 +259,6 @@ export function ModelPicker(t0) {
       if (!onSelectSessionOnly || focusedValue === MORE_MODELS_VALUE) {
         return;
       }
-      logEvent("tengu_model_command_menu_session_only", {
-        effort: effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-      });
       // Session-only: apply a cycled effort to AppState but never persist it.
       if (!skipSettingsWrite && hasToggledEffort) {
         setAppState(prev_1 => ({
@@ -316,9 +312,6 @@ export function ModelPicker(t0) {
         setFocusedValue(MORE_MODELS_VALUE);
         return;
       }
-      logEvent("tengu_model_command_menu_effort", {
-        effort: effort as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-      });
       if (!skipSettingsWrite && hasToggledEffort) {
         const selectedModel = resolveOptionModel(value_0) ?? getDefaultMainLoopModel();
         const effortLevel = effort ?? getDefaultEffortLevelForOption(value_0);

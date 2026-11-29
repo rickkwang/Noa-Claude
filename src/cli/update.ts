@@ -1,7 +1,6 @@
 // @ts-nocheck
 import chalk from 'chalk'
 import { sep } from 'node:path'
-import { logEvent } from 'src/services/analytics/index.js'
 import {
   getLatestVersion,
   type InstallStatus,
@@ -161,7 +160,6 @@ async function runCurlReinstall(autoConfirm: boolean): Promise<void> {
 }
 
 export async function update(options: { yes?: boolean } = {}) {
-  logEvent('tengu_update_check', {})
   writeToStdout(`Current version: ${MACRO.VERSION}\n`)
 
   const channel = getInitialSettings()?.autoUpdatesChannel ?? 'latest'

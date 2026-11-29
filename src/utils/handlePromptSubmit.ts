@@ -1,6 +1,5 @@
 // @ts-nocheck
 import type { UUID } from 'crypto'
-import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { type Command } from '../commands.js'
 import { selectableUserMessagesFilter } from '../components/MessageSelector.js'
@@ -223,7 +222,6 @@ export async function handlePromptSubmit(
     (sum, r) => sum + (pastedContents[r.id]?.content.length ?? 0),
     0,
   )
-  logEvent('tengu_paste_text', { pastedTextCount, pastedTextBytes })
 
   const handledImmediateCommand = await tryHandleImmediateLocalJsxCommand({
     input: finalInput,

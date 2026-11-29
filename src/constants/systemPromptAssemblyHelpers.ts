@@ -55,7 +55,6 @@ import {
   getUsingYourToolsSection,
 } from './systemPromptCoreSections.js'
 import {
-  getAntModelOverrideSection,
   getDiscoverSkillsGuidance,
   getLanguageSection,
   getMcpInstructionsSection,
@@ -209,9 +208,6 @@ export function buildDynamicSystemPromptSections(params: {
     // Text depends on the lean gate, so the key carries it (see above).
     systemPromptSection(lean ? 'memory:L' : 'memory', () =>
       loadMemoryPrompt(model),
-    ),
-    systemPromptSection('ant_model_override', () =>
-      getAntModelOverrideSection(),
     ),
     systemPromptSection(`env_info_simple:${model}`, () =>
       computeMainSessionEnvInfo(model, additionalWorkingDirectories),

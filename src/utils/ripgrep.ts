@@ -3,7 +3,6 @@ import { execFile, spawn } from 'child_process'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import * as path from 'path'
-import { logEvent } from 'src/services/analytics/index.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { logError } from './log.js'
@@ -313,7 +312,6 @@ export async function ripGrep(
         logForDebugging(
           `rg EAGAIN error detected, retrying with single-threaded mode (-j 1)`,
         )
-        logEvent('tengu_ripgrep_eagain_retry', {})
         ripGrepRaw(
           args,
           target,
@@ -511,10 +509,6 @@ const testRipgrepOnFirstUse = memoize(async (): Promise<void> => {
     )
 
     // Log telemetry for actual ripgrep availability
-    logEvent('tengu_ripgrep_availability', {
-      working: working ? 1 : 0,
-      using_system: config.mode === 'system' ? 1 : 0,
-    })
   } catch (error) {
     ripgrepStatus = {
       working: false,

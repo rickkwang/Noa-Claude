@@ -16,7 +16,6 @@ import { logForDebugging } from '../../utils/debug.js'
 import { getMainLoopModel } from '../../utils/model/model.js'
 import { SHELL_TOOL_NAMES } from '../../utils/shell/shellToolUtils.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import { logEvent } from '../analytics/index.js'
 import { notifyCacheDeletion } from '../api/promptCacheBreakDetection.js'
 import { roughTokenCountEstimation } from '../tokenEstimation.js'
 import {
@@ -701,15 +700,6 @@ async function maybeSizeBasedMicrocompact(
     return null
   }
 
-  logEvent('tengu_size_based_microcompact', {
-    estimatedTokens,
-    effectiveWindow,
-    triggerFraction: config.triggerFraction,
-    toolsCleared: cleared.cleared,
-    toolsKept: cleared.kept,
-    keepRecent: config.keepRecent,
-    tokensSaved: cleared.tokensSaved,
-  })
 
   logForDebugging(
     `[SIZE-BASED MC] est ${estimatedTokens} >= ${Math.floor(effectiveWindow * config.triggerFraction)} (${Math.round(config.triggerFraction * 100)}% of ${effectiveWindow}), cleared ${cleared.cleared} tool results (~${cleared.tokensSaved} tokens), kept last ${cleared.kept}`,

@@ -97,10 +97,7 @@ import {
   extractDiscoveredToolNames,
   isToolSearchEnabled,
 } from '../../utils/toolSearch.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/index.js'
 import {
   getMaxOutputTokensForModel,
   queryModelWithStreaming,
@@ -589,10 +586,6 @@ export async function summarizeOpeningRoundForPTLRetry({
     return null
   }
 
-  logEvent('tengu_compact_ptl_opening_summarized', {
-    openingTokens,
-    messagesReplaced: opening.length,
-  })
   return [
     createUserMessage({
       content: `${OPENING_ROUND_SUMMARY_MARKER}\n\n${text}`,
@@ -977,11 +970,6 @@ export async function compactConversation(
           !hasSummaryBlock(summary)
         ) {
           if (triedSummaryFormatRetry) {
-            logEvent('tengu_compact_failed', {
-              reason:
-                'no_summary_block' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-              preCompactTokenCount,
-            })
             throw new Error(
               'Failed to generate conversation summary - no <summary> block in the second reply either',
             )
@@ -1010,11 +998,6 @@ export async function compactConversation(
           summaryResponse,
         )
         if (pivot !== null) {
-          logEvent('tengu_compact_ptl_partial_fallback', {
-            pivot,
-            messagesPreserved: messagesToSummarize.length - pivot,
-            preCompactTokenCount,
-          })
           return await partialCompactConversation(
             messagesToSummarize,
             pivot,
@@ -1068,19 +1051,8 @@ export async function compactConversation(
           ? truncateHeadForPTLRetry(messagesToSummarize, summaryResponse)
           : null
       if (!truncated) {
-        logEvent('tengu_compact_failed', {
-          reason:
-            'prompt_too_long' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          preCompactTokenCount,
-          ptlAttempts,
-        })
         throw new Error(ERROR_MESSAGE_PROMPT_TOO_LONG)
       }
-      logEvent('tengu_compact_ptl_retry', {
-        attempt: ptlAttempts,
-        droppedMessages: messagesToSummarize.length - truncated.length,
-        remainingMessages: truncated.length,
-      })
       headTruncated = true
       messagesToSummarize = truncated
       // The forked-agent path reads from cacheSafeParams.forkContextMessages,
@@ -1096,20 +1068,10 @@ export async function compactConversation(
         `Compact failed: no summary text in response. Response: ${jsonStringify(summaryResponse)}`,
         { level: 'error' },
       )
-      logEvent('tengu_compact_failed', {
-        reason:
-          'no_summary' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        preCompactTokenCount,
-      })
       throw new Error(
         `Failed to generate conversation summary - response did not contain valid text content`,
       )
     } else if (startsWithApiErrorPrefix(summary)) {
-      logEvent('tengu_compact_failed', {
-        reason:
-          'api_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        preCompactTokenCount,
-      })
       throw new Error(summary)
     }
 
@@ -1217,41 +1179,6 @@ export async function compactConversation(
     const querySourceForEvent =
       recompactionInfo?.querySource ?? context.options.querySource ?? 'unknown'
 
-    logEvent('tengu_compact', {
-      preCompactTokenCount,
-      // Kept for continuity — semantically the compact API call's total usage
-      postCompactTokenCount: compactionCallTotalTokens,
-      truePostCompactTokenCount,
-      autoCompactThreshold: recompactionInfo?.autoCompactThreshold ?? -1,
-      willRetriggerNextTurn:
-        recompactionInfo !== undefined &&
-        truePostCompactTokenCount >= recompactionInfo.autoCompactThreshold,
-      isAutoCompact,
-      querySource:
-        querySourceForEvent as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      queryChainId: (context.queryTracking?.chainId ??
-        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      queryDepth: context.queryTracking?.depth ?? -1,
-      isRecompactionInChain: recompactionInfo?.isRecompactionInChain ?? false,
-      turnsSincePreviousCompact:
-        recompactionInfo?.turnsSincePreviousCompact ?? -1,
-      previousCompactTurnId: (recompactionInfo?.previousCompactTurnId ??
-        '') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      // Field kept for telemetry continuity — preserved-tail / incremental
-      // compact features were removed, so this is always 0 now.
-      messagesKept: 0,
-      compactionInputTokens: compactionUsage?.input_tokens,
-      compactionOutputTokens: compactionUsage?.output_tokens,
-      compactionCacheReadTokens: compactionUsage?.cache_read_input_tokens ?? 0,
-      compactionCacheCreationTokens:
-        compactionUsage?.cache_creation_input_tokens ?? 0,
-      compactionTotalTokens: compactionUsage
-        ? compactionUsage.input_tokens +
-          (compactionUsage.cache_creation_input_tokens ?? 0) +
-          (compactionUsage.cache_read_input_tokens ?? 0) +
-          compactionUsage.output_tokens
-        : 0,
-    })
 
     // Reset cache read baseline so the post-compact drop isn't flagged as a break
     if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
@@ -1491,11 +1418,6 @@ export async function partialCompactConversation(
             !hasSummaryBlock(summary)
           ) {
             if (triedSummaryFormatRetry) {
-              logEvent('tengu_partial_compact_failed', {
-                reason:
-                  'no_summary_block' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-                ...failureMetadata(),
-              })
               throw new Error(
                 'Failed to generate conversation summary - no <summary> block in the second reply either',
               )
@@ -1509,12 +1431,6 @@ export async function partialCompactConversation(
 
         ptlAttempts++
         const failPTL: () => never = () => {
-          logEvent('tengu_partial_compact_failed', {
-            reason:
-              'prompt_too_long' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            ...failureMetadata(),
-            ptlAttempts,
-          })
           throw new Error(ERROR_MESSAGE_PROMPT_TOO_LONG)
         }
         if (ptlAttempts > MAX_PTL_RETRIES) {
@@ -1529,12 +1445,6 @@ export async function partialCompactConversation(
           ? selectPTLPartialPivot(messagesToSummarize, summaryResponse, messagesToKeep)
           : null
         if (slidPivot !== null) {
-          logEvent('tengu_compact_ptl_slide', {
-            attempt: ptlAttempts,
-            pivot: slidPivot,
-            previousPivot: pivot,
-            messagesSummarized: messagesToSummarize.length,
-          })
           pivot = slidPivot
           messagesToSummarize = getPartialCompactMessagesToSummarize(
             allMessages,
@@ -1581,12 +1491,6 @@ export async function partialCompactConversation(
         if (!truncated) {
           failPTL()
         }
-        logEvent('tengu_compact_ptl_retry', {
-          attempt: ptlAttempts,
-          droppedMessages: apiMessages.length - truncated.length,
-          remainingMessages: truncated.length,
-          path: 'partial' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        })
         headTruncated = true
         apiMessages = truncated
         retryCacheSafeParams = {
@@ -1596,20 +1500,10 @@ export async function partialCompactConversation(
       }
     }
     if (!summary) {
-      logEvent('tengu_partial_compact_failed', {
-        reason:
-          'no_summary' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        ...failureMetadata(),
-      })
       throw new Error(
         'Failed to generate conversation summary - response did not contain valid text content',
       )
     } else if (startsWithApiErrorPrefix(summary)) {
-      logEvent('tengu_partial_compact_failed', {
-        reason:
-          'api_error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        ...failureMetadata(),
-      })
       throw new Error(summary)
     }
 
@@ -1748,28 +1642,6 @@ export async function partialCompactConversation(
     // and only fires on success. willRetriggerNextTurn gives the auto path
     // parity with full compact's tengu_compact event — the signal for
     // monitoring partial-then-full re-compaction.
-    logEvent('tengu_partial_compact', {
-      preCompactTokenCount,
-      postCompactTokenCount,
-      truePostCompactTokenCount: truePartialPostCompactTokenCount,
-      messagesKept: messagesToKeep.length,
-      messagesSummarized: messagesToSummarize.length,
-      direction:
-        direction as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      hasUserFeedback: !!userFeedback,
-      trigger: (trigger === 'auto'
-        ? 'auto'
-        : 'message_selector') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      autoCompactThreshold: opts?.autoCompactThreshold ?? -1,
-      willRetriggerNextTurn:
-        opts?.autoCompactThreshold !== undefined &&
-        truePartialPostCompactTokenCount >= opts.autoCompactThreshold,
-      compactionInputTokens: compactionUsage?.input_tokens,
-      compactionOutputTokens: compactionUsage?.output_tokens,
-      compactionCacheReadTokens: compactionUsage?.cache_read_input_tokens ?? 0,
-      compactionCacheCreationTokens:
-        compactionUsage?.cache_creation_input_tokens ?? 0,
-    })
 
     // 'from': prefix-preserving → boundary; 'up_to': suffix → last summary
     const anchorUuid =
@@ -1964,38 +1836,14 @@ export async function streamCompactSummary({
         return assistantMsg
       }
       if (assistantMsg && assistantText && !assistantMsg.isApiErrorMessage) {
-        logEvent('tengu_compact_cache_sharing_success', {
-          preCompactTokenCount,
-          outputTokens: result.totalUsage.output_tokens,
-          cacheReadInputTokens: result.totalUsage.cache_read_input_tokens,
-          cacheCreationInputTokens:
-            result.totalUsage.cache_creation_input_tokens,
-          cacheHitRate:
-            result.totalUsage.cache_read_input_tokens > 0
-              ? result.totalUsage.cache_read_input_tokens /
-                (result.totalUsage.cache_read_input_tokens +
-                  result.totalUsage.cache_creation_input_tokens +
-                  result.totalUsage.input_tokens)
-              : 0,
-        })
         return assistantMsg
       }
       logForDebugging(
         `Compact cache sharing: no text in response, falling back. Response: ${jsonStringify(assistantMsg)}`,
         { level: 'warn' },
       )
-      logEvent('tengu_compact_cache_sharing_fallback', {
-        reason:
-          'no_text_response' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        preCompactTokenCount,
-      })
     } catch (error) {
       logError(error)
-      logEvent('tengu_compact_cache_sharing_fallback', {
-        reason:
-          'error' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        preCompactTokenCount,
-      })
     }
 
     // Direct streaming path (fallback when the cache-sharing fork fails)
@@ -2115,12 +1963,6 @@ export async function streamCompactSummary({
         `Compact streaming failed. hasStartedStreaming=${hasStartedStreaming}`,
         { level: 'error' },
       )
-      logEvent('tengu_compact_failed', {
-        reason:
-          'no_streaming_response' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        preCompactTokenCount,
-        hasStartedStreaming,
-      })
       throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
     }
   } finally {

@@ -2,7 +2,6 @@
 import { feature } from 'bun:bundle'
 import { resetCostState } from '../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../commands.js'
-import { refreshGrowthBookAfterAuthChange } from '../services/analytics/growthbook.js'
 import { resetPromptCacheBreakDetection } from '../services/api/promptCacheBreakDetection.js'
 import { clearBetasCaches } from './betas.js'
 import { stripSignatureBlocks } from './messages.js'
@@ -59,7 +58,6 @@ export function onProviderSwitch(context: LocalJSXCommandContext): void {
   resetUserCache()
 
   // Refresh GrowthBook after auth change to get updated feature flags
-  refreshGrowthBookAfterAuthChange()
 
   // Reset killswitch gate checks and re-run with new credentials
   const appState = context.getAppState()

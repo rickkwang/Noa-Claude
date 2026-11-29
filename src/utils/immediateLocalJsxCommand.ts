@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { isImmediateCommand } from './commandImmediate.js'
-import { logEvent } from 'src/services/analytics/index.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { type Command, getCommandName, isCommandEnabled } from '../commands.js'
 import type { SetToolJSXFn } from '../Tool.js'
@@ -93,10 +92,6 @@ export async function tryHandleImmediateLocalJsxCommand(
     return false
   }
 
-  logEvent('tengu_immediate_command_executed', {
-    commandName:
-      immediateCommand.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  })
 
   // Clear input before rendering immediate command UI.
   onInputChange('')

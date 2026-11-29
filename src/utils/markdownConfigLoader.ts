@@ -5,10 +5,6 @@ import { lstat, readdir, readFile, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import { dirname, join, resolve, sep } from 'path'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from 'src/services/analytics/index.js'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
@@ -425,15 +421,6 @@ export const loadMarkdownFilesForSubdir = memoize(
       )
     }
 
-    logEvent(`tengu_dir_search`, {
-      durationMs: Date.now() - searchStartTime,
-      managedFilesFound: managedFiles.length,
-      userFilesFound: userFiles.length,
-      projectFilesFound: projectFiles.length,
-      projectDirsSearched: projectDirs.length,
-      subdir:
-        subdir as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
 
     return deduplicatedFiles
   },

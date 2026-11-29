@@ -5,7 +5,6 @@ import type { CommandResultDisplay } from '../../commands.js';
 import { ModelPicker } from '../../components/ModelPicker.js';
 import { PRODUCT_MODEL_CONFIG_URL } from '../../constants/links.js';
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS, logEvent } from '../../services/analytics/index.js';
 import { useAppState, useSetAppState } from '../../state/AppState.js';
 import type { LocalJSXCommandCall } from '../../types/command.js';
 import type { EffortLevel } from '../../utils/effort.js';
@@ -33,9 +32,6 @@ function ModelPickerWrapper(t0) {
   let t1;
   if ($[0] !== mainLoopModel || $[1] !== onDone) {
     t1 = function handleCancel() {
-      logEvent("tengu_model_command_menu", {
-        action: "cancel" as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-      });
       const displayModel = renderModelLabel(mainLoopModel);
       onDone(`Kept model as \`${displayModel}\``, {
         display: "system"
@@ -51,11 +47,6 @@ function ModelPickerWrapper(t0) {
   let t2;
   if ($[3] !== isFastMode || $[4] !== mainLoopModel || $[5] !== onDone || $[6] !== setAppState) {
     t2 = function handleSelect(model, effort) {
-      logEvent("tengu_model_command_menu", {
-        action: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        from_model: mainLoopModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        to_model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-      });
       setAppState(prev => ({
         ...prev,
         mainLoopModel: model,
@@ -99,11 +90,6 @@ function ModelPickerWrapper(t0) {
   let t5;
   if ($[17] !== mainLoopModel || $[18] !== onDone || $[19] !== setAppState) {
     t5 = function handleSelectSessionOnly(model, effort) {
-      logEvent("tengu_model_command_menu", {
-        action: "session-only" as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        from_model: mainLoopModel as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        to_model: model as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-      });
       // Null is the Default row: resolve it now, otherwise clearing the
       // override would leave the session on the persisted base model.
       setAppState(prev_1 => ({
@@ -313,9 +299,6 @@ function _temp7(s) {
 export const call: LocalJSXCommandCall = async (onDone, _, args) => {
   args = args?.trim() || '';
   if (COMMON_INFO_ARGS.includes(args)) {
-    logEvent('tengu_model_command_inline_help', {
-      args: args as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-    });
     return <ShowModelAndClose onDone={onDone} />;
   }
   if (COMMON_HELP_ARGS.includes(args)) {
@@ -325,9 +308,6 @@ export const call: LocalJSXCommandCall = async (onDone, _, args) => {
     return;
   }
   if (args) {
-    logEvent('tengu_model_command_inline', {
-      args: args as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-    });
     return <SetModelAndClose args={args} onDone={onDone} />;
   }
   return <ModelPickerWrapper onDone={onDone} />;

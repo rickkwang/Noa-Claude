@@ -5,10 +5,6 @@ import {
   clearAuthRelatedCaches,
   performLogout,
 } from '../../commands/logout/logout.js'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  logEvent,
-} from '../../services/analytics/index.js'
 import { getSSLErrorHint } from '../../services/api/errorUtils.js'
 import {
   createAndStoreApiKey,
@@ -97,10 +93,6 @@ async function installOAuthTokensUnlocked(tokens: OAuthTokens): Promise<void> {
     Boolean(tokens.refreshToken && tokens.expiresAt && storageResult.success)
 
   if (storageResult.warning) {
-    logEvent('tengu_oauth_storage_warning', {
-      warning:
-        storageResult.warning as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
   }
 
   // Roles may fail for limited-scope tokens (e.g.
@@ -171,7 +163,6 @@ export async function authLogin({
     const scopes = envScopes.split(/\s+/).filter(Boolean)
 
     try {
-      logEvent('tengu_login_from_refresh_token', {})
 
       const tokens = await refreshOAuthToken(envRefreshToken, { scopes })
       await installOAuthTokens(tokens)
@@ -189,9 +180,6 @@ export async function authLogin({
         return { ...current, hasCompletedOnboarding: true }
       })
 
-      logEvent('tengu_oauth_success', {
-        loginWithClaudeAi: shouldUseClaudeAIAuth(tokens.scopes),
-      })
       process.stdout.write('Login successful.\n')
       process.exit(0)
     } catch (err) {
@@ -210,7 +198,6 @@ export async function authLogin({
   let pasteReader: { close: () => void } | null = null
 
   try {
-    logEvent('tengu_oauth_flow_start', { loginWithClaudeAi })
 
     let result
     try {
@@ -275,7 +262,6 @@ export async function authLogin({
       process.exit(1)
     }
 
-    logEvent('tengu_oauth_success', { loginWithClaudeAi })
 
     process.stdout.write('Login successful.\n')
     process.exit(0)

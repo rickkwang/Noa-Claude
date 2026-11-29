@@ -7,7 +7,6 @@ import { useTerminalSize } from '../../../hooks/useTerminalSize.js';
 import { stringWidth } from '../../../ink/stringWidth.js';
 import { useTheme } from '../../../ink.js';
 import { useKeybindings } from '../../../keybindings/useKeybinding.js';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS, logEvent } from '../../../services/analytics/index.js';
 import { useAppState } from '../../../state/AppState.js';
 import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js';
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js';
@@ -232,12 +231,6 @@ function AskUserQuestionPermissionRequestBody(t0) {
   if ($[25] !== isInPlanMode || $[26] !== metadataSource || $[27] !== onDone || $[28] !== onReject || $[29] !== questions.length || $[30] !== toolUseConfirm) {
     t12 = () => {
       if (metadataSource) {
-        logEvent("tengu_ask_user_question_rejected", {
-          source: metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          questionCount: questions.length,
-          isInPlanMode,
-          interviewPhaseEnabled: isInPlanMode && isPlanModeInterviewPhaseEnabled()
-        });
       }
       onDone();
       onReject();
@@ -271,12 +264,6 @@ function AskUserQuestionPermissionRequestBody(t0) {
 
     Questions asked:\n${questionsWithAnswers}`;
       if (metadataSource) {
-        logEvent("tengu_ask_user_question_respond_to_claude", {
-          source: metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          questionCount: questions.length,
-          isInPlanMode,
-          interviewPhaseEnabled: isInPlanMode && isPlanModeInterviewPhaseEnabled()
-        });
       }
       const imageBlocks = await convertImagesToBlocks(allImageAttachments);
       onDone();
@@ -309,12 +296,6 @@ Stop asking clarifying questions and proceed to finish the plan with the informa
 
 Questions asked and answers provided:\n${questionsWithAnswers_0}`;
       if (metadataSource) {
-        logEvent("tengu_ask_user_question_finish_plan_interview", {
-          source: metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          questionCount: questions.length,
-          isInPlanMode,
-          interviewPhaseEnabled: isInPlanMode && isPlanModeInterviewPhaseEnabled()
-        });
       }
       const imageBlocks_0 = await convertImagesToBlocks(allImageAttachments);
       onDone();
@@ -336,13 +317,6 @@ Questions asked and answers provided:\n${questionsWithAnswers_0}`;
   if ($[48] !== allImageAttachments || $[49] !== isInPlanMode || $[50] !== metadataSource || $[51] !== onDone || $[52] !== questionStates || $[53] !== questions || $[54] !== toolUseConfirm) {
     t15 = async answersToSubmit => {
       if (metadataSource) {
-        logEvent("tengu_ask_user_question_accepted", {
-          source: metadataSource as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          questionCount: questions.length,
-          answerCount: Object.keys(answersToSubmit).length,
-          isInPlanMode,
-          interviewPhaseEnabled: isInPlanMode && isPlanModeInterviewPhaseEnabled()
-        });
       }
       const annotations = {};
       for (const q_3 of questions) {

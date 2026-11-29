@@ -13,7 +13,6 @@ import {
 } from 'src/utils/model/providers.js'
 import type { PermissionResult } from 'src/utils/permissions/PermissionResult.js'
 import { z } from 'zod/v4'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../../services/analytics/growthbook.js'
 import { queryModelWithStreaming } from '../../services/api/claude.js'
 import { isGeminiOpenAIBaseUrl } from '../../services/api/client.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
@@ -390,10 +389,7 @@ export const WebSearchTool = buildTool({
     const userMessage = createUserMessage({
       content: 'Perform a web search for the query: ' + query + domainHint,
     })
-    const useHaiku = getFeatureValue_CACHED_MAY_BE_STALE(
-      'tengu_plum_vx3',
-      false,
-    )
+    const useHaiku = (false)
 
     const searchModel = useHaiku
       ? getSmallFastModel()

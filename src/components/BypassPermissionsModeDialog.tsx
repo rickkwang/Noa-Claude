@@ -1,6 +1,5 @@
 // @ts-nocheck
 import React, { useEffect } from 'react';
-import { logEvent } from 'src/services/analytics/index.js';
 import { Box, Link, Newline, Text } from '../ink.js';
 import { logForDebugging } from '../utils/debug.js';
 import { gracefulShutdownSync } from '../utils/gracefulShutdown.js';
@@ -18,11 +17,9 @@ export function BypassPermissionsModeDialog({
   onDecline
 }: Props) {
   useEffect(() => {
-    logEvent("tengu_bypass_permissions_mode_dialog_shown", {});
   }, []);
   function onChange(value: 'accept' | 'decline') {
     if (value === 'accept') {
-      logEvent("tengu_bypass_permissions_mode_dialog_accept", {});
       const {
         error
       } = updateSettingsForSource("userSettings", {

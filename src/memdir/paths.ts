@@ -6,7 +6,6 @@ import {
   getIsNonInteractiveSession,
   getProjectRoot,
 } from '../bootstrap/state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import {
   getClaudeConfigHomeDir,
   isEnvDefinedFalsy,
@@ -99,7 +98,7 @@ export function isExtractModeActive(): boolean {
     getInitialSettings().autoMemoryExtractEnabled === true ||
     // A host that keeps the session open (the desktop app) opts in for it.
     isEnvTruthy(process.env.NOA_CLAUDE_HOST_MEMORY_EXTRACT) ||
-    getFeatureValue_CACHED_MAY_BE_STALE('tengu_slate_thimble', false)
+    (false)
   )
 }
 
@@ -111,7 +110,7 @@ export function isExtractModeActive(): boolean {
 export function isMemoryExtractEnabled(): boolean {
   const setting = getInitialSettings().autoMemoryExtractEnabled
   if (setting !== undefined) return setting
-  return getFeatureValue_CACHED_MAY_BE_STALE('tengu_passport_quail', true)
+  return (true)
 }
 
 /**
