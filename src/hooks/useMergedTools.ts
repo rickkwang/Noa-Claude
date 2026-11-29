@@ -24,8 +24,6 @@ export function useMergedTools(
   toolPermissionContext: ToolPermissionContext,
   mainLoopModel?: string,
 ): Tools {
-  let replBridgeEnabled = false
-  let replBridgeOutboundOnly = false
   return useMemo(() => {
     // assembleToolPool is the shared function that both REPL and runAgent use.
     // It handles: getTools() + MCP deny-rule filtering + dedup + MCP CLI exclusion.
@@ -45,7 +43,5 @@ export function useMergedTools(
     mcpTools,
     toolPermissionContext,
     mainLoopModel,
-    replBridgeEnabled,
-    replBridgeOutboundOnly,
   ])
 }

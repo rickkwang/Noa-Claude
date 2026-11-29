@@ -50,9 +50,6 @@ import { feature } from 'bun:bundle'
 const voiceCommand = feature('VOICE_MODE')
   ? require('./commands/voice/index.js').default
   : null
-const clearSkillIndexCache = (
-    require('./services/skillSearch/localSearch.js') as typeof import('./services/skillSearch/localSearch.js')
-  ).clearSkillIndexCache
 const forkCmd = (
     require('./commands/fork/index.js') as typeof import('./commands/fork/index.js')
   ).default
@@ -410,11 +407,6 @@ export function clearCommandMemoizationCaches(): void {
   loadAllCommands.cache?.clear?.()
   getSkillToolCommands.cache?.clear?.()
   getSlashCommandToolSkills.cache?.clear?.()
-  // getSkillIndex in skillSearch/localSearch.ts is a separate memoization layer
-  // built ON TOP of getSkillToolCommands/getCommands. Clearing only the inner
-  // caches is a no-op for the outer — lodash memoize returns the cached result
-  // without ever reaching the cleared inners. Must clear it explicitly.
-  clearSkillIndexCache?.()
 }
 
 export function clearCommandsCache(): void {

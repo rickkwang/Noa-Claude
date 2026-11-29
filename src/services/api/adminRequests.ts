@@ -1,7 +1,7 @@
 // @ts-nocheck
 import axios from 'axios'
 import { getOauthConfig } from '../../constants/oauth.js'
-import { getOAuthHeaders, prepareApiRequest } from '../../utils/teleport/api.js'
+import { getOAuthHeaders, prepareApiRequest } from './oauthHeaders.js'
 
 export type AdminRequestType = 'limit_increase' | 'seat_upgrade'
 

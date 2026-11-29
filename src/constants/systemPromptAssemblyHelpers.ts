@@ -81,10 +81,6 @@ const DISCOVER_SKILLS_TOOL_NAME: string | null = feature(
       require('../tools/DiscoverSkillsTool/prompt.js') as typeof import('../tools/DiscoverSkillsTool/prompt.js')
     ).DISCOVER_SKILLS_TOOL_NAME
   : null
-
-const skillSearchFeatureCheck = feature('EXPERIMENTAL_SKILL_SEARCH')
-  ? (require('../services/skillSearch/featureCheck.js') as typeof import('../services/skillSearch/featureCheck.js'))
-  : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 function getSubagentNotes(): string {
@@ -366,13 +362,7 @@ export async function enhanceSystemPromptWithAssemblyDetails(
   additionalWorkingDirectories?: string[],
   enabledToolNames?: ReadonlySet<string>,
 ): Promise<string[]> {
-  const discoverSkillsGuidance =
-    feature('EXPERIMENTAL_SKILL_SEARCH') &&
-    skillSearchFeatureCheck?.isSkillSearchEnabled() &&
-    DISCOVER_SKILLS_TOOL_NAME !== null &&
-    (enabledToolNames?.has(DISCOVER_SKILLS_TOOL_NAME) ?? true)
-      ? getDiscoverSkillsGuidance(DISCOVER_SKILLS_TOOL_NAME)
-      : null
+  const discoverSkillsGuidance = null
 
   const envInfo = await computeEnvInfo(model, additionalWorkingDirectories)
 
