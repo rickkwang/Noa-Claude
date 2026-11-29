@@ -1,5 +1,5 @@
 const { session, shell, WebContentsView } = require('electron')
-const { createHash } = require('crypto')
+const { createHash, randomUUID } = require('crypto')
 
 // Any HTTP(S) address without credentials; 0.0.0.0 means this machine.
 function webUrl(raw) {
@@ -86,6 +86,85 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       send(page)
     })
   }
+  function ensurePartition(cwd) {
+    let partition = partitions.get(cwd)
+    if (!partition) {
+      // Persisted per project: the HTTP cache and sign-ins survive restarts.
+      partition = session.fromPartition(`persist:noa-preview-${createHash('sha256').update(cwd).digest('hex')}`)
+      partition.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
+      partition.setPermissionCheckHandler(() => false)
+      partition.on('will-download', event => event.preventDefault())
+      // Subresources and frames of a public page cannot reach this machine or the private network.
+      partition.webRequest.onBeforeRequest((details, respond) => {
+        const owner = [...pages.values()].find(page => !page.view.webContents.isDestroyed() && page.view.webContents.id === details.webContentsId)
+        respond({ cancel: details.resourceType !== 'mainFrame' && !!owner && intoPrivate(owner.url, details.url) })
+      })
+      partitions.set(cwd, partition)
+    }
+    return partition
+  }
+  function createViewPage(win, id, url, cwd) {
+    const partition = ensurePartition(cwd)
+    follow(win)
+    const view = new WebContentsView({ webPreferences: { session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } })
+    const page = { id, cwd, view, url, painted: false }
+    pages.set(id, page)
+    view.setVisible(false)
+    win.contentView.addChildView(view)
+    const current = page, contents = view.webContents
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      const key = input.key.toLowerCase()
+      const appShortcut = (input.meta || input.control) && (['n', 'k', ','].includes(key) || key === 'j' && !input.shift && !input.alt)
+      const terminalShortcut = input.control && !input.meta && !input.alt && input.code === 'Backquote'
+      if (!appShortcut && !terminalShortcut) return
+      event.preventDefault()
+      win.webContents.send('noa:preview-shortcut', { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt })
+    })
+    for (const name of ['did-start-loading', 'did-stop-loading', 'page-title-updated']) contents.on(name, () => send(current))
+    const reveal = () => {
+      if (current.painted) return
+      current.painted = true
+      const layout = current.layout
+      if (layout) current.view.setVisible(layout.w > 0 && layout.h > 0)
+    }
+    contents.on('dom-ready', reveal)
+    contents.on('did-fail-load', (_event, _code, _description, _url, mainFrame) => { if (mainFrame) reveal() })
+    contents.on('did-navigate', (_event, nextUrl) => {
+      if (allowed(nextUrl)) { current.url = nextUrl; current.pending = nextUrl; current.error = undefined }
+      send(current)
+    })
+    contents.on('did-navigate-in-page', (_event, nextUrl, mainFrame) => {
+      if (mainFrame && allowed(nextUrl)) { current.url = nextUrl; current.error = undefined }
+      send(current)
+    })
+    contents.on('did-fail-load', (_event, code, _description, failedUrl, mainFrame) => {
+      if (mainFrame && code !== -3) {
+        if (allowed(failedUrl)) current.url = failedUrl
+        current.error ??= loadError(failedUrl)
+        send(current)
+      }
+    })
+    contents.on('will-prevent-unload', event => event.preventDefault())
+    contents.on('render-process-gone', () => { current.error = 'This page stopped responding. Reload to try again.'; send(current) })
+    for (const name of ['will-navigate', 'will-redirect']) contents.on(name, (event, target, _inPlace, mainFrame = true) => {
+      const from = name === 'will-redirect' && mainFrame ? current.pending ?? current.url : current.url
+      const blocked = !allowed(target) ? 'This address can’t be opened here.' : intoPrivate(from, target) ? PRIVATE_BLOCKED : undefined
+      if (blocked) {
+        event.preventDefault()
+        if (!mainFrame) return
+        current.error = blocked
+        send(current)
+      } else if (mainFrame) { current.pending = target; current.error = undefined }
+    })
+    contents.setWindowOpenHandler(({ url: nextUrl }) => {
+      const target = allowed(nextUrl)
+      if (target && !intoPrivate(current.url, target)) navigate(current, target)
+      else if (target) { current.error = PRIVATE_BLOCKED; send(current) }
+      return { action: 'deny' }
+    })
+    return page
+  }
   ipcMain.handle('noa:preview', (event, message) => {
     const win = getWindow()
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
@@ -94,83 +173,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     if (message.action === 'create' && !page) {
       const url = allowed(message.url)
       if (!url || typeof message.cwd !== 'string') return { error: 'Enter an HTTP or HTTPS address. The app’s own server cannot be opened here.' }
-      let partition = partitions.get(message.cwd)
-      if (!partition) {
-        // Persisted per project, as other desktop agents do: the HTTP cache and sign-ins survive restarts.
-        partition = session.fromPartition(`persist:noa-preview-${createHash('sha256').update(message.cwd).digest('hex')}`)
-        partition.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
-        partition.setPermissionCheckHandler(() => false)
-        partition.on('will-download', event => event.preventDefault())
-        // Subresources and frames of a public page cannot reach this machine or the private network.
-        partition.webRequest.onBeforeRequest((details, respond) => {
-          const owner = [...pages.values()].find(page => !page.view.webContents.isDestroyed() && page.view.webContents.id === details.webContentsId)
-          respond({ cancel: details.resourceType !== 'mainFrame' && !!owner && intoPrivate(owner.url, details.url) })
-        })
-        partitions.set(message.cwd, partition)
-      }
-      follow(win)
-      const view = new WebContentsView({ webPreferences: { session: partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } })
-      page = { id: message.id, view, url, painted: false }
-      pages.set(page.id, page)
-      view.setVisible(false)
-      win.contentView.addChildView(view)
-      const current = page, contents = view.webContents
-      contents.on('before-input-event', (event, input) => {
-        if (input.type !== 'keyDown') return
-        const key = input.key.toLowerCase()
-        const appShortcut = (input.meta || input.control) && (['n', 'k', ','].includes(key) || key === 'j' && !input.shift && !input.alt)
-        const terminalShortcut = input.control && !input.meta && !input.alt && input.code === 'Backquote'
-        if (!appShortcut && !terminalShortcut) return
-        event.preventDefault()
-        win.webContents.send('noa:preview-shortcut', { key: input.key, code: input.code, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt })
-      })
-      for (const name of ['did-start-loading', 'did-stop-loading', 'page-title-updated']) contents.on(name, () => send(current))
-      // A new view stays hidden until its first document is ready, so the panel's loading state shows
-      // instead of a blank white rectangle; later navigations keep the previous page until the next commits.
-      const reveal = () => {
-        if (current.painted) return
-        current.painted = true
-        const layout = current.layout
-        if (layout) current.view.setVisible(layout.w > 0 && layout.h > 0)
-      }
-      contents.on('dom-ready', reveal)
-      contents.on('did-fail-load', (_event, _code, _description, _url, mainFrame) => { if (mainFrame) reveal() })
-      contents.on('did-navigate', (_event, url) => {
-        if (allowed(url)) { current.url = url; current.pending = url; current.error = undefined }
-        send(current)
-      })
-      contents.on('did-navigate-in-page', (_event, url, mainFrame) => {
-        if (mainFrame && allowed(url)) { current.url = url; current.error = undefined }
-        send(current)
-      })
-      contents.on('did-fail-load', (_event, code, _description, url, mainFrame) => {
-        if (mainFrame && code !== -3) {
-          if (allowed(url)) current.url = url
-          current.error ??= loadError(url)
-          send(current)
-        }
-      })
-      // Electron silently cancels leaving a page whose beforeunload asks to stay; the toolbar's Back,
-      // Reload and address bar would then do nothing, so the panel always lets the page go.
-      contents.on('will-prevent-unload', event => event.preventDefault())
-      contents.on('render-process-gone', () => { current.error = 'This page stopped responding. Reload to try again.'; send(current) })
-      // Links and scripts start from the committed page; a redirect continues from the address it left.
-      for (const name of ['will-navigate', 'will-redirect']) contents.on(name, (event, target, _inPlace, mainFrame = true) => {
-        const from = name === 'will-redirect' && mainFrame ? current.pending ?? current.url : current.url
-        const blocked = !allowed(target) ? 'This address can’t be opened here.' : intoPrivate(from, target) ? PRIVATE_BLOCKED : undefined
-        if (blocked) {
-          event.preventDefault()
-          if (!mainFrame) return
-          current.error = blocked
-          send(current)
-        } else if (mainFrame) { current.pending = target; current.error = undefined }
-      })
-      contents.setWindowOpenHandler(({ url }) => {
-        const target = allowed(url)
-        if (target && !intoPrivate(current.url, target)) navigate(current, target)
-        else if (target) { current.error = PRIVATE_BLOCKED; send(current) }
-        return { action: 'deny' }
-      })
+      page = createViewPage(win, message.id, url, message.cwd)
       navigate(page, url)
     }
     if (!page) return
@@ -204,7 +207,139 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     }
     send(page)
   })
-  return () => { for (const page of pages.values()) close(page) }
+
+  function waitLoad(contents, timeoutMs = 12000) {
+    return new Promise((resolve) => {
+      if (!contents.isLoading()) return setTimeout(resolve, 250)
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        contents.removeListener('did-finish-load', finish)
+        contents.removeListener('did-fail-load', finish)
+        contents.removeListener('dom-ready', finish)
+        setTimeout(resolve, 250)
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      contents.once('did-finish-load', finish)
+      contents.once('did-fail-load', finish)
+      contents.once('dom-ready', finish)
+    })
+  }
+
+  function findPageFor(cwd, tabId) {
+    if (tabId && pages.has(tabId)) return pages.get(tabId)
+    const matching = [...pages.values()].filter(p => p.cwd === cwd && !p.view.webContents.isDestroyed())
+    return matching[matching.length - 1]
+  }
+
+  async function executeAction(method, params = {}) {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) throw new Error('Desktop window is not available.')
+    const cwd = typeof params.cwd === 'string' ? params.cwd : ''
+    if (!cwd) throw new Error('Missing workspace cwd.')
+
+    if (method === 'browser.open') {
+      const url = allowed(params.url)
+      if (!url || isPrivate(url)) throw new Error('Agent browser_open only allows public HTTP or HTTPS URLs.')
+      let page = findPageFor(cwd, typeof params.tabId === 'string' ? params.tabId : undefined)
+      if (!page) page = createViewPage(win, randomUUID(), url, cwd)
+      navigate(page, url)
+      win.webContents.send('noa:preview-agent-open', { id: page.id, cwd, url })
+      await waitLoad(page.view.webContents)
+      send(page)
+      return { tabId: page.id, url: page.url, title: page.view.webContents.getTitle(), error: page.error }
+    }
+
+    const page = findPageFor(cwd, typeof params.tabId === 'string' ? params.tabId : undefined)
+    if (!page || page.view.webContents.isDestroyed()) throw new Error('No open browser tab. Call browser_open first.')
+    const contents = page.view.webContents
+
+    if (method === 'browser.snapshot') {
+      const snap = await contents.executeJavaScript(`(() => {
+        const isVisible = (el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width < 2 || rect.height < 2) return false;
+          const style = getComputedStyle(el);
+          return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0;
+        };
+        document.querySelectorAll('[data-noa-ref]').forEach(el => el.removeAttribute('data-noa-ref'));
+        const nodes = [...document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"]')].filter(isVisible).slice(0, 60);
+        const interactive = nodes.map((el, i) => {
+          const ref = 'e' + (i + 1);
+          el.setAttribute('data-noa-ref', ref);
+          const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+          return { ref, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || undefined, label, href: el.getAttribute('href') || undefined };
+        });
+        const text = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 12000);
+        return { url: location.href, title: document.title, text, interactive };
+      })()`, true)
+      return { tabId: page.id, ...snap }
+    }
+
+    if (method === 'browser.interact') {
+      const action = String(params.action || '')
+      if (action === 'back') {
+        if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack()
+        await waitLoad(contents, 6000)
+      } else if (action === 'reload') {
+        navigate(page, page.url)
+        await waitLoad(contents, 8000)
+      } else if (action === 'scroll') {
+        const deltaY = Number.isFinite(params.deltaY) ? Number(params.deltaY) : 600
+        await contents.executeJavaScript(`window.scrollBy(0, ${deltaY})`, true)
+      } else if (action === 'click' || action === 'type') {
+        const ref = typeof params.ref === 'string' ? params.ref : ''
+        if (!/^e\d+$/.test(ref)) throw new Error('Provide a valid element ref from browser_snapshot (e.g. "e1").')
+        const text = typeof params.text === 'string' ? params.text : ''
+        const submit = params.submit === true
+        const res = await contents.executeJavaScript(`(() => {
+          const el = document.querySelector('[data-noa-ref="${ref}"]');
+          if (!el) return { error: 'Element ${ref} not found. Run browser_snapshot again.' };
+          el.scrollIntoView({ block: 'center', behavior: 'instant' });
+          if (${JSON.stringify(action)} === 'click') {
+            el.focus?.();
+            el.click();
+            return { ok: true };
+          }
+          el.focus?.();
+          if ('value' in el) {
+            el.value = ${JSON.stringify(text)};
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          } else if (el.isContentEditable) {
+            el.textContent = ${JSON.stringify(text)};
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          if (${JSON.stringify(submit)}) {
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            el.form?.requestSubmit?.();
+          }
+          return { ok: true };
+        })()`, true)
+        if (res?.error) throw new Error(res.error)
+        await waitLoad(contents, 5000)
+      } else {
+        throw new Error(`Unsupported browser action: ${action}`)
+      }
+      send(page)
+      return { tabId: page.id, url: page.url, title: contents.getTitle(), ok: true }
+    }
+
+    if (method === 'browser.screenshot') {
+      let image = await contents.capturePage()
+      const size = image.getSize()
+      if (size.width > 1280) image = image.resize({ width: 1280 })
+      return { tabId: page.id, url: page.url, title: contents.getTitle(), mimeType: 'image/jpeg', data: image.toJPEG(75).toString('base64') }
+    }
+
+    throw new Error(`Unknown host browser method: ${method}`)
+  }
+
+  const closeAll = () => { for (const page of pages.values()) close(page) }
+  closeAll.execute = executeAction
+  return closeAll
 }
 
 module.exports = { registerPreview }

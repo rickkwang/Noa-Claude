@@ -47,6 +47,7 @@ import { abandonSideChat, askSideChat, clearSideChat, moveSideChat, pumpSideChat
 import { useAppSettings } from "./hooks/useAppSettings"
 import { removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
+import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
@@ -169,6 +170,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     try { localStorage.setItem("noa-agent.appMode", appMode) } catch {}
   }, [appMode])
+  useEffect(() => {
+    const offBrowser = window.noaDesktop?.preview?.onAgentOpen?.(({ id, cwd: tabCwd, url }) => {
+      registerAgentBrowserTab(tabCwd, id, url)
+    })
+    const offPersonal = window.noaDesktop?.app?.onNewPersonalChat?.(() => {
+      if (!personalProject) return
+      setPage(undefined)
+      setAppMode("personal")
+      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
+    })
+    return () => { offBrowser?.(); offPersonal?.() }
+  }, [personalProject])
   // On startup with a fresh (unresumed) session, align the workspace cwd with the saved appMode.
   useEffect(() => {
     if (!personalProject || session.resume) return
@@ -1963,6 +1976,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onSelectProject={(path) => newSession(path)}
                 onAddProject={() => setAddingProject(true)}
                 onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
+                onOpenSession={(dir, id) => selectSession(dir, id)}
               />
             )}
             {/* With a conversation the composer floats over the list:

@@ -505,9 +505,20 @@ interface SpawnOptions {
   sessionId?: string
   runtimeId: string
   mode?: string
+  model?: string
   outputStyle?: string
   // Started with no window, so no client sends initialize; the bridge does, and later clients share the answer.
   headless?: boolean
+}
+export interface SessionToolServer {
+  server: string
+  appendSystemPrompt?: string
+  mcp: (message: { id?: string | number; method: string; params?: any }) => Promise<unknown>
+}
+type SessionToolProvider = (cwd: string, sessionId: string) => SessionToolServer | undefined
+const sessionToolProviders: SessionToolProvider[] = []
+export function registerSessionToolProvider(provider: SessionToolProvider): void {
+  sessionToolProviders.push(provider)
 }
 // Set by the project coordinator: what a coordinator's CLI is started with, the session tools it serves,
 // and the events of the tasks it watches.
@@ -518,7 +529,14 @@ export const runHooks: {
   mcp?: (cwd: string, sessionId: string, message: { id?: string | number; method: string; params?: any }) => Promise<unknown>
   settled?: (run: RunInfo) => void
   waiting?: (run: RunInfo) => void
+  seen?: (sessionId: string) => void
 } = {}
+function resolveExtraToolServers(cwd: string, sessionId: string): SessionToolServer[] {
+  return sessionToolProviders.flatMap((provider) => {
+    const server = provider(cwd, sessionId)
+    return server ? [server] : []
+  })
+}
 export interface RunInfo { cwd: string; sessionId?: string; failed: boolean; waitingKinds: WaitKind[] }
 const runInfo = (run: AgentRun): RunInfo => ({ cwd: run.cwd, sessionId: run.sessionId, failed: run.turnSucceeded === false, waitingKinds: [...new Set([...run.waiting.values()].map((wait) => wait.kind))] })
 // Starts a CLI for a task; `previous` is the exited run it replaces, whose mode and queue carry over.
@@ -540,13 +558,20 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (additionalDirectories.length) args.push("--add-dir", ...additionalDirectories)
   if (opts.resume) args.push("--resume", opts.resume)
   else if (opts.sessionId) args.push("--session-id", opts.sessionId)
-  const coordinator = runHooks.coordinator?.(opts.cwd, opts.resume ?? opts.sessionId ?? "")
-  const tools = coordinator ?? runHooks.tools?.(opts.resume ?? opts.sessionId ?? "")
-  if (tools) args.push("--allowedTools", `mcp__${tools.server}`)
+  const targetSessionId = opts.resume ?? opts.sessionId ?? ""
+  const coordinator = runHooks.coordinator?.(opts.cwd, targetSessionId)
+  const primaryTools = coordinator ?? runHooks.tools?.(targetSessionId)
+  const extraTools = resolveExtraToolServers(opts.cwd, targetSessionId)
+  const mcpServerNames = [...new Set([
+    ...(primaryTools ? [primaryTools.server] : []),
+    ...extraTools.map((item) => item.server),
+  ])]
+  for (const serverName of mcpServerNames) args.push("--allowedTools", `mcp__${serverName}`)
   // A respawn keeps the mode the session was in; only start-safe modes are restored, never bypass.
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
   const startMode = lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
+  if (opts.model) args.push("--model", opts.model)
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
   if (isPersonalCwd(opts.cwd)) {
     args.push("--append-system-prompt", buildPersonalSystemPrompt())
@@ -600,10 +625,22 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     exited: false,
     titlePending: !opts.resume && !coordinator,
   }
-  // The coordinator's prompt and session tools ride on the initialize request; clients that attach share its answer.
-  if (tools || opts.headless) {
+  // Session tools and their prompts ride on the initialize request; clients that attach share its answer.
+  const initPrompts = [
+    ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
+    ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
+  ]
+  if (mcpServerNames.length > 0 || opts.headless) {
     run.initializationRequest = crypto.randomUUID()
-    write(run, { type: "control_request", request_id: run.initializationRequest, request: { subtype: "initialize", ...(tools && { sdkMcpServers: [tools.server], appendSystemPrompt: tools.appendSystemPrompt }) } })
+    write(run, {
+      type: "control_request",
+      request_id: run.initializationRequest,
+      request: {
+        subtype: "initialize",
+        ...(mcpServerNames.length > 0 && { sdkMcpServers: mcpServerNames }),
+        ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
+      },
+    })
   }
   if (opts.resume) {
     const current = run
@@ -721,6 +758,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const reply = (mcp_response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { mcp_response } } })
       const tools = current.sessionId ? runHooks.tools?.(current.sessionId) : undefined
       if (tools && request.server_name === tools.server) return void tools.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
+      const extra = resolveExtraToolServers(current.cwd, current.sessionId ?? "").find((item) => item.server === request.server_name)
+      if (extra) return void extra.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
@@ -782,6 +821,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   return run
 }
 export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
+  if (ws.data.resume) runHooks.seen?.(ws.data.resume)
   const targetCwd = canonicalCwd(ws.data.cwd)
   let run = runs.get(ws.data.runtimeId)
   if (!run && ws.data.resume) {
@@ -976,12 +1016,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, headless: true, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    const model = target.model?.trim() || undefined
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")

@@ -14,6 +14,8 @@ export type Frequency =
   | { kind: "weekly"; time: string; weekday: number }
   | { kind: "cron"; cron: string }
 
+const AUTO_PAUSE_UNREAD_RUNS = 3
+
 interface ScheduleTask {
   id: string
   name: string
@@ -21,6 +23,7 @@ interface ScheduleTask {
   cwd: string
   frequency: Frequency
   mode: string
+  model?: string
   enabled: boolean
   createdAt: number
   // When the task last ran, for display; and when the schedule last fired it, which is what the clock counts
@@ -29,6 +32,8 @@ interface ScheduleTask {
   lastFiredAt?: number
   lastSessionId?: string
   lastError?: string
+  unreadRuns?: number
+  autoPaused?: boolean
 }
 
 export interface ScheduleView extends ScheduleTask {
@@ -124,11 +129,25 @@ async function fire(id: string, manual: boolean): Promise<{ sessionId: string; c
     save({ lastError, ...(manual ? {} : { lastFiredAt: Date.now() }) })
     throw new Error(lastError)
   }
+  if (!manual && (task.unreadRuns ?? 0) >= AUTO_PAUSE_UNREAD_RUNS) {
+    save({
+      enabled: false,
+      autoPaused: true,
+      lastFiredAt: Date.now(),
+      lastError: `Paused after ${AUTO_PAUSE_UNREAD_RUNS} unread runs to save usage.`,
+    })
+    return { sessionId: task.lastSessionId ?? "", cwd: task.cwd }
+  }
   const sessionId = crypto.randomUUID()
   // Recorded before the run starts so a slow start is not fired a second time by the next tick.
-  save({ lastRunAt: Date.now(), ...(manual ? {} : { lastFiredAt: Date.now() }), lastSessionId: sessionId, lastError: undefined })
+  save({
+    lastRunAt: Date.now(),
+    ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: Date.now(), unreadRuns: (task.unreadRuns ?? 0) + 1 }),
+    lastSessionId: sessionId,
+    lastError: undefined,
+  })
   try {
-    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode }, task.prompt, cliRoot)
+    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model }, task.prompt, cliRoot)
     renameSessionWhenReady(task.cwd, sessionId, task.name)
   } catch (error) {
     save({ lastError: (error as Error).message })
@@ -137,10 +156,17 @@ async function fire(id: string, manual: boolean): Promise<{ sessionId: string; c
   return { sessionId, cwd: task.cwd }
 }
 
+export function markScheduleSeen(sessionId: string): void {
+  const tasks = readStore()
+  if (!tasks.some((t) => t.lastSessionId === sessionId && (t.unreadRuns ?? 0) > 0)) return
+  writeStore(tasks.map((t) => (t.lastSessionId === sessionId ? { ...t, unreadRuns: 0 } : t)))
+}
+
 // `allowed` says whether a folder is a listed project that still exists.
 export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   cliRoot = root
   allowedFolder = allowed
+  runHooks.seen = markScheduleSeen
   const tick = () => {
     const now = Date.now()
     for (const task of readStore()) {
@@ -227,7 +253,7 @@ runHooks.tools = (sessionId) => {
   }
 }
 
-type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; enabled?: unknown }
+type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown }
 
 export async function scheduleAction(raw: unknown): Promise<{ status: number; body: unknown }> {
   const body = (raw ?? {}) as Body
@@ -262,19 +288,21 @@ export async function scheduleAction(raw: unknown): Promise<{ status: number; bo
   if (body.action === "duplicate") {
     let name = `${existing!.name} copy`
     while (tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())) name += " copy"
-    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined }])
+    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined }])
     return { status: 200, body: listSchedules() }
   }
   if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled"].includes(key))) {
     if (typeof body.enabled !== "boolean") return fail("Expected enabled")
     // Turning a task back on starts its clock from now, so the time it was off does not count as a missed run.
-    writeStore(tasks.map((t) => (t === existing ? { ...t, enabled: body.enabled as boolean, lastError: undefined, ...(body.enabled && !t.enabled ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined } : {}) } : t)))
+    writeStore(tasks.map((t) => (t === existing ? { ...t, enabled: body.enabled as boolean, lastError: undefined, ...(body.enabled ? { unreadRuns: 0, autoPaused: undefined } : {}), ...(body.enabled && !t.enabled ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined } : {}) } : t)))
     return { status: 200, body: listSchedules() }
   }
   if (body.action !== "create" && body.action !== "update") return fail("Unknown action")
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : ""
   const mode = typeof body.mode === "string" && SPAWN_PERMISSION_MODES.has(body.mode) ? body.mode : "acceptEdits"
+  const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : undefined
+  if (model && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/.test(model)) return fail("Enter a valid model name")
   if (!prompt) return fail("Enter a prompt")
   let name = typeof body.name === "string" ? body.name.trim() : ""
   if (!name) {
@@ -288,7 +316,7 @@ export async function scheduleAction(raw: unknown): Promise<{ status: number; bo
   if (problem) return fail(problem)
   if (tasks.some((t) => t.id !== existing?.id && t.name.toLowerCase() === name.toLowerCase())) return fail(`A scheduled task named “${name}” already exists.`)
 
-  const fields = { name, prompt, cwd: resolve(body.cwd), frequency: normalized(body.frequency!), mode }
+  const fields = { name, prompt, cwd: resolve(body.cwd), frequency: normalized(body.frequency!), mode, model }
   if (existing) {
     const changedSchedule = cronOf(existing.frequency) !== cronOf(fields.frequency)
     writeStore(tasks.map((t) => (t === existing ? { ...t, ...fields, lastError: undefined, ...(changedSchedule ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined } : {}) } : t)))

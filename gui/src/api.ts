@@ -307,18 +307,21 @@ export interface ScheduledTask {
   cwd: string
   frequency: ScheduleFrequency
   mode: string
+  model?: string
   enabled: boolean
   createdAt: number
   lastRunAt?: number
   lastSessionId?: string
   lastError?: string
+  unreadRuns?: number
+  autoPaused?: boolean
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
   summary: string
   nextRunAt?: number
 }
 
 export type ScheduleRequest =
-  | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string }
+  | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string }
   | { action: "update"; id: string; enabled: boolean }
   | { action: "delete" | "duplicate"; id: string }
 

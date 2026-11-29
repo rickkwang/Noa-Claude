@@ -87,6 +87,22 @@ export function suggestWebUrls(cwd: string, text: string) {
 
 export function dismissWebUrl(cwd: string, url: string) { projectBrowser(cwd).dismissed.add(url); changed() }
 
+export function registerAgentBrowserTab(cwd: string, id: string, url: string) {
+  created.add(id)
+  const project = projectBrowser(cwd)
+  const existing = project.tabs.find(tab => tab.id === id)
+  if (existing) {
+    existing.url = url
+    existing.loading = true
+    existing.error = undefined
+  } else {
+    project.tabs.push({ id, url, title: '', loading: true, canBack: false, canForward: false })
+  }
+  project.active = id
+  changed()
+  window.dispatchEvent(new CustomEvent('noa:open-browser', { detail: { cwd } }))
+}
+
 export function openBrowser(cwd: string, raw?: string) {
   const url = raw ? localWebUrl(raw) : ''
   if (raw && !url) return

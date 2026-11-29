@@ -14,9 +14,12 @@ import { initSchedule, listSchedules, scheduleAction } from "./schedule"
 import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
+import { attachHostBridge, detachHostBridge, hostBridgeMessage, type HostBridgeSocketData } from "./hostBridge"
+import { initPersonalBrowser } from "./personalBrowser"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
+initPersonalBrowser()
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
 
@@ -56,6 +59,8 @@ function authorized(req: Request): boolean {
   if (!TOKEN) return true
   const bearer = req.headers.get("authorization")
   if (bearer === `Bearer ${TOKEN}`) return true
+  const url = new URL(req.url)
+  if (url.pathname === "/ws/host-bridge" && url.searchParams.get("token") === TOKEN) return true
   return (req.headers.get("cookie") ?? "").split(";").some((part) => part.trim() === `${TOKEN_COOKIE}=${TOKEN}`)
 }
 
@@ -80,8 +85,9 @@ function userName(): string | undefined {
   return cachedUserName ?? undefined
 }
 
-type BridgeSocketData = SocketData | TerminalSocketData
-const isTerminal = (ws: ServerWebSocket<BridgeSocketData>): ws is ServerWebSocket<TerminalSocketData> => "kind" in ws.data
+type BridgeSocketData = SocketData | TerminalSocketData | HostBridgeSocketData
+const isTerminal = (ws: ServerWebSocket<BridgeSocketData>): ws is ServerWebSocket<TerminalSocketData> => "kind" in ws.data && ws.data.kind === "terminal"
+const isHostBridge = (ws: ServerWebSocket<BridgeSocketData>): ws is ServerWebSocket<HostBridgeSocketData> => "kind" in ws.data && ws.data.kind === "host-bridge"
 
 type Handler = (ctx: { req: Request; url: URL; cwd: string; server: Bun.Server<BridgeSocketData> }) => Response | undefined | Promise<Response | undefined>
 
@@ -348,6 +354,10 @@ Bun.serve<BridgeSocketData>({
       const result = await scheduleAction(await req.json().catch(() => null))
       return json(result.body, result.status)
     }
+    if (url.pathname === "/ws/host-bridge") {
+      if (server.upgrade(req, { data: { kind: "host-bridge" } as HostBridgeSocketData })) return undefined
+      return new Response("Upgrade failed", { status: 400 })
+    }
     if (url.pathname === "/api/runs") return json(listAgentRuns())
     if (url.pathname === "/api/stats") {
       if (req.method !== "GET") return json({ error: "Method not allowed" }, 405)
@@ -375,9 +385,21 @@ Bun.serve<BridgeSocketData>({
   },
   websocket: {
     maxPayloadLength: 32 * 1024 * 1024,
-    open(ws) { if (isTerminal(ws)) attachTerminal(ws); else attachAgent(ws as ServerWebSocket<SocketData>, REPO_ROOT) },
-    message(ws, raw) { if (isTerminal(ws)) terminalMessage(ws, raw); else return agentMessage(ws as ServerWebSocket<SocketData>, raw) },
-    close(ws) { if (isTerminal(ws)) detachTerminal(ws); else detachAgent(ws as ServerWebSocket<SocketData>) },
+    open(ws) {
+      if (isHostBridge(ws)) attachHostBridge(ws)
+      else if (isTerminal(ws)) attachTerminal(ws)
+      else attachAgent(ws as ServerWebSocket<SocketData>, REPO_ROOT)
+    },
+    message(ws, raw) {
+      if (isHostBridge(ws)) hostBridgeMessage(ws, raw)
+      else if (isTerminal(ws)) terminalMessage(ws, raw)
+      else return agentMessage(ws as ServerWebSocket<SocketData>, raw)
+    },
+    close(ws) {
+      if (isHostBridge(ws)) detachHostBridge(ws)
+      else if (isTerminal(ws)) detachTerminal(ws)
+      else detachAgent(ws as ServerWebSocket<SocketData>)
+    },
   },
 })
 

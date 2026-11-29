@@ -15,7 +15,7 @@ const MODES: [string, string, string][] = [
   ["plan", "Plan mode", "Reads and plans only. Makes no changes."],
 ]
 
-interface Draft { id?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; mode: string }
+interface Draft { id?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; mode: string; model: string }
 
 function toFrequency(draft: Draft): ScheduleFrequency {
   switch (draft.kind) {
@@ -28,7 +28,7 @@ function toFrequency(draft: Draft): ScheduleFrequency {
 
 function fromTask(task: ScheduledTask): Draft {
   const f = task.frequency
-  return { id: task.id, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "" }
+  return { id: task.id, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, model: task.model ?? "", kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "" }
 }
 
 // What the frequency means in practice, shown under the schedule while editing.
@@ -99,7 +99,7 @@ const iconButton = "inline-flex size-7 shrink-0 items-center justify-center roun
 const backLink = "-ml-1 inline-flex items-center gap-1 self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
 const fieldHint = "text-caption leading-4 text-[var(--sidebar-text-muted)]"
 const fieldLabel = "text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]"
-const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", mode: "acceptEdits" })
+const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", mode: "acceptEdits", model: "" })
 
 export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: ProjectInfo[]; activeCwd: string; onOpenTask: (cwd: string, id: string) => void }) {
   const { confirm, dialog } = useConfirm()
@@ -146,7 +146,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const save = async () => {
     if (!draft) return
     setSaving(true)
-    const ok = await mutate(scheduleAction({ action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode }))
+    const ok = await mutate(scheduleAction({ action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode, model: draft.model.trim() || undefined }))
     setSaving(false)
     if (ok) setDraft(undefined)
   }
@@ -222,6 +222,11 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
               <span className={fieldHint}>{MODES.find(([mode]) => mode === draft.mode)?.[2]}</span>
             </div>
           </div>
+          <label className="flex flex-col gap-2">
+            <span className={fieldLabel}>Model <span className="font-normal text-[var(--sidebar-text-muted)]">(optional)</span></span>
+            <input value={draft.model} onChange={(e) => set({ model: e.target.value })} placeholder="Default model (e.g. claude-haiku-5-5)" spellCheck={false} className={`${fieldInput} h-8 max-w-[320px] font-mono`} />
+            <span className={fieldHint}>Use a lighter model for routine briefings or checks. Pauses automatically after 3 unread runs.</span>
+          </label>
         </div>
         {error && <p role="alert" className="m-0 text-chat-sm text-[var(--text-danger)]">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
@@ -255,7 +260,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           </button>
         </div>
       </div>
-      <p className="-mt-3 m-0 text-chat-sm text-[var(--sidebar-text-muted)]">Scheduled tasks only run while Noa is open and your computer is awake.</p>
+      <p className="-mt-3 m-0 text-chat-sm text-[var(--sidebar-text-muted)]">Scheduled tasks run in the background while Noa stays in your menu bar and your computer is awake.</p>
       {searching && (tasks?.length ?? 0) > 0 && (
         <label className="flex h-7 w-full max-w-[320px] items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2.5 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
           <Search size={13} className="shrink-0" />

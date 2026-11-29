@@ -1,7 +1,7 @@
 // Desktop shell: starts the Bun bridge (server/main.ts), serves the
 // built UI from it, and shows it in a native window. The bridge is the only
 // process that talks to the agent; the window is a plain client of it.
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron')
 const { spawn } = require('child_process')
 const { randomBytes } = require('crypto')
 const fs = require('fs')
@@ -25,6 +25,9 @@ if (app.isPackaged) process.env.PATH = [path.join(process.resourcesPath, 'rg'), 
 
 let bridge = null
 let win = null
+let tray = null
+let hostBridgeWs = null
+let keepInTray = process.platform === 'darwin' && process.env.NOA_DISABLE_TRAY !== '1'
 let windowState = null
 let quitting = false
 // A verified update, staged while the app runs; its install script starts at quit only once the user chose Update.
@@ -359,6 +362,11 @@ function createWindow(port) {
   })
 
   win.on('close', (event) => {
+    if (!quitting && keepInTray && process.platform === 'darwin') {
+      event.preventDefault()
+      win.hide()
+      return
+    }
     if (!quitting && bridge) {
       event.preventDefault()
       void requestQuit()
@@ -463,10 +471,13 @@ async function requestQuit() {
     } catch {
       detail = 'Noa could not check task status. Quitting may stop running tasks and discard queued messages.'
     }
-    if (detail && (await dialog.showMessageBox(win, {
-      type: 'warning', message: 'Quit Noa Agent?', detail,
-      buttons: ['Keep open', 'Quit and discard'], defaultId: 0, cancelId: 0,
-    })).response !== 1) return
+    if (detail) {
+      if (win && !win.isVisible()) showMainWindow()
+      if ((await dialog.showMessageBox(win, {
+        type: 'warning', message: 'Quit Noa Agent?', detail,
+        buttons: ['Keep open', 'Quit and discard'], defaultId: 0, cancelId: 0,
+      })).response !== 1) return
+    }
     quitting = true
     app.quit()
   } finally {
@@ -474,10 +485,82 @@ async function requestQuit() {
   }
 }
 
+function showMainWindow() {
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+}
+
+function updateTrayMenu() {
+  if (!tray) return
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show Noa Agent', click: () => showMainWindow() },
+    {
+      label: 'New Personal Chat',
+      click: () => {
+        showMainWindow()
+        win?.webContents.send('noa:new-personal-chat')
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Keep running in menu bar',
+      type: 'checkbox',
+      checked: keepInTray,
+      click: (item) => {
+        keepInTray = item.checked
+        updateTrayMenu()
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit Noa Agent', click: () => { void requestQuit() } },
+  ]))
+}
+
+function setupTray() {
+  if (process.platform !== 'darwin' || process.env.NOA_DISABLE_TRAY === '1' || tray) return
+  try {
+    let icon = nativeImage.createFromPath(path.join(__dirname, 'icon.icns'))
+    if (icon.isEmpty()) icon = nativeImage.createEmpty()
+    else icon = icon.resize({ width: 18, height: 18 })
+    tray = new Tray(icon)
+    tray.setToolTip('Noa Agent')
+    updateTrayMenu()
+  } catch {
+    tray = null
+  }
+}
+
+function connectHostBridge(port) {
+  if (quitting || typeof WebSocket !== 'function') return
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/host-bridge?token=${encodeURIComponent(BRIDGE_TOKEN)}`)
+  hostBridgeWs = ws
+  ws.addEventListener('message', async (event) => {
+    let req
+    try { req = JSON.parse(String(event.data)) } catch { return }
+    if (!req?.id || !req?.method) return
+    try {
+      const result = await closePreviews.execute(req.method, req.params ?? {})
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: req.id, result }))
+    } catch (error) {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id: req.id, error: error instanceof Error ? error.message : String(error) }))
+    }
+  })
+  ws.addEventListener('close', () => {
+    if (hostBridgeWs === ws) hostBridgeWs = null
+    if (!quitting && bridgePort === port) setTimeout(() => connectHostBridge(port), 1500)
+  })
+  ws.addEventListener('error', () => { /* close handler retries */ })
+}
+
 if (primaryInstance) app.whenReady().then(async () => {
   buildMenu()
+  setupTray()
   try {
-    createWindow(await startBridge())
+    const port = await startBridge()
+    createWindow(port)
+    connectHostBridge(port)
     notifier.start()
     if (UPDATES_ENABLED) {
       setTimeout(() => checkForUpdates({ manual: false }).catch(() => {}), 5000)
@@ -489,7 +572,12 @@ if (primaryInstance) app.whenReady().then(async () => {
   }
 })
 
+app.on('activate', () => {
+  showMainWindow()
+})
+
 app.on('window-all-closed', () => {
+  if (keepInTray && process.platform === 'darwin' && !quitting) return
   app.quit()
 })
 
@@ -504,6 +592,10 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   windowState?.flush()
+  try { hostBridgeWs?.close() } catch {}
+  hostBridgeWs = null
+  try { tray?.destroy() } catch {}
+  tray = null
   bridge?.kill('SIGTERM')
   vite?.kill('SIGTERM')
   if (installRequested) pendingInstall?.launch()

@@ -1,5 +1,6 @@
-import { useState } from "react"
-import type { ProjectInfo } from "../api"
+import { useEffect, useState } from "react"
+import { fetchSchedules, type ProjectInfo, type ScheduledTask } from "../api"
+import { ChevronRight, Clock } from "../lib/icons"
 import type { AppMode } from "./TopBar"
 import { ProjectPicker } from "./ProjectPicker"
 import { StatsPanel } from "./StatsPanel"
@@ -7,7 +8,7 @@ import { StatsPanel } from "./StatsPanel"
 const PERSONAL_PROMPTS = [
   { label: "Plan my day", text: "Help me plan my day and prioritize what matters most." },
   { label: "Draft a note", text: "Help me draft a note and save it to my notes folder." },
-  { label: "Research a topic", text: "Help me research a topic and summarize the key takeaways." },
+  { label: "Browse & research", text: "Open a website in my Personal Browser and summarize the key takeaways." },
   { label: "Weekly reflection", text: "Help me do a quick weekly reflection and set next week's focus." },
 ]
 
@@ -18,6 +19,14 @@ function personalGreeting(): string {
   return "Good evening"
 }
 
+function relativeTime(ms: number): string {
+  const mins = Math.max(0, Math.round((Date.now() - ms) / 60000))
+  if (mins < 1) return "just now"
+  if (mins < 60) return `${mins}m ago`
+  if (mins < 1440) return `${Math.round(mins / 60)}h ago`
+  return `${Math.round(mins / 1440)}d ago`
+}
+
 export function EmptyState({
   cwd,
   projects,
@@ -25,6 +34,7 @@ export function EmptyState({
   onSelectProject,
   onAddProject,
   onQuickPrompt,
+  onOpenSession,
 }: {
   cwd: string
   projects: ProjectInfo[]
@@ -32,11 +42,26 @@ export function EmptyState({
   onSelectProject: (path: string) => void
   onAddProject: () => void
   onQuickPrompt?: (text: string) => void
+  onOpenSession?: (cwd: string, id: string) => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [briefings, setBriefings] = useState<ScheduledTask[]>([])
   const project = projects.find((item) => item.path === cwd)
   const isPersonal = appMode === "personal" || project?.kind === "personal"
   const name = project?.name ?? (cwd.split("/").filter(Boolean).pop() ?? cwd)
+  useEffect(() => {
+    if (!isPersonal) return
+    let stale = false
+    void fetchSchedules().then((all) => {
+      if (stale) return
+      const recent = all
+        .filter((task) => task.cwd === cwd && task.lastRunAt && task.lastSessionId)
+        .sort((a, b) => (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0))
+        .slice(0, 3)
+      setBriefings(recent)
+    }, () => {})
+    return () => { stale = true }
+  }, [isPersonal, cwd])
   if (isPersonal) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
@@ -60,6 +85,27 @@ export function EmptyState({
                 {item.label}
               </button>
             ))}
+          </div>
+        )}
+        {briefings.length > 0 && onOpenSession && (
+          <div className="mt-1 flex w-full max-w-[440px] flex-col text-left">
+            <span className="pb-1.5 pl-3 text-caption font-medium text-[var(--sidebar-text-muted)]">Recent briefings</span>
+            <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)]">
+              {briefings.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => onOpenSession(task.cwd, task.lastSessionId!)}
+                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)] [&+&]:border-t [&+&]:border-[var(--divider-subtle)]"
+                >
+                  <Clock size={14} className="shrink-0 text-[var(--icon-ink)]" />
+                  <span className="min-w-0 flex-1 truncate text-chat-sm font-medium text-[var(--text-primary)]">{task.name}</span>
+                  {(task.unreadRuns ?? 0) > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
+                  <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(task.lastRunAt!)}</span>
+                  <ChevronRight size={13} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
