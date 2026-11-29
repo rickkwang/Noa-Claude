@@ -13,7 +13,6 @@ import {
   type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
   logEvent,
 } from '../../services/analytics/index.js'
-import { clearDumpState } from '../../services/api/dumpPrompts.js'
 import type { AppState } from '../../state/AppState.js'
 import type {
   Tool,
@@ -918,7 +917,6 @@ export async function runAsyncAgentLifecycle({
       // flag), so calling it once in finally covers both success and error paths.
       stopSummarization?.()
       clearInvokedSkillsForAgent(agentIdForCleanup)
-      clearDumpState(agentIdForCleanup)
       // Last-resort notification: if some unexpected throw skipped both the
       // success and catch enqueue paths, the task stays notified=false and
       // permanently occupies the coordinator panel. Force a minimal failed

@@ -4,8 +4,6 @@ import { resetCostState } from '../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../commands.js'
 import { refreshGrowthBookAfterAuthChange } from '../services/analytics/growthbook.js'
 import { resetPromptCacheBreakDetection } from '../services/api/promptCacheBreakDetection.js'
-import { refreshPolicyLimits } from '../services/policyLimits/index.js'
-import { refreshRemoteManagedSettings } from '../services/remoteManagedSettings/index.js'
 import { clearBetasCaches } from './betas.js'
 import { stripSignatureBlocks } from './messages.js'
 import { clearModelStringsCache } from './model/modelStrings.js'
@@ -56,12 +54,6 @@ export function onProviderSwitch(context: LocalJSXCommandContext): void {
   // capability gates. Clear them so switching 1P <-> 3P cannot reuse stale
   // first-party headers or strict/eager tool fields for the same model id.
   clearProviderSwitchCaches()
-
-  // Refresh remotely managed settings after provider switch (non-blocking)
-  void refreshRemoteManagedSettings()
-
-  // Refresh policy limits after provider switch (non-blocking)
-  void refreshPolicyLimits()
 
   // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
   resetUserCache()

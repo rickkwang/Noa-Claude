@@ -770,7 +770,6 @@
     "src/services/api/bootstrap.ts",
     "src/services/api/claude.ts",
     "src/services/api/client.ts",
-    "src/services/api/dumpPrompts.ts",
     "src/services/api/emptyUsage.ts",
     "src/services/api/errorUtils.ts",
     "src/services/api/errors.ts",

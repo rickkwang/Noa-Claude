@@ -3,8 +3,6 @@ import * as React from 'react';
 import { clearTrustedDeviceTokenCache } from '../../bridge/trustedDevice.js';
 import { Text } from '../../ink.js';
 import { refreshGrowthBookAfterAuthChange } from '../../services/analytics/growthbook.js';
-import { clearPolicyLimitsCache } from '../../services/policyLimits/index.js';
-import { clearRemoteManagedSettingsCache } from '../../services/remoteManagedSettings/index.js';
 import { getClaudeAIOAuthTokens, removeApiKey } from '../../utils/auth.js';
 import { clearBetasCaches } from '../../utils/betas.js';
 import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js';
@@ -64,12 +62,6 @@ export async function clearAuthRelatedCaches(): Promise<void> {
   // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
   resetUserCache();
   refreshGrowthBookAfterAuthChange();
-
-  // Clear remotely managed settings cache
-  await clearRemoteManagedSettingsCache();
-
-  // Clear policy limits cache
-  await clearPolicyLimitsCache();
 }
 export async function call(): Promise<React.ReactNode> {
   await performLogout({

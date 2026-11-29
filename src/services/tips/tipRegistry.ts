@@ -2,7 +2,6 @@
 import chalk from 'chalk'
 import { logForDebugging } from 'src/utils/debug.js'
 import { fileHistoryEnabled } from 'src/utils/fileHistory.js'
-import { getRemoteManagedSettingsSyncFromCache } from 'src/services/remoteManagedSettings/syncCacheState.js'
 import {
   getSettings_DEPRECATED,
   getSettingsForSource,
@@ -466,8 +465,7 @@ function toFiniteNumber(value: unknown, fallback: number): number {
 // settings came from the remote/server channel" apart from "came from a
 // local managed-settings.json (or MDM/HKCU)".
 function isPolicySettingsFromRemoteManaged(): boolean {
-  const remoteSettings = getRemoteManagedSettingsSyncFromCache()
-  return Boolean(remoteSettings && Object.keys(remoteSettings).length > 0)
+  return false
 }
 
 type TipNamespace = 'inline' | 'file'
