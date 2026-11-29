@@ -220,7 +220,7 @@ export async function uninstall(
       '  - Keychain items with service names starting with "Claude Code" (may include a config-directory suffix; other installs may share them)\n',
     )
   }
-  writeToStdout('  - log caches outside the config directory (custom CLAUDE_CODE_CACHE_DIR or system claude-cli cache)\n')
+  writeToStdout('  - log caches outside the config directory (custom CLAUDE_CODE_CACHE_DIR or system noa cache)\n')
   writeToStdout('  - editor and terminal keybindings written by /terminal-setup\n')
   writeToStdout(
     'If you added `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, remove it manually.\n',

@@ -2,16 +2,16 @@
 /**
  * Deep Link URI Parser
  *
- * Parses `claude-cli://open` URIs. All parameters are optional:
+ * Parses `noa://open` URIs. All parameters are optional:
  *   q    — pre-fill the prompt input (not submitted)
  *   cwd  — working directory (absolute path)
  *   repo — owner/name slug, resolved against githubRepoPaths config
  *
  * Examples:
- *   claude-cli://open
- *   claude-cli://open?q=hello+world
- *   claude-cli://open?q=fix+tests&repo=owner/repo
- *   claude-cli://open?cwd=/path/to/project
+ *   noa://open
+ *   noa://open?q=hello+world
+ *   noa://open?q=fix+tests&repo=owner/repo
+ *   noa://open?cwd=/path/to/project
  *
  * Security: values are URL-decoded, Unicode-sanitized, and rejected if they
  * contain ASCII control characters (newlines etc. can act as command
@@ -21,7 +21,7 @@
 
 import { partiallySanitizeUnicode } from '../sanitization.js'
 
-export const DEEP_LINK_PROTOCOL = 'claude-cli'
+export const DEEP_LINK_PROTOCOL = 'noa'
 
 export type DeepLinkAction = {
   query?: string
@@ -78,7 +78,7 @@ const MAX_QUERY_LENGTH = 5000
 const MAX_CWD_LENGTH = 4096
 
 /**
- * Parse a claude-cli:// URI into a structured action.
+ * Parse a noa:// URI into a structured action.
  *
  * @throws {Error} if the URI is malformed or contains dangerous characters
  */

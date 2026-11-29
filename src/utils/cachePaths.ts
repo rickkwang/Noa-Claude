@@ -4,8 +4,8 @@ import { join } from 'path'
 import { getFsImplementation } from './fsOperations.js'
 import { djb2Hash } from './hash.js'
 
-const paths = envPaths('claude-cli')
-const FALLBACK_CACHE_ROOT = join(tmpdir(), 'claude-cli-cache')
+const paths = envPaths('noa')
+const FALLBACK_CACHE_ROOT = join(tmpdir(), 'noa-cache')
 const OVERRIDE_CACHE_ROOT = process.env.CLAUDE_CODE_CACHE_DIR?.trim() || null
 
 let resolvedCacheRoot: string | null = null
