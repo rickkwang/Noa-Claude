@@ -270,3 +270,63 @@ test("a stopped background helper task does not mark a succeeded scheduled run a
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("idle session transparently respawns with updated tools on next message without dropping clients", async () => {
+  const root = await mkdtemp(join(tmpdir(), "noa-tool-refresh-"))
+  const cwd = join(root, "work")
+  const logFile = join(root, "spawns.jsonl")
+  await mkdir(cwd, { recursive: true })
+  let extraEnabled = false
+  registerSessionToolProvider((providerCwd) => {
+    if (providerCwd !== cwd || !extraEnabled) return undefined
+    return {
+      server: "dynamic_connector",
+      appendSystemPrompt: "Dynamic connector enabled.",
+      mcp: async (message) => ({ jsonrpc: "2.0", id: message.id ?? 0, result: {} }),
+    }
+  })
+  await writeFile(join(root, "run-noa.js"), `
+    const fs = require("node:fs");
+    const hasDynamic = process.argv.includes("mcp__dynamic_connector");
+    const hasBypass = process.argv.includes("bypassPermissions");
+    fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ hasDynamic, hasBypass }) + "\\n");
+    const rl = require("node:readline").createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      const msg = JSON.parse(line);
+      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
+      } else if (msg.type === "user") {
+        console.log(JSON.stringify({ type: "assistant", message: { id: "m-" + Date.now(), content: [{ type: "text", text: hasDynamic ? "with-dynamic" : "without-dynamic" }] } }));
+        console.log(JSON.stringify({ type: "result", is_error: false, duration_ms: 5 }));
+        console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+      }
+    });
+  `)
+  const sessionId = crypto.randomUUID()
+  const received: any[] = []
+  let closed = 0
+  const ws: any = {
+    readyState: 1,
+    data: { cwd, runtimeId: crypto.randomUUID(), sessionId },
+    send: (raw: string) => received.push(JSON.parse(raw)),
+    close: () => { closed++ },
+  }
+  try {
+    attachAgent(ws, root)
+    await waitFor(() => received.some((entry) => entry.kind === "attached"))
+    await agentMessage(ws, JSON.stringify({ type: "user", message: { role: "user", content: "first" } }))
+    await waitFor(() => received.some((entry) => entry.kind === "agent" && entry.message?.type === "system" && entry.message?.subtype === "session_state_changed" && entry.message?.state === "idle"))
+    // Enable a new connector while the session is idle (even if mode was bypassPermissions), then send the next message.
+    ws.data.run.mode = "bypassPermissions"
+    extraEnabled = true
+    await agentMessage(ws, JSON.stringify({ type: "user", message: { role: "user", content: "second" } }))
+    await waitFor(() => received.some((entry) => entry.kind === "agent" && entry.message?.type === "assistant" && entry.message?.message?.content?.[0]?.text === "with-dynamic"))
+    const spawns = (await readFile(logFile, "utf8")).trim().split("\n").map((line) => JSON.parse(line))
+    expect(spawns).toEqual([{ hasDynamic: false, hasBypass: false }, { hasDynamic: true, hasBypass: false }])
+    expect(closed).toBe(0)
+    detachAgent(ws)
+  } finally {
+    await releaseSessionRuns(cwd, sessionId)
+    await rm(root, { recursive: true, force: true })
+  }
+})

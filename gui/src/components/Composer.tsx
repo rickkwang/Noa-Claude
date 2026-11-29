@@ -487,10 +487,10 @@ export const Composer = memo(function Composer({
     if (switched && mode === "auto" && autoUnsupported) onMode("default")
   }, [currentModel?.value])
   const effortLevels = currentModel?.supportsEffort ? (currentModel.supportedEffortLevels ?? []) : []
-  const allCommands = useMemo(() => composerCommands(commands).map((command) => ({
+  const allCommands = useMemo(() => composerCommands(commands, personalMode).map((command) => ({
     ...command,
     disabled: command.action === "stop" ? !busy : ["model", "reload"].includes(command.action ?? "") ? disabled || busy : ["effort", "permissions", "plan"].includes(command.action ?? "") ? disabled : command.action ? false : disabled,
-  })), [commands, disabled, busy])
+  })), [commands, personalMode, disabled, busy])
   const slash = slashAtCaret(text, caret)
   const argumentCommand = slash?.argument !== undefined ? findComposerCommand(allCommands, slash.query) : undefined
   const submenu = browserAction ?? (argumentCommand?.action && ["model", "effort", "permissions"].includes(argumentCommand.action) ? argumentCommand.action : undefined)

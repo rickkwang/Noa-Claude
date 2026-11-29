@@ -54,6 +54,10 @@ function waitText(request: { subtype: string; tool_name?: string; input?: any; m
 interface AgentRun {
   id: string
   cwd: string
+  cliRoot?: string
+  model?: string
+  outputStyle?: string
+  runtimeSignature?: string
   additionalDirectories: string[]
   mode?: string
   sessionId?: string
@@ -281,9 +285,61 @@ async function startNext(run: AgentRun) {
   await afterWorkspaceOperation(run.cwd, () => startNextSerialized(run))
 }
 
+async function refreshStaleRun(run: AgentRun): Promise<void> {
+  if (!run.sessionId || !run.cliRoot || run.restarting || run.exited) return
+  run.restarting = true
+  const clients = [...run.clients].filter((ws) => ws.readyState === 1)
+  run.clients.clear()
+  const pendingQueue = run.queue
+  run.queue = []
+  const title = run.title
+  run.proc.kill()
+  await run.proc.exited
+  const hasTranscript = existsSync(transcriptPath(run.cwd, run.sessionId))
+  const fresh = spawnRun(
+    {
+      cwd: run.cwd,
+      runtimeId: run.id,
+      model: run.model,
+      outputStyle: run.outputStyle,
+      ...(hasTranscript ? { resume: run.sessionId } : { sessionId: run.sessionId }),
+    },
+    run.cliRoot,
+    { ...run, queue: pendingQueue },
+  )
+  fresh.title = title
+  for (const client of clients) {
+    if (client.readyState === 1) {
+      client.data.run = fresh
+      fresh.clients.add(client)
+    }
+  }
+  await fresh.historyReady
+  if (fresh.exited) return
+  fresh.queuePaused = false
+  if (!fresh.requireInitialization || fresh.initialization) {
+    void startNext(fresh)
+  }
+}
+
 async function startNextSerialized(run: AgentRun) {
   if (run.requireInitialization && !run.initialization) return
-  if (run.busy || run.scheduledBackgroundPending || run.waiting.size || run.exited || !run.queue.length) return
+  if (run.busy || run.scheduledBackgroundPending || run.waiting.size || run.exited || run.restarting || !run.queue.length) return
+  // If connectors or session tools changed while this CLI was idle, transparently respawn with --resume
+  // before sending the next message so existing chats pick up new tools immediately.
+  if (
+    run.sessionId &&
+    run.cliRoot &&
+    run.runtimeSignature !== undefined &&
+    !run.scheduledRun &&
+    !run.turn &&
+    !run.activeTasks.size &&
+    !run.sessionAction &&
+    computeRuntimeSignature(run.cwd, run.sessionId) !== run.runtimeSignature
+  ) {
+    await refreshStaleRun(run)
+    return
+  }
   const next = run.queue[0]!
   run.busy = true
   run.startingMessageId = next.id
@@ -596,6 +652,27 @@ function resolveExtraToolServers(cwd: string, sessionId: string): SessionToolSer
     return server ? [server] : []
   })
 }
+function computeRuntimeSignature(cwd: string, sessionId: string): string {
+  const coordinator = runHooks.coordinator?.(cwd, sessionId)
+  const primaryTools = coordinator ?? runHooks.tools?.(sessionId)
+  const extraTools = resolveExtraToolServers(cwd, sessionId)
+  const mcpServerNames = [...new Set([
+    ...(primaryTools ? [primaryTools.server] : []),
+    ...extraTools.map((item) => item.server),
+  ])]
+  const initPrompts = [
+    ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
+    ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
+  ]
+  let mcpConfigContent = ""
+  if (isPersonalCwd(cwd)) {
+    const mcpConfig = personalMcpConfigPath()
+    if (mcpConfig) {
+      try { mcpConfigContent = readFileSync(mcpConfig, "utf8") } catch { /* ignore */ }
+    }
+  }
+  return JSON.stringify({ mcpServerNames, initPrompts, mcpConfigContent })
+}
 export interface RunInfo { cwd: string; sessionId?: string; failed: boolean; waitingKinds: WaitKind[] }
 const runInfo = (run: AgentRun): RunInfo => ({ cwd: run.cwd, sessionId: run.sessionId, failed: run.turnSucceeded === false, waitingKinds: [...new Set([...run.waiting.values()].map((wait) => wait.kind))] })
 // Starts a CLI for a task; `previous` is the exited run it replaces, whose mode and queue carry over.
@@ -668,6 +745,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const run: AgentRun = {
     id: opts.runtimeId,
     cwd: opts.cwd,
+    cliRoot: root,
+    model: opts.model,
+    outputStyle: opts.outputStyle,
+    runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId),
     additionalDirectories,
     mode: startMode,
     sessionId: opts.resume ?? opts.sessionId,
@@ -1092,6 +1173,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       }
     }
   } else {
+    if (message.type === "control_request" && message.request.subtype === "set_model" && typeof (message.request as { model?: unknown }).model === "string") {
+      run.model = (message.request as { model: string }).model
+    }
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true
       if (run.turn) run.turn.interrupted = true

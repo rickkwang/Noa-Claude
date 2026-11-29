@@ -427,7 +427,7 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
       )}
 
       <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-        Disabling takes effect immediately. Newly enabled apps or permissions apply on the next chat.
+        Changes apply immediately on the next message.
       </p>
     </div>
   )

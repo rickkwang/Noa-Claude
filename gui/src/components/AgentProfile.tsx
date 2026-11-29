@@ -174,12 +174,13 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   const identity = parsePersonalIdentity(identityFile?.content)
   const displayName = identityFile ? identity.name : (agentName || identity.name)
   const topics = memoryEntry?.topics ?? []
-  const orderedSchedules = [...schedules].sort((a, b) =>
-    Number(b.cwd === cwd) - Number(a.cwd === cwd)
-    || Number(b.enabled) - Number(a.enabled)
-    || Number(!a.lastError) - Number(!b.lastError)
-    || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity),
-  )
+  const orderedSchedules = schedules
+    .filter((task) => task.cwd === cwd)
+    .sort((a, b) =>
+      Number(b.enabled) - Number(a.enabled)
+      || Number(!a.lastError) - Number(!b.lastError)
+      || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity),
+    )
   const tabs = [{ key: "profile", title: displayName, icon: User }]
 
   return (

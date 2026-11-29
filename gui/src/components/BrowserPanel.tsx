@@ -23,17 +23,22 @@ export function BrowserPanel({ cwd, tab, visible }: { cwd: string; tab: BrowserT
     if (!preview || !element) return
     // A hidden tab, an error or an empty address shows no native view, so it needs no per-frame tracking.
     if (!visible || tab.error || !tab.url) { void preview.command({ action: 'bounds', id: tab.id, rect: null }); return }
-    let frame = 0, last = '', blocked = false, dirty = true
-    // Native views sit above the DOM. Hide them while app menus/dialogs are over the workspace. Scanning the
-    // whole document every frame costs about 1ms on a long conversation, so rescan only after the DOM changes.
+    let frame = 0, last = '', modalBlocked = false, popovers: Element[] = [], dirty = true
+    const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+    // Native views sit above the DOM. Hide them while modal dialogs are open or when a floating menu/popover
+    // actually overlaps the browser bounds. Scanning the whole document every frame costs ~1ms on a long
+    // conversation, so rescan only after the DOM changes.
     const observer = new MutationObserver(() => { dirty = true })
     observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'role', 'class', 'style', 'hidden', 'data-settings-open'] })
     const sync = () => {
       if (dirty) {
         dirty = false
-        blocked = document.documentElement.dataset.settingsOpen === 'true' || [...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .noa-floating-panel')].some(overlay => overlay.checkVisibility())
+        modalBlocked = document.documentElement.dataset.settingsOpen === 'true' ||
+          [...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]')].some(overlay => overlay.checkVisibility())
+        popovers = [...document.querySelectorAll('[role="menu"], [role="listbox"], .noa-floating-panel')]
       }
       const bounds = element.getBoundingClientRect()
+      const blocked = modalBlocked || (bounds.width > 0 && bounds.height > 0 && popovers.some(overlay => overlay.checkVisibility() && overlaps(overlay.getBoundingClientRect(), bounds)))
       const shown = !blocked && element.checkVisibility() && bounds.width > 0 && bounds.height > 0
       const rect = shown ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null
       const viewport = [window.innerWidth, window.innerHeight]

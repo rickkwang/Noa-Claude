@@ -106,15 +106,51 @@ const guiCommands: ComposerCommand[] = [
   { name: "btw", description: "Ask a quick side question without adding to the session", argumentHint: "[question]", action: "btw", group: "Commands" },
   { name: "fork", description: "Branch this conversation; in a project thread, ask the coordinator for a new thread from it", argumentHint: "[direction]", action: "fork", group: "Commands" },
 ]
-export function composerCommands(commands: SlashCommand[]): ComposerCommand[] {
-  const guiNames = new Set(guiCommands.flatMap((command) => [command.name, ...(command.aliases ?? [])]))
+// Coding/repository-specific slash commands hidden from Personal Agent's composer menu.
+const PERSONAL_HIDDEN_COMMANDS = new Set([
+  "add-dir",
+  "agents",
+  "branch",
+  "cd",
+  "commit",
+  "commit-push-pr",
+  "diff",
+  "doctor",
+  "files",
+  "fork",
+  "hooks",
+  "ide",
+  "init",
+  "install-github-app",
+  "plugin",
+  "pr-comments",
+  "pr_comments",
+  "release-notes",
+  "reload-plugins",
+  "review",
+  "sandbox",
+  "sandbox-toggle",
+  "security-review",
+  "terminal-setup",
+  "vim",
+  "worktree",
+])
+
+export function composerCommands(commands: SlashCommand[], personalMode = false): ComposerCommand[] {
+  const baseGui = personalMode
+    ? guiCommands
+        .filter((command) => !PERSONAL_HIDDEN_COMMANDS.has(command.name))
+        .map((command) => (command.name === "new" ? { ...command, description: "Start a new chat" } : command))
+    : guiCommands
+  const guiNames = new Set(baseGui.flatMap((command) => [command.name, ...(command.aliases ?? [])]))
   return [
-    ...guiCommands,
+    ...baseGui,
     ...commands
       .filter(
         (command) =>
           !guiNames.has(command.name) &&
           command.name !== "provider" &&
+          (!personalMode || !PERSONAL_HIDDEN_COMMANDS.has(command.name)) &&
           !command.hidden &&
           command.type !== "local-jsx" &&
           !command.description.startsWith("(removed)"),
