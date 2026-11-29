@@ -6,7 +6,7 @@ import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, renameSession } from "./sessions"
-import { SPAWN_PERMISSION_MODES, runHooks, sendToSession, type ScheduledRunEvent } from "./agents"
+import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isPersonalCwd } from "./personal"
 import type { ScheduleRun } from "../src/api"
 
@@ -325,40 +325,132 @@ const TOOLS = [
   },
 ]
 
-async function composerTool(cwd: string, name: string, args: any): Promise<string> {
+const PERSONAL_SCHEDULE_PROMPT = `# Personal Scheduled Tasks
+
+You can manage the user's persistent Personal scheduled tasks via the \`noa_schedule\` MCP tools (\`list_scheduled_tasks\`, \`create_scheduled_task\`, \`update_scheduled_task\`, \`delete_scheduled_task\`).
+- Always use these tools when the user asks to create, inspect, pause, edit, or delete a recurring or scheduled Personal task.
+- Never use \`CronCreate\`, \`CronList\`, or \`CronDelete\`: those are ephemeral 7-day session timers that do not persist across restarts and do not appear in Noa's Schedule panel.
+- Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt.
+- Only create, update, or delete a scheduled task when the user explicitly asks you to.`
+
+const PERSONAL_TOOLS = [
+  ...TOOLS,
+  {
+    name: "update_scheduled_task",
+    description: "Enable/disable or update an existing Personal scheduled task by id or name.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Task ID (from list_scheduled_tasks)" },
+        name: { type: "string", description: "Task name (if id is omitted, or new name when id is given)" },
+        prompt: { type: "string", description: "Updated prompt (optional)" },
+        frequency: FREQUENCY_SCHEMA,
+        enabled: { type: "boolean", description: "Turn the schedule on or off (optional)" },
+      },
+    },
+  },
+  {
+    name: "delete_scheduled_task",
+    description: "Delete a Personal scheduled task by id or name.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Task ID (from list_scheduled_tasks)" },
+        name: { type: "string", description: "Task name (if id is omitted)" },
+      },
+    },
+  },
+]
+
+function findPersonalTask(args: any): ScheduleView {
+  const scoped = listSchedules().filter((t) => isPersonalCwd(t.cwd))
+  const id = typeof args.id === "string" ? args.id.trim() : ""
+  const name = typeof args.name === "string" ? args.name.trim().toLowerCase() : ""
+  const match = id ? scoped.find((t) => t.id === id) : name ? scoped.find((t) => t.name.toLowerCase() === name) : undefined
+  if (!match) throw new Error("No matching Personal scheduled task was found.")
+  return match
+}
+
+async function composerTool(cwd: string, name: string, args: any, approve?: ApproveAction): Promise<string> {
+  const personal = isPersonalCwd(cwd)
   if (name === "list_scheduled_tasks") {
-    const tasks = listSchedules()
-    return tasks.length ? tasks.map((t) => `- ${t.name} (${t.summary}${t.enabled ? "" : ", off"}) in ${t.cwd}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
+    const tasks = listSchedules().filter((t) => isPersonalCwd(t.cwd) === personal)
+    return tasks.length ? tasks.map((t) => `- [${t.id}] ${t.name} (${t.summary}${t.enabled ? "" : ", off"})${personal ? "" : ` in ${t.cwd}`}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
   }
   if (name === "create_scheduled_task") {
+    if (approve) await approve("Create this scheduled task?", { name: args.name, content: args.prompt, frequency: args.frequency, mode: args.mode })
     const result = await scheduleAction({ action: "create", name: args.name, prompt: args.prompt, cwd, frequency: args.frequency, mode: args.mode })
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
-    const task = (result.body as ScheduleView[]).find((t) => t.name.toLowerCase() === String(args.name).trim().toLowerCase())
+    const task = (result.body as ScheduleView[]).find((t) => t.cwd === cwd && t.name.toLowerCase() === String(args.name).trim().toLowerCase())
     return task ? `Created “${task.name}”: ${task.summary}${task.nextRunAt ? `, next run ${new Date(task.nextRunAt).toString()}` : ""}.` : "Created."
+  }
+  if (approve && name === "update_scheduled_task") {
+    const requested = findPersonalTask(args)
+    await approve("Update this scheduled task?", { task: requested.name, id: requested.id, name: args.id ? args.name : undefined, content: args.prompt, frequency: args.frequency, enabled: args.enabled })
+    const target = findPersonalTask({ id: requested.id })
+    const toggleOnly = typeof args.enabled === "boolean" && args.prompt === undefined && args.frequency === undefined && (!args.id || args.name === undefined)
+    const payload = toggleOnly
+      ? { action: "update", id: target.id, enabled: args.enabled }
+      : {
+          action: "update",
+          id: target.id,
+          name: typeof args.id === "string" && typeof args.name === "string" && args.name.trim() ? args.name.trim() : target.name,
+          prompt: typeof args.prompt === "string" ? args.prompt : target.prompt,
+          cwd: target.cwd,
+          frequency: args.frequency ?? target.frequency,
+          mode: target.mode,
+          model: target.model,
+          ...(typeof args.enabled === "boolean" ? { enabled: args.enabled } : {}),
+        }
+    const result = await scheduleAction(payload, true)
+    if (result.status !== 200) throw new Error((result.body as { error: string }).error)
+    const updated = (result.body as ScheduleView[]).find((t) => t.id === target.id)
+    return updated ? `Updated “${updated.name}”: ${updated.summary}${updated.enabled ? "" : " (off)"}.` : "Updated."
+  }
+  if (approve && name === "delete_scheduled_task") {
+    const target = findPersonalTask(args)
+    await approve("Delete this scheduled task?", { name: target.name, id: target.id, content: target.prompt })
+    const result = await scheduleAction({ action: "delete", id: target.id }, true)
+    if (result.status !== 200) throw new Error((result.body as { error: string }).error)
+    return `Deleted “${target.name}”.`
   }
   throw new Error(`Unknown tool ${name}`)
 }
 
+function scheduleMcpHandler(cwd: string, tools: readonly { name: string; description: string; inputSchema: Record<string, unknown> }[]) {
+  return async (message: { id?: string | number; method: string; params?: any }, approve?: ApproveAction) => {
+    const id = message.id ?? 0
+    if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
+    if (message.method === "initialize") return { jsonrpc: "2.0", id, result: { protocolVersion: message.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: SERVER, version: "1.0.0" } } }
+    if (message.method === "tools/list") return { jsonrpc: "2.0", id, result: { tools } }
+    if (message.method === "tools/call") {
+      try {
+        return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: await composerTool(cwd, String(message.params?.name), message.params?.arguments ?? {}, approve) }] } }
+      } catch (error) {
+        return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }
+      }
+    }
+    return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown method ${message.method}` } }
+  }
+}
+
+registerSessionToolProvider((cwd, sessionId) => {
+  if (!isPersonalCwd(cwd)) return undefined
+  const composing = composers.has(sessionId)
+  return {
+    server: SERVER,
+    appendSystemPrompt: composing ? COMPOSE_PROMPT : PERSONAL_SCHEDULE_PROMPT,
+    mcp: scheduleMcpHandler(cwd, composing ? TOOLS : PERSONAL_TOOLS),
+  }
+})
+
 runHooks.tools = (sessionId) => {
   const cwd = composers.get(sessionId)
-  if (!cwd) return undefined
+  if (!cwd || isPersonalCwd(cwd)) return undefined
   return {
     server: SERVER,
     appendSystemPrompt: COMPOSE_PROMPT,
-    mcp: async (message) => {
-      const id = message.id ?? 0
-      if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
-      if (message.method === "initialize") return { jsonrpc: "2.0", id, result: { protocolVersion: message.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: SERVER, version: "1.0.0" } } }
-      if (message.method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } }
-      if (message.method === "tools/call") {
-        try {
-          return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: await composerTool(cwd, String(message.params?.name), message.params?.arguments ?? {}) }] } }
-        } catch (error) {
-          return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }
-        }
-      }
-      return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown method ${message.method}` } }
-    },
+    mcp: scheduleMcpHandler(cwd, TOOLS),
   }
 }
 
@@ -366,7 +458,7 @@ type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown;
 
 const scheduleError = (error: string, status = 400) => ({ status, body: { error } })
 
-export async function scheduleAction(raw: unknown): Promise<{ status: number; body: unknown }> {
+export async function scheduleAction(raw: unknown, personalOnly = false): Promise<{ status: number; body: unknown }> {
   const body = (raw ?? {}) as Body
   const fail = scheduleError
   if (body.action === "run") {
@@ -388,13 +480,15 @@ export async function scheduleAction(raw: unknown): Promise<{ status: number; bo
     }
     return { status: 200, body: { sessionId, cwd } }
   }
-  try { return withScheduleLock(() => editSchedule(body)) } catch (error) { return fail((error as Error).message, 500) }
+  try { return withScheduleLock(() => editSchedule(body, personalOnly)) } catch (error) { return fail((error as Error).message, 500) }
 }
 
-function editSchedule(body: Body): { status: number; body: unknown } {
+function editSchedule(body: Body, personalOnly: boolean): { status: number; body: unknown } {
   const fail = scheduleError
   const tasks = readStore()
   const existing = typeof body.id === "string" ? tasks.find(t => t.id === body.id) : undefined
+  if (personalOnly && (!existing || !isPersonalCwd(existing.cwd)))
+    return fail("This Personal scheduled task couldn’t be found.", 404)
   if (!existing && (body.action === "delete" || body.action === "update" || body.action === "duplicate"))
     return fail("This scheduled task couldn’t be found.", 404)
   if (body.action === "delete") {
@@ -435,7 +529,14 @@ function editSchedule(body: Body): { status: number; body: unknown } {
   const fields = { name, prompt, cwd: resolve(body.cwd), frequency: normalized(body.frequency!), mode, model }
   if (existing) {
     const changedSchedule = cronOf(existing.frequency) !== cronOf(fields.frequency)
-    writeStore(tasks.map((t) => (t === existing ? { ...t, ...fields, lastError: undefined, ...(changedSchedule ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined } : {}) } : t)))
+    const enabled = typeof body.enabled === "boolean" ? body.enabled : undefined
+    const restartClock = changedSchedule || (enabled === true && !existing.enabled)
+    writeStore(tasks.map((t) => (t === existing ? {
+      ...t, ...fields, lastError: undefined,
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(enabled === true ? { unreadRuns: 0, autoPaused: undefined } : {}),
+      ...(restartClock ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined } : {}),
+    } : t)))
   } else {
     writeStore([...tasks, { ...fields, id: crypto.randomUUID(), enabled: true, createdAt: Date.now() }])
   }

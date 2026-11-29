@@ -69,6 +69,8 @@ let sawImage = false
 let sawAdditionalSource = false
 const observedModels = new Set<string>()
 let calls = 0
+let personalScheduleId = ""
+let scheduleListing: string | undefined
 const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -90,6 +92,17 @@ const provider = Bun.serve({
       body.messages?.some((m: any) => Array.isArray(m.content) && m.content.some((b: any) => b.type === "image"))
     const last = body.messages?.at(-1)?.content
     const hasResult = Array.isArray(last) && last.some((b: any) => b.type === "tool_result")
+    const scheduleList = JSON.stringify(body.messages).includes("GUI_SCHEDULE_LIST")
+    const scheduleUpdate = JSON.stringify(last).includes("GUI_SCHEDULE_UPDATE")
+    const scheduleDelete = JSON.stringify(last).includes("GUI_SCHEDULE_DELETE")
+    if (hasResult && scheduleList) scheduleListing = JSON.stringify(last)
+    const scheduleTool = !hasResult && (scheduleList || scheduleUpdate || scheduleDelete)
+      ? {
+          type: "tool_use", id: `schedule_${calls}`,
+          name: `mcp__noa_schedule__${scheduleList ? "list_scheduled_tasks" : scheduleUpdate ? "update_scheduled_task" : "delete_scheduled_task"}`,
+          input: scheduleList ? {} : scheduleUpdate ? { id: personalScheduleId, prompt: "GUI_PERSONAL_REVISED", enabled: false } : { id: personalScheduleId },
+        }
+      : undefined
     const question = !hasResult && JSON.stringify(last).includes("GUI_QUESTION")
     const mcp = !hasResult && JSON.stringify(last).includes("GUI_MCP_FORM")
     const background =
@@ -118,7 +131,7 @@ const provider = Bun.serve({
         : JSON.stringify(last).includes("GUI_BGAGENT")
           ? { type: "tool_use", id: `agent_${calls}`, name: "Agent", input: { description: "Background subagent", prompt: "GUI_SUBWORK", subagent_type: "general-purpose", run_in_background: true } }
           : undefined
-    const block = longTask ? longTask : mcp
+    const block = scheduleTool ?? longTask ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -177,7 +190,7 @@ const provider = Bun.serve({
                   name: "Write",
                   input: { file_path: join(cwd, "turn-diff.txt"), content: "one\ntwo\n" },
                 }
-              : { type: "text", text: `GUI_REPLY_${calls}` }
+              : { type: "text", text: `GUI_REPLY_${calls}` })
     const reason = block.type === "text" ? "end_turn" : "tool_use"
     const message = {
       id: `msg_${crypto.randomUUID()}`,
@@ -337,6 +350,55 @@ try {
     })
     await new Promise(() => {})
   }
+  const base = `http://127.0.0.1:${port}`
+  const personal = await (await fetch(`${base}/api/personal/main-session`)).json() as { cwd: string }
+  const scheduleAction = async (request: object) => {
+    const response = await fetch(`${base}/api/schedule`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
+    })
+    const body = await response.json() as any
+    assert.equal(response.status, 200, JSON.stringify(body))
+    return body
+  }
+  const frequency = { kind: "manual" }
+  const personalTasks = await scheduleAction({ action: "create", name: "Personal fixture", prompt: "GUI_SCHEDULE_UPDATE", cwd: personal.cwd, frequency })
+  personalScheduleId = personalTasks[0].id
+  await scheduleAction({ action: "create", name: "Coding fixture", prompt: "GUI_CODING_ROUTINE", cwd, frequency })
+  await scheduleAction({ action: "compose", cwd, request: "GUI_SCHEDULE_LIST" })
+  await wait(() => scheduleListing !== undefined, "Coding composer received its schedule listing")
+  assert.match(scheduleListing!, /GUI_CODING_ROUTINE/)
+  assert.doesNotMatch(scheduleListing!, /GUI_SCHEDULE_UPDATE/)
+  console.log("PASS the Coding schedule composer excludes Personal prompts")
+
+  const started = await scheduleAction({ action: "run", id: personalScheduleId })
+  const personalTask = async () => {
+    const tasks = await (await fetch(`${base}/api/schedule`)).json() as any[]
+    return tasks.find(task => task.id === personalScheduleId)
+  }
+  await wait(async () => {
+    const task = await personalTask()
+    assert.equal(task.prompt, "GUI_SCHEDULE_UPDATE", "The background run must not edit before approval")
+    return task.runs[0].state === "waiting"
+  }, "the Personal run waits for an approval")
+  const scheduled = connect(crypto.randomUUID(), started.sessionId, started.cwd)
+  const approval = () => scheduled.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Update this scheduled task?")
+  await wait(() => approval() !== undefined, "attached Personal run exposes the approval")
+  const requestId = (approval() as any).message.request_id
+  scheduled.send({ type: "control_response", response: { subtype: "success", request_id: requestId, response: { behavior: "allow" } } })
+  await wait(async () => (await personalTask()).runs[0].state === "succeeded", "the approved Personal run finishes")
+  assert.equal((await personalTask()).prompt, "GUI_PERSONAL_REVISED")
+  assert.equal((await personalTask()).enabled, false)
+  console.log("PASS Personal background edits wait for approval and save both the new prompt and paused state")
+  const beforeDelete = scheduled.results().length
+  scheduled.send({ type: "user", message: { role: "user", content: "GUI_SCHEDULE_DELETE" }, parent_tool_use_id: null })
+  const deletion = () => scheduled.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Delete this scheduled task?")
+  await wait(() => deletion() !== undefined, "Personal task deletion waits for approval")
+  scheduled.send({ type: "control_response", response: { subtype: "success", request_id: (deletion() as any).message.request_id, response: { behavior: "deny", message: "Keep the fixture task" } } })
+  await wait(() => scheduled.results().length > beforeDelete, "the denied deletion returns to the agent")
+  assert.ok(await personalTask())
+  scheduled.socket.close()
+  console.log("PASS denying an approval preserves the Personal scheduled task")
+
   const runtime = crypto.randomUUID()
   const first = connect(runtime)
   const concurrent = connect(runtime)

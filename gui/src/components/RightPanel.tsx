@@ -101,7 +101,7 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   // Strip order: tools, terminals, browser pages, then an open New tab, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
   const visibleTabs = isPersonal
-    ? tabs.filter((item) => item !== "changes" && item !== "threads" && item !== "subagents" && item !== "sidechat")
+    ? tabs.filter((item) => item === tab || (item !== "changes" && item !== "threads" && item !== "subagents"))
     : tabs
   const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }

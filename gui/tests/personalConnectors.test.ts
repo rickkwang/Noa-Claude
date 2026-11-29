@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensurePersonalWorkspace, personalMainSessionId, personalMcpConfigPath, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { getPersonalConnectorsState, personalConnectorsAction } from "../server/personalConnectors"
-import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts } from "../server/personalMac"
+import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath } from "../server/personalMac"
+import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
 
 describe("personalConnectors & personalMac", () => {
@@ -122,6 +123,26 @@ describe("personalConnectors & personalMac", () => {
 
     expect(() => obsidianRead(vault, { path: "../outside.md" })).toThrow(/escapes/i)
     expect(() => obsidianRead(vault, { path: "leak.md" })).toThrow(/escapes/i)
+  })
+
+  test("a dangling note symlink is rejected before approval", () => {
+    const vault = join(tempRoot, "vault")
+    mkdirSync(vault)
+    symlinkSync(join(tempRoot, "missing.md"), join(vault, "link.md"))
+    expect(() => resolveVaultNotePath(realpathSync(vault), "link.md", true)).toThrow(/symlink/i)
+  })
+
+  test("Personal notes and connector settings keep their write boundaries", () => {
+    const custom = ensurePersonalWorkspace()
+    expect(checkPathSafetyForAutoEdit(join(custom, "notes", "meeting.md")).safe).toBe(true)
+    expect(checkPathSafetyForAutoEdit(join(custom, "connectors.json"))).toMatchObject({ safe: false, classifierApprovable: false })
+    expect(checkPathSafetyForAutoEdit(join(custom, "mcp.json"))).toMatchObject({ safe: false, classifierApprovable: false })
+
+    process.env.CLAUDE_CONFIG_DIR = join(tempRoot, ".noa")
+    const standard = ensurePersonalWorkspace()
+    expect(checkPathSafetyForAutoEdit(join(standard, "notes", "meeting.md")).safe).toBe(true)
+    expect(checkPathSafetyForAutoEdit(join(standard, "notes", ".git", "config")).safe).toBe(false)
+    expect(checkPathSafetyForAutoEdit(join(standard, "mcp.json")).safe).toBe(false)
   })
 
   test("parseIsoParts keeps date-only strings in local calendar date without UTC shift", () => {

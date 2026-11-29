@@ -1,5 +1,5 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
@@ -775,6 +775,9 @@ export function resolveVaultNotePath(vaultReal: string, relPath: string, forWrit
     if (!real.startsWith(vaultReal + sep)) throw new Error("Symlink escapes the configured Obsidian vault.")
     return real
   }
+  if (lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error("Note path is a dangling symlink.")
+  }
   if (!forWrite) throw new Error(`Note not found: ${withExt}`)
   // Walk up to the nearest existing ancestor and verify it does not escape via symlink.
   let ancestor = dirname(full)
@@ -863,7 +866,7 @@ export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) 
     const separator = existing.endsWith("\n") || !existing ? "" : "\n"
     writeFileSync(full, `${existing}${separator}${content}`)
   } else {
-    writeFileSync(full, content)
+    writeFileSync(full, content, { flag: exists ? "w" : "wx" })
   }
   return { ok: true, path: relative(vaultReal, full), mode }
 }

@@ -12,6 +12,8 @@ assert.equal(await build.exited, 0, "GUI build failed")
 const temporary = mkdtempSync(join(tmpdir(), "noa-session-sync-e2e-"))
 const cwd = join(temporary, "workspace")
 const otherCwd = join(temporary, "other-workspace")
+const personalCwd = join(temporary, "personal")
+const personalMain = crypto.randomUUID()
 const missingCwd = join(temporary, "missing-workspace")
 const originalConfig = process.env.CLAUDE_CONFIG_DIR
 process.env.CLAUDE_CONFIG_DIR = join(temporary, "config")
@@ -50,7 +52,9 @@ const server = Bun.serve({
       { path: cwd, name: "Sync fixture", sources: [cwd], missing: false },
       { path: otherCwd, name: "Other fixture", sources: [otherCwd], missing: false },
       { path: missingCwd, name: "Missing fixture", sources: [missingCwd], missing: true },
+      { path: personalCwd, name: "Personal", kind: "personal", sources: [personalCwd], missing: false },
     ])
+    if (url.pathname === "/api/personal/main-session") return Response.json({ cwd: personalCwd, sessionId: personalMain })
     if (url.pathname === "/fixture/start-unsaved") {
       runningUnsaved = true
       holdHistory = true
@@ -77,6 +81,7 @@ const server = Bun.serve({
         return Response.json({ error: "cwd is not a directory" }, { status: 400 })
       }
       if (url.searchParams.get("cwd") === otherCwd) return Response.json(listSessions(otherCwd))
+      if (url.searchParams.get("cwd") === personalCwd) return Response.json([])
       if (holdHistory) await heldHistory.promise
       return unavailable ? Response.json({ error: "Temporarily unavailable" }, { status: 503 }) : Response.json(listSessions(cwd))
     }
@@ -142,19 +147,24 @@ const server = Bun.serve({
 })
 try {
   const result = join(temporary, "result.json")
+  const preload = join(temporary, "preload.cjs")
+  writeFileSync(preload, `
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('noaDesktop',{app:{onNewPersonalChat:callback=>{const listener=()=>callback();ipcRenderer.on('noa:new-personal-chat',listener);return()=>ipcRenderer.removeListener('noa:new-personal-chat',listener)}}});
+`)
   writeFileSync(join(temporary, "main.cjs"), `
 const {app,BrowserWindow,nativeTheme}=require('electron'),assert=require('node:assert/strict'),fs=require('fs');
 nativeTheme.themeSource='light';
 app.setPath('userData',${JSON.stringify(join(temporary, "profile"))});
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({width:1280,height:820,show:true,webPreferences:{sandbox:true,backgroundThrottling:false}});
+ const win=new BrowserWindow({width:1280,height:820,show:true,webPreferences:{sandbox:true,backgroundThrottling:false,preload:${JSON.stringify(preload)}}});
  try {
   await win.loadURL(${JSON.stringify(server.url.href)});
   const checks=await win.webContents.executeJavaScript(\`(async()=>{
    const pause=ms=>new Promise(r=>setTimeout(r,ms));
    const text=()=>document.body.innerText;
    const taskRow=title=>[...document.querySelectorAll('.noa-sidebar-tree-row')].find(row=>row.querySelector('.noa-marquee-content')?.textContent===title);
-   const wait=async check=>{for(let i=0;i<80;i++){if(check())return;await pause(100)}throw new Error('Sidebar did not synchronize: '+text())};
+   const wait=async (check,label='Sidebar did not synchronize')=>{for(let i=0;i<80;i++){if(check())return;await pause(100)}throw new Error(label+': '+text())};
    await wait(()=>text().includes('Sync fixture'));
    await wait(()=>text().includes('SYNC_OTHER_SAVED'));
    if(!(await (await fetch('/fixture/progress')).json()).slowProjectPending)throw new Error('A slow project delayed the ready project list');
@@ -270,6 +280,23 @@ app.whenReady().then(async()=>{
    const retained={draft:!!localStorage.getItem(draftKey),references:!!localStorage.getItem(draftKey+':references'),bookmarks:!!localStorage.getItem(bookmarkKey),images:!!(await imageDraft(false))?.length};
    const switchedAway=JSON.parse(localStorage.getItem('noa-agent.current')||'null')?.resume!==${JSON.stringify(otherId)};
    if(Object.values(retained).some(Boolean)||switchedAway)throw new Error('Deletion cleanup/race: '+JSON.stringify({retained,switchedAway}));
+   const selection=()=>JSON.parse(localStorage.getItem('noa-agent.current')||'null');
+   const mode=label=>document.querySelector('[aria-label="'+label+' Agent"]');
+   const pressed=label=>mode(label)?.getAttribute('aria-pressed')==='true';
+   mode('Personal').click();
+   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Personal mode opens Main chat');
+   document.querySelector('[aria-label="Back"]').click();
+   await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back restores Coding mode and session');
+   document.querySelector('[aria-label="Forward"]').click();
+   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Forward restores Personal mode and Main chat');
+   const mainRuntime=selection().runtimeId;
+   window.verifyFreshPersonalChat=async()=>{
+    await wait(()=>selection()?.cwd===${JSON.stringify(personalCwd)}&&!selection().resume&&selection().runtimeId!==mainRuntime,'Tray opens a new Personal chat');
+    document.querySelector('[aria-label="Back"]').click();
+    await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Back from the new chat restores Main chat');
+    document.querySelector('[aria-label="Back"]').click();
+    await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back from Main chat restores Coding');
+   };
    window.readSidebarColors=()=>{
     const sidebar=document.querySelector('.noa-sidebar-surface');
     const action=[...sidebar.querySelectorAll('button')].find(button=>button.innerText.trim()==='New task');
@@ -310,6 +337,11 @@ app.whenReady().then(async()=>{
    };
    return {created:true,renamed:true,historyReloaded:true,temporaryFailureRetainedList:true,otherProjectUpdated:true,runStatusUpdated:true,deleted:true,browserStateCleared:true,deletionNavigation:true};
   })().catch(error=>{throw new Error(error.stack)})\`);
+  const freshChat=win.webContents.executeJavaScript('window.verifyFreshPersonalChat()');
+  win.webContents.send('noa:new-personal-chat');
+  await freshChat;
+  checks.personalHistory=true;
+  checks.trayNewChat=true;
   if(${sessionsOnly}){fs.writeFileSync(${JSON.stringify(result)},JSON.stringify(checks));app.quit();return}
   const light=await win.webContents.executeJavaScript('window.readSidebarColors()');
   assert.deepEqual(light,{

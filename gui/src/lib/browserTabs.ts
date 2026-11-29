@@ -98,8 +98,7 @@ export function registerAgentBrowserTab(cwd: string, id: string, url: string) {
   } else {
     project.tabs.push({ id, url, title: '', loading: true, canBack: false, canForward: false })
   }
-  project.active = id
-  changed()
+  selectBrowser(cwd, id)
   window.dispatchEvent(new CustomEvent('noa:open-browser', { detail: { cwd } }))
 }
 
@@ -112,8 +111,7 @@ export function openBrowser(cwd: string, raw?: string) {
     tab = { id: crypto.randomUUID(), url: url ?? '', title: '', loading: false, canBack: false, canForward: false }
     project.tabs.push(tab)
   }
-  project.active = tab.id
-  changed()
+  selectBrowser(cwd, tab.id)
   window.dispatchEvent(new CustomEvent('noa:open-browser', { detail: { cwd } }))
 }
 
@@ -139,13 +137,21 @@ export async function loadBrowser(cwd: string, tab: BrowserTab, raw = tab.url) {
 
 export function ensureBrowser(cwd: string, tab: BrowserTab) { if (tab.url && !created.has(tab.id)) void loadBrowser(cwd, tab) }
 
-export function selectBrowser(cwd: string, id: string) { projectBrowser(cwd).active = id; changed() }
+export function selectBrowser(cwd: string, id: string) {
+  projectBrowser(cwd).active = id
+  void window.noaDesktop?.preview?.command({ action: 'select', id, cwd })
+  changed()
+}
 export function closeBrowser(cwd: string, id: string) {
   const project = projectBrowser(cwd), index = project.tabs.findIndex(tab => tab.id === id)
   project.tabs = project.tabs.filter(tab => tab.id !== id)
-  if (project.active === id) project.active = project.tabs[Math.min(index, project.tabs.length - 1)]?.id
-  void window.noaDesktop?.preview?.command({ action: 'close', id })
+  void window.noaDesktop?.preview?.command({ action: 'close', id, cwd })
   created.delete(id)
+  if (project.active === id) {
+    const next = project.tabs[Math.min(index, project.tabs.length - 1)]
+    if (next) { selectBrowser(cwd, next.id); return }
+    project.active = undefined
+  }
   changed()
 }
 

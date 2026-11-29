@@ -50,15 +50,15 @@ import {Markdown,OutputContext} from ${source('src/components/Markdown.tsx')};
 import {initialState} from ${source('src/agent/reducer.ts')};
 import ThemeInjector from ${source('src/theme/ThemeInjector.tsx')};
 import {defaultSettings} from ${source('src/theme/settings.ts')};
-import {loadBrowser,openBrowser,projectBrowser} from ${source('src/lib/browserTabs.ts')};
+import {closeBrowser,loadBrowser,openBrowser,projectBrowser,selectBrowser} from ${source('src/lib/browserTabs.ts')};
 import {terminalTabs,terminalSession,closeTerminal} from ${source('src/lib/terminalSessions.ts')};
 const cwd=${JSON.stringify(temporary)},target=${JSON.stringify(target)};
 const forwardedKeys=[];
-function Fixture(){const [folder,setFolder]=useState(cwd),[tab,setTab]=useState('new'),[tabs,setTabs]=useState([]),[newTab,setNewTab]=useState(true),[open,setOpen]=useState(true),[menu,setMenu]=useState(false),[theme,setTheme]=useState('light'),[width,setWidth]=useState(480),[state,setState]=useState(initialState);
- window.fixture={load:raw=>loadBrowser(folder,projectBrowser(folder).tabs[0],raw),keys:forwardedKeys,newTab:()=>{setNewTab(true);setTab('new')},open:()=>openBrowser(folder,target),folder:other=>setFolder(other?cwd+'/other':cwd),hide:()=>setOpen(false),show:()=>setOpen(true),menu:setMenu,theme:setTheme,width:setWidth,reply:()=>setState({...initialState,turns:[{role:'assistant',id:'reply',streaming:false,blocks:[{kind:'text',text:'Preview '+target+'reply'}]}]}),tabs:()=>projectBrowser(folder).tabs,terminal:()=>{const id=terminalTabs(cwd).ids[0];return id?terminalSession(cwd,id):null},closeTerminal:()=>{for(const id of terminalTabs(cwd).ids)closeTerminal(cwd,id)}};
+function Fixture(){const [folder,setFolder]=useState(cwd),[tab,setTab]=useState('new'),[tabs,setTabs]=useState([]),[newTab,setNewTab]=useState(true),[open,setOpen]=useState(true),[menu,setMenu]=useState(false),[theme,setTheme]=useState('light'),[width,setWidth]=useState(480),[state,setState]=useState(initialState),[personal,setPersonal]=useState(false);
+ window.fixture={load:raw=>loadBrowser(folder,projectBrowser(folder).tabs[0],raw),keys:forwardedKeys,newTab:()=>{setNewTab(true);setTab('new')},open:(url=target)=>openBrowser(folder,url),select:id=>selectBrowser(folder,id),close:id=>closeBrowser(folder,id),showSideChat:()=>{setPersonal(true);setTabs(['files','sidechat']);setTab('sidechat')},hideSideChat:()=>{setPersonal(false);setTabs([])},folder:other=>setFolder(other?cwd+'/other':cwd),hide:()=>setOpen(false),show:()=>setOpen(true),menu:setMenu,theme:setTheme,width:setWidth,reply:()=>setState({...initialState,turns:[{role:'assistant',id:'reply',streaming:false,blocks:[{kind:'text',text:'Preview '+target+'reply'}]}]}),tabs:()=>projectBrowser(folder).tabs,terminal:()=>{const id=terminalTabs(cwd).ids[0];return id?terminalSession(cwd,id):null},closeTerminal:()=>{for(const id of terminalTabs(cwd).ids)closeTerminal(cwd,id)}};
  useEffect(()=>{const key=event=>{forwardedKeys.push({key:event.key,ctrl:event.ctrlKey,meta:event.metaKey});event.preventDefault()};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[]);
  useEffect(()=>{const open=event=>{if(event.detail.cwd===folder){setOpen(true);setNewTab(false);setTab('browser')}};window.addEventListener('noa:open-browser',open);return()=>window.removeEventListener('noa:open-browser',open)},[folder]);
- return <><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{display:'flex',height:'100vh',background:'var(--surface-page)',color:'var(--text-primary)'}}><main style={{flex:1,minWidth:0,padding:32,position:'relative'}}><h2>Build a local preview</h2><p>Run your app in the terminal. Open its address beside this conversation.</p><OutputContext.Provider value={{cwd:folder}}><Markdown text={'[Open local studio]('+target+')'}/></OutputContext.Provider><TerminalPanel cwd={cwd} open height={240} available={700} styleKey={theme} focusKey={0} onHeight={()=>{}} onHide={()=>{}} onDraggingChange={()=>{}} onMovedToRight={()=>{}}/></main><aside style={{width,display:open?'flex':'none',flexDirection:'column',borderLeft:'1px solid var(--border-default)'}}><RightPanel state={state} cwd={folder} open={open} tabs={tabs} onTabs={setTabs} newTab={newTab} onNewTab={setNewTab} tab={tab} onTab={value=>{if(['files','changes','subagents'].includes(value))setTabs(t=>t.includes(value)?t:[...t,value]);setTab(value)}} onStopTask={()=>{}} onBottomTerminal={()=>{}} onReference={()=>{}} workspaceRefreshKey={0} sessions={[]} onSelectSession={()=>{}} sideChat={{key:'fixture',ready:false,draftKey:'fixture',request:async()=>{throw Error('No side chat in preview fixture')},focusKey:0}}/></aside></div>{menu&&<PopupMenu anchor={{left:innerWidth-240,top:130,bottom:100}} label="Preview test menu" onClose={()=>setMenu(false)} entries={[{label:'Menu stays above the preview',onSelect:()=>{}}]}/>}</>
+ return <><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{display:'flex',height:'100vh',background:'var(--surface-page)',color:'var(--text-primary)'}}><main style={{flex:1,minWidth:0,padding:32,position:'relative'}}><h2>Build a local preview</h2><p>Run your app in the terminal. Open its address beside this conversation.</p><OutputContext.Provider value={{cwd:folder}}><Markdown text={'[Open local studio]('+target+')'}/></OutputContext.Provider><TerminalPanel cwd={cwd} open height={240} available={700} styleKey={theme} focusKey={0} onHeight={()=>{}} onHide={()=>{}} onDraggingChange={()=>{}} onMovedToRight={()=>{}}/></main><aside style={{width,display:open?'flex':'none',flexDirection:'column',borderLeft:'1px solid var(--border-default)'}}><RightPanel state={state} cwd={folder} isPersonal={personal} open={open} tabs={tabs} onTabs={setTabs} newTab={newTab} onNewTab={setNewTab} tab={tab} onTab={value=>{if(['files','changes','subagents'].includes(value))setTabs(t=>t.includes(value)?t:[...t,value]);setTab(value)}} onStopTask={()=>{}} onBottomTerminal={()=>{}} onReference={()=>{}} workspaceRefreshKey={0} sessions={[]} onSelectSession={()=>{}} sideChat={{key:'fixture',ready:false,draftKey:'fixture',request:async()=>{throw Error('No side chat in preview fixture')},focusKey:0}}/></aside></div>{menu&&<PopupMenu anchor={{left:innerWidth-240,top:130,bottom:100}} label="Preview test menu" onClose={()=>setMenu(false)} entries={[{label:'Menu stays above the preview',onSelect:()=>{}}]}/>}</>
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `)
@@ -115,6 +115,16 @@ app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show
  await guest().executeJavaScript('document.getElementById("next").click()',true);await wait(()=>guest().getURL().endsWith('/next'),'navigation');await wait(()=>evaluate('!document.querySelector(".noa-browser-toolbar button").disabled'),'back enabled');await click('[aria-label="Go back"]');await wait(()=>guest().getURL()===${JSON.stringify(target)},'back');await click('[aria-label="Go forward"]');await wait(()=>guest().getURL().endsWith('/next'),'forward');check('back and forward track native history');
  const id=await evaluate('window.fixture.tabs()[0].id');
  const fixtureCwd=${JSON.stringify(temporary)};
+ await evaluate('window.fixture.open('+JSON.stringify(${JSON.stringify(target)}+'second')+')');
+ await wait(()=>pages().length===2&&!pages()[1].webContents.isLoading(),'second loaded tab');
+ const secondId=await evaluate('window.fixture.tabs()[1].id');
+ await evaluate('window.fixture.select('+JSON.stringify(id)+')');
+ await wait(()=>pages()[0].getVisible(),'first tab reselected');
+ assert.equal((await close.execute('browser.snapshot',{cwd:fixtureCwd})).tabId,id);
+ assert.equal((await close.execute('browser.snapshot',{cwd:fixtureCwd,tabId:secondId})).tabId,secondId);
+ await evaluate('window.fixture.close('+JSON.stringify(secondId)+')');
+ await wait(()=>pages().length===1,'second tab closed');
+ check('agent browser defaults to the selected tab after switching away from the newest tab');
  await assert.rejects(close.execute('browser.snapshot',{cwd:fixtureCwd+'/other',tabId:id}),/not available in the current workspace/);
  await assert.rejects(close.execute('browser.screenshot',{cwd:fixtureCwd+'/other',tabId:id}),/not available in the current workspace/);
  await assert.rejects(close.execute('browser.interact',{cwd:fixtureCwd+'/other',tabId:id,action:'reload'}),/not available in the current workspace/);
@@ -150,6 +160,12 @@ app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show
  assert.deepEqual(await guest().executeJavaScript('(()=>{const form=document.getElementById("agent-form");return [form.elements.test.value,!!form.dataset.saved]})()'),['safe draft',false]);
  await guest().executeJavaScript('document.getElementById("agent-form").remove();void 0');
  check('agent can fill a form after approval and leaves the final submission to the user');
+
+ await evaluate('window.fixture.showSideChat()');
+ await wait(()=>evaluate('[...document.querySelectorAll("[role=group]")].some(node=>node.getAttribute("aria-label")==="Side chat")'),'Personal Side chat is visible');
+ await evaluate('window.fixture.hideSideChat();window.fixture.open(window.fixture.tabs()[0].url)');
+ await wait(()=>pages()[0].getVisible(),'return to browser');
+ check('Personal Side chat stays visible when opened explicitly');
 
  const failures=[];
  const regression=async(name,run)=>{await evaluate('window.noaDesktop.preview.command('+JSON.stringify({action:'navigate',id,url:${JSON.stringify(target)}})+')');await wait(async()=>!guest().isLoading()&&await evaluate('!window.fixture.tabs()[0].error'),'regression reset');try{await run();check(name)}catch(error){failures.push(name+': '+error.message);console.error('FAIL '+name,error.message)}};

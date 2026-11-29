@@ -634,6 +634,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
   const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
   if (personalWorkspace) {
+    // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
+    args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }

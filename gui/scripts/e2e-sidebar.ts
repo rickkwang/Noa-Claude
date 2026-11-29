@@ -17,13 +17,13 @@ import {Sidebar} from ${source("src/components/Sidebar.tsx")};
 import ThemeInjector from ${source("src/theme/ThemeInjector.tsx")};
 import {defaultSettings} from ${source("src/theme/settings.ts")};
 const root=createRoot(document.getElementById('root'));
-const projects=[{path:'/alpha',name:'Alpha',sources:['/alpha']},{path:'/beta',name:'Beta',sources:['/beta']}];
-let sessions={'/alpha':[{id:'a',title:'Older task',createdAt:1,updatedAt:1},{id:'b',title:'Latest task',createdAt:10,updatedAt:10}],'/beta':[{id:'c',title:'Other project task',createdAt:5,updatedAt:5}]};
-let selected,theme='light',searches=0;
+const projects=[{path:'/alpha',name:'Alpha',sources:['/alpha']},{path:'/beta',name:'Beta',sources:['/beta']},{path:'/personal',name:'Personal',sources:['/personal'],kind:'personal'}];
+let sessions={'/alpha':[{id:'a',title:'Older task',createdAt:1,updatedAt:1},{id:'b',title:'Latest task',createdAt:10,updatedAt:10}],'/beta':[{id:'c',title:'Other project task',createdAt:5,updatedAt:5}],'/personal':[{id:'p1',title:'Personal One',createdAt:5,updatedAt:5},{id:'p2',title:'Personal Two',createdAt:6,updatedAt:6}]};
+let selected,theme='light',searches=0,appMode='coding';
 const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const wait=async check=>{const deadline=performance.now()+3000;while(!check()&&performance.now()<deadline)await frames();return !!check()};
 const row=(title,scope=document)=>[...scope.querySelectorAll('.noa-sidebar-tree-row')].find(row=>row.querySelector('.noa-marquee-content')?.textContent===title);
-const render=async()=>{root.render(<><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{width:340,height:680}}><Sidebar projects={projects} sessions={sessions} loadedProjects={new Set(['/alpha','/beta'])} active={{cwd:'/alpha'}} onSelect={(cwd,id)=>selected={cwd,id}} onNewSession={()=>{}} onAddProject={()=>{}} onEditProject={()=>{}} onRemoveProject={()=>{}} onRevealProject={()=>{}} onDeleteSession={(cwd,id)=>{sessions={...sessions,[cwd]:sessions[cwd].filter(task=>task.id!==id)};void render()}} onSearch={()=>{searches++}} onSettings={()=>{}}/></div><div style={{position:'absolute',left:350,top:0,fontSize:28,width:400}}>Background conversation text behind the menu. This must not show through its surface.</div></>);await frames()};
+const render=async()=>{root.render(<><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{width:340,height:680}}><Sidebar appMode={appMode} projects={projects} sessions={sessions} loadedProjects={new Set(['/alpha','/beta'])} active={{cwd:'/alpha'}} onSelect={(cwd,id)=>selected={cwd,id}} onNewSession={()=>{}} onAddProject={()=>{}} onEditProject={()=>{}} onRemoveProject={()=>{}} onRevealProject={()=>{}} onDeleteSession={(cwd,id)=>{sessions={...sessions,[cwd]:sessions[cwd].filter(task=>task.id!==id)};void render()}} onSearch={()=>{searches++}} onSettings={()=>{}}/></div><div style={{position:'absolute',left:350,top:0,fontSize:28,width:400}}>Background conversation text behind the menu. This must not show through its surface.</div></>);await frames()};
 const menu=async title=>{row(title).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:300,clientY:160}));if(!await wait(()=>document.querySelector('[role="menu"][aria-label="Task options"]')))throw Error('Task menu did not open');const panel=document.querySelector('[role="menu"][aria-label="Task options"]');await wait(()=>panel.getAnimations().every(animation=>animation.playState==='finished'));return panel};
 const select=label=>{const items=[...document.querySelectorAll('[role="menuitem"]')];const button=items.find(button=>{const text=button.textContent.trim();return text===label||text===label+text.slice(-1)});if(!button)throw Error('Missing menu action '+label+': '+items.map(item=>item.textContent).join('|'));button.click()};
 const pin=async title=>{await menu(title);select('Pin');await frames()};
@@ -45,14 +45,21 @@ window.run=async()=>{
  if(titles().join('|')!=='Other project task|Older task')throw Error('Newest pin did not join the top');
  row('Other project task',pins()).dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true}));await frames();
  if(titles().join('|')!=='Older task|Other project task')throw Error('Pinned order cannot cross project boundaries');
- const from=row('Other project task',pins()).getBoundingClientRect(),to=row('Older task',pins()).getBoundingClientRect();
- await window.dragSidebar({x:Math.round(from.left+100),y:Math.round(from.top+from.height/2)},{x:Math.round(to.left+100),y:Math.round(to.top+2)});
+ const point=(title,top=false)=>{const r=row(title,pins()).getBoundingClientRect();return {x:Math.round(r.left+100),y:Math.round(r.top+(top?2:r.height/2))}};
+ if(!await wait(()=>{const {x,y}=point('Other project task');return document.elementFromPoint(x,y)?.closest('[data-session-id]')?.dataset.sessionId==='c'}))throw Error('The pinned row did not become hittable');
+ await window.dragSidebar(point('Other project task'),point('Older task',true));
  if(!await wait(()=>titles().join('|')==='Other project task|Older task'))throw Error('Native pinned drag did not reorder across projects');
  row('Older task',pins()).dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true}));await frames();
  row('Older task',pins()).click();await frames();
  if(selected?.cwd!=='/alpha'||selected?.id!=='a')throw Error('Pinned task did not open its original workspace');
  root.render(null);await frames();await render();
  if(titles().join('|')!=='Older task|Other project task')throw Error('Pins or their order did not persist');
+ appMode='personal';await render();await wait(()=>row('Personal One'));
+ await pin('Personal One');await pin('Personal Two');
+ row('Personal Two',pins()).dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true}));await frames();
+ if(titles().join('|')!=='Personal One|Personal Two')throw Error('Personal pins did not reorder');
+ appMode='coding';await render();
+ if(titles().join('|')!=='Older task|Other project task')throw Error('Personal reorder changed the saved Coding order');
  const legacy=JSON.parse(localStorage.getItem('noa-agent.sessionPrefs'));delete legacy.pinnedOrder;root.render(null);await frames();localStorage.setItem('noa-agent.sessionPrefs',JSON.stringify(legacy));await render();
  if(titles().join('|')!=='Older task|Other project task')throw Error('Legacy pins were lost');
  document.querySelector('[data-project-group="/alpha"] [role="button"][title="/alpha"]').click();if(!await wait(()=>row('Latest task',document.querySelector('[data-project-group="/alpha"]'))))throw Error('Project did not expand');
@@ -65,7 +72,7 @@ window.run=async()=>{
  if(!await wait(()=>!pins()))throw Error('Deleted task remains pinned');
  const prefs=JSON.parse(localStorage.getItem('noa-agent.sessionPrefs'));
  if(prefs.pinned['/beta']?.c||prefs.pinnedOrder?.includes('c'))throw Error('Deleted pin preference was not cleaned');
- return {opaqueMenus:true,pinMovesTask:true,unpinRestoresTask:true,persisted:true,legacyPins:true,searchAction:true,crossProjectOrder:true,nativeDrag:true,opensOriginalWorkspace:true,deletionCleanup:true};
+ return {opaqueMenus:true,pinMovesTask:true,unpinRestoresTask:true,persisted:true,legacyPins:true,searchAction:true,crossProjectOrder:true,nativeDrag:true,crossModeOrder:true,opensOriginalWorkspace:true,deletionCleanup:true};
 };
 `)
   const build = await Bun.build({ entrypoints: [join(temporary, "renderer.tsx")], outdir: temporary, target: "browser", define: { "process.env.NODE_ENV": '"production"' } })
@@ -76,11 +83,12 @@ window.run=async()=>{
 const {app,BrowserWindow,ipcMain}=require('electron'),fs=require('fs');
 app.setPath('userData',${JSON.stringify(join(temporary, "profile"))});
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({width:800,height:700,show:false,webPreferences:{sandbox:false,contextIsolation:false,nodeIntegration:true}});
+ const win=new BrowserWindow({width:800,height:700,show:true,webPreferences:{sandbox:false,contextIsolation:false,nodeIntegration:true}});
  try{
   fs.mkdirSync(${JSON.stringify(output)},{recursive:true});
   ipcMain.handle('capture-sidebar',async(_event,theme)=>{fs.writeFileSync(${JSON.stringify(output)}+'/'+theme+'.png',(await win.webContents.capturePage()).toPNG())});
   ipcMain.handle('drag-sidebar',async(_event,from,to)=>{
+   win.focus();win.webContents.focus();
    win.webContents.sendInputEvent({type:'mouseMove',...from});
    win.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,...from});
    win.webContents.sendInputEvent({type:'mouseMove',...to});

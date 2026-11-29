@@ -354,7 +354,14 @@ function SidebarView({
     const to = order.indexOf(toId)
     if (to < 0) return
     order.splice(edge === "before" ? to : to + 1, 0, fromId)
-    setPrefs(current => ({ ...current, pinnedOrder: order }))
+    setPrefs(current => {
+      const reordered = new Set(order)
+      const existing = new Set(current.pinnedOrder)
+      let index = 0
+      const pinnedOrder = [...current.pinnedOrder, ...order.filter(id => !existing.has(id))]
+        .map(id => reordered.has(id) ? order[index++]! : id)
+      return { ...current, pinnedOrder }
+    })
   }
 
   // Alt+↑/↓ moves a pinned task one place.

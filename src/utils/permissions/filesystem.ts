@@ -493,6 +493,17 @@ function isDangerousFilePathToAutoEdit(path: string): boolean {
         ) {
           break // Skip this .noa worktree root, continue checking other segments
         }
+        const root = pathSegments.slice(0, i + 1).join(sep)
+        if (
+          getResolvedWorkingDirPaths(getClaudeConfigHomeDir()).some(
+            config =>
+              pathInWorkingPath(root, config) &&
+              pathInWorkingPath(config, root) &&
+              pathInWorkingPath(absolutePath, join(config, 'personal', 'notes')),
+          )
+        ) {
+          break // Personal notes may be edited, subject to the remaining path and permission checks.
+        }
       }
 
       return true
@@ -668,6 +679,19 @@ export function checkPathSafetyForAutoEdit(
 
   // Check for Claude config files on all paths
   for (const pathToCheck of pathsToCheck) {
+    if (
+      getResolvedWorkingDirPaths(getClaudeConfigHomeDir()).some(config =>
+        ['connectors.json', 'mcp.json'].some(file =>
+          pathInWorkingPath(pathToCheck, join(config, 'personal', file)),
+        ),
+      )
+    ) {
+      return {
+        safe: false,
+        message: `Claude requested permissions to edit ${path}, which changes Personal connector access.`,
+        classifierApprovable: false,
+      }
+    }
     if (isClaudeConfigFilePath(pathToCheck)) {
       return {
         safe: false,

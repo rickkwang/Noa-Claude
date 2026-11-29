@@ -26,6 +26,7 @@ const isPrivate = raw => { try { return privateHost(new URL(raw).hostname) } cat
 // machine or the private network; only an address the user enters can.
 function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
   const pages = new Map()
+  const activePages = new Map()
   const partitions = new Map()
   function allowed(raw) {
     const url = webUrl(raw)
@@ -72,6 +73,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
   }
   function close(page) {
     pages.delete(page.id)
+    if (activePages.get(page.cwd) === page.id) activePages.delete(page.cwd)
     const win = getWindow()
     if (win && !win.isDestroyed()) win.contentView.removeChildView(page.view)
     if (!page.view.webContents.isDestroyed()) page.view.webContents.close()
@@ -170,10 +172,16 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
     if (!message || typeof message.id !== 'string' || !/^[\da-f-]{36}$/.test(message.id)) return
     let page = pages.get(message.id)
+    if (message.action === 'select') {
+      if (typeof message.cwd === 'string' && (!page || page.cwd === message.cwd)) activePages.set(message.cwd, message.id)
+      return
+    }
+    if (message.action === 'close' && !page && activePages.get(message.cwd) === message.id) activePages.delete(message.cwd)
     if (message.action === 'create' && !page) {
       const url = allowed(message.url)
       if (!url || typeof message.cwd !== 'string') return { error: 'Enter an HTTP or HTTPS address. The app’s own server cannot be opened here.' }
       page = createViewPage(win, message.id, url, message.cwd)
+      if (!activePages.has(message.cwd)) activePages.set(message.cwd, message.id)
       navigate(page, url)
     }
     if (!page) return
@@ -234,8 +242,8 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       if (!page || page.cwd !== cwd || page.view.webContents.isDestroyed()) throw new Error('This browser tab is not available in the current workspace.')
       return page
     }
-    const matching = [...pages.values()].filter(p => p.cwd === cwd && !p.view.webContents.isDestroyed())
-    return matching[matching.length - 1]
+    const page = pages.get(activePages.get(cwd))
+    return page?.cwd === cwd && !page.view.webContents.isDestroyed() ? page : undefined
   }
 
   function browserActionInPage(contents, action) {
@@ -316,7 +324,8 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       } else {
         page = findPageFor(cwd, undefined)
       }
-      if (!page) page = createViewPage(win, randomUUID(), url, cwd)
+      if (!page) page = createViewPage(win, (tabId === undefined && activePages.get(cwd)) || randomUUID(), url, cwd)
+      activePages.set(cwd, page.id)
       navigate(page, url)
       win.webContents.send('noa:preview-agent-open', { id: page.id, cwd, url })
       await waitLoad(page.view.webContents)
@@ -395,7 +404,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     throw new Error(`Unknown host browser method: ${method}`)
   }
 
-  const closeAll = () => { for (const page of pages.values()) close(page) }
+  const closeAll = () => { for (const page of pages.values()) close(page); activePages.clear() }
   closeAll.execute = executeAction
   return closeAll
 }
