@@ -31,7 +31,6 @@ import { AddProjectDialog } from "./components/AddProjectDialog"
 import { useConfirm } from "./components/ConfirmDialog"
 import { openPath } from "./components/FileMenu"
 import { Composer } from "./components/Composer"
-import { DigitalWavesBackground } from "./components/DigitalWavesBackground"
 import { EmptyState } from "./components/EmptyState"
 import { FileDropOverlay } from "./components/FileDropOverlay"
 import { MessageList } from "./components/MessageList"
@@ -1975,7 +1974,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             }}
             style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as React.CSSProperties}
           >
-            {isNewTask && <DigitalWavesBackground theme={settings.appearance.theme} />}
             {draggingFiles && <FileDropOverlay />}
             {hasTurns ? (
               <HoldWhileResizing held={moving}>
