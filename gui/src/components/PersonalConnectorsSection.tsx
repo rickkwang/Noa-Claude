@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode } from "react"
 import {
   fetchPersonalConnectors,
   updatePersonalConnectors,
@@ -7,10 +7,10 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
-import { BookOpen, Clock, FileText, Folder, Globe, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
 import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
-import { Segmented, Select, actionButton, fieldInput, primaryButton } from "./settings/controls"
+import { Segmented, Select, type SelectOption, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
 const MCP_PRESETS = [
   { id: "notion", label: "Notion", name: "notion", type: "http" as const, url: "https://mcp.notion.com/mcp" },
@@ -18,15 +18,27 @@ const MCP_PRESETS = [
   { id: "github", label: "GitHub", name: "github", type: "http" as const, url: "https://api.githubcopilot.com/mcp/" },
 ]
 
-const ACCESS_OPTIONS: [ConnectorAccess, string][] = [["allow", "Always allow"], ["ask", "Ask every time"], ["off", "Off"]]
+const ACCESS_OPTIONS: SelectOption[] = [
+  ["allow", "Always allow"],
+  ["ask", "Ask every time"],
+  ["off", "Off"],
+]
 
-function permissionSummary(read: ConnectorAccess, second: ConnectorAccess, secondLabel: string, saved: number): string {
-  const on = (access: ConnectorAccess) => access !== "off"
-  const base = on(read) && on(second) ? `Read & ${secondLabel.toLowerCase()}`
-    : on(read) ? "Read only"
-      : on(second) ? `${secondLabel} only`
-        : "Off"
-  return saved ? `${base} · ${saved} ${saved === 1 ? "action" : "actions"} always allowed` : base
+function accessSummary(read: ConnectorAccess, second: ConnectorAccess, isMail: boolean, configured = true): string {
+  if (!configured) return "Not set"
+  if (read === "off" && second === "off") return "Off"
+  const parts: string[] = []
+  if (read === "allow") parts.push("Read")
+  else if (read === "ask") parts.push("Ask read")
+  if (second === "allow") parts.push(isMail ? "Drafts" : "Write")
+  else if (second === "ask") parts.push(isMail ? "Ask drafts" : "Ask write")
+  return parts.join(" · ")
+}
+
+// Only what the two controls do not already say.
+function connectorNote(saved: number, extra?: string): string | undefined {
+  const parts = [extra, saved ? `${saved} ${saved === 1 ? "action" : "actions"} always allowed` : undefined].filter(Boolean)
+  return parts.length ? parts.join(" · ") : undefined
 }
 
 export function splitShellArgs(input: string): string[] {
@@ -62,61 +74,112 @@ export function splitShellArgs(input: string): string[] {
   return args
 }
 
-function ConnectorCard({ title, children }: { title: string; children: React.ReactNode }) {
+function flattenCardItems(children: ReactNode): ReactNode[] {
+  const result: ReactNode[] = []
+  for (const child of Children.toArray(children)) {
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
+      result.push(...flattenCardItems(child.props.children))
+    } else {
+      result.push(child)
+    }
+  }
+  return result
+}
+
+function ConnectorCard({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  const items = flattenCardItems(children)
   return (
-    <>
-      <h3 className="flex min-h-10 items-end pb-1.5 pl-[13px] text-body font-medium">{title}</h3>
-      <div className="flex shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)]">
-        {children}
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2 px-[13px]">
+        <h3 className="text-body font-medium text-[var(--text-primary)]">{title}</h3>
+        {action}
       </div>
-    </>
+      <div className="flex shrink-0 flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-1">
+        {items.map((item, i) => (
+          <Fragment key={isValidElement(item) && item.key != null ? item.key : i}>
+            {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
+            {item}
+          </Fragment>
+        ))}
+      </div>
+    </section>
   )
 }
 
 function MacConnectorRow({
   icon: Icon,
   title,
-  detail,
+  summary,
+  secondLabel = "Write",
+  note,
   read,
   second,
-  secondLabel,
   disabled,
+  expanded,
+  showControls = true,
+  onToggle,
   onRead,
   onSecond,
-  extra,
+  children,
 }: {
   icon: typeof Clock
   title: string
-  detail: string
+  summary: string
+  secondLabel?: string
+  note?: string
   read: ConnectorAccess
   second: ConnectorAccess
-  secondLabel: string
   disabled: boolean
+  expanded: boolean
+  showControls?: boolean
+  onToggle: () => void
   onRead: (next: ConnectorAccess) => void
   onSecond: (next: ConnectorAccess) => void
-  extra?: React.ReactNode
+  children?: React.ReactNode
 }) {
   return (
-    <div className="flex flex-col gap-2 px-3 py-3 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
-      <div className="flex min-w-0 items-start gap-2">
-        <Icon size={15} className="mt-0.5 shrink-0 text-[var(--icon-ink)]" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{title}</span>
-          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{detail}</span>
+    <div className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)] ${
+          expanded ? "bg-[var(--fill-hover)]" : ""
+        }`}
+      >
+        <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+        <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{title}</span>
+        <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{summary}</span>
+        {expanded
+          ? <ChevronDown size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+          : <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />}
+      </button>
+      {expanded && (
+        <div className="flex flex-col gap-2.5 px-2 pt-2 pb-2.5 pl-[34px]">
+          {children}
+          {showControls && (
+            <>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-caption text-[var(--sidebar-text-muted)]">Read</span>
+                <Select compact value={read} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} read access`} onChange={(next) => onRead(next as ConnectorAccess)} />
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
+                <Select compact value={second} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
+              </div>
+            </>
+          )}
+          {note && <p className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{note}</p>}
         </div>
-      </div>
-      {([["Read", read, onRead], [secondLabel, second, onSecond]] as const).map(([label, value, onChange]) => (
-        <div key={label} className="flex items-center justify-between gap-2 pl-[23px] text-caption text-[var(--sidebar-text-muted)]">
-          <span>{label}</span>
-          <Select value={value} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${label.toLowerCase()} access`} onChange={(next) => onChange(next as ConnectorAccess)} />
-        </div>
-      ))}
-      {extra}
+      )}
     </div>
   )
 }
 
-const LOGIN_MODES: [SavedLogin["mode"], string][] = [["auto", "Use automatically"], ["ask", "Always ask"]]
+const LOGIN_MODES: SelectOption[] = [
+  { value: "auto", label: "Use automatically", triggerLabel: "Auto" },
+  { value: "ask", label: "Always ask", triggerLabel: "Ask" },
+]
 const siteName = (origin: string) => URL.parse(origin)?.host ?? origin
 
 // Sign-ins kept in the desktop app's secure store. Passwords go straight to the main process and never come back.
@@ -165,21 +228,36 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
   const sites = [...new Set(scan?.found.map((login) => login.origin))]
 
   return (
-    <>
-      <ConnectorCard title="Website logins">
+    <div className="flex flex-col">
+      <ConnectorCard
+        title="Website logins"
+        action={
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              if (!await confirm({ title: "Clear browser cookies?", description: "Sites in the built-in browser sign you out. Saved logins are kept.", confirmLabel: "Clear", danger: true })) return
+              if (await call({ action: "clear-cookies", cwd })) setNotice("Browser cookies cleared.")
+            }}
+            className="cursor-pointer text-caption text-[var(--sidebar-text-muted)] transition-colors enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
+          >
+            Clear cookies
+          </button>
+        }
+      >
         {logins?.length === 0 && !draft && (
-          <div className="px-3.5 py-3 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-            Personal Agent can sign in to these sites in the browser. It sees the site and username, never the password.
+          <div className="px-2 py-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
+            Agent sees site and username, never passwords.
           </div>
         )}
         {logins?.map((login) => (
-          <div key={login.id} className="flex items-center gap-2 px-3 py-2.5 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
-            <Globe size={15} className="shrink-0 text-[var(--icon-ink)]" />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div key={login.id} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+            <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
               <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
             </div>
-            <Select value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={(mode) => void call({ action: "set-mode", id: login.id, mode: mode as SavedLogin["mode"] })} />
+            <Select compact value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={(mode) => void call({ action: "set-mode", id: login.id, mode: mode as SavedLogin["mode"] })} />
             <button
               type="button"
               disabled={busy}
@@ -194,9 +272,9 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             </button>
           </div>
         ))}
-        {draft && (
+        {draft ? (
           <form
-            className="flex flex-col gap-2 px-3 py-3 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]"
+            className="flex flex-col gap-2 px-2 py-2.5"
             onSubmit={async (event) => {
               event.preventDefault()
               if (await call({ action: "add", ...draft, mode: "ask" })) setDraft(undefined)
@@ -207,13 +285,34 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             <input type="password" required value={draft.password} placeholder="Password" aria-label="Password" autoComplete="new-password" onChange={(e) => setDraft({ ...draft, password: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
             <div className="flex justify-end gap-2">
               <button type="button" className={actionButton} onClick={() => setDraft(undefined)}>Cancel</button>
-              <button type="submit" className={primaryButton} disabled={busy}>Save to secure store</button>
+              <button type="submit" className={primaryButton} disabled={busy}>Save</button>
             </div>
           </form>
+        ) : !scan && (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setDraft({ origin: "", username: "", password: "" })}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
+            >
+              <Plus size={16} className="shrink-0" />
+              <span>Add login</span>
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void startImport()}
+              className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
+            >
+              <Download size={16} className="shrink-0" />
+              <span>Import from Chrome…</span>
+            </button>
+          </>
         )}
       </ConnectorCard>
       {scan && (
-        <div className="mt-2 flex flex-col gap-2 rounded-2xl border border-[var(--border-default)] px-3 py-3">
+        <div className="mt-2 flex flex-col gap-2 rounded-2xl border border-[var(--border-default)] px-3.5 py-3">
           <span className="text-chat-sm font-medium">Choose sites to import</span>
           {sites.length === 0 && <span className="text-caption text-[var(--sidebar-text-muted)]">Chrome has no saved passwords.</span>}
           <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
@@ -245,27 +344,10 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
           </div>
         </div>
       )}
-      {!draft && !scan && (
-        <div className="mt-2 flex flex-wrap gap-2 px-[13px]">
-          <button type="button" className={actionButton} disabled={busy} onClick={() => setDraft({ origin: "", username: "", password: "" })}>Add login</button>
-          <button type="button" className={actionButton} disabled={busy} onClick={() => void startImport()}>Import from Chrome…</button>
-          <button
-            type="button"
-            className={actionButton}
-            disabled={busy}
-            onClick={async () => {
-              if (!await confirm({ title: "Clear browser cookies?", description: "Sites in the built-in browser sign you out. Saved logins are kept.", confirmLabel: "Clear", danger: true })) return
-              if (await call({ action: "clear-cookies", cwd })) setNotice("Browser cookies cleared.")
-            }}
-          >
-            Clear browser cookies
-          </button>
-        </div>
-      )}
       {(error || notice) && (
-        <p role={error ? "alert" : "status"} className={`px-[13px] pt-1.5 text-caption leading-4 ${error ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{error || notice}</p>
+        <p role={error ? "alert" : "status"} className={`px-[13px] pt-2 text-caption leading-4 ${error ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{error || notice}</p>
       )}
-    </>
+    </div>
   )
 }
 
@@ -273,6 +355,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   const [state, setState] = useState<PersonalConnectorsState>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [expandedConnector, setExpandedConnector] = useState<keyof MacConnectorConfig>()
   const [vaultDraft, setVaultDraft] = useState("")
   const [adding, setAdding] = useState(false)
   const [mcpName, setMcpName] = useState("")
@@ -358,17 +441,21 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     })) return
     await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
   }
-  const row = (connector: keyof MacConnectorConfig, title: string) => {
+  const row = (connector: keyof MacConnectorConfig, title: string, extra?: string) => {
     const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; allowedActions: string[] }
-    const secondKey = connector === "mail" ? "draft" : "write"
-    const secondLabel = connector === "mail" ? "Draft" : "Write"
+    const isMail = connector === "mail"
+    const secondKey = isMail ? "draft" : "write"
+    const configured = connector !== "obsidian" || !!mac!.obsidian.vaultPath
     return {
       title,
+      summary: accessSummary(entry.read, entry[secondKey]!, isMail, configured),
+      secondLabel: isMail ? "Drafts" : "Write",
       read: entry.read,
       second: entry[secondKey]!,
-      secondLabel,
       disabled: busy,
-      detail: permissionSummary(entry.read, entry[secondKey]!, secondLabel, entry.allowedActions.length),
+      expanded: expandedConnector === connector,
+      onToggle: () => setExpandedConnector((curr) => curr === connector ? undefined : connector),
+      note: connectorNote(entry.allowedActions.length, extra),
       onRead: (next: ConnectorAccess) => void setAccess(connector, title, "read", next),
       onSecond: (next: ConnectorAccess) => void setAccess(connector, title, secondKey, next),
     }
@@ -378,59 +465,50 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   const isMac = state?.platform === "darwin"
 
   return (
-    <div className="mt-1 flex flex-col">
+    <div className="mt-4 flex flex-col gap-5">
       {error && (
-        <p role="alert" className="px-[13px] pt-2 text-caption text-[var(--text-danger)]">
+        <p role="alert" className="px-[13px] text-caption text-[var(--text-danger)]">
           {error}
         </p>
       )}
 
       {mac && (
-        <>
-          <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
+        <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
           {isMac && (
             <>
               <MacConnectorRow icon={Clock} {...row("calendar", "Calendar")} />
-              <MacConnectorRow icon={FileText} {...row("reminders", "Reminders")} />
-              <MacConnectorRow icon={BookOpen} {...row("notes", "Notes")} />
-              <MacConnectorRow icon={MessageCircle} {...row("mail", "Mail")} detail={`${row("mail", "Mail").detail} · never auto-sends`} />
+              <MacConnectorRow icon={CheckCircle2} {...row("reminders", "Reminders")} />
+              <MacConnectorRow icon={FileText} {...row("notes", "Notes")} />
+              <MacConnectorRow icon={MessageCircle} {...row("mail", "Mail", "Never sends email")} />
             </>
           )}
-          <MacConnectorRow
-            icon={Folder}
-            {...row("obsidian", "Obsidian")}
-            detail={mac.obsidian.vaultPath ? row("obsidian", "Obsidian").detail : "Set a vault folder to enable"}
-            extra={(mac.obsidian.read !== "off" || mac.obsidian.write !== "off" || !!mac.obsidian.vaultPath) ? (
-              <div className="flex items-center gap-1.5 pl-[23px]">
-                <input
-                  type="text"
-                  value={vaultDraft}
-                  placeholder="~/Documents/Obsidian"
-                  aria-label="Obsidian vault path"
-                  spellCheck={false}
-                  disabled={busy}
-                  onChange={(e) => setVaultDraft(e.target.value)}
-                  onBlur={() => {
-                    if (vaultDraft.trim() !== mac.obsidian.vaultPath) {
-                      void mutate({ action: "set-mac", connector: "obsidian", patch: { vaultPath: vaultDraft.trim() } })
-                    }
-                  }}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
-                  className={`${fieldInput} h-7 text-caption`}
-                />
-              </div>
-            ) : undefined}
-          />
-          </ConnectorCard>
-          <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">Choose Always allow on an approval card to stop asking for that action. Changing a Write setting clears those saved approvals.</p>
-        </>
+          {/* Without a vault the tools stay hidden, so access controls appear once a folder is set. */}
+          <MacConnectorRow icon={Folder} {...row("obsidian", "Obsidian")} showControls={!!mac.obsidian.vaultPath} disabled={busy || !mac.obsidian.vaultPath}>
+            <input
+              type="text"
+              value={vaultDraft}
+              placeholder="Vault folder, e.g. ~/Documents/Obsidian"
+              aria-label="Obsidian vault path"
+              spellCheck={false}
+              disabled={busy}
+              onChange={(e) => setVaultDraft(e.target.value)}
+              onBlur={() => {
+                if (vaultDraft.trim() !== mac.obsidian.vaultPath) {
+                  void mutate({ action: "set-mac", connector: "obsidian", patch: { vaultPath: vaultDraft.trim() } })
+                }
+              }}
+              onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur() }}
+              className={`${fieldInput} h-7 text-chat-sm`}
+            />
+          </MacConnectorRow>
+        </ConnectorCard>
       )}
 
       {!!state?.browserSites.length && (
         <ConnectorCard title="Browser sites">
           {state.browserSites.map((site) => (
-            <div key={site} className="flex items-center gap-2 px-3 py-2.5 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
-              <Globe size={15} className="shrink-0 text-[var(--icon-ink)]" />
+            <div key={site} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+              <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{site}</span>
               <button
                 type="button"
@@ -451,17 +529,17 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
 
       <ConnectorCard title="MCP apps">
         {state && state.mcpServers.length === 0 && !adding && (
-          <div className="px-3.5 py-3 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-            Connect Notion, Linear, GitHub, or any MCP server for your Personal Agent.
+          <div className="px-2 py-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
+            Notion, Linear, GitHub, or any MCP server.
           </div>
         )}
         {state?.mcpServers.map((server) => (
           <div
             key={server.name}
-            className="flex items-center gap-2 px-3 py-2.5 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]"
+            className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]"
           >
-            <Plug size={15} className="shrink-0 text-[var(--icon-ink)]" />
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-center gap-1.5">
                 <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{server.name}</span>
                 <span className="rounded-md bg-[var(--fill-hover)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[var(--sidebar-text-muted)]">
@@ -486,7 +564,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
         ))}
 
         {adding ? (
-          <form onSubmit={(e) => void submitMcp(e)} className="flex flex-col gap-2.5 border-t border-[var(--divider-subtle)] px-3 py-3">
+          <form onSubmit={(e) => void submitMcp(e)} className="flex flex-col gap-2.5 px-2 py-2.5">
             <div className="flex flex-wrap gap-1.5">
               {MCP_PRESETS.map((preset) => (
                 <button
@@ -567,6 +645,9 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
                 />
               </>
             )}
+            <p className="text-caption leading-4 text-[var(--sidebar-text-muted)]">
+              MCP calls may send task data to the connected service.
+            </p>
             <div className="flex items-center justify-end gap-1.5 pt-0.5">
               <button type="button" className={actionButton} disabled={busy} onClick={resetForm}>
                 Cancel
@@ -580,22 +661,13 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="flex w-full cursor-pointer items-center gap-1.5 border-t border-[var(--divider-subtle)] px-3 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
           >
-            <Plus size={14} className="shrink-0" />
+            <Plus size={16} className="shrink-0" />
             <span>Add MCP app</span>
           </button>
         )}
       </ConnectorCard>
-      {(adding || !!state?.mcpServers.length) && (
-        <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-          MCP calls may send task data to the connected service.
-        </p>
-      )}
-
-      <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-        Changes apply immediately on the next message.
-      </p>
       {dialog}
     </div>
   )

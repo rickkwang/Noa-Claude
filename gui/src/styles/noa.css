@@ -1579,6 +1579,9 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-agent-profile .noa-panel-toolbar > .noa-panel-button:first-child { margin-left: 8px; }
 /* No reserved scrollbar strip, which would push the trailing icons off the corner button's centre. */
 .noa-agent-profile .noa-panel-body { scrollbar-gutter: auto; }
+/* The overview reserves the 8px strip and gives up its right padding for it, so a tab whose content starts to
+   overflow keeps every column in place instead of shifting left. */
+.noa-agent-profile .noa-panel-body.noa-profile-overview { scrollbar-gutter: stable; padding-right: 0; }
 .noa-agent-profile .noa-panel-notice { padding-inline: 20px; font-size: var(--text-caption); }
 .noa-agent-profile .noa-panel-error { padding-inline: 20px; }
 .noa-agent-profile .noa-file-editor { padding-inline: 20px; }

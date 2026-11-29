@@ -89,21 +89,23 @@ export function EmptyState({
         )}
         {briefings.length > 0 && onOpenSession && (
           <div className="mt-1 flex w-full max-w-[440px] flex-col text-left">
-            <span className="pb-1.5 pl-3 text-caption font-medium text-[var(--sidebar-text-muted)]">Recent briefings</span>
-            <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)]">
-              {briefings.map((task) => (
-                <button
-                  key={task.id}
-                  type="button"
-                  onClick={() => onOpenSession(task.cwd, task.lastSessionId!)}
-                  className="flex w-full cursor-pointer items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)] [&+&]:border-t [&+&]:border-[var(--divider-subtle)]"
-                >
-                  <Clock size={14} className="shrink-0 text-[var(--icon-ink)]" />
-                  <span className="min-w-0 flex-1 truncate text-chat-sm font-medium text-[var(--text-primary)]">{task.name}</span>
-                  {(task.unreadRuns ?? 0) > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
-                  <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(task.lastRunAt!)}</span>
-                  <ChevronRight size={13} className="shrink-0 text-[var(--sidebar-text-muted)]" />
-                </button>
+            <span className="pb-1.5 pl-[13px] text-caption font-medium text-[var(--sidebar-text-muted)]">Recent briefings</span>
+            <div className="flex flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)] p-1">
+              {briefings.map((task, i) => (
+                <div key={task.id} className="flex flex-col">
+                  {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
+                  <button
+                    type="button"
+                    onClick={() => onOpenSession(task.cwd, task.lastSessionId!)}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)]"
+                  >
+                    <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
+                    <span className="min-w-0 flex-1 truncate text-chat-sm font-medium text-[var(--text-primary)]">{task.name}</span>
+                    {(task.unreadRuns ?? 0) > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
+                    <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(task.lastRunAt!)}</span>
+                    <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

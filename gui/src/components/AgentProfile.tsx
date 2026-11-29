@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
+import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
 import { fetchMemory, fetchMemoryTopic, fetchSchedules, forgetMemory, resetMemory, saveMemory, searchMemory, type MemoryFile, type ProjectInfo, type ScheduledTask } from "../api"
 import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, Search, SquarePen, Trash2, User } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
@@ -46,22 +46,43 @@ type Draft = { content: string; revision: string }
 // An unsaved edit outlives the panel closing or the project changing.
 const draftKey = (file: MemoryFile) => `noa-memory-draft:${file.path}`
 
-// A titled group of rows on the overview.
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function flattenGroupItems(children: ReactNode): ReactNode[] {
+  const result: ReactNode[] = []
+  for (const child of Children.toArray(children)) {
+    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
+      result.push(...flattenGroupItems(child.props.children))
+    } else {
+      result.push(child)
+    }
+  }
+  return result
+}
+
+// A titled group of rows on the overview, with inset dividers and rounded inset hover surfaces.
+// 1px border + 4px card padding (p-1) + 8px row padding (px-2) keeps icons and dividers on the 13px column.
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  const items = flattenGroupItems(children)
   return (
-    <>
-      <h3 className="flex min-h-10 items-end pb-1.5 pl-[13px] text-body font-medium">{title}</h3>
-      <div className="flex shrink-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)]">{children}</div>
-    </>
+    <section className="flex flex-col gap-2">
+      {title && <h3 className="pl-[13px] text-body font-medium text-[var(--text-primary)]">{title}</h3>}
+      <div className="flex shrink-0 flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-1">
+        {items.map((item, i) => (
+          <Fragment key={isValidElement(item) && item.key != null ? item.key : i}>
+            {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
+            {item}
+          </Fragment>
+        ))}
+      </div>
+    </section>
   )
 }
 
 // A row without an icon keeps its title in the same column as the others.
 function Row({ icon: Icon, title, detail, failed, ...button }: { icon?: typeof Clock; title: string; detail?: string; failed?: boolean } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">) {
   return (
-    <button type="button" {...button} className="flex w-full cursor-pointer items-center gap-[5px] py-3 pr-3 pl-3 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
+    <button type="button" {...button} className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
       {Icon ? <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" /> : <span className="w-4 shrink-0" />}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className={`truncate text-chat-sm leading-[18px] ${detail ? "font-medium" : "text-[var(--sidebar-text-muted)]"}`}>{title}</span>
         {detail && <span title={failed ? detail : undefined} className={`truncate text-caption leading-4 ${failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{detail}</span>}
       </span>
@@ -240,7 +261,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       {/* The same strip as the right panel's, clear of the buttons fixed over this corner. */}
       <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={() => show()} onClose={onClose} />
       {/* Hidden rather than removed while a file is open, so the avatar never reloads on the way back. */}
-      <div className={`noa-panel-body px-[7px] pt-2 pb-4 ${selected ? "hidden" : "flex flex-col"}`}>
+      <div className={`noa-panel-body noa-profile-overview px-[7px] pt-2 pb-4 ${selected ? "hidden" : "flex flex-col"}`}>
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}
         <div className="flex items-center gap-3 pr-2 pl-[13px]">
           {avatar}
@@ -261,11 +282,11 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
         </div>
 
               {section === "identity" ? (
-                <div className="mt-1 flex flex-col">
+                <div className="mt-4 flex flex-col gap-5">
                   <Group title="Identity">
-                    <div className="flex flex-col gap-2 px-3 py-3">
+                    <div className="flex flex-col gap-3 px-2 py-2.5">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 flex-col gap-0.5">
+                        <div className="flex min-w-0 flex-col gap-1">
                           <span className="truncate text-body font-medium text-[var(--text-primary)]">{displayName}</span>
                           <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{identity.tagline}</span>
                         </div>
@@ -280,7 +301,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                           <SquarePen size={13} />
                         </button>
                       </div>
-                      <div className="flex flex-col gap-0.5 border-t border-[var(--divider-subtle)] pt-2">
+                      <div className="flex flex-col gap-1 border-t border-[var(--divider-subtle)] pt-3">
                         <span className="text-caption text-[var(--sidebar-text-muted)]">Vibe</span>
                         <span className="text-chat-sm leading-[18px] text-[var(--text-primary)]">{identity.vibe}</span>
                       </div>
@@ -314,9 +335,11 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     />
                   </Group>
 
-                  <Group title="Memory notes">
-                    <label className="flex items-center gap-2 px-3 py-2">
-                      <Search size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                  <section className="flex flex-col gap-2">
+                    <h3 className="pl-[13px] text-body font-medium text-[var(--text-primary)]">Memory notes</h3>
+                    {/* 12px plus the 1px border puts the icon and text on the 13px row icon and title columns. */}
+                    <label className="flex h-9 items-center gap-2.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] pr-3 pl-[12px] focus-within:border-[var(--accent-color)]">
+                      <Search size={16} className="shrink-0 text-[var(--sidebar-text-muted)]" />
                       <input
                         type="search"
                         value={query}
@@ -324,67 +347,69 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                         aria-label="Search memories"
                         spellCheck={false}
                         onChange={(event) => setQuery(event.target.value)}
-                        className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)]"
+                        className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)] [&::-webkit-search-cancel-button]:hidden"
                       />
                     </label>
-                    {results ? (
-                      results.length === 0 ? (
-                        <div className="border-t border-[var(--divider-subtle)] px-3.5 py-3 text-chat-sm text-[var(--sidebar-text-muted)]">No memories match.</div>
-                      ) : results.map((result) => (
+                    <Group>
+                      {results ? (
+                        results.length === 0 ? (
+                          <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">No memories match.</div>
+                        ) : results.map((result) => (
+                          <Row
+                            key={result.name ?? "MEMORY.md"}
+                            icon={Brain}
+                            title={result.name?.replace(/\.md$/, "") ?? "Memory"}
+                            detail={result.matches[0]}
+                            onClick={() => show("memory", result.name)}
+                          />
+                        ))
+                      ) : topics.length === 0 ? (
+                        <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">Nothing remembered yet. Choose Remember this on a message, or import memory from another assistant.</div>
+                      ) : topics.map((entry) => (
                         <Row
-                          key={result.name ?? "MEMORY.md"}
+                          key={entry.name}
                           icon={Brain}
-                          title={result.name?.replace(/\.md$/, "") ?? "Memory"}
-                          detail={result.matches[0]}
-                          onClick={() => show("memory", result.name)}
+                          title={entry.name.replace(/\.md$/, "")}
+                          detail={edited(entry.modifiedAt)}
+                          onClick={() => show("memory", entry.name)}
                         />
-                      ))
-                    ) : topics.length === 0 ? (
-                      <div className="border-t border-[var(--divider-subtle)] px-3.5 py-3 text-chat-sm text-[var(--sidebar-text-muted)]">Nothing remembered yet. Choose Remember this on a message, or import memory from another assistant.</div>
-                    ) : topics.map((entry) => (
-                      <Row
-                        key={entry.name}
-                        icon={Brain}
-                        title={entry.name.replace(/\.md$/, "")}
-                        detail={edited(entry.modifiedAt)}
-                        onClick={() => show("memory", entry.name)}
-                      />
-                    ))}
-                  </Group>
+                      ))}
+                    </Group>
 
-                  {importing !== undefined ? (
-                    <div className="mt-2 flex flex-col gap-2 px-[13px]">
-                      <textarea
-                        autoFocus
-                        value={importing}
-                        aria-label="Memory to import"
-                        placeholder="Paste what another assistant remembers about you."
-                        onChange={(event) => setImporting(event.target.value)}
-                        className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`}
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
-                        <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
+                    {importing !== undefined ? (
+                      <div className="mt-1 flex flex-col gap-2">
+                        <textarea
+                          autoFocus
+                          value={importing}
+                          aria-label="Memory to import"
+                          placeholder="Paste what another assistant remembers about you."
+                          onChange={(event) => setImporting(event.target.value)}
+                          className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`}
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
+                          <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="mt-2 flex gap-2 px-[13px]">
-                      <button type="button" className={actionButton} onClick={() => setImporting("")}>Import memory</button>
-                      <button type="button" className={dangerButton} onClick={() => void reset()}>Reset memory</button>
-                    </div>
-                  )}
+                    ) : (
+                      <div className="mt-1 flex gap-2">
+                        <button type="button" className={actionButton} onClick={() => setImporting("")}>Import memory</button>
+                        <button type="button" className={dangerButton} onClick={() => void reset()}>Reset memory</button>
+                      </div>
+                    )}
 
-                  <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)] opacity-80">
-                    Stored on this device. Relevant context is sent to your model provider.
-                  </p>
+                    <p className="px-[13px] pt-1 text-caption leading-4 text-[var(--sidebar-text-muted)]">
+                      Stored on this device. Relevant context is sent to your model provider.
+                    </p>
+                  </section>
                 </div>
               ) : section === "connectors" ? (
                 <PersonalConnectorsSection open={open && section === "connectors"} cwd={cwd} />
               ) : (
-                <div className="mt-2 flex flex-col">
+                <div className="mt-4 flex flex-col gap-5">
                   <Group title="Scheduled tasks">
                     {orderedSchedules.length === 0 ? (
-                      <div className="px-3.5 py-4 text-chat-sm text-[var(--sidebar-text-muted)]">
+                      <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">
                         No scheduled tasks yet. Create one to run daily summaries, briefings, or recurring checks automatically.
                       </div>
                     ) : (

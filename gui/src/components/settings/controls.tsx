@@ -137,9 +137,9 @@ export function Slider({ value, label, onChange }: { value: number; label: strin
 
 export type SelectOption =
   | [string, string]
-  | { value: string; label: string; leading?: ReactNode; searchText?: string }
+  | { value: string; label: string; triggerLabel?: string; leading?: ReactNode; searchText?: string }
 
-function normalizeOption(option: SelectOption): { value: string; label: string; leading?: ReactNode; searchText?: string } {
+function normalizeOption(option: SelectOption): { value: string; label: string; triggerLabel?: string; leading?: ReactNode; searchText?: string } {
   return Array.isArray(option)
     ? { value: option[0], label: option[1] }
     : option
@@ -154,6 +154,7 @@ export function Select({
   searchable,
   searchPlaceholder,
   triggerLeading,
+  compact = false,
 }: {
   value: string
   options: SelectOption[]
@@ -163,12 +164,14 @@ export function Select({
   searchable?: boolean
   searchPlaceholder?: string
   triggerLeading?: ReactNode
+  /** Tighter horizontal padding and smaller text for dense matrices. */
+  compact?: boolean
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [menu, setMenu] = useState<{ anchor: PopupMenuAnchor; minWidth: number }>()
   const normalized = options.map(normalizeOption)
   const selected = normalized.find((opt) => opt.value === value) ?? normalized[0]
-  const selectedLabel = selected?.label ?? ""
+  const selectedLabel = selected?.triggerLabel ?? selected?.label ?? ""
 
   const toggle = () => {
     if (disabled) return
@@ -194,7 +197,7 @@ export function Select({
         aria-expanded={Boolean(menu)}
         disabled={disabled}
         onClick={toggle}
-        className="flex h-7 max-w-52 items-center justify-between gap-1.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] pr-2.5 pl-3 text-left text-body text-[var(--text-primary)] outline-none transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/25 disabled:cursor-default disabled:opacity-40"
+        className={`flex h-7 max-w-52 items-center justify-between ${compact ? "gap-1 pr-2 pl-2.5 text-chat-sm" : "gap-1.5 pr-2.5 pl-3 text-body"} rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] text-left text-[var(--text-primary)] outline-none transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/25 disabled:cursor-default disabled:opacity-40`}
       >
         {triggerLeading}
         <span className="truncate">{selectedLabel}</span>
@@ -242,7 +245,8 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
     const valueChanged = prevValueRef.current !== value
     prevValueRef.current = value
     measure(valueChanged)
-    const observer = new ResizeObserver(() => measure(false))
+    // A resize during the slide (a scrollbar appearing, say) keeps the slide rather than jumping to the end.
+    const observer = new ResizeObserver(() => measure(valueChanged))
     observer.observe(root)
     return () => observer.disconnect()
   }, [value, options])
