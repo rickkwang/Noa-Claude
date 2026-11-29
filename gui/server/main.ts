@@ -16,10 +16,13 @@ import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordina
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
 import { attachHostBridge, detachHostBridge, hostBridgeMessage, type HostBridgeSocketData } from "./hostBridge"
 import { initPersonalBrowser } from "./personalBrowser"
+import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
+import { initPersonalMac } from "./personalMac"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
 initPersonalBrowser()
+initPersonalMac()
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
 
@@ -352,6 +355,12 @@ Bun.serve<BridgeSocketData>({
       if (req.method === "GET") return json(listSchedules())
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
       const result = await scheduleAction(await req.json().catch(() => null))
+      return json(result.body, result.status)
+    }
+    if (url.pathname === "/api/personal/connectors") {
+      if (req.method === "GET") return json(getPersonalConnectorsState())
+      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
+      const result = personalConnectorsAction(await req.json().catch(() => null))
       return json(result.body, result.status)
     }
     if (url.pathname === "/ws/host-bridge") {

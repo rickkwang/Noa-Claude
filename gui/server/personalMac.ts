@@ -1,0 +1,939 @@
+// In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join, relative, resolve, sep } from "node:path"
+import { registerSessionToolProvider } from "./agents"
+import { isPersonalCwd } from "./personal"
+import { expandHomePath, readMacConnectors, type MacConnectorConfig } from "./personalConnectors"
+
+const SERVER = "personal_mac"
+const OSASCRIPT_TIMEOUT_MS = 15_000
+const MAX_TEXT_CHARS = 8_000
+const MAX_VAULT_FILES = 2_000
+const US = "\x1f"
+const RS = "\x1e"
+
+interface ToolDef {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+const TOOL_DEFS: Record<string, ToolDef> = {
+  mac_calendar_list_events: {
+    name: "mac_calendar_list_events",
+    description: "List events from Apple Calendar within a relative day window around today.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        daysBack: { type: "number", description: "Days before today to include (default 0, max 30)" },
+        daysAhead: { type: "number", description: "Days after today to include (default 7, max 60)" },
+        calendar: { type: "string", description: "Optional calendar name filter" },
+      },
+    },
+  },
+  mac_calendar_create_event: {
+    name: "mac_calendar_create_event",
+    description: "Create a new event in Apple Calendar. Always confirm details with the user before creating.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Event title" },
+        startIso: { type: "string", description: "Start date/time in ISO-8601 format (e.g. 2026-11-30T14:00:00)" },
+        endIso: { type: "string", description: "End date/time in ISO-8601 format" },
+        calendar: { type: "string", description: "Optional target calendar name (defaults to first writable calendar)" },
+        location: { type: "string", description: "Optional location" },
+        notes: { type: "string", description: "Optional event description/notes" },
+      },
+      required: ["title", "startIso", "endIso"],
+    },
+  },
+  mac_reminders_list: {
+    name: "mac_reminders_list",
+    description: "List incomplete reminders from Apple Reminders.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        list: { type: "string", description: "Optional reminder list name filter" },
+        limit: { type: "number", description: "Maximum reminders to return (default 50, max 100)" },
+      },
+    },
+  },
+  mac_reminders_create: {
+    name: "mac_reminders_create",
+    description: "Create a new reminder in Apple Reminders.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Reminder title" },
+        list: { type: "string", description: "Optional target reminder list name" },
+        dueIso: { type: "string", description: "Optional due date/time in ISO-8601 format" },
+        notes: { type: "string", description: "Optional reminder body/notes" },
+      },
+      required: ["title"],
+    },
+  },
+  mac_reminders_complete: {
+    name: "mac_reminders_complete",
+    description: "Mark an incomplete reminder in Apple Reminders as completed by exact title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Exact title of the incomplete reminder" },
+        list: { type: "string", description: "Optional reminder list name" },
+      },
+      required: ["title"],
+    },
+  },
+  mac_notes_search: {
+    name: "mac_notes_search",
+    description: "Search or list recent notes in Apple Notes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional case-insensitive text to match in title or body" },
+        limit: { type: "number", description: "Maximum notes to return (default 20, max 50)" },
+      },
+    },
+  },
+  mac_notes_read: {
+    name: "mac_notes_read",
+    description: "Read the plaintext contents of a note in Apple Notes by exact title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Exact note title" },
+        folder: { type: "string", description: "Optional folder name" },
+      },
+      required: ["title"],
+    },
+  },
+  mac_notes_create: {
+    name: "mac_notes_create",
+    description: "Create a new note in Apple Notes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Note title" },
+        body: { type: "string", description: "Plaintext note body" },
+        folder: { type: "string", description: "Optional folder name (defaults to default Notes folder)" },
+      },
+      required: ["title", "body"],
+    },
+  },
+  mac_mail_list: {
+    name: "mac_mail_list",
+    description: "List recent messages from Apple Mail's inbox.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional text to match in subject or sender" },
+        unreadOnly: { type: "boolean", description: "Only return unread messages" },
+        limit: { type: "number", description: "Maximum messages to return (default 20, max 50)" },
+      },
+    },
+  },
+  mac_mail_read: {
+    name: "mac_mail_read",
+    description: "Read the body of a message in Apple Mail's inbox by messageId (from mac_mail_list) or exact subject.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        messageId: { type: "string", description: "Numeric message id returned by mac_mail_list" },
+        subject: { type: "string", description: "Exact subject fallback if messageId is omitted" },
+      },
+    },
+  },
+  mac_mail_draft: {
+    name: "mac_mail_draft",
+    description: "Create and open an unsent email draft in Apple Mail for the user to review and send manually.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "Recipient email address" },
+        subject: { type: "string", description: "Email subject line" },
+        body: { type: "string", description: "Email plaintext body" },
+        cc: { type: "string", description: "Optional CC email address" },
+      },
+      required: ["to", "subject", "body"],
+    },
+  },
+  obsidian_search: {
+    name: "obsidian_search",
+    description: "Search markdown notes in the user's configured Obsidian vault.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional case-insensitive query matching path or content" },
+        limit: { type: "number", description: "Maximum notes to return (default 20, max 50)" },
+      },
+    },
+  },
+  obsidian_read: {
+    name: "obsidian_read",
+    description: "Read a markdown note from the user's Obsidian vault by vault-relative path.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative path inside the vault (e.g. Daily/2026-11-29.md)" },
+      },
+      required: ["path"],
+    },
+  },
+  obsidian_write: {
+    name: "obsidian_write",
+    description: "Create, append to, or overwrite a markdown note in the user's Obsidian vault.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Relative .md path inside the vault" },
+        content: { type: "string", description: "Markdown content to write" },
+        mode: { enum: ["create", "append", "overwrite"], description: "Write mode (default create)" },
+      },
+      required: ["path", "content"],
+    },
+  },
+}
+
+export function enabledMacTools(cfg: MacConnectorConfig, platform = process.platform): ToolDef[] {
+  const names: string[] = []
+  if (platform === "darwin") {
+    if (cfg.calendar.read) names.push("mac_calendar_list_events")
+    if (cfg.calendar.write) names.push("mac_calendar_create_event")
+    if (cfg.reminders.read) names.push("mac_reminders_list")
+    if (cfg.reminders.write) names.push("mac_reminders_create", "mac_reminders_complete")
+    if (cfg.notes.read) names.push("mac_notes_search", "mac_notes_read")
+    if (cfg.notes.write) names.push("mac_notes_create")
+    if (cfg.mail.read) names.push("mac_mail_list", "mac_mail_read")
+    if (cfg.mail.draft) names.push("mac_mail_draft")
+  }
+  if (cfg.obsidian.vaultPath) {
+    if (cfg.obsidian.read) names.push("obsidian_search", "obsidian_read")
+    if (cfg.obsidian.write) names.push("obsidian_write")
+  }
+  return names.map((name) => TOOL_DEFS[name]!).filter(Boolean)
+}
+
+function buildMacPrompt(cfg: MacConnectorConfig): string {
+  const lines: string[] = ["# Connected Local Apps (personal_mac)"]
+  const enabled: string[] = []
+  if (process.platform === "darwin") {
+    if (cfg.calendar.read || cfg.calendar.write) {
+      enabled.push(`- Apple Calendar (${[cfg.calendar.read && "read", cfg.calendar.write && "create"].filter(Boolean).join(", ")})`)
+    }
+    if (cfg.reminders.read || cfg.reminders.write) {
+      enabled.push(`- Apple Reminders (${[cfg.reminders.read && "read", cfg.reminders.write && "create/complete"].filter(Boolean).join(", ")})`)
+    }
+    if (cfg.notes.read || cfg.notes.write) {
+      enabled.push(`- Apple Notes (${[cfg.notes.read && "search/read", cfg.notes.write && "create"].filter(Boolean).join(", ")})`)
+    }
+    if (cfg.mail.read || cfg.mail.draft) {
+      enabled.push(`- Apple Mail (${[cfg.mail.read && "read inbox", cfg.mail.draft && "draft only — never auto-send"].filter(Boolean).join(", ")})`)
+    }
+  }
+  if (cfg.obsidian.vaultPath && (cfg.obsidian.read || cfg.obsidian.write)) {
+    enabled.push(`- Obsidian Vault (${[cfg.obsidian.read && "search/read", cfg.obsidian.write && "write"].filter(Boolean).join(", ")})`)
+  }
+  lines.push(...enabled)
+  lines.push("Ask the user before creating calendar events, modifying notes/reminders, or drafting emails unless they explicitly asked you to do so.")
+  return lines.join("\n")
+}
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback
+  return Math.max(min, Math.min(max, n))
+}
+
+function truncate(text: string, max = MAX_TEXT_CHARS): string {
+  const clean = text.trim()
+  return clean.length > max ? `${clean.slice(0, max)}\n… (truncated)` : clean
+}
+
+export function parseIsoParts(iso: string): [string, string, string, string, string, string] {
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim())
+  if (dateOnly) {
+    const year = Number(dateOnly[1])
+    const month = Number(dateOnly[2])
+    const day = Number(dateOnly[3])
+    const check = new Date(year, month - 1, day)
+    if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+      throw new Error(`Invalid ISO date: ${iso}`)
+    }
+    return [String(year), String(month), String(day), "0", "0", "0"]
+  }
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) throw new Error(`Invalid ISO date: ${iso}`)
+  return [
+    String(date.getFullYear()),
+    String(date.getMonth() + 1),
+    String(date.getDate()),
+    String(date.getHours()),
+    String(date.getMinutes()),
+    String(date.getSeconds()),
+  ]
+}
+
+async function runAppleScript(script: string, argv: string[] = []): Promise<string> {
+  if (process.platform !== "darwin") {
+    throw new Error("Apple app connectors are only available on macOS.")
+  }
+  const proc = Bun.spawn(["osascript", "-", ...argv], {
+    stdin: new Response(script),
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { proc.kill() } catch { /* Already exited. */ }
+  }, OSASCRIPT_TIMEOUT_MS)
+  try {
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ])
+    if (timedOut) {
+      throw new Error("macOS app timed out. If a permission prompt appeared, allow Automation access in System Settings → Privacy & Security → Automation.")
+    }
+    if (code !== 0) {
+      const msg = stderr.trim() || `osascript exited with code ${code}`
+      if (msg.includes("-1743") || /not authorized to send apple events/i.test(msg)) {
+        throw new Error("macOS denied Automation access. Enable permission in System Settings → Privacy & Security → Automation for Noa Agent, then retry.")
+      }
+      throw new Error(msg)
+    }
+    return stdout.trim()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const APPLESCRIPT_DATE_HELPER = `
+on dateFromParts(y, m, d, hh, mm, ss)
+  set dt to current date
+  set day of dt to 1
+  set year of dt to (y as integer)
+  set month of dt to (m as integer)
+  set day of dt to (d as integer)
+  set hours of dt to (hh as integer)
+  set minutes of dt to (mm as integer)
+  set seconds of dt to (ss as integer)
+  return dt
+end dateFromParts
+`
+
+function splitRecords(raw: string): string[][] {
+  if (!raw) return []
+  return raw.split(RS).filter(Boolean).map((row) => row.split(US))
+}
+
+async function calendarListEvents(args: Record<string, unknown>) {
+  const daysBack = clampInt(args.daysBack, 0, 0, 30)
+  const daysAhead = clampInt(args.daysAhead, 7, 1, 60)
+  const calendarFilter = typeof args.calendar === "string" ? args.calendar.trim() : ""
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  start.setDate(start.getDate() - daysBack)
+  const end = new Date()
+  end.setHours(23, 59, 59, 0)
+  end.setDate(end.getDate() + daysAhead)
+
+  const script = `${APPLESCRIPT_DATE_HELPER}
+on run argv
+  set startDt to my dateFromParts(item 1 of argv, item 2 of argv, item 3 of argv, item 4 of argv, item 5 of argv, item 6 of argv)
+  set endDt to my dateFromParts(item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv)
+  set calFilter to item 13 of argv
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  tell application "Calendar"
+    repeat with c in calendars
+      set calName to name of c
+      if calFilter is "" or calName is calFilter then
+        set evs to (every event of c whose start date ≥ startDt and start date ≤ endDt)
+        repeat with e in evs
+          set sTitle to ""
+          try
+            set sTitle to summary of e
+          end try
+          set sStart to (start date of e) as string
+          set sEnd to (end date of e) as string
+          set sLoc to ""
+          try
+            if location of e is not missing value then set sLoc to location of e
+          end try
+          set sDesc to ""
+          try
+            if description of e is not missing value then set sDesc to description of e
+          end try
+          set out to out & calName & us & sTitle & us & sStart & us & sEnd & us & sLoc & us & sDesc & rs
+        end repeat
+      end if
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script, [
+    ...parseIsoParts(start.toISOString()),
+    ...parseIsoParts(end.toISOString()),
+    calendarFilter,
+  ])
+  const events = splitRecords(raw).map(([calendar, title, startDate, endDate, location, notes]) => ({
+    calendar,
+    title,
+    start: startDate,
+    end: endDate,
+    ...(location ? { location } : {}),
+    ...(notes ? { notes: truncate(notes, 500) } : {}),
+  }))
+  return { count: events.length, events }
+}
+
+async function calendarCreateEvent(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  const startIso = typeof args.startIso === "string" ? args.startIso.trim() : ""
+  const endIso = typeof args.endIso === "string" ? args.endIso.trim() : ""
+  if (!title || !startIso || !endIso) throw new Error("title, startIso, and endIso are required.")
+  const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
+  const location = typeof args.location === "string" ? args.location.trim() : ""
+  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+
+  const script = `${APPLESCRIPT_DATE_HELPER}
+on run argv
+  set evTitle to item 1 of argv
+  set startDt to my dateFromParts(item 2 of argv, item 3 of argv, item 4 of argv, item 5 of argv, item 6 of argv, item 7 of argv)
+  set endDt to my dateFromParts(item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv, item 13 of argv)
+  set calName to item 14 of argv
+  set evLoc to item 15 of argv
+  set evNotes to item 16 of argv
+  tell application "Calendar"
+    if calName is not "" then
+      set targetCal to first calendar whose name is calName
+    else
+      set targetCal to first calendar whose writable is true
+    end if
+    set props to {summary:evTitle, start date:startDt, end date:endDt}
+    if evLoc is not "" then set props to props & {location:evLoc}
+    if evNotes is not "" then set props to props & {description:evNotes}
+    make new event at end of events of targetCal with properties props
+    return name of targetCal
+  end tell
+end run`
+
+  const targetCal = await runAppleScript(script, [
+    title,
+    ...parseIsoParts(startIso),
+    ...parseIsoParts(endIso),
+    calendar,
+    location,
+    notes,
+  ])
+  return { ok: true, calendar: targetCal, title, startIso, endIso }
+}
+
+async function remindersList(args: Record<string, unknown>) {
+  const listFilter = typeof args.list === "string" ? args.list.trim() : ""
+  const limit = clampInt(args.limit, 50, 1, 100)
+  const script = `
+on run argv
+  set listFilter to item 1 of argv
+  set maxItems to (item 2 of argv) as integer
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  set n to 0
+  tell application "Reminders"
+    repeat with l in lists
+      set lName to name of l
+      if listFilter is "" or lName is listFilter then
+        set rems to (every reminder of l whose completed is false)
+        repeat with r in rems
+          if n ≥ maxItems then exit repeat
+          set rName to name of r
+          set rDue to ""
+          try
+            if due date of r is not missing value then set rDue to (due date of r) as string
+          end try
+          set rBody to ""
+          try
+            if body of r is not missing value then set rBody to body of r
+          end try
+          set out to out & lName & us & rName & us & rDue & us & rBody & rs
+          set n to n + 1
+        end repeat
+      end if
+      if n ≥ maxItems then exit repeat
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script, [listFilter, String(limit)])
+  const reminders = splitRecords(raw).map(([list, title, due, notes]) => ({
+    list,
+    title,
+    ...(due ? { due } : {}),
+    ...(notes ? { notes: truncate(notes, 400) } : {}),
+  }))
+  return { count: reminders.length, reminders }
+}
+
+async function remindersCreate(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  if (!title) throw new Error("title is required.")
+  const list = typeof args.list === "string" ? args.list.trim() : ""
+  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+  const dueIso = typeof args.dueIso === "string" ? args.dueIso.trim() : ""
+  const hasDue = dueIso ? "1" : "0"
+  const dueParts = dueIso ? parseIsoParts(dueIso) : ["2000", "1", "1", "0", "0", "0"]
+
+  const script = `${APPLESCRIPT_DATE_HELPER}
+on run argv
+  set rTitle to item 1 of argv
+  set listName to item 2 of argv
+  set rNotes to item 3 of argv
+  set hasDue to item 4 of argv
+  set dueDt to my dateFromParts(item 5 of argv, item 6 of argv, item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv)
+  tell application "Reminders"
+    if listName is not "" then
+      set targetList to first list whose name is listName
+    else
+      set targetList to default list
+    end if
+    set props to {name:rTitle}
+    if rNotes is not "" then set props to props & {body:rNotes}
+    if hasDue is "1" then set props to props & {due date:dueDt}
+    make new reminder at end of reminders of targetList with properties props
+    return name of targetList
+  end tell
+end run`
+
+  const targetList = await runAppleScript(script, [title, list, notes, hasDue, ...dueParts])
+  return { ok: true, list: targetList, title, ...(dueIso ? { dueIso } : {}) }
+}
+
+async function remindersComplete(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  if (!title) throw new Error("title is required.")
+  const list = typeof args.list === "string" ? args.list.trim() : ""
+  const script = `
+on run argv
+  set rTitle to item 1 of argv
+  set listName to item 2 of argv
+  tell application "Reminders"
+    repeat with l in lists
+      if listName is "" or name of l is listName then
+        set matches to (every reminder of l whose completed is false and name is rTitle)
+        if (count of matches) > 0 then
+          set completed of (item 1 of matches) to true
+          return name of l
+        end if
+      end if
+    end repeat
+  end tell
+  error "No matching incomplete reminder found."
+end run`
+
+  const targetList = await runAppleScript(script, [title, list])
+  return { ok: true, list: targetList, title, completed: true }
+}
+
+async function notesSearch(args: Record<string, unknown>) {
+  const query = typeof args.query === "string" ? args.query.trim() : ""
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const script = `
+on run argv
+  set q to item 1 of argv
+  set maxItems to (item 2 of argv) as integer
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  set n to 0
+  tell application "Notes"
+    repeat with f in folders
+      set fName to name of f
+      if fName is not "Recently Deleted" then
+        if q is "" then
+          set folderNotes to notes of f
+        else
+          set folderNotes to (every note of f whose name contains q or plaintext contains q)
+        end if
+        repeat with nt in folderNotes
+          if n ≥ maxItems then exit repeat
+          set nTitle to name of nt
+          set nMod to (modification date of nt) as string
+          set snippet to plaintext of nt
+          if (length of snippet) > 220 then set snippet to text 1 thru 220 of snippet
+          set out to out & fName & us & nTitle & us & nMod & us & snippet & rs
+          set n to n + 1
+        end repeat
+      end if
+      if n ≥ maxItems then exit repeat
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script, [query, String(limit)])
+  const notes = splitRecords(raw).map(([folder, title, modifiedAt, snippet]) => ({
+    folder,
+    title,
+    modifiedAt,
+    snippet: snippet?.trim() ?? "",
+  }))
+  return { count: notes.length, notes }
+}
+
+async function notesRead(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  if (!title) throw new Error("title is required.")
+  const folder = typeof args.folder === "string" ? args.folder.trim() : ""
+  const script = `
+on run argv
+  set nTitle to item 1 of argv
+  set folderName to item 2 of argv
+  set us to character id 31
+  tell application "Notes"
+    repeat with f in folders
+      if folderName is "" or name of f is folderName then
+        set matches to (every note of f whose name is nTitle)
+        if (count of matches) > 0 then
+          set nt to item 1 of matches
+          return (name of f) & us & (name of nt) & us & ((modification date of nt) as string) & us & (plaintext of nt)
+        end if
+      end if
+    end repeat
+  end tell
+  error "Note not found."
+end run`
+
+  const raw = await runAppleScript(script, [title, folder])
+  const [fName, nTitle, modifiedAt, body = ""] = raw.split(US)
+  return { folder: fName, title: nTitle, modifiedAt, content: truncate(body) }
+}
+
+async function notesCreate(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  const body = typeof args.body === "string" ? args.body : ""
+  if (!title) throw new Error("title is required.")
+  const folder = typeof args.folder === "string" ? args.folder.trim() : ""
+  const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  const html = `<h1>${escapeHtml(title)}</h1><div>${escapeHtml(body).replace(/\r?\n/g, "<br>")}</div>`
+
+  const script = `
+on run argv
+  set folderName to item 1 of argv
+  set htmlBody to item 2 of argv
+  tell application "Notes"
+    if folderName is not "" then
+      set targetFolder to first folder whose name is folderName
+      make new note at targetFolder with properties {body:htmlBody}
+      return name of targetFolder
+    else
+      make new note with properties {body:htmlBody}
+      return "Notes"
+    end if
+  end tell
+end run`
+
+  const targetFolder = await runAppleScript(script, [folder, html])
+  return { ok: true, folder: targetFolder, title }
+}
+
+async function mailList(args: Record<string, unknown>) {
+  const query = typeof args.query === "string" ? args.query.trim() : ""
+  const unreadOnly = args.unreadOnly === true ? "1" : "0"
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const script = `
+on run argv
+  set q to item 1 of argv
+  set unreadOnly to item 2 of argv
+  set maxItems to (item 3 of argv) as integer
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  set n to 0
+  tell application "Mail"
+    if unreadOnly is "1" then
+      set msgs to (every message of inbox whose read status is false)
+    else
+      set msgs to messages of inbox
+    end if
+    set totalCount to count of msgs
+    if totalCount > 200 then set totalCount to 200
+    repeat with i from 1 to totalCount
+      if n ≥ maxItems then exit repeat
+      set m to item i of msgs
+      set mSubj to subject of m
+      set mSender to sender of m
+      set matched to (q is "")
+      if not matched then
+        ignoring case
+          if mSubj contains q or mSender contains q then set matched to true
+        end ignoring
+      end if
+      if matched then
+        set isRead to read status of m
+        set mId to (id of m) as string
+        set mDate to (date received of m) as string
+        set out to out & mId & us & mSubj & us & mSender & us & mDate & us & (isRead as string) & rs
+        set n to n + 1
+      end if
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script, [query, unreadOnly, String(limit)])
+  const messages = splitRecords(raw).map(([id, subject, sender, date, read]) => ({
+    id,
+    subject,
+    sender,
+    date,
+    unread: read === "false",
+  }))
+  return { count: messages.length, messages }
+}
+
+async function mailRead(args: Record<string, unknown>) {
+  const messageId = typeof args.messageId === "string" ? args.messageId.trim() : ""
+  const subject = typeof args.subject === "string" ? args.subject.trim() : ""
+  if (!messageId && !subject) throw new Error("messageId or subject is required.")
+  if (messageId && !/^\d+$/.test(messageId)) throw new Error("messageId must be a numeric id.")
+  const script = `
+on run argv
+  set targetId to item 1 of argv
+  set targetSubj to item 2 of argv
+  set us to character id 31
+  tell application "Mail"
+    if targetId is not "" then
+      set matches to (every message of inbox whose id is (targetId as integer))
+    else
+      set matches to (every message of inbox whose subject is targetSubj)
+    end if
+    if (count of matches) is 0 then error "Message not found in inbox."
+    set m to item 1 of matches
+    return ((id of m) as string) & us & (subject of m) & us & (sender of m) & us & ((date received of m) as string) & us & (content of m)
+  end tell
+end run`
+
+  const raw = await runAppleScript(script, [messageId, subject])
+  const [id, mSubj, sender, date, body = ""] = raw.split(US)
+  return { id, subject: mSubj, sender, date, content: truncate(body) }
+}
+
+async function mailDraft(args: Record<string, unknown>) {
+  const to = typeof args.to === "string" ? args.to.trim() : ""
+  const subject = typeof args.subject === "string" ? args.subject.trim() : ""
+  const body = typeof args.body === "string" ? args.body : ""
+  const cc = typeof args.cc === "string" ? args.cc.trim() : ""
+  if (!to || !subject) throw new Error("to and subject are required.")
+  const script = `
+on run argv
+  set toAddr to item 1 of argv
+  set subj to item 2 of argv
+  set msgBody to item 3 of argv
+  set ccAddr to item 4 of argv
+  tell application "Mail"
+    set newMsg to make new outgoing message with properties {subject:subj, content:msgBody, visible:true}
+    tell newMsg
+      make new to recipient at end of to recipients with properties {address:toAddr}
+      if ccAddr is not "" then
+        make new cc recipient at end of cc recipients with properties {address:ccAddr}
+      end if
+    end tell
+    activate
+  end tell
+  return "ok"
+end run`
+
+  await runAppleScript(script, [to, subject, body, cc])
+  return { ok: true, status: "draft_opened", to, subject, note: "Draft opened in Apple Mail. It has NOT been sent." }
+}
+
+export function resolveObsidianVault(rawPath: string): string {
+  const expanded = expandHomePath(rawPath)
+  if (!expanded || !existsSync(expanded) || !statSync(expanded).isDirectory()) {
+    throw new Error("Obsidian vault path is not configured or does not exist.")
+  }
+  return realpathSync(expanded)
+}
+
+export function resolveVaultNotePath(vaultReal: string, relPath: string, forWrite: boolean): string {
+  const clean = relPath.trim().replace(/^\/+/, "")
+  if (!clean || clean.includes("\0")) throw new Error("Invalid note path.")
+  const withExt = clean.endsWith(".md") ? clean : `${clean}.md`
+  const full = resolve(vaultReal, withExt)
+  if (full !== vaultReal && !full.startsWith(vaultReal + sep)) {
+    throw new Error("Path escapes the configured Obsidian vault.")
+  }
+  if (existsSync(full)) {
+    const real = realpathSync(full)
+    if (!real.startsWith(vaultReal + sep)) throw new Error("Symlink escapes the configured Obsidian vault.")
+    return real
+  }
+  if (!forWrite) throw new Error(`Note not found: ${withExt}`)
+  // Walk up to the nearest existing ancestor and verify it does not escape via symlink.
+  let ancestor = dirname(full)
+  while (!existsSync(ancestor)) {
+    const parent = dirname(ancestor)
+    if (parent === ancestor) break
+    ancestor = parent
+  }
+  const ancestorReal = realpathSync(ancestor)
+  if (ancestorReal !== vaultReal && !ancestorReal.startsWith(vaultReal + sep)) {
+    throw new Error("Target folder escapes the configured Obsidian vault.")
+  }
+  return full
+}
+
+function collectMarkdownFiles(vaultReal: string): string[] {
+  const results: string[] = []
+  const stack = [vaultReal]
+  while (stack.length && results.length < MAX_VAULT_FILES) {
+    const dir = stack.pop()!
+    let entries
+    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) stack.push(full)
+      else if (entry.isFile() && entry.name.endsWith(".md")) {
+        results.push(full)
+        if (results.length >= MAX_VAULT_FILES) break
+      }
+    }
+  }
+  return results
+}
+
+export function obsidianSearch(vaultPath: string, args: Record<string, unknown>) {
+  const vaultReal = resolveObsidianVault(vaultPath)
+  const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : ""
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const files = collectMarkdownFiles(vaultReal)
+  const matches: Array<{ path: string; modifiedAt: string; snippet: string }> = []
+  const withStats = files
+    .map((file) => {
+      try { return { file, mtime: statSync(file).mtimeMs } } catch { return null }
+    })
+    .filter((item): item is { file: string; mtime: number } => item !== null)
+    .sort((a, b) => b.mtime - a.mtime)
+
+  for (const item of withStats) {
+    if (matches.length >= limit) break
+    const rel = relative(vaultReal, item.file)
+    let text = ""
+    try { text = readFileSync(item.file, "utf8") } catch { continue }
+    if (!query || rel.toLowerCase().includes(query) || text.toLowerCase().includes(query)) {
+      matches.push({
+        path: rel,
+        modifiedAt: new Date(item.mtime).toISOString(),
+        snippet: truncate(text.replace(/\s+/g, " "), 220),
+      })
+    }
+  }
+  return { count: matches.length, notes: matches }
+}
+
+export function obsidianRead(vaultPath: string, args: Record<string, unknown>) {
+  const vaultReal = resolveObsidianVault(vaultPath)
+  const rel = typeof args.path === "string" ? args.path : ""
+  const full = resolveVaultNotePath(vaultReal, rel, false)
+  const content = readFileSync(full, "utf8")
+  return { path: relative(vaultReal, full), content: truncate(content) }
+}
+
+export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) {
+  const vaultReal = resolveObsidianVault(vaultPath)
+  const rel = typeof args.path === "string" ? args.path : ""
+  const content = typeof args.content === "string" ? args.content : ""
+  const mode = args.mode === "append" || args.mode === "overwrite" ? args.mode : "create"
+  const full = resolveVaultNotePath(vaultReal, rel, true)
+  const exists = existsSync(full)
+  if (mode === "create" && exists) {
+    throw new Error(`Note already exists: ${relative(vaultReal, full)}. Use mode="append" or "overwrite".`)
+  }
+  mkdirSync(dirname(full), { recursive: true })
+  if (mode === "append" && exists) {
+    const existing = readFileSync(full, "utf8")
+    const separator = existing.endsWith("\n") || !existing ? "" : "\n"
+    writeFileSync(full, `${existing}${separator}${content}`)
+  } else {
+    writeFileSync(full, content)
+  }
+  return { ok: true, path: relative(vaultReal, full), mode }
+}
+
+async function callMacTool(name: string, args: Record<string, unknown>) {
+  const cfg = readMacConnectors()
+  const enabledNames = new Set(enabledMacTools(cfg).map((t) => t.name))
+  if (!enabledNames.has(name)) {
+    return {
+      content: [{ type: "text", text: `Tool "${name}" is disabled in Personal Connectors. Ask the user to enable it in Profile → Connectors.` }],
+      isError: true,
+    }
+  }
+  let result: unknown
+  switch (name) {
+    case "mac_calendar_list_events": result = await calendarListEvents(args); break
+    case "mac_calendar_create_event": result = await calendarCreateEvent(args); break
+    case "mac_reminders_list": result = await remindersList(args); break
+    case "mac_reminders_create": result = await remindersCreate(args); break
+    case "mac_reminders_complete": result = await remindersComplete(args); break
+    case "mac_notes_search": result = await notesSearch(args); break
+    case "mac_notes_read": result = await notesRead(args); break
+    case "mac_notes_create": result = await notesCreate(args); break
+    case "mac_mail_list": result = await mailList(args); break
+    case "mac_mail_read": result = await mailRead(args); break
+    case "mac_mail_draft": result = await mailDraft(args); break
+    case "obsidian_search": result = obsidianSearch(cfg.obsidian.vaultPath, args); break
+    case "obsidian_read": result = obsidianRead(cfg.obsidian.vaultPath, args); break
+    case "obsidian_write": result = obsidianWrite(cfg.obsidian.vaultPath, args); break
+    default:
+      return { content: [{ type: "text", text: `Unknown connector tool: ${name}` }], isError: true }
+  }
+  return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
+}
+
+export function initPersonalMac(): void {
+  registerSessionToolProvider((cwd) => {
+    if (!isPersonalCwd(cwd)) return undefined
+    const cfg = readMacConnectors()
+    const tools = enabledMacTools(cfg)
+    if (!tools.length) return undefined
+    return {
+      server: SERVER,
+      appendSystemPrompt: buildMacPrompt(cfg),
+      mcp: async (message) => {
+        const id = message.id ?? 0
+        if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
+        if (message.method === "initialize") {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: message.params?.protocolVersion ?? "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: SERVER, version: "1.0.0" },
+            },
+          }
+        }
+        if (message.method === "tools/list") {
+          // Re-read config live so disabling a toggle takes effect immediately.
+          return { jsonrpc: "2.0", id, result: { tools: enabledMacTools(readMacConnectors()) } }
+        }
+        if (message.method === "tools/call") {
+          try {
+            const result = await callMacTool(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>)
+            return { jsonrpc: "2.0", id, result }
+          } catch (error) {
+            return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }
+          }
+        }
+        return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown method ${message.method}` } }
+      },
+    }
+  })
+}

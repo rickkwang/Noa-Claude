@@ -3,6 +3,7 @@ import { fetchMemory, fetchMemoryTopic, fetchSchedules, saveMemory, type MemoryF
 import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, SquarePen, User } from "../lib/icons"
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
+import { PersonalConnectorsSection } from "./PersonalConnectorsSection"
 import { nextLabel, scheduleProject } from "./SchedulePage"
 import { Segmented } from "./settings/controls"
 
@@ -68,7 +69,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
 }) {
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
   const [files, setFiles] = useState<MemoryFile[]>()
-  const [section, setSection] = useState<"identity" | "schedule">("identity")
+  const [section, setSection] = useState<"identity" | "connectors" | "schedule">("identity")
   const [selected, setSelected] = useState<MemoryFile["key"]>()
   // The file the memory index linked to, while one is open.
   const [topic, setTopic] = useState<string>()
@@ -232,9 +233,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                   value={section}
                   options={[
                     ["identity", "Identity"],
+                    ["connectors", "Connectors"],
                     ["schedule", "Schedule"],
                   ]}
-                  onChange={(next) => setSection(next as "identity" | "schedule")}
+                  onChange={(next) => setSection(next as "identity" | "connectors" | "schedule")}
                 />
               </div>
 
@@ -306,6 +308,8 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     </Group>
                   )}
                 </div>
+              ) : section === "connectors" ? (
+                <PersonalConnectorsSection open={open && section === "connectors"} />
               ) : (
                 <div className="mt-2 flex flex-col">
                   <Group title="Scheduled tasks">

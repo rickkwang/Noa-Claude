@@ -347,3 +347,51 @@ export async function startScheduleTask(request: { action: "run"; id: string } |
   if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
   return body
 }
+
+export interface MacConnectorConfig {
+  calendar: { read: boolean; write: boolean }
+  reminders: { read: boolean; write: boolean }
+  notes: { read: boolean; write: boolean }
+  mail: { read: boolean; draft: boolean }
+  obsidian: { read: boolean; write: boolean; vaultPath: string }
+}
+
+export interface PersonalMcpServerSummary {
+  name: string
+  type: "http" | "sse" | "stdio"
+  url?: string
+  headerKeys?: string[]
+  command?: string
+  args?: string[]
+  envKeys?: string[]
+}
+
+export interface PersonalConnectorsState {
+  platform: string
+  mac: MacConnectorConfig
+  mcpServers: PersonalMcpServerSummary[]
+}
+
+export type PersonalConnectorsRequest =
+  | { action: "set-mac"; connector: "calendar" | "reminders" | "notes"; patch: Partial<{ read: boolean; write: boolean }> }
+  | { action: "set-mac"; connector: "mail"; patch: Partial<{ read: boolean; draft: boolean }> }
+  | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: boolean; write: boolean; vaultPath: string }> }
+  | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
+  | { action: "remove-mcp"; name: string }
+
+export async function fetchPersonalConnectors(): Promise<PersonalConnectorsState> {
+  const response = await fetch("/api/personal/connectors")
+  if (!response.ok) throw new Error(`Could not load connectors (HTTP ${response.status})`)
+  return (await response.json()) as PersonalConnectorsState
+}
+
+export async function updatePersonalConnectors(request: PersonalConnectorsRequest): Promise<PersonalConnectorsState> {
+  const response = await fetch("/api/personal/connectors", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(request),
+  })
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  return body as PersonalConnectorsState
+}

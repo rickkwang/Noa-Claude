@@ -103,7 +103,17 @@ export function personalProjectInfo() {
 
 export function personalMcpConfigPath(): string | undefined {
   const file = join(personalDir(), "mcp.json")
-  return existsSync(file) ? file : undefined
+  if (!existsSync(file)) return undefined
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown }
+    const servers = parsed?.mcpServers
+    if (!servers || typeof servers !== "object" || Array.isArray(servers) || !Object.keys(servers).length) {
+      return undefined
+    }
+    return file
+  } catch {
+    return undefined
+  }
 }
 
 function readPromptSnippet(path: string): string {

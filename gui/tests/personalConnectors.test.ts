@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { personalMcpConfigPath } from "../server/personal"
+import { getPersonalConnectorsState, personalConnectorsAction } from "../server/personalConnectors"
+import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts } from "../server/personalMac"
+import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
+
+describe("personalConnectors & personalMac", () => {
+  let prevConfigDir: string | undefined
+  let tempRoot: string
+
+  beforeEach(() => {
+    prevConfigDir = process.env.CLAUDE_CONFIG_DIR
+    tempRoot = mkdtempSync(join(tmpdir(), "noa-personal-connectors-"))
+    process.env.CLAUDE_CONFIG_DIR = join(tempRoot, "config")
+  })
+
+  afterEach(() => {
+    if (prevConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = prevConfigDir
+    rmSync(tempRoot, { recursive: true, force: true })
+  })
+
+  test("defaults and set-mac toggles persist cleanly", () => {
+    const initial = getPersonalConnectorsState()
+    expect(initial.mac.calendar).toEqual({ read: true, write: false })
+    expect(initial.mac.mail).toEqual({ read: false, draft: false })
+    expect(initial.mcpServers).toEqual([])
+    expect(personalMcpConfigPath()).toBeUndefined()
+
+    const res = personalConnectorsAction({
+      action: "set-mac",
+      connector: "mail",
+      patch: { read: true, draft: true },
+    })
+    expect(res.status).toBe(200)
+    const updated = getPersonalConnectorsState()
+    expect(updated.mac.mail).toEqual({ read: true, draft: true })
+  })
+
+  test("upsert-mcp and remove-mcp manage mcp.json and redact secrets in summaries", () => {
+    const badName = personalConnectorsAction({
+      action: "upsert-mcp",
+      name: "bad name!",
+      config: { type: "http", url: "https://mcp.notion.com/mcp" },
+    })
+    expect(badName.status).toBe(400)
+
+    const badUrl = personalConnectorsAction({
+      action: "upsert-mcp",
+      name: "notion",
+      config: { type: "http", url: "file:///etc/passwd" },
+    })
+    expect(badUrl.status).toBe(400)
+
+    const added = personalConnectorsAction({
+      action: "upsert-mcp",
+      name: "notion",
+      config: {
+        type: "http",
+        url: "https://mcp.notion.com/mcp",
+        headers: { Authorization: "Bearer super-secret-token" },
+      },
+    })
+    expect(added.status).toBe(200)
+    expect(personalMcpConfigPath()).toBeTruthy()
+
+    const state = getPersonalConnectorsState()
+    expect(state.mcpServers).toEqual([
+      {
+        name: "notion",
+        type: "http",
+        url: "https://mcp.notion.com/mcp",
+        headerKeys: ["Authorization"],
+      },
+    ])
+    expect(JSON.stringify(state)).not.toContain("super-secret-token")
+
+    const removed = personalConnectorsAction({ action: "remove-mcp", name: "notion" })
+    expect(removed.status).toBe(200)
+    expect(getPersonalConnectorsState().mcpServers).toEqual([])
+    expect(personalMcpConfigPath()).toBeUndefined()
+  })
+
+  test("enabledMacTools gates tools by platform, toggle, and obsidian vaultPath", () => {
+    const cfg = getPersonalConnectorsState().mac
+    const darwinNames = enabledMacTools(cfg, "darwin").map((t) => t.name)
+    expect(darwinNames).toContain("mac_calendar_list_events")
+    expect(darwinNames).not.toContain("mac_calendar_create_event")
+    expect(darwinNames).not.toContain("mac_mail_list")
+    expect(darwinNames).not.toContain("obsidian_search")
+
+    const linuxNames = enabledMacTools({
+      ...cfg,
+      obsidian: { read: true, write: false, vaultPath: tempRoot },
+    }, "linux").map((t) => t.name)
+    expect(linuxNames).toEqual(["obsidian_search", "obsidian_read"])
+  })
+
+  test("obsidian tools read/write/search and block path or symlink escapes", () => {
+    const vault = join(tempRoot, "vault")
+    const outside = join(tempRoot, "outside.md")
+    mkdirSync(join(vault, "Daily"), { recursive: true })
+    writeFileSync(outside, "TOP SECRET")
+    symlinkSync(outside, join(vault, "leak.md"))
+
+    const created = obsidianWrite(vault, { path: "Daily/2026-11-29", content: "# Today\nHello", mode: "create" })
+    expect(created.path).toBe("Daily/2026-11-29.md")
+
+    expect(() => obsidianWrite(vault, { path: "Daily/2026-11-29.md", content: "dup", mode: "create" })).toThrow()
+
+    obsidianWrite(vault, { path: "Daily/2026-11-29.md", content: "More notes", mode: "append" })
+    const read = obsidianRead(vault, { path: "Daily/2026-11-29.md" })
+    expect(read.content).toBe("# Today\nHello\nMore notes")
+
+    const search = obsidianSearch(vault, { query: "More notes" })
+    expect(search.count).toBe(1)
+    expect(search.notes[0]?.path).toBe("Daily/2026-11-29.md")
+
+    expect(() => obsidianRead(vault, { path: "../outside.md" })).toThrow(/escapes/i)
+    expect(() => obsidianRead(vault, { path: "leak.md" })).toThrow(/escapes/i)
+  })
+
+  test("parseIsoParts keeps date-only strings in local calendar date without UTC shift", () => {
+    expect(parseIsoParts("2026-11-30")).toEqual(["2026", "11", "30", "0", "0", "0"])
+    expect(parseIsoParts("2026-11-30T14:35:00")).toEqual(["2026", "11", "30", "14", "35", "0"])
+    expect(() => parseIsoParts("2026-02-31")).toThrow(/invalid iso date/i)
+    expect(() => parseIsoParts("not-a-date")).toThrow(/invalid iso date/i)
+  })
+
+  test("splitShellArgs preserves quoted paths and escaped spaces", () => {
+    expect(splitShellArgs(`-y @scope/mcp "/Users/me/My Documents" 'a b' foo\\ bar`)).toEqual([
+      "-y",
+      "@scope/mcp",
+      "/Users/me/My Documents",
+      "a b",
+      "foo bar",
+    ])
+  })
+})
