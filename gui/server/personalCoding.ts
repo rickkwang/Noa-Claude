@@ -1,6 +1,6 @@
 // In-process SDK MCP server letting Personal Agent inspect Coding projects and dispatch coding threads.
 import { resolve } from "node:path"
-import { interruptSession, listAgentRuns, registerSessionToolProvider, sendToSession } from "./agents"
+import { interruptSession, listAgentRuns, registerSessionToolProvider, sendToSession, type ApproveAction } from "./agents"
 import { coordinatorSession } from "./coordinator"
 import { isPersonalCwd } from "./personal"
 import { listProjects, type ProjectInfo } from "./projects"
@@ -187,6 +187,7 @@ async function callCodingTool(
   personalSessionId: string,
   name: string,
   args: Record<string, unknown>,
+  approve: ApproveAction,
 ) {
   const defaultCwd = process.env.NOA_GUI_DEFAULT_CWD || cliRoot
 
@@ -229,6 +230,7 @@ async function callCodingTool(
       throw new Error("prompt cannot start with a slash command. Describe the coding task in plain language.")
     }
     const wantWorktree = args.worktree === true
+    await approve("Send this brief to Coding Agent?", { project: project.name, destination: project.path, content: prompt, worktree: wantWorktree })
     const repo = wantWorktree ? await branches(project.path) : undefined
     const unversioned = repo !== undefined && !(repo.isGit && repo.hasCommits)
     const cwd = repo && !unversioned
@@ -269,6 +271,7 @@ async function callCodingTool(
     if (message.startsWith("/")) {
       throw new Error("message cannot start with a slash command.")
     }
+    await approve("Send this follow-up to Coding Agent?", { project: project.name, thread: thread.title, destination: thread.cwd, content: message })
     await sendToSession(
       { cwd: thread.cwd, sessionId: thread.sessionId },
       frameDispatchedMessage(personalSessionId || "personal", message),
@@ -278,6 +281,7 @@ async function callCodingTool(
   }
 
   if (name === "coding_stop_thread") {
+    await approve("Stop this Coding Agent thread?", { project: project.name, thread: thread.title, destination: thread.cwd })
     const stopped = interruptSession(thread.sessionId)
     return { ok: true, stopped, project: project.name, sessionId: thread.sessionId, title: thread.title }
   }
@@ -291,7 +295,7 @@ export function initPersonalCoding(cliRoot: string): void {
     return {
       server: SERVER,
       appendSystemPrompt: CODING_PROMPT,
-      mcp: async (message) => {
+      mcp: async (message, approve) => {
         const id = message.id ?? 0
         if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
         if (message.method === "initialize") {
@@ -315,6 +319,7 @@ export function initPersonalCoding(cliRoot: string): void {
               sessionId,
               String(message.params?.name),
               (message.params?.arguments ?? {}) as Record<string, unknown>,
+              approve,
             )
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] } }
           } catch (error) {

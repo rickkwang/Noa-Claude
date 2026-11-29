@@ -58,7 +58,7 @@ function Fixture(){const [folder,setFolder]=useState(cwd),[tab,setTab]=useState(
  window.fixture={load:raw=>loadBrowser(folder,projectBrowser(folder).tabs[0],raw),keys:forwardedKeys,newTab:()=>{setNewTab(true);setTab('new')},open:()=>openBrowser(folder,target),folder:other=>setFolder(other?cwd+'/other':cwd),hide:()=>setOpen(false),show:()=>setOpen(true),menu:setMenu,theme:setTheme,width:setWidth,reply:()=>setState({...initialState,turns:[{role:'assistant',id:'reply',streaming:false,blocks:[{kind:'text',text:'Preview '+target+'reply'}]}]}),tabs:()=>projectBrowser(folder).tabs,terminal:()=>{const id=terminalTabs(cwd).ids[0];return id?terminalSession(cwd,id):null},closeTerminal:()=>{for(const id of terminalTabs(cwd).ids)closeTerminal(cwd,id)}};
  useEffect(()=>{const key=event=>{forwardedKeys.push({key:event.key,ctrl:event.ctrlKey,meta:event.metaKey});event.preventDefault()};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[]);
  useEffect(()=>{const open=event=>{if(event.detail.cwd===folder){setOpen(true);setNewTab(false);setTab('browser')}};window.addEventListener('noa:open-browser',open);return()=>window.removeEventListener('noa:open-browser',open)},[folder]);
- return <><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{display:'flex',height:'100vh',background:'var(--surface-page)',color:'var(--text-primary)'}}><main style={{flex:1,minWidth:0,padding:32,position:'relative'}}><h2>Build a local preview</h2><p>Run your app in the terminal. Open its address beside this conversation.</p><OutputContext.Provider value={{cwd:folder}}><Markdown text={'[Open local studio]('+target+')'}/></OutputContext.Provider><TerminalPanel cwd={cwd} open height={240} available={700} styleKey={theme} focusKey={0} onHeight={()=>{}} onHide={()=>{}} onDraggingChange={()=>{}} onMovedToRight={()=>{}}/></main><aside style={{width,display:open?'flex':'none',flexDirection:'column',borderLeft:'1px solid var(--border-default)'}}><RightPanel state={state} cwd={folder} open={open} tabs={tabs} onTabs={setTabs} newTab={newTab} onNewTab={setNewTab} tab={tab} onTab={value=>{if(['files','changes','subagents'].includes(value))setTabs(t=>t.includes(value)?t:[...t,value]);setTab(value)}} onStopTask={()=>{}} onBottomTerminal={()=>{}} onReference={()=>{}} workspaceRefreshKey={0}/></aside></div>{menu&&<PopupMenu anchor={{left:innerWidth-240,top:130,bottom:100}} label="Preview test menu" onClose={()=>setMenu(false)} entries={[{label:'Menu stays above the preview',onSelect:()=>{}}]}/>}</>
+ return <><ThemeInjector settings={{...defaultSettings,appearance:{...defaultSettings.appearance,theme}}}/><div style={{display:'flex',height:'100vh',background:'var(--surface-page)',color:'var(--text-primary)'}}><main style={{flex:1,minWidth:0,padding:32,position:'relative'}}><h2>Build a local preview</h2><p>Run your app in the terminal. Open its address beside this conversation.</p><OutputContext.Provider value={{cwd:folder}}><Markdown text={'[Open local studio]('+target+')'}/></OutputContext.Provider><TerminalPanel cwd={cwd} open height={240} available={700} styleKey={theme} focusKey={0} onHeight={()=>{}} onHide={()=>{}} onDraggingChange={()=>{}} onMovedToRight={()=>{}}/></main><aside style={{width,display:open?'flex':'none',flexDirection:'column',borderLeft:'1px solid var(--border-default)'}}><RightPanel state={state} cwd={folder} open={open} tabs={tabs} onTabs={setTabs} newTab={newTab} onNewTab={setNewTab} tab={tab} onTab={value=>{if(['files','changes','subagents'].includes(value))setTabs(t=>t.includes(value)?t:[...t,value]);setTab(value)}} onStopTask={()=>{}} onBottomTerminal={()=>{}} onReference={()=>{}} workspaceRefreshKey={0} sessions={[]} onSelectSession={()=>{}} sideChat={{key:'fixture',ready:false,draftKey:'fixture',request:async()=>{throw Error('No side chat in preview fixture')},focusKey:0}}/></aside></div>{menu&&<PopupMenu anchor={{left:innerWidth-240,top:130,bottom:100}} label="Preview test menu" onClose={()=>setMenu(false)} entries={[{label:'Menu stays above the preview',onSelect:()=>{}}]}/>}</>
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `)
@@ -74,6 +74,7 @@ app.commandLine.appendSwitch('host-rules','MAP public.test 127.0.0.1:'+${JSON.st
 ipcMain.handle('noa:set-sidebar-translucency',()=>{});const external=[];shell.openExternal=async url=>{external.push(url)};
 app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show:true,webPreferences:{sandbox:true,contextIsolation:true,preload:${source('electron/preload.cjs')},backgroundThrottling:false}});
  win.webContents.on('did-navigate',close);
+ win.webContents.on('console-message',(event)=>{if(event.level==='error')console.error('Renderer:',event.message)});
  win.webContents.setWindowOpenHandler(({url})=>{external.push(url);return {action:'deny'}});
  const evaluate=async code=>{try{return await win.webContents.executeJavaScript(code)}catch(error){console.error('Failed renderer expression:',code);throw error}},checks={},check=name=>{checks[name]=true;console.log('PASS '+name)};
  const wait=async(fn,label)=>{const deadline=Date.now()+12000;while(!await fn()){if(Date.now()>deadline)throw Error('Timed out: '+label);await new Promise(r=>setTimeout(r,40))}};
@@ -113,6 +114,42 @@ app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show
   check('native page follows a window resize before the renderer reports and settles on the panel')}
  await guest().executeJavaScript('document.getElementById("next").click()',true);await wait(()=>guest().getURL().endsWith('/next'),'navigation');await wait(()=>evaluate('!document.querySelector(".noa-browser-toolbar button").disabled'),'back enabled');await click('[aria-label="Go back"]');await wait(()=>guest().getURL()===${JSON.stringify(target)},'back');await click('[aria-label="Go forward"]');await wait(()=>guest().getURL().endsWith('/next'),'forward');check('back and forward track native history');
  const id=await evaluate('window.fixture.tabs()[0].id');
+ const fixtureCwd=${JSON.stringify(temporary)};
+ await assert.rejects(close.execute('browser.snapshot',{cwd:fixtureCwd+'/other',tabId:id}),/not available in the current workspace/);
+ await assert.rejects(close.execute('browser.screenshot',{cwd:fixtureCwd+'/other',tabId:id}),/not available in the current workspace/);
+ await assert.rejects(close.execute('browser.interact',{cwd:fixtureCwd+'/other',tabId:id,action:'reload'}),/not available in the current workspace/);
+ await guest().executeJavaScript('document.getElementById("field").removeAttribute("aria-label");document.getElementById("field").value="SYNTHETIC_FORM_VALUE"');
+ const snap=await close.execute('browser.snapshot',{cwd:fixtureCwd,tabId:id});
+ assert.ok(!JSON.stringify(snap).includes('SYNTHETIC_FORM_VALUE'));
+ const counterRef=snap.interactive.find(item=>item.tag==='button').ref;
+ const action={cwd:fixtureCwd,tabId:id,action:'click',ref:counterRef};
+ await assert.rejects(close.execute('browser.interact',action),/requires approval/);
+ const firstApproval={...action,approvalId:crypto.randomUUID()};
+ const initialCounter=Number(await guest().executeJavaScript('document.getElementById("counter").textContent'));
+ await close.execute('browser.prepare',firstApproval);
+ assert.equal(Number(await guest().executeJavaScript('document.getElementById("counter").textContent')),initialCounter);
+ await close.execute('browser.interact',firstApproval);
+ await assert.rejects(close.execute('browser.interact',firstApproval),/target changed/);
+ assert.equal(Number(await guest().executeJavaScript('document.getElementById("counter").textContent')),initialCounter+1);
+ const staleApproval={...action,approvalId:crypto.randomUUID()};
+ await close.execute('browser.prepare',staleApproval);
+ await guest().executeJavaScript('document.getElementById("counter").outerHTML=document.getElementById("counter").outerHTML;void 0');
+ await assert.rejects(close.execute('browser.interact',staleApproval),/target changed/);
+ assert.equal(Number(await guest().executeJavaScript('document.getElementById("counter").textContent')),initialCounter+1);
+ check('agent browser checks tab ownership, omits form values, and executes only a fresh approved element once');
+ const formMarkup=${JSON.stringify(`<form id="agent-form" onsubmit="event.preventDefault();this.dataset.saved='yes'"><input name="test" aria-label="Form note"><button>Save form</button></form>`)};
+ await guest().executeJavaScript('document.body.insertAdjacentHTML("beforeend",'+JSON.stringify(formMarkup)+');void 0');
+ const formSnap=await close.execute('browser.snapshot',{cwd:fixtureCwd,tabId:id});
+ const fieldRef=formSnap.interactive.find(item=>item.label==='Form note').ref;
+ const submitRef=formSnap.interactive.find(item=>item.label==='Save form').ref;
+ const fill={...action,action:'type',ref:fieldRef,text:'safe draft',approvalId:crypto.randomUUID()};
+ await assert.rejects(close.execute('browser.prepare',{...fill,submit:true}),/submit this form directly/);
+ await assert.rejects(close.execute('browser.prepare',{...action,ref:submitRef,approvalId:crypto.randomUUID()}),/submit this form directly/);
+ await close.execute('browser.prepare',fill);
+ await close.execute('browser.interact',fill);
+ assert.deepEqual(await guest().executeJavaScript('(()=>{const form=document.getElementById("agent-form");return [form.elements.test.value,!!form.dataset.saved]})()'),['safe draft',false]);
+ await guest().executeJavaScript('document.getElementById("agent-form").remove();void 0');
+ check('agent can fill a form after approval and leaves the final submission to the user');
 
  const failures=[];
  const regression=async(name,run)=>{await evaluate('window.noaDesktop.preview.command('+JSON.stringify({action:'navigate',id,url:${JSON.stringify(target)}})+')');await wait(async()=>!guest().isLoading()&&await evaluate('!window.fixture.tabs()[0].error'),'regression reset');try{await run();check(name)}catch(error){failures.push(name+': '+error.message);console.error('FAIL '+name,error.message)}};

@@ -396,11 +396,13 @@ body {
 /* Settings dialog tokens ride the global contrast-driven tiers: fills are the hover/pressed washes, rows are split by
    the light border tier, secondary and muted text are the text tiers; fields are a half-white well (a dark well in
    dark) with a 1px inset ring in the border tier. */
+:root,
 [data-settings-surface="true"] {
   --settings-fill-hover: var(--fill-hover);
   --settings-fill-active: var(--fill-active);
   --settings-switch-off: rgba(11,11,11,0.15);
 }
+[data-theme="dark"],
 [data-theme="dark"] [data-settings-surface="true"] {
   --settings-switch-off: color-mix(in srgb, var(--text-primary) 18%, transparent);
 }

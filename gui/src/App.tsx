@@ -94,7 +94,7 @@ import { SearchDialog } from "./components/SearchDialog"
 import { matchesShortcut } from "./lib/shortcuts"
 import { rateLimitKey } from "./components/RateLimitNotice"
 import type { AppSettings } from "./types"
-import { ListDetails, SidebarClosed, SidebarOpen, X } from "./lib/icons"
+import { ListDetails, SidebarClosed, SidebarOpen, User, X } from "./lib/icons"
 
 // Noa's default layout widths.
 const SIDEBAR_DEFAULT_WIDTH = 340
@@ -1848,6 +1848,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
           <div className="flex items-center gap-0.5">
+            {appMode === "personal" && (
+              <button
+                type="button"
+                title="Agent profile"
+                aria-label="Agent profile"
+                aria-pressed={profileOpen}
+                onClick={() => setProfile(profileOpen ? undefined : "open")}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
+              >
+                <User size={16} />
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleOverview}

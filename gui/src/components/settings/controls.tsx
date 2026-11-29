@@ -227,16 +227,22 @@ export function Select({
 // A track with one thumb that slides to the selected segment. Options with an icon render icon-only.
 export function Segmented({ value, options, onChange, fullWidth = false }: { value: string; options: [string, string, ReactNode?][]; onChange: (value: string) => void; fullWidth?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null)
+  const prevValueRef = useRef(value)
+  const [thumb, setThumb] = useState<{ left: number; width: number; animate: boolean } | null>(null)
   useLayoutEffect(() => {
     const root = ref.current
     if (!root) return
-    const measure = () => {
+    const measure = (animate: boolean) => {
       const active = root.querySelector<HTMLElement>("[aria-pressed=true]")
-      setThumb(active ? { left: active.offsetLeft, width: active.offsetWidth } : null)
+      if (!active) return setThumb(null)
+      const rootRect = root.getBoundingClientRect()
+      const activeRect = active.getBoundingClientRect()
+      setThumb({ left: activeRect.left - rootRect.left, width: activeRect.width, animate })
     }
-    measure()
-    const observer = new ResizeObserver(measure)
+    const valueChanged = prevValueRef.current !== value
+    prevValueRef.current = value
+    measure(valueChanged)
+    const observer = new ResizeObserver(() => measure(false))
     observer.observe(root)
     return () => observer.disconnect()
   }, [value, options])
@@ -245,7 +251,7 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
       {thumb && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute bottom-px left-0 top-px rounded-[9px] bg-[var(--bg-card,#fff)] shadow-[inset_0_0_0_1px_var(--border-default),0_1px_2px_rgb(0_0_0/0.05)] transition-[transform,width] duration-150 ease-out"
+          className={`pointer-events-none absolute bottom-px left-0 top-px rounded-[9px] bg-[var(--bg-card,#fff)] shadow-[inset_0_0_0_1px_var(--border-default),0_1px_2px_rgb(0_0_0/0.05)] ${thumb.animate ? "transition-[transform,width] duration-150 ease-out" : ""}`}
           style={{ width: thumb.width, transform: `translateX(${thumb.left}px)` }}
         />
       )}

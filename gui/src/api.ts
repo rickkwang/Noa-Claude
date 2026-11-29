@@ -302,6 +302,17 @@ export type ScheduleFrequency =
   | { kind: "weekly"; time: string; weekday: number }
   | { kind: "cron"; cron: string }
 
+export interface ScheduleRun {
+  id: string
+  sessionId?: string
+  cwd?: string
+  trigger: "manual" | "schedule"
+  startedAt: number
+  finishedAt?: number
+  state: "starting" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted" | "skipped"
+  error?: string
+}
+
 export interface ScheduledTask {
   id: string
   name: string
@@ -317,6 +328,7 @@ export interface ScheduledTask {
   lastError?: string
   unreadRuns?: number
   autoPaused?: boolean
+  runs?: ScheduleRun[]
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
   summary: string
   nextRunAt?: number

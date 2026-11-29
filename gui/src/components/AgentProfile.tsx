@@ -4,7 +4,7 @@ import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, SquarePen, User } from
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
 import { PersonalConnectorsSection } from "./PersonalConnectorsSection"
-import { nextLabel, scheduleProject } from "./SchedulePage"
+import { isScheduleRunActive, latestScheduleRun, nextLabel, scheduleProject, scheduleRunLabel } from "./SchedulePage"
 import { Segmented } from "./settings/controls"
 
 const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typeof BookOpen }> = {
@@ -114,7 +114,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     let stale = false
     const load = () => void fetchSchedules().then((next) => { if (!stale) setSchedules(next) }, () => {})
     load()
-    const timer = open ? setInterval(load, 30_000) : undefined
+    const timer = open ? setInterval(load, 5_000) : undefined
     window.addEventListener("focus", load)
     return () => { stale = true; clearInterval(timer); window.removeEventListener("focus", load) }
   }, [open, covered, refreshKey])
@@ -284,6 +284,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                       ))}
                     </Group>
                   )}
+
+                  <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)] opacity-80">
+                    Stored on this device. Relevant context is sent to your model provider.
+                  </p>
                 </div>
               ) : section === "connectors" ? (
                 <PersonalConnectorsSection open={open && section === "connectors"} />
@@ -295,17 +299,25 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                         No scheduled tasks yet. Create one to run daily summaries, briefings, or recurring checks automatically.
                       </div>
                     ) : (
-                      orderedSchedules.map((task) => (
-                        <Row
+                      orderedSchedules.map((task) => {
+                        const latest = latestScheduleRun(task)
+                        const scheduleWhen = task.enabled && task.nextRunAt ? `next ${nextLabel(task.nextRunAt)}` : task.enabled ? task.summary : "Paused"
+                        const detail = task.lastError
+                          ?? (latest && (isScheduleRunActive(latest) || latest.state === "failed")
+                            ? scheduleRunLabel(latest)
+                            : latest
+                              ? `${scheduleRunLabel(latest)} · ${scheduleWhen}`
+                              : scheduleWhen)
+                        return <Row
                           key={task.id}
                           data-schedule-row=""
                           icon={Clock}
                           title={task.name}
-                          failed={!!task.lastError}
-                          detail={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? (task.enabled && task.nextRunAt ? nextLabel(task.nextRunAt) : task.enabled ? task.summary : "Paused")}`}
+                          failed={!!task.lastError || latest?.state === "failed"}
+                          detail={`${scheduleProject(projects, task.cwd)} · ${detail}`}
                           onClick={onOpenSchedule}
                         />
-                      ))
+                      })
                     )}
                     <Row title="Manage all schedules" onClick={onOpenSchedule} />
                   </Group>

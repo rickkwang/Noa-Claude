@@ -39,16 +39,31 @@ export function PermissionCard({ permission, onAnswer, draft, onDraftChange }: P
   return <ToolPermissionCard permission={permission} onAnswer={onAnswer} />
 }
 
+function describeBrowserTarget(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (typeof record.tag !== "string" || !record.tag) return undefined
+  const tags: Record<string, string> = { a: "Link", button: "Button", input: "Input", textarea: "Text area", select: "Select" }
+  const kind = tags[record.tag.toLowerCase()] ?? record.tag.toLowerCase()
+  const label = typeof record.label === "string" ? record.label.trim() : ""
+  const href = typeof record.href === "string" ? record.href.trim() : ""
+  const parts = [kind]
+  if (label) parts.push(`“${label}”`)
+  if (href && href !== label) parts.push(`(${href})`)
+  return parts.join(" ")
+}
+
 function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
   const canRemember = permission.suggestions.length > 0
+  const isPersonalApproval = permission.toolName === "Personal Agent"
   const rememberLabel = permissionRememberLabel(permission.suggestions)
   const [submitting, setSubmitting] = useState<"allow" | "remember" | "deny">()
   const cardRef = useRef<HTMLElement>(null)
   const allowRef = useRef<HTMLButtonElement>(null)
   const optionsRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
-    if (!document.activeElement?.closest("input, textarea, select, option, [role=combobox], [contenteditable]")) allowRef.current?.focus()
-  }, [permission.requestId])
+    if (!isPersonalApproval && !document.activeElement?.closest("input, textarea, select, option, [role=combobox], [contenteditable]")) allowRef.current?.focus()
+  }, [permission.requestId, isPersonalApproval])
   useEffect(() => {
     const close = (event: MouseEvent) => {
       const options = optionsRef.current
@@ -65,6 +80,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
     const onKey = (event: KeyboardEvent) => {
       if (submitting || event.repeat || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       if (event.key !== "Enter" && event.key !== "Escape") return
+      if (isPersonalApproval && event.key === "Enter") return
       if (document.querySelector("[data-tool-approval]") !== cardRef.current) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, select, option, [role=combobox], [contenteditable], [role=dialog], [role=menu]") || (document.querySelector("dialog[open]") || (event.key === "Escape" && document.querySelector("[data-approval-diff-preview]")))) return
@@ -75,7 +91,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [permission.requestId, submitting, onAnswer])
+  }, [permission.requestId, submitting, onAnswer, isPersonalApproval])
 
   const description = permission.description ?? (typeof permission.input.description === "string" ? permission.input.description : undefined)
   const properties = Object.entries(permission.input).filter(([key, value]) => !["command", "file_path", "old_string", "new_string", "plan", "questions"].includes(key) && (key !== "description" || value !== description))
@@ -114,12 +130,31 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         )}
         {!!properties.length && (
           <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[length:var(--font-text-md-size)]">
-            {properties.map(([key, value]) => (
-              <div key={key} className="contents">
-                <dt className="text-[var(--sidebar-text-muted)]">{key.replace(/_/g, " ")}</dt>
-                <dd className="m-0 min-w-0">{key === "content" || typeof value === "object" || String(value).length > 120 ? <details><summary className="cursor-pointer break-words">{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}</summary><pre className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--code-font-size)] leading-[max(1.5em,20px)]">{formatValue(value)}</pre></details> : formatValue(value)}</dd>
-              </div>
-            ))}
+            {properties.map(([key, value]) => {
+              const targetSummary = key === "target" ? describeBrowserTarget(value) : undefined
+              const shortInlineContent = key === "content" && typeof value === "string" && value.length <= 120 && !value.includes("\n")
+              return (
+                <div key={key} className="contents">
+                  <dt className="text-[var(--sidebar-text-muted)]">{key.replace(/_/g, " ")}</dt>
+                  <dd className="m-0 min-w-0 break-words">
+                    {targetSummary ? (
+                      <>
+                        <span>{targetSummary}</span>
+                        <details className="mt-0.5 text-caption text-[var(--sidebar-text-muted)]">
+                          <summary className="cursor-pointer hover:text-[var(--text-primary)]">Element details</summary>
+                          <pre className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--code-font-size)] leading-[max(1.5em,20px)] text-[var(--text-secondary)]">{formatValue(value)}</pre>
+                        </details>
+                      </>
+                    ) : (!shortInlineContent && key === "content") || typeof value === "object" || String(value).length > 120 ? (
+                      <details>
+                        <summary className="cursor-pointer break-words">{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}</summary>
+                        <pre className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--code-font-size)] leading-[max(1.5em,20px)]">{formatValue(value)}</pre>
+                      </details>
+                    ) : formatValue(value)}
+                  </dd>
+                </div>
+              )
+            })}
           </dl>
         )}
       </div>
@@ -153,8 +188,8 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         <div className="flex">
           <button
             ref={allowRef}
-            aria-keyshortcuts="Enter"
-            title="Allow once (Enter)"
+            aria-keyshortcuts={isPersonalApproval ? undefined : "Enter"}
+            title={isPersonalApproval ? "Allow once" : "Allow once (Enter)"}
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}

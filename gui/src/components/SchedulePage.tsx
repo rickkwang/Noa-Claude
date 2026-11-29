@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react"
-import { fetchSchedules, scheduleAction, startScheduleTask, type ProjectInfo, type ScheduleFrequency, type ScheduledTask } from "../api"
-import { ArrowUpDown, ChevronDown, ChevronLeft, Filter, Folder, MessageCircle, MoreHorizontal, Search, Settings } from "../lib/icons"
+import { fetchSchedules, scheduleAction, startScheduleTask, type ProjectInfo, type ScheduleFrequency, type ScheduleRun, type ScheduledTask } from "../api"
+import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Filter, Folder, MessageCircle, MoreHorizontal, Search, Settings } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "./PopupMenu"
 import { Row, Section, Toggle, fieldInput, primaryButton } from "./settings/controls"
@@ -63,6 +63,21 @@ export function nextLabel(ms: number): string {
   return days <= 0 ? `today at ${time}` : days === 1 ? `tomorrow at ${time}` : `${when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${time}`
 }
 
+const RUN_LABELS: Record<ScheduleRun["state"], string> = {
+  starting: "Starting", running: "Running", waiting: "Waiting for approval or input", succeeded: "Succeeded",
+  failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted", skipped: "Skipped",
+}
+
+export function isScheduleRunActive(run: ScheduleRun): boolean {
+  return run.state === "starting" || run.state === "running" || run.state === "waiting"
+}
+
+export function latestScheduleRun(task: ScheduledTask): ScheduleRun | undefined {
+  return task.runs?.find(isScheduleRunActive) ?? task.runs?.[0]
+}
+
+export const scheduleRunLabel = (run: ScheduleRun) => RUN_LABELS[run.state]
+
 export const scheduleProject = (projects: ProjectInfo[], cwd: string) => projects.find((project) => project.path === cwd || project.sources.includes(cwd))?.name ?? cwd.split("/").pop() ?? cwd
 
 // A native select with the chevron drawn over it; `width` sizes the wrapper and the select fills it.
@@ -120,7 +135,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const refresh = useCallback(() => fetchSchedules().then(setTasks, (e: Error) => setError(e.message)), [])
   useEffect(() => {
     refresh()
-    const timer = setInterval(refresh, 30_000)
+    const timer = setInterval(refresh, 5_000)
     return () => clearInterval(timer)
   }, [refresh])
 
@@ -276,35 +291,101 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
         <p className="m-0 py-6 text-center text-chat-sm text-[var(--sidebar-text-muted)]">{filter.trim() ? `No scheduled tasks match “${filter.trim()}”` : "No scheduled tasks match this filter."}</p>
       ) : (
         <Section>
-          {shown.map((task) => (
-            <Row
-              key={task.id}
-              label={task.name}
-              description={
-                <>
-                  {task.summary} · {projectName(task.cwd)}
-                  {task.enabled && task.nextRunAt ? ` · next ${nextLabel(task.nextRunAt)}` : task.frequency.kind !== "manual" && !task.enabled ? " · off" : ""}
-                  {task.lastError ? <span className="text-[var(--text-danger)]"> · {task.lastError}</span> : null}
-                  {task.lastRunAt && !task.lastError && task.lastSessionId ? (
-                    <> · <button type="button" className="underline-offset-2 hover:text-[var(--text-primary)] hover:underline" onClick={() => onOpenTask(task.cwd, task.lastSessionId!)}>ran {ago(task.lastRunAt)}</button></>
-                  ) : null}
-                </>
-              }
-            >
-              <div className="flex items-center gap-2">
-                {task.frequency.kind !== "manual" && <Toggle checked={task.enabled} label={`${task.enabled ? "Turn off" : "Turn on"} ${task.name}`} onChange={(enabled) => mutate(scheduleAction({ action: "update", id: task.id, enabled }))} />}
-                <button
-                  type="button"
-                  aria-label={`Actions for ${task.name}`}
-                  aria-haspopup="menu"
-                  onClick={(e) => setMenu({ task, anchor: anchorBelow(e.currentTarget), trigger: e.currentTarget })}
-                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]"
+          {shown.map((task) => {
+            const latest = latestScheduleRun(task)
+            return (
+              <div key={task.id}>
+                <Row
+                  label={task.name}
+                  description={
+                    <>
+                      {task.summary} · {projectName(task.cwd)}
+                      {task.enabled && task.nextRunAt ? ` · next ${nextLabel(task.nextRunAt)}` : task.frequency.kind !== "manual" && !task.enabled ? " · off" : ""}
+                      {task.lastError && task.lastError !== latest?.error && <span className="text-[var(--text-danger)]"> · {task.lastError}</span>}
+                      {latest && (
+                        <>
+                          {" · "}
+                          {latest.sessionId ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenTask(latest.cwd ?? task.cwd, latest.sessionId!)}
+                              className={`cursor-pointer underline-offset-2 hover:underline ${
+                                latest.state === "failed"
+                                  ? "text-[var(--text-danger)]"
+                                  : isScheduleRunActive(latest)
+                                    ? "font-medium text-[var(--text-primary)]"
+                                    : "hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              {scheduleRunLabel(latest)}{!isScheduleRunActive(latest) ? ` ${ago(latest.startedAt)}` : ""}
+                            </button>
+                          ) : (
+                            <span className={latest.state === "failed" ? "text-[var(--text-danger)]" : undefined}>
+                              {scheduleRunLabel(latest)}{!isScheduleRunActive(latest) ? ` ${ago(latest.startedAt)}` : ""}
+                            </span>
+                          )}
+                        </>
+                      )}
+                      {!latest && task.lastRunAt && !task.lastError && task.lastSessionId && (
+                        <> · <button type="button" className="cursor-pointer underline-offset-2 hover:text-[var(--text-primary)] hover:underline" onClick={() => onOpenTask(task.cwd, task.lastSessionId!)}>Result unknown · {ago(task.lastRunAt)}</button></>
+                      )}
+                    </>
+                  }
                 >
-                  <MoreHorizontal size={16} />
-                </button>
+                  <div className="flex items-center gap-2">
+                    {task.frequency.kind !== "manual" && <Toggle checked={task.enabled} label={`${task.enabled ? "Turn off" : "Turn on"} ${task.name}`} onChange={(enabled) => mutate(scheduleAction({ action: "update", id: task.id, enabled }))} />}
+                    <button
+                      type="button"
+                      aria-label={`Actions for ${task.name}`}
+                      aria-haspopup="menu"
+                      onClick={(e) => setMenu({ task, anchor: anchorBelow(e.currentTarget), trigger: e.currentTarget })}
+                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <MoreHorizontal size={16} />
+                    </button>
+                  </div>
+                </Row>
+                {!!task.runs?.length && (
+                  <details className="group px-4 pb-3 text-caption text-[var(--sidebar-text-muted)]">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+                      <ChevronRight size={12} className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
+                      <span>Run history ({task.runs.length})</span>
+                    </summary>
+                    <ul className="mt-2 mb-0 flex list-none flex-col gap-1.5 border-t border-[var(--divider-subtle)] pt-2 pl-0">
+                      {task.runs.map(run => (
+                        <li key={run.id} className="break-words">
+                          <div className="flex flex-wrap items-baseline gap-x-1.5">
+                            {run.sessionId ? (
+                              <button
+                                type="button"
+                                className={`cursor-pointer underline-offset-2 hover:underline ${
+                                  run.state === "failed"
+                                    ? "text-[var(--text-danger)]"
+                                    : isScheduleRunActive(run)
+                                      ? "font-medium text-[var(--text-primary)]"
+                                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                }`}
+                                onClick={() => onOpenTask(run.cwd ?? task.cwd, run.sessionId!)}
+                              >
+                                {scheduleRunLabel(run)}
+                              </button>
+                            ) : (
+                              <span className={run.state === "failed" ? "text-[var(--text-danger)]" : undefined}>{scheduleRunLabel(run)}</span>
+                            )}
+                            <span>·</span>
+                            <span>{run.trigger === "manual" ? "Manual" : "Scheduled"}</span>
+                            <span>·</span>
+                            <span className="tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
+                          </div>
+                          {run.error && <span className="mt-0.5 block text-[var(--text-danger)]">{run.error}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
-            </Row>
-          ))}
+            )
+          })}
         </Section>
       )}
       {menu && (

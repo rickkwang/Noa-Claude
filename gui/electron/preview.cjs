@@ -229,9 +229,71 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
   }
 
   function findPageFor(cwd, tabId) {
-    if (tabId && pages.has(tabId)) return pages.get(tabId)
+    if (tabId !== undefined) {
+      const page = pages.get(tabId)
+      if (!page || page.cwd !== cwd || page.view.webContents.isDestroyed()) throw new Error('This browser tab is not available in the current workspace.')
+      return page
+    }
     const matching = [...pages.values()].filter(p => p.cwd === cwd && !p.view.webContents.isDestroyed())
     return matching[matching.length - 1]
+  }
+
+  function browserActionInPage(contents, action) {
+    // Keep approval targets in an isolated world so the page cannot replace the stored element or arguments.
+    return contents.executeJavaScriptInIsolatedWorld(1001, [{ code: `(() => {
+      const request = ${JSON.stringify(action)};
+      const pending = globalThis.noaPendingActions ??= new Map();
+      for (const [id, item] of pending) if (item.expires < Date.now()) pending.delete(id);
+      const describe = element => ({
+        tag: element.tagName,
+        label: (element.innerText || element.getAttribute('aria-label') || element.getAttribute('placeholder') || '').trim().slice(0, 160),
+        href: element.href || '',
+        form: element.formAction && element.hasAttribute('formaction') ? element.formAction : element.form?.action || '',
+        method: element.formMethod && element.hasAttribute('formmethod') ? element.formMethod : element.form?.method || '',
+        type: element.type || '',
+      });
+      const isFormControl = element => {
+        const control = element.closest('button, input, select, textarea');
+        return !!(element.closest('form') || control?.form ||
+          (control?.hasAttribute('type') && ['submit', 'image'].includes(control.type)));
+      };
+      const submitsFormError = { error: 'Review and submit this form directly in the browser.' };
+      if (request.prepare) {
+        const element = document.querySelector('[data-noa-ref="' + request.ref + '"]');
+        if (!element || !element.getClientRects().length) return { error: 'Element not found. Run browser_snapshot again.' };
+        if (request.submit || (request.action === 'click' && isFormControl(element))) return submitsFormError;
+        if (request.action === 'type' && element.type === 'password') return { error: 'Enter passwords directly in the browser.' };
+        const target = describe(element);
+        pending.set(request.id, { element, target, url: location.href, request, expires: Date.now() + 900000 });
+        return { url: location.href, title: document.title, target };
+      }
+      const item = pending.get(request.id);
+      pending.delete(request.id);
+      if (request.cancel) return {};
+      const targetStillMatches = () => item && item.element.isConnected && item.element.getClientRects().length &&
+        item.url === location.href && JSON.stringify(describe(item.element)) === JSON.stringify(item.target);
+      const staleTargetError = { error: 'The browser target changed. Run browser_snapshot and request approval again.' };
+      if (!targetStillMatches()) return staleTargetError;
+      const element = item.element;
+      element.scrollIntoView({ block: 'center', behavior: 'instant' });
+      element.focus?.();
+      // Focus handlers run synchronously and can change the control or associate it with a form.
+      if (!targetStillMatches()) return staleTargetError;
+      if (item.request.action === 'click') {
+        if (isFormControl(element)) return submitsFormError;
+        element.click();
+      } else {
+        if ('value' in element) {
+          element.value = item.request.text;
+          element.dispatchEvent(new Event('input', { bubbles: true }));
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        } else if (element.isContentEditable) {
+          element.textContent = item.request.text;
+          element.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+      return { ok: true };
+    })()` }], true)
   }
 
   async function executeAction(method, params = {}) {
@@ -239,11 +301,21 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     if (!win || win.isDestroyed()) throw new Error('Desktop window is not available.')
     const cwd = typeof params.cwd === 'string' ? params.cwd : ''
     if (!cwd) throw new Error('Missing workspace cwd.')
+    const tabId = typeof params.tabId === 'string' && params.tabId.trim() ? params.tabId.trim() : undefined
 
     if (method === 'browser.open') {
       const url = allowed(params.url)
       if (!url || isPrivate(url)) throw new Error('Agent browser_open only allows public HTTP or HTTPS URLs.')
-      let page = findPageFor(cwd, typeof params.tabId === 'string' ? params.tabId : undefined)
+      let page
+      if (tabId !== undefined) {
+        const existing = pages.get(tabId)
+        if (existing) {
+          if (existing.cwd !== cwd) throw new Error('This browser tab is not available in the current workspace.')
+          if (!existing.view.webContents.isDestroyed()) page = existing
+        }
+      } else {
+        page = findPageFor(cwd, undefined)
+      }
       if (!page) page = createViewPage(win, randomUUID(), url, cwd)
       navigate(page, url)
       win.webContents.send('noa:preview-agent-open', { id: page.id, cwd, url })
@@ -252,7 +324,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       return { tabId: page.id, url: page.url, title: page.view.webContents.getTitle(), error: page.error }
     }
 
-    const page = findPageFor(cwd, typeof params.tabId === 'string' ? params.tabId : undefined)
+    const page = findPageFor(cwd, tabId)
     if (!page || page.view.webContents.isDestroyed()) throw new Error('No open browser tab. Call browser_open first.')
     const contents = page.view.webContents
 
@@ -269,13 +341,24 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
         const interactive = nodes.map((el, i) => {
           const ref = 'e' + (i + 1);
           el.setAttribute('data-noa-ref', ref);
-          const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.value || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
+          const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').trim().replace(/\\s+/g, ' ').slice(0, 80);
           return { ref, tag: el.tagName.toLowerCase(), role: el.getAttribute('role') || undefined, label, href: el.getAttribute('href') || undefined };
         });
         const text = (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 12000);
         return { url: location.href, title: document.title, text, interactive };
       })()`, true)
       return { tabId: page.id, ...snap }
+    }
+
+    if (method === 'browser.prepare' || method === 'browser.cancel') {
+      const id = String(params.approvalId ?? '')
+      if (!/^[\da-f-]{36}$/.test(id)) throw new Error('Invalid browser approval ID.')
+      if (method === 'browser.cancel') return browserActionInPage(contents, { id, cancel: true })
+      const ref = typeof params.ref === 'string' ? params.ref : ''
+      if (!/^e\d+$/.test(ref) || !['click', 'type'].includes(params.action)) throw new Error('Provide a browser_snapshot element ref and a click or type action.')
+      const result = await browserActionInPage(contents, { id, prepare: true, ref, action: params.action, text: String(params.text ?? ''), submit: params.submit === true })
+      if (result?.error) throw new Error(result.error)
+      return { ...result, tabId: page.id }
     }
 
     if (method === 'browser.interact') {
@@ -290,34 +373,9 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
         const deltaY = Number.isFinite(params.deltaY) ? Number(params.deltaY) : 600
         await contents.executeJavaScript(`window.scrollBy(0, ${deltaY})`, true)
       } else if (action === 'click' || action === 'type') {
-        const ref = typeof params.ref === 'string' ? params.ref : ''
-        if (!/^e\d+$/.test(ref)) throw new Error('Provide a valid element ref from browser_snapshot (e.g. "e1").')
-        const text = typeof params.text === 'string' ? params.text : ''
-        const submit = params.submit === true
-        const res = await contents.executeJavaScript(`(() => {
-          const el = document.querySelector('[data-noa-ref="${ref}"]');
-          if (!el) return { error: 'Element ${ref} not found. Run browser_snapshot again.' };
-          el.scrollIntoView({ block: 'center', behavior: 'instant' });
-          if (${JSON.stringify(action)} === 'click') {
-            el.focus?.();
-            el.click();
-            return { ok: true };
-          }
-          el.focus?.();
-          if ('value' in el) {
-            el.value = ${JSON.stringify(text)};
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-          } else if (el.isContentEditable) {
-            el.textContent = ${JSON.stringify(text)};
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-          }
-          if (${JSON.stringify(submit)}) {
-            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-            el.form?.requestSubmit?.();
-          }
-          return { ok: true };
-        })()`, true)
+        const id = String(params.approvalId ?? '')
+        if (!/^[\da-f-]{36}$/.test(id)) throw new Error('This browser action requires approval.')
+        const res = await browserActionInPage(contents, { id })
         if (res?.error) throw new Error(res.error)
         await waitLoad(contents, 5000)
       } else {

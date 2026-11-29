@@ -1,7 +1,7 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, relative, resolve, sep } from "node:path"
-import { registerSessionToolProvider } from "./agents"
+import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
 import { expandHomePath, readMacConnectors, type MacConnectorConfig } from "./personalConnectors"
 
@@ -868,7 +868,16 @@ export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) 
   return { ok: true, path: relative(vaultReal, full), mode }
 }
 
-async function callMacTool(name: string, args: Record<string, unknown>) {
+const MAC_APPROVALS: Record<string, string> = {
+  mac_calendar_create_event: "Create a calendar event?",
+  mac_reminders_create: "Create a reminder?",
+  mac_reminders_complete: "Complete a reminder?",
+  mac_notes_create: "Create an Apple Notes note?",
+  mac_mail_draft: "Create an unsent Apple Mail draft?",
+  obsidian_write: "Write to the Obsidian vault?",
+}
+
+async function callMacTool(name: string, args: Record<string, unknown>, approve: ApproveAction) {
   const cfg = readMacConnectors()
   const enabledNames = new Set(enabledMacTools(cfg).map((t) => t.name))
   if (!enabledNames.has(name)) {
@@ -876,6 +885,17 @@ async function callMacTool(name: string, args: Record<string, unknown>) {
       content: [{ type: "text", text: `Tool "${name}" is disabled in Personal Connectors. Ask the user to enable it in Profile → Connectors.` }],
       isError: true,
     }
+  }
+  const approvalTitle = MAC_APPROVALS[name]
+  if (approvalTitle) {
+    const target = name === "obsidian_write"
+      ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
+      : undefined
+    await approve(approvalTitle, { ...args, ...(target && { destination: target }) })
+    const latest = readMacConnectors()
+    if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
+    if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)
+      throw new Error("The Obsidian destination changed. Request approval again.")
   }
   let result: unknown
   switch (name) {
@@ -908,7 +928,7 @@ export function initPersonalMac(): void {
     return {
       server: SERVER,
       appendSystemPrompt: buildMacPrompt(cfg),
-      mcp: async (message) => {
+      mcp: async (message, approve) => {
         const id = message.id ?? 0
         if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
         if (message.method === "initialize") {
@@ -928,7 +948,7 @@ export function initPersonalMac(): void {
         }
         if (message.method === "tools/call") {
           try {
-            const result = await callMacTool(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>)
+            const result = await callMacTool(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>, approve)
             return { jsonrpc: "2.0", id, result }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

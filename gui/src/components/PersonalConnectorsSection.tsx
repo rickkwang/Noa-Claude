@@ -201,7 +201,8 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
       )}
 
       {mac && (
-        <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
+        <>
+          <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
           {isMac && (
             <>
               <MacConnectorRow
@@ -276,7 +277,9 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
               </div>
             ) : undefined}
           />
-        </ConnectorCard>
+          </ConnectorCard>
+          <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">Enabled write actions still ask for approval before they run.</p>
+        </>
       )}
 
       <ConnectorCard title="MCP apps">
@@ -417,6 +420,11 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
           </button>
         )}
       </ConnectorCard>
+      {(adding || !!state?.mcpServers.length) && (
+        <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
+          MCP calls may send task data to the connected service.
+        </p>
+      )}
 
       <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
         Disabling takes effect immediately. Newly enabled apps or permissions apply on the next chat.

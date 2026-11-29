@@ -1,11 +1,14 @@
 // Scheduled tasks: a prompt that starts a new task in a project on a frequency. They live in the GUI's own
 // store, not in a project's .noa/scheduled_tasks.json, because that file is fired by any CLI session open in
 // the project and a task in both places would run twice. The bridge fires them while it runs.
-import { readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
+import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, renameSession } from "./sessions"
-import { SPAWN_PERMISSION_MODES, runHooks, sendToSession } from "./agents"
+import { SPAWN_PERMISSION_MODES, runHooks, sendToSession, type ScheduledRunEvent } from "./agents"
+import { isPersonalCwd } from "./personal"
+import type { ScheduleRun } from "../src/api"
 
 export type Frequency =
   | { kind: "manual" }
@@ -15,6 +18,8 @@ export type Frequency =
   | { kind: "cron"; cron: string }
 
 const AUTO_PAUSE_UNREAD_RUNS = 3
+
+type StoredRun = ScheduleRun & { ownerPid?: number }
 
 interface ScheduleTask {
   id: string
@@ -34,9 +39,11 @@ interface ScheduleTask {
   lastError?: string
   unreadRuns?: number
   autoPaused?: boolean
+  runs?: StoredRun[]
 }
 
-export interface ScheduleView extends ScheduleTask {
+export interface ScheduleView extends Omit<ScheduleTask, "runs"> {
+  runs?: ScheduleRun[]
   cron: string
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
   summary: string
@@ -49,7 +56,54 @@ function readStore(): ScheduleTask[] {
   try { return JSON.parse(readFileSync(storePath(), "utf8")).tasks ?? [] } catch { return [] }
 }
 function writeStore(tasks: ScheduleTask[]) {
-  writeFileSync(storePath(), JSON.stringify({ tasks }, null, 2))
+  const file = storePath()
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify({ tasks }, null, 2), { mode: 0o600, flag: "wx" })
+    renameSync(temporary, file)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+function withScheduleLock<T>(operation: () => T): T {
+  mkdirSync(configHome(), { recursive: true })
+  const release = acquireSettingsLock(storePath())
+  try { return operation() } finally { release() }
+}
+
+function active(run: ScheduleRun) {
+  return run.state === "starting" || run.state === "running" || run.state === "waiting"
+}
+
+function withRun(task: ScheduleTask, run: StoredRun): StoredRun[] {
+  return [run, ...(task.runs ?? []).filter(item => item.id !== run.id)].filter((item, index) => index < 20 || active(item))
+}
+
+function lostOwner(run: StoredRun): boolean {
+  if (!active(run)) return false
+  if (!Number.isSafeInteger(run.ownerPid) || run.ownerPid! <= 1) return true
+  try {
+    process.kill(run.ownerPid!, 0)
+    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH"
+  }
+}
+
+function recoverInterruptedRuns(tasks: ScheduleTask[]): ScheduleTask[] {
+  const finishedAt = Date.now()
+  let recovered = false
+  const next = tasks.map(task => {
+    const runs = task.runs?.map(run => {
+      if (!lostOwner(run)) return run
+      recovered = true
+      return { ...run, state: "interrupted" as const, finishedAt, error: "Noa stopped before the run finished.", ownerPid: undefined }
+    })
+    return { ...task, runs }
+  })
+  if (recovered) writeStore(next)
+  return recovered ? next : tasks
 }
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -96,7 +150,7 @@ function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const summary = task.frequency.kind === "manual" ? "Manual only" : cron === "* * * * *" ? "Every minute" : cronToHuman(cron)
   const next = task.enabled && cron ? nextRun(cron, task.lastFiredAt ?? task.createdAt) : undefined
-  return { ...task, cron, summary, nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
+  return { ...task, runs: task.runs?.map(({ ownerPid: _, ...run }) => run), cron, summary, nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
 export function listSchedules(): ScheduleView[] {
@@ -119,10 +173,25 @@ function renameSessionWhenReady(cwd: string, sessionId: string, name: string, at
   timer.unref?.()
 }
 
-async function fire(id: string, manual: boolean): Promise<{ sessionId: string; cwd: string }> {
-  const task = readStore().find((t) => t.id === id)
+function reserveRun(id: string, manual: boolean) {
+  const tasks = recoverInterruptedRuns(readStore())
+  const task = tasks.find(t => t.id === id)
   if (!task) throw new Error("This scheduled task couldn’t be found.")
-  const save = (patch: Partial<ScheduleTask>) => writeStore(readStore().map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  const now = Date.now()
+  // A second bridge may have already consumed this occurrence since the tick read it.
+  if (!manual) {
+    const due = task.enabled && nextRun(cronOf(task.frequency), task.lastFiredAt ?? task.createdAt)
+    if (!due || due > now) return { sessionId: "", cwd: task.cwd }
+  }
+  const save = (patch: Partial<ScheduleTask>) => writeStore(tasks.map(t => t === task ? { ...t, ...patch } : t))
+  const personal = isPersonalCwd(task.cwd)
+  const existingRun = task.runs?.find(run => active(run) && run.sessionId && (personal || !!run.cwd && isPersonalCwd(run.cwd)))
+  if (existingRun?.sessionId) {
+    if (!manual) {
+      save({ lastFiredAt: now, runs: withRun(task, { id: crypto.randomUUID(), trigger: "schedule", startedAt: now, finishedAt: now, state: "skipped", error: "A previous run is still active." }) })
+    }
+    return { sessionId: existingRun.sessionId, cwd: existingRun.cwd ?? task.cwd }
+  }
   if (!allowedFolder(task.cwd)) {
     // Recorded so the list shows why the task does not run, and a scheduled firing is not retried every tick.
     const lastError = "This task’s project is no longer in your list."
@@ -139,27 +208,63 @@ async function fire(id: string, manual: boolean): Promise<{ sessionId: string; c
     return { sessionId: task.lastSessionId ?? "", cwd: task.cwd }
   }
   const sessionId = crypto.randomUUID()
-  // Recorded before the run starts so a slow start is not fired a second time by the next tick.
+  const startedAt = now
+  const run: StoredRun = { id: crypto.randomUUID(), sessionId, cwd: task.cwd, trigger: manual ? "manual" : "schedule", startedAt, state: "starting", ownerPid: process.pid }
+  // Persist the claim while holding the cross-process lock, before spawning.
   save({
-    lastRunAt: Date.now(),
-    ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: Date.now(), unreadRuns: (task.unreadRuns ?? 0) + 1 }),
+    lastRunAt: startedAt,
+    ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: startedAt, unreadRuns: (task.unreadRuns ?? 0) + 1 }),
     lastSessionId: sessionId,
     lastError: undefined,
+    runs: withRun(task, run),
   })
+  return { sessionId, cwd: task.cwd, task, run }
+}
+
+async function fire(id: string, manual: boolean): Promise<{ sessionId: string; cwd: string }> {
+  const claim = withScheduleLock(() => reserveRun(id, manual))
+  const { sessionId, cwd, task, run } = claim
+  if (!task || !run) return { sessionId, cwd }
+  const report = (event: ScheduledRunEvent) => {
+    try {
+      withScheduleLock(() => {
+        const tasks = readStore()
+        const current = tasks.find(t => t.id === id)
+        const previous = current?.runs?.find(item => item.id === run.id)
+        if (!current || !previous || !active(previous) || previous.state === event.state) return
+        const updated: StoredRun = { ...previous, state: event.state, error: event.error?.slice(0, 500) }
+        if (!active(updated)) {
+          updated.finishedAt = Date.now()
+          delete updated.ownerPid
+        }
+        writeStore(tasks.map(t => t !== current ? t : {
+          ...t,
+          runs: t.runs!.map(item => item.id === run.id ? updated : item),
+          ...(t.lastSessionId === sessionId && { lastError: updated.error }),
+        }))
+      })
+    } catch (error) { console.error(`Could not save scheduled run status: ${String(error)}`) }
+  }
   try {
-    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model }, task.prompt, cliRoot)
+    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model, scheduledRun: report }, task.prompt, cliRoot)
     renameSessionWhenReady(task.cwd, sessionId, task.name)
   } catch (error) {
-    save({ lastError: (error as Error).message })
+    report({ state: "failed", error: (error as Error).message })
     throw error
   }
   return { sessionId, cwd: task.cwd }
 }
 
 export function markScheduleSeen(sessionId: string): void {
-  const tasks = readStore()
-  if (!tasks.some((t) => t.lastSessionId === sessionId && (t.unreadRuns ?? 0) > 0)) return
-  writeStore(tasks.map((t) => (t.lastSessionId === sessionId ? { ...t, unreadRuns: 0 } : t)))
+  // Transcript attachment should keep working even if the schedule store is unavailable.
+  try {
+    const unread = (task: ScheduleTask) => task.lastSessionId === sessionId && (task.unreadRuns ?? 0) > 0
+    if (!readStore().some(unread)) return
+    withScheduleLock(() => {
+      const tasks = readStore()
+      if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))
+    })
+  } catch (error) { console.error(`Could not mark scheduled run seen: ${String(error)}`) }
 }
 
 // `allowed` says whether a folder is a listed project that still exists.
@@ -169,7 +274,11 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   runHooks.seen = markScheduleSeen
   const tick = () => {
     const now = Date.now()
-    for (const task of readStore()) {
+    let tasks = readStore()
+    try {
+      if (tasks.some(task => task.runs?.some(lostOwner))) tasks = withScheduleLock(() => recoverInterruptedRuns(readStore()))
+    } catch (error) { console.error(`Could not recover scheduled runs: ${String(error)}`) }
+    for (const task of tasks) {
       const cron = cronOf(task.frequency)
       if (!task.enabled || !cron) continue
       const next = nextRun(cron, task.lastFiredAt ?? task.createdAt)
@@ -255,13 +364,14 @@ runHooks.tools = (sessionId) => {
 
 type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown }
 
+const scheduleError = (error: string, status = 400) => ({ status, body: { error } })
+
 export async function scheduleAction(raw: unknown): Promise<{ status: number; body: unknown }> {
   const body = (raw ?? {}) as Body
-  const fail = (error: string, status = 400) => ({ status, body: { error } })
-  const tasks = readStore()
-  const existing = typeof body.id === "string" ? tasks.find((t) => t.id === body.id) : undefined
-  if (body.action === "delete" || body.action === "run" || body.action === "update" || body.action === "duplicate") {
-    if (!existing) return fail("This scheduled task couldn’t be found.", 404)
+  const fail = scheduleError
+  if (body.action === "run") {
+    if (typeof body.id !== "string" || !readStore().some(t => t.id === body.id)) return fail("This scheduled task couldn’t be found.", 404)
+    try { return { status: 200, body: await fire(body.id, true) } } catch (error) { return fail((error as Error).message, 500) }
   }
   if (body.action === "compose") {
     const request = typeof body.request === "string" ? body.request.trim() : ""
@@ -278,17 +388,23 @@ export async function scheduleAction(raw: unknown): Promise<{ status: number; bo
     }
     return { status: 200, body: { sessionId, cwd } }
   }
+  try { return withScheduleLock(() => editSchedule(body)) } catch (error) { return fail((error as Error).message, 500) }
+}
+
+function editSchedule(body: Body): { status: number; body: unknown } {
+  const fail = scheduleError
+  const tasks = readStore()
+  const existing = typeof body.id === "string" ? tasks.find(t => t.id === body.id) : undefined
+  if (!existing && (body.action === "delete" || body.action === "update" || body.action === "duplicate"))
+    return fail("This scheduled task couldn’t be found.", 404)
   if (body.action === "delete") {
     writeStore(tasks.filter((t) => t !== existing))
     return { status: 200, body: listSchedules() }
   }
-  if (body.action === "run") {
-    try { return { status: 200, body: await fire(existing!.id, true) } } catch (error) { return fail((error as Error).message, 500) }
-  }
   if (body.action === "duplicate") {
     let name = `${existing!.name} copy`
     while (tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())) name += " copy"
-    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined }])
+    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined, runs: undefined }])
     return { status: 200, body: listSchedules() }
   }
   if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled"].includes(key))) {

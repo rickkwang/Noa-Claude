@@ -1,8 +1,9 @@
 // @ts-nocheck
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { feature } from 'bun:bundle'
-import { readFile, stat } from 'fs/promises'
+import { readFile, realpath, stat } from 'fs/promises'
 import { dirname } from 'path'
+import { buildPersonalSystemPrompt, formatLocalTimeContext } from '../utils/personalPrompt.js'
 import { StructuredIO } from 'src/cli/structuredIO.js'
 import { RemoteIO } from 'src/cli/remoteIO.js'
 import {
@@ -1045,10 +1046,17 @@ function runHeadlessStreaming(
     agent?: string | undefined
     setSDKStatus?: (status: SDKStatus) => void
     promptSuggestions?: boolean | undefined
+    personalWorkspace?: string | undefined
     workload?: string | undefined
   },
   turnInterruptionState?: TurnInterruptionState,
 ): AsyncIterable<StdoutMessage> {
+  const queryPrompts = () => ({
+    customSystemPrompt: options.personalWorkspace ? buildPersonalSystemPrompt(options.personalWorkspace) : options.systemPrompt,
+    appendSystemPrompt: options.personalWorkspace
+      ? [options.appendSystemPrompt, `Current local time: ${formatLocalTimeContext()}`].filter(Boolean).join('\n\n')
+      : options.appendSystemPrompt,
+  })
   let running = false
   let runPhase:
     | 'draining_commands'
@@ -2226,8 +2234,7 @@ function runHeadlessStreaming(
                 }
                 pendingSeeds.clear()
               },
-              customSystemPrompt: options.systemPrompt,
-              appendSystemPrompt: options.appendSystemPrompt,
+              ...queryPrompts(),
               getAppState,
               setAppState,
               abortController,
@@ -2945,6 +2952,17 @@ function runHeadlessStreaming(
           sendControlResponseSuccess(message)
           break // exits for-await → falls through to inputClosed=true drain below
         } else if (message.request.subtype === 'initialize') {
+          if (!initialized && message.request.personalWorkspace !== undefined) {
+            try {
+              const workspace = (await realpath(message.request.personalWorkspace)).normalize('NFC')
+              const cwd = (await realpath(getCwd())).normalize('NFC')
+              if (workspace !== cwd) throw new Error('Workspace mismatch')
+              options.personalWorkspace = workspace
+            } catch {
+              sendControlResponseError(message, 'Personal workspace does not match the agent working directory.')
+              continue
+            }
+          }
           // SDK MCP server names from the initialize message
           // Populated by both browser and ProcessTransport sessions
           if (
@@ -3159,8 +3177,7 @@ function runHeadlessStreaming(
                   mainLoopModel: getMainLoopModel(),
                   tools: buildAllTools(appState),
                   agentDefinitions: appState.agentDefinitions,
-                  customSystemPrompt: options.systemPrompt,
-                  appendSystemPrompt: options.appendSystemPrompt,
+                  ...queryPrompts(),
                   mcpClients: appState.mcp.clients,
                 },
                 detail,
@@ -4219,8 +4236,7 @@ function runHeadlessStreaming(
                     readFileState,
                     getAppState,
                     setAppState,
-                    customSystemPrompt: options.systemPrompt,
-                    appendSystemPrompt: options.appendSystemPrompt,
+                    ...queryPrompts(),
                     thinkingConfig: options.thinkingConfig,
                     agents: currentAgents,
                   })

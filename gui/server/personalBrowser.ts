@@ -1,7 +1,7 @@
 // In-process SDK MCP server letting Personal Agent control Noa's built-in isolated Browser panel.
 import { callHostBridge, isHostBridgeConnected } from "./hostBridge"
 import { isPersonalCwd } from "./personal"
-import { registerSessionToolProvider } from "./agents"
+import { registerSessionToolProvider, type ApproveAction } from "./agents"
 
 const SERVER = "personal_browser"
 
@@ -11,7 +11,7 @@ You have direct access to the user's built-in isolated Browser panel via the \`p
 - \`browser_snapshot\`: read the current page's title, URL, readable text, and indexed interactive elements (\`e1\`, \`e2\`, ...).
 - \`browser_interact\`: click an element by ref, type into an input, scroll, or go back/reload.
 - \`browser_screenshot\`: capture a visual screenshot of the current page when layout or visual details matter.
-Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user before submitting forms with irreversible side effects (payments, sending messages, deleting accounts).`
+Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user to review and submit forms directly in the browser.`
 
 const TOOLS = [
   {
@@ -38,7 +38,7 @@ const TOOLS = [
   },
   {
     name: "browser_interact",
-    description: "Interact with the current page: click a ref, type text into a ref, scroll, or navigate back/reload.",
+    description: "Click an element, fill an input, scroll, or navigate back/reload. The user submits forms directly in the browser.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46,7 +46,6 @@ const TOOLS = [
         action: { enum: ["click", "type", "scroll", "back", "reload"], description: "Action to perform" },
         ref: { type: "string", description: "Element ref from browser_snapshot (e.g. e1) for click or type" },
         text: { type: "string", description: "Text to type when action is type" },
-        submit: { type: "boolean", description: "Press Enter after typing (optional)" },
         deltaY: { type: "number", description: "Vertical scroll pixels when action is scroll (default 600)" },
       },
       required: ["action"],
@@ -64,7 +63,7 @@ const TOOLS = [
   },
 ]
 
-async function callBrowserTool(cwd: string, name: string, args: Record<string, unknown>) {
+async function callBrowserTool(cwd: string, name: string, args: Record<string, unknown>, approve: ApproveAction) {
   if (!isHostBridgeConnected()) {
     return {
       content: [{ type: "text", text: "Noa's desktop browser panel is not available in this session." }],
@@ -80,15 +79,25 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
   }
   if (name === "browser_interact") {
-    const result = await callHostBridge<Record<string, unknown>>("browser.interact", {
-      cwd,
-      tabId: args.tabId,
-      action: args.action,
-      ref: args.ref,
-      text: args.text,
-      submit: args.submit,
-      deltaY: args.deltaY,
-    })
+    if (args.submit === true) throw new Error("Review and submit this form directly in the browser.")
+    let target = { cwd, tabId: args.tabId, action: args.action, deltaY: args.deltaY }
+    let approvalId: string | undefined
+    if (args.action === "click" || args.action === "type") {
+      approvalId = crypto.randomUUID()
+      const prepared = await callHostBridge<{ tabId: string; url: string; target: unknown }>("browser.prepare", {
+        ...target, approvalId, ref: args.ref, text: args.text,
+      })
+      target = { ...target, tabId: prepared.tabId }
+      try {
+        await approve(args.action === "click" ? "Click an element in the browser?" : "Enter text in the browser?", {
+          page: prepared.url, target: prepared.target, ...(args.action === "type" && { content: args.text }),
+        })
+      } catch (error) {
+        void callHostBridge("browser.cancel", { ...target, approvalId }).catch(() => {})
+        throw error
+      }
+    }
+    const result = await callHostBridge<Record<string, unknown>>("browser.interact", { ...target, approvalId })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
   }
   if (name === "browser_screenshot") {
@@ -109,7 +118,7 @@ export function initPersonalBrowser(): void {
     return {
       server: SERVER,
       appendSystemPrompt: BROWSER_PROMPT,
-      mcp: async (message) => {
+      mcp: async (message, approve) => {
         const id = message.id ?? 0
         if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
         if (message.method === "initialize") {
@@ -126,7 +135,7 @@ export function initPersonalBrowser(): void {
         if (message.method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } }
         if (message.method === "tools/call") {
           try {
-            const result = await callBrowserTool(cwd, String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>)
+            const result = await callBrowserTool(cwd, String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>, approve)
             return { jsonrpc: "2.0", id, result }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { buildPersonalSystemPrompt, isPersonalCwd, personalMainSessionId, personalMcpConfigPath } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath } from "./personal"
 import {
   applyTurnDiff,
   captureTree,
@@ -82,12 +82,18 @@ interface AgentRun {
     finalizing?: Promise<void>
   }
   waiting: Map<string, { kind: WaitKind; text?: string }>
+  approvals?: Map<string, { answer: (allow: boolean) => void; mcpRequestId?: string }>
+  scheduledRun?: (status: ScheduledRunEvent) => void
+  scheduledError?: string
+  scheduledCancelled?: boolean
+  scheduledBackgroundPending?: boolean
   activeTasks: Set<string>
   title?: string
   // A new task names itself after its first real prompt; resumed ones keep their title.
   titlePending?: boolean
   titleRequest?: string
   initialization?: Extract<AgentMessage, { type: "control_response" }>
+  requireInitialization?: boolean
   initializationRequest?: string
   initializeWaiters: Map<ServerWebSocket<SocketData>, string>
   historyReady: Promise<void>
@@ -99,7 +105,7 @@ const runs = new Map<string, AgentRun>()
 const workspaceOperations = new Map<string, Promise<void>>()
 
 function reclaimIfIdle(run: AgentRun): void {
-  if (!run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.sessionAction && !run.restarting && !run.exited) {
+  if (!run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited) {
     run.proc.kill()
     runs.delete(run.id)
   }
@@ -183,6 +189,56 @@ export function emit(run: AgentRun, envelope: Envelope) {
   for (const client of run.clients) client.send(raw)
   if (finishedTask) reclaimIfIdle(run)
 }
+function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
+  for (const entry of [...(run.approvals?.values() ?? [])]) {
+    if (!mcpRequestId || entry.mcpRequestId === mcpRequestId) entry.answer(false)
+  }
+}
+
+export type ApproveAction = (title: string, input: Record<string, unknown>) => Promise<void>
+
+function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string): Promise<void> {
+  if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
+  if (run.mode === "plan") return Promise.reject(new Error("This action is unavailable in Plan mode."))
+  const id = crypto.randomUUID()
+  const approvals = run.approvals ??= new Map<string, { answer: (allow: boolean) => void; mcpRequestId?: string }>()
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => approvals.get(id)?.answer(false), 15 * 60_000)
+    timer.unref?.()
+    approvals.set(id, {
+      mcpRequestId,
+      answer: (allow) => {
+        clearTimeout(timer)
+        approvals.delete(id)
+        setRunWaiting(run, id, undefined)
+        run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
+        emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
+        if (allow) resolve()
+        else reject(new Error("The operation was not approved."))
+      },
+    })
+    setRunWaiting(run, id, { kind: "permission", text: title })
+    emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: {
+      subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title, input,
+    } } })
+    runHooks.waiting?.(runInfo(run))
+  })
+}
+
+export type ScheduledRunEvent = { state: "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted"; error?: string }
+
+function setRunWaiting(run: AgentRun, id: string, wait: { kind: WaitKind; text?: string } | undefined) {
+  if (wait) run.waiting.set(id, wait)
+  else run.waiting.delete(id)
+  run.scheduledRun?.({ state: run.waiting.size ? "waiting" : "running" })
+}
+
+function finishScheduledRun(run: AgentRun, event: ScheduledRunEvent) {
+  const report = run.scheduledRun
+  run.scheduledRun = undefined
+  report?.(event)
+}
+
 function write(run: AgentRun, message: unknown): boolean {
   try {
     run.proc.stdin.write(`${JSON.stringify(message)}\n`)
@@ -226,7 +282,8 @@ async function startNext(run: AgentRun) {
 }
 
 async function startNextSerialized(run: AgentRun) {
-  if (run.busy || run.waiting.size || run.exited || !run.queue.length) return
+  if (run.requireInitialization && !run.initialization) return
+  if (run.busy || run.scheduledBackgroundPending || run.waiting.size || run.exited || !run.queue.length) return
   const next = run.queue[0]!
   run.busy = true
   run.startingMessageId = next.id
@@ -258,6 +315,7 @@ async function startNextSerialized(run: AgentRun) {
     emit(run, queueEnvelope(run))
     return
   }
+  run.scheduledRun?.({ state: "running" })
   emit(run, queueEnvelope(run))
   emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now() })
   requestSessionTitle(run, next.content)
@@ -509,11 +567,12 @@ interface SpawnOptions {
   outputStyle?: string
   // Started with no window, so no client sends initialize; the bridge does, and later clients share the answer.
   headless?: boolean
+  scheduledRun?: (event: ScheduledRunEvent) => void
 }
 export interface SessionToolServer {
   server: string
   appendSystemPrompt?: string
-  mcp: (message: { id?: string | number; method: string; params?: any }) => Promise<unknown>
+  mcp: (message: { id?: string | number; method: string; params?: any }, approve: ApproveAction) => Promise<unknown>
 }
 type SessionToolProvider = (cwd: string, sessionId: string) => SessionToolServer | undefined
 const sessionToolProviders: SessionToolProvider[] = []
@@ -573,10 +632,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (startMode) args.push("--permission-mode", startMode)
   if (opts.model) args.push("--model", opts.model)
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
-  if (isPersonalCwd(opts.cwd)) {
-    // Replace the default coding system prompt with the dedicated Personal Agent prompt;
-    // session MCP tool prompts still ride on the initialize request's appendSystemPrompt.
-    args.push("--system-prompt", buildPersonalSystemPrompt())
+  const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
+  if (personalWorkspace) {
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }
@@ -621,6 +678,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     busy: false,
     turnCounter: priorTurn,
     waiting: new Map(),
+    scheduledRun: opts.scheduledRun,
+    requireInitialization: !!personalWorkspace,
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
@@ -632,13 +691,14 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
     ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
   ]
-  if (mcpServerNames.length > 0 || opts.headless) {
+  if (mcpServerNames.length > 0 || opts.headless || personalWorkspace) {
     run.initializationRequest = crypto.randomUUID()
     write(run, {
       type: "control_request",
       request_id: run.initializationRequest,
       request: {
         subtype: "initialize",
+        ...(personalWorkspace && { personalWorkspace }),
         ...(mcpServerNames.length > 0 && { sdkMcpServers: mcpServerNames }),
         ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
       },
@@ -668,6 +728,11 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     // The CLI began a turn of its own meanwhile; that turn's result or idle settles instead.
     if (seen !== cliTurns) return
     current.busy = false
+    if (current.scheduledRun && !current.activeTasks.size && !current.scheduledBackgroundPending) {
+      if (current.scheduledCancelled) finishScheduledRun(current, { state: "cancelled" })
+      else if (current.scheduledError || current.turnSucceeded === false) finishScheduledRun(current, { state: "failed", error: current.scheduledError })
+      else if (current.turnSucceeded === true) finishScheduledRun(current, { state: "succeeded" })
+    }
     runHooks.settled?.(runInfo(current))
     // A failed turn holds the queue visibly, so the client shows Resume instead of a silent stall.
     if (current.turnSucceeded === false && current.queue.length && !current.queuePaused) {
@@ -736,6 +801,15 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
           )
         current.initializeWaiters.clear()
         current.initializationRequest = undefined
+        if (current.requireInitialization) {
+          if (!current.initialization) {
+            current.scheduledError = message.response.error ?? "Could not initialize Personal Agent."
+            emit(current, { kind: "log", text: current.scheduledError })
+            current.proc.kill()
+            return
+          }
+          if (!current.queuePaused) void startNext(current)
+        }
       } else for (const client of current.clients) client.send(JSON.stringify({ kind: "agent", message }))
       reclaimIfIdle(current)
       return
@@ -761,14 +835,20 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const tools = current.sessionId ? runHooks.tools?.(current.sessionId) : undefined
       if (tools && request.server_name === tools.server) return void tools.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       const extra = resolveExtraToolServers(current.cwd, current.sessionId ?? "").find((item) => item.server === request.server_name)
-      if (extra) return void extra.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
+      if (extra) return void extra.mcp(request.message, (title, input) => approveHostAction(current, title, input, message.request_id)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
     }
     if (message.type === "system" && message.subtype === "init") current.sessionId = message.session_id
-    if (message.type === "control_request") current.waiting.set(message.request_id, { kind: waitKind(message.request), text: waitText(message.request) })
-    if (message.type === "control_cancel_request") current.waiting.delete(message.request_id)
+    if (message.type === "control_request") setRunWaiting(current, message.request_id, { kind: waitKind(message.request), text: waitText(message.request) })
+    if (message.type === "control_cancel_request") {
+      setRunWaiting(current, message.request_id, undefined)
+      answerHostApprovals(current, message.request_id)
+    }
+    if (current.scheduledRun && message.type === "system" && message.subtype === "task_notification" && current.activeTasks.has(message.task_id)) {
+      if (message.status === "failed") current.scheduledError ??= message.summary || "A background task failed."
+    }
     // The CLI answers a finished background task with a turn of its own; queued messages wait for it.
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
     trackTurnResult(current, message)
@@ -781,11 +861,18 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         } catch (error) { emit(current, { kind: "log", text: `Could not save turn result: ${String(error)}` }) }
       }
       current.turnSucceeded = !message.is_error
+      if (current.scheduledRun && message.is_error) current.scheduledError ??= message.errors?.join("\n") || message.result || "The agent reported an error."
+      if (current.scheduledRun) current.scheduledBackgroundPending = current.activeTasks.size > 0
+      if (!current.activeTasks.size) answerHostApprovals(current)
       void finalizeTurnDiff(current)
-      // The CLI reports idle only after its background tasks end, so a turn that leaves one running settles here.
+      // The CLI reports idle only after its background tasks end, so other consumers can settle earlier.
       if (current.activeTasks.size) void turnSettled()
     }
-    if (message.type === "system" && message.subtype === "session_state_changed" && message.state === "idle") void turnSettled()
+    if (message.type === "system" && message.subtype === "session_state_changed" && message.state === "idle") {
+      current.scheduledBackgroundPending = false
+      answerHostApprovals(current)
+      void turnSettled()
+    }
   }).catch((error) => emit(current, { kind: "log", text: String(error) }))
   lines(proc.stderr, (text) => emit(current, { kind: "log", text })).catch(() => {})
   proc.exited.then((code) => {
@@ -804,6 +891,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     const interrupted = current.busy
     current.exited = true
+    finishScheduledRun(current, current.scheduledCancelled ? { state: "cancelled" } : current.scheduledError
+      ? { state: "failed", error: current.scheduledError }
+      : { state: "interrupted", error: `Agent exited before the run finished (code ${code}).` })
+    answerHostApprovals(current)
     current.busy = false
     void finalizeTurnDiff(current)
     if (!current.queue.length && runs.get(current.id) === current) runs.delete(current.id)
@@ -833,7 +924,7 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
         !r.exited &&
         // A replacement can start while the previous CLI finalizes; the
         // workspace operation queue orders its snapshot after the old one.
-        (r.restarting || r.clients.size > 0 || (r.busy && !r.turn?.finalizing) || r.queue.length > 0 || r.waiting.size > 0 || r.activeTasks.size > 0),
+        (r.restarting || r.clients.size > 0 || (r.busy && !r.turn?.finalizing) || r.queue.length > 0 || r.waiting.size > 0 || r.activeTasks.size > 0 || r.scheduledBackgroundPending),
     ) ?? matches.find(r => r.exited && r.queue.length > 0)
   }
   if (run?.restarting) {
@@ -1002,10 +1093,23 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true
       if (run.turn) run.turn.interrupted = true
+      run.scheduledCancelled = true
+      answerHostApprovals(run)
       emit(run, { kind: "interrupt" })
+      if (run.scheduledRun && !run.busy && !run.turn && !run.activeTasks.size) {
+        run.queue = []
+        emit(run, queueEnvelope(run))
+        finishScheduledRun(run, { state: "cancelled" })
+      }
     }
     if (message.type === "control_response") {
-      run.waiting.delete(message.response.request_id)
+      const approval = run.approvals?.get(message.response.request_id)
+      if (approval) {
+        const response = message.response.response as { behavior?: unknown } | undefined
+        approval.answer(message.response.subtype === "success" && response?.behavior === "allow" && run.mode !== "plan")
+        return
+      }
+      setRunWaiting(run, message.response.request_id, undefined)
       emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: message.response.request_id } })
     }
     write(run, message)
@@ -1024,13 +1128,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
     const model = target.model?.trim() || undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
@@ -1044,6 +1148,8 @@ export function interruptSession(sessionId: string): boolean {
   if (!run?.busy) return false
   run.queuePaused = true
   if (run.turn) run.turn.interrupted = true
+  run.scheduledCancelled = true
+  answerHostApprovals(run)
   emit(run, { kind: "interrupt" })
   return write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
 }
@@ -1104,7 +1210,7 @@ export function listAgentRuns() {
 export async function releaseSessionRuns(cwd: string, sessionId?: string, runtimeId?: string): Promise<boolean> {
   const owner = canonicalCwd(cwd)
   const held = [...runs.values()].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
-  if (held.some((run) => run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks?.size || run.sessionAction || run.restarting)) return false
+  if (held.some((run) => run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)) return false
   for (const run of held) {
     run.restarting = true
     for (const client of run.clients) client.close(1012, "Noa restarted. Reconnect to continue.")

@@ -1,8 +1,19 @@
 import { expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { agentMessage, computeLiveDiff, detachAgent, emit, finalizeTurnDiff } from "../server/agents"
+import {
+  agentMessage,
+  attachAgent,
+  computeLiveDiff,
+  detachAgent,
+  emit,
+  finalizeTurnDiff,
+  registerSessionToolProvider,
+  releaseSessionRuns,
+  sendToSession,
+  type ScheduledRunEvent,
+} from "../server/agents"
 import { captureTree, createChangeCollector } from "../server/turnDiff"
 
 test("queue moves use visible indexes while a message is starting", async () => {
@@ -105,5 +116,157 @@ test("a failed session action write releases its workspace and replies with an e
     await agentMessage(socket, JSON.stringify({ type: "control_request", request_id: requestId, request: { subtype: "session_action", action: "fork" } }))
     expect(run.sessionAction).toBeUndefined()
     expect(responses.some(event => event.kind === "agent" && event.message.type === "control_response" && event.message.response.request_id === requestId && event.message.response.subtype === "error")).toBe(true)
+  }
+})
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, timeoutMs = 4_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return
+    await Bun.sleep(15)
+  }
+  throw new Error("Timed out waiting for condition")
+}
+
+test("host approvals are cancelled when a turn finishes after CLI MCP timeout", async () => {
+  const root = await mkdtemp(join(tmpdir(), "noa-approval-turn-end-"))
+  const cwd = join(root, "work")
+  await mkdir(cwd, { recursive: true })
+  let approvalOutcome: string | undefined
+  registerSessionToolProvider((providerCwd) => {
+    if (providerCwd !== cwd) return undefined
+    return {
+      server: "test_approval",
+      mcp: async (_message, approve) => {
+        try {
+          await approve("Run gated action?", { target: "demo" })
+          approvalOutcome = "allowed"
+        } catch (error) {
+          approvalOutcome = (error as Error).message
+        }
+        return { jsonrpc: "2.0", id: 1, result: {} }
+      },
+    }
+  })
+  await writeFile(join(root, "run-noa.js"), `
+    const rl = require("node:readline").createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      const msg = JSON.parse(line);
+      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
+      } else if (msg.type === "user") {
+        console.log(JSON.stringify({ type: "control_request", request_id: "mcp-1", request: { subtype: "mcp_message", server_name: "test_approval", message: { id: 1, method: "tools/call" } } }));
+        setTimeout(() => {
+          console.log(JSON.stringify({ type: "result", is_error: false, duration_ms: 10 }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        }, 40);
+      }
+    });
+  `)
+  const sessionId = crypto.randomUUID()
+  const events: ScheduledRunEvent[] = []
+  try {
+    await sendToSession({ cwd, sessionId, isNew: true, scheduledRun: (event) => events.push(event) }, "hi", root)
+    await waitFor(() => approvalOutcome !== undefined && events.some((event) => event.state === "succeeded"))
+    expect(approvalOutcome).toBe("The operation was not approved.")
+  } finally {
+    await releaseSessionRuns(cwd, sessionId)
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("attachAgent and releaseSessionRuns keep a scheduled run during background-task handoff", async () => {
+  const root = await mkdtemp(join(tmpdir(), "noa-bg-handoff-"))
+  const cwd = join(root, "work")
+  const spawnsFile = join(root, "spawns.txt")
+  const releaseFile = join(root, "release.txt")
+  await mkdir(cwd, { recursive: true })
+  await writeFile(join(root, "run-noa.js"), `
+    const fs = require("node:fs");
+    fs.appendFileSync(${JSON.stringify(spawnsFile)}, "1\\n");
+    const rl = require("node:readline").createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      const msg = JSON.parse(line);
+      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
+      } else if (msg.type === "user") {
+        console.log(JSON.stringify({ type: "system", subtype: "task_started", task_id: "bg-1" }));
+        console.log(JSON.stringify({ type: "result", is_error: false, duration_ms: 10 }));
+        console.log(JSON.stringify({ type: "system", subtype: "task_notification", task_id: "bg-1", status: "completed" }));
+        const poll = setInterval(() => {
+          if (fs.existsSync(${JSON.stringify(releaseFile)})) {
+            clearInterval(poll);
+            console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+          }
+        }, 15);
+      }
+    });
+  `)
+  const sessionId = crypto.randomUUID()
+  const events: ScheduledRunEvent[] = []
+  const attached: any[] = []
+  const ws: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), resume: sessionId }, send: (raw: string) => attached.push(JSON.parse(raw)), close: () => {} }
+  try {
+    await sendToSession({ cwd, sessionId, isNew: true, scheduledRun: (event) => events.push(event) }, "run", root)
+    await waitFor(async () => (await readFile(spawnsFile, "utf8").catch(() => "")).trim().length > 0)
+    await Bun.sleep(60)
+    // During the window after task_notification and before idle, releaseSessionRuns must refuse and attachAgent must reuse the run.
+    expect(await releaseSessionRuns(cwd, sessionId)).toBe(false)
+    attachAgent(ws, root)
+    await waitFor(() => attached.some((entry) => entry.kind === "attached"))
+    const spawnCount = (await readFile(spawnsFile, "utf8")).trim().split("\n").filter(Boolean).length
+    expect(spawnCount).toBe(1)
+    await writeFile(releaseFile, "go")
+    await waitFor(() => events.some((event) => event.state === "succeeded"))
+    detachAgent(ws)
+  } finally {
+    await writeFile(releaseFile, "go").catch(() => {})
+    await releaseSessionRuns(cwd, sessionId)
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("interrupting a pre-start scheduled run clears its queue and marks it cancelled", async () => {
+  const events: ScheduledRunEvent[] = []
+  const run: any = {
+    id: "prestart", cwd: "/fixture/prestart", clients: new Set(), journal: [],
+    historyReady: Promise.resolve(), busy: false, exited: false,
+    queue: [{ id: "q1", content: "scheduled prompt" }], waiting: new Map(), activeTasks: new Set(),
+    scheduledRun: (event: ScheduledRunEvent) => events.push(event),
+    proc: { stdin: { write: () => {}, flush: () => {} } },
+  }
+  const socket: any = { data: { run } }
+  await agentMessage(socket, JSON.stringify({ type: "control_request", request_id: "int-1", request: { subtype: "interrupt" } }))
+  expect(run.queue).toEqual([])
+  expect(events).toEqual([{ state: "cancelled" }])
+})
+
+test("a stopped background helper task does not mark a succeeded scheduled run as cancelled", async () => {
+  const root = await mkdtemp(join(tmpdir(), "noa-bg-stopped-"))
+  const cwd = join(root, "work")
+  await mkdir(cwd, { recursive: true })
+  await writeFile(join(root, "run-noa.js"), `
+    const rl = require("node:readline").createInterface({ input: process.stdin });
+    rl.on("line", (line) => {
+      const msg = JSON.parse(line);
+      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
+      } else if (msg.type === "user") {
+        console.log(JSON.stringify({ type: "system", subtype: "task_started", task_id: "helper-1" }));
+        console.log(JSON.stringify({ type: "system", subtype: "task_notification", task_id: "helper-1", status: "stopped" }));
+        console.log(JSON.stringify({ type: "result", is_error: false, duration_ms: 10 }));
+        console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+      }
+    });
+  `)
+  const sessionId = crypto.randomUUID()
+  const events: ScheduledRunEvent[] = []
+  try {
+    await sendToSession({ cwd, sessionId, isNew: true, scheduledRun: (event) => events.push(event) }, "run", root)
+    await waitFor(() => events.some((event) => event.state === "succeeded" || event.state === "cancelled" || event.state === "failed"))
+    expect(events.at(-1)?.state).toBe("succeeded")
+  } finally {
+    await releaseSessionRuns(cwd, sessionId)
+    await rm(root, { recursive: true, force: true })
   }
 })
