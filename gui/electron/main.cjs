@@ -1,7 +1,7 @@
 // Desktop shell: starts the Bun bridge (server/main.ts), serves the
 // built UI from it, and shows it in a native window. The bridge is the only
 // process that talks to the agent; the window is a plain client of it.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, screen, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell } = require('electron')
 const { spawn } = require('child_process')
 const { randomBytes } = require('crypto')
 const fs = require('fs')
@@ -12,6 +12,7 @@ const path = require('path')
 const { createNotifier } = require('./notifications.cjs')
 const { createWindowState } = require('./windowState.cjs')
 const { registerPreview } = require('./preview.cjs')
+const { createLogins } = require('./logins.cjs')
 const { checkForUpdate } = require('./updateCheck.cjs')
 const { prepareMacUpdate, pruneStagedUpdates } = require('./macUpdateInstaller.cjs')
 const { autoUpdater } = require('electron-updater')
@@ -56,7 +57,12 @@ const notifier = createNotifier({
 const DEV = process.env.NOA_GUI_DEV === '1'
 const VITE_PORT = 5173
 let vite = null
-const closePreviews = registerPreview({ ipcMain, getWindow: () => win, blockedOrigins: () => [`http://127.0.0.1:${bridgePort}`, ...(DEV ? [`http://127.0.0.1:${VITE_PORT}`] : [])] })
+const closePreviews = registerPreview({ ipcMain, getWindow: () => win, logins: () => logins, blockedOrigins: () => [`http://127.0.0.1:${bridgePort}`, ...(DEV ? [`http://127.0.0.1:${VITE_PORT}`] : [])] })
+const logins = createLogins({ file: () => path.join(app.getPath('userData'), 'logins.json'), encryption: safeStorage, partitionFor: closePreviews.partitionFor })
+ipcMain.handle('noa:logins', (event, request) => {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Not allowed.')
+  return logins.handle(request)
+})
 
 // Page zoom goes through Electron's zoom factor, not the default Cmd+/- roles, so the renderer
 // can be told the factor. noa.css reads --noa-zoom-factor to keep the traffic-light clearance fixed

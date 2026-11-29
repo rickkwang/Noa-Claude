@@ -24,7 +24,7 @@ const isPrivate = raw => { try { return privateHost(new URL(raw).hostname) } cat
 // Preview pages never share the app's localhost authentication cookie or its preload; each project has its own session. Any web
 // address can be opened, but a public page may not navigate, redirect or send requests to this
 // machine or the private network; only an address the user enters can.
-function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
+function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
   const pages = new Map()
   const activePages = new Map()
   const partitions = new Map()
@@ -304,6 +304,30 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
     })()` }], true)
   }
 
+  // Runs in an isolated world on the sign-in page: fills the visible username and password fields and submits their
+  // form. A page that asks for the username first gets only that; the next page gets the password.
+  function fillLogin({ origin, username, password }) {
+    if (location.origin !== origin) return { error: 'This tab is not on the login’s site.' }
+    const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && !el.disabled && !el.readOnly
+    const passwordField = [...document.querySelectorAll('input[type="password"]')].find(visible)
+    const scope = passwordField?.form ?? document
+    const fields = [...scope.querySelectorAll('input')].filter(el => visible(el) && ['text', 'email', 'tel', ''].includes(el.getAttribute('type') ?? ''))
+    const before = passwordField ? fields.filter(el => el.compareDocumentPosition(passwordField) & Node.DOCUMENT_POSITION_FOLLOWING) : fields
+    const userField = fields.find(el => el.autocomplete === 'username') ?? before.at(-1)
+    if (!passwordField && !userField) return { error: 'No sign-in form is visible on this page.' }
+    const set = (el, value) => {
+      el.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+      el.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    if (userField && username) set(userField, username)
+    if (passwordField) set(passwordField, password)
+    const form = (passwordField ?? userField).form
+    if (form) form.requestSubmit()
+    return { filled: passwordField ? 'password' : 'username', submitted: !!form }
+  }
+
   async function executeAction(method, params = {}) {
     const win = getWindow()
     if (!win || win.isDestroyed()) throw new Error('Desktop window is not available.')
@@ -332,6 +356,9 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       send(page)
       return { tabId: page.id, url: page.url, title: page.view.webContents.getTitle(), error: page.error }
     }
+
+    if (method === 'logins.list') return { logins: logins().list() }
+    if (method === 'logins.allow') { logins().update(String(params.id ?? ''), 'auto'); return {} }
 
     const page = findPageFor(cwd, tabId)
     if (!page || page.view.webContents.isDestroyed()) throw new Error('No open browser tab. Call browser_open first.')
@@ -394,6 +421,18 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
       return { tabId: page.id, url: page.url, title: contents.getTitle(), ok: true }
     }
 
+    if (method === 'browser.login') {
+      const login = logins().reveal(String(params.loginId ?? ''))
+      // Checked here and again inside the page, so a password is only ever typed into its own site.
+      if (URL.parse(contents.getURL())?.origin !== login.origin) throw new Error(`This tab is not on ${login.origin}. Open the sign-in page there first.`)
+      const result = await contents.executeJavaScriptInIsolatedWorld(1002, [{ code: `(${fillLogin})(${JSON.stringify(login)})` }], true)
+      if (result?.error) throw new Error(result.error)
+      await waitLoad(contents, 8000)
+      send(page)
+      // Not the page's address or title: a form sent with GET puts the password in them.
+      return { tabId: page.id, ...result }
+    }
+
     if (method === 'browser.screenshot') {
       let image = await contents.capturePage()
       const size = image.getSize()
@@ -406,6 +445,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins }) {
 
   const closeAll = () => { for (const page of pages.values()) close(page); activePages.clear() }
   closeAll.execute = executeAction
+  closeAll.partitionFor = ensurePartition
   return closeAll
 }
 

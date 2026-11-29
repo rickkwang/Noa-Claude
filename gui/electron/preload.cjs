@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('noaDesktop', {
   selectProjectDirectory: () => ipcRenderer.invoke('noa:select-project-directory'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   fileInfo: (path) => ipcRenderer.invoke('noa:file-info', path),
+  logins: (request) => ipcRenderer.invoke('noa:logins', request),
   updates: {
     getState: () => ipcRenderer.invoke('noa:update-state'),
     install: () => ipcRenderer.invoke('noa:update-install'),

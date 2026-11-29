@@ -3,11 +3,14 @@ import {
   fetchPersonalConnectors,
   updatePersonalConnectors,
   type MacConnectorConfig,
+  type ConnectorAccess,
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
 import { BookOpen, Clock, FileText, Folder, Globe, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
-import { Segmented, Toggle, actionButton, fieldInput, primaryButton } from "./settings/controls"
+import type { ChromeScan, SavedLogin } from "../types"
+import { useConfirm } from "./ConfirmDialog"
+import { Segmented, Select, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
 const MCP_PRESETS = [
   { id: "notion", label: "Notion", name: "notion", type: "http" as const, url: "https://mcp.notion.com/mcp" },
@@ -15,11 +18,15 @@ const MCP_PRESETS = [
   { id: "github", label: "GitHub", name: "github", type: "http" as const, url: "https://api.githubcopilot.com/mcp/" },
 ]
 
-function permissionSummary(read: boolean, second: boolean, secondLabel: string): string {
-  if (read && second) return `Read & ${secondLabel.toLowerCase()}`
-  if (read) return "Read only"
-  if (second) return `${secondLabel} only`
-  return "Off"
+const ACCESS_OPTIONS: [ConnectorAccess, string][] = [["allow", "Always allow"], ["ask", "Ask every time"], ["off", "Off"]]
+
+function permissionSummary(read: ConnectorAccess, second: ConnectorAccess, secondLabel: string, saved: number): string {
+  const on = (access: ConnectorAccess) => access !== "off"
+  const base = on(read) && on(second) ? `Read & ${secondLabel.toLowerCase()}`
+    : on(read) ? "Read only"
+      : on(second) ? `${secondLabel} only`
+        : "Off"
+  return saved ? `${base} · ${saved} ${saved === 1 ? "action" : "actions"} always allowed` : base
 }
 
 export function splitShellArgs(input: string): string[] {
@@ -73,6 +80,7 @@ function MacConnectorRow({
   read,
   second,
   secondLabel,
+  disabled,
   onRead,
   onSecond,
   extra,
@@ -80,40 +88,188 @@ function MacConnectorRow({
   icon: typeof Clock
   title: string
   detail: string
-  read: boolean
-  second: boolean
+  read: ConnectorAccess
+  second: ConnectorAccess
   secondLabel: string
-  onRead: (next: boolean) => void
-  onSecond: (next: boolean) => void
+  disabled: boolean
+  onRead: (next: ConnectorAccess) => void
+  onSecond: (next: ConnectorAccess) => void
   extra?: React.ReactNode
 }) {
   return (
     <div className="flex flex-col gap-2 px-3 py-3 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2">
-          <Icon size={15} className="mt-0.5 shrink-0 text-[var(--icon-ink)]" />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{title}</span>
-            <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{detail}</span>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-3 pt-0.5">
-          <label className="flex items-center gap-1.5 text-caption text-[var(--sidebar-text-muted)]">
-            <span>Read</span>
-            <Toggle checked={read} onChange={onRead} label={`${title} read access`} />
-          </label>
-          <label className="flex items-center gap-1.5 text-caption text-[var(--sidebar-text-muted)]">
-            <span>{secondLabel}</span>
-            <Toggle checked={second} onChange={onSecond} label={`${title} ${secondLabel.toLowerCase()} access`} />
-          </label>
+      <div className="flex min-w-0 items-start gap-2">
+        <Icon size={15} className="mt-0.5 shrink-0 text-[var(--icon-ink)]" />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{title}</span>
+          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{detail}</span>
         </div>
       </div>
+      {([["Read", read, onRead], [secondLabel, second, onSecond]] as const).map(([label, value, onChange]) => (
+        <div key={label} className="flex items-center justify-between gap-2 pl-[23px] text-caption text-[var(--sidebar-text-muted)]">
+          <span>{label}</span>
+          <Select value={value} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${label.toLowerCase()} access`} onChange={(next) => onChange(next as ConnectorAccess)} />
+        </div>
+      ))}
       {extra}
     </div>
   )
 }
 
-export function PersonalConnectorsSection({ open }: { open: boolean }) {
+const LOGIN_MODES: [SavedLogin["mode"], string][] = [["auto", "Use automatically"], ["ask", "Always ask"]]
+const siteName = (origin: string) => URL.parse(origin)?.host ?? origin
+
+// Sign-ins kept in the desktop app's secure store. Passwords go straight to the main process and never come back.
+function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<typeof useConfirm>["confirm"] }) {
+  const store = window.noaDesktop?.logins
+  const [logins, setLogins] = useState<SavedLogin[]>()
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState<{ origin: string; username: string; password: string }>()
+  const [scan, setScan] = useState<ChromeScan & { picked: Set<string>; copyCookies: boolean }>()
+
+  const call = async (request: Parameters<NonNullable<typeof store>>[0]) => {
+    setBusy(true)
+    setError("")
+    try {
+      const result = await store!(request)
+      if (result.logins) setLogins(result.logins)
+      return result
+    } catch (e) {
+      setError((e as Error).message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""))
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => { if (store) void call({ action: "list" }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!store) return null
+
+  const startImport = async () => {
+    if (!await confirm({
+      title: "Import from Chrome?",
+      description: "Chrome quits first, and macOS asks to unlock “Chrome Safe Storage”. You choose which sites’ passwords to copy next.",
+      confirmLabel: "Quit and continue",
+    })) return
+    setNotice("")
+    const result = await call({ action: "chrome-scan" })
+    if (result?.found) setScan({ found: result.found, cookies: !!result.cookies, picked: new Set(), copyCookies: false })
+  }
+  const finishImport = async () => {
+    if (!scan) return
+    const result = await call({ action: "chrome-import", origins: [...scan.picked], cookies: scan.copyCookies, cwd })
+    if (!result?.imported) return
+    setScan(undefined)
+    setNotice(`Imported ${result.imported.logins} ${result.imported.logins === 1 ? "login" : "logins"}${scan.copyCookies ? ` and ${result.imported.cookies} cookies` : ""}.`)
+  }
+  const sites = [...new Set(scan?.found.map((login) => login.origin))]
+
+  return (
+    <>
+      <ConnectorCard title="Website logins">
+        {logins?.length === 0 && !draft && (
+          <div className="px-3.5 py-3 text-caption leading-4 text-[var(--sidebar-text-muted)]">
+            Personal Agent can sign in to these sites in the browser. It sees the site and username, never the password.
+          </div>
+        )}
+        {logins?.map((login) => (
+          <div key={login.id} className="flex items-center gap-2 px-3 py-2.5 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
+            <Globe size={15} className="shrink-0 text-[var(--icon-ink)]" />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
+              <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
+            </div>
+            <Select value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={(mode) => void call({ action: "set-mode", id: login.id, mode: mode as SavedLogin["mode"] })} />
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`Delete login for ${siteName(login.origin)}`}
+              title="Delete login"
+              onClick={async () => {
+                if (await confirm({ title: `Delete the login for ${siteName(login.origin)}?`, confirmLabel: "Delete", danger: true })) void call({ action: "remove", id: login.id })
+              }}
+              className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        ))}
+        {draft && (
+          <form
+            className="flex flex-col gap-2 px-3 py-3 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              if (await call({ action: "add", ...draft, mode: "ask" })) setDraft(undefined)
+            }}
+          >
+            <input autoFocus type="url" required value={draft.origin} placeholder="https://example.com" aria-label="Site" spellCheck={false} onChange={(e) => setDraft({ ...draft, origin: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+            <input type="text" value={draft.username} placeholder="Username or email" aria-label="Username" autoComplete="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, username: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+            <input type="password" required value={draft.password} placeholder="Password" aria-label="Password" autoComplete="new-password" onChange={(e) => setDraft({ ...draft, password: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className={actionButton} onClick={() => setDraft(undefined)}>Cancel</button>
+              <button type="submit" className={primaryButton} disabled={busy}>Save to secure store</button>
+            </div>
+          </form>
+        )}
+      </ConnectorCard>
+      {scan && (
+        <div className="mt-2 flex flex-col gap-2 rounded-2xl border border-[var(--border-default)] px-3 py-3">
+          <span className="text-chat-sm font-medium">Choose sites to import</span>
+          {sites.length === 0 && <span className="text-caption text-[var(--sidebar-text-muted)]">Chrome has no saved passwords.</span>}
+          <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+            {sites.map((origin) => (
+              <label key={origin} className="flex items-center gap-2 text-caption">
+                <input
+                  type="checkbox"
+                  checked={scan.picked.has(origin)}
+                  onChange={(e) => {
+                    const picked = new Set(scan.picked)
+                    if (e.target.checked) picked.add(origin)
+                    else picked.delete(origin)
+                    setScan({ ...scan, picked })
+                  }}
+                />
+                <span className="truncate">{siteName(origin)}</span>
+              </label>
+            ))}
+          </div>
+          {scan.cookies && (
+            <label className="flex items-start gap-2 border-t border-[var(--divider-subtle)] pt-2 text-caption">
+              <input type="checkbox" checked={scan.copyCookies} onChange={(e) => setScan({ ...scan, copyCookies: e.target.checked })} />
+              <span>Also copy Chrome’s cookies, so sites you are signed in to there stay signed in. They replace the built-in browser’s cookies.</span>
+            </label>
+          )}
+          <div className="flex justify-end gap-2">
+            <button type="button" className={actionButton} onClick={() => setScan(undefined)}>Cancel</button>
+            <button type="button" className={primaryButton} disabled={busy || (!scan.picked.size && !scan.copyCookies)} onClick={() => void finishImport()}>Import</button>
+          </div>
+        </div>
+      )}
+      {!draft && !scan && (
+        <div className="mt-2 flex flex-wrap gap-2 px-[13px]">
+          <button type="button" className={actionButton} disabled={busy} onClick={() => setDraft({ origin: "", username: "", password: "" })}>Add login</button>
+          <button type="button" className={actionButton} disabled={busy} onClick={() => void startImport()}>Import from Chrome…</button>
+          <button
+            type="button"
+            className={actionButton}
+            disabled={busy}
+            onClick={async () => {
+              if (!await confirm({ title: "Clear browser cookies?", description: "Sites in the built-in browser sign you out. Saved logins are kept.", confirmLabel: "Clear", danger: true })) return
+              if (await call({ action: "clear-cookies", cwd })) setNotice("Browser cookies cleared.")
+            }}
+          >
+            Clear browser cookies
+          </button>
+        </div>
+      )}
+      {(error || notice) && (
+        <p role={error ? "alert" : "status"} className={`px-[13px] pt-1.5 text-caption leading-4 ${error ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{error || notice}</p>
+      )}
+    </>
+  )
+}
+
+export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: string }) {
   const [state, setState] = useState<PersonalConnectorsState>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -125,6 +281,7 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
   const [mcpAuth, setMcpAuth] = useState("")
   const [mcpCommand, setMcpCommand] = useState("")
   const [mcpArgs, setMcpArgs] = useState("")
+  const { confirm, dialog } = useConfirm()
 
   useEffect(() => {
     if (!open) return
@@ -189,6 +346,34 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
     if (ok) resetForm()
   }
 
+  // Loosening access asks once; tightening applies at once. A changed write setting clears its saved actions.
+  const setAccess = async (connector: keyof MacConnectorConfig, title: string, key: "read" | "write" | "draft", next: ConnectorAccess) => {
+    const current = (state!.mac[connector] as Record<string, unknown>)[key]
+    if (next === "allow" && current !== "allow" && !await confirm({
+      title: "Allow more access?",
+      description: key === "read"
+        ? `Personal Agent will read from ${title} without asking first.`
+        : `Personal Agent will be able to change ${title} without asking first.`,
+      confirmLabel: "Allow",
+    })) return
+    await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
+  }
+  const row = (connector: keyof MacConnectorConfig, title: string) => {
+    const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; allowedActions: string[] }
+    const secondKey = connector === "mail" ? "draft" : "write"
+    const secondLabel = connector === "mail" ? "Draft" : "Write"
+    return {
+      title,
+      read: entry.read,
+      second: entry[secondKey]!,
+      secondLabel,
+      disabled: busy,
+      detail: permissionSummary(entry.read, entry[secondKey]!, secondLabel, entry.allowedActions.length),
+      onRead: (next: ConnectorAccess) => void setAccess(connector, title, "read", next),
+      onSecond: (next: ConnectorAccess) => void setAccess(connector, title, secondKey, next),
+    }
+  }
+
   const mac: MacConnectorConfig | undefined = state?.mac
   const isMac = state?.platform === "darwin"
 
@@ -205,58 +390,17 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
           <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
           {isMac && (
             <>
-              <MacConnectorRow
-                icon={Clock}
-                title="Calendar"
-                detail={permissionSummary(mac.calendar.read, mac.calendar.write, "Write")}
-                read={mac.calendar.read}
-                second={mac.calendar.write}
-                secondLabel="Write"
-                onRead={(read) => void mutate({ action: "set-mac", connector: "calendar", patch: { read } })}
-                onSecond={(write) => void mutate({ action: "set-mac", connector: "calendar", patch: { write } })}
-              />
-              <MacConnectorRow
-                icon={FileText}
-                title="Reminders"
-                detail={permissionSummary(mac.reminders.read, mac.reminders.write, "Write")}
-                read={mac.reminders.read}
-                second={mac.reminders.write}
-                secondLabel="Write"
-                onRead={(read) => void mutate({ action: "set-mac", connector: "reminders", patch: { read } })}
-                onSecond={(write) => void mutate({ action: "set-mac", connector: "reminders", patch: { write } })}
-              />
-              <MacConnectorRow
-                icon={BookOpen}
-                title="Notes"
-                detail={permissionSummary(mac.notes.read, mac.notes.write, "Write")}
-                read={mac.notes.read}
-                second={mac.notes.write}
-                secondLabel="Write"
-                onRead={(read) => void mutate({ action: "set-mac", connector: "notes", patch: { read } })}
-                onSecond={(write) => void mutate({ action: "set-mac", connector: "notes", patch: { write } })}
-              />
-              <MacConnectorRow
-                icon={MessageCircle}
-                title="Mail"
-                detail={`${permissionSummary(mac.mail.read, mac.mail.draft, "Draft")} · never auto-sends`}
-                read={mac.mail.read}
-                second={mac.mail.draft}
-                secondLabel="Draft"
-                onRead={(read) => void mutate({ action: "set-mac", connector: "mail", patch: { read } })}
-                onSecond={(draft) => void mutate({ action: "set-mac", connector: "mail", patch: { draft } })}
-              />
+              <MacConnectorRow icon={Clock} {...row("calendar", "Calendar")} />
+              <MacConnectorRow icon={FileText} {...row("reminders", "Reminders")} />
+              <MacConnectorRow icon={BookOpen} {...row("notes", "Notes")} />
+              <MacConnectorRow icon={MessageCircle} {...row("mail", "Mail")} detail={`${row("mail", "Mail").detail} · never auto-sends`} />
             </>
           )}
           <MacConnectorRow
             icon={Folder}
-            title="Obsidian"
-            detail={mac.obsidian.vaultPath ? permissionSummary(mac.obsidian.read, mac.obsidian.write, "Write") : "Set a vault folder to enable"}
-            read={mac.obsidian.read}
-            second={mac.obsidian.write}
-            secondLabel="Write"
-            onRead={(read) => void mutate({ action: "set-mac", connector: "obsidian", patch: { read } })}
-            onSecond={(write) => void mutate({ action: "set-mac", connector: "obsidian", patch: { write } })}
-            extra={(mac.obsidian.read || mac.obsidian.write || !!mac.obsidian.vaultPath) ? (
+            {...row("obsidian", "Obsidian")}
+            detail={mac.obsidian.vaultPath ? row("obsidian", "Obsidian").detail : "Set a vault folder to enable"}
+            extra={(mac.obsidian.read !== "off" || mac.obsidian.write !== "off" || !!mac.obsidian.vaultPath) ? (
               <div className="flex items-center gap-1.5 pl-[23px]">
                 <input
                   type="text"
@@ -278,7 +422,7 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
             ) : undefined}
           />
           </ConnectorCard>
-          <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">Enabled write actions still ask for approval before they run.</p>
+          <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">Choose Always allow on an approval card to stop asking for that action. Changing a Write setting clears those saved approvals.</p>
         </>
       )}
 
@@ -302,6 +446,8 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
           ))}
         </ConnectorCard>
       )}
+
+      <WebsiteLogins cwd={cwd} confirm={confirm} />
 
       <ConnectorCard title="MCP apps">
         {state && state.mcpServers.length === 0 && !adding && (
@@ -450,6 +596,7 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
       <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
         Changes apply immediately on the next message.
       </p>
+      {dialog}
     </div>
   )
 }

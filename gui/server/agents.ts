@@ -200,13 +200,15 @@ function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
 }
 
 type HostApproval = { answer: (allow: boolean, remember?: boolean) => void; mcpRequestId?: string; readOnly?: boolean }
-// `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice.
-export type ApproveOptions = { readOnly?: boolean; remember?: boolean }
+// `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice;
+// `preapproved` passes the same gate without asking.
+export type ApproveOptions = { readOnly?: boolean; remember?: boolean; preapproved?: boolean }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
+  if (options.preapproved) return Promise.resolve({ remember: false })
   const id = crypto.randomUUID()
   const approvals = run.approvals ??= new Map<string, HostApproval>()
   return new Promise((resolve, reject) => {

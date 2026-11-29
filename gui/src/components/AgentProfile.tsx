@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
-import { fetchMemory, fetchMemoryTopic, fetchSchedules, saveMemory, type MemoryFile, type ProjectInfo, type ScheduledTask } from "../api"
-import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, SquarePen, User } from "../lib/icons"
+import { fetchMemory, fetchMemoryTopic, fetchSchedules, forgetMemory, resetMemory, saveMemory, searchMemory, type MemoryFile, type ProjectInfo, type ScheduledTask } from "../api"
+import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, Search, SquarePen, Trash2, User } from "../lib/icons"
+import { useConfirm } from "./ConfirmDialog"
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
 import { PersonalConnectorsSection } from "./PersonalConnectorsSection"
 import { isScheduleRunActive, latestScheduleRun, nextLabel, scheduleProject, scheduleRunLabel } from "./SchedulePage"
-import { Segmented } from "./settings/controls"
+import { Segmented, actionButton, dangerButton, fieldInput, primaryButton } from "./settings/controls"
 
 const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typeof BookOpen }> = {
   identity: { title: "Identity", scope: "Name & vibe", icon: User },
@@ -34,6 +35,12 @@ export function parsePersonalIdentity(content?: string): { name: string; tagline
 const MEMORY_ROOT = "/memory"
 // The page leaves out the frontmatter, and reads `[[name]]` as a link to that memory.
 const readable = (content: string) => content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "").replace(/\[\[([\w.-]+)\]\]/g, "[$1]($1.md)")
+
+const importPrompt = (memory: string) => `I am importing memory from another AI assistant. Please read the block below and remember the durable facts about me – who I am, my preferences, recurring topics, ongoing projects. Skip anything ephemeral or sensitive. Confirm what you stored.
+
+---
+${memory.trim()}
+---`
 
 type Draft = { content: string; revision: string }
 // An unsaved edit outlives the panel closing or the project changing.
@@ -64,9 +71,11 @@ function Row({ icon: Icon, title, detail, failed, ...button }: { icon?: typeof C
 }
 
 /** The agent's profile in the right column: its avatar, what it has scheduled, and the instructions and memory it works from. */
-export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, agentName, onClose, onEditAvatar, onOpenSchedule, onIdentityNameChange }: {
+export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, agentName, onClose, onEditAvatar, onOpenSchedule, onIdentityNameChange, onSendToAgent }: {
   cwd: string; projects: ProjectInfo[]; open: boolean; covered: boolean; refreshKey: number; avatar: ReactNode; agentName?: string
   onClose: () => void; onEditAvatar: () => void; onOpenSchedule: () => void; onIdentityNameChange?: (name: string) => void
+  /** Sends a message in the current Personal chat; resolves false when it was not sent. */
+  onSendToAgent: (text: string) => Promise<boolean>
 }) {
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
   const [files, setFiles] = useState<MemoryFile[]>()
@@ -81,6 +90,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   const [saving, setSaving] = useState(false)
   // Bumped by discarding an edit, which reloads the file as it is on disk now.
   const [reloads, setReloads] = useState(0)
+  const [query, setQuery] = useState("")
+  const [results, setResults] = useState<{ name?: string; matches: string[] }[]>()
+  const [importing, setImporting] = useState<string>()
+  const { confirm, dialog } = useConfirm()
   const root = useRef<HTMLDivElement>(null)
   const file = topic ? (topicFile?.name === topic ? topicFile : undefined) : files?.find((item) => item.key === selected)
   const dirty = !!file && !!draft && draft.content !== file.content
@@ -107,6 +120,14 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     window.addEventListener("focus", load)
     return () => { stale = true; window.removeEventListener("focus", load) }
   }, [cwd, open, refreshKey, selected, topic, reloads])
+  // Searches as the query settles; an empty query shows the notes again.
+  useEffect(() => {
+    const q = query.trim()
+    if (!q) { setResults(undefined); return }
+    let stale = false
+    const timer = setTimeout(() => void searchMemory(cwd, q).then((next) => { if (!stale) setResults(next) }, (e: Error) => { if (!stale) setError(e.message) }), 200)
+    return () => { stale = true; clearTimeout(timer) }
+  }, [cwd, query, reloads])
   // Scheduled tasks load before the first opening, so the rows below do not jump down; they run by the clock,
   // so an open profile keeps looking. A full-window page covering it may have changed them. A failed load keeps the
   // last list rather than reporting over the file being read or edited.
@@ -165,6 +186,27 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     } finally {
       setSaving(false)
     }
+  }
+
+  const forget = async () => {
+    if (!topic || !await confirm({ title: `Forget “${topic.replace(/\.md$/, "")}”?`, description: "The note and its line in the memory index are deleted.", confirmLabel: "Forget", danger: true })) return
+    try {
+      await forgetMemory(cwd, topic)
+      show("memory")
+      setReloads((count) => count + 1)
+    } catch (e) { setError((e as Error).message) }
+  }
+  const reset = async () => {
+    if (!await confirm({ title: "Reset memory?", description: "Everything Personal Agent has remembered is deleted. Chats, files, identity and your profile are kept.", confirmLabel: "Reset", danger: true })) return
+    try {
+      await resetMemory(cwd)
+      setQuery("")
+      setReloads((count) => count + 1)
+    } catch (e) { setError((e as Error).message) }
+  }
+  const sendImport = async () => {
+    if (!importing?.trim()) return
+    if (await onSendToAgent(importPrompt(importing))) setImporting(undefined)
   }
 
   const identityFile = files?.find((entry) => entry.key === "identity")
@@ -272,18 +314,64 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     />
                   </Group>
 
-                  {topics.length > 0 && (
-                    <Group title="Memory notes">
-                      {topics.map((entry) => (
+                  <Group title="Memory notes">
+                    <label className="flex items-center gap-2 px-3 py-2">
+                      <Search size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                      <input
+                        type="search"
+                        value={query}
+                        placeholder="Search memories"
+                        aria-label="Search memories"
+                        spellCheck={false}
+                        onChange={(event) => setQuery(event.target.value)}
+                        className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)]"
+                      />
+                    </label>
+                    {results ? (
+                      results.length === 0 ? (
+                        <div className="border-t border-[var(--divider-subtle)] px-3.5 py-3 text-chat-sm text-[var(--sidebar-text-muted)]">No memories match.</div>
+                      ) : results.map((result) => (
                         <Row
-                          key={entry.name}
+                          key={result.name ?? "MEMORY.md"}
                           icon={Brain}
-                          title={entry.name.replace(/\.md$/, "")}
-                          detail={edited(entry.modifiedAt)}
-                          onClick={() => show("memory", entry.name)}
+                          title={result.name?.replace(/\.md$/, "") ?? "Memory"}
+                          detail={result.matches[0]}
+                          onClick={() => show("memory", result.name)}
                         />
-                      ))}
-                    </Group>
+                      ))
+                    ) : topics.length === 0 ? (
+                      <div className="border-t border-[var(--divider-subtle)] px-3.5 py-3 text-chat-sm text-[var(--sidebar-text-muted)]">Nothing remembered yet. Choose Remember this on a message, or import memory from another assistant.</div>
+                    ) : topics.map((entry) => (
+                      <Row
+                        key={entry.name}
+                        icon={Brain}
+                        title={entry.name.replace(/\.md$/, "")}
+                        detail={edited(entry.modifiedAt)}
+                        onClick={() => show("memory", entry.name)}
+                      />
+                    ))}
+                  </Group>
+
+                  {importing !== undefined ? (
+                    <div className="mt-2 flex flex-col gap-2 px-[13px]">
+                      <textarea
+                        autoFocus
+                        value={importing}
+                        aria-label="Memory to import"
+                        placeholder="Paste what another assistant remembers about you."
+                        onChange={(event) => setImporting(event.target.value)}
+                        className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`}
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
+                        <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-2 flex gap-2 px-[13px]">
+                      <button type="button" className={actionButton} onClick={() => setImporting("")}>Import memory</button>
+                      <button type="button" className={dangerButton} onClick={() => void reset()}>Reset memory</button>
+                    </div>
                   )}
 
                   <p className="px-[13px] pt-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)] opacity-80">
@@ -291,7 +379,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                   </p>
                 </div>
               ) : section === "connectors" ? (
-                <PersonalConnectorsSection open={open && section === "connectors"} />
+                <PersonalConnectorsSection open={open && section === "connectors"} cwd={cwd} />
               ) : (
                 <div className="mt-2 flex flex-col">
                   <Group title="Scheduled tasks">
@@ -333,7 +421,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
             {file && (editing ? <>
               <button type="button" className="noa-panel-button is-text" disabled={saving} onClick={discard}>{dirty ? "Discard" : "Cancel"}</button>
               <button type="button" className="noa-panel-button is-text is-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
-            </> : <button type="button" className="noa-panel-button" aria-label="Edit file" title="Edit" onClick={() => setEditing(true)}><SquarePen size={14} /></button>)}
+            </> : <>
+              {topic && <button type="button" className="noa-panel-button" aria-label="Forget this memory" title="Forget" onClick={() => void forget()}><Trash2 size={14} /></button>}
+              <button type="button" className="noa-panel-button" aria-label="Edit file" title="Edit" onClick={() => setEditing(true)}><SquarePen size={14} /></button>
+            </>)}
           </div>
           {file && <p className="noa-panel-notice">{file.path}{file.target && ` → ${file.target}`}</p>}
           {error && <p className="noa-panel-error" role="alert">{error}</p>}
@@ -359,6 +450,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
           ))}
         </>
       )}
+      {dialog}
     </div>
   )
 }

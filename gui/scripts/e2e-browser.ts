@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { Database } from 'bun:sqlite'
+import { createCipheriv, createHash, pbkdf2Sync } from 'node:crypto'
 import electron from 'electron'
 import { attachTerminal, detachTerminal, terminalMessage, type TerminalSocketData } from '../server/terminal'
 
@@ -18,6 +20,9 @@ const website = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
   // public.test is mapped onto this server by --host-rules, so it is a public host that needs no network.
   if (url.pathname === '/redirect' || url.pathname === '/frame-redirect') return Response.redirect('http://public.test/')
   if (url.pathname === '/to-local') return Response.redirect(website.url.href)
+  if (url.pathname === '/login') return new Response('<!doctype html><title>Sign in</title><form action="/signed-in"><input name="user" autocomplete="username"><input name="pass" type="password"><button>Sign in</button></form>', { headers: { 'content-type': 'text/html' } })
+  // The form is sent with GET, so the password lands in the address; the agent must still never see it.
+  if (url.pathname === '/signed-in') return new Response(`<!doctype html><title>${url.searchParams.get('user')} ${url.searchParams.get('pass') === 'fixture-password' ? 'password ok' : 'wrong password'}</title>`, { headers: { 'content-type': 'text/html' } })
   if (url.pathname === '/slow') return new Promise(resolve => setTimeout(() => resolve(new Response('<!doctype html><title>Slow</title><body style="background:#123">slow</body>', { headers: { 'content-type': 'text/html' } })), 800))
   return new Response(`<!doctype html><title>Local studio</title><style>body{font:16px system-ui;margin:36px;color:#292927;background:#f8f7f4}h1{font-size:36px}button,a{display:inline-block;padding:12px;border-radius:10px;border:1px solid #ddd;background:white;color:inherit}header{color:#777;font-size:13px}.card{margin-top:30px;border:1px solid #ddd;border-radius:18px;padding:24px;background:white}</style><header>LOCAL PREVIEW · DEVELOPMENT</header><h1>Your app, beside your code.</h1><p>This page runs in an isolated native browser view.</p><div class="card"><button id="counter" onclick="this.textContent=Number(this.textContent)+1">0</button> <a id="next" href="/next">Next page</a></div><input id="field" aria-label="Preview input"><a id="offline" href="http://127.0.0.1:1/">Offline service</a>${url.pathname === '/with-frame' ? '<iframe src="/frame-redirect"></iframe>' : ''}<script>window.loadedAt=Date.now()</script>`, { headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } })
 } })
@@ -67,10 +72,28 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
   const css = readdirSync(join(gui, 'dist/assets')).find(name => name.endsWith('.css'))!
   writeFileSync(join(temporary, 'index.html'), `<link rel="stylesheet" href="/assets/${css}"><style>body{margin:0}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)
   const terminalInput = `printf 'http://127.0.'; sleep 0.1; printf '0.1:${website.port}/\\n'\n`
+  // A synthetic Chrome profile: one saved password and one cookie, encrypted as Chrome does on macOS.
+  const chromeDir = join(temporary, 'chrome')
+  mkdirSync(chromeDir)
+  const chromeKey = pbkdf2Sync('fixture-keychain-secret', 'saltysalt', 1003, 16, 'sha1')
+  const chromeEncrypt = (value: Buffer) => { const cipher = createCipheriv('aes-128-cbc', chromeKey, Buffer.alloc(16, ' ')); return Buffer.concat([Buffer.from('v10'), cipher.update(value), cipher.final()]) }
+  const loginDb = new Database(join(chromeDir, 'Login Data'))
+  loginDb.run('CREATE TABLE logins (origin_url TEXT, username_value TEXT, password_value BLOB, blacklisted_by_user INTEGER)')
+  loginDb.run('INSERT INTO logins VALUES (?, ?, ?, 0), (?, ?, ?, 0)', ['http://public.test/login', 'chrome-user', chromeEncrypt(Buffer.from('chrome-fixture-password')), 'https://unpicked.test/', 'other', chromeEncrypt(Buffer.from('unpicked-password'))])
+  loginDb.close()
+  const cookieDb = new Database(join(chromeDir, 'Cookies'))
+  cookieDb.run('CREATE TABLE meta (key TEXT, value TEXT)')
+  cookieDb.run("INSERT INTO meta VALUES ('version', '24')")
+  cookieDb.run('CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)')
+  cookieDb.run("INSERT INTO cookies VALUES ('public.test', 'chrome_session', '', ?, '/', 0, 0, 1, 1)", [chromeEncrypt(Buffer.concat([createHash('sha256').update('public.test').digest(), Buffer.from('from-chrome')]))])
+  cookieDb.close()
   writeFileSync(join(temporary, 'main.cjs'), `
 const {app,BrowserWindow,ipcMain,session,shell}=require('electron'),fs=require('fs'),assert=require('node:assert/strict');
-const {registerPreview}=require(${source('electron/preview.cjs')});
-app.commandLine.appendSwitch('host-rules','MAP public.test 127.0.0.1:'+${JSON.stringify(String(new URL(target).port))});app.setPath('userData',${JSON.stringify(join(temporary, 'profile'))});let win;const close=registerPreview({ipcMain,getWindow:()=>win,blockedOrigins:()=>[${JSON.stringify(host.url.origin)}]});
+const {registerPreview}=require(${source('electron/preview.cjs')});const {createLogins}=require(${source('electron/logins.cjs')});
+app.commandLine.appendSwitch('host-rules','MAP public.test 127.0.0.1:'+${JSON.stringify(String(new URL(target).port))});app.setPath('userData',${JSON.stringify(join(temporary, 'profile'))});let win;const close=registerPreview({ipcMain,getWindow:()=>win,logins:()=>logins,blockedOrigins:()=>[${JSON.stringify(host.url.origin)}]});
+// A reversible stand-in for the keychain, so the test never touches the real one.
+const encryption={isEncryptionAvailable:()=>true,encryptString:text=>Buffer.from('sealed:'+text),decryptString:bytes=>bytes.toString().replace(/^sealed:/,'')};
+const logins=createLogins({file:()=>${JSON.stringify(join(temporary, 'profile', 'logins.json'))},encryption,partitionFor:close.partitionFor,chromeDir:${JSON.stringify(chromeDir)},chromeSecret:async()=>'fixture-keychain-secret'});
 ipcMain.handle('noa:set-sidebar-translucency',()=>{});const external=[];shell.openExternal=async url=>{external.push(url)};
 app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show:true,webPreferences:{sandbox:true,contextIsolation:true,preload:${source('electron/preload.cjs')},backgroundThrottling:false}});
  win.webContents.on('did-navigate',close);
@@ -160,6 +183,37 @@ app.whenReady().then(async()=>{win=new BrowserWindow({width:1200,height:800,show
  assert.deepEqual(await guest().executeJavaScript('(()=>{const form=document.getElementById("agent-form");return [form.elements.test.value,!!form.dataset.saved]})()'),['safe draft',false]);
  await guest().executeJavaScript('document.getElementById("agent-form").remove();void 0');
  check('agent can fill a form after approval and leaves the final submission to the user');
+
+ fs.writeFileSync(${JSON.stringify(join(temporary, 'profile', 'logins.json'))},'not json');
+ await assert.rejects(logins.handle({action:'add',origin:'http://public.test',username:'x',password:'y'}),/JSON/);
+ assert.equal(fs.readFileSync(${JSON.stringify(join(temporary, 'profile', 'logins.json'))},'utf8'),'not json');
+ fs.rmSync(${JSON.stringify(join(temporary, 'profile', 'logins.json'))});
+ await logins.handle({action:'add',origin:'http://public.test/anything',username:'fixture-user',password:'fixture-password'});
+ const saved=logins.list();assert.equal(saved.length,1);assert.equal(saved[0].origin,'http://public.test');assert.equal(saved[0].mode,'ask');
+ assert.ok(!JSON.stringify(await close.execute('logins.list',{cwd:fixtureCwd})).includes('fixture-password'));
+ assert.ok(!fs.readFileSync(${JSON.stringify(join(temporary, 'profile', 'logins.json'))},'utf8').includes('"fixture-password"'));
+ await assert.rejects(close.execute('browser.login',{cwd:fixtureCwd,tabId:id,loginId:saved[0].id}),/is not on http:..public.test/);
+ await close.execute('browser.open',{cwd:fixtureCwd,tabId:id,url:'http://public.test/login'});
+ const signedIn=await close.execute('browser.login',{cwd:fixtureCwd,tabId:id,loginId:saved[0].id});
+ assert.equal(signedIn.submitted,true);assert.ok(!JSON.stringify(signedIn).includes('fixture-password'));
+ await wait(()=>guest().getURL().includes('/signed-in'),'sign-in form submitted');
+ await wait(()=>guest().getTitle()==='fixture-user password ok','signed-in page');
+ check('a saved login fills and submits only on its own origin, its password never reaches the bridge, and a damaged store is not overwritten');
+
+ let secretReads=0;const countedLogins=createLogins({file:()=>${JSON.stringify(join(temporary, 'profile', 'counted.json'))},encryption,partitionFor:close.partitionFor,chromeDir:${JSON.stringify(chromeDir)},chromeSecret:async()=>{secretReads++;return 'fixture-keychain-secret'}});
+ await countedLogins.handle({action:'chrome-scan'});await countedLogins.handle({action:'chrome-import',origins:['http://public.test'],cookies:false});
+ assert.equal(secretReads,1,'a scan and its import unlock Chrome once');
+ const scanned=await logins.handle({action:'chrome-scan'});
+ assert.deepEqual(scanned.found,[{origin:'http://public.test',username:'chrome-user'},{origin:'https://unpicked.test',username:'other'}]);assert.equal(scanned.cookies,true);
+ assert.ok(!JSON.stringify(scanned).includes('password'));
+ const imported=await logins.handle({action:'chrome-import',origins:['http://public.test'],cookies:true,cwd:fixtureCwd});
+ assert.deepEqual(imported.imported,{logins:1,cookies:1});
+ assert.deepEqual(imported.logins.map(login=>login.username).sort(),['chrome-user','fixture-user']);
+ assert.equal(logins.reveal(imported.logins.find(login=>login.username==='chrome-user').id).password,'chrome-fixture-password');
+ assert.deepEqual((await close.partitionFor(fixtureCwd).cookies.get({name:'chrome_session'})).map(cookie=>[cookie.domain,cookie.value,cookie.httpOnly]),[['public.test','from-chrome',true]]);
+ await logins.handle({action:'clear-cookies',cwd:fixtureCwd});
+ assert.deepEqual(await close.partitionFor(fixtureCwd).cookies.get({}),[]);
+ check('Chrome import copies only the picked sites and decrypts cookies into the Personal browser');
 
  await evaluate('window.fixture.showSideChat()');
  await wait(()=>evaluate('[...document.querySelectorAll("[role=group]")].some(node=>node.getAttribute("aria-label")==="Side chat")'),'Personal Side chat is visible');

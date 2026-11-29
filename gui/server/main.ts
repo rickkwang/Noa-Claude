@@ -116,7 +116,7 @@ for (const path of ["/api/files", "/api/changes", "/api/diff", "/api/editors", "
 for (const path of ["/api/file", "/api/branches", "/api/worktree"]) workspaceRoute(path, ["GET", "POST"])
 for (const path of ["/api/git-action", "/api/open-in"]) workspaceRoute(path, ["POST"])
 
-cwdRoutes["/api/memory"] = { methods: ["GET", "POST"], handler: ({ req, cwd }) => memoryRequest(req, cwd) }
+cwdRoutes["/api/memory"] = { methods: ["GET", "POST", "DELETE"], handler: ({ req, cwd }) => memoryRequest(req, cwd) }
 
 cwdRoutes["/api/media"] = {
   methods: ["GET", "HEAD"],

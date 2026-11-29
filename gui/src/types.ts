@@ -109,6 +109,17 @@ export type AppUpdateState =
   | { status: "downloading"; version: string; percent: number }
   | { status: "ready" | "installing"; version: string }
 
+// A website sign-in kept in the desktop app's secure store; the password never leaves the main process.
+export interface SavedLogin { id: string; origin: string; username: string; mode: "auto" | "ask" }
+export interface ChromeScan { found: { origin: string; username: string }[]; cookies: boolean }
+export type LoginRequest =
+  | { action: "list" | "chrome-scan" }
+  | { action: "add"; origin: string; username: string; password: string; mode: SavedLogin["mode"] }
+  | { action: "remove"; id: string }
+  | { action: "set-mode"; id: string; mode: SavedLogin["mode"] }
+  | { action: "chrome-import"; origins: string[]; cookies: boolean; cwd: string }
+  | { action: "clear-cookies"; cwd: string }
+
 declare global {
   interface Window {
     noaDesktop?: {
@@ -116,6 +127,7 @@ declare global {
       selectProjectDirectory?: () => Promise<string | undefined>;
       getPathForFile?: (file: File) => string;
       fileInfo?: (path: string) => Promise<{ directory: boolean; thumbnail?: string } | undefined>;
+      logins?: (request: LoginRequest) => Promise<{ logins?: SavedLogin[]; imported?: { logins: number; cookies: number } } & Partial<ChromeScan>>;
       updates?: {
         getState: () => Promise<AppUpdateState | undefined>;
         install: () => Promise<void>;

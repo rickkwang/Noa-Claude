@@ -135,23 +135,68 @@ function save(path: string, content: string, revision: string) {
   }
 }
 
+// Lines that contain the query in the memory index and its notes, case-insensitively.
+function search(folder: string, query: string) {
+  const needle = query.toLowerCase()
+  return ["MEMORY.md", ...listTopicEntries(folder).map((entry) => entry.name)].flatMap((name) => {
+    const path = join(folder, name)
+    if (!existsSync(path)) return []
+    const matches = read(path).bytes.toString("utf8").split("\n").map((line) => line.trim()).filter((line) => line.toLowerCase().includes(needle))
+    return matches.length ? [{ name: name === "MEMORY.md" ? undefined : name, matches: matches.slice(0, 3).map((line) => line.slice(0, 200)) }] : []
+  })
+}
+
+// Deletes a note and the index lines that link to it.
+function forget(folder: string, name: string) {
+  if (resolve(folder, name) === resolve(folder, "MEMORY.md")) throw new Error("The memory index cannot be forgotten. Reset memory instead.")
+  rmSync(topic(folder, name))
+  const index = join(folder, "MEMORY.md")
+  if (!existsSync(index)) return
+  const current = read(index)
+  const kept = current.bytes.toString("utf8").split("\n").filter((line) => !line.includes(`](${name})`)).join("\n")
+  if (kept !== current.bytes.toString("utf8")) save(index, kept, current.revision)
+}
+
+// Empties the memory folder: notes and hidden files such as .DS_Store. Anything else is refused, so a link or folder
+// placed there is never followed.
+function reset(folder: string) {
+  const entries = existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []
+  const unsafe = entries.find((entry) => !entry.isFile() || !(entry.name.endsWith(".md") || entry.name.startsWith(".")))
+  if (unsafe) throw new Error(`Memory was not reset: ${unsafe.name} is not a memory note. Move or delete it first.`)
+  for (const entry of entries) rmSync(join(folder, entry.name))
+}
+
 /**
- * `/api/memory`: GET reads the two standing files, or with `file` one the memory index links to.
- * POST saves one file if it has not changed since it was read.
+ * `/api/memory`: GET reads the two standing files, with `file` one the memory index links to, or with `q` searches them.
+ * POST saves one file if it has not changed since it was read, or with `action: "reset"` empties Personal memory.
+ * DELETE with `file` forgets one note.
  */
 export async function memoryRequest(request: Request, cwd: string): Promise<Response> {
   try {
     const files = await paths(cwd)
     const folder = dirname(files.memory)
+    const params = new URL(request.url).searchParams
+    if (request.method === "DELETE") {
+      forget(folder, params.get("file") ?? "")
+      return Response.json({ ok: true })
+    }
     if (request.method === "POST") {
-      const { key, name, content, revision } = await request.json()
+      const body = await request.json()
+      if (body.action === "reset") {
+        if (!isPersonalCwd(cwd)) throw new Error("Only Personal memory can be reset here.")
+        reset(folder)
+        return Response.json({ ok: true })
+      }
+      const { key, name, content, revision } = body
       if (!Object.hasOwn(files, key) || (name !== undefined && (key !== "memory" || typeof name !== "string")) || typeof content !== "string" || typeof revision !== "string")
         throw new Error("Invalid save request")
       const path = name === undefined ? files[key]! : topic(folder, name)
       save(path, content, revision)
       return Response.json(view(key, path, name))
     }
-    const name = new URL(request.url).searchParams.get("file")
+    const q = params.get("q")?.trim()
+    if (q) return Response.json(search(folder, q))
+    const name = params.get("file")
     if (name !== null) return Response.json(view("memory", topic(folder, name), name))
     const topics = listTopicEntries(folder)
     return Response.json(Object.entries(files).map(([key, path]) => ({

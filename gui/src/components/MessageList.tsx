@@ -19,7 +19,7 @@ import {
   type ActivityRun,
   type ThinkingBlock as ThinkingBlockData,
 } from "../agent/toolActivity"
-import { ArrowDown, AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool } from "../lib/icons"
+import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool } from "../lib/icons"
 import { Collapsible } from "./Collapsible"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { copyContent } from "./RichContent"
@@ -59,6 +59,8 @@ interface MessageListProps {
   onUndoRewind?: () => Promise<void>
   onEdit?: (text: string, images?: ImageBlock[]) => void
   onQuote?: (text: string) => void
+  /** Asks the agent to remember a message; offered only where the agent keeps memory. */
+  onRemember?: (text: string) => void
   tasks?: AgentTask[]
   onStopTask?: (id: string) => void
   onOpenTask?: (id?: string) => void
@@ -83,7 +85,7 @@ const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGe
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, transcriptView = "normal", hasFloatingAvatar = false }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, transcriptView = "normal", hasFloatingAvatar = false }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
@@ -249,8 +251,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }
 
   // Rows are memoized, so handlers they receive must keep one identity across renders.
-  const handlers = useRef({ onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread })
-  handlers.current = { onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread }
+  const handlers = useRef({ onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember })
+  handlers.current = { onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember }
   const outputContext = useMemo(() => ({
     cwd,
     onOpenFile: (path: string, line?: number, endLine?: number) => handlers.current.onOpenFile?.(path, line, endLine),
@@ -259,6 +261,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     threadTitles,
     onOpenThread: (id: string) => handlers.current.onOpenThread?.(id),
   }), [cwd, threadTitles])
+  const stableRemember = useCallback((text: string) => handlers.current.onRemember?.(text), [])
   const stableStopTask = useCallback((id: string) => handlers.current.onStopTask?.(id), [])
   const stableOpenTask = useCallback((id?: string) => handlers.current.onOpenTask?.(id), [])
   const stableTurnDiff = useCallback((diff: TurnDiff, path?: string) => handlers.current.onTurnDiff?.(diff, path), [])
@@ -503,6 +506,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
             onRewind={onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
             rewindBlocked={rewindBlocked}
             onEdit={onEdit && index === lastUserIndex ? () => onEdit(segment.text, segment.images) : undefined}
+            onRemember={onRemember && !busy ? () => onRemember(prose) : undefined}
           />
         </div>
       )
@@ -521,6 +525,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         onTurnDiffAction={onTurnDiffAction ? stableTurnDiffAction : undefined}
         diffActionPending={diffActionPending}
         transcriptView={transcriptView}
+        onRemember={onRemember ? stableRemember : undefined}
       />
     )
   }
@@ -800,7 +805,7 @@ function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): Ass
 
 // Tool calls and reasoning fold into one "Worked for" row; the final answer stays visible.
 const AssistantSegment = memo(AssistantSegmentView)
-function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff, tasks, onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, diffActionPending, transcriptView = "normal" }: {
+function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff, tasks, onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, diffActionPending, transcriptView = "normal", onRemember }: {
   segment: AssistantSegmentData
   busy: boolean
   durationMs?: number
@@ -813,6 +818,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
   onTurnDiffAction?: (diff: TurnDiff, action: "undo" | "reapply") => void
   diffActionPending?: number
   transcriptView?: AppSettings["appearance"]["transcriptView"]
+  onRemember?: (text: string) => void
 }) {
   const isVerbose = transcriptView === "verbose"
   const showThinking = transcriptView === "thinking" || transcriptView === "verbose"
@@ -908,7 +914,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
           streamKey={streamKeyFor(run.block)}
         /></div>
         {!busy && !segment.streaming && !interrupted && !segment.error && !segment.incomplete && index === finalTextIndex && (
-          <MessageActions text={run.block.text} complete={run.block.done ?? true} />
+          <MessageActions text={run.block.text} complete={run.block.done ?? true} onRemember={onRemember ? () => onRemember(run.block.text) : undefined} />
         )}
       </div>
     )
@@ -1288,8 +1294,9 @@ function formatSentAt(sentAt: number, now = new Date()): string {
   return date.toLocaleString(undefined, { ...time, month: "short", day: "numeric" })
 }
 
-function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBlocked, complete = true, sentAt }: {
+function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember }: {
   text: string
+  onRemember?: () => void
   kind?: "user" | "assistant"
   onRewind?: () => void
   rewindBlocked?: string
@@ -1323,6 +1330,17 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
         {copied ? <Check size={kind === "assistant" ? 16 : 13} /> : <Copy size={kind === "assistant" ? 16 : 13} />}
       </button>
       {copyError && <span role="status" className="self-center text-caption text-[#C24444]">Could not copy. Try again.</span>}
+      {onRemember && (
+        <button
+          type="button"
+          onClick={onRemember}
+          className={`${kind === "assistant" ? "size-5" : "size-6"} flex items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press`}
+          aria-label="Remember this"
+          title="Remember this"
+        >
+          <Bookmark size={kind === "assistant" ? 16 : 13} />
+        </button>
+      )}
       {onRewind && <RewindButton blocked={rewindBlocked} onClick={onRewind} />}
       {onEdit && (
         <button

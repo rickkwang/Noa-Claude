@@ -100,6 +100,18 @@ export async function saveMemory(cwd: string, { key, name }: MemoryFile, edit: {
   return memoryResponse(await fetch(`/api/memory${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name, ...edit }) }))
 }
 
+export async function searchMemory(cwd: string, q: string): Promise<{ name?: string; matches: string[] }[]> {
+  return memoryResponse(await fetch(`/api/memory${query(cwd)}&q=${encodeURIComponent(q)}`))
+}
+
+export async function forgetMemory(cwd: string, name: string): Promise<void> {
+  await memoryResponse(await fetch(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`, { method: "DELETE" }))
+}
+
+export async function resetMemory(cwd: string): Promise<void> {
+  await memoryResponse(await fetch(`/api/memory${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reset" }) }))
+}
+
 export async function fetchProjects(): Promise<ProjectInfo[]> {
   const response = await fetch("/api/projects")
   return response.ok ? ((await response.json()) as ProjectInfo[]) : []
@@ -362,12 +374,14 @@ export async function startScheduleTask(request: { action: "run"; id: string } |
   return body
 }
 
+export type ConnectorAccess = "allow" | "ask" | "off"
+
 export interface MacConnectorConfig {
-  calendar: { read: boolean; write: boolean }
-  reminders: { read: boolean; write: boolean }
-  notes: { read: boolean; write: boolean }
-  mail: { read: boolean; draft: boolean }
-  obsidian: { read: boolean; write: boolean; vaultPath: string }
+  calendar: { read: ConnectorAccess; write: ConnectorAccess; allowedActions: string[] }
+  reminders: { read: ConnectorAccess; write: ConnectorAccess; allowedActions: string[] }
+  notes: { read: ConnectorAccess; write: ConnectorAccess; allowedActions: string[] }
+  mail: { read: ConnectorAccess; draft: ConnectorAccess; allowedActions: string[] }
+  obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string; allowedActions: string[] }
 }
 
 export interface PersonalMcpServerSummary {
@@ -388,9 +402,9 @@ export interface PersonalConnectorsState {
 }
 
 export type PersonalConnectorsRequest =
-  | { action: "set-mac"; connector: "calendar" | "reminders" | "notes"; patch: Partial<{ read: boolean; write: boolean }> }
-  | { action: "set-mac"; connector: "mail"; patch: Partial<{ read: boolean; draft: boolean }> }
-  | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: boolean; write: boolean; vaultPath: string }> }
+  | { action: "set-mac"; connector: "calendar" | "reminders" | "notes"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess }> }
+  | { action: "set-mac"; connector: "mail"; patch: Partial<{ read: ConnectorAccess; draft: ConnectorAccess }> }
+  | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess; vaultPath: string }> }
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
   | { action: "remove-mcp"; name: string }
   | { action: "remove-site"; site: string }

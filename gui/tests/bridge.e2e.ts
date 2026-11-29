@@ -137,7 +137,14 @@ const provider = Bun.serve({
     const browserOpen = !hasResult && browserTarget
       ? { type: "tool_use", id: `browser_${calls}`, name: "mcp__personal_browser__browser_open", input: { url: browserTarget === "OTHER" ? "https://other.test/page" : `https://site.test/${browserTarget}?q=1` } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? (mcp
+    const vaultNote = JSON.stringify(last).match(/GUI_VAULT_WRITE_(\w+)/)?.[1]
+    const vaultWrite = !hasResult && vaultNote
+      ? { type: "tool_use", id: `vault_${calls}`, name: "mcp__personal_mac__obsidian_write", input: { path: "fixture.md", content: vaultNote, mode: "overwrite" } }
+      : undefined
+    const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
+      ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
+      : undefined
+    const block = scheduleTool ?? longTask ?? browserOpen ?? vaultWrite ?? signIn ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -406,13 +413,19 @@ try {
   console.log("PASS denying an approval preserves the Personal scheduled task")
 
   // A stand-in desktop shell answers the Personal browser's host calls.
-  const opened: string[] = []
+  const opened: string[] = [], signedIn: string[] = []
+  let loginMode = "ask"
   const hostShell = new WebSocket(`ws://127.0.0.1:${port}/ws/host-bridge`)
   sockets.push(hostShell)
   hostShell.onmessage = (event) => {
     const call = JSON.parse(String(event.data))
     if (call.method === "browser.open") opened.push(call.params.url)
-    hostShell.send(JSON.stringify({ id: call.id, result: { tabId: "fixture-tab", url: call.params.url, title: "Fixture" } }))
+    if (call.method === "logins.allow") loginMode = "auto"
+    if (call.method === "browser.login") signedIn.push(call.params.loginId)
+    const result = call.method === "logins.list"
+      ? { logins: [{ id: "login-1", origin: "https://site.test", username: "me", mode: loginMode }] }
+      : { tabId: "fixture-tab", url: call.params.url, title: "Fixture" }
+    hostShell.send(JSON.stringify({ id: call.id, result }))
   }
   await wait(() => hostShell.readyState === WebSocket.OPEN, "host shell connects")
   const requestsBefore = personalRequests.length
@@ -458,6 +471,92 @@ try {
   assert.match(JSON.stringify(chatRequests.at(-1).messages), /Current local time: /)
   personalChat.socket.close()
   console.log("PASS the Personal local time rides on user turns, so the system prompt stays cacheable")
+
+  const vault = join(directory, "vault")
+  mkdirSync(vault)
+  const connectors = (body: object) => fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+  await connectors({ action: "set-mac", connector: "obsidian", patch: { read: "allow", write: "ask", vaultPath: vault } })
+  const vaultChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await vaultChat.initialize()
+  const vaultTurn = (marker: string) => {
+    const before = vaultChat.results().length
+    vaultChat.send({ type: "user", message: { role: "user", content: marker }, parent_tool_use_id: null })
+    return () => vaultChat.results().length > before
+  }
+  const vaultApprovals = () => vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Write to the Obsidian vault?") as any[]
+  const noteText = () => existsSync(join(vault, "fixture.md")) ? readFileSync(join(vault, "fixture.md"), "utf8") : ""
+  let vaultDone = vaultTurn("GUI_VAULT_WRITE_ONE")
+  await wait(() => vaultApprovals().length === 1, "an Ask every time write asks")
+  const card = vaultApprovals()[0]
+  assert.equal(noteText(), "")
+  vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: card.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: card.message.request.permission_suggestions } } })
+  await wait(vaultDone, "the approved write finishes")
+  assert.equal(noteText(), "ONE")
+  assert.deepEqual((await (await fetch(`${base}/api/personal/connectors`)).json() as any).mac.obsidian.allowedActions, ["obsidian_write"])
+  vaultDone = vaultTurn("GUI_VAULT_WRITE_TWO")
+  await wait(vaultDone, "a saved write approval runs without asking")
+  assert.equal(noteText(), "TWO")
+  assert.equal(vaultApprovals().length, 1)
+  await vaultChat.request({ subtype: "set_permission_mode", mode: "plan" })
+  vaultDone = vaultTurn("GUI_VAULT_WRITE_THREE")
+  await wait(vaultDone, "Plan mode refuses a saved write")
+  assert.equal(noteText(), "TWO")
+  assert.equal(vaultApprovals().length, 1)
+  vaultChat.socket.close()
+  console.log("PASS Always allow on a connector write saves that action, and Plan mode still refuses it")
+
+  const signInChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await signInChat.initialize()
+  const signInTurn = () => {
+    const before = signInChat.results().length
+    signInChat.send({ type: "user", message: { role: "user", content: "GUI_SIGN_IN" }, parent_tool_use_id: null })
+    return () => signInChat.results().length > before
+  }
+  const signInCards = () => signInChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Sign in to site.test as me?") as any[]
+  let signInDone = signInTurn()
+  await wait(() => signInCards().length === 1, "an Always ask login asks before signing in")
+  assert.deepEqual(signedIn, [])
+  assert.doesNotMatch(JSON.stringify(signInCards()[0].message.request.input), /password/i)
+  signInChat.send({ type: "control_response", response: { subtype: "success", request_id: signInCards()[0].message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: signInCards()[0].message.request.permission_suggestions } } })
+  await wait(signInDone, "the approved sign-in finishes")
+  assert.deepEqual(signedIn, ["login-1"])
+  assert.equal(loginMode, "auto")
+  signInDone = signInTurn()
+  await wait(signInDone, "a login set to use automatically signs in without asking")
+  assert.deepEqual(signedIn, ["login-1", "login-1"])
+  assert.equal(signInCards().length, 1)
+  await signInChat.request({ subtype: "set_permission_mode", mode: "plan" })
+  signInDone = signInTurn()
+  await wait(signInDone, "Plan mode refuses a sign-in")
+  assert.equal(signedIn.length, 2)
+  signInChat.socket.close()
+  console.log("PASS signing in with a saved login asks per its setting, Always allow switches it to automatic, and Plan mode refuses it")
+
+  const memoryFolder = join(personal.cwd, "memory")
+  const memoryApi = (extra = "", init?: RequestInit) => fetch(`${base}/api/memory?cwd=${encodeURIComponent(personal.cwd)}${extra}`, init)
+  writeFileSync(join(memoryFolder, "MEMORY.md"), "- [Coffee](coffee.md) — oat flat white\n- [Trips](trips.md) — Kyoto in spring\n")
+  writeFileSync(join(memoryFolder, "coffee.md"), "Prefers an oat flat white.\n")
+  writeFileSync(join(memoryFolder, "trips.md"), "Planning Kyoto in spring.\n")
+  const found = await (await memoryApi("&q=KYOTO")).json() as { name?: string; matches: string[] }[]
+  assert.deepEqual(found.map(result => result.name), [undefined, "trips.md"])
+  assert.equal((await memoryApi("&file=../MEMORY.md", { method: "DELETE" })).status, 400)
+  assert.equal((await memoryApi("&file=MEMORY.md", { method: "DELETE" })).status, 400)
+  assert.equal(existsSync(join(memoryFolder, "MEMORY.md")), true)
+  assert.equal((await memoryApi("&file=coffee.md", { method: "DELETE" })).status, 200)
+  assert.equal(existsSync(join(memoryFolder, "coffee.md")), false)
+  assert.equal(readFileSync(join(memoryFolder, "MEMORY.md"), "utf8"), "- [Trips](trips.md) — Kyoto in spring\n")
+  const resetMemory = () => memoryApi("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset" }) })
+  const outside = join(directory, "keep.md")
+  writeFileSync(outside, "kept")
+  symlinkSync(outside, join(memoryFolder, "link.md"))
+  assert.equal((await resetMemory()).status, 400)
+  assert.equal(existsSync(join(memoryFolder, "trips.md")), true)
+  rmSync(join(memoryFolder, "link.md"))
+  writeFileSync(join(memoryFolder, ".DS_Store"), "")
+  assert.equal((await resetMemory()).status, 200)
+  assert.deepEqual(readdirSync(memoryFolder), [])
+  assert.equal(readFileSync(outside, "utf8"), "kept")
+  console.log("PASS Personal memory can be searched, a note forgotten (never the index), and memory reset past hidden files without following links")
 
   const runtime = crypto.randomUUID()
   const first = connect(runtime)

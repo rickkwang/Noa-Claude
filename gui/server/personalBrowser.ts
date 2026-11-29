@@ -12,7 +12,8 @@ You have direct access to the user's built-in isolated Browser panel via the \`p
 - \`browser_snapshot\`: read the current page's title, URL, readable text, and indexed interactive elements (\`e1\`, \`e2\`, ...).
 - \`browser_interact\`: click an element by ref, type into an input, scroll, or go back/reload.
 - \`browser_screenshot\`: capture a visual screenshot of the current page when layout or visual details matter.
-Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user to review and submit forms directly in the browser.`
+- \`browser_logins\` / \`browser_sign_in\`: list the sites the user saved logins for, and sign in on the open sign-in page with one. You never see the passwords.
+Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user to review and submit forms directly in the browser; signing in with a saved login is the exception. When a page needs a login that is not saved, ask the user to sign in in the browser themselves.`
 
 const TOOLS = [
   {
@@ -62,7 +63,26 @@ const TOOLS = [
       },
     },
   },
+  {
+    name: "browser_logins",
+    description: "List the websites the user saved logins for (site and username only; passwords are never shown).",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "browser_sign_in",
+    description: "Sign in on the open sign-in page with a saved login: fills the username and password and submits. The tab must already be on the login's site.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        loginId: { type: "string", description: "Login ID from browser_logins" },
+        tabId: { type: "string", description: "Optional browser tab ID; defaults to the active Personal browser tab" },
+      },
+      required: ["loginId"],
+    },
+  },
 ]
+
+type LoginSummary = { id: string; origin: string; username: string; mode: "auto" | "ask" }
 
 async function callBrowserTool(cwd: string, name: string, args: Record<string, unknown>, approve: ApproveAction) {
   if (!isHostBridgeConnected()) {
@@ -106,6 +126,20 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
       }
     }
     const result = await callHostBridge<Record<string, unknown>>("browser.interact", { ...target, approvalId })
+    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
+  }
+  if (name === "browser_logins") {
+    const { logins } = await callHostBridge<{ logins: LoginSummary[] }>("logins.list", { cwd })
+    return { content: [{ type: "text", text: JSON.stringify(logins.map(({ id, origin, username }) => ({ id, site: origin, username })), null, 2) }] }
+  }
+  if (name === "browser_sign_in") {
+    const { logins } = await callHostBridge<{ logins: LoginSummary[] }>("logins.list", { cwd })
+    const login = logins.find((item) => item.id === args.loginId)
+    if (!login) throw new Error("No saved login has this ID. Call browser_logins first.")
+    // "Use automatically" logins still pass the gate, which refuses them in Plan mode.
+    const { remember } = await approve(`Sign in to ${new URL(login.origin).host}${login.username ? ` as ${login.username}` : ""}?`, { site: login.origin, username: login.username }, { remember: login.mode === "ask", preapproved: login.mode === "auto" })
+    if (remember) await callHostBridge("logins.allow", { cwd, id: login.id })
+    const result = await callHostBridge<Record<string, unknown>>("browser.login", { cwd, tabId: args.tabId, loginId: login.id })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
   }
   if (name === "browser_screenshot") {

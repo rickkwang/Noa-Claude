@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensurePersonalWorkspace, personalMainSessionId, personalMcpConfigPath, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
-import { getPersonalConnectorsState, personalConnectorsAction } from "../server/personalConnectors"
+import { getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath } from "../server/personalMac"
 import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -25,21 +25,29 @@ describe("personalConnectors & personalMac", () => {
     rmSync(tempRoot, { recursive: true, force: true })
   })
 
-  test("defaults and set-mac toggles persist cleanly", () => {
+  test("connector access defaults, legacy booleans, and saved action approvals", () => {
     const initial = getPersonalConnectorsState()
-    expect(initial.mac.calendar).toEqual({ read: true, write: false })
-    expect(initial.mac.mail).toEqual({ read: false, draft: false })
+    expect(initial.mac.calendar).toEqual({ read: "allow", write: "off", allowedActions: [] })
+    expect(initial.mac.mail).toEqual({ read: "off", draft: "off", allowedActions: [] })
     expect(initial.mcpServers).toEqual([])
     expect(personalMcpConfigPath()).toBeUndefined()
 
-    const res = personalConnectorsAction({
-      action: "set-mac",
-      connector: "mail",
-      patch: { read: true, draft: true },
-    })
-    expect(res.status).toBe(200)
-    const updated = getPersonalConnectorsState()
-    expect(updated.mac.mail).toEqual({ read: true, draft: true })
+    // Booleans from earlier configs: an enabled read ran freely, an enabled write asked every time.
+    expect(personalConnectorsAction({ action: "set-mac", connector: "mail", patch: { read: true, draft: true } }).status).toBe(200)
+    expect(getPersonalConnectorsState().mac.mail).toEqual({ read: "allow", draft: "ask", allowedActions: [] })
+    expect(personalConnectorsAction({ action: "set-mac", connector: "constructor", patch: { read: "allow" } }).status).toBe(400)
+
+    personalConnectorsAction({ action: "set-mac", connector: "reminders", patch: { write: "ask" } })
+    rememberMacApproval("reminders", "write", "mac_reminders_create")
+    rememberMacApproval("notes", "read", "mac_notes_search")
+    const saved = getPersonalConnectorsState().mac
+    expect(saved.reminders).toEqual({ read: "allow", write: "ask", allowedActions: ["mac_reminders_create"] })
+    expect(saved.notes.read).toBe("allow")
+    // Re-sending the same write setting keeps saved approvals; changing it clears them.
+    personalConnectorsAction({ action: "set-mac", connector: "reminders", patch: { write: "ask" } })
+    expect(getPersonalConnectorsState().mac.reminders.allowedActions).toEqual(["mac_reminders_create"])
+    personalConnectorsAction({ action: "set-mac", connector: "reminders", patch: { write: "allow" } })
+    expect(getPersonalConnectorsState().mac.reminders).toEqual({ read: "allow", write: "allow", allowedActions: [] })
   })
 
   test("upsert-mcp and remove-mcp manage mcp.json and redact secrets in summaries", () => {
@@ -86,7 +94,7 @@ describe("personalConnectors & personalMac", () => {
     expect(personalMcpConfigPath()).toBeUndefined()
   })
 
-  test("enabledMacTools gates tools by platform, toggle, and obsidian vaultPath", () => {
+  test("enabledMacTools gates tools by platform, access, and obsidian vaultPath", () => {
     const cfg = getPersonalConnectorsState().mac
     const darwinNames = enabledMacTools(cfg, "darwin").map((t) => t.name)
     expect(darwinNames).toContain("mac_calendar_list_events")
@@ -96,7 +104,7 @@ describe("personalConnectors & personalMac", () => {
 
     const linuxNames = enabledMacTools({
       ...cfg,
-      obsidian: { read: true, write: false, vaultPath: tempRoot },
+      obsidian: { read: "ask", write: "off", vaultPath: tempRoot, allowedActions: [] },
     }, "linux").map((t) => t.name)
     expect(linuxNames).toEqual(["obsidian_search", "obsidian_read"])
   })

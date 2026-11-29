@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
-import { expandHomePath, readMacConnectors, type MacConnectorConfig } from "./personalConnectors"
+import { expandHomePath, readMacConnectors, rememberMacApproval, type MacConnectorConfig } from "./personalConnectors"
 
 const SERVER = "personal_mac"
 const OSASCRIPT_TIMEOUT_MS = 30_000
@@ -194,47 +194,53 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
 }
 
+// Each tool's connector and whether it reads or writes; mail drafting is that connector's write.
+const TOOL_ACCESS: Record<string, [keyof MacConnectorConfig, "read" | "write", string]> = {
+  mac_calendar_list_events: ["calendar", "read", "Read your calendar?"],
+  mac_calendar_create_event: ["calendar", "write", "Create a calendar event?"],
+  mac_reminders_list: ["reminders", "read", "Read your reminders?"],
+  mac_reminders_create: ["reminders", "write", "Create a reminder?"],
+  mac_reminders_complete: ["reminders", "write", "Complete a reminder?"],
+  mac_notes_search: ["notes", "read", "Search your notes?"],
+  mac_notes_read: ["notes", "read", "Read a note?"],
+  mac_notes_create: ["notes", "write", "Create an Apple Notes note?"],
+  mac_mail_list: ["mail", "read", "Read your mail?"],
+  mac_mail_read: ["mail", "read", "Read an email?"],
+  mac_mail_draft: ["mail", "write", "Create an unsent Apple Mail draft?"],
+  obsidian_search: ["obsidian", "read", "Search your Obsidian vault?"],
+  obsidian_read: ["obsidian", "read", "Read an Obsidian note?"],
+  obsidian_write: ["obsidian", "write", "Write to the Obsidian vault?"],
+}
+
+function toolAccess(cfg: MacConnectorConfig, name: string) {
+  const [connector, kind] = TOOL_ACCESS[name]!
+  const entry = cfg[connector]
+  return kind === "read" ? entry.read : "draft" in entry ? entry.draft : entry.write
+}
+
 export function enabledMacTools(cfg: MacConnectorConfig, platform = process.platform): ToolDef[] {
-  const names: string[] = []
-  if (platform === "darwin") {
-    if (cfg.calendar.read) names.push("mac_calendar_list_events")
-    if (cfg.calendar.write) names.push("mac_calendar_create_event")
-    if (cfg.reminders.read) names.push("mac_reminders_list")
-    if (cfg.reminders.write) names.push("mac_reminders_create", "mac_reminders_complete")
-    if (cfg.notes.read) names.push("mac_notes_search", "mac_notes_read")
-    if (cfg.notes.write) names.push("mac_notes_create")
-    if (cfg.mail.read) names.push("mac_mail_list", "mac_mail_read")
-    if (cfg.mail.draft) names.push("mac_mail_draft")
-  }
-  if (cfg.obsidian.vaultPath) {
-    if (cfg.obsidian.read) names.push("obsidian_search", "obsidian_read")
-    if (cfg.obsidian.write) names.push("obsidian_write")
-  }
-  return names.map((name) => TOOL_DEFS[name]!).filter(Boolean)
+  return Object.keys(TOOL_ACCESS).filter((name) => {
+    const connector = TOOL_ACCESS[name]![0]
+    if (connector === "obsidian" ? !cfg.obsidian.vaultPath : platform !== "darwin") return false
+    return toolAccess(cfg, name) !== "off"
+  }).map((name) => TOOL_DEFS[name]!)
 }
 
 function buildMacPrompt(cfg: MacConnectorConfig): string {
-  const lines: string[] = ["# Connected Local Apps (personal_mac)"]
-  const enabled: string[] = []
-  if (process.platform === "darwin") {
-    if (cfg.calendar.read || cfg.calendar.write) {
-      enabled.push(`- Apple Calendar (${[cfg.calendar.read && "read", cfg.calendar.write && "create"].filter(Boolean).join(", ")})`)
-    }
-    if (cfg.reminders.read || cfg.reminders.write) {
-      enabled.push(`- Apple Reminders (${[cfg.reminders.read && "read", cfg.reminders.write && "create/complete"].filter(Boolean).join(", ")})`)
-    }
-    if (cfg.notes.read || cfg.notes.write) {
-      enabled.push(`- Apple Notes (${[cfg.notes.read && "search/read", cfg.notes.write && "create"].filter(Boolean).join(", ")})`)
-    }
-    if (cfg.mail.read || cfg.mail.draft) {
-      enabled.push(`- Apple Mail (${[cfg.mail.read && "read inbox", cfg.mail.draft && "draft only — never auto-send"].filter(Boolean).join(", ")})`)
-    }
+  const names = new Set(enabledMacTools(cfg).map((tool) => tool.name))
+  const apps: [string, string[], [string, string][]][] = [
+    ["Apple Calendar", ["mac_calendar_list_events"], [["mac_calendar_create_event", "create"]]],
+    ["Apple Reminders", ["mac_reminders_list"], [["mac_reminders_create", "create/complete"]]],
+    ["Apple Notes", ["mac_notes_search"], [["mac_notes_create", "create"]]],
+    ["Apple Mail", ["mac_mail_list"], [["mac_mail_draft", "draft only — never auto-send"]]],
+    ["Obsidian Vault", ["obsidian_search"], [["obsidian_write", "write"]]],
+  ]
+  const lines = ["# Connected Local Apps (personal_mac)"]
+  for (const [title, reads, writes] of apps) {
+    const parts = [...(reads.some((name) => names.has(name)) ? ["read"] : []), ...writes.filter(([name]) => names.has(name)).map(([, label]) => label)]
+    if (parts.length) lines.push(`- ${title} (${parts.join(", ")})`)
   }
-  if (cfg.obsidian.vaultPath && (cfg.obsidian.read || cfg.obsidian.write)) {
-    enabled.push(`- Obsidian Vault (${[cfg.obsidian.read && "search/read", cfg.obsidian.write && "write"].filter(Boolean).join(", ")})`)
-  }
-  lines.push(...enabled)
-  lines.push("Ask the user before creating calendar events, modifying notes/reminders, or drafting emails unless they explicitly asked you to do so.")
+  lines.push("The app asks the user for approval itself when a setting requires it. Still confirm details in chat before creating or changing anything the user did not clearly ask for.")
   return lines.join("\n")
 }
 
@@ -871,15 +877,6 @@ export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) 
   return { ok: true, path: relative(vaultReal, full), mode }
 }
 
-const MAC_APPROVALS: Record<string, string> = {
-  mac_calendar_create_event: "Create a calendar event?",
-  mac_reminders_create: "Create a reminder?",
-  mac_reminders_complete: "Complete a reminder?",
-  mac_notes_create: "Create an Apple Notes note?",
-  mac_mail_draft: "Create an unsent Apple Mail draft?",
-  obsidian_write: "Write to the Obsidian vault?",
-}
-
 async function callMacTool(name: string, args: Record<string, unknown>, approve: ApproveAction) {
   const cfg = readMacConnectors()
   const enabledNames = new Set(enabledMacTools(cfg).map((t) => t.name))
@@ -889,16 +886,19 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
       isError: true,
     }
   }
-  const approvalTitle = MAC_APPROVALS[name]
-  if (approvalTitle) {
+  const [connector, kind, approvalTitle] = TOOL_ACCESS[name]!
+  const preapproved = toolAccess(cfg, name) === "allow" || cfg[connector].allowedActions.includes(name)
+  // A preapproved write still goes through the gate, which refuses it in Plan mode or after the turn ended.
+  if (!preapproved || kind === "write") {
     const target = name === "obsidian_write"
       ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
       : undefined
-    await approve(approvalTitle, { ...args, ...(target && { destination: target }) })
+    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: !preapproved, preapproved })
     const latest = readMacConnectors()
     if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
     if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)
       throw new Error("The Obsidian destination changed. Request approval again.")
+    if (remember) rememberMacApproval(connector, kind, name)
   }
   let result: unknown
   switch (name) {

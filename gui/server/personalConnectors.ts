@@ -4,12 +4,17 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { ensurePersonalWorkspace, personalDir } from "./personal"
 
+// "allow" runs without asking, "ask" asks every time, "off" hides the tools.
+export type ConnectorAccess = "allow" | "ask" | "off"
+// Write actions the user chose "Always allow" for on an approval card; changing write access clears them.
+type Saved = { allowedActions: string[] }
+
 export interface MacConnectorConfig {
-  calendar: { read: boolean; write: boolean }
-  reminders: { read: boolean; write: boolean }
-  notes: { read: boolean; write: boolean }
-  mail: { read: boolean; draft: boolean }
-  obsidian: { read: boolean; write: boolean; vaultPath: string }
+  calendar: { read: ConnectorAccess; write: ConnectorAccess } & Saved
+  reminders: { read: ConnectorAccess; write: ConnectorAccess } & Saved
+  notes: { read: ConnectorAccess; write: ConnectorAccess } & Saved
+  mail: { read: ConnectorAccess; draft: ConnectorAccess } & Saved
+  obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string } & Saved
 }
 
 export interface PersonalMcpServerConfig {
@@ -39,11 +44,11 @@ export interface PersonalConnectorsState {
 }
 
 const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
-  calendar: { read: true, write: false },
-  reminders: { read: true, write: false },
-  notes: { read: true, write: false },
-  mail: { read: false, draft: false },
-  obsidian: { read: false, write: false, vaultPath: "" },
+  calendar: { read: "allow", write: "off", allowedActions: [] },
+  reminders: { read: "allow", write: "off", allowedActions: [] },
+  notes: { read: "allow", write: "off", allowedActions: [] },
+  mail: { read: "off", draft: "off", allowedActions: [] },
+  obsidian: { read: "off", write: "off", vaultPath: "", allowedActions: [] },
 }
 
 const MCP_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/
@@ -64,8 +69,15 @@ export function expandHomePath(raw: string): string {
   return resolve(trimmed)
 }
 
-function asBool(value: unknown, fallback: boolean): boolean {
-  return typeof value === "boolean" ? value : fallback
+// Earlier configs stored booleans: an enabled read ran freely, an enabled write asked every time.
+function asAccess(value: unknown, fallback: ConnectorAccess, legacyOn: ConnectorAccess): ConnectorAccess {
+  if (value === "allow" || value === "ask" || value === "off") return value
+  if (typeof value === "boolean") return value ? legacyOn : "off"
+  return fallback
+}
+
+function asActions(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string" && !!item))] : []
 }
 
 function normalizeMacConfig(raw: unknown): MacConnectorConfig {
@@ -79,27 +91,25 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   const notes = sub("notes")
   const mail = sub("mail")
   const obsidian = sub("obsidian")
+  const pair = (sub: Record<string, unknown>, key: "calendar" | "reminders" | "notes") => ({
+    read: asAccess(sub.read, DEFAULT_MAC_CONNECTORS[key].read, "allow"),
+    write: asAccess(sub.write, DEFAULT_MAC_CONNECTORS[key].write, "ask"),
+    allowedActions: asActions(sub.allowedActions),
+  })
   return {
-    calendar: {
-      read: asBool(calendar.read, DEFAULT_MAC_CONNECTORS.calendar.read),
-      write: asBool(calendar.write, DEFAULT_MAC_CONNECTORS.calendar.write),
-    },
-    reminders: {
-      read: asBool(reminders.read, DEFAULT_MAC_CONNECTORS.reminders.read),
-      write: asBool(reminders.write, DEFAULT_MAC_CONNECTORS.reminders.write),
-    },
-    notes: {
-      read: asBool(notes.read, DEFAULT_MAC_CONNECTORS.notes.read),
-      write: asBool(notes.write, DEFAULT_MAC_CONNECTORS.notes.write),
-    },
+    calendar: pair(calendar, "calendar"),
+    reminders: pair(reminders, "reminders"),
+    notes: pair(notes, "notes"),
     mail: {
-      read: asBool(mail.read, DEFAULT_MAC_CONNECTORS.mail.read),
-      draft: asBool(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft),
+      read: asAccess(mail.read, DEFAULT_MAC_CONNECTORS.mail.read, "allow"),
+      draft: asAccess(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft, "ask"),
+      allowedActions: asActions(mail.allowedActions),
     },
     obsidian: {
-      read: asBool(obsidian.read, DEFAULT_MAC_CONNECTORS.obsidian.read),
-      write: asBool(obsidian.write, DEFAULT_MAC_CONNECTORS.obsidian.write),
+      read: asAccess(obsidian.read, DEFAULT_MAC_CONNECTORS.obsidian.read, "allow"),
+      write: asAccess(obsidian.write, DEFAULT_MAC_CONNECTORS.obsidian.write, "ask"),
       vaultPath: typeof obsidian.vaultPath === "string" ? obsidian.vaultPath.trim() : "",
+      allowedActions: asActions(obsidian.allowedActions),
     },
   }
 }
@@ -136,6 +146,15 @@ export function readBrowserSites(): string[] {
   const browser = readConnectorsFile().browser as { allowedSites?: unknown } | undefined
   const sites = Array.isArray(browser?.allowedSites) ? browser.allowedSites : []
   return [...new Set(sites.filter((site): site is string => typeof site === "string" && !!site))].sort()
+}
+
+// Saves an approval card's "Always allow": a read covers the whole connector, a write only that action.
+export function rememberMacApproval(connector: keyof MacConnectorConfig, kind: "read" | "write", action: string): void {
+  const current = readMacConnectors()
+  const entry = current[connector] as Record<string, unknown> & Saved
+  if (kind === "read") entry.read = "allow"
+  else entry.allowedActions = [...new Set([...entry.allowedActions, action])]
+  writeMacConnectors(current)
 }
 
 export function allowBrowserSite(origin: string): void {
@@ -223,25 +242,16 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
     }
     const current = readMacConnectors()
     const p = patch as Record<string, unknown>
-    if (connector === "calendar" || connector === "reminders" || connector === "notes") {
-      current[connector] = {
-        read: typeof p.read === "boolean" ? p.read : current[connector].read,
-        write: typeof p.write === "boolean" ? p.write : current[connector].write,
-      }
-    } else if (connector === "mail") {
-      current.mail = {
-        read: typeof p.read === "boolean" ? p.read : current.mail.read,
-        draft: typeof p.draft === "boolean" ? p.draft : current.mail.draft,
-      }
-    } else if (connector === "obsidian") {
-      current.obsidian = {
-        read: typeof p.read === "boolean" ? p.read : current.obsidian.read,
-        write: typeof p.write === "boolean" ? p.write : current.obsidian.write,
-        vaultPath: typeof p.vaultPath === "string" ? p.vaultPath.trim() : current.obsidian.vaultPath,
-      }
-    } else {
-      return { status: 400, body: { error: `Unknown connector: ${connector}` } }
+    if (!Object.hasOwn(current, connector)) return { status: 400, body: { error: `Unknown connector: ${connector}` } }
+    const entry = current[connector as keyof MacConnectorConfig] as Record<string, unknown> & Saved
+    const writeKey = connector === "mail" ? "draft" : "write"
+    for (const key of ["read", writeKey]) {
+      if (p[key] === undefined) continue
+      const next = asAccess(p[key], entry[key] as ConnectorAccess, key === "read" ? "allow" : "ask")
+      if (key === writeKey && next !== entry[key]) entry.allowedActions = []
+      entry[key] = next
     }
+    if (connector === "obsidian" && typeof p.vaultPath === "string") entry.vaultPath = p.vaultPath.trim()
     writeMacConnectors(current)
     return { status: 200, body: getPersonalConnectorsState() }
   }

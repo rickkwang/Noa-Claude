@@ -1788,6 +1788,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onEditAvatar={() => { setSettingsPage("appearance"); setSettingsOpen(true) }}
               onOpenSchedule={sidebarSchedule}
               onIdentityNameChange={setPersonalAgentName}
+              onSendToAgent={sendComposer}
             />
           </div>
         )}
@@ -2052,6 +2053,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   rewindBlocked={rewindBlocked}
                   onUndoRewind={state.external ? undefined : undoRewind}
                   onQuote={text => setQuote({ text, key: Date.now() })}
+                  onRemember={appMode === "personal" ? text => void sendComposer(`Remember this for future conversations:\n\n${text.split("\n").map(line => `> ${line}`).join("\n")}`) : undefined}
                   tasks={state.tasks}
                   onStopTask={stopTask}
                   onOpenTask={openTask}
