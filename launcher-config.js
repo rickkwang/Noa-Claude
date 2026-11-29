@@ -51,7 +51,7 @@ export const DEFAULT_CACHE_DIR =
 export const PRODUCT_SETTINGS_PATH = join(DEFAULT_CONFIG_DIR, 'settings.json');
 const PRODUCT_GLOBAL_CONFIG_PATH = join(
   DEFAULT_CONFIG_DIR,
-  getOauthGlobalConfigFilename(process.env, process.env.USER_TYPE === 'ant'),
+  getOauthGlobalConfigFilename(process.env, false),
 );
 
 export const LAUNCHER_MACRO = {

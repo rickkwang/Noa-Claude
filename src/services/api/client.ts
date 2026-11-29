@@ -484,10 +484,7 @@ export async function getAnthropicClient({
         ? resolvedAuthToken
         : undefined,
     // Set baseURL from OAuth config when using staging OAuth
-    ...(process.env.USER_TYPE === 'ant' &&
-    isEnvTruthy(process.env.USE_STAGING_OAUTH)
-      ? { baseURL: getOauthConfig().BASE_API_URL }
-      : {}),
+    ...({}),
     ...(process.env.ANTHROPIC_BASE_URL
       ? { baseURL: process.env.ANTHROPIC_BASE_URL }
       : {}),

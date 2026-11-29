@@ -649,7 +649,7 @@ try {
       const managed = join(artifacts, `managed-${restricted}`); mkdirSync(managed)
       writeFileSync(join(managed, 'managed-settings.json'), JSON.stringify(restricted ? { strictPluginOnlyCustomization: ['hooks'] } : {}))
       for (const source of ['userSettings', 'plugin']) {
-        const output = execFileSync('bun', [probe, source], { encoding: 'utf8', env: { ...process.env, USER_TYPE: 'ant', CLAUDE_CODE_MANAGED_SETTINGS_PATH: managed } })
+        const output = execFileSync('bun', [probe, source], { encoding: 'utf8', env: { ...process.env, CLAUDE_CODE_MANAGED_SETTINGS_PATH: managed } })
         const observed = JSON.parse(output.trim()); observations.push({ restricted, source, ...observed })
         writeFileSync(join(artifacts, 'skill-policy.json'), JSON.stringify(observations, null, 2))
         assert.equal(observed.hooks, restricted && source === 'userSettings' ? 0 : 1)

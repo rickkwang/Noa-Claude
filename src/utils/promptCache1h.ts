@@ -146,8 +146,7 @@ export function getPromptCache1hDiagnostic(
   const latchedEligible = getPromptCache1hEligible()
   const userEligible =
     latchedEligible ??
-    (process.env.USER_TYPE === 'ant' ||
-      (isClaudeAISubscriber() && !currentLimits.isUsingOverage))
+    ((isClaudeAISubscriber() && !currentLimits.isUsingOverage))
 
   const latchedAllowlist = getPromptCache1hAllowlist()
   const allowlist =

@@ -104,11 +104,6 @@ export function modelSupportsThinking(model: string): boolean {
     return supported3P
   }
   if (activeProviderSupportsThinking(model)) return true
-  if (process.env.USER_TYPE === 'ant') {
-    if (resolveAntModel(model.toLowerCase())) {
-      return true
-    }
-  }
   // IMPORTANT: Do not change thinking support without notifying the model
   // launch DRI and research. This can greatly affect model quality and bashing.
   const canonical = getCanonicalName(model)

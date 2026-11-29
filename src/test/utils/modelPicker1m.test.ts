@@ -170,13 +170,11 @@ describe('native-1M model-setting normalization', () => {
   })
 
   test('does not enable the merged Opus 1M setting for Pro', () => {
-    process.env.USER_TYPE = 'ant'
     setMockSubscriptionType('pro')
     expect(isOpus1mMergeEnabled()).toBe(false)
   })
 
   test('fails closed without credentials instead of throwing', () => {
-    delete process.env.USER_TYPE
     delete process.env.ANTHROPIC_API_KEY
     delete process.env.ANTHROPIC_AUTH_TOKEN
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN

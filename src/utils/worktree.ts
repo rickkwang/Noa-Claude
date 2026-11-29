@@ -1545,7 +1545,7 @@ export async function execIntoTmuxWorktree(args: string[]): Promise<{
   }
 
   // For ants in the internal CLI repo, set up dev panes (watch + start)
-  const isAnt = process.env.USER_TYPE === 'ant'
+  const isAnt = false
   const isClaudeCliInternal = repoName === 'claude-cli-internal'
   const shouldSetupDevPanes = isAnt && isClaudeCliInternal && !sessionExists
 

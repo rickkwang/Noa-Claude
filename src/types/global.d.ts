@@ -12,7 +12,6 @@ declare global {
 
   namespace NodeJS {
     interface ProcessEnv {
-      USER_TYPE?: string
       CLAUDE_BRIDGE_OAUTH_TOKEN?: string
       CLAUDE_BRIDGE_BASE_URL?: string
       CLAUDE_CODE_CCR_MIRROR?: string

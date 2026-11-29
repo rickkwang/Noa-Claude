@@ -119,7 +119,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 
 - `AGENT_MEMORY_SNAPSHOT`
 - `AGENT_TRIGGERS` (default-on; the `CronCreate` / `CronDelete` / `CronList` / `ScheduleWakeup` tools and `/loop`. Session-scoped scheduled prompts that fire while the session is idle; durable jobs are stored in `.noa/scheduled_tasks.json`. `CLAUDE_CODE_DISABLE_CRON=1`, `--restricted` and `--safe-mode` turn it off. Its GrowthBook gate `tengu_kairos_cron` is inert here, so the in-code default `true` applies)
-- `AGENT_TRIGGERS_REMOTE`
 - `ALLOW_TEST_VERSIONS`
 - `AUTO_MODE` (default-on; gates the auto permission mode — the shift+tab carousel stop that delegates per-action approvals to the yolo/transcript safety classifier. Ships enabled in the baseline build. Runtime availability is still gated by model support (first-party Claude opus/sonnet 4.6+ / 5+ only), the `disableAutoMode` setting, and a first-entry opt-in consent dialog. Its GrowthBook rollout gate `tengu_auto_mode_config` is inert here — GrowthBook is hard-disabled — so the in-code default (`enabled`) applies.)
 - `AUTO_THEME`

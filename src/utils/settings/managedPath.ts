@@ -7,9 +7,9 @@ import { getPlatform } from '../platform.js'
  * Get the path to the managed settings directory based on the current platform.
  */
 export const getManagedFilePath = memoize(function (): string {
-  // Allow override for testing/demos (Ant-only, eliminated from external builds)
+  // Allow override for local dev/testing (eliminated from production builds)
   if (
-    process.env.USER_TYPE === 'ant' &&
+    process.env.NODE_ENV !== 'production' &&
     process.env.CLAUDE_CODE_MANAGED_SETTINGS_PATH
   ) {
     return process.env.CLAUDE_CODE_MANAGED_SETTINGS_PATH

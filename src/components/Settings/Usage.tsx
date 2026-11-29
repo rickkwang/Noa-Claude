@@ -301,7 +301,7 @@ function SessionCostSection(): React.ReactNode {
   const promptCache = formatPromptCacheUsage().trim();
   return <Box flexDirection="column">
       <Text>{plan}</Text>
-      {process.env.USER_TYPE === 'ant' && <Text>{'[ANT-ONLY] Showing cost anyway:\n ' + formatTotalCost()}</Text>}
+      
       {promptCache && <Text>{promptCache}</Text>}
       {autoMode && <Text>{autoMode}</Text>}
       {compatibility && <Text>{compatibility.trim()}</Text>}

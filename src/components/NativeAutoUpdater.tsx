@@ -190,9 +190,6 @@ function NativeAutoUpdaterImpl({
       {autoUpdaterResult?.status === 'install_failed' && <Text color="error" wrap="truncate">
           ✗ Auto-update failed &middot; Try <Text bold>/status</Text>
         </Text>}
-      {maxVersionIssue && "external" === 'ant' && <Text color="warning">
-          ⚠ Known issue: {maxVersionIssue} &middot; Run{' '}
-          <Text bold>noa rollback --safe</Text> to downgrade
-        </Text>}
+      
     </Box>;
 }

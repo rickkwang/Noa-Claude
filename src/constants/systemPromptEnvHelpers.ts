@@ -23,14 +23,10 @@ export async function computeEnvInfo(
   const [isGit, unameSR] = await Promise.all([getIsGit(), getUnameSR()])
 
   let modelDescription = ''
-  if (process.env.USER_TYPE === 'ant' && isUndercover()) {
-    // suppress
-  } else {
-    const marketingName = getMarketingNameForModel(modelId)
+  const marketingName = getMarketingNameForModel(modelId)
     modelDescription = marketingName
       ? `You are powered by the model named ${marketingName}. The exact model ID is ${modelId}.`
       : `You are powered by the model ${modelId}.`
-  }
 
   const additionalDirsInfo =
     additionalWorkingDirectories && additionalWorkingDirectories.length > 0
@@ -60,14 +56,10 @@ export async function computeMainSessionEnvInfo(
   const [isGit, unameSR] = await Promise.all([getIsGit(), getUnameSR()])
 
   let modelDescription: string | null = null
-  if (process.env.USER_TYPE === 'ant' && isUndercover()) {
-    // suppress
-  } else {
-    const marketingName = getMarketingNameForModel(modelId)
+  const marketingName = getMarketingNameForModel(modelId)
     modelDescription = marketingName
       ? `You are powered by the model named ${marketingName}. The exact model ID is ${modelId}.`
       : `You are powered by the model ${modelId}.`
-  }
 
   const cutoff = getKnowledgeCutoff(modelId)
   const knowledgeCutoffMessage = cutoff
@@ -97,9 +89,7 @@ export async function computeMainSessionEnvInfo(
     modelDescription,
     knowledgeCutoffMessage,
     `Current date: ${getSessionStartDate()}`,
-    process.env.USER_TYPE === 'ant' && isUndercover()
-      ? null
-      : `Noa Claude is available as a CLI in the terminal.`,
+    `Noa Claude is available as a CLI in the terminal.`,
   ].filter(item => item !== null)
 
   return [

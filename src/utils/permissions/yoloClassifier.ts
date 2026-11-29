@@ -350,7 +350,7 @@ async function maybeDumpAutoMode(
   timestamp: number,
   suffix?: string,
 ): Promise<void> {
-  if (process.env.USER_TYPE !== 'ant') return
+  return
   if (!isEnvTruthy(process.env.CLAUDE_CODE_DUMP_AUTO_MODE)) return
   const base = suffix ? `${timestamp}.${suffix}` : `${timestamp}`
   try {
@@ -1214,12 +1214,6 @@ function getClassifierMaxRetries(): number {
 function getClassifierThinkingConfig(
   model: string,
 ): [false | undefined, number] {
-  if (
-    process.env.USER_TYPE === 'ant' &&
-    resolveAntModel(model)?.alwaysOnThinking
-  ) {
-    return [undefined, 2048]
-  }
   // Same rule, for models whose always-on thinking is a published fact rather
   // than an ant manifest entry: the Fable / Mythos family. resolveAntModel is
   // ant-only, so before this branch a released always-on model took the
@@ -2173,10 +2167,6 @@ function getClassifierProbeIdentity(model: string): string {
  * then the main loop model.
  */
 function getClassifierModel(sessionModel = getMainLoopModel()): string {
-  if (process.env.USER_TYPE === 'ant') {
-    const envModel = process.env.CLAUDE_CODE_AUTO_MODE_MODEL
-    if (envModel) return envModel
-  }
   const config = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_auto_mode_config',
     {} as AutoModeConfig,
@@ -2216,10 +2206,6 @@ async function resolveClassifierModel(
   signal?: AbortSignal,
   sessionModel = getMainLoopModel(),
 ): Promise<ResolvedClassifierModel> {
-  if (process.env.USER_TYPE === 'ant') {
-    const envModel = process.env.CLAUDE_CODE_AUTO_MODE_MODEL
-    if (envModel) return { model: envModel }
-  }
   const config = getFeatureValue_CACHED_MAY_BE_STALE(
     'tengu_auto_mode_config',
     {} as AutoModeConfig,

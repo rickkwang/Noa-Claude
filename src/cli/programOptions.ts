@@ -260,34 +260,6 @@ export function configureProgramOptions(program: CommanderCommand): void {
   program.addOption(
     new Option('--advisor <model>', 'Enable the server-side advisor tool with the specified model (alias or full ID).').hideHelp()
   );
-  if ("external" === 'ant') {
-    program.addOption(
-      new Option('--delegate-permissions', '[ANT-ONLY] Alias for --permission-mode auto.').implies({
-        permissionMode: 'auto'
-      })
-    );
-    program.addOption(
-      new Option('--dangerously-skip-permissions-with-classifiers', '[ANT-ONLY] Deprecated alias for --permission-mode auto.')
-        .hideHelp()
-        .implies({
-          permissionMode: 'auto'
-        })
-    );
-    program.addOption(
-      new Option('--afk', '[ANT-ONLY] Deprecated alias for --permission-mode auto.').hideHelp().implies({
-        permissionMode: 'auto'
-      })
-    );
-    program.addOption(
-      new Option(
-        '--tasks [id]',
-        '[ANT-ONLY] Tasks mode: watch for tasks and auto-process them. Optional id is used as both the task list ID and agent ID (defaults to "tasklist").'
-      )
-        .argParser(String)
-        .hideHelp()
-    );
-    program.option('--agent-teams', '[ANT-ONLY] Force Claude to use multi-agent mode for solving problems', () => true);
-  }
   if (feature('AUTO_MODE')) {
     program.addOption(new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp());
   }

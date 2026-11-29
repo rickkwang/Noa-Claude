@@ -120,17 +120,6 @@ describe('isValidAdvisorPairing', () => {
     expect(isValidAdvisorPairing('claude-opus-5', 'some-proxy-model')).toBe(true)
   })
 
-  test('ant builds bypass the rank checks on both sides', () => {
-    process.env.USER_TYPE = 'ant'
-    // A full bypass, not a synthetic rank: Haiku 4.5 ranks below
-    // MIN_ADVISOR_RANK, so a rank-based fallback would still reject it.
-    expect(isValidAdvisorModel('claude-haiku-4-5')).toBe(true)
-    expect(modelSupportsAdvisor('some-unreleased-model')).toBe(true)
-    expect(isValidAdvisorPairing('claude-fable-5', 'claude-haiku-4-5')).toBe(
-      true,
-    )
-  })
-
   test('resolves through provider-prefixed ids', () => {
     expect(
       isValidAdvisorPairing(

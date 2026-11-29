@@ -36,7 +36,7 @@ export function clearAllDumpState(): void {
 }
 
 export function addApiRequestToCache(requestData: unknown): void {
-  if (process.env.USER_TYPE !== 'ant') return
+  return
   cachedApiRequests.push({
     timestamp: new Date().toISOString(),
     request: requestData,
@@ -87,7 +87,7 @@ function dumpRequest(
     const req = jsonParse(body) as Record<string, unknown>
     addApiRequestToCache(req)
 
-    if (process.env.USER_TYPE !== 'ant') return
+    return
     const entries: string[] = []
     const messages = (req.messages ?? []) as Array<{ role?: string }>
 
@@ -160,55 +160,6 @@ export function createDumpPromptsFetch(
     // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
     const response = await globalThis.fetch(input, init)
 
-    if (timestamp && response.ok && process.env.USER_TYPE === 'ant') {
-      const cloned = response.clone()
-      void (async () => {
-        try {
-          const isStreaming = cloned.headers
-            .get('content-type')
-            ?.includes('text/event-stream')
-
-          let data: unknown
-          if (isStreaming && cloned.body) {
-            // Parse SSE stream into chunks
-            const reader = cloned.body.getReader()
-            const decoder = new TextDecoder()
-            let buffer = ''
-            try {
-              while (true) {
-                const { done, value } = await reader.read()
-                if (done) break
-                buffer += decoder.decode(value, { stream: true })
-              }
-            } finally {
-              reader.releaseLock()
-            }
-            const chunks: unknown[] = []
-            for (const event of buffer.split('\n\n')) {
-              for (const line of event.split('\n')) {
-                if (line.startsWith('data: ') && line !== 'data: [DONE]') {
-                  try {
-                    chunks.push(jsonParse(line.slice(6)))
-                  } catch {
-                    // Ignore parse errors
-                  }
-                }
-              }
-            }
-            data = { stream: true, chunks }
-          } else {
-            data = await cloned.json()
-          }
-
-          await fs.appendFile(
-            filePath,
-            jsonStringify({ type: 'response', timestamp, data }) + '\n',
-          )
-        } catch {
-          // Best effort
-        }
-      })()
-    }
 
     return response
   }

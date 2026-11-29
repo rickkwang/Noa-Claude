@@ -14,11 +14,11 @@ export function setMockSubscriptionType(
 }
 
 export function getMockSubscriptionType(): SubscriptionType | null {
-  return process.env.USER_TYPE === 'ant' ? mockSubscriptionType : null
+  return process.env.NODE_ENV === 'test' ? mockSubscriptionType : null
 }
 
 export function shouldUseMockSubscription(): boolean {
-  return process.env.USER_TYPE === 'ant' && mockSubscriptionType !== null
+  return process.env.NODE_ENV === 'test' && mockSubscriptionType !== null
 }
 
 export function shouldProcessMockLimits(): boolean {

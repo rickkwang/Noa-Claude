@@ -110,7 +110,7 @@ export const getCoreUserData = memoize(
       platform: getHostPlatformForAnalytics(),
       organizationUuid,
       accountUuid,
-      userType: process.env.USER_TYPE,
+      userType: 'external',
       subscriptionType,
       rateLimitTier,
       firstTokenTime,
@@ -141,9 +141,7 @@ function getEmail(): string | undefined {
   }
 
   // Ant-only fallbacks below (no execSync)
-  if (process.env.USER_TYPE !== 'ant') {
-    return undefined
-  }
+  return undefined
 
   if (process.env.COO_CREATOR) {
     return `${process.env.COO_CREATOR}@anthropic.com`
@@ -161,9 +159,7 @@ async function getEmailAsync(): Promise<string | undefined> {
   }
 
   // Ant-only fallbacks below
-  if (process.env.USER_TYPE !== 'ant') {
-    return undefined
-  }
+  return undefined
 
   if (process.env.COO_CREATOR) {
     return `${process.env.COO_CREATOR}@anthropic.com`

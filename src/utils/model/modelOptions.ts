@@ -87,17 +87,6 @@ function getFirstPartyPricingSuffix(costs: ModelCosts): string {
 }
 
 export function getDefaultOptionForUser(fastMode = false): ModelOption {
-  if (process.env.USER_TYPE === 'ant') {
-    const currentModel = renderDefaultModelSetting(
-      getDefaultMainLoopModelSetting(),
-    )
-    return {
-      value: null,
-      label: 'Default (recommended)',
-      description: `Use the default model for Ants (currently ${currentModel})`,
-      descriptionForModel: `Default model (currently ${currentModel})`,
-    }
-  }
 
   // Subscribers
   if (isClaudeAISubscriber()) {
@@ -559,23 +548,6 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return providerProfileOptions
   }
 
-  if (process.env.USER_TYPE === 'ant') {
-    // Build options from antModels config
-    const antModelOptions: ModelOption[] = getAntModels().map(m => ({
-      value: m.alias,
-      label: m.label,
-      description: m.description ?? `[ANT-ONLY] ${m.label} (${m.model})`,
-    }))
-
-    return [
-      getDefaultOptionForUser(),
-      ...antModelOptions,
-      getFable52Option(),
-      getFable51Option(),
-      getSonnet55Option(),
-      getHaikuOption(),
-    ]
-  }
 
   if (isClaudeAISubscriber()) {
     if (isOpusDefaultSubscriber()) {

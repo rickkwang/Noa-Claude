@@ -1057,26 +1057,10 @@ export function useManageMCPConnections(
         else if (serverConfig.scope === 'dynamic') counts.plugin++
         else if (serverConfig.scope === 'claudeai') counts.claudeai++
 
-        if (
-          process.env.USER_TYPE === 'ant' &&
-          !isMcpServerDisabled(name) &&
-          (serverConfig.type === undefined || serverConfig.type === 'stdio') &&
-          'command' in serverConfig
-        ) {
-          stdioCommands.push(basename(serverConfig.command))
-        }
       }
       logEvent('tengu_mcp_servers', {
         ...counts,
-        ...(process.env.USER_TYPE === 'ant' && stdioCommands.length > 0
-          ? {
-              stdio_commands: stdioCommands
-                .sort()
-                .join(
-                  ',',
-                ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-            }
-          : {}),
+        ...({}),
       })
     }
 

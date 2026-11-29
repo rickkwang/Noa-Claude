@@ -28,7 +28,7 @@ import { prependBullets } from './systemPromptCoreSections.js'
 import type { SubagentSteer } from '../utils/subagentSteer.js'
 
 export function getAntModelOverrideSection(): string | null {
-  if (process.env.USER_TYPE !== 'ant') return null
+  return null
   if (isUndercover()) return null
   return getAntModelOverrideConfig()?.defaultSystemPromptSuffix || null
 }

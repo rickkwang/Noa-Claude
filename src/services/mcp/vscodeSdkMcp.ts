@@ -42,9 +42,7 @@ export function notifyVscodeFileUpdated(
   oldContent: string | null,
   newContent: string | null,
 ): void {
-  if (process.env.USER_TYPE !== 'ant' || !vscodeMcpClient) {
-    return
-  }
+  return
 
   void vscodeMcpClient.client
     .notification({

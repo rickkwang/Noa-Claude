@@ -7,13 +7,11 @@ import { setMockSubscriptionType } from '../../services/mockRateLimits.js'
 import { resetSettingsCache } from '../../utils/settings/settingsCache.js'
 
 const ORIGINAL_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR
-const ORIGINAL_USER_TYPE = process.env.USER_TYPE
 let configDir: string
 
 beforeEach(() => {
   configDir = mkdtempSync(join(tmpdir(), 'noa-opus1m-migration-'))
   process.env.CLAUDE_CONFIG_DIR = configDir
-  process.env.USER_TYPE = 'ant'
   resetSettingsCache()
 })
 
@@ -23,8 +21,6 @@ afterEach(() => {
   rmSync(configDir, { recursive: true, force: true })
   if (ORIGINAL_CONFIG_DIR === undefined) delete process.env.CLAUDE_CONFIG_DIR
   else process.env.CLAUDE_CONFIG_DIR = ORIGINAL_CONFIG_DIR
-  if (ORIGINAL_USER_TYPE === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = ORIGINAL_USER_TYPE
 })
 
 describe('migrateOpusToOpus1m', () => {

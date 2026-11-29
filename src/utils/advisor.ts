@@ -165,7 +165,7 @@ const MIN_ADVISOR_RANK = 2
  * which would still reject a low-ranked model like Haiku 4.5 as an advisor.
  */
 function advisorRankChecksBypassed(): boolean {
-  return process.env.USER_TYPE === 'ant' || isExperimentalAdvisorEnabled()
+  return isExperimentalAdvisorEnabled()
 }
 
 function getAdvisorRank(model: string): number | undefined {

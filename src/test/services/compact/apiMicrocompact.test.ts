@@ -31,36 +31,10 @@ describe('getAPIContextManagement', () => {
     restoreEnv()
   })
 
-  test('falls back to defaults for invalid API token env values', () => {
-    process.env.USER_TYPE = 'ant'
+  test('remains disabled in external builds even when internal API clear envs are set', () => {
     process.env.USE_API_CLEAR_TOOL_RESULTS = '1'
-    process.env.API_MAX_INPUT_TOKENS = 'not-a-number'
-    process.env.API_TARGET_INPUT_TOKENS = 'also-not-a-number'
-
-    expect(getAPIContextManagement()).toEqual({
-      edits: [
-        expect.objectContaining({
-          trigger: { type: 'input_tokens', value: 180_000 },
-          clear_at_least: { type: 'input_tokens', value: 140_000 },
-        }),
-      ],
-    })
-  })
-
-  test('keeps clear_at_least positive when target is greater than trigger', () => {
-    process.env.USER_TYPE = 'ant'
     process.env.USE_API_CLEAR_TOOL_USES = '1'
-    process.env.API_MAX_INPUT_TOKENS = '1000'
-    process.env.API_TARGET_INPUT_TOKENS = '2000'
-
-    expect(getAPIContextManagement()).toEqual({
-      edits: [
-        expect.objectContaining({
-          trigger: { type: 'input_tokens', value: 1000 },
-          clear_at_least: { type: 'input_tokens', value: 1 },
-        }),
-      ],
-    })
+    expect(getAPIContextManagement()).toBeUndefined()
   })
 })
 

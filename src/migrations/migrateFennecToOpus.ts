@@ -17,9 +17,7 @@ import {
  * settings here would cause infinite re-runs + silent global promotion.
  */
 export function migrateFennecToOpus(): void {
-  if (process.env.USER_TYPE !== 'ant') {
-    return
-  }
+  return
 
   const settings = getSettingsForSource('userSettings')
 

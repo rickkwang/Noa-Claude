@@ -62,9 +62,6 @@ export function getSupportedEffortLevelsForModel(
     return [...EFFORT_LEVELS]
   }
 
-  if (process.env.USER_TYPE === 'ant' && resolveAntModel(model)) {
-    return [...EFFORT_LEVELS]
-  }
 
   // Ahead of the capability flags below: those can only express a prefix of the
   // ladder plus extras, so an endpoint that skips a rung needs to name its
@@ -249,31 +246,17 @@ export function parseEffortValue(value: unknown): EffortValue | undefined {
   if (value === undefined || value === null || value === '') {
     return undefined
   }
-  if (
-    process.env.USER_TYPE === 'ant' &&
-    typeof value === 'number' &&
-    isValidNumericEffort(value)
-  ) {
-    return value
-  }
   const str = String(value).toLowerCase()
   if (isEffortLevel(str)) {
     return str
   }
   const numericValue = Number(str)
-  if (
-    process.env.USER_TYPE === 'ant' &&
-    !isNaN(numericValue) &&
-    isValidNumericEffort(numericValue)
-  ) {
-    return numericValue
-  }
   return undefined
 }
 
 export function getEffortValueOptionsDescription(): string {
   const levels = EFFORT_LEVELS.join(', ')
-  return process.env.USER_TYPE === 'ant' ? `${levels} or an integer` : levels
+  return levels
 }
 
 /**
@@ -294,9 +277,6 @@ export function toPersistableEffort(
     value === 'high' ||
     value === 'xhigh'
   ) {
-    return value
-  }
-  if (value === 'max' && process.env.USER_TYPE === 'ant') {
     return value
   }
   // Session-only max is a first-party policy. A user-declared max — a provider
@@ -455,7 +435,7 @@ export function resolveAppliedEffort(
         : resolved
     return clampEffortToSupportedLevels(capped, supportedLevels)
   }
-  return process.env.USER_TYPE === 'ant' ? resolved : undefined
+  return undefined
 }
 
 /**
@@ -519,12 +499,6 @@ export function convertEffortValueToLevel(value: EffortValue): EffortLevel {
     // rather than passing them through unchecked.
     return isEffortLevel(value) ? value : 'high'
   }
-  if (process.env.USER_TYPE === 'ant' && typeof value === 'number') {
-    if (value <= 50) return 'low'
-    if (value <= 85) return 'medium'
-    if (value <= 100) return 'high'
-    return 'max'
-  }
   return 'high'
 }
 
@@ -556,9 +530,6 @@ export function getEffortLevelDescription(level: EffortLevel): string {
  * @returns Human-readable description
  */
 export function getEffortValueDescription(value: EffortValue): string {
-  if (process.env.USER_TYPE === 'ant' && typeof value === 'number') {
-    return `[ANT-ONLY] Numeric effort value of ${value}`
-  }
 
   if (typeof value === 'string') {
     return getEffortLevelDescription(value)
@@ -594,26 +565,6 @@ export function getOpusDefaultEffortConfig(): OpusDefaultEffortConfig {
 export function getDefaultEffortForModel(
   model: string,
 ): EffortValue | undefined {
-  if (process.env.USER_TYPE === 'ant') {
-    const config = getAntModelOverrideConfig()
-    const isDefaultModel =
-      config?.defaultModel !== undefined &&
-      model.toLowerCase() === config.defaultModel.toLowerCase()
-    if (isDefaultModel && config?.defaultModelEffortLevel) {
-      return config.defaultModelEffortLevel
-    }
-    const antModel = resolveAntModel(model)
-    if (antModel) {
-      if (antModel.defaultEffortLevel) {
-        return antModel.defaultEffortLevel
-      }
-      if (antModel.defaultEffortValue !== undefined) {
-        return antModel.defaultEffortValue
-      }
-    }
-    // Always default ants to undefined/high
-    return undefined
-  }
 
   // IMPORTANT: Do not change the default effort level without notifying
   // the model launch DRI and research. Default effort is a sensitive setting

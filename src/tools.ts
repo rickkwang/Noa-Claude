@@ -28,9 +28,6 @@ const cronTools = feature('AGENT_TRIGGERS')
         .ScheduleWakeupTool,
     ]
   : []
-const RemoteTriggerTool = feature('AGENT_TRIGGERS_REMOTE')
-  ? require('./tools/RemoteTriggerTool/RemoteTriggerTool.js').RemoteTriggerTool
-  : null
 const SendUserFileTool = feature('KAIROS')
   ? require('./tools/SendUserFileTool/SendUserFileTool.js').SendUserFileTool
   : null
@@ -144,8 +141,6 @@ export function getToolsForDefaultPreset(): string[] {
 
 /**
  * Returns every base tool available in the current environment.
- * Keep in sync with https://console.statsig.com/4aF3Ewatb6xPVpCwxb5nA3/dynamic_configs/claude_code_global_system_caching
- * to cache the system prompt across users.
  */
 export function getAllBaseTools(): Tools {
   // Several flag-gated tools are placeholder shells here (a bare class, or a
@@ -191,7 +186,6 @@ export function getAllBaseTools(): Tools {
       : []),
     ...(SleepTool ? [SleepTool] : []),
     ...cronTools,
-    ...(RemoteTriggerTool ? [RemoteTriggerTool] : []),
     ...(BriefTool ? [BriefTool] : []),
     ...(SendUserFileTool ? [SendUserFileTool] : []),
     ...(PushNotificationTool ? [PushNotificationTool] : []),

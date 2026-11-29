@@ -642,7 +642,4 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldTaskFiles()
   await cleanupOldShellSnapshotDirs()
   await cleanupOldJobs()
-  if (process.env.USER_TYPE === 'ant') {
-    await cleanupNpmCacheForAnthropicPackages()
-  }
 }

@@ -390,17 +390,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'ant' },
-    () => {
-      assert(
-        isFullscreenEnvEnabled() === true,
-        'fullscreen should default on for ants',
-      );
-    },
-  );
-
-  withFullscreenEnv(
-    { USER_TYPE: 'user', NOA_CLAUDE_NO_FLICKER: '1' },
+    { NOA_CLAUDE_NO_FLICKER: '1' },
     () => {
       assert(
         isFullscreenEnvEnabled() === true,
@@ -410,7 +400,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'ant', NOA_CLAUDE_NO_FLICKER: '0' },
+    { NOA_CLAUDE_NO_FLICKER: '0' },
     () => {
       assert(
         isFullscreenEnvEnabled() === false,

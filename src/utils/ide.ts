@@ -848,9 +848,7 @@ export function hasAccessToIDEExtensionDiffFeature(
 }
 
 const EXTENSION_ID =
-  process.env.USER_TYPE === 'ant'
-    ? 'anthropic.claude-code-internal'
-    : 'anthropic.claude-code'
+  'anthropic.claude-code'
 
 export async function isIDEExtensionInstalled(
   ideType: IdeType,

@@ -64,28 +64,8 @@ const GHA_SUBPROCESS_SCRUB = [
  * automatically when `allowed_non_write_users` is configured — the flag that
  * exposes a workflow to untrusted content (prompt injection surface).
  */
-// Registered by init.ts after the upstreamproxy module is dynamically imported
-// in CCR sessions. Stays undefined in non-CCR startups so we never pull in the
-// upstreamproxy module graph (upstreamproxy.ts + relay.ts) via a static import.
-let _getUpstreamProxyEnv: (() => Record<string, string>) | undefined
-
-/**
- * Called from init.ts to wire up the proxy env function after the upstreamproxy
- * module has been lazily loaded. Must be called before any subprocess is spawned.
- */
-export function registerUpstreamProxyEnvFn(
-  fn: () => Record<string, string>,
-): void {
-  _getUpstreamProxyEnv = fn
-}
-
 export function subprocessEnv(): NodeJS.ProcessEnv {
-  // CCR upstreamproxy: inject HTTPS_PROXY + CA bundle vars so curl/gh/python
-  // in agent subprocesses route through the local relay. Returns {} when the
-  // proxy is disabled or not registered (non-CCR), so this is a no-op outside
-  // CCR containers.
-  const proxyEnv = _getUpstreamProxyEnv?.() ?? {}
-  const env = { ...process.env, ...proxyEnv }
+  const env = { ...process.env }
 
   // Strip OTEL_* unconditionally so OTEL-instrumented apps run via Bash/MCP/LSP/hooks
   // don't pick up the CLI's own OTLP endpoint, service name, or resource attributes.

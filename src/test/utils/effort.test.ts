@@ -219,12 +219,9 @@ describe('effort model support', () => {
     expect(getSupportedEffortLevelsForModel('deepseek-flash')).toEqual([])
   })
 
-  test('numeric effort values are ant-only', () => {
+  test('numeric effort values are rejected', () => {
     expect(parseEffortValue('100')).toBeUndefined()
-    expect(resolveAppliedEffort('claude-opus-4-7', 100)).toBeUndefined()
-
-    process.env.USER_TYPE = 'ant'
-    expect(parseEffortValue('100')).toBe(100)
     expect(parseEffortValue('100abc')).toBeUndefined()
+    expect(resolveAppliedEffort('claude-opus-4-7', 100)).toBeUndefined()
   })
 })

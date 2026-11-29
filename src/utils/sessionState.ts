@@ -121,10 +121,8 @@ export function notifySessionStateChanged(
   // 'idle' fires after heldBackResult flushes — lets scmuxd flip IDLE and
   // show the bg-task dot instead of a stuck generating spinner.
   //
-  // Opt-in until CCR web + mobile clients learn to ignore this subtype in
-  // their isWorking() last-message heuristics — the trailing idle event
-  // currently pins them at "Running...".
-  // https://anthropic.slack.com/archives/C093BJBD1CP/p1774152406752229
+  // Opt-in until downstream stream consumers ignore this subtype in
+  // their isWorking() last-message heuristics.
   if (isEnvTruthy(process.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS)) {
     enqueueSdkEvent({
       type: 'system',

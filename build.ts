@@ -44,7 +44,6 @@ const fullExperimentalFeatures = [
   'AGENT_MEMORY_SNAPSHOT',
   'AUTO_MODE',
   'AGENT_TRIGGERS',
-  'AGENT_TRIGGERS_REMOTE',
   'ALLOW_TEST_VERSIONS',
   'AUTO_THEME',
   'BASH_CLASSIFIER',
@@ -264,7 +263,6 @@ const externals = [
 ]
 
 const defines: Record<string, string> = {
-  'process.env.USER_TYPE': JSON.stringify('external'),
   // Always defined: left unset, the bundler resolves React's NODE_ENV switch to
   // the development build.
   'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),

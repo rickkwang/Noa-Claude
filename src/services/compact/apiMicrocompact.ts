@@ -160,7 +160,7 @@ function isReturningFromIdlePause(
 }
 
 function isAntToolClearingEnabled(): boolean {
-  if (process.env.USER_TYPE !== 'ant') return false
+  return false
   return (
     isEnvTruthy(process.env.USE_API_CLEAR_TOOL_RESULTS) ||
     isEnvTruthy(process.env.USE_API_CLEAR_TOOL_USES)
@@ -464,11 +464,9 @@ export function getAPIContextManagement(options?: {
   }
 
   const useClearToolResults =
-    process.env.USER_TYPE === 'ant' &&
-    isEnvTruthy(process.env.USE_API_CLEAR_TOOL_RESULTS)
+    false
   const useClearToolUses =
-    process.env.USER_TYPE === 'ant' &&
-    isEnvTruthy(process.env.USE_API_CLEAR_TOOL_USES)
+    false
   // Idle clearing is the successor to those env-gated strategies. An explicit
   // ant opt-in wins; sending both would put two clear_tool_uses edits in one
   // request.
@@ -501,9 +499,7 @@ export function getAPIContextManagement(options?: {
   }
 
   // Tool clearing strategies are ant-only
-  if (process.env.USER_TYPE !== 'ant') {
-    return strategies.length > 0 ? { edits: strategies } : undefined
-  }
+  return strategies.length > 0 ? { edits: strategies } : undefined
 
   // If no tool clearing strategy is enabled, return early
   if (!useClearToolResults && !useClearToolUses) {
