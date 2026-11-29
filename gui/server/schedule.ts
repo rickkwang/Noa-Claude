@@ -308,10 +308,10 @@ const FREQUENCY_SCHEMA = {
   required: ["kind"],
 }
 const TOOLS = [
-  { name: "list_scheduled_tasks", description: "List the user's scheduled tasks.", inputSchema: { type: "object", properties: {} } },
+  { name: "list_scheduled_tasks", description: "List the scheduled tasks visible from this chat. Each line gives the task id in brackets, its name, its schedule summary (with \", off\" when disabled), its project folder outside Personal, and its prompt.", inputSchema: { type: "object", properties: {} } },
   {
     name: "create_scheduled_task",
-    description: "Create a scheduled task in this project.",
+    description: "Create a scheduled task in this project. The user may be asked to approve it first. Returns the task's name, schedule and next run time.",
     inputSchema: {
       type: "object",
       properties: {
@@ -328,7 +328,7 @@ const TOOLS = [
 const PERSONAL_SCHEDULE_PROMPT = `# Personal Scheduled Tasks
 
 You can manage the user's persistent Personal scheduled tasks via the \`noa_schedule\` MCP tools (\`list_scheduled_tasks\`, \`create_scheduled_task\`, \`update_scheduled_task\`, \`delete_scheduled_task\`).
-- Always use these tools when the user asks to create, inspect, pause, edit, or delete a recurring or scheduled Personal task.
+- Use these tools when the user asks to create, inspect, pause, edit, or delete a recurring or scheduled Personal task.
 - Never use \`CronCreate\`, \`CronList\`, or \`CronDelete\`: those are ephemeral 7-day session timers that do not persist across restarts and do not appear in Noa's Schedule panel.
 - Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt.
 - Only create, update, or delete a scheduled task when the user explicitly asks you to.`

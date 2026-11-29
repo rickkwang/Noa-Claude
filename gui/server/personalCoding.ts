@@ -11,13 +11,6 @@ const SERVER = "personal_coding"
 const MAX_REPLY_CHARS = 4_000
 
 const CODING_PROMPT = `# Coding Projects Dispatch (personal_coding)
-You can inspect the user's Coding Agent projects and dispatch coding tasks to them via the \`personal_coding\` tools:
-- \`coding_list_projects\`: list all configured Coding projects and how many threads are active.
-- \`coding_list_threads\`: list recent coding threads and their live status in a project.
-- \`coding_dispatch_task\`: start a new Coding thread in a listed project (set \`worktree: true\` for isolated parallel code changes).
-- \`coding_get_thread\`: check a thread's status and read its latest reply.
-- \`coding_send_followup\`: send a follow-up instruction to an existing Coding thread.
-- \`coding_stop_thread\`: stop a running Coding thread.
 When the user asks you to investigate, fix, or build something in one of their software repositories, dispatch it to that Coding project instead of trying to code inside the Personal workspace. Write self-contained briefs (goal, constraints, definition of done) and call \`coding_list_projects\` first if the target project is ambiguous.`
 
 const TOOLS = [

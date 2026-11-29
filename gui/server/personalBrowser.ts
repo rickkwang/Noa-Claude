@@ -7,18 +7,13 @@ import { registerSessionToolProvider, type ApproveAction } from "./agents"
 const SERVER = "personal_browser"
 
 const BROWSER_PROMPT = `# Built-in Personal Browser
-You have direct access to the user's built-in isolated Browser panel via the \`personal_browser\` tools:
-- \`browser_open\`: open or navigate to an HTTP/HTTPS URL in the right-side Browser panel (keeps the user's persisted Personal sign-ins).
-- \`browser_snapshot\`: read the current page's title, URL, readable text, and indexed interactive elements (\`e1\`, \`e2\`, ...).
-- \`browser_interact\`: click an element by ref, type into an input, scroll, or go back/reload.
-- \`browser_screenshot\`: capture a visual screenshot of the current page when layout or visual details matter.
-- \`browser_logins\` / \`browser_sign_in\`: list the sites the user saved logins for, and sign in on the open sign-in page with one. You never see the passwords.
+The \`personal_browser\` tools drive the user's built-in, isolated Browser panel.
 Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user to review and submit forms directly in the browser; signing in with a saved login is the exception. When a page needs a login that is not saved, ask the user to sign in in the browser themselves.`
 
 const TOOLS = [
   {
     name: "browser_open",
-    description: "Open or navigate to an HTTP/HTTPS URL in Noa's built-in Personal Browser panel.",
+    description: "Open or navigate to an HTTP/HTTPS URL in Noa's built-in Personal Browser panel. The panel keeps the user's persisted Personal sign-ins.",
     inputSchema: {
       type: "object",
       properties: {
@@ -70,7 +65,7 @@ const TOOLS = [
   },
   {
     name: "browser_sign_in",
-    description: "Sign in on the open sign-in page with a saved login: fills the username and password and submits. The tab must already be on the login's site.",
+    description: "Sign in on the open sign-in page with a saved login: fills the username and password and submits. The tab must already be on the login's site. You never see the password.",
     inputSchema: {
       type: "object",
       properties: {
