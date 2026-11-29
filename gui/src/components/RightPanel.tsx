@@ -100,7 +100,9 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   const activeTerminal = terminals.find((terminal) => terminal.id === terminalTabs(cwd, "right").active) ?? terminals[0]
   // Strip order: tools, terminals, browser pages, then an open New tab, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
-  const visibleTabs = isPersonal ? tabs.filter((item) => item !== "changes" && item !== "threads") : tabs
+  const visibleTabs = isPersonal
+    ? tabs.filter((item) => item !== "changes" && item !== "threads" && item !== "subagents" && item !== "sidechat")
+    : tabs
   const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }
   const stripKeys = [...naturalKeys].sort((a, b) => rank(a) - rank(b))
@@ -157,7 +159,7 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
       ...(!isPersonal ? [{ id: "terminal", title: "Terminal", icon: PaneTerminal, keys: formatBinding(shortcuts.terminal) }] : []),
       ...(!isPersonal ? [{ id: "threads", ...TOOLS.threads }] : []),
     ],
-    [{ id: "sidechat", ...TOOLS.sidechat, keys: formatBinding(shortcuts.sideChat) }, { id: "subagents", ...TOOLS.subagents }],
+    ...(!isPersonal ? [[{ id: "sidechat", ...TOOLS.sidechat, keys: formatBinding(shortcuts.sideChat) }, { id: "subagents", ...TOOLS.subagents }]] : []),
   ]
   const [newMenu, setNewMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
   const [tabMenu, setTabMenu] = useState<{ key: string; anchor: PopupMenuAnchor }>()

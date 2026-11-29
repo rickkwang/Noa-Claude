@@ -19,6 +19,7 @@ import { initPersonalBrowser } from "./personalBrowser"
 import { initPersonalCoding } from "./personalCoding"
 import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
 import { initPersonalMac } from "./personalMac"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, resetPersonalMainSession } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -161,8 +162,18 @@ cwdRoutes["/api/sessions"] = {
     // Sessions started in the project's worktrees are listed with it, tagged with the folder they run in.
     const worktrees = await projectWorktrees(cwd)
     const coordinator = coordinatorSession(cwd)
+    const mainPersonal = isPersonalCwd(cwd) ? personalMainSessionId() : undefined
     const remindAt = reminders(cwd)
-    const sessions = [...listSessions(cwd).map((session) => session.id === coordinator ? { ...session, title: "Coordinator", coordinator: true } : session), ...worktrees.flatMap((path) => listSessions(path).map((session) => ({ ...session, cwd: path })))]
+    const sessions = [
+      ...listSessions(cwd).map((session) =>
+        session.id === coordinator
+          ? { ...session, title: "Coordinator", coordinator: true }
+          : session.id === mainPersonal
+            ? { ...session, title: "Main chat", main: true }
+            : session,
+      ),
+      ...worktrees.flatMap((path) => listSessions(path).map((session) => ({ ...session, cwd: path }))),
+    ]
     const resolvedAt = resolutions(cwd, sessions)
     return json(sessions
       .map((session) => ({ ...session, ...(remindAt.has(session.id) && { remindAt: remindAt.get(session.id) }), ...(resolvedAt.has(session.id) && { resolvedAt: resolvedAt.get(session.id) }) }))
@@ -257,6 +268,9 @@ async function sessionRequest(req: Request, cwd: string, id: string): Promise<Re
     }
   }
   if (req.method === "DELETE") {
+    if (isPersonalCwd(cwd) && id === personalMainSessionId()) {
+      return json({ error: "Cannot delete the active main chat. Start a fresh main chat first." }, 409)
+    }
     if (externalHolder(id)) return json({ error: "This task is open in another Noa process. Close it there before deleting it." }, 409)
     if (!await releaseSessionRuns(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
     try {
@@ -364,6 +378,15 @@ Bun.serve<BridgeSocketData>({
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
       const result = personalConnectorsAction(await req.json().catch(() => null))
       return json(result.body, result.status)
+    }
+    if (url.pathname === "/api/personal/main-session") {
+      if (req.method === "GET") {
+        return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })
+      }
+      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
+      const body = await req.json().catch(() => null) as { action?: unknown } | null
+      if (body?.action !== "reset") return json({ error: "Expected action: reset" }, 400)
+      return json({ cwd: ensurePersonalWorkspace(), sessionId: resetPersonalMainSession() })
     }
     if (url.pathname === "/ws/host-bridge") {
       if (server.upgrade(req, { data: { kind: "host-bridge" } as HostBridgeSocketData })) return undefined

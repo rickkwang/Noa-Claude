@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildPersonalSystemPrompt, formatLocalTimeContext, personalMcpConfigPath } from "../server/personal"
+import { buildPersonalSystemPrompt, formatLocalTimeContext, personalMainSessionId, personalMcpConfigPath, resetPersonalMainSession } from "../server/personal"
 import { getPersonalConnectorsState, personalConnectorsAction } from "../server/personalConnectors"
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts } from "../server/personalMac"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -152,5 +152,13 @@ describe("personalConnectors & personalMac", () => {
     expect(prompt).toContain("## IDENTITY.md")
     expect(prompt).toContain("## SOUL.md")
     expect(prompt).toContain("## USER.md")
+  })
+
+  test("personalMainSessionId persists across reads and rotates on reset", () => {
+    const first = personalMainSessionId()
+    expect(personalMainSessionId()).toBe(first)
+    const rotated = resetPersonalMainSession()
+    expect(rotated).not.toBe(first)
+    expect(personalMainSessionId()).toBe(rotated)
   })
 })

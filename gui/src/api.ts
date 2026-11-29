@@ -17,6 +17,8 @@ export interface SessionSummary {
   cwd?: string
   // The project's coordinator chat, which runs the other sessions as threads.
   coordinator?: boolean
+  // The Personal workspace's canonical main chat.
+  main?: boolean
   // When the coordinator brings this thread back up (epoch ms).
   remindAt?: number
   // When the thread was marked resolved; unset once it runs again.
@@ -394,4 +396,21 @@ export async function updatePersonalConnectors(request: PersonalConnectorsReques
   const body = await response.json()
   if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
   return body as PersonalConnectorsState
+}
+
+export async function fetchPersonalMainSession(): Promise<{ cwd: string; sessionId: string }> {
+  const response = await fetch("/api/personal/main-session")
+  if (!response.ok) throw new Error(`Could not load main chat (HTTP ${response.status})`)
+  return (await response.json()) as { cwd: string; sessionId: string }
+}
+
+export async function resetPersonalMainSession(): Promise<{ cwd: string; sessionId: string }> {
+  const response = await fetch("/api/personal/main-session", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "reset" }),
+  })
+  const body = await response.json()
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  return body as { cwd: string; sessionId: string }
 }

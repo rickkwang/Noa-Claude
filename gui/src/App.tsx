@@ -17,6 +17,8 @@ import {
   deleteSession,
   openCoordinator,
   messageCoordinator,
+  fetchPersonalMainSession,
+  resetPersonalMainSession,
   setThreadReminder,
   setThreadResolved,
   type ProjectInfo,
@@ -167,6 +169,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const lastModeSessionRef = useRef<Record<AppMode, { cwd: string; id?: string } | undefined>>({ coding: undefined, personal: undefined })
   const personalProject = useMemo(() => projects.find((project) => project.kind === "personal"), [projects])
   const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
+  const [personalMainSessionId, setPersonalMainSessionId] = useState<string>()
+  const startupAlignedRef = useRef(false)
+  useEffect(() => {
+    let stale = false
+    void fetchPersonalMainSession().then((info) => {
+      if (!stale) setPersonalMainSessionId(info.sessionId)
+    }, () => {})
+    return () => { stale = true }
+  }, [])
   useEffect(() => {
     try { localStorage.setItem("noa-agent.appMode", appMode) } catch {}
   }, [appMode])
@@ -175,22 +186,28 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       registerAgentBrowserTab(tabCwd, id, url)
     })
     const offPersonal = window.noaDesktop?.app?.onNewPersonalChat?.(() => {
-      if (!personalProject) return
-      setPage(undefined)
-      setAppMode("personal")
-      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
+      sidebarOpenMainChat()
     })
     return () => { offBrowser?.(); offPersonal?.() }
-  }, [personalProject])
-  // On startup with a fresh (unresumed) session, align the workspace cwd with the saved appMode.
+  }, [])
+  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and Personal Main chat) with the saved appMode.
   useEffect(() => {
-    if (!personalProject || session.resume) return
-    if (appMode === "coding" && session.cwd === personalProject.path && regularProjects[0]) {
-      setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
-    } else if (appMode === "personal" && session.cwd !== personalProject.path) {
-      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
+    if (startupAlignedRef.current || !personalProject) return
+    if (session.resume) {
+      startupAlignedRef.current = true
+      return
     }
-  }, [personalProject, appMode, session.cwd, session.resume, regularProjects])
+    if (appMode === "coding") {
+      startupAlignedRef.current = true
+      if (session.cwd === personalProject.path && regularProjects[0]) {
+        setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
+      }
+      return
+    }
+    if (!personalMainSessionId) return
+    startupAlignedRef.current = true
+    setSession({ cwd: personalProject.path, resume: personalMainSessionId, runtimeId: crypto.randomUUID(), key: Date.now() })
+  }, [personalProject, personalMainSessionId, appMode, session.cwd, session.resume, regularProjects])
   const [refreshTick, setRefreshTick] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume).open)
@@ -1537,6 +1554,36 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const sidebarRevealProject = useEvent((path: string) => revealProject(path).catch((error: Error) =>
     confirm({ title: "Could not reveal the project", description: error.message, confirmLabel: "OK", cancelLabel: "Close" })))
   const sidebarOpenCoordinator = useEvent((path: string) => { setPage(undefined); openCoordinator(path).then((id) => selectSession(path, id), (error) => confirm({ title: "Could not open the coordinator", description: (error as Error).message, confirmLabel: "OK", cancelLabel: "Close" })) })
+  const sidebarOpenMainChat = useEvent(() => {
+    if (!personalProject) return
+    setPage(undefined)
+    setAppMode("personal")
+    if (personalMainSessionId) {
+      selectSession(personalProject.path, personalMainSessionId)
+    } else {
+      void fetchPersonalMainSession().then((info) => {
+        setPersonalMainSessionId(info.sessionId)
+        selectSession(info.cwd, info.sessionId)
+      }, (error: Error) => confirm({ title: "Could not open main chat", description: error.message, confirmLabel: "OK", cancelLabel: "Close" }))
+    }
+  })
+  const sidebarResetMainChat = useEvent(() => {
+    if (!personalProject) return
+    void confirm({
+      title: "Start a fresh main chat?",
+      description: "Your current main chat will be kept in Side chats so you can still refer back to it.",
+      confirmLabel: "Start fresh",
+      cancelLabel: "Cancel",
+    }).then((ok) => {
+      if (!ok) return
+      void resetPersonalMainSession().then((info) => {
+        setPersonalMainSessionId(info.sessionId)
+        setPage(undefined)
+        selectSession(info.cwd, info.sessionId)
+        setRefreshTick((t) => t + 1)
+      }, (error: Error) => confirm({ title: "Could not reset main chat", description: error.message, confirmLabel: "OK", cancelLabel: "Close" }))
+    })
+  })
   const sidebarDeleteSession = useEvent(removeSession)
   const sidebarRenameSession = useEvent(renameTask)
   const sidebarForkSession = useEvent((dir: string, id: string) => { setPage(undefined); forkTask(dir, id) })
@@ -1596,6 +1643,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onRemoveProject={sidebarRemoveProject}
               onRevealProject={sidebarRevealProject}
               onOpenCoordinator={sidebarOpenCoordinator}
+              personalMainSessionId={personalMainSessionId}
+              onOpenMainChat={sidebarOpenMainChat}
+              onResetMainChat={sidebarResetMainChat}
               onDeleteSession={sidebarDeleteSession}
               onRenameSession={sidebarRenameSession}
               onForkSession={sidebarForkSession}
@@ -1733,6 +1783,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           if (next === "personal") {
             const targetCwd = personalProject?.path ?? session.cwd
             if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
+            else if (personalMainSessionId) selectSession(targetCwd, personalMainSessionId)
             else newSession(targetCwd)
           } else {
             const fallbackCwd = regularProjects[0]?.path ?? session.cwd

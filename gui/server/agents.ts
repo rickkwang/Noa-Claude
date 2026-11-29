@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { buildPersonalSystemPrompt, isPersonalCwd, personalMcpConfigPath } from "./personal"
+import { buildPersonalSystemPrompt, isPersonalCwd, personalMainSessionId, personalMcpConfigPath } from "./personal"
 import {
   applyTurnDiff,
   captureTree,
@@ -850,8 +850,14 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
       followExternal(ws, ws.data.resume, holder)
       return
     }
-    // A project's coordinator is named before its first message, so it starts under that id.
-    const fresh = ws.data.resume && runHooks.coordinator?.(ws.data.cwd, ws.data.resume) && !existsSync(transcriptPath(ws.data.cwd, ws.data.resume))
+    // A project's coordinator or the Personal main chat is named before its first message, so it starts under that id.
+    const isPreNamed = Boolean(
+      ws.data.resume && (
+        runHooks.coordinator?.(ws.data.cwd, ws.data.resume)
+        || (isPersonalCwd(ws.data.cwd) && ws.data.resume === personalMainSessionId())
+      ),
+    )
+    const fresh = isPreNamed && !existsSync(transcriptPath(ws.data.cwd, ws.data.resume!))
     const opts = { ...ws.data, runtimeId: run?.id ?? ws.data.runtimeId }
     run = spawnRun(fresh ? { ...opts, resume: undefined, sessionId: ws.data.resume } : opts, root, run)
   }

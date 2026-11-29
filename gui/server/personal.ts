@@ -51,6 +51,37 @@ export function personalUserPath(): string {
   return join(personalDir(), "USER.md")
 }
 
+function personalStatePath(): string {
+  return join(personalDir(), "state.json")
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function personalMainSessionId(): string {
+  ensurePersonalWorkspace()
+  const file = personalStatePath()
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, "utf8")) as { mainSessionId?: unknown }
+      if (typeof parsed?.mainSessionId === "string" && UUID_RE.test(parsed.mainSessionId)) {
+        return parsed.mainSessionId
+      }
+    } catch {
+      // Malformed state file: regenerate a fresh main session id below.
+    }
+  }
+  const id = crypto.randomUUID()
+  writeFileSync(file, JSON.stringify({ mainSessionId: id }, null, 2) + "\n")
+  return id
+}
+
+export function resetPersonalMainSession(): string {
+  ensurePersonalWorkspace()
+  const id = crypto.randomUUID()
+  writeFileSync(personalStatePath(), JSON.stringify({ mainSessionId: id }, null, 2) + "\n")
+  return id
+}
+
 function ensurePersonalMemorySetting(dir: string, memDir: string): void {
   const settingsDir = join(dir, ".noa")
   const settingsPath = join(settingsDir, "settings.local.json")
