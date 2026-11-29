@@ -34,7 +34,6 @@ export interface ChromeThemeConfig {
   accent?: string;
   codeThemeId?: string;
   semanticColors?: SemanticColors;
-  fonts?: Partial<ThemeFonts>;
 }
 
 export interface AppSettings {

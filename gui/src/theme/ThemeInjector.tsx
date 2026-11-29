@@ -11,7 +11,6 @@ import {
   resolveChromeTheme,
   resolveCodeThemeId,
   resolveSemanticColors,
-  resolveVariantFonts,
 } from '../lib/themePalette';
 import type { AppSettings, ThemeFontFace } from '../types';
 
@@ -155,7 +154,7 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
     settings.appearance.motion,
   ]);
 
-  const themeFonts = resolveVariantFonts(settings.appearance, isDark);
+  const themeFonts = settings.appearance.fonts;
   const uiFamily = themeFonts?.ui ?? SYSTEM_DEFAULT_FONT;
   const contentChoice = themeFonts?.content ?? CONTENT_SAME_AS_UI;
   const contentFamily = contentChoice === CONTENT_SAME_AS_UI ? uiFamily : contentChoice;

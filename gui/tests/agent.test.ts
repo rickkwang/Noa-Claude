@@ -903,6 +903,11 @@ test("per-theme fonts migrate to one set shared by both themes, keeping the cust
   expect(migrateAppearance({ fonts: { light: custom, dark: { ...plain, code: "Menlo" } } }).fonts).toEqual(custom)
   expect(migrateAppearance({ fonts: custom }).fonts).toEqual(custom)
   expect(migrateAppearance({ fontFamily: "Inter", codeFontFamily: "Menlo" }).fonts).toEqual({ ui: "Inter", content: CONTENT_SAME_AS_UI, code: "Menlo" })
+  const chromeOverride = migrateAppearance({ fonts: plain, lightChromeTheme: { presetId: "noa", accent: "#112233" }, darkChromeTheme: { presetId: "noa", fonts: { code: "Menlo" } } })
+  expect(chromeOverride.fonts).toEqual({ ...plain, code: "Menlo" })
+  expect(chromeOverride.lightChromeTheme).toEqual({ presetId: "noa", accent: "#112233" })
+  expect(chromeOverride.darkChromeTheme).toEqual({ presetId: "noa" })
+  expect(migrateAppearance({ fonts: plain, lightChromeTheme: { presetId: "noa", fonts: { ui: "Inter" } }, darkChromeTheme: { presetId: "noa", fonts: { ui: "Menlo" } } }).fonts).toEqual({ ...plain, ui: "Inter" })
 })
 
 test("loadHistory invalidates its cache when gui-events.jsonl changes", async () => {

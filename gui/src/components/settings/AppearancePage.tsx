@@ -16,7 +16,6 @@ import {
   resolveChromeTheme,
   resolveCodeThemeId,
   resolveSemanticColors,
-  resolveVariantFonts,
 } from "../../lib/themePalette"
 import { useIsDark } from "../../hooks/useIsDark"
 import { defaultSettings, isDefaultAppearance } from "../../theme/settings"
@@ -143,7 +142,6 @@ export function AppearancePage({
         presetId,
         ...(pairedCodeThemeId !== DEFAULT_CODE_THEME_ID ? { codeThemeId: pairedCodeThemeId } : {}),
         ...(activeChrome?.semanticColors ? { semanticColors: activeChrome.semanticColors } : {}),
-        ...(activeChrome?.fonts ? { fonts: activeChrome.fonts } : {}),
       },
     })
   }
@@ -215,6 +213,15 @@ export function AppearancePage({
     change({
       theme: parsed.variant,
       [targetKey]: parsed.chromeTheme,
+      // An imported family replaces the stored face, which belongs to the previous family.
+      ...(parsed.fonts && {
+        fonts: {
+          ...appearance.fonts,
+          ...(parsed.fonts.ui && { uiFace: undefined }),
+          ...(parsed.fonts.code && { codeFace: undefined }),
+          ...parsed.fonts,
+        },
+      }),
       ...(parsed.contrast !== undefined && {
         contrast: { ...appearance.contrast, [parsed.variant]: parsed.contrast },
       }),
@@ -223,15 +230,8 @@ export function AppearancePage({
     setImportDraft("")
     setImportError(null)
   }
-  const activeFonts = resolveVariantFonts(appearance, isDark)
-  const updateFonts = (patch: Partial<ThemeFonts>) =>
-    change({
-      [chromeKey]: {
-        ...activeChrome,
-        presetId: resolvedTheme.presetId,
-        fonts: { ...activeChrome?.fonts, ...patch },
-      },
-    })
+  const fonts = appearance.fonts
+  const updateFonts = (patch: Partial<ThemeFonts>) => change({ fonts: { ...fonts, ...patch } })
   const facesFor = (family: string) => fontFamilies.find((f) => f.family === family)?.faces ?? []
   const faceLabel = (face: ThemeFontFace) => faceStyle(face).replace(/([a-z])([A-Z])/g, "$1 $2")
   // Prefer the family's Regular face: the platform lists faces in an arbitrary order.
@@ -244,15 +244,15 @@ export function AppearancePage({
   }
   const uiFamilyOptions = withStoredFamily(
     [[SYSTEM_DEFAULT_FONT, "System default"], ...fontFamilies.map((f) => familyOption(f.family))],
-    activeFonts.ui,
+    fonts.ui,
   )
   const contentFamilyOptions = withStoredFamily(
     [[CONTENT_SAME_AS_UI, "Same as UI font"], [SYSTEM_DEFAULT_FONT, "System default"], ...fontFamilies.map((f) => familyOption(f.family))],
-    activeFonts.content,
+    fonts.content,
   )
   const codeFamilyOptions = withStoredFamily(
     [[SYSTEM_DEFAULT_FONT, "System monospace"], ...fontFamilies.filter((f) => f.monospaced).map((f) => familyOption(f.family))],
-    activeFonts.code,
+    fonts.code,
   )
   const serifFamilyOptions = withStoredFamily(
     [[SYSTEM_DEFAULT_FONT, "System serif"], ...fontFamilies.map((f) => familyOption(f.family))],
@@ -280,7 +280,7 @@ export function AppearancePage({
     else updateFonts({ code: family, codeFace: face })
   }
   const chooseFace = (role: "ui" | "content" | "code", postscriptName: string) => {
-    const face = facesFor(role === "ui" ? activeFonts.ui : role === "content" ? activeFonts.content : activeFonts.code)
+    const face = facesFor(role === "ui" ? fonts.ui : role === "content" ? fonts.content : fonts.code)
       .find((item) => item.postscriptName === postscriptName)
     if (role === "ui") updateFonts({ uiFace: face })
     else if (role === "content") updateFonts({ contentFace: face })
@@ -505,11 +505,11 @@ export function AppearancePage({
       <AvatarSection />
 
       <Section title="Text">
-        <Row label="UI font" description={`Typeface for the interface in ${variant} mode.`}>
-          {fontPair({ role: "ui", label: "UI font", family: activeFonts.ui, face: activeFonts.uiFace, options: uiFamilyOptions })}
+        <Row label="UI font" description="Typeface for the interface.">
+          {fontPair({ role: "ui", label: "UI font", family: fonts.ui, face: fonts.uiFace, options: uiFamilyOptions })}
         </Row>
-        <Row label="Content font" description={`Typeface for messages and page content in ${variant} mode.`}>
-          {fontPair({ role: "content", label: "Content font", family: activeFonts.content, face: activeFonts.contentFace, options: contentFamilyOptions })}
+        <Row label="Content font" description="Typeface for messages and page content.">
+          {fontPair({ role: "content", label: "Content font", family: fonts.content, face: fonts.contentFace, options: contentFamilyOptions })}
         </Row>
         <Row label="Response font" description="Typeface for assistant replies.">
           <Select
@@ -521,8 +521,8 @@ export function AppearancePage({
             onChange={(responseFont) => change({ responseFont })}
           />
         </Row>
-        <Row label="Code font" description={`Typeface for code blocks and diffs in ${variant} mode.`}>
-          {fontPair({ role: "code", label: "Code font", family: activeFonts.code, face: activeFonts.codeFace, options: codeFamilyOptions })}
+        <Row label="Code font" description="Typeface for code blocks and diffs.">
+          {fontPair({ role: "code", label: "Code font", family: fonts.code, face: fonts.codeFace, options: codeFamilyOptions })}
         </Row>
         <Row label="Serif font" description="Typeface for page titles and the new task heading.">
           <Select

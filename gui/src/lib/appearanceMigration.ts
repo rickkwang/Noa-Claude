@@ -25,7 +25,8 @@ function isDefaultFonts(fonts: ThemeFonts | undefined): boolean {
 }
 
 /**
- * Older builds stored one global family per role plus a weight/italic enum, and later one font set per theme.
+ * Older builds stored one global family per role plus a weight/italic enum, and later one font set per theme
+ * (first as a light/dark pair, then as an override inside each theme's chrome config).
  * Fonts are now one set for both themes: a per-theme pair keeps the light set, or the dark one when only
  * dark was ever customised. Superseded keys are dropped.
  */
@@ -45,6 +46,17 @@ export function migrateAppearance(raw: unknown): Partial<AppSettings['appearance
     const kept = isDefaultFonts(light) && !isDefaultFonts(dark) ? dark : light;
     if (kept) saved.fonts = kept;
     else delete saved.fonts;
+  }
+
+  const light = saved.lightChromeTheme as { fonts?: Partial<ThemeFonts> } | undefined;
+  const dark = saved.darkChromeTheme as { fonts?: Partial<ThemeFonts> } | undefined;
+  if (light?.fonts || dark?.fonts) {
+    const base = { ui: SYSTEM_DEFAULT_FONT, content: CONTENT_SAME_AS_UI, code: SYSTEM_DEFAULT_FONT, ...(saved.fonts as ThemeFonts | undefined) };
+    const lightFonts = { ...base, ...light?.fonts };
+    const darkFonts = { ...base, ...dark?.fonts };
+    saved.fonts = isDefaultFonts(lightFonts) && !isDefaultFonts(darkFonts) ? darkFonts : lightFonts;
+    if (light) { const { fonts: _, ...rest } = light; saved.lightChromeTheme = rest; }
+    if (dark) { const { fonts: _, ...rest } = dark; saved.darkChromeTheme = rest; }
   }
 
   if (typeof saved.translucentSidebar === 'boolean') {

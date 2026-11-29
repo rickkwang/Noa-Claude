@@ -221,24 +221,6 @@ export function resolveCodeThemeId(
   return resolveCodeTheme(stored?.codeThemeId, variant).id;
 }
 
-export function resolveVariantFonts(
-  appearance: AppSettings['appearance'] | undefined,
-  isDark: boolean,
-): ThemeFonts {
-  const stored: ChromeThemeConfig | undefined = isDark
-    ? appearance?.darkChromeTheme
-    : appearance?.lightChromeTheme;
-  const base: ThemeFonts = appearance?.fonts ?? {
-    ui: SYSTEM_DEFAULT_FONT,
-    content: CONTENT_SAME_AS_UI,
-    code: SYSTEM_DEFAULT_FONT,
-  };
-  return {
-    ...base,
-    ...stored?.fonts,
-  };
-}
-
 const CODEX_THEME_PREFIX = 'codex-theme-v1:';
 
 export function exportCodexThemeString(
@@ -249,7 +231,7 @@ export function exportCodexThemeString(
   const contrast = activeContrast(appearance, isDark);
   const codeThemeId = resolveCodeThemeId(appearance, isDark);
   const semanticColors = resolveSemanticColors(appearance, isDark);
-  const fonts = resolveVariantFonts(appearance, isDark);
+  const fonts = appearance.fonts;
   return `${CODEX_THEME_PREFIX}${JSON.stringify({
     codeThemeId,
     variant: resolved.variant,
@@ -272,6 +254,7 @@ export interface ParsedCodexThemeImport {
   variant: ThemeVariant;
   chromeTheme: ChromeThemeConfig;
   contrast?: number;
+  fonts?: Partial<ThemeFonts>;
 }
 
 export function parseCodexThemeString(raw: string): ParsedCodexThemeImport | null {
@@ -344,7 +327,6 @@ export function parseCodexThemeString(raw: string): ParsedCodexThemeImport | nul
       ...(accent !== base.accent && { accent }),
       ...(resolvedCodeThemeId !== DEFAULT_CODE_THEME_ID && { codeThemeId: resolvedCodeThemeId }),
       ...(Object.keys(semanticColors).length > 0 && { semanticColors }),
-      ...(fonts && { fonts }),
     };
 
     const contrast =
@@ -352,7 +334,7 @@ export function parseCodexThemeString(raw: string): ParsedCodexThemeImport | nul
         ? Math.round(Math.min(100, Math.max(0, parsed.theme.contrast)))
         : undefined;
 
-    return { variant, chromeTheme, contrast };
+    return { variant, chromeTheme, contrast, fonts };
   } catch {
     return null;
   }

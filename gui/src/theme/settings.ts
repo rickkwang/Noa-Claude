@@ -37,7 +37,7 @@ export const defaultSettings: AppSettings = {
   notifications: { turnMode: 'unfocused', sound: 'default', permissions: true, questions: true, dot: true },
 };
 
-function isDefaultChromeFonts(fonts: Partial<ThemeFonts> | undefined): boolean {
+function isDefaultFonts(fonts: Partial<ThemeFonts> | undefined): boolean {
   if (!fonts) return true;
   return (
     (!fonts.ui || fonts.ui === SYSTEM_DEFAULT_FONT) &&
@@ -57,8 +57,7 @@ function isDefaultChromeTheme(chrome: ChromeThemeConfig | undefined): boolean {
     !chrome.ink &&
     !chrome.accent &&
     (!chrome.codeThemeId || chrome.codeThemeId === 'codex') &&
-    !chrome.semanticColors &&
-    isDefaultChromeFonts(chrome.fonts)
+    !chrome.semanticColors
   );
 }
 
@@ -80,7 +79,7 @@ export function isDefaultAppearance(appearance: AppSettings['appearance']): bool
     appearance.transcriptTextSize === def.transcriptTextSize &&
     appearance.transcriptView === def.transcriptView &&
     appearance.fontSmoothing === def.fontSmoothing &&
-    isDefaultChromeFonts(appearance.fonts) &&
+    isDefaultFonts(appearance.fonts) &&
     isDefaultChromeTheme(appearance.lightChromeTheme) &&
     isDefaultChromeTheme(appearance.darkChromeTheme)
   );

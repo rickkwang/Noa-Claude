@@ -10,7 +10,6 @@ import {
   resolveChromeTheme,
   resolveCodeThemeId,
   resolveSemanticColors,
-  resolveVariantFonts,
   THEME_PRESETS,
 } from '../src/lib/themePalette';
 import { CODE_THEMES, getCodeThemeOptions, resolveCodeTheme } from '../src/lib/codeThemes';
@@ -90,7 +89,7 @@ describe('themePalette', () => {
     expect(parseCodexThemeString('codex-theme-v1:{bad json')).toBeNull();
   });
 
-  test('resolves per-variant code themes, semantic colors, and fonts', () => {
+  test('resolves per-variant code themes and semantic colors; fonts are shared', () => {
     expect(getCodeThemeOptions('light').some(([id]) => id === 'dracula')).toBe(false);
     expect(getCodeThemeOptions('dark').some(([id]) => id === 'dracula')).toBe(true);
 
@@ -100,14 +99,13 @@ describe('themePalette', () => {
         presetId: 'noa',
         codeThemeId: 'github-light',
         semanticColors: { diffAdded: '#112233' },
-        fonts: { ui: 'Inter' },
       },
       darkChromeTheme: {
         presetId: 'noa',
         codeThemeId: 'dracula',
         semanticColors: { skill: '#445566' },
-        fonts: { code: 'JetBrains Mono' },
       },
+      fonts: { ...defaultSettings.appearance.fonts, code: 'JetBrains Mono' },
     };
 
     expect(resolveCodeThemeId(appearance, false)).toBe('github-light');
@@ -123,16 +121,11 @@ describe('themePalette', () => {
       skill: '#445566',
     });
 
-    expect(resolveVariantFonts(appearance, false).ui).toBe('Inter');
-    expect(resolveVariantFonts(appearance, false).code).toBe(defaultSettings.appearance.fonts.code);
-    expect(resolveVariantFonts(appearance, true).code).toBe('JetBrains Mono');
-    expect(resolveVariantFonts(appearance, true).ui).toBe(defaultSettings.appearance.fonts.ui);
-
     const encoded = exportCodexThemeString(appearance, true);
     const parsed = parseCodexThemeString(encoded);
     expect(parsed?.chromeTheme.codeThemeId).toBe('dracula');
     expect(parsed?.chromeTheme.semanticColors).toEqual({ skill: '#445566' });
-    expect(parsed?.chromeTheme.fonts).toEqual({ code: 'JetBrains Mono' });
+    expect(parsed?.fonts).toEqual({ code: 'JetBrains Mono' });
   });
 
   test('includes curated light/dark presets and pairs them with matching code themes', () => {
