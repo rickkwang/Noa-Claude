@@ -35,6 +35,7 @@ export interface PersonalConnectorsState {
   platform: string
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
+  browserSites: string[]
 }
 
 const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
@@ -103,23 +104,42 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   }
 }
 
-export function readMacConnectors(): MacConnectorConfig {
+function readConnectorsFile(): Record<string, unknown> {
   const file = connectorsConfigPath()
-  if (!existsSync(file)) return normalizeMacConfig({})
+  if (!existsSync(file)) return {}
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { mac?: unknown }
-    return normalizeMacConfig(parsed?.mac ?? parsed)
+    const parsed = JSON.parse(readFileSync(file, "utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
   } catch {
-    return normalizeMacConfig({})
+    return {}
   }
 }
 
-export function writeMacConnectors(next: MacConnectorConfig): MacConnectorConfig {
+function writeConnectorsFile(patch: Record<string, unknown>): void {
   ensurePersonalWorkspace()
+  writeFileSync(connectorsConfigPath(), JSON.stringify({ ...readConnectorsFile(), ...patch }, null, 2) + "\n")
+}
+
+export function readMacConnectors(): MacConnectorConfig {
+  const parsed = readConnectorsFile()
+  return normalizeMacConfig(parsed.mac ?? parsed)
+}
+
+export function writeMacConnectors(next: MacConnectorConfig): MacConnectorConfig {
   const normalized = normalizeMacConfig(next)
-  const file = connectorsConfigPath()
-  writeFileSync(file, JSON.stringify({ mac: normalized }, null, 2) + "\n")
+  writeConnectorsFile({ mac: normalized })
   return normalized
+}
+
+// Origins the user chose "Always allow" for, so the Personal browser opens them without asking.
+export function readBrowserSites(): string[] {
+  const browser = readConnectorsFile().browser as { allowedSites?: unknown } | undefined
+  const sites = Array.isArray(browser?.allowedSites) ? browser.allowedSites : []
+  return [...new Set(sites.filter((site): site is string => typeof site === "string" && !!site))].sort()
+}
+
+export function allowBrowserSite(origin: string): void {
+  writeConnectorsFile({ browser: { allowedSites: [...new Set([...readBrowserSites(), origin])].sort() } })
 }
 
 export function readPersonalMcpMap(): Record<string, PersonalMcpServerConfig> {
@@ -184,6 +204,7 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     platform: process.platform,
     mac,
     mcpServers,
+    browserSites: readBrowserSites(),
   }
 }
 
@@ -257,6 +278,12 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
     const map = readPersonalMcpMap()
     map[name] = entry
     writePersonalMcpMap(map)
+    return { status: 200, body: getPersonalConnectorsState() }
+  }
+
+  if (action === "remove-site") {
+    const site = typeof body.site === "string" ? body.site : ""
+    writeConnectorsFile({ browser: { allowedSites: readBrowserSites().filter((item) => item !== site) } })
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

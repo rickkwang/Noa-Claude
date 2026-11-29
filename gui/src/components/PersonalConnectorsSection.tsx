@@ -6,7 +6,7 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
-import { BookOpen, Clock, FileText, Folder, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
+import { BookOpen, Clock, FileText, Folder, Globe, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
 import { Segmented, Toggle, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
 const MCP_PRESETS = [
@@ -280,6 +280,27 @@ export function PersonalConnectorsSection({ open }: { open: boolean }) {
           </ConnectorCard>
           <p className="px-[13px] pt-1.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">Enabled write actions still ask for approval before they run.</p>
         </>
+      )}
+
+      {!!state?.browserSites.length && (
+        <ConnectorCard title="Browser sites">
+          {state.browserSites.map((site) => (
+            <div key={site} className="flex items-center gap-2 px-3 py-2.5 [&+&]:border-t [&+&]:border-[var(--divider-subtle)]">
+              <Globe size={15} className="shrink-0 text-[var(--icon-ink)]" />
+              <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{site}</span>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Remove ${site}`}
+                title={`Remove ${site}`}
+                onClick={() => void mutate({ action: "remove-site", site })}
+                className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+        </ConnectorCard>
       )}
 
       <ConnectorCard title="MCP apps">

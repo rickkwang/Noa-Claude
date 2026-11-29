@@ -162,7 +162,7 @@ describe("personalConnectors & personalMac", () => {
     ])
   })
 
-  test("buildPersonalSystemPrompt includes exact local time context and discretion boundaries", () => {
+  test("formatLocalTimeContext formats the local time and buildPersonalSystemPrompt keeps discretion boundaries", () => {
     const sample = new Date("2026-11-29T15:17:00Z")
     const timeLine = formatLocalTimeContext(sample)
     expect(timeLine).toMatch(/^[A-Z][a-z]+, \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(.+, UTC[+-]\d{2}:\d{2}\)$/)

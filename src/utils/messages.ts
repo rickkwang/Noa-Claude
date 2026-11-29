@@ -4491,6 +4491,14 @@ You have exited plan mode. You can now make edits, run tools, and take actions.$
         }),
       ])
     }
+    case 'local_time': {
+      return wrapMessagesInSystemReminder([
+        createUserMessage({
+          content: `Current local time: ${attachment.time}.`,
+          isMeta: true,
+        }),
+      ])
+    }
     case 'ultrathink_effort': {
       return wrapMessagesInSystemReminder([
         createUserMessage({

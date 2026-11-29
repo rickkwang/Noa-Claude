@@ -134,6 +134,8 @@ type State = {
   // --output-format of a non-interactive run; undefined in interactive sessions
   printOutputFormat: string | undefined
   kairosActive: boolean
+  // Personal workspace sessions get the local time with each user turn
+  localTimeReminder: boolean
   // When true, ensureToolResultPairing throws on mismatch instead of
   // repairing with synthetic placeholders. HFI opts in at startup so
   // trajectories fail fast rather than conditioning the model on fake
@@ -360,6 +362,7 @@ function getInitialState(): State {
     permissionPromptToolConfigured: false,
     printOutputFormat: undefined,
     kairosActive: false,
+    localTimeReminder: false,
     strictToolResultPairing: false,
     sdkAgentProgressSummariesEnabled: false,
     userMsgOptIn: false,
@@ -1182,6 +1185,14 @@ export function getKairosActive(): boolean {
 
 export function setKairosActive(value: boolean): void {
   STATE.kairosActive = value
+}
+
+export function getLocalTimeReminder(): boolean {
+  return STATE.localTimeReminder
+}
+
+export function setLocalTimeReminder(value: boolean): void {
+  STATE.localTimeReminder = value
 }
 
 export function getStrictToolResultPairing(): boolean {

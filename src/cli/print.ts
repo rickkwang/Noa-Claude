@@ -3,7 +3,7 @@
 import { feature } from 'bun:bundle'
 import { readFile, realpath, stat } from 'fs/promises'
 import { dirname } from 'path'
-import { buildPersonalSystemPrompt, formatLocalTimeContext } from '../utils/personalPrompt.js'
+import { buildPersonalSystemPrompt } from '../utils/personalPrompt.js'
 import { StructuredIO } from 'src/cli/structuredIO.js'
 import { RemoteIO } from 'src/cli/remoteIO.js'
 import {
@@ -191,6 +191,7 @@ import {
   setInitJsonSchema,
   getInitJsonSchema,
   setSdkAgentProgressSummariesEnabled,
+  setLocalTimeReminder,
 } from 'src/bootstrap/state.js'
 import { createSyntheticOutputTool } from 'src/tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { parseSessionIdentifier } from 'src/utils/sessionUrl.js'
@@ -1053,9 +1054,7 @@ function runHeadlessStreaming(
 ): AsyncIterable<StdoutMessage> {
   const queryPrompts = () => ({
     customSystemPrompt: options.personalWorkspace ? buildPersonalSystemPrompt(options.personalWorkspace) : options.systemPrompt,
-    appendSystemPrompt: options.personalWorkspace
-      ? [options.appendSystemPrompt, `Current local time: ${formatLocalTimeContext()}`].filter(Boolean).join('\n\n')
-      : options.appendSystemPrompt,
+    appendSystemPrompt: options.appendSystemPrompt,
   })
   let running = false
   let runPhase:
@@ -2958,6 +2957,7 @@ function runHeadlessStreaming(
               const cwd = (await realpath(getCwd())).normalize('NFC')
               if (workspace !== cwd) throw new Error('Workspace mismatch')
               options.personalWorkspace = workspace
+              setLocalTimeReminder(true)
             } catch {
               sendControlResponseError(message, 'Personal workspace does not match the agent working directory.')
               continue

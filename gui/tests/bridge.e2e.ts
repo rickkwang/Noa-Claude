@@ -71,6 +71,7 @@ const observedModels = new Set<string>()
 let calls = 0
 let personalScheduleId = ""
 let scheduleListing: string | undefined
+const personalRequests: any[] = []
 const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -84,6 +85,7 @@ const provider = Bun.serve({
       return Response.json({ id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: JSON.stringify({ title: "GUI fixture title" }) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } })
     calls++
     observedModels.add(body.model)
+    if (JSON.stringify(body.system ?? "").includes("# Personal Agent")) personalRequests.push(body)
     sawImage ||= body.messages?.some(
       (m: any) => Array.isArray(m.content) && m.content.some((b: any) => b.type === "image"),
     )
@@ -131,7 +133,11 @@ const provider = Bun.serve({
         : JSON.stringify(last).includes("GUI_BGAGENT")
           ? { type: "tool_use", id: `agent_${calls}`, name: "Agent", input: { description: "Background subagent", prompt: "GUI_SUBWORK", subagent_type: "general-purpose", run_in_background: true } }
           : undefined
-    const block = scheduleTool ?? longTask ?? (mcp
+    const browserTarget = JSON.stringify(last).match(/GUI_BROWSER_OPEN_(\w+)/)?.[1]
+    const browserOpen = !hasResult && browserTarget
+      ? { type: "tool_use", id: `browser_${calls}`, name: "mcp__personal_browser__browser_open", input: { url: browserTarget === "OTHER" ? "https://other.test/page" : `https://site.test/${browserTarget}?q=1` } }
+      : undefined
+    const block = scheduleTool ?? longTask ?? browserOpen ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -398,6 +404,60 @@ try {
   assert.ok(await personalTask())
   scheduled.socket.close()
   console.log("PASS denying an approval preserves the Personal scheduled task")
+
+  // A stand-in desktop shell answers the Personal browser's host calls.
+  const opened: string[] = []
+  const hostShell = new WebSocket(`ws://127.0.0.1:${port}/ws/host-bridge`)
+  sockets.push(hostShell)
+  hostShell.onmessage = (event) => {
+    const call = JSON.parse(String(event.data))
+    if (call.method === "browser.open") opened.push(call.params.url)
+    hostShell.send(JSON.stringify({ id: call.id, result: { tabId: "fixture-tab", url: call.params.url, title: "Fixture" } }))
+  }
+  await wait(() => hostShell.readyState === WebSocket.OPEN, "host shell connects")
+  const requestsBefore = personalRequests.length
+  const personalChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await personalChat.initialize()
+  const siteApproval = (title: string) => personalChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === title) as any
+  const browserTurn = async (marker: string) => {
+    const before = personalChat.results().length
+    personalChat.send({ type: "user", message: { role: "user", content: marker }, parent_tool_use_id: null })
+    return () => personalChat.results().length > before
+  }
+  let done = await browserTurn("GUI_BROWSER_OPEN_A")
+  await wait(() => !!siteApproval("Open a page on site.test?"), "opening a new site asks first")
+  const firstSite = siteApproval("Open a page on site.test?")
+  assert.equal(opened.length, 0, "Nothing opens before approval")
+  assert.equal(firstSite.message.request.permission_suggestions?.length, 1, "The site approval offers Always allow")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: firstSite.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: firstSite.message.request.permission_suggestions } } })
+  await wait(done, "the approved page opens")
+  assert.deepEqual(opened, ["https://site.test/A?q=1"])
+  assert.deepEqual((await (await fetch(`${base}/api/personal/connectors`)).json() as any).browserSites, ["https://site.test"])
+  done = await browserTurn("GUI_BROWSER_OPEN_B")
+  await wait(done, "an always-allowed site opens without asking")
+  assert.deepEqual(opened, ["https://site.test/A?q=1", "https://site.test/B?q=1"])
+  assert.equal(personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length, 1)
+  console.log("PASS the Personal browser asks per site and Always allow opens later pages on that site directly")
+
+  await personalChat.request({ subtype: "set_permission_mode", mode: "plan" })
+  done = await browserTurn("GUI_BROWSER_OPEN_OTHER")
+  await wait(() => !!siteApproval("Open a page on other.test?"), "Plan mode still asks to open a page")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on other.test?").message.request_id, response: { behavior: "deny", message: "Not now" } } })
+  await wait(done, "the denied page returns to the agent")
+  assert.equal(opened.length, 2)
+  const removed = await (await fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "remove-site", site: "https://site.test" }) })).json() as any
+  assert.deepEqual(removed.browserSites, [])
+  console.log("PASS Plan mode can ask to open a page, a denial opens nothing, and an allowed site can be removed")
+
+  const chatRequests = personalRequests.slice(requestsBefore)
+  assert.ok(chatRequests.length >= 3)
+  for (const body of chatRequests) {
+    assert.doesNotMatch(JSON.stringify(body.system), /Current local time/)
+    assert.deepEqual(body.system, chatRequests[0].system, "The Personal system prompt stays identical across turns")
+  }
+  assert.match(JSON.stringify(chatRequests.at(-1).messages), /Current local time: /)
+  personalChat.socket.close()
+  console.log("PASS the Personal local time rides on user turns, so the system prompt stays cacheable")
 
   const runtime = crypto.randomUUID()
   const first = connect(runtime)

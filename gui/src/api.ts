@@ -384,6 +384,7 @@ export interface PersonalConnectorsState {
   platform: string
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
+  browserSites: string[]
 }
 
 export type PersonalConnectorsRequest =
@@ -392,6 +393,7 @@ export type PersonalConnectorsRequest =
   | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: boolean; write: boolean; vaultPath: string }> }
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
   | { action: "remove-mcp"; name: string }
+  | { action: "remove-site"; site: string }
 
 export async function fetchPersonalConnectors(): Promise<PersonalConnectorsState> {
   const response = await fetch("/api/personal/connectors")

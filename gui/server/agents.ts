@@ -86,7 +86,7 @@ interface AgentRun {
     finalizing?: Promise<void>
   }
   waiting: Map<string, { kind: WaitKind; text?: string }>
-  approvals?: Map<string, { answer: (allow: boolean) => void; mcpRequestId?: string }>
+  approvals?: Map<string, HostApproval>
   scheduledRun?: (status: ScheduledRunEvent) => void
   scheduledError?: string
   scheduledCancelled?: boolean
@@ -199,31 +199,36 @@ function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
   }
 }
 
-export type ApproveAction = (title: string, input: Record<string, unknown>) => Promise<void>
+type HostApproval = { answer: (allow: boolean, remember?: boolean) => void; mcpRequestId?: string; readOnly?: boolean }
+// `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice.
+export type ApproveOptions = { readOnly?: boolean; remember?: boolean }
+export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
-function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string): Promise<void> {
+function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
-  if (run.mode === "plan") return Promise.reject(new Error("This action is unavailable in Plan mode."))
+  if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
   const id = crypto.randomUUID()
-  const approvals = run.approvals ??= new Map<string, { answer: (allow: boolean) => void; mcpRequestId?: string }>()
+  const approvals = run.approvals ??= new Map<string, HostApproval>()
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => approvals.get(id)?.answer(false), 15 * 60_000)
     timer.unref?.()
     approvals.set(id, {
       mcpRequestId,
-      answer: (allow) => {
+      readOnly: options.readOnly,
+      answer: (allow, remember = false) => {
         clearTimeout(timer)
         approvals.delete(id)
         setRunWaiting(run, id, undefined)
         run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
         emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
-        if (allow) resolve()
+        if (allow) resolve({ remember })
         else reject(new Error("The operation was not approved."))
       },
     })
     setRunWaiting(run, id, { kind: "permission", text: title })
     emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: {
       subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title, input,
+      ...(options.remember && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings" }] }),
     } } })
     runHooks.waiting?.(runInfo(run))
   })
@@ -918,7 +923,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const tools = current.sessionId ? runHooks.tools?.(current.sessionId) : undefined
       if (tools && request.server_name === tools.server) return void tools.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       const extra = resolveExtraToolServers(current.cwd, current.sessionId ?? "").find((item) => item.server === request.server_name)
-      if (extra) return void extra.mcp(request.message, (title, input) => approveHostAction(current, title, input, message.request_id)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
+      if (extra) return void extra.mcp(request.message, (title, input, options) => approveHostAction(current, title, input, message.request_id, options)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
@@ -1191,8 +1196,11 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.type === "control_response") {
       const approval = run.approvals?.get(message.response.request_id)
       if (approval) {
-        const response = message.response.response as { behavior?: unknown } | undefined
-        approval.answer(message.response.subtype === "success" && response?.behavior === "allow" && run.mode !== "plan")
+        const response = message.response.response as { behavior?: unknown; updatedPermissions?: unknown[] } | undefined
+        approval.answer(
+          message.response.subtype === "success" && response?.behavior === "allow" && (run.mode !== "plan" || !!approval.readOnly),
+          !!response?.updatedPermissions?.length,
+        )
         return
       }
       setRunWaiting(run, message.response.request_id, undefined)

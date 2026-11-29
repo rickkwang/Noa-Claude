@@ -86,7 +86,8 @@ import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
 import { getSkillToolCommands, getMcpSkillCommands } from '../commands.js'
 import type { Command } from '../types/command.js'
 import uniqBy from 'lodash-es/uniqBy.js'
-import { getProjectRoot } from '../bootstrap/state.js'
+import { getLocalTimeReminder, getProjectRoot } from '../bootstrap/state.js'
+import { formatLocalTimeContext } from './personalPrompt.js'
 import { getAgentContext } from './agentContext.js'
 import { formatCommandsWithinBudget } from '../tools/SkillTool/prompt.js'
 import { getContextWindowForModel } from './context.js'
@@ -711,6 +712,10 @@ export type Attachment =
       newDate: string
     }
   | {
+      type: 'local_time'
+      time: string
+    }
+  | {
       type: 'ultrathink_effort'
       level: 'high'
     }
@@ -1259,6 +1264,14 @@ export async function getAttachments(
     ),
     maybe('ultrathink_effort', () =>
       Promise.resolve(getUltrathinkEffortAttachment(input)),
+    ),
+    // The time rides on the user turn, not the system prompt, so the cached prefix stays stable.
+    maybe('local_time', () =>
+      Promise.resolve(
+        input !== null && isMainThread && getLocalTimeReminder()
+          ? [{ type: 'local_time' as const, time: formatLocalTimeContext() }]
+          : [],
+      ),
     ),
     maybe('deferred_tools_delta', () =>
       Promise.resolve(

@@ -1,6 +1,7 @@
 // In-process SDK MCP server letting Personal Agent control Noa's built-in isolated Browser panel.
 import { callHostBridge, isHostBridgeConnected } from "./hostBridge"
 import { isPersonalCwd } from "./personal"
+import { allowBrowserSite, readBrowserSites } from "./personalConnectors"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 
 const SERVER = "personal_browser"
@@ -71,6 +72,13 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     }
   }
   if (name === "browser_open") {
+    // A URL can carry private context out, so a site opens without asking only after "Always allow".
+    const target = URL.parse(String(args.url))
+    if (target?.protocol !== "http:" && target?.protocol !== "https:") throw new Error("Enter a full HTTP or HTTPS URL.")
+    if (!readBrowserSites().includes(target.origin)) {
+      const { remember } = await approve(`Open a page on ${target.host}?`, { url: args.url }, { readOnly: true, remember: true })
+      if (remember) allowBrowserSite(target.origin)
+    }
     const result = await callHostBridge<{ tabId: string; url: string; title: string }>("browser.open", { cwd, url: args.url, tabId: args.tabId })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
   }
