@@ -16,6 +16,7 @@ import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordina
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
 import { attachHostBridge, detachHostBridge, hostBridgeMessage, type HostBridgeSocketData } from "./hostBridge"
 import { initPersonalBrowser } from "./personalBrowser"
+import { initPersonalCoding } from "./personalCoding"
 import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
 import { initPersonalMac } from "./personalMac"
 
@@ -23,6 +24,7 @@ const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
 initPersonalBrowser()
 initPersonalMac()
+initPersonalCoding(REPO_ROOT)
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
 
