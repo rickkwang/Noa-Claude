@@ -1,5 +1,24 @@
 # Release Notes
 
+## 1.28.0
+
+- New: voice input uses OpenAI-compatible transcription endpoints or offline Whisper tools (`mlx_whisper`, `whisper-cli`, `whisper`, or a custom local command), including Chinese dictation; the Anthropic-only voice stream is removed.
+- New: public repositories strip agent attribution from commits and pull requests by default, with `NOA_STRIP_PUBLIC_ATTRIBUTION` and `NOA_STRIP_ATTRIBUTION` overrides.
+- Security: entering Bypass Permissions mode during a session now requires recorded user consent on every path, including mode cycling, plan approval, teammates and PermissionRequest hooks.
+- Changed: runtime prompts, user-facing text, OS cache paths and the deep-link protocol use the Noa identity.
+- Removed: unused remote management and synchronization, cloud/bridge runtimes, internal-only services, surveys, analytics and GrowthBook remnants, and the official plugin marketplace.
+- Fixed: auto-mode classifier overflow is treated as unreviewed rather than unavailable, and subagent handoff overflow no longer produces a misleading security warning.
+
+### Desktop app (gui-v1.28.0)
+
+- New: agents can render streaming HTML or SVG visuals in a sandboxed inline frame with the `ShowWidget` tool, including expanded and source views.
+- New: an animated agent avatar follows the agent's state, supports light and dark themes, and opens a profile with scheduled tasks plus readable and editable memory files.
+- New: auto-mode denials appear directly on tool rows with concise reasons, and Configuration lists recent blocks and auto-mode rules.
+- Changed: disconnected chats show one consolidated notice; sending while disconnected reconnects first and preserves the draft until delivery.
+- Changed: UI, content and code fonts are shared across light and dark themes, including migrated theme overrides and imported themes.
+- Fixed: the Files panel no longer blinks on its three-second refresh, partial CLI settings sources are handled safely, and collapsed turns retain inline visuals without remounting them.
+- Improved: agent-profile, sidebar, icon, titlebar and right-panel alignment and styling.
+
 ## 1.27.0
 
 - New: `ListAgents` tool lists the subagents in the current session.

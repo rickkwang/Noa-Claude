@@ -3277,7 +3277,6 @@ function runHeadlessStreaming(
               await flushSessionStorage()
               const kept = mutableMessages.filter(m => !markerUuids.has(m.uuid))
               mutableMessages.splice(0, mutableMessages.length, ...kept, ...removed, undoMarker, ...notes)
-              bridgeLastForwardedIndex = mutableMessages.length
               readFileState.clear()
               pendingSeeds.clear()
               const content = target?.message?.content
@@ -3314,7 +3313,6 @@ function runHeadlessStreaming(
                 await recordTranscript([...kept, marker])
                 await flushSessionStorage()
                 mutableMessages.splice(0, mutableMessages.length, ...kept, marker)
-                bridgeLastForwardedIndex = mutableMessages.length
               }
               readFileState.clear()
               pendingSeeds.clear()
