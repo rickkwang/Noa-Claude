@@ -43,6 +43,19 @@ const REPLY_PLACEHOLDERS = [
   "Still here, still listening.",
 ]
 
+const PERSONAL_NEW_PLACEHOLDERS = [
+  "Ask anything...",
+  "What’s on your mind?",
+  "How can I help today?",
+  "Tell Noa what you need.",
+]
+
+const PERSONAL_REPLY_PLACEHOLDERS = [
+  "Message Noa...",
+  "What’s next?",
+  "Keep the conversation going.",
+]
+
 const MODE_OPTIONS: { value: PermissionMode; label: string; description: string }[] = [
   { value: "auto", label: "Auto", description: "Noa handles permission decisions" },
   { value: "default", label: "Manual", description: "Always ask before making changes" },
@@ -111,6 +124,7 @@ interface ComposerProps {
   // Starts or discards the worktree (new tasks only); rejects with a message the menu shows.
   onWorktree: (on: boolean) => Promise<void>
   newTask: boolean
+  personalMode?: boolean
   sendShortcut?: AppSettings["composer"]["sendShortcut"]
   followUpMode?: AppSettings["composer"]["followUpMode"]
   // Bypass permissions is hidden from the permission menu when the user turns it off in settings.
@@ -175,6 +189,7 @@ export const Composer = memo(function Composer({
   worktreeOf,
   onWorktree,
   newTask,
+  personalMode = false,
   contextUsage,
   sendShortcut = "enter",
   followUpMode = "queue",
@@ -807,7 +822,9 @@ export const Composer = memo(function Composer({
   }))
 
   const idlePlaceholder = useMemo(() => {
-    const pool = newTask ? NEW_TASK_PLACEHOLDERS : REPLY_PLACEHOLDERS
+    const pool = personalMode
+      ? (newTask ? PERSONAL_NEW_PLACEHOLDERS : PERSONAL_REPLY_PLACEHOLDERS)
+      : (newTask ? NEW_TASK_PLACEHOLDERS : REPLY_PLACEHOLDERS)
     return pool[Math.floor(Math.random() * pool.length)]!
   }, [newTask])
 
@@ -1076,7 +1093,7 @@ export const Composer = memo(function Composer({
       <div className="noa-agent-footer mt-[5.6px] flex min-h-[23px] items-center justify-between gap-2 px-[7.5px]">
         <div className="-ms-1 flex min-w-0 items-center">
           {newTask && (
-            rateLimit && onDismissRateLimit ? <RateLimitNotice info={rateLimit} inline onDismiss={onDismissRateLimit} /> : <>
+            rateLimit && onDismissRateLimit ? <RateLimitNotice info={rateLimit} inline onDismiss={onDismissRateLimit} /> : !personalMode && <>
             <Picker
               align="left"
               label={
@@ -1086,7 +1103,7 @@ export const Composer = memo(function Composer({
                 </>
               }
               items={projects
-                .filter((p) => !p.missing)
+                .filter((p) => !p.missing && p.kind !== "personal")
                 .map((p) => ({
                   key: p.path,
                   title: p.name,

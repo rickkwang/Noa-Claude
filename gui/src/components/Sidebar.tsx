@@ -17,6 +17,7 @@ import { useSessionHoverCard } from "./SessionHoverCard"
 import { Collapsible } from "./Collapsible"
 import { loadEditors, revealLabel, type Editor } from "./FileMenu"
 import type { ProjectInfo, SessionSummary } from "../api"
+import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
   ChevronRight,
@@ -110,6 +111,7 @@ interface ActiveSession {
 }
 
 interface SidebarProps {
+  appMode: AppMode
   projects: ProjectInfo[]
   // Sessions per project path, newest first.
   sessions: Record<string, SessionSummary[]>
@@ -150,6 +152,7 @@ interface SidebarProps {
 const isMac = navigator.platform.includes("Mac")
 
 function SidebarView({
+  appMode,
   projects,
   sessions,
   loadedProjects,
@@ -239,29 +242,41 @@ function SidebarView({
     }
   }, [recentsPrefs])
 
+  const personalProject = useMemo(() => projects.find((project) => project.kind === "personal"), [projects])
+  const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
+  const sortedProjects = useMemo(() => orderedProjects(prefs, regularProjects), [prefs, regularProjects])
+  const modeProjects = useMemo(
+    () => (appMode === "personal" ? (personalProject ? [personalProject] : []) : sortedProjects),
+    [appMode, personalProject, sortedProjects],
+  )
   // A filter on a project that has since been removed falls back to all projects.
-  const recentsProject = projects.some((project) => project.path === recentsPrefs.project) ? recentsPrefs.project : null
+  const recentsProject = regularProjects.some((project) => project.path === recentsPrefs.project) ? recentsPrefs.project : null
   const recents = useMemo(() => {
     const key = recentsPrefs.sort === "created" ? "createdAt" : "updatedAt"
-    return projects
+    return regularProjects
       .filter((project) => recentsProject === null || project.path === recentsProject)
       .flatMap((project) => (sessions[project.path] ?? []).filter(session => !session.coordinator && !prefs.pinned[project.path]?.[session.id]).map((session) => ({ project, session })))
       .sort((a, b) => b.session[key] - a.session[key])
-  }, [projects, sessions, recentsProject, recentsPrefs.sort, prefs.pinned])
+  }, [regularProjects, sessions, recentsProject, recentsPrefs.sort, prefs.pinned])
 
   const isActive = (cwd: string, id: string) => (active.cwd === cwd && id === active.id) || !!openTasks?.has(`${cwd}\0${id}`)
 
   // Drop the global drag cursor if the sidebar unmounts mid-drag.
   useEffect(() => () => document.body.classList.remove("noa-session-dragging"), [])
 
-  const sortedProjects = useMemo(() => orderedProjects(prefs, projects), [prefs, projects])
   const pinnedSessions = useMemo(() => {
     const index = new Map(prefs.pinnedOrder.map((id, position) => [id, position]))
-    return sortedProjects.flatMap(project => (sessions[project.path] ?? [])
+    return modeProjects.flatMap(project => (sessions[project.path] ?? [])
       .filter(session => prefs.pinned[project.path]?.[session.id])
       .map(session => ({ project, session })))
       .sort((a, b) => (index.get(a.session.id) ?? index.size) - (index.get(b.session.id) ?? index.size))
-  }, [sortedProjects, sessions, prefs])
+  }, [modeProjects, sessions, prefs])
+
+  const personalGroup = useMemo(() => {
+    if (!personalProject) return undefined
+    const all = (sessions[personalProject.path] ?? []).filter((session) => !prefs.pinned[personalProject.path]?.[session.id])
+    return { project: personalProject, families: nestForks(all) }
+  }, [personalProject, sessions, prefs])
 
   const groups = useMemo(
     () =>
@@ -340,7 +355,7 @@ function SidebarView({
 
   function reorderProject(fromPath: string, toPath: string, edge: "before" | "after") {
     if (fromPath === toPath) return
-    const order = orderedProjects(prefs, projects).map((project) => project.path)
+    const order = orderedProjects(prefs, regularProjects).map((project) => project.path)
     order.splice(order.indexOf(fromPath), 1)
     const to = order.indexOf(toPath)
     if (to < 0) return
@@ -523,11 +538,11 @@ function SidebarView({
 
       <button
         type="button"
-        onClick={() => onNewSession()}
+        onClick={() => onNewSession(appMode === "personal" ? personalProject?.path : undefined)}
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
         <SquarePen size={14} className="shrink-0" />
-        New task
+        {appMode === "personal" ? "New chat" : "New task"}
       </button>
 
       <button
@@ -595,6 +610,78 @@ function SidebarView({
               </Collapsible>
             </section>
           )}
+          {appMode === "personal" && personalGroup && (() => {
+            const { project, families } = personalGroup
+            const forksHidden = prefs.forksHidden[project.path] ?? {}
+            return (
+              <section aria-label="Chats" data-personal-space className="mt-1 font-ui">
+                <div className="h-[30px] flex items-center pl-[15px] pr-3">
+                  <span className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Chats</span>
+                </div>
+                <div className="flex flex-col gap-px pb-2 pt-0.5">
+                  {families.length === 0 ? (
+                    <p className="m-0 px-[15px] py-2 text-caption text-[var(--sidebar-text-muted,#898781)]">
+                      No personal chats yet.
+                    </p>
+                  ) : (
+                    (unfolded.has(project.path) ? families : families.slice(0, RECENTS_PREVIEW)).map(({ session, forks }) => (
+                      <div key={session.id} className="relative flex flex-col gap-px">
+                        <SessionRow
+                          id={session.id}
+                          path={project.path}
+                          title={session.title}
+                          updatedAt={session.updatedAt}
+                          projectName={project.name}
+                          status={session.status ?? (forksHidden[session.id] ? forks.find((fork) => fork.status)?.status : undefined)}
+                          active={isActive(session.cwd ?? project.path, session.id)}
+                          pinned={isPinned(project.path, session.id)}
+                          {...taskDrag(project.path, session)}
+                          onClick={(event) => selectSession(session.cwd ?? project.path, session.id, event.altKey)}
+                          {...taskActions(project, session)}
+                          forks={forks.length ? { open: !forksHidden[session.id], onToggle: () => toggleForks(project.path, session.id) } : undefined}
+                        />
+                        {forks.length > 0 && (
+                          <Collapsible open={!forksHidden[session.id]} duration={200} openDuration={200} ease="cubic-bezier(.4,0,.2,1)" fade>
+                            <div className="flex flex-col gap-px">
+                              {forks.map((fork) => (
+                                <SessionRow
+                                  key={fork.id}
+                                  id={fork.id}
+                                  path={project.path}
+                                  title={fork.title}
+                                  updatedAt={fork.updatedAt}
+                                  projectName={project.name}
+                                  status={fork.status}
+                                  active={isActive(fork.cwd ?? project.path, fork.id)}
+                                  indent
+                                  nested
+                                  pinned={false}
+                                  {...taskDrag(project.path, fork)}
+                                  onClick={(event) => selectSession(fork.cwd ?? project.path, fork.id, event.altKey)}
+                                  {...taskActions(project, fork)}
+                                />
+                              ))}
+                            </div>
+                          </Collapsible>
+                        )}
+                      </div>
+                    ))
+                  )}
+                  {families.length > RECENTS_PREVIEW && (
+                    <button
+                      type="button"
+                      onClick={() => toggleUnfolded(project.path)}
+                      className="noa-sidebar-hover-surface-subtle mx-2 mb-0.5 block min-h-[30px] w-[calc(100%-1rem)] cursor-pointer rounded-lg px-2 py-1 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
+                    >
+                      {unfolded.has(project.path) ? "Show less" : "Show more"}
+                    </button>
+                  )}
+                </div>
+              </section>
+            )
+          })()}
+          {appMode === "coding" && (
+          <>
           <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 mb-1 overflow-visible">
             <button
               type="button"
@@ -615,7 +702,7 @@ function SidebarView({
               </IconButton>
             </span>
           </div>
-          {projects.length === 0 && (
+          {regularProjects.length === 0 && (
             <button
               type="button"
               onClick={onAddProject}
@@ -722,7 +809,7 @@ function SidebarView({
             })}
             </div>
           </Collapsible>
-          {projects.length > 0 && (
+          {regularProjects.length > 0 && (
             <section aria-label="Recents" className="mt-2">
               <div className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
                 <button
@@ -851,6 +938,8 @@ function SidebarView({
                 </div>
               </Collapsible>
             </section>
+          )}
+          </>
           )}
         </div>
       </div>

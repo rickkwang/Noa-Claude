@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
+import { buildPersonalSystemPrompt, isPersonalCwd, personalMcpConfigPath } from "./personal"
 import {
   applyTurnDiff,
   captureTree,
@@ -547,6 +548,11 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const startMode = lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
+  if (isPersonalCwd(opts.cwd)) {
+    args.push("--append-system-prompt", buildPersonalSystemPrompt())
+    const mcpConfig = personalMcpConfigPath()
+    if (mcpConfig) args.push("--mcp-config", mcpConfig)
+  }
   const retainedQueue = previous?.queue ?? []
   // A resumed session continues from its transcript turn count, not from the
   // last stored diff, so skipped-diff turns do not shift later indexes.

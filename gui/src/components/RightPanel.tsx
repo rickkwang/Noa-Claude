@@ -50,6 +50,8 @@ interface RightPanelProps {
   state: AgentState
   onStopTask: (id: string) => void
   cwd: string
+  // Personal workspace omits Git Changes from the strip and New tab menu.
+  isPersonal?: boolean
   // Whether the panel is shown; a hidden panel keeps its panes but does not attach a terminal.
   open?: boolean
   tabs: PanelTab[]
@@ -86,7 +88,7 @@ interface RightPanelProps {
 }
 
 // Right column: one pane under a tab strip.
-export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
+export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
   useSyncExternalStore(subscribeBrowser, browserVersion, browserVersion)
   const browser = projectBrowser(cwd)
@@ -98,7 +100,8 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   const activeTerminal = terminals.find((terminal) => terminal.id === terminalTabs(cwd, "right").active) ?? terminals[0]
   // Strip order: tools, terminals, browser pages, then an open New tab, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
-  const naturalKeys = [...tabs, ...terminals.map((terminal) => TERMINAL_KEY + terminal.id), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
+  const visibleTabs = isPersonal ? tabs.filter((item) => item !== "changes" && item !== "threads") : tabs
+  const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }
   const stripKeys = [...naturalKeys].sort((a, b) => rank(a) - rank(b))
   const activeKey = tab === "terminal" ? (activeTerminal ? TERMINAL_KEY + activeTerminal.id : undefined) : tab === "browser" ? (activeBrowser ? BROWSER_KEY + activeBrowser.id : undefined) : tab
@@ -148,11 +151,11 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   // The "+" menu and the empty panel list the same tools: workspace tools first, then the conversation's side views.
   const toolGroups: NewTabTool[][] = [
     [
-      { id: "changes", ...TOOLS.changes, keys: formatBinding(shortcuts.changes) },
+      ...(!isPersonal ? [{ id: "changes", ...TOOLS.changes, keys: formatBinding(shortcuts.changes) }] : []),
       ...(supportsBrowser ? [{ id: "browser", title: "Browser", icon: PaneBrowser, keys: formatBinding(shortcuts.browser) }] : []),
       { id: "files", ...TOOLS.files, keys: formatBinding(shortcuts.files) },
-      { id: "terminal", title: "Terminal", icon: PaneTerminal, keys: formatBinding(shortcuts.terminal) },
-      { id: "threads", ...TOOLS.threads },
+      ...(!isPersonal ? [{ id: "terminal", title: "Terminal", icon: PaneTerminal, keys: formatBinding(shortcuts.terminal) }] : []),
+      ...(!isPersonal ? [{ id: "threads", ...TOOLS.threads }] : []),
     ],
     [{ id: "sidechat", ...TOOLS.sidechat, keys: formatBinding(shortcuts.sideChat) }, { id: "subagents", ...TOOLS.subagents }],
   ]

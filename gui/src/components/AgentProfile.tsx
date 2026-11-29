@@ -4,16 +4,29 @@ import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, SquarePen, User } from
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
 import { nextLabel, scheduleProject } from "./SchedulePage"
+import { Segmented } from "./settings/controls"
 
-const FILES = {
+const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typeof BookOpen }> = {
+  identity: { title: "Identity", scope: "Name & vibe", icon: User },
+  soul: { title: "Soul", scope: "Persona & boundaries", icon: BookOpen },
+  user: { title: "About you", scope: "Personal profile", icon: User },
   instructions: { title: "Instructions", scope: "All projects", icon: BookOpen },
-  memory: { title: "Memory", scope: "This project", icon: Brain },
+  memory: { title: "Memory", scope: "This workspace", icon: Brain },
 }
-const KEYS = ["instructions", "memory"] as const
+const CODING_KEYS: MemoryFile["key"][] = ["instructions", "memory"]
 const TABS = [{ key: "profile", title: "Profile", icon: User }]
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 const edited = (time: number | null) => time === null ? "Not created" : `Edited ${new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+
+function parseIdentity(content?: string): { name: string; tagline: string; vibe: string } {
+  const field = (label: string) => content?.match(new RegExp(`^\\s*${label}\\s*:\\s*(.+)$`, "im"))?.[1]?.trim()
+  return {
+    name: field("Name") || "Noa",
+    tagline: field("Tagline") || "Calm, capable, always in your corner",
+    vibe: field("Vibe") || "Direct, concise, warm, and practical",
+  }
+}
 
 // Links in a memory file are relative to the memory folder, which this stands for.
 const MEMORY_ROOT = "/memory"
@@ -55,6 +68,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
 }) {
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
   const [files, setFiles] = useState<MemoryFile[]>()
+  const [section, setSection] = useState<"identity" | "schedule">("identity")
   const [selected, setSelected] = useState<MemoryFile["key"]>()
   // The file the memory index linked to, while one is open.
   const [topic, setTopic] = useState<string>()
@@ -174,21 +188,151 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
           <button type="button" className="noa-panel-button ml-auto size-6 !p-0" aria-label="Change avatar" title="Change avatar" onClick={onEditAvatar}><SquarePen size={14} /></button>
         </div>
         {error && !selected && <p className="px-[13px] pt-3 text-caption text-[var(--text-danger)]" role="alert">{error}</p>}
-        {upcoming.length > 0 && (
-          <Group title="Scheduled">
-            {upcoming.map((task) => (
-              <Row key={task.id} data-schedule-row="" icon={Clock} title={task.name} failed={!!task.lastError} detail={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? nextLabel(task.nextRunAt!)}`} onClick={onOpenSchedule} />
-            ))}
-            <Row title="See all scheduled tasks" onClick={onOpenSchedule} />
-          </Group>
-        )}
-        <Group title="Context">
-          {KEYS.map((key) => {
-            const { title, scope, icon } = FILES[key]
-            const item = files?.find((entry) => entry.key === key)
-            return <Row key={key} disabled={!item} data-memory-row={key} icon={icon} title={title} detail={`${scope}${item ? ` · ${edited(item.modifiedAt)}` : ""}`} onClick={() => show(key)} />
-          })}
-        </Group>
+        {(() => {
+          const isPersonalProfile = !!files?.some((entry) => entry.key === "soul" || entry.key === "identity") || projects.some((p) => p.kind === "personal" && p.path === cwd)
+          if (!isPersonalProfile) {
+            return (
+              <>
+                {upcoming.length > 0 && (
+                  <Group title="Scheduled">
+                    {upcoming.map((task) => (
+                      <Row key={task.id} data-schedule-row="" icon={Clock} title={task.name} failed={!!task.lastError} detail={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? nextLabel(task.nextRunAt!)}`} onClick={onOpenSchedule} />
+                    ))}
+                    <Row title="See all scheduled tasks" onClick={onOpenSchedule} />
+                  </Group>
+                )}
+                <Group title="Context">
+                  {CODING_KEYS.map((key) => {
+                    const { title, scope, icon } = FILES[key]
+                    const item = files?.find((entry) => entry.key === key)
+                    const resolvedScope = key === "memory" ? "This project" : scope
+                    return <Row key={key} disabled={!item} data-memory-row={key} icon={icon} title={title} detail={`${resolvedScope}${item ? ` · ${edited(item.modifiedAt)}` : ""}`} onClick={() => show(key)} />
+                  })}
+                </Group>
+              </>
+            )
+          }
+          const identityFile = files?.find((entry) => entry.key === "identity")
+          const soulFile = files?.find((entry) => entry.key === "soul")
+          const userFile = files?.find((entry) => entry.key === "user")
+          const memoryEntry = files?.find((entry) => entry.key === "memory")
+          const identity = parseIdentity(identityFile?.content)
+          const topics = memoryEntry?.topics ?? []
+          const orderedSchedules = [...schedules].sort((a, b) =>
+            Number(b.cwd === cwd) - Number(a.cwd === cwd)
+            || Number(b.enabled) - Number(a.enabled)
+            || Number(!a.lastError) - Number(!b.lastError)
+            || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity),
+          )
+          return (
+            <>
+              <div className="mt-3">
+                <Segmented
+                  fullWidth
+                  value={section}
+                  options={[
+                    ["identity", "Identity"],
+                    ["schedule", "Schedule"],
+                  ]}
+                  onChange={(next) => setSection(next as "identity" | "schedule")}
+                />
+              </div>
+
+              {section === "identity" ? (
+                <div className="mt-1 flex flex-col">
+                  <Group title="Identity">
+                    <div className="flex flex-col gap-2 px-3 py-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate text-body font-medium text-[var(--text-primary)]">{identity.name}</span>
+                          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{identity.tagline}</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!identityFile}
+                          aria-label="Edit identity"
+                          title="Edit identity"
+                          onClick={() => show("identity")}
+                          className="noa-panel-button size-6 shrink-0 !p-0 disabled:opacity-50"
+                        >
+                          <SquarePen size={13} />
+                        </button>
+                      </div>
+                      <div className="flex flex-col gap-0.5 border-t border-[var(--divider-subtle)] pt-2">
+                        <span className="text-caption text-[var(--sidebar-text-muted)]">Vibe</span>
+                        <span className="text-chat-sm leading-[18px] text-[var(--text-primary)]">{identity.vibe}</span>
+                      </div>
+                    </div>
+                  </Group>
+
+                  <Group title="Context">
+                    <Row
+                      disabled={!soulFile}
+                      data-memory-row="soul"
+                      icon={BookOpen}
+                      title="Soul"
+                      detail={`Persona & boundaries${soulFile ? ` · ${edited(soulFile.modifiedAt)}` : ""}`}
+                      onClick={() => show("soul")}
+                    />
+                    <Row
+                      disabled={!userFile}
+                      data-memory-row="user"
+                      icon={User}
+                      title="About you"
+                      detail={`Personal profile${userFile ? ` · ${edited(userFile.modifiedAt)}` : ""}`}
+                      onClick={() => show("user")}
+                    />
+                    <Row
+                      disabled={!memoryEntry}
+                      data-memory-row="memory"
+                      icon={Brain}
+                      title="Memory"
+                      detail={`Personal memory${memoryEntry ? ` · ${edited(memoryEntry.modifiedAt)}` : ""}`}
+                      onClick={() => show("memory")}
+                    />
+                  </Group>
+
+                  {topics.length > 0 && (
+                    <Group title="Memory notes">
+                      {topics.map((entry) => (
+                        <Row
+                          key={entry.name}
+                          icon={Brain}
+                          title={entry.name.replace(/\.md$/, "")}
+                          detail={edited(entry.modifiedAt)}
+                          onClick={() => show("memory", entry.name)}
+                        />
+                      ))}
+                    </Group>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-2 flex flex-col">
+                  <Group title="Scheduled tasks">
+                    {orderedSchedules.length === 0 ? (
+                      <div className="px-3.5 py-4 text-chat-sm text-[var(--sidebar-text-muted)]">
+                        No scheduled tasks yet. Create one to run daily summaries, briefings, or recurring checks automatically.
+                      </div>
+                    ) : (
+                      orderedSchedules.map((task) => (
+                        <Row
+                          key={task.id}
+                          data-schedule-row=""
+                          icon={Clock}
+                          title={task.name}
+                          failed={!!task.lastError}
+                          detail={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? (task.enabled && task.nextRunAt ? nextLabel(task.nextRunAt) : task.enabled ? task.summary : "Paused")}`}
+                          onClick={onOpenSchedule}
+                        />
+                      ))
+                    )}
+                    <Row title="Manage all schedules" onClick={onOpenSchedule} />
+                  </Group>
+                </div>
+              )}
+            </>
+          )
+        })()}
       </div>
       {selected && (
         <>

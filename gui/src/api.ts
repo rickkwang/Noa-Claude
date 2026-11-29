@@ -30,6 +30,7 @@ export interface ProjectInfo {
   name: string
   sources: string[]
   missing: boolean
+  kind?: "personal" | "project"
 }
 
 export async function fetchSessions(cwd: string | undefined, signal?: AbortSignal): Promise<SessionSummary[]> {
@@ -59,8 +60,13 @@ export async function avatarRequest(method?: "POST" | "DELETE"): Promise<AvatarS
   return body as AvatarState
 }
 
+export interface MemoryTopicSummary {
+  name: string
+  modifiedAt: number
+}
+
 export interface MemoryFile {
-  key: "instructions" | "memory"
+  key: "instructions" | "memory" | "identity" | "soul" | "user"
   /** Set for a file the memory index links to: its path inside the memory folder. */
   name?: string
   path: string
@@ -70,6 +76,8 @@ export interface MemoryFile {
   /** Empty for a file that does not exist yet. */
   revision: string
   modifiedAt: number | null
+  /** Individual topic memory notes inside the memory folder (returned on `memory`). */
+  topics?: MemoryTopicSummary[]
 }
 
 async function memoryResponse<T>(response: Response): Promise<T> {

@@ -225,7 +225,7 @@ export function Select({
 }
 
 // A track with one thumb that slides to the selected segment. Options with an icon render icon-only.
-export function Segmented({ value, options, onChange }: { value: string; options: [string, string, ReactNode?][]; onChange: (value: string) => void }) {
+export function Segmented({ value, options, onChange, fullWidth = false }: { value: string; options: [string, string, ReactNode?][]; onChange: (value: string) => void; fullWidth?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null)
   useLayoutEffect(() => {
@@ -241,7 +241,7 @@ export function Segmented({ value, options, onChange }: { value: string; options
     return () => observer.disconnect()
   }, [value, options])
   return (
-    <div ref={ref} className="relative inline-flex h-7 shrink-0 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px">
+    <div ref={ref} className={`relative ${fullWidth ? "flex w-full" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
       {thumb && (
         <span
           aria-hidden="true"
@@ -257,7 +257,7 @@ export function Segmented({ value, options, onChange }: { value: string; options
           aria-pressed={value === v}
           aria-label={icon ? label : undefined}
           title={icon ? label : undefined}
-          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${icon ? "aspect-square" : "px-2.5"} ${
+          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] text-chat-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${fullWidth ? "flex-1 px-2.5" : icon ? "aspect-square" : "px-2.5"} ${
             value === v ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >

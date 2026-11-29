@@ -5,6 +5,7 @@ import { homedir } from "node:os"
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
 import { canonicalCwd, configHome } from "./sessions"
+import { ensurePersonalWorkspace, isPersonalCwd, personalIdentityPath, personalMemoryDir, personalSoulPath, personalUserPath } from "./personal"
 
 const MAX_BYTES = 1_000_000
 const SRC = resolve(import.meta.dir, "../../src/utils")
@@ -55,7 +56,37 @@ async function memoryDir(cwd: string): Promise<string> {
   return join(process.env.CLAUDE_CODE_REMOTE_MEMORY_DIR || configHome(), "projects", sanitizePath(findCanonicalGitRoot(project) ?? project), "memory")
 }
 
-const paths = async (cwd: string) => ({ instructions: join(configHome(), "CLAUDE.md"), memory: join(await memoryDir(cwd), "MEMORY.md") })
+const paths = async (cwd: string): Promise<{ memory: string } & Record<string, string>> => {
+  if (isPersonalCwd(cwd)) {
+    ensurePersonalWorkspace()
+    return {
+      identity: personalIdentityPath(),
+      soul: personalSoulPath(),
+      user: personalUserPath(),
+      memory: join(personalMemoryDir(), "MEMORY.md"),
+    }
+  }
+  return {
+    instructions: join(configHome(), "CLAUDE.md"),
+    memory: join(await memoryDir(cwd), "MEMORY.md"),
+  }
+}
+
+function listTopicEntries(dir: string): { name: string; modifiedAt: number }[] {
+  if (!existsSync(dir)) return []
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.endsWith(".md") && name !== "MEMORY.md" && !name.startsWith("."))
+      .map((name) => {
+        const info = statSync(join(dir, name), { throwIfNoEntry: false })
+        return info?.isFile() ? { name, modifiedAt: info.mtimeMs } : null
+      })
+      .filter((entry): entry is { name: string; modifiedAt: number } => entry !== null)
+      .sort((a, b) => b.modifiedAt - a.modifiedAt)
+  } catch {
+    return []
+  }
+}
 
 const shorten = (path: string) => path.startsWith(homedir() + "/") ? `~${path.slice(homedir().length)}` : path
 
@@ -116,13 +147,17 @@ export async function memoryRequest(request: Request, cwd: string): Promise<Resp
       const { key, name, content, revision } = await request.json()
       if (!Object.hasOwn(files, key) || (name !== undefined && (key !== "memory" || typeof name !== "string")) || typeof content !== "string" || typeof revision !== "string")
         throw new Error("Invalid save request")
-      const path = name === undefined ? files[key as keyof typeof files] : topic(folder, name)
+      const path = name === undefined ? files[key]! : topic(folder, name)
       save(path, content, revision)
       return Response.json(view(key, path, name))
     }
     const name = new URL(request.url).searchParams.get("file")
     if (name !== null) return Response.json(view("memory", topic(folder, name), name))
-    return Response.json(Object.entries(files).map(([key, path]) => view(key, path)))
+    const topics = listTopicEntries(folder)
+    return Response.json(Object.entries(files).map(([key, path]) => ({
+      ...view(key, path),
+      ...(key === "memory" ? { topics } : {}),
+    })))
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 400 })
   }

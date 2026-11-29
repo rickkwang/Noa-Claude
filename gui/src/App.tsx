@@ -47,7 +47,7 @@ import { abandonSideChat, askSideChat, clearSideChat, moveSideChat, pumpSideChat
 import { useAppSettings } from "./hooks/useAppSettings"
 import { removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
-import TopBar from "./components/TopBar"
+import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
 import { CustomizePage } from "./components/CustomizePage"
@@ -158,6 +158,26 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     return { cwd, runtimeId: crypto.randomUUID(), key: 0 }
   })
   const [projects, setProjects] = useState<ProjectInfo[]>([])
+  const [appMode, setAppMode] = useState<AppMode>(() => {
+    try {
+      return localStorage.getItem("noa-agent.appMode") === "personal" ? "personal" : "coding"
+    } catch { return "coding" }
+  })
+  const lastModeSessionRef = useRef<Record<AppMode, { cwd: string; id?: string } | undefined>>({ coding: undefined, personal: undefined })
+  const personalProject = useMemo(() => projects.find((project) => project.kind === "personal"), [projects])
+  const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
+  useEffect(() => {
+    try { localStorage.setItem("noa-agent.appMode", appMode) } catch {}
+  }, [appMode])
+  // On startup with a fresh (unresumed) session, align the workspace cwd with the saved appMode.
+  useEffect(() => {
+    if (!personalProject || session.resume) return
+    if (appMode === "coding" && session.cwd === personalProject.path && regularProjects[0]) {
+      setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
+    } else if (appMode === "personal" && session.cwd !== personalProject.path) {
+      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
+    }
+  }, [personalProject, appMode, session.cwd, session.resume, regularProjects])
   const [refreshTick, setRefreshTick] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume).open)
@@ -1547,6 +1567,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         >
           <HoldWhileResizing held={moving}>
             <Sidebar
+              appMode={appMode}
               projects={projects}
               sessions={sessionsByProject}
               loadedProjects={loadedProjects}
@@ -1633,6 +1654,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 state={state}
                 onStopTask={stopTask}
                 cwd={session.cwd}
+                isPersonal={projects.some((project) => project.kind === "personal" && project.path === session.cwd)}
                 open={outerRightOpen && !columnProfile}
                 tabs={rightTabs}
                 onTabs={setRightTabs}
@@ -1688,10 +1710,31 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         canForward={!!history && history.index < history.entries.length - 1}
         onBack={() => goHistory(-1)}
         onForward={() => goHistory(1)}
+        appMode={appMode}
+        onAppMode={(next) => {
+          if (next === appMode) return
+          lastModeSessionRef.current[appMode] = { cwd: session.cwd, id: activeId }
+          setPage(undefined)
+          setAppMode(next)
+          const saved = lastModeSessionRef.current[next]
+          if (next === "personal") {
+            const targetCwd = personalProject?.path ?? session.cwd
+            if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
+            else newSession(targetCwd)
+          } else {
+            const fallbackCwd = regularProjects[0]?.path ?? session.cwd
+            if (saved && saved.cwd !== personalProject?.path) {
+              if (saved.id) selectSession(saved.cwd, saved.id)
+              else newSession(saved.cwd)
+            } else {
+              newSession(fallbackCwd)
+            }
+          }
+        }}
         center={customizeOpen || splitActive ? undefined : (
           <SessionTitle
             key={activeId ?? session.key}
-            title={title}
+            title={title ?? (appMode === "personal" ? "New chat" : undefined)}
             actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
@@ -1916,8 +1959,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               <EmptyState
                 cwd={session.cwd}
                 projects={projects}
+                appMode={appMode}
                 onSelectProject={(path) => newSession(path)}
                 onAddProject={() => setAddingProject(true)}
+                onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
               />
             )}
             {/* With a conversation the composer floats over the list:
@@ -2024,6 +2069,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   worktreeOf={worktreeOf}
                   onWorktree={composerEvents.onWorktree}
                   newTask={isNewTask}
+                  personalMode={appMode === "personal"}
                   contextUsage={settings.composer.showContextUsage ? state.contextUsage : undefined}
                   sendShortcut={settings.composer.sendShortcut}
                   followUpMode={settings.composer.followUpMode}
@@ -2117,6 +2163,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   state={state}
                   onStopTask={stopTask}
                   cwd={session.cwd}
+                  isPersonal={projects.some((project) => project.kind === "personal" && project.path === session.cwd)}
                   open={rightOpen}
                   tabs={rightTabs}
                   onTabs={setRightTabs}
@@ -2296,7 +2343,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         finishRewind(mode, rewindMessage.text, rewindMessage.images)
         setRewindMessage(undefined)
       }} />}
-      {searchOpen && <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />}
+      {searchOpen && <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); setAppMode(dir === personalProject?.path ? "personal" : "coding"); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />}
       {confirmDialog}
       {editingProject && (
         <AddProjectDialog
@@ -2327,7 +2374,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
             <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
               {page === "schedule" ? (
-                <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
+                <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); setAppMode(dir === personalProject?.path ? "personal" : "coding"); selectSession(dir, id) }} />
               ) : (
               <CustomizePage
                 skills={state.commands.filter((command) => command.type === "prompt")}

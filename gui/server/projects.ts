@@ -3,12 +3,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { basename, isAbsolute, join, resolve, sep } from "node:path"
 import { configHome } from "./sessions"
+import { personalDir, personalProjectInfo } from "./personal"
 
 export interface ProjectInfo {
   path: string
   name: string
   sources: string[]
   missing: boolean
+  kind?: "personal" | "project"
 }
 
 interface ProjectRecord {
@@ -108,18 +110,24 @@ function sourcesFor(project: ProjectRecord): string[] {
 }
 
 export function listProjects(defaultCwd: string): ProjectInfo[] {
-  return readStore(defaultCwd).map((project) => ({
-    path: project.path,
-    name: project.name ?? basename(project.path),
-    sources: sourcesFor(project),
-    missing: !isDirectory(project.path),
-  }))
+  const personal = personalProjectInfo()
+  const regular = readStore(defaultCwd)
+    .filter((project) => resolve(project.path) !== personal.path)
+    .map((project) => ({
+      path: project.path,
+      name: project.name ?? basename(project.path),
+      sources: sourcesFor(project),
+      missing: !isDirectory(project.path),
+      kind: "project" as const,
+    }))
+  return [personal, ...regular]
 }
 
 // Returns an error message, or null when the project was added (or was already listed).
 export function addProject(defaultCwd: string, raw: string, rawName?: string, rawSources?: string[]): string | null {
   if (!isAbsolute(raw)) return "Enter an absolute path."
   const path = resolve(raw)
+  if (path === personalDir()) return null
   if (!isDirectory(path)) return "That folder does not exist."
   const sources = rawSources === undefined
     ? undefined
@@ -145,6 +153,7 @@ export function addProject(defaultCwd: string, raw: string, rawName?: string, ra
 }
 
 export function removeProject(defaultCwd: string, path: string) {
+  if (resolve(path) === personalDir()) return
   writeStore(readStore(defaultCwd).filter((project) => project.path !== path))
 }
 
