@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
-import { clearTrustedDeviceToken, enrollTrustedDevice } from '../../bridge/trustedDevice.js';
 import type { LocalJSXCommandContext } from '../../commands.js';
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js';
 import { ConsoleOAuthFlow, type ConsoleOAuthFlowResult } from '../../components/ConsoleOAuthFlow.js';
@@ -26,11 +25,6 @@ export async function call(onDone: LocalJSXCommandOnDone, context: LocalJSXComma
       return;
     }
     const isProviderSetup = result.type === 'provider-setup'
-    if (!isProviderSetup) {
-      // Trusted device enrollment is Anthropic-specific; skip for 3P providers.
-      clearTrustedDeviceToken();
-      void enrollTrustedDevice();
-    }
     onProviderSwitch(context);
     if (isProviderSetup) {
       // A 3P provider profile is now active, so the Anthropic env token is not

@@ -8,12 +8,10 @@ import type { LocalAgentTaskState } from './LocalAgentTask/LocalAgentTask.js'
 import type { LocalShellTaskState } from './LocalShellTask/guards.js'
 import type { LocalWorkflowTaskState } from './LocalWorkflowTask/LocalWorkflowTask.js'
 import type { MonitorMcpTaskState } from './MonitorMcpTask/MonitorMcpTask.js'
-import type { RemoteAgentTaskState } from './RemoteAgentTask/RemoteAgentTask.js'
 
 export type TaskState =
   | LocalShellTaskState
   | LocalAgentTaskState
-  | RemoteAgentTaskState
   | InProcessTeammateTaskState
   | LocalWorkflowTaskState
   | MonitorMcpTaskState
@@ -23,7 +21,6 @@ export type TaskState =
 export type BackgroundTaskState =
   | LocalShellTaskState
   | LocalAgentTaskState
-  | RemoteAgentTaskState
   | InProcessTeammateTaskState
   | LocalWorkflowTaskState
   | MonitorMcpTaskState

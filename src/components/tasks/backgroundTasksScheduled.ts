@@ -53,8 +53,7 @@ export function isStoppableRunningTask(
       item.type === 'in_process_teammate' ||
       item.type === 'local_workflow' ||
       item.type === 'monitor_mcp' ||
-      item.type === 'dream' ||
-      item.type === 'remote_agent') &&
+      item.type === 'dream') &&
     item.status === 'running'
   );
 }

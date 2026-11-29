@@ -67,7 +67,7 @@ export function getGoalBackgroundTasks(state: AppState, goal: ThreadGoal) {
   return Object.values(state.tasks ?? {}).filter(task =>
     task.status === 'running' &&
     task.startTime >= goal.createdAt &&
-    (task.type === 'local_bash' || task.type === 'local_agent' || task.type === 'remote_agent') &&
+    (task.type === 'local_bash' || task.type === 'local_agent') &&
     !('isBackgrounded' in task && task.isBackgrounded === false),
   )
 }

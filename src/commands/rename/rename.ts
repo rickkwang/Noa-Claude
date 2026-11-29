@@ -1,10 +1,6 @@
 // @ts-nocheck
 import type { UUID } from 'crypto'
 import { getSessionId } from '../../bootstrap/state.js'
-import {
-  getBridgeBaseUrlOverride,
-  getBridgeTokenOverride,
-} from '../../bridge/bridgeConfig.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type {
   LocalJSXCommandContext,
@@ -53,22 +49,6 @@ export async function call(
 
   const sessionId = getSessionId() as UUID
   const fullPath = getTranscriptPath()
-
-  // Sync title to bridge session on claude.ai/code (best-effort, non-blocking).
-  // v2 env-less bridge stores cse_* in replBridgeSessionId —
-  // updateBridgeSessionTitle retags internally for the compat endpoint.
-  const appState = context.getAppState()
-  const bridgeSessionId = appState.replBridgeSessionId
-  if (bridgeSessionId) {
-    const tokenOverride = getBridgeTokenOverride()
-    void import('../../bridge/createSession.js').then(
-      ({ updateBridgeSessionTitle }) =>
-        updateBridgeSessionTitle(bridgeSessionId, newName, {
-          baseUrl: getBridgeBaseUrlOverride(),
-          getAccessToken: tokenOverride ? () => tokenOverride : undefined,
-        }).catch(err => logError(err as Error)),
-    )
-  }
 
   // Atomically persist both the custom title and agent name in one append
   // so a crash can't leave the session with one but not the other.
