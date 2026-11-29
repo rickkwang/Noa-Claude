@@ -502,7 +502,7 @@ export function AppearancePage({
         </Row>
       </Section>
 
-      <AvatarSection />
+      <AvatarSection darkTheme={isDark} />
 
       <Section title="Text">
         <Row label="UI font" description="Typeface for the interface.">

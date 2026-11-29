@@ -44,6 +44,8 @@ export interface AvatarState {
   clips: number
   /** Every animation also has a version for dark themes. */
   dark: boolean
+  /** The still has one too; Muse hands it over only while it shows its dark appearance. */
+  darkStill: boolean
 }
 
 /** Fired on the window after the avatar is imported or removed. */

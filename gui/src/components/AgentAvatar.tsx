@@ -72,9 +72,9 @@ export function AgentAvatar({ clip, name, inset = 0, reduceMotion, visible, onOp
       <div className={`relative isolate z-10 size-14 shrink-0 overflow-hidden rounded-full ${dark ? "bg-[var(--bg-primary)]" : "bg-white"} ${onOpen ? "shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]" : ""}`}>
         {/* The layers composite as one group, so lightening turns only the dark clips' black ground into the page color. */}
         <div className={`absolute inset-0 isolate ${dark ? "bg-black mix-blend-lighten" : ""}`}>
-          {/* Dark has no still image, so the first frame of its idle clip stands in. */}
-          {dark ? <video src={source("idle")} muted playsInline preload="auto" className="absolute inset-0 size-full object-cover" />
-            : <img src={`/api/avatar/still.webp?v=${version}`} alt="" className="absolute inset-0 size-full object-cover" />}
+          {/* Without a dark still, the first frame of the dark idle clip stands in. */}
+          {dark && !avatar?.darkStill ? <video src={source("idle")} muted playsInline preload="auto" className="absolute inset-0 size-full object-cover" />
+            : <img src={`/api/avatar/still${dark ? "_dark" : ""}.webp?v=${version}`} alt="" className="absolute inset-0 size-full object-cover" />}
           {CLIPS.map((video) => (
             // The incoming clip fades in over the outgoing one, which stays opaque underneath until the fade ends.
             <video
