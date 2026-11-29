@@ -1767,6 +1767,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         resizing={moving}
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
+        sidebarTarget={sidebarTarget}
         rightWidth={customizeOpen ? 0 : rightWidth}
         onToggleSidebar={() => setSidebarOpen((o) => !o)}
         canBack={!!history && history.index > 0}
