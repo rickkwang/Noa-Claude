@@ -8,6 +8,7 @@ import { isSubagentTask } from "./agent/reducer"
 import type { ControlRequest, ImageAttachment, ImageBlock, TurnDiff, UserContent } from "./agent/protocol"
 import {
   addProject,
+  fetchMemory,
   fetchProjects,
   fetchSessions,
   query,
@@ -26,7 +27,7 @@ import {
 } from "./api"
 import { greetingFor } from "./lib/mascotGreeting"
 import { AgentAvatar, type AvatarClip } from "./components/AgentAvatar"
-import { AgentProfile } from "./components/AgentProfile"
+import { AgentProfile, parsePersonalIdentity } from "./components/AgentProfile"
 import { AddProjectDialog } from "./components/AddProjectDialog"
 import { useConfirm } from "./components/ConfirmDialog"
 import { openPath } from "./components/FileMenu"
@@ -213,7 +214,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // The agent profile takes over the right column until it is closed: the panel toggle only collapses and expands it
   // meanwhile. Showing something in the right panel closes it.
   const [profile, setProfile] = useState<"open" | "collapsed">()
-  const profileOpen = profile === "open"
+  const activeProfile = appMode === "personal" ? profile : undefined
+  const profileOpen = activeProfile === "open"
   const setRightOpen = (value: boolean | ((open: boolean) => boolean)) => { setProfile(undefined); setRightOpenState(value) }
   const [primarySideRatio, setPrimarySideRatio] = useState(() => loadPaneSideState(session.resume).widthRatio)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -446,11 +448,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     localStorage.setItem("noa-agent.current", JSON.stringify({ cwd: session.cwd, resume: activeId, runtimeId: session.runtimeId }))
   }, [session.cwd, session.runtimeId, activeId])
-  const columnToggled = profile ? profileOpen : rightOpen
+  const columnToggled = activeProfile ? profileOpen : rightOpen
   const panelToggle = (
     <button
       type="button"
-      onClick={() => profile ? setProfile(profileOpen ? "collapsed" : "open") : setRightOpen((o) => !o)}
+      onClick={() => activeProfile ? setProfile(profileOpen ? "collapsed" : "open") : setRightOpen((o) => !o)}
       data-right-panel-toggle=""
       className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]"
       title="Right panel"
@@ -1259,11 +1261,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     window.addEventListener("resize", resize)
     return () => { window.removeEventListener("resize", resize); clearTimeout(timer) }
   }, [])
-  const outerRightOpen = profile ? profileOpen : rightOpen && !splitActive
+  const outerRightOpen = activeProfile ? profileOpen : rightOpen && !splitActive
   // Which of the two the column shows; it keeps showing that one while it slides shut.
   const [lastColumnProfile, setColumnProfile] = useState(false)
   // In split view the column only ever holds the profile.
-  const columnProfile = !!profile || (splitActive || !rightOpen) && lastColumnProfile
+  const columnProfile = appMode === "personal" && (!!activeProfile || (splitActive || !rightOpen) && lastColumnProfile)
   if (columnProfile !== lastColumnProfile) setColumnProfile(columnProfile)
   const [prevSplitActive, setPrevSplitActive] = useState(splitActive)
   const splitJustChanged = prevSplitActive !== splitActive
@@ -1312,14 +1314,32 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [rightRatio, rightWindowMax, defaultRatio])
   const rightDesired = Math.round(320 + (rightRatio ?? defaultRatio) * (rightWindowMax - 320))
   const rightTarget = Math.min(rightDesired, rightMax)
+  const [personalAgentName, setPersonalAgentName] = useState("Noa")
+  useEffect(() => {
+    const personalPath = personalProject?.path
+    if (appMode !== "personal" || !personalPath) return
+    let stale = false
+    const load = () => {
+      void fetchMemory(personalPath).then((files) => {
+        if (stale) return
+        const identityFile = files.find((entry) => entry.key === "identity")
+        setPersonalAgentName(parsePersonalIdentity(identityFile?.content).name)
+      }, () => {})
+    }
+    load()
+    window.addEventListener("focus", load)
+    return () => { stale = true; window.removeEventListener("focus", load) }
+  }, [appMode, personalProject?.path, refreshTick, state.result])
+  useEffect(() => {
+    if (appMode !== "personal" && profile) setProfile(undefined)
+  }, [appMode, profile])
   const avatarClip: AvatarClip = state.permissions.length || state.elicitations.length ? "still"
     : !state.busy ? "idle"
     : state.turns.some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "tool" && block.status === "running" && /^(Write|Edit|NotebookEdit)$/.test(block.name))) ? "making_something"
     : "working"
   const avatar = {
     reduceMotion: settings.appearance.motion === "reduced",
-    // A Claude subscription session goes by its account name; anything else by the git user name.
-    name: (state.account?.subscriptionType && state.account.displayName) || userName,
+    name: personalAgentName,
     clip: avatarClip,
   }
   const rightWidth = outerRightOpen ? rightTarget : 0
@@ -1746,20 +1766,24 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             </HoldWhileResizing>
           </div>
         )}
-        <div className={columnLayer(columnProfile)} style={{ width: rightTarget }}>
-          {/* Kept mounted, so it opens with its avatar already loaded and where it was left. */}
-          <AgentProfile
-            cwd={session.cwd}
-            projects={projects}
-            open={profileOpen}
-            covered={customizeOpen}
-            refreshKey={refreshTick}
-            avatar={<AgentAvatar {...avatar} visible={profileOpen} />}
-            onClose={() => setProfile(undefined)}
-            onEditAvatar={() => { setSettingsPage("appearance"); setSettingsOpen(true) }}
-            onOpenSchedule={sidebarSchedule}
-          />
-        </div>
+        {appMode === "personal" && personalProject && (
+          <div className={columnLayer(columnProfile)} style={{ width: rightTarget }}>
+            {/* Kept mounted in Personal Agent mode, so it opens with its avatar already loaded and where it was left. */}
+            <AgentProfile
+              cwd={personalProject.path}
+              projects={projects}
+              open={profileOpen}
+              covered={customizeOpen}
+              refreshKey={refreshTick}
+              avatar={<AgentAvatar {...avatar} visible={profileOpen} />}
+              agentName={personalAgentName}
+              onClose={() => setProfile(undefined)}
+              onEditAvatar={() => { setSettingsPage("appearance"); setSettingsOpen(true) }}
+              onOpenSchedule={sidebarSchedule}
+              onIdentityNameChange={setPersonalAgentName}
+            />
+          </div>
+        )}
       </div>
 
       <TopBar
@@ -2013,6 +2037,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   tasks={state.tasks}
                   onStopTask={stopTask}
                   onOpenTask={openTask}
+                  hasFloatingAvatar={appMode === "personal"}
                   transcriptView={transcriptView}
                 />
               </HoldWhileResizing>
@@ -2159,7 +2184,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 />
               </div>
             </div>
-            <AgentAvatar {...avatar} visible={!profileOpen} inset={overviewDockInset} onOpen={() => setProfile("open")} />
+            {appMode === "personal" && (
+              <AgentAvatar {...avatar} visible={!profileOpen} inset={overviewDockInset} onOpen={() => setProfile("open")} />
+            )}
             <OverviewPanel
               state={state}
               cwd={session.cwd}

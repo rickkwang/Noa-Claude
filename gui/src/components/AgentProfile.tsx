@@ -14,14 +14,15 @@ const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typ
   instructions: { title: "Instructions", scope: "All projects", icon: BookOpen },
   memory: { title: "Memory", scope: "This workspace", icon: Brain },
 }
-const CODING_KEYS: MemoryFile["key"][] = ["instructions", "memory"]
-const TABS = [{ key: "profile", title: "Profile", icon: User }]
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 const edited = (time: number | null) => time === null ? "Not created" : `Edited ${new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
 
-function parseIdentity(content?: string): { name: string; tagline: string; vibe: string } {
-  const field = (label: string) => content?.match(new RegExp(`^\\s*${label}\\s*:\\s*(.+)$`, "im"))?.[1]?.trim()
+export function parsePersonalIdentity(content?: string): { name: string; tagline: string; vibe: string } {
+  const field = (label: string) => {
+    const raw = content?.match(new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${label}(?:\\*\\*)?\\s*[:：]\\s*(.+)$`, "im"))?.[1]?.trim()
+    return raw?.replace(/^\*\*(.+)\*\*$/, "$1").trim()
+  }
   return {
     name: field("Name") || "Noa",
     tagline: field("Tagline") || "Calm, capable, always in your corner",
@@ -63,9 +64,9 @@ function Row({ icon: Icon, title, detail, failed, ...button }: { icon?: typeof C
 }
 
 /** The agent's profile in the right column: its avatar, what it has scheduled, and the instructions and memory it works from. */
-export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, onClose, onEditAvatar, onOpenSchedule }: {
-  cwd: string; projects: ProjectInfo[]; open: boolean; covered: boolean; refreshKey: number; avatar: ReactNode
-  onClose: () => void; onEditAvatar: () => void; onOpenSchedule: () => void
+export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, agentName, onClose, onEditAvatar, onOpenSchedule, onIdentityNameChange }: {
+  cwd: string; projects: ProjectInfo[]; open: boolean; covered: boolean; refreshKey: number; avatar: ReactNode; agentName?: string
+  onClose: () => void; onEditAvatar: () => void; onOpenSchedule: () => void; onIdentityNameChange?: (name: string) => void
 }) {
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
   const [files, setFiles] = useState<MemoryFile[]>()
@@ -117,10 +118,6 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     window.addEventListener("focus", load)
     return () => { stale = true; clearInterval(timer); window.removeEventListener("focus", load) }
   }, [open, covered, refreshKey])
-  // Failed tasks come first, then whatever runs soonest.
-  const upcoming = schedules.filter((task) => task.enabled && task.nextRunAt)
-    .sort((a, b) => Number(!a.lastError) - Number(!b.lastError) || a.nextRunAt! - b.nextRunAt!)
-    .slice(0, 3)
   // A file opens for reading, unless it has an unsaved edit or does not exist yet.
   // Before paint, so a draft never flashes the reading view first.
   useLayoutEffect(() => {
@@ -158,7 +155,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     try {
       const saved = await saveMemory(cwd, file, draft!)
       if (saved.name) setTopicFile(saved)
-      else setFiles((all) => all?.map((item) => item.key === saved.key ? saved : item))
+      else {
+        setFiles((all) => all?.map((item) => item.key === saved.key ? saved : item))
+        if (saved.key === "identity") onIdentityNameChange?.(parsePersonalIdentity(saved.content).name)
+      }
       discard()
     } catch (e) {
       setError((e as Error).message)
@@ -167,12 +167,27 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     }
   }
 
+  const identityFile = files?.find((entry) => entry.key === "identity")
+  const soulFile = files?.find((entry) => entry.key === "soul")
+  const userFile = files?.find((entry) => entry.key === "user")
+  const memoryEntry = files?.find((entry) => entry.key === "memory")
+  const identity = parsePersonalIdentity(identityFile?.content)
+  const displayName = identityFile ? identity.name : (agentName || identity.name)
+  const topics = memoryEntry?.topics ?? []
+  const orderedSchedules = [...schedules].sort((a, b) =>
+    Number(b.cwd === cwd) - Number(a.cwd === cwd)
+    || Number(b.enabled) - Number(a.enabled)
+    || Number(!a.lastError) - Number(!b.lastError)
+    || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity),
+  )
+  const tabs = [{ key: "profile", title: displayName, icon: User }]
+
   return (
     <div
       ref={root}
       tabIndex={-1}
       data-agent-profile=""
-      aria-label="Profile"
+      aria-label={displayName}
       onKeyDown={(event) => {
         if (event.key === "Escape") { event.stopPropagation(); onClose() }
         else if (event.key === "s" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
@@ -180,7 +195,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       className="noa-agent-profile flex h-full min-h-0 w-full flex-col bg-[var(--surface-page,#F9F9F7)] font-ui outline-none"
     >
       {/* The same strip as the right panel's, clear of the buttons fixed over this corner. */}
-      <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label="Profile" tabs={TABS} activeKey="profile" onSelect={() => show()} onClose={onClose} />
+      <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={() => show()} onClose={onClose} />
       {/* Hidden rather than removed while a file is open, so the avatar never reloads on the way back. */}
       <div className={`noa-panel-body px-[7px] pt-2 pb-4 ${selected ? "hidden" : "flex flex-col"}`}>
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}
@@ -189,56 +204,18 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
           <button type="button" className="noa-panel-button ml-auto size-6 !p-0" aria-label="Change avatar" title="Change avatar" onClick={onEditAvatar}><SquarePen size={14} /></button>
         </div>
         {error && !selected && <p className="px-[13px] pt-3 text-caption text-[var(--text-danger)]" role="alert">{error}</p>}
-        {(() => {
-          const isPersonalProfile = !!files?.some((entry) => entry.key === "soul" || entry.key === "identity") || projects.some((p) => p.kind === "personal" && p.path === cwd)
-          if (!isPersonalProfile) {
-            return (
-              <>
-                {upcoming.length > 0 && (
-                  <Group title="Scheduled">
-                    {upcoming.map((task) => (
-                      <Row key={task.id} data-schedule-row="" icon={Clock} title={task.name} failed={!!task.lastError} detail={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? nextLabel(task.nextRunAt!)}`} onClick={onOpenSchedule} />
-                    ))}
-                    <Row title="See all scheduled tasks" onClick={onOpenSchedule} />
-                  </Group>
-                )}
-                <Group title="Context">
-                  {CODING_KEYS.map((key) => {
-                    const { title, scope, icon } = FILES[key]
-                    const item = files?.find((entry) => entry.key === key)
-                    const resolvedScope = key === "memory" ? "This project" : scope
-                    return <Row key={key} disabled={!item} data-memory-row={key} icon={icon} title={title} detail={`${resolvedScope}${item ? ` · ${edited(item.modifiedAt)}` : ""}`} onClick={() => show(key)} />
-                  })}
-                </Group>
-              </>
-            )
-          }
-          const identityFile = files?.find((entry) => entry.key === "identity")
-          const soulFile = files?.find((entry) => entry.key === "soul")
-          const userFile = files?.find((entry) => entry.key === "user")
-          const memoryEntry = files?.find((entry) => entry.key === "memory")
-          const identity = parseIdentity(identityFile?.content)
-          const topics = memoryEntry?.topics ?? []
-          const orderedSchedules = [...schedules].sort((a, b) =>
-            Number(b.cwd === cwd) - Number(a.cwd === cwd)
-            || Number(b.enabled) - Number(a.enabled)
-            || Number(!a.lastError) - Number(!b.lastError)
-            || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity),
-          )
-          return (
-            <>
-              <div className="mt-3">
-                <Segmented
-                  fullWidth
-                  value={section}
-                  options={[
-                    ["identity", "Identity"],
-                    ["connectors", "Connectors"],
-                    ["schedule", "Schedule"],
-                  ]}
-                  onChange={(next) => setSection(next as "identity" | "connectors" | "schedule")}
-                />
-              </div>
+        <div className="mt-3">
+          <Segmented
+            fullWidth
+            value={section}
+            options={[
+              ["identity", "Identity"],
+              ["connectors", "Connectors"],
+              ["schedule", "Schedule"],
+            ]}
+            onChange={(next) => setSection(next as "identity" | "connectors" | "schedule")}
+          />
+        </div>
 
               {section === "identity" ? (
                 <div className="mt-1 flex flex-col">
@@ -246,7 +223,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     <div className="flex flex-col gap-2 px-3 py-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-body font-medium text-[var(--text-primary)]">{identity.name}</span>
+                          <span className="truncate text-body font-medium text-[var(--text-primary)]">{displayName}</span>
                           <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{identity.tagline}</span>
                         </div>
                         <button
@@ -334,14 +311,11 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                   </Group>
                 </div>
               )}
-            </>
-          )
-        })()}
       </div>
       {selected && (
         <>
           <div className="noa-panel-toolbar noa-file-header">
-            <button type="button" className="noa-panel-button" aria-label={topic ? "Back to memory" : "Back to profile"} title="Back" onClick={() => show(topic ? "memory" : undefined)}><ArrowLeft size={14} /></button>
+            <button type="button" className="noa-panel-button" aria-label={topic ? "Back to memory" : `Back to ${displayName}`} title="Back" onClick={() => show(topic ? "memory" : undefined)}><ArrowLeft size={14} /></button>
             <span className="noa-panel-title">{topic ?? FILES[selected].title}</span>
             {file && (editing ? <>
               <button type="button" className="noa-panel-button is-text" disabled={saving} onClick={discard}>{dirty ? "Discard" : "Cancel"}</button>
