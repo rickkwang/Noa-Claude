@@ -6,7 +6,7 @@ import { isPersonalCwd } from "./personal"
 import { expandHomePath, readMacConnectors, type MacConnectorConfig } from "./personalConnectors"
 
 const SERVER = "personal_mac"
-const OSASCRIPT_TIMEOUT_MS = 15_000
+const OSASCRIPT_TIMEOUT_MS = 30_000
 const MAX_TEXT_CHARS = 8_000
 const MAX_VAULT_FILES = 2_000
 const US = "\x1f"
@@ -276,8 +276,10 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
   if (process.platform !== "darwin") {
     throw new Error("Apple app connectors are only available on macOS.")
   }
-  const proc = Bun.spawn(["osascript", "-", ...argv], {
-    stdin: new Response(script),
+  // Pass the script via `-e` with `stdin: "ignore"` instead of `stdin: new Response(script)`,
+  // which triggers a Bun 1.3.9 libpas use-after-free crash when GC runs during concurrent spawns.
+  const proc = Bun.spawn(["osascript", "-e", script, "--", ...argv], {
+    stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
   })
