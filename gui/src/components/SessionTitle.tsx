@@ -81,7 +81,7 @@ export function SessionTitle({
           }}
           className="inline-flex h-7 min-w-0 max-w-[min(28vw,320px)] items-center rounded-md px-1 text-[length:var(--text-chat-sm)] leading-none text-[var(--sidebar-text)] enabled:hover:bg-[var(--fill-hover)]"
         >
-          <span className="truncate">{name}</span>
+          <span className="min-w-0 truncate leading-normal">{name}</span>
         </button>
       )}
       {actions}
