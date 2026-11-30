@@ -141,7 +141,7 @@ export default function TopBar({
       </div>
       {/* Only the title itself opts out of dragging; the empty titlebar around it still moves the window. */}
       <div
-        className={`absolute inset-y-0 flex min-w-0 items-center justify-start px-2 ${resizing ? "" : "transition-[left,right] duration-500 ease-in-out"}`}
+        className={`absolute inset-y-0 flex min-w-0 items-center justify-start ${resizing ? "" : "transition-[left,right] duration-500 ease-in-out"}`}
         style={{ left: sidebarOpen ? sidebarWidth + 12 : 164, right: rightWidth + 52 }}
       >
         <div className="flex min-w-0 items-center" style={noDragRegion}>
