@@ -1,5 +1,5 @@
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
-import { fetchMemory, fetchMemoryTopic, fetchSchedules, forgetMemory, resetMemory, saveMemory, searchMemory, type MemoryFile, type ProjectInfo, type ScheduledTask } from "../api"
+import { fetchMemory, fetchMemoryTopic, fetchPersonalActivity, fetchSchedules, forgetMemory, resetMemory, saveMemory, searchMemory, type MemoryFile, type PersonalActivity, type ProjectInfo, type ScheduledTask } from "../api"
 import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, Search, SquarePen, Trash2, User } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { Markdown, OutputContext } from "./Markdown"
@@ -17,6 +17,7 @@ const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typ
 }
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
+const OUTCOMES: Record<PersonalActivity["outcome"], string> = { auto: "Allowed by your settings", approved: "You approved", denied: "You declined", sent: "Sent" }
 const edited = (time: number | null) => time === null ? "Not created" : `Edited ${new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
 
 export function parsePersonalIdentity(content?: string): { name: string; tagline: string; vibe: string } {
@@ -100,7 +101,8 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
 }) {
   const [schedules, setSchedules] = useState<ScheduledTask[]>([])
   const [files, setFiles] = useState<MemoryFile[]>()
-  const [section, setSection] = useState<"identity" | "connectors" | "schedule">("identity")
+  const [section, setSection] = useState<"identity" | "connectors" | "schedule" | "activity">("identity")
+  const [activity, setActivity] = useState<PersonalActivity[]>()
   const [selected, setSelected] = useState<MemoryFile["key"]>()
   // The file the memory index linked to, while one is open.
   const [topic, setTopic] = useState<string>()
@@ -160,6 +162,15 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     window.addEventListener("focus", load)
     return () => { stale = true; clearInterval(timer); window.removeEventListener("focus", load) }
   }, [open, covered, refreshKey])
+  // The activity list follows new actions while it is on screen.
+  useEffect(() => {
+    if (!open || section !== "activity") return
+    let stale = false
+    const load = () => void fetchPersonalActivity().then((next) => { if (!stale) setActivity(next) }, (e: Error) => { if (!stale) setError(e.message) })
+    load()
+    const timer = setInterval(load, 5_000)
+    return () => { stale = true; clearInterval(timer) }
+  }, [open, section])
   // A file opens for reading, unless it has an unsaved edit or does not exist yet.
   // Before paint, so a draft never flashes the reading view first.
   useLayoutEffect(() => {
@@ -276,8 +287,9 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
               ["identity", "Identity"],
               ["connectors", "Connectors"],
               ["schedule", "Schedule"],
+              ["activity", "Activity"],
             ]}
-            onChange={(next) => setSection(next as "identity" | "connectors" | "schedule")}
+            onChange={(next) => setSection(next as "identity" | "connectors" | "schedule" | "activity")}
           />
         </div>
 
@@ -405,6 +417,27 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                 </div>
               ) : section === "connectors" ? (
                 <PersonalConnectorsSection open={open && section === "connectors"} cwd={cwd} />
+              ) : section === "activity" ? (
+                <div className="mt-4 flex flex-col gap-5">
+                  <Group title="Recent activity">
+                    {!activity?.length ? (
+                      <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">
+                        {activity ? "Nothing yet. Changes the agent makes for you, and the ones you decline, appear here." : "Loading…"}
+                      </div>
+                    ) : activity.map((entry, i) => (
+                      <div key={`${entry.at}-${i}`} data-activity-row="" className="flex flex-col gap-1 px-2 py-2.5">
+                        <span className="truncate text-chat-sm font-medium leading-[18px]">{entry.title}</span>
+                        <span className={`text-caption leading-4 ${entry.outcome === "denied" ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>
+                          {OUTCOMES[entry.outcome]} · {new Date(entry.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                        </span>
+                        {entry.detail && <span title={entry.detail} className="line-clamp-2 break-words text-caption leading-4 text-[var(--sidebar-text-muted)]">{entry.detail}</span>}
+                      </div>
+                    ))}
+                  </Group>
+                  <p className="px-[13px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
+                    After a turn reads a web page, email, calendar invite or another outside source, changes ask first even if you chose Always allow.
+                  </p>
+                </div>
               ) : (
                 <div className="mt-4 flex flex-col gap-5">
                   <Group title="Scheduled tasks">

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "./personal"
 import {
   applyTurnDiff,
   captureTree,
@@ -87,6 +87,9 @@ interface AgentRun {
   }
   waiting: Map<string, { kind: WaitKind; text?: string }>
   approvals?: Map<string, HostApproval>
+  // Personal runs only: the session tool servers this CLI was given, and whether the current turn has read
+  // outside content (web, mail, calendar, notes, an external connector, or relayed output).
+  personal?: { hostServers: Set<string>; untrusted: boolean }
   scheduledRun?: (status: ScheduledRunEvent) => void
   scheduledError?: string
   scheduledCancelled?: boolean
@@ -205,10 +208,43 @@ type HostApproval = { answer: (allow: boolean, remember?: boolean) => void; mcpR
 export type ApproveOptions = { readOnly?: boolean; remember?: boolean; preapproved?: boolean }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
+// Tools whose results come from outside the user's own words; external MCP servers count too.
+const UNTRUSTED_TOOLS = new Set([
+  "WebFetch",
+  "WebSearch",
+  "mcp__personal_browser__browser_snapshot",
+  "mcp__personal_browser__browser_screenshot",
+  "mcp__personal_browser__browser_interact",
+  "mcp__personal_mac__mac_mail_list",
+  "mcp__personal_mac__mac_mail_read",
+  "mcp__personal_mac__mac_calendar_list_events",
+  "mcp__personal_mac__mac_notes_search",
+  "mcp__personal_mac__mac_notes_read",
+])
+function readsUntrusted(name: string, hostServers: Set<string>): boolean {
+  if (UNTRUSTED_TOOLS.has(name)) return true
+  const server = name.match(/^mcp__(.+?)__/)?.[1]
+  return !!server && !hostServers.has(server)
+}
+// Built-in tools that change files or run commands; Personal asks before them once outside content entered the turn.
+const OUTSIDE_CONTENT_HOOK = "personal-outside-content"
+const OUTSIDE_CONTENT_HOOKS = { PreToolUse: [{ matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit", hookCallbackIds: [OUTSIDE_CONTENT_HOOK] }] }
+// Relayed routine output and mail that triggered a run arrive marked this way.
+const carriesUntrusted = (content: QueuedMessage["content"]) =>
+  (typeof content === "string" ? content : content.map((block) => block.type === "text" ? block.text : "").join("\n")).includes('untrusted="true"')
+
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
-  if (options.preapproved) return Promise.resolve({ remember: false })
+  // After outside content entered the turn, a change always asks, so injected text cannot ride a standing approval.
+  const tainted = !!run.personal?.untrusted && !options.readOnly
+  const record = (outcome: "auto" | "approved" | "denied") => {
+    if (run.personal && !options.readOnly) recordPersonalActivity({ sessionId: run.sessionId, title, input, outcome })
+  }
+  if (options.preapproved && !tainted) {
+    record("auto")
+    return Promise.resolve({ remember: false })
+  }
   const id = crypto.randomUUID()
   const approvals = run.approvals ??= new Map<string, HostApproval>()
   return new Promise((resolve, reject) => {
@@ -223,20 +259,22 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
         setRunWaiting(run, id, undefined)
         run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
         emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
+        record(allow ? "approved" : "denied")
         if (allow) resolve({ remember })
         else reject(new Error("The operation was not approved."))
       },
     })
     setRunWaiting(run, id, { kind: "permission", text: title })
     emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: {
-      subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title, input,
-      ...(options.remember && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings" }] }),
+      subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title,
+      input: tainted ? { ...input, reason: "Asked because this turn read outside content, such as a web page, email, or calendar invite." } : input,
+      ...(options.remember && !tainted && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings" }] }),
     } } })
     runHooks.waiting?.(runInfo(run))
   })
 }
 
-export type ScheduledRunEvent = { state: "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted"; error?: string }
+export type ScheduledRunEvent = { state: "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted"; error?: string; outside?: boolean }
 
 function setRunWaiting(run: AgentRun, id: string, wait: { kind: WaitKind; text?: string } | undefined) {
   if (wait) run.waiting.set(id, wait)
@@ -247,7 +285,7 @@ function setRunWaiting(run: AgentRun, id: string, wait: { kind: WaitKind; text?:
 function finishScheduledRun(run: AgentRun, event: ScheduledRunEvent) {
   const report = run.scheduledRun
   run.scheduledRun = undefined
-  report?.(event)
+  report?.(run.personal?.untrusted ? { ...event, outside: true } : event)
 }
 
 function write(run: AgentRun, message: unknown): boolean {
@@ -369,6 +407,7 @@ async function startNextSerialized(run: AgentRun) {
   run.pendingTimeline = []
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
+  if (run.personal) run.personal.untrusted = carriesUntrusted(next.content)
   if (!write(run, { type: "user", message: { role: "user", content: next.content }, parent_tool_use_id: null, uuid: next.id })) {
     run.queue.unshift(next)
     run.busy = false
@@ -770,6 +809,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
     requireInitialization: !!personalWorkspace,
+    ...(personalWorkspace && { personal: { hostServers: new Set(mcpServerNames), untrusted: false } }),
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
@@ -788,7 +828,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       request_id: run.initializationRequest,
       request: {
         subtype: "initialize",
-        ...(personalWorkspace && { personalWorkspace }),
+        ...(personalWorkspace && { personalWorkspace, hooks: OUTSIDE_CONTENT_HOOKS }),
         ...(mcpServerNames.length > 0 && { sdkMcpServers: mcpServerNames }),
         ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
       },
@@ -930,6 +970,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
     }
+    if (message.type === "control_request" && message.request.subtype === "hook_callback" && (message.request as { callback_id?: string }).callback_id === OUTSIDE_CONTENT_HOOK) {
+      const ask = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: "Asked because this turn read outside content, such as a web page, email, or calendar invite." } }
+      return void write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response: current.personal?.untrusted ? ask : {} } })
+    }
     if (message.type === "system" && message.subtype === "init") current.sessionId = message.session_id
     if (message.type === "control_request") setRunWaiting(current, message.request_id, { kind: waitKind(message.request), text: waitText(message.request) })
     if (message.type === "control_cancel_request") {
@@ -941,6 +985,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     // The CLI answers a finished background task with a turn of its own; queued messages wait for it.
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
+    if (current.personal && message.type === "assistant" && Array.isArray(message.message.content)) {
+      for (const block of message.message.content as { type: string; name?: string }[])
+        if (block.type === "tool_use" && block.name && readsUntrusted(block.name, current.personal.hostServers)) current.personal.untrusted = true
+    }
     trackTurnResult(current, message)
     if (message.type === "assistant" || message.type === "user" || message.type === "result") {
       emit(current, { kind: "agent", message, at: Date.now() })
@@ -1261,6 +1309,7 @@ function steerQueued(run: AgentRun, id: string) {
     return
   }
   run.queue.splice(index, 1)
+  if (run.personal && carriesUntrusted(item.content)) run.personal.untrusted = true
   emit(run, queueEnvelope(run))
   emit(run, { kind: "user", id: item.id, content: item.content, at: item.at ?? Date.now() })
 }

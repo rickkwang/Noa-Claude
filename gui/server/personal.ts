@@ -1,5 +1,5 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { canonicalCwd, configHome } from "./sessions"
 
@@ -143,4 +143,53 @@ export function personalMcpConfigPath(): string | undefined {
   } catch {
     return undefined
   }
+}
+
+// Actions the Personal Agent took or asked to take, newest last, for the Activity list.
+export interface PersonalActivity {
+  at: number
+  sessionId?: string
+  title: string
+  detail?: string
+  outcome: "auto" | "approved" | "denied" | "sent"
+}
+
+const ACTIVITY_KEEP = 500
+const DETAIL_KEYS = ["name", "title", "to", "subject", "url", "site", "username", "project", "thread", "destination", "list", "path", "action", "content", "message", "body", "text"]
+
+function activityPath(): string {
+  return join(personalDir(), "activity.jsonl")
+}
+
+// A short line naming what the action touched; full message bodies stay out of the log.
+function activityDetail(input: Record<string, unknown>): string | undefined {
+  const parts = DETAIL_KEYS.flatMap((key) => {
+    const value = input[key]
+    if (typeof value !== "string" || !value.trim()) return []
+    const text = value.replace(/\s+/g, " ").trim()
+    return [`${key}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`]
+  })
+  return parts.length ? parts.join(" · ").slice(0, 400) : undefined
+}
+
+export function recordPersonalActivity(entry: Omit<PersonalActivity, "at" | "detail"> & { input?: Record<string, unknown> }): void {
+  const { input, ...rest } = entry
+  const record: PersonalActivity = { at: Date.now(), ...rest, detail: input ? activityDetail(input) : undefined }
+  try {
+    ensurePersonalWorkspace()
+    const file = activityPath()
+    appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
+    if (lines.length > ACTIVITY_KEEP * 2) writeFileSync(file, `${lines.slice(-ACTIVITY_KEEP).join("\n")}\n`, { mode: 0o600 })
+  } catch (error) {
+    console.error(`Could not record Personal activity: ${String(error)}`)
+  }
+}
+
+export function listPersonalActivity(limit = 200): PersonalActivity[] {
+  let lines: string[]
+  try { lines = readFileSync(activityPath(), "utf8").split("\n").filter(Boolean) } catch { return [] }
+  return lines.slice(-limit).reverse().flatMap((line) => {
+    try { return [JSON.parse(line) as PersonalActivity] } catch { return [] }
+  })
 }

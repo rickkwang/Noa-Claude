@@ -313,12 +313,14 @@ export type ScheduleFrequency =
   | { kind: "daily" | "weekdays"; time: string }
   | { kind: "weekly"; time: string; weekday: number }
   | { kind: "cron"; cron: string }
+  | { kind: "once"; at: string }
+  | { kind: "mail"; match: string }
 
 export interface ScheduleRun {
   id: string
   sessionId?: string
   cwd?: string
-  trigger: "manual" | "schedule"
+  trigger: "manual" | "schedule" | "event"
   startedAt: number
   finishedAt?: number
   state: "starting" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted" | "skipped"
@@ -350,6 +352,20 @@ export type ScheduleRequest =
   | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string }
   | { action: "update"; id: string; enabled: boolean }
   | { action: "delete" | "duplicate"; id: string }
+
+export interface PersonalActivity {
+  at: number
+  sessionId?: string
+  title: string
+  detail?: string
+  outcome: "auto" | "approved" | "denied" | "sent"
+}
+
+export async function fetchPersonalActivity(): Promise<PersonalActivity[]> {
+  const response = await fetch("/api/personal/activity")
+  if (!response.ok) throw new Error(`Could not load activity (HTTP ${response.status})`)
+  return (await response.json()) as PersonalActivity[]
+}
 
 export async function fetchSchedules(): Promise<ScheduledTask[]> {
   const response = await fetch("/api/schedule")

@@ -2025,7 +2025,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   key={session.key}
                   dockMotion={dockMotion}
                   threadTitles={threadTitles}
-                  onOpenThread={inCoordinator ? openThread : undefined}
+                  onOpenThread={inCoordinator ? openThread : activeId && activeId === personalMainSessionId ? (id: string) => selectSession(session.cwd, id) : undefined}
                   cwd={session.cwd}
                   sessionId={activeId}
                   historyBefore={state.historyBefore}

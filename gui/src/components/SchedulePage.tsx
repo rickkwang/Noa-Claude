@@ -6,7 +6,7 @@ import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "./PopupMenu"
 import { Row, Section, Toggle, fieldInput, primaryButton } from "./settings/controls"
 
 type Kind = ScheduleFrequency["kind"]
-const KINDS: [Kind, string][] = [["manual", "Manual"], ["hourly", "Hourly"], ["daily", "Daily"], ["weekdays", "Weekdays"], ["weekly", "Weekly"], ["cron", "Cron expression"]]
+const KINDS: [Kind, string][] = [["manual", "Manual"], ["once", "Once"], ["hourly", "Hourly"], ["daily", "Daily"], ["weekdays", "Weekdays"], ["weekly", "Weekly"], ["cron", "Cron expression"], ["mail", "New mail"]]
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MODES: [string, string, string][] = [
   ["acceptEdits", "Accept edits", "Edits files without asking. Other actions wait for your approval in the sidebar."],
@@ -15,12 +15,14 @@ const MODES: [string, string, string][] = [
   ["plan", "Plan mode", "Reads and plans only. Makes no changes."],
 ]
 
-interface Draft { id?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; mode: string; model: string }
+interface Draft { id?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; at: string; match: string; mode: string; model: string }
 
 function toFrequency(draft: Draft): ScheduleFrequency {
   switch (draft.kind) {
     case "manual": case "hourly": return { kind: draft.kind }
     case "cron": return { kind: "cron", cron: draft.cron }
+    case "once": return { kind: "once", at: draft.at }
+    case "mail": return { kind: "mail", match: draft.match }
     case "weekly": return { kind: "weekly", time: draft.time, weekday: draft.weekday }
     default: return { kind: draft.kind, time: draft.time }
   }
@@ -28,12 +30,22 @@ function toFrequency(draft: Draft): ScheduleFrequency {
 
 function fromTask(task: ScheduledTask): Draft {
   const f = task.frequency
-  return { id: task.id, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, model: task.model ?? "", kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "" }
+  return { id: task.id, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, model: task.model ?? "", kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "", at: f.kind === "once" ? f.at : tomorrowAtNine(), match: f.kind === "mail" ? f.match : "" }
+}
+
+// A local "YYYY-MM-DDTHH:MM" for the date-time field's starting value.
+function tomorrowAtNine(): string {
+  const at = new Date()
+  at.setDate(at.getDate() + 1)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T09:00`
 }
 
 // What the frequency means in practice, shown under the schedule while editing.
 function schedulePreview(draft: Draft): string {
   if (draft.kind === "manual") return "Runs only when you choose Run now."
+  if (draft.kind === "once") return Number.isNaN(Date.parse(draft.at)) ? "Choose a date and time." : `Runs ${nextLabel(Date.parse(draft.at))}, then turns off.`
+  if (draft.kind === "mail") return "Checks every 2 minutes while Mail is open and Mail reading is on in Connectors. Runs once per new unread message whose sender or subject contains this text; leave it empty for any new mail."
   if (draft.kind === "hourly") return "Runs at the start of every hour."
   if (draft.kind === "cron") return "Five fields: minute, hour, day of month, month, day of week. Uses this computer’s time zone."
   const [hour, minute] = draft.time.split(":").map(Number)
@@ -114,7 +126,7 @@ const iconButton = "inline-flex size-7 shrink-0 items-center justify-center roun
 const backLink = "-ml-1 inline-flex items-center gap-1 self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
 const fieldHint = "text-caption leading-4 text-[var(--sidebar-text-muted)]"
 const fieldLabel = "text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]"
-const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", mode: "acceptEdits", model: "" })
+const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", at: tomorrowAtNine(), match: "", mode: "acceptEdits", model: "" })
 
 export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: ProjectInfo[]; activeCwd: string; onOpenTask: (cwd: string, id: string) => void }) {
   const { confirm, dialog } = useConfirm()
@@ -194,6 +206,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   if (draft) {
     const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
     const timed = draft.kind === "daily" || draft.kind === "weekdays" || draft.kind === "weekly"
+    const personal = usable.find((project) => project.path === draft.cwd)?.kind === "personal"
     return (
       <>
         <div className="flex flex-col gap-2">
@@ -217,7 +230,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
               <span className={fieldLabel}>Schedule</span>
               <div className="flex flex-wrap items-center gap-2">
                 <Select aria-label="Frequency" value={draft.kind} onChange={(e) => set({ kind: e.target.value as Kind })} width="w-[150px]">
-                  {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+                  {KINDS.filter(([kind]) => kind !== "mail" || personal || draft.kind === "mail").map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
                 </Select>
                 {draft.kind === "weekly" && (
                   <Select aria-label="Day" value={draft.weekday} onChange={(e) => set({ weekday: Number(e.target.value) })} width="w-[130px]">
@@ -225,6 +238,8 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                   </Select>
                 )}
                 {timed && <input aria-label="Time" type="time" value={draft.time} onChange={(e) => set({ time: e.target.value })} className={`${fieldInput} h-8 !w-[88px] [&::-webkit-calendar-picker-indicator]:hidden`} />}
+                {draft.kind === "once" && <input aria-label="Date and time" type="datetime-local" value={draft.at} onChange={(e) => set({ at: e.target.value })} className={`${fieldInput} h-8 !w-[200px]`} />}
+                {draft.kind === "mail" && <input aria-label="Sender or subject contains" value={draft.match} onChange={(e) => set({ match: e.target.value })} placeholder="Sender or subject contains" spellCheck={false} className={`${fieldInput} h-8 !w-[200px]`} />}
                 {draft.kind === "cron" && <input aria-label="Cron expression" value={draft.cron} onChange={(e) => set({ cron: e.target.value })} placeholder="0 9 * * 1-5" spellCheck={false} className={`${fieldInput} h-8 !w-[150px] font-mono`} />}
               </div>
               <span className={fieldHint}>{schedulePreview(draft)}</span>
@@ -373,7 +388,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                               <span className={run.state === "failed" ? "text-[var(--text-danger)]" : undefined}>{scheduleRunLabel(run)}</span>
                             )}
                             <span>·</span>
-                            <span>{run.trigger === "manual" ? "Manual" : "Scheduled"}</span>
+                            <span>{run.trigger === "manual" ? "Manual" : run.trigger === "event" ? "New mail" : "Scheduled"}</span>
                             <span>·</span>
                             <span className="tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
                           </div>

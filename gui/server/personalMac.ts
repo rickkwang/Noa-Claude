@@ -704,6 +704,14 @@ end run`
   return { count: messages.length, messages }
 }
 
+// Unread inbox messages for mail-triggered tasks; undefined when Mail reading is off or Mail is not open,
+// so polling never launches Mail.
+export async function unreadInboxForTriggers(): Promise<{ id: string; subject: string; sender: string; date: string }[] | undefined> {
+  if (process.platform !== "darwin" || readMacConnectors().mail.read === "off") return undefined
+  if ((await runAppleScript(`return application "Mail" is running`)).trim() !== "true") return undefined
+  return (await mailList({ unreadOnly: true, limit: 50 })).messages.flatMap(({ id, subject, sender, date }) => id ? [{ id, subject: subject ?? "", sender: sender ?? "", date: date ?? "" }] : [])
+}
+
 async function mailRead(args: Record<string, unknown>) {
   const messageId = typeof args.messageId === "string" ? args.messageId.trim() : ""
   const subject = typeof args.subject === "string" ? args.subject.trim() : ""

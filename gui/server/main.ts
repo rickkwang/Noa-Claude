@@ -19,13 +19,15 @@ import { initPersonalBrowser } from "./personalBrowser"
 import { initPersonalCoding } from "./personalCoding"
 import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
 import { initPersonalMac } from "./personalMac"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, resetPersonalMainSession } from "./personal"
+import { initPersonalAgent } from "./personalAgent"
+import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, personalMainSessionId, resetPersonalMainSession } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
 initPersonalBrowser()
 initPersonalMac()
 initPersonalCoding(REPO_ROOT)
+initPersonalAgent(REPO_ROOT)
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
 
@@ -379,6 +381,7 @@ Bun.serve<BridgeSocketData>({
       const result = personalConnectorsAction(await req.json().catch(() => null))
       return json(result.body, result.status)
     }
+    if (url.pathname === "/api/personal/activity") return json(listPersonalActivity())
     if (url.pathname === "/api/personal/main-session") {
       if (req.method === "GET") {
         return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })

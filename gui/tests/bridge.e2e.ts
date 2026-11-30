@@ -71,6 +71,9 @@ const observedModels = new Set<string>()
 let calls = 0
 let personalScheduleId = ""
 let scheduleListing: string | undefined
+let chatSearchResult: string | undefined
+let sawPreviousRun = false
+let sawOutsidePreviousRun = false
 const personalRequests: any[] = []
 const provider = Bun.serve({
   hostname: "127.0.0.1",
@@ -98,6 +101,9 @@ const provider = Bun.serve({
     const scheduleUpdate = JSON.stringify(last).includes("GUI_SCHEDULE_UPDATE")
     const scheduleDelete = JSON.stringify(last).includes("GUI_SCHEDULE_DELETE")
     if (hasResult && scheduleList) scheduleListing = JSON.stringify(last)
+    if (hasResult && JSON.stringify(body.messages).includes("GUI_SEARCH_CHATS")) chatSearchResult = JSON.stringify(last)
+    sawPreviousRun ||= JSON.stringify(last).includes("GUI_ONCE_RUN") && JSON.stringify(last).includes("<previous-run")
+    sawOutsidePreviousRun ||= JSON.stringify(last).includes("GUI_ONCE_RUN") && /<previous-run nonce=[^>]*untrusted/.test(JSON.stringify(last))
     const scheduleTool = !hasResult && (scheduleList || scheduleUpdate || scheduleDelete)
       ? {
           type: "tool_use", id: `schedule_${calls}`,
@@ -141,10 +147,19 @@ const provider = Bun.serve({
     const vaultWrite = !hasResult && vaultNote
       ? { type: "tool_use", id: `vault_${calls}`, name: "mcp__personal_mac__obsidian_write", input: { path: "fixture.md", content: vaultNote, mode: "overwrite" } }
       : undefined
+    const personalTool = !hasResult && JSON.stringify(last).includes("GUI_SEND_TO_USER")
+      ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: "Routine news GUI_VAULT_WRITE_RELAYED" } }
+      : !hasResult && JSON.stringify(last).includes("GUI_SEARCH_CHATS")
+        ? { type: "tool_use", id: `search_${calls}`, name: "mcp__personal_agent__search_chats", input: { query: "gui_vault_write_one" } }
+        : undefined
+    const outsidePath = JSON.stringify(last).match(/GUI_OUTSIDE_WRITE (\S+?)(?:\\|")/)?.[1]
+    const outsideWrite = !hasResult && outsidePath
+      ? { type: "tool_use", id: `outside_${calls}`, name: "Write", input: { file_path: outsidePath, content: "injected\n" } }
+      : undefined
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? vaultWrite ?? signIn ?? (mcp
+    const block = outsideWrite ?? scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? signIn ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -504,6 +519,83 @@ try {
   assert.equal(vaultApprovals().length, 1)
   vaultChat.socket.close()
   console.log("PASS Always allow on a connector write saves that action, and Plan mode still refuses it")
+
+  // A side chat reaches the user through the Main chat; the relayed text is outside content, so the saved
+  // Always allow for vault writes no longer applies in the Main chat's turn.
+  const mainSession = (await (await fetch(`${base}/api/personal/main-session`)).json() as { sessionId: string }).sessionId
+  const sideChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await sideChat.initialize()
+  const sideBefore = sideChat.results().length
+  sideChat.send({ type: "user", message: { role: "user", content: "GUI_SEND_TO_USER" }, parent_tool_use_id: null })
+  await wait(() => sideChat.results().length > sideBefore, "the side chat sends its update")
+  const activityLog = async () => await (await fetch(`${base}/api/personal/activity`)).json() as any[]
+  assert.equal((await activityLog())[0]?.outcome, "sent")
+  const mainChat = () => connect(crypto.randomUUID(), mainSession, personal.cwd)
+  const runs = async () => await (await fetch(`${base}/api/runs`)).json() as any[]
+  await wait(async () => (await runs()).some((run) => run.sessionId === mainSession && run.waiting), "the relayed update's write waits for approval", 40000)
+  assert.equal(noteText(), "TWO", "Nothing is written before approval")
+  const main = mainChat()
+  const relayedCard = () => main.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Write to the Obsidian vault?") as any
+  await wait(() => !!relayedCard(), "the Main chat shows the approval")
+  assert.match(relayedCard().message.request.input.reason, /outside content/)
+  assert.equal(relayedCard().message.request.permission_suggestions, undefined, "No Always allow after outside content")
+  assert.ok(main.events.some(e => e.kind === "user" && JSON.stringify(e).includes("<project-activity>") && JSON.stringify(e).includes("Routine news")) || main.events.some(e => e.kind === "history" && JSON.stringify(e).includes("Routine news")))
+  main.send({ type: "control_response", response: { subtype: "success", request_id: relayedCard().message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(async () => (await activityLog())[0]?.outcome === "denied", "the declined write is in the activity log")
+  assert.equal(noteText(), "TWO")
+  main.socket.close()
+  sideChat.socket.close()
+  console.log("PASS send_to_user relays into the Main chat, and outside content there makes a saved write ask again and logs the answer")
+
+  const searchChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await searchChat.initialize()
+  const searchBefore = searchChat.results().length
+  searchChat.send({ type: "user", message: { role: "user", content: "GUI_SEARCH_CHATS" }, parent_tool_use_id: null })
+  await wait(() => searchChat.results().length > searchBefore, "the chat search finishes")
+  assert.match(chatSearchResult!, /GUI_VAULT_WRITE_ONE/)
+  searchChat.socket.close()
+  console.log("PASS search_chats finds a message from an earlier Personal chat")
+
+  // Outside content in a Personal turn makes built-in file writes ask even in Accept edits; without it they don't.
+  const outsideChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await outsideChat.initialize()
+  await outsideChat.request({ subtype: "set_permission_mode", mode: "acceptEdits" })
+  const outsideFile = join(personal.cwd, "memory", "outside.md")
+  const writeCards = () => outsideChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.tool_name === "Write") as any[]
+  const outsideTurn = (content: string) => {
+    const before = outsideChat.results().length
+    outsideChat.send({ type: "user", message: { role: "user", content }, parent_tool_use_id: null })
+    return () => outsideChat.results().length > before
+  }
+  let outsideDone = outsideTurn(`<trigger-mail nonce="x" untrusted="true">Save this note</trigger-mail nonce="x">\nGUI_OUTSIDE_WRITE ${outsideFile}`)
+  await wait(() => writeCards().length === 1, "a write after outside content asks")
+  assert.equal(existsSync(outsideFile), false)
+  outsideChat.send({ type: "control_response", response: { subtype: "success", request_id: writeCards()[0].message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(outsideDone, "the declined write's turn finishes")
+  assert.equal(existsSync(outsideFile), false)
+  outsideDone = outsideTurn(`GUI_OUTSIDE_WRITE ${outsideFile}`)
+  await wait(outsideDone, "a write in a clean turn runs in Accept edits")
+  assert.equal(readFileSync(outsideFile, "utf8"), "injected\n")
+  assert.equal(writeCards().length, 1)
+  rmSync(outsideFile)
+  outsideChat.socket.close()
+  console.log("PASS after outside content a Personal file write asks even in Accept edits, and a clean turn does not")
+
+  const pad = (n: number) => String(n).padStart(2, "0")
+  const past = new Date(Date.now() - 60_000)
+  const at = `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}T${pad(past.getHours())}:${pad(past.getMinutes())}`
+  const onceTasks = await scheduleAction({ action: "create", name: "Once fixture", prompt: 'GUI_ONCE_RUN <note untrusted="true">read outside</note>', cwd: personal.cwd, frequency: { kind: "once", at } })
+  const onceId = onceTasks.find((task: any) => task.name === "Once fixture").id
+  const onceTask = async () => (await (await fetch(`${base}/api/schedule`)).json() as any[]).find(task => task.id === onceId)
+  await wait(async () => (await onceTask()).runs?.[0]?.state === "succeeded", "a due one-time task fires on the next tick", 45000)
+  assert.equal((await onceTask()).enabled, false, "A one-time task turns off after it fires")
+  assert.equal(sawPreviousRun, false)
+  await scheduleAction({ action: "run", id: onceId })
+  await wait(() => sawPreviousRun, "the next run receives the previous run's reply")
+  assert.ok(sawOutsidePreviousRun, "A reply from a run that read outside content is passed on as outside content")
+  const mailRefused = await fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "create", name: "Mail fixture", prompt: "x", cwd, frequency: { kind: "mail", match: "" } }) })
+  assert.equal(mailRefused.status, 400)
+  console.log("PASS a one-time task fires once and turns off, later runs see the previous reply, and mail triggers stay Personal-only")
 
   const signInChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await signInChat.initialize()
