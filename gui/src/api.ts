@@ -416,6 +416,7 @@ export interface PersonalConnectorsState {
   mcpServers: PersonalMcpServerSummary[]
   browserSites: string[]
   scheduleActions: string[]
+  toolAccess: Record<string, "allow" | "deny">
 }
 
 export type PersonalConnectorsRequest =
@@ -426,6 +427,7 @@ export type PersonalConnectorsRequest =
   | { action: "remove-mcp"; name: string }
   | { action: "remove-site"; site: string }
   | { action: "remove-schedule-action"; name: string }
+  | { action: "set-tool-action"; name: string; access: "allow" | "ask" | "deny" }
 
 export async function fetchPersonalConnectors(): Promise<PersonalConnectorsState> {
   const response = await fetch("/api/personal/connectors")

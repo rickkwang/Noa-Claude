@@ -4,6 +4,7 @@ import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "./personal"
+import { personalToolAction, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
   captureTree,
@@ -721,16 +722,19 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     ...extraTools.map((item) => item.server),
   ])]
   for (const serverName of mcpServerNames) args.push("--allowedTools", `mcp__${serverName}`)
+  const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
   // A respawn keeps the mode the session was in; only start-safe modes are restored, never bypass.
+  // Personal chats have no modes: their own folder is editable and every other action asks through Personal approvals.
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
-  const startMode = lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
+  const startMode = personalWorkspace ? "acceptEdits" : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   if (opts.model) args.push("--model", opts.model)
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
-  const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
-    args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList")
+    // Mac apps are reached only through their connectors, so a shell script cannot get around their settings.
+    args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "Bash(osascript:*)")
+    args.push("--allowedTools", "WebFetch")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }
@@ -941,6 +945,21 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
+    }
+    // Personal runs answer the CLI's own permission requests with Personal approvals, so one card, one "Always allow" list
+    // and the Activity log cover every action.
+    const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown> } : undefined
+    if (current.personal && message.type === "control_request" && toolRequest && toolRequest.tool_name !== "AskUserQuestion") {
+      const { tool_name, input } = toolRequest
+      const { action, title } = personalToolAction(tool_name)
+      const access = readToolAccess()[action]
+      const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
+      if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
+      const preapproved = access === "allow"
+      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved, preapproved }).then(
+        ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
+        (error) => answer({ behavior: "deny", message: (error as Error).message }),
+      )
     }
     if (message.type === "system" && message.subtype === "init") current.sessionId = message.session_id
     if (message.type === "control_request") setRunWaiting(current, message.request_id, { kind: waitKind(message.request), text: waitText(message.request) })
@@ -1193,6 +1212,8 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
         write(run, message)
       }
     }
+  } else if (run.personal && message.type === "control_request" && message.request.subtype === "set_permission_mode") {
+    ws.send(JSON.stringify({ kind: "agent", message: { type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "Personal chats have no permission modes. Choose what runs without asking in Connectors." } } }))
   } else {
     if (message.type === "control_request" && message.request.subtype === "set_model" && typeof (message.request as { model?: unknown }).model === "string") {
       run.model = (message.request as { model: string }).model

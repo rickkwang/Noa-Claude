@@ -241,6 +241,7 @@ function buildMacPrompt(cfg: MacConnectorConfig): string {
     if (parts.length) lines.push(`- ${title} (${parts.join(", ")})`)
   }
   lines.push("The app asks the user for approval itself when a setting requires it. Still confirm details in chat before creating or changing anything the user did not clearly ask for.")
+  lines.push("Reach these apps only through these tools, never with shell commands or scripts. If an action you need is missing, tell the user they can turn it on in Profile → Connectors; don't look for another way in.")
   return lines.join("\n")
 }
 

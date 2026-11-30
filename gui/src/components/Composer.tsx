@@ -1144,28 +1144,31 @@ export const Composer = memo(function Composer({
               />
             ) : undefined}
           />
-          <Picker
-            hideChevron
-            label={
-              <>
-                <span className="noa-agent-mode-label">{currentMode?.label ?? "Permissions"}</span>
-              </>
-            }
-            ariaLabel={currentMode?.label ?? "Permissions"}
-            compactPadding
-            disabled={modelDisabled}
-            tone={mode === "bypassPermissions" ? "danger" : undefined}
-            items={permissionModes.map((m) => ({
-              key: m.value,
-              title: m.label,
-              description: modeUnavailable(m.value) ? "Not available for the selected model" : m.description,
-              active: m.value === mode,
-              disabled: modeUnavailable(m.value),
-              danger: m.value === "bypassPermissions",
-              onSelect: () => void selectMode(m.value),
-            }))}
-            menuTitle="Permissions · this session"
-          />
+          {/* Personal chats choose what runs without asking in Connectors, not with a session mode. */}
+          {!personalMode && (
+            <Picker
+              hideChevron
+              label={
+                <>
+                  <span className="noa-agent-mode-label">{currentMode?.label ?? "Permissions"}</span>
+                </>
+              }
+              ariaLabel={currentMode?.label ?? "Permissions"}
+              compactPadding
+              disabled={modelDisabled}
+              tone={mode === "bypassPermissions" ? "danger" : undefined}
+              items={permissionModes.map((m) => ({
+                key: m.value,
+                title: m.label,
+                description: modeUnavailable(m.value) ? "Not available for the selected model" : m.description,
+                active: m.value === mode,
+                disabled: modeUnavailable(m.value),
+                danger: m.value === "bypassPermissions",
+                onSelect: () => void selectMode(m.value),
+              }))}
+              menuTitle="Permissions · this session"
+            />
+          )}
           {/* A new task has only the baseline prompt, whose sliver reads as a loading spinner. */}
           {contextUsage && !newTask && (
             <span

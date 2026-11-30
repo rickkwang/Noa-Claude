@@ -27,12 +27,15 @@ describe("personalConnectors & personalMac", () => {
 
   test("connector access defaults, legacy booleans, and saved action approvals", () => {
     const initial = getPersonalConnectorsState()
-    expect(initial.mac.calendar).toEqual({ read: "allow", write: "off", allowedActions: [] })
-    expect(initial.mac.mail).toEqual({ read: "off", draft: "off", allowedActions: [] })
+    expect(initial.mac.calendar).toEqual({ read: "allow", write: "ask", allowedActions: [] })
+    expect(initial.mac.mail).toEqual({ read: "off", draft: "ask", allowedActions: [] })
     expect(initial.mcpServers).toEqual([])
     expect(personalMcpConfigPath()).toBeUndefined()
 
-    // Booleans from earlier configs: an enabled read ran freely, an enabled write asked every time.
+    // Booleans from earlier configs: an enabled read ran freely, and any write asks.
+    ensurePersonalWorkspace()
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, "personal", "connectors.json"), JSON.stringify({ mac: { reminders: { read: true, write: false } } }))
+    expect(getPersonalConnectorsState().mac.reminders).toEqual({ read: "allow", write: "ask", allowedActions: [] })
     expect(personalConnectorsAction({ action: "set-mac", connector: "mail", patch: { read: true, draft: true } }).status).toBe(200)
     expect(getPersonalConnectorsState().mac.mail).toEqual({ read: "allow", draft: "ask", allowedActions: [] })
     expect(personalConnectorsAction({ action: "set-mac", connector: "constructor", patch: { read: "allow" } }).status).toBe(400)
@@ -98,7 +101,7 @@ describe("personalConnectors & personalMac", () => {
     const cfg = getPersonalConnectorsState().mac
     const darwinNames = enabledMacTools(cfg, "darwin").map((t) => t.name)
     expect(darwinNames).toContain("mac_calendar_list_events")
-    expect(darwinNames).not.toContain("mac_calendar_create_event")
+    expect(darwinNames).toContain("mac_calendar_create_event")
     expect(darwinNames).not.toContain("mac_mail_list")
     expect(darwinNames).not.toContain("obsidian_search")
 

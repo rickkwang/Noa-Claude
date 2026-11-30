@@ -150,10 +150,16 @@ const provider = Bun.serve({
       : !hasResult && JSON.stringify(last).includes("GUI_SEARCH_CHATS")
         ? { type: "tool_use", id: `search_${calls}`, name: "mcp__personal_agent__search_chats", input: { query: "gui_vault_write_one" } }
         : undefined
+    const bashMarker = JSON.stringify(last).match(/GUI_PERSONAL_BASH_(\w+)/)?.[1]
+    const personalBash = !hasResult && bashMarker
+      ? { type: "tool_use", id: `pbash_${calls}`, name: "Bash", input: bashMarker === "OSASCRIPT"
+          ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
+          : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
+      : undefined
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? signIn ?? (mcp
+    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? personalBash ?? signIn ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -488,15 +494,14 @@ try {
   assert.equal(personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length, 1)
   console.log("PASS the Personal browser asks per site and Always allow opens later pages on that site directly")
 
-  await personalChat.request({ subtype: "set_permission_mode", mode: "plan" })
   done = await browserTurn("GUI_BROWSER_OPEN_OTHER")
-  await wait(() => !!siteApproval("Open a page on other.test?"), "Plan mode still asks to open a page")
+  await wait(() => !!siteApproval("Open a page on other.test?"), "another site asks to open a page")
   personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on other.test?").message.request_id, response: { behavior: "deny", message: "Not now" } } })
   await wait(done, "the denied page returns to the agent")
   assert.equal(opened.length, 2)
   const removed = await (await fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "remove-site", site: "https://site.test" }) })).json() as any
   assert.deepEqual(removed.browserSites, [])
-  console.log("PASS Plan mode can ask to open a page, a denial opens nothing, and an allowed site can be removed")
+  console.log("PASS a denied page opens nothing, and an allowed site can be removed")
 
   const chatRequests = personalRequests.slice(requestsBefore)
   assert.ok(chatRequests.length >= 3)
@@ -533,13 +538,41 @@ try {
   await wait(vaultDone, "a saved write approval runs without asking")
   assert.equal(noteText(), "TWO")
   assert.equal(vaultApprovals().length, 1)
-  await vaultChat.request({ subtype: "set_permission_mode", mode: "plan" })
-  vaultDone = vaultTurn("GUI_VAULT_WRITE_THREE")
-  await wait(vaultDone, "Plan mode refuses a saved write")
-  assert.equal(noteText(), "TWO")
-  assert.equal(vaultApprovals().length, 1)
+  console.log("PASS Always allow on a connector write saves that action")
+
+  // Personal chats have no permission modes; the agent's own commands ask through the same cards and Activity list.
+  const modeId = crypto.randomUUID()
+  vaultChat.send({ type: "control_request", request_id: modeId, request: { subtype: "set_permission_mode", mode: "bypassPermissions" } })
+  await wait(() => vaultChat.events.some(e => e.kind === "agent" && e.message.type === "control_response" && e.message.response.request_id === modeId), "the mode change is answered")
+  assert.equal((vaultChat.events.find(e => e.kind === "agent" && e.message.type === "control_response" && e.message.response.request_id === modeId) as any).message.response.subtype, "error")
+  const commandCards = () => vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Run a command?") as any[]
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_ONE")
+  await wait(() => commandCards().length === 1, "a Personal command asks with a Personal card")
+  assert.equal(existsSync(join(directory, "bash-ONE")), false)
+  assert.equal(commandCards()[0].message.request.permission_suggestions?.length, 1, "The command card offers Always allow")
+  vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: commandCards()[0].message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: commandCards()[0].message.request.permission_suggestions } } })
+  await wait(vaultDone, "the approved command runs")
+  assert.ok(existsSync(join(directory, "bash-ONE")))
+  assert.deepEqual((await connectorsState()).toolAccess, { commands: "allow" })
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_TWO")
+  await wait(vaultDone, "an always-allowed command runs")
+  assert.ok(existsSync(join(directory, "bash-TWO")))
+  assert.equal(commandCards().length, 1)
+  const commandActivity = (await (await fetch(`${base}/api/personal/activity`)).json() as any[]).slice(0, 2)
+  assert.deepEqual(commandActivity.map((entry) => [entry.title, entry.outcome]), [["Run a command?", "auto"], ["Run a command?", "approved"]])
+  assert.match(commandActivity[0].detail, /command: touch .*bash-TWO/, "Activity shows which command ran")
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_OSASCRIPT")
+  await wait(vaultDone, "a Mac app script is refused")
+  assert.equal(commandCards().length, 1, "Scripting a Mac app is refused even with commands always allowed")
+  assert.match(JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /denied|not allowed|permission/i)
+  assert.deepEqual((await (await connectors({ action: "set-tool-action", name: "commands", access: "deny" })).json() as any).toolAccess, { commands: "deny" })
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_THREE")
+  await wait(vaultDone, "an always-denied command is refused")
+  assert.equal(existsSync(join(directory, "bash-THREE")), false)
+  assert.equal(commandCards().length, 1, "Always deny refuses without a card")
+  assert.deepEqual((await (await connectors({ action: "set-tool-action", name: "commands", access: "ask" })).json() as any).toolAccess, {})
   vaultChat.socket.close()
-  console.log("PASS Always allow on a connector write saves that action, and Plan mode still refuses it")
+  console.log("PASS Personal has no permission modes; its commands follow Always allow, Ask or Always deny, are logged with the command, and cannot script Mac apps")
 
   // A side chat reaches the user through the Main chat, where a saved Always allow still applies.
   const mainSession = (await (await fetch(`${base}/api/personal/main-session`)).json() as { sessionId: string }).sessionId
@@ -603,12 +636,8 @@ try {
   await wait(signInDone, "a login set to use automatically signs in without asking")
   assert.deepEqual(signedIn, ["login-1", "login-1"])
   assert.equal(signInCards().length, 1)
-  await signInChat.request({ subtype: "set_permission_mode", mode: "plan" })
-  signInDone = signInTurn()
-  await wait(signInDone, "Plan mode refuses a sign-in")
-  assert.equal(signedIn.length, 2)
   signInChat.socket.close()
-  console.log("PASS signing in with a saved login asks per its setting, Always allow switches it to automatic, and Plan mode refuses it")
+  console.log("PASS signing in with a saved login asks per its setting, and Always allow switches it to automatic")
 
   const memoryFolder = join(personal.cwd, "memory")
   const memoryApi = (extra = "", init?: RequestInit) => fetch(`${base}/api/memory?cwd=${encodeURIComponent(personal.cwd)}${extra}`, init)

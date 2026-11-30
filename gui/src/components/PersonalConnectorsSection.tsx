@@ -7,7 +7,7 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Trash2 } from "../lib/icons"
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Terminal, Trash2 } from "../lib/icons"
 import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
 import { Segmented, Select, type SelectOption, actionButton, fieldInput, primaryButton } from "./settings/controls"
@@ -17,6 +17,18 @@ const SCHEDULE_ACTION_LABELS: Record<string, string> = {
   update_scheduled_task: "Change tasks",
   delete_scheduled_task: "Delete tasks",
 }
+
+// The agent's own tools, by the action an approval card's "Always allow" saves.
+const TOOL_ACTIONS: [name: string, label: string, Icon: typeof Terminal][] = [
+  ["commands", "Run commands", Terminal],
+  ["files", "Change files", FileText],
+  ["reading", "Read files", Folder],
+]
+const TOOL_ACCESS: SelectOption[] = [
+  ["allow", "Always allow"],
+  ["ask", "Ask every time"],
+  ["deny", "Always deny"],
+]
 
 const MCP_PRESETS = [
   { id: "notion", label: "Notion", name: "notion", type: "http" as const, url: "https://mcp.notion.com/mcp" },
@@ -522,6 +534,34 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
                 aria-label={`Remove ${site}`}
                 title={`Remove ${site}`}
                 onClick={() => void mutate({ action: "remove-site", site })}
+                className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+        </ConnectorCard>
+      )}
+
+      {state && (
+        <ConnectorCard title="Agent actions">
+          {TOOL_ACTIONS.map(([name, label, Icon]) => (
+            <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+              <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label}</span>
+              <Select compact value={state.toolAccess[name] ?? "ask"} options={TOOL_ACCESS} disabled={busy} label={`${label} access`} onChange={(next) => void mutate({ action: "set-tool-action", name, access: next as "allow" | "ask" | "deny" })} />
+            </div>
+          ))}
+          {Object.entries(state.toolAccess).filter(([name]) => !TOOL_ACTIONS.some(([known]) => known === name)).map(([name, access]) => (
+            <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+              <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{name} · {access === "allow" ? "always allowed" : "always denied"}</span>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`Ask before using ${name}`}
+                title="Ask first again"
+                onClick={() => void mutate({ action: "set-tool-action", name, access: "ask" })}
                 className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
               >
                 <Trash2 size={13} />

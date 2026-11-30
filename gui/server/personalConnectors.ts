@@ -6,6 +6,8 @@ import { ensurePersonalWorkspace, personalDir } from "./personal"
 
 // "allow" runs without asking, "ask" asks every time, "off" hides the tools.
 export type ConnectorAccess = "allow" | "ask" | "off"
+// The agent's own tools: saved "allow" or "deny"; anything unsaved asks.
+export type ToolAccess = "allow" | "deny"
 // Write actions the user chose "Always allow" for on an approval card; changing write access clears them.
 type Saved = { allowedActions: string[] }
 
@@ -42,14 +44,15 @@ export interface PersonalConnectorsState {
   mcpServers: PersonalMcpServerSummary[]
   browserSites: string[]
   scheduleActions: string[]
+  toolAccess: Record<string, ToolAccess>
 }
 
 const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
-  calendar: { read: "allow", write: "off", allowedActions: [] },
-  reminders: { read: "allow", write: "off", allowedActions: [] },
-  notes: { read: "allow", write: "off", allowedActions: [] },
-  mail: { read: "off", draft: "off", allowedActions: [] },
-  obsidian: { read: "off", write: "off", vaultPath: "", allowedActions: [] },
+  calendar: { read: "allow", write: "ask", allowedActions: [] },
+  reminders: { read: "allow", write: "ask", allowedActions: [] },
+  notes: { read: "allow", write: "ask", allowedActions: [] },
+  mail: { read: "off", draft: "ask", allowedActions: [] },
+  obsidian: { read: "off", write: "ask", vaultPath: "", allowedActions: [] },
 }
 
 const MCP_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/
@@ -70,10 +73,10 @@ export function expandHomePath(raw: string): string {
   return resolve(trimmed)
 }
 
-// Earlier configs stored booleans: an enabled read ran freely, an enabled write asked every time.
-function asAccess(value: unknown, fallback: ConnectorAccess, legacyOn: ConnectorAccess): ConnectorAccess {
+// Earlier configs stored booleans: an enabled read ran freely, and any write asks, since writes were once off by default.
+function asAccess(value: unknown, fallback: ConnectorAccess, legacyOn: ConnectorAccess, legacyOff: ConnectorAccess = "off"): ConnectorAccess {
   if (value === "allow" || value === "ask" || value === "off") return value
-  if (typeof value === "boolean") return value ? legacyOn : "off"
+  if (typeof value === "boolean") return value ? legacyOn : legacyOff
   return fallback
 }
 
@@ -94,7 +97,7 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   const obsidian = sub("obsidian")
   const pair = (sub: Record<string, unknown>, key: "calendar" | "reminders" | "notes") => ({
     read: asAccess(sub.read, DEFAULT_MAC_CONNECTORS[key].read, "allow"),
-    write: asAccess(sub.write, DEFAULT_MAC_CONNECTORS[key].write, "ask"),
+    write: asAccess(sub.write, DEFAULT_MAC_CONNECTORS[key].write, "ask", "ask"),
     allowedActions: asActions(sub.allowedActions),
   })
   return {
@@ -103,12 +106,12 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
     notes: pair(notes, "notes"),
     mail: {
       read: asAccess(mail.read, DEFAULT_MAC_CONNECTORS.mail.read, "allow"),
-      draft: asAccess(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft, "ask"),
+      draft: asAccess(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft, "ask", "ask"),
       allowedActions: asActions(mail.allowedActions),
     },
     obsidian: {
       read: asAccess(obsidian.read, DEFAULT_MAC_CONNECTORS.obsidian.read, "allow"),
-      write: asAccess(obsidian.write, DEFAULT_MAC_CONNECTORS.obsidian.write, "ask"),
+      write: asAccess(obsidian.write, DEFAULT_MAC_CONNECTORS.obsidian.write, "ask", "ask"),
       vaultPath: typeof obsidian.vaultPath === "string" ? obsidian.vaultPath.trim() : "",
       allowedActions: asActions(obsidian.allowedActions),
     },
@@ -168,6 +171,32 @@ export function readScheduleActions(): string[] {
 
 export function allowScheduleAction(action: string): void {
   writeConnectorsFile({ schedule: { allowedActions: [...new Set([...readScheduleActions(), action])] } })
+}
+
+// The agent's own tools (commands, files) in Personal chats, grouped into the actions an "Always allow" covers.
+const TOOL_ACTIONS: Record<string, [action: string, title: string]> = {
+  Bash: ["commands", "Run a command?"],
+  Edit: ["files", "Change a file?"],
+  Write: ["files", "Change a file?"],
+  NotebookEdit: ["files", "Change a file?"],
+  Read: ["reading", "Read a file?"],
+  Glob: ["reading", "Read a file?"],
+  Grep: ["reading", "Read a file?"],
+}
+export function personalToolAction(tool: string): { action: string; title: string } {
+  const [action, title] = TOOL_ACTIONS[tool] ?? [tool, `Use ${tool}?`]
+  return { action, title }
+}
+
+export function readToolAccess(): Record<string, ToolAccess> {
+  const access = (readConnectorsFile().tools as { access?: unknown } | undefined)?.access
+  if (!access || typeof access !== "object" || Array.isArray(access)) return {}
+  return Object.fromEntries(Object.entries(access).filter((entry): entry is [string, ToolAccess] => entry[1] === "allow" || entry[1] === "deny"))
+}
+
+export function setToolAccess(action: string, access: ToolAccess | "ask"): void {
+  const { [action]: _, ...rest } = readToolAccess()
+  writeConnectorsFile({ tools: { access: access === "ask" ? rest : { ...rest, [action]: access } } })
 }
 
 export function allowBrowserSite(origin: string): void {
@@ -238,6 +267,7 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     mcpServers,
     browserSites: readBrowserSites(),
     scheduleActions: readScheduleActions(),
+    toolAccess: readToolAccess(),
   }
 }
 
@@ -313,6 +343,13 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
 
   if (action === "remove-schedule-action") {
     writeConnectorsFile({ schedule: { allowedActions: readScheduleActions().filter((item) => item !== body.name) } })
+    return { status: 200, body: getPersonalConnectorsState() }
+  }
+
+  if (action === "set-tool-action") {
+    const name = typeof body.name === "string" ? body.name : ""
+    if (!name || !["allow", "ask", "deny"].includes(String(body.access))) return { status: 400, body: { error: "Expected an action name and access." } }
+    setToolAccess(name, body.access as ToolAccess | "ask")
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

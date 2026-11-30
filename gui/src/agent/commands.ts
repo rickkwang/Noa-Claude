@@ -122,6 +122,8 @@ const PERSONAL_HIDDEN_COMMANDS = new Set([
   "ide",
   "init",
   "install-github-app",
+  "permissions",
+  "plan",
   "plugin",
   "pr-comments",
   "pr_comments",
