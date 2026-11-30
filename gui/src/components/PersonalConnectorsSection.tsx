@@ -12,6 +12,12 @@ import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
 import { Segmented, Select, type SelectOption, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
+const SCHEDULE_ACTION_LABELS: Record<string, string> = {
+  create_scheduled_task: "Create tasks",
+  update_scheduled_task: "Change tasks",
+  delete_scheduled_task: "Delete tasks",
+}
+
 const MCP_PRESETS = [
   { id: "notion", label: "Notion", name: "notion", type: "http" as const, url: "https://mcp.notion.com/mcp" },
   { id: "linear", label: "Linear", name: "linear", type: "http" as const, url: "https://mcp.linear.app/mcp" },
@@ -522,6 +528,30 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
               </button>
             </div>
           ))}
+        </ConnectorCard>
+      )}
+
+      {!!state?.scheduleActions.length && (
+        <ConnectorCard title="Scheduled tasks">
+          {state.scheduleActions.map((name) => {
+            const label = SCHEDULE_ACTION_LABELS[name] ?? name
+            return (
+              <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+                <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
+                <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label} without asking</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Ask before ${label.toLowerCase()}`}
+                  title="Ask first again"
+                  onClick={() => void mutate({ action: "remove-schedule-action", name })}
+                  className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            )
+          })}
         </ConnectorCard>
       )}
 

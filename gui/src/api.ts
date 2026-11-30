@@ -415,6 +415,7 @@ export interface PersonalConnectorsState {
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
   browserSites: string[]
+  scheduleActions: string[]
 }
 
 export type PersonalConnectorsRequest =
@@ -424,6 +425,7 @@ export type PersonalConnectorsRequest =
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
   | { action: "remove-mcp"; name: string }
   | { action: "remove-site"; site: string }
+  | { action: "remove-schedule-action"; name: string }
 
 export async function fetchPersonalConnectors(): Promise<PersonalConnectorsState> {
   const response = await fetch("/api/personal/connectors")

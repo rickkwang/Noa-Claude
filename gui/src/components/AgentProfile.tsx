@@ -435,7 +435,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     ))}
                   </Group>
                   <p className="px-[13px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
-                    After a turn reads a web page, email, calendar invite or another outside source, changes ask first even if you chose Always allow.
+                    Actions you chose Always allow for run without asking. Remove them in Connectors to be asked again.
                   </p>
                 </div>
               ) : (

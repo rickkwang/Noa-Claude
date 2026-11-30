@@ -41,6 +41,7 @@ export interface PersonalConnectorsState {
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
   browserSites: string[]
+  scheduleActions: string[]
 }
 
 const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
@@ -157,6 +158,18 @@ export function rememberMacApproval(connector: keyof MacConnectorConfig, kind: "
   writeMacConnectors(current)
 }
 
+// Scheduled-task tools the user chose "Always allow" for, so the agent creates, changes or deletes tasks without asking.
+const SCHEDULE_ACTIONS = ["create_scheduled_task", "update_scheduled_task", "delete_scheduled_task"]
+export function readScheduleActions(): string[] {
+  const schedule = readConnectorsFile().schedule as { allowedActions?: unknown } | undefined
+  const actions = Array.isArray(schedule?.allowedActions) ? schedule.allowedActions : []
+  return SCHEDULE_ACTIONS.filter((action) => actions.includes(action))
+}
+
+export function allowScheduleAction(action: string): void {
+  writeConnectorsFile({ schedule: { allowedActions: [...new Set([...readScheduleActions(), action])] } })
+}
+
 export function allowBrowserSite(origin: string): void {
   writeConnectorsFile({ browser: { allowedSites: [...new Set([...readBrowserSites(), origin])].sort() } })
 }
@@ -224,6 +237,7 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     mac,
     mcpServers,
     browserSites: readBrowserSites(),
+    scheduleActions: readScheduleActions(),
   }
 }
 
@@ -294,6 +308,11 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
   if (action === "remove-site") {
     const site = typeof body.site === "string" ? body.site : ""
     writeConnectorsFile({ browser: { allowedSites: readBrowserSites().filter((item) => item !== site) } })
+    return { status: 200, body: getPersonalConnectorsState() }
+  }
+
+  if (action === "remove-schedule-action") {
+    writeConnectorsFile({ schedule: { allowedActions: readScheduleActions().filter((item) => item !== body.name) } })
     return { status: 200, body: getPersonalConnectorsState() }
   }
 
