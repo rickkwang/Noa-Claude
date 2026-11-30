@@ -517,6 +517,7 @@ export type HistoryItem =
   | {
       kind: "agent"
       messageId?: string
+      at?: number
       message: AgentMessage
     }
 
@@ -747,7 +748,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
 
     if (entry.type === "system" && entry.subtype === "local_command" && entry.content) {
       const output = entry.content.match(/^<local-command-(?:stdout|stderr)>([\s\S]*?)<\/local-command-(?:stdout|stderr)>$/)?.[1]
-      if (output && !(entry.parentUuid && guiCommandIds.has(entry.parentUuid))) items.push({ kind: "agent", message: { type: "assistant", message: { content: [{ type: "text", text: output }] }, parent_tool_use_id: null } })
+      if (output && !(entry.parentUuid && guiCommandIds.has(entry.parentUuid))) items.push({ kind: "agent", at: entryTime(entry), message: { type: "assistant", message: { content: [{ type: "text", text: output }] }, parent_tool_use_id: null } })
       else if (entry.content.startsWith("/") && !isGuiCommandEntry(entry)) {
         if (currentUserMessageId === undefined) turnNumber++
         currentUserMessageId = entry.uuid ?? currentUserMessageId
@@ -775,10 +776,12 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       if (last?.kind === "agent" && last.message.type === "assistant" && messageId && last.messageId === messageId) {
         const content = last.message.message.content
         content.push(...blocks)
+        last.at = entryTime(entry) ?? last.at
       } else {
         items.push({
           kind: "agent",
           messageId,
+          at: entryTime(entry),
           message: { type: "assistant", message: { content: [...blocks] }, parent_tool_use_id: null },
         })
       }
@@ -799,7 +802,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       // A finished /compact already shows as its boundary.
       const last = items.at(-1)
       if (commandOutput[1] === "stdout" && last?.kind === "user" && /^\/compact(?:\s|$)/.test(last.text)) continue
-      items.push({ kind: "agent", message: { type: "assistant", message: { content: [{ type: "text", text: commandOutput[2] }] }, parent_tool_use_id: null } })
+      items.push({ kind: "agent", at: entryTime(entry), message: { type: "assistant", message: { content: [{ type: "text", text: commandOutput[2] }] }, parent_tool_use_id: null } })
       continue
     }
 
@@ -825,6 +828,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       }
       items.push({
         kind: "agent",
+        at: entryTime(entry),
         message: {
           type: "user",
           message: {

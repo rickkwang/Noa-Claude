@@ -247,7 +247,7 @@ export type Envelope =
   | { kind: "history"; items: HistoryItem[]; before?: number; prepend?: boolean }
   | { kind: "user"; id: string; content: UserContent; at?: number }
   | { kind: "queue"; messages: QueuedMessage[]; paused?: boolean }
-  | { kind: "agent"; message: AgentMessage }
+  | { kind: "agent"; message: AgentMessage; at?: number }
   | { kind: "turn-diff"; diff: TurnDiff; updateOnly?: boolean }
   // While a turn runs, the bridge streams its diff so the composer can show a
   // live summary above it.
@@ -320,5 +320,6 @@ export type HistoryItem =
   | {
       kind: "agent"
       messageId?: string
+      at?: number
       message: AgentMessage
     }

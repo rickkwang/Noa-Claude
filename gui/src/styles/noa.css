@@ -1666,11 +1666,21 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 /* Floating composer: the page colour ramps in over 32px above the card so text dissolves instead of being cut.
    Its bottom-left corner is clipped to the surface's radius so the sidebar corner notch stays visible, and it
    starts half a pixel in so it does not paint over the surface's left hairline. */
-/* Transcript padding is 20px; the composer adds 12px inside its 8px inset. */
+/* Coding aligns reply text with the composer text. Personal aligns the bubble edges with the input card. */
 .noa-conversation-column { width: calc(100% - 32px); margin-inline: auto; }
-.noa-composer-column { padding-inline: 8px; }
-.noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: 0.5px; padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
+.noa-transcript-column { padding-inline: var(--noa-conversation-padding, 20px); }
+.noa-composer-column { padding-inline: var(--noa-conversation-padding, 8px); }
+.noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: var(--noa-conversation-edge-inset, 0.5px); padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
+[data-personal-conversation] {
+  --noa-conversation-padding: 8px;
+  --noa-conversation-edge-inset: 0.5px;
+}
+[data-personal-conversation] .noa-agent-scroll[data-personal-chat] { padding-left: var(--noa-conversation-edge-inset); }
+[data-personal-conversation] > .noa-conversation-footer-flow {
+  margin-left: var(--noa-conversation-edge-inset);
+  margin-right: var(--noa-scrollbar-strip);
+}
 /* Loading shimmer: a stable base with a narrow highlight band that sweeps on a cadence. */
 .noa-shimmer {
   --noa-shimmer-foreground: color-mix(in srgb, var(--text-primary, #2D2D2B) 60%, transparent);
@@ -2026,6 +2036,62 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-user-message-bubble .noa-output-markdown > :is(ul, ol) > li + li { margin-top: .5em; }
 .noa-user-message-bubble .noa-output-markdown li > :is(ul, ol) { margin-block: .25em; }
 .noa-user-message-bubble .noa-output-markdown li::marker { font-weight: normal; }
+
+[data-personal-chat] {
+  --personal-sent-fill: #2173e6;
+  --personal-sent-text: #fff;
+  --personal-received-fill: color-mix(in srgb, var(--surface-page) 96%, black);
+  --personal-received-text: #1f1f1f;
+  --personal-action-text: #727272;
+}
+[data-theme="dark"] [data-personal-chat] {
+  --personal-sent-fill: #3275d5;
+  --personal-received-fill: color-mix(in srgb, var(--surface-page) 91%, white);
+  --personal-received-text: #f0f0f0;
+  --personal-action-text: #b2b2b2;
+}
+[data-personal-chat] .noa-user-message-bubble,
+.noa-personal-received {
+  border-radius: 20px;
+  padding: 8px 12px;
+}
+[data-personal-chat] .noa-user-message-bubble {
+  max-width: min(85%, 768px);
+  color: var(--personal-sent-text);
+  background: var(--personal-sent-fill);
+  --text-primary: var(--personal-sent-text);
+  --accent-color: var(--personal-sent-text);
+}
+[data-personal-chat] .noa-user-message-bubble[data-join-above] { border-start-end-radius: 8px; }
+[data-personal-chat] .noa-user-message-bubble[data-join-below] { border-end-end-radius: 8px; }
+[data-personal-chat] .noa-user-message-bubble > .noa-output-markdown,
+.noa-personal-received > .noa-output-markdown {
+  --font-text-md-line-height: calc(var(--font-text-md-size) * 22 / 14);
+}
+.noa-personal-reply { max-width: min(85%, 768px); }
+.noa-personal-received {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  background: var(--personal-received-fill);
+  --text-primary: var(--personal-received-text);
+}
+.noa-personal-reply .noa-personal-received + .noa-personal-received { border-start-start-radius: 8px; }
+.noa-personal-reply .noa-personal-received:has(+ .noa-personal-received) { border-end-start-radius: 8px; }
+[data-personal-chat] .noa-conversation-column { row-gap: 8px; }
+.noa-personal-reply > .noa-message-actions {
+  margin: 4px 0 0;
+  gap: 2px;
+}
+.noa-personal-reply > .noa-message-actions button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--personal-action-text);
+}
+.noa-personal-reply > .noa-message-actions button:is(:hover, :focus-visible) {
+  color: var(--text-primary);
+}
 
 /* Conversation Markdown, scaled to Noa's chat font. */
 .noa-output-markdown {

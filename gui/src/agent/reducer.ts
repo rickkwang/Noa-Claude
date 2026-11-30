@@ -37,6 +37,7 @@ export type ToolBlock = {
   interrupted?: boolean
   startedAt?: number
   endedAt?: number
+  sentAt?: number
 }
 
 type CompactionBlock = { kind: "compaction"; status: "running" | "done" | "stopped" | "unknown"; startedAt?: number; trigger?: "manual" | "auto" }
@@ -50,7 +51,7 @@ export type Block =
   | RetryBlock
   | SubagentBlock
   // startedAt marks text produced in this session; history and replays carry none.
-  | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number }
+  | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number }
   | { kind: "thinking"; text: string; done: boolean; startedAt?: number; streamIndex?: number }
   | ToolBlock
 
@@ -63,7 +64,7 @@ export type Turn =
       streaming: boolean
       messageId?: string
       stoppedStreamIndex?: number
-      pendingAssistant?: { content: ContentBlock[]; messageId: string }
+      pendingAssistant?: { content: ContentBlock[]; messageId: string; at?: number }
       startedAt?: number
       durationMs?: number
       interrupted?: boolean
@@ -140,6 +141,8 @@ export interface AgentState {
   // Result of an Undo/Reapply request, shown in a dialog.
   diffAction?: { turnIndex: number; action: "undo" | "reapply"; result: TurnDiffActionResult; id: number }
   busy: boolean
+  // The first prompt of the live run, which can also contain steering messages.
+  activePromptId?: string
   stopping?: boolean
   elicitations: (ElicitationRequest & { requestId: string; completed?: boolean })[]
   tasks: AgentTask[]
@@ -177,7 +180,7 @@ type Action =
   | { type: "turn-diff-live"; diff: TurnDiff }
   | { type: "turn-diff-action"; turnIndex: number; action: "undo" | "reapply"; result: TurnDiffActionResult }
   | { type: "diff-action-clear" }
-  | { type: "agent"; message: AgentMessage }
+  | { type: "agent"; message: AgentMessage; at?: number }
   | { type: "control"; payload: ControlPayload }
   | { type: "model-set"; model: string }
   | { type: "provider-pending"; pending: boolean }
@@ -228,7 +231,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
         // A rewind marker stands on its own after the reply it follows, outside that reply's activity group.
         else if (item.kind === "rewind") restored = { ...restored, turns: [...restored.turns, { role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "rewind", filesRestored: item.filesRestored, at: item.at }] }] }
         else if (item.kind === "turn-diff") restored = reducer(restored, { type: "turn-diff", diff: item.diff })
-        else restored = reducer(restored, { type: "agent", message: item.message })
+        else restored = reducer(restored, { type: "agent", message: item.message, at: item.at })
       }
       let turns = settlePending(restored.turns, "unknown").map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
       const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown") }))
@@ -293,7 +296,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "exit": {
       const unfinished = state.busy || state.turns.some(t => t.role === "assistant" && (t.streaming || t.blocks.some(b => b.kind === "tool" && (b.status === "running" || b.status === "unknown"))))
       const error = unfinished && !state.stopping ? `Agent exited before completing this turn (code ${action.code ?? "unknown"}).` : undefined
-      return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
+      return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, activePromptId: undefined, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
         turns: unfinished ? stampTurn(settlePending(state.turns, "stopped"), undefined, state.stopping, error) : state.turns,
         tasks: state.tasks.map(task => task.status === "running" || task.status === "unknown" ? { ...task, status: "stopped", turns: settlePending(task.turns, "stopped") } : task), error: error ?? state.error }
     }
@@ -309,6 +312,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
         turns,
         tasks: action.status === "closed" ? state.tasks.map(task => task.status === "running" ? { ...task, status: "unknown", turns: settlePending(task.turns, "unknown") } : task) : state.tasks,
         busy: action.status === "closed" ? false : state.busy,
+        activePromptId: action.status === "closed" ? undefined : state.activePromptId,
         stopping: action.status === "closed" ? false : state.stopping,
         liveDiff: action.status === "closed" ? undefined : state.liveDiff,
         permissions: action.status === "closed" ? [] : state.permissions,
@@ -324,6 +328,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
       return {
         ...state,
         busy: true,
+        activePromptId: state.busy ? (state.activePromptId ?? action.id) : action.id,
         stopping: false,
         error: undefined,
         notice: undefined,
@@ -434,15 +439,15 @@ export function reducer(state: AgentState, action: Action): AgentState {
       }
       return { ...state, contextUsage: action.payload.usage, contextLoading: false, contextError: undefined, contextUpdatedAt: Date.now() }
     case "agent":
-      return applyAgentMessage(state, action.message)
+      return applyAgentMessage(state, action.message, action.at)
   }
 }
 
-function applyAgentMessage(state: AgentState, m: AgentMessage): AgentState {
+function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): AgentState {
   if ("parent_tool_use_id" in m && m.parent_tool_use_id) {
     const id = m.parent_tool_use_id
     const task = state.tasks.find((t) => t.id === id || t.toolUseId === id) ?? { id, toolUseId: id, description: "Subagent", status: "running" as const, turns: [] }
-    const child = applyAgentMessage({ ...initialState, turns: task.turns }, { ...m, parent_tool_use_id: null } as AgentMessage)
+    const child = applyAgentMessage({ ...initialState, turns: task.turns }, { ...m, parent_tool_use_id: null } as AgentMessage, at)
     return { ...state, tasks: [...state.tasks.filter((t) => t !== task), { ...task, turns: child.turns }] }
   }
 
@@ -495,7 +500,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage): AgentState {
       if (m.subtype === "compact_boundary") return { ...state, turns: updateCompaction(state.turns, "done", m.compact_metadata.trigger) }
       if (m.subtype === "api_retry") return { ...state, turns: appendNotice(settleRetry(state.turns), { kind: "retry", attempt: m.attempt, maxRetries: m.max_retries, delayMs: m.retry_delay_ms, errorStatus: m.error_status }) }
       if (m.subtype === "status") return { ...state, permissionMode: m.permissionMode ?? state.permissionMode, turns: m.status === "compacting" ? updateCompaction(state.turns, "running") : state.turns }
-      if (m.subtype === "session_state_changed") return { ...state, busy: m.state === "idle" ? false : state.busy, turns: m.state === "idle" ? settlePending(state.turns, "stopped") : state.turns }
+      if (m.subtype === "session_state_changed" && m.state === "idle") return { ...state, busy: false, activePromptId: undefined, turns: settlePending(state.turns, "stopped") }
       if (m.subtype !== "init") return state
       return {
         ...state,
@@ -515,7 +520,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage): AgentState {
       const index = streamingIndex(turns)
       const turn = index === -1 ? undefined : turns[index] as Extract<Turn, { role: "assistant" }>
       if (m.event.type === "content_block_stop" && turn?.pendingAssistant)
-        turns = finalizeAssistant(turns, turn.pendingAssistant.content, turn.pendingAssistant.messageId)
+        turns = finalizeAssistant(turns, turn.pendingAssistant.content, turn.pendingAssistant.messageId, turn.pendingAssistant.at)
       return { ...state, turns }
     }
 
@@ -528,23 +533,24 @@ function applyAgentMessage(state: AgentState, m: AgentMessage): AgentState {
       if (turn && m.message.id && turn.messageId === m.message.id && m.message.content.length === 1 && turn.stoppedStreamIndex === undefined) {
         const block = m.message.content[0]!
         return { ...state, turns: turns.map((current, i) => i !== index ? current : { ...turn,
-          pendingAssistant: { content: m.message.content, messageId: m.message.id! },
+          pendingAssistant: { content: m.message.content, messageId: m.message.id!, at },
           blocks: turn.blocks.map(prior => block.type === "tool_use" && prior.kind === "tool" && prior.id === block.id ? { ...prior, input: block.input, partialJson: "" } : prior),
         }) }
       }
-      return { ...state, turns: finalizeAssistant(turns, m.message.content, m.message.id) }
+      return { ...state, turns: finalizeAssistant(turns, m.message.content, m.message.id, at) }
     }
 
     case "user":
       if (typeof m.message.content === "string") return state
-      return { ...state, turns: applyToolResults(state.turns, m.message.content, m.tool_use_result) }
+      return { ...state, turns: applyToolResults(state.turns, m.message.content, m.tool_use_result, at) }
 
     case "result": {
       const error = m.is_error && !state.stopping ? m.errors?.join("\n") || m.result || `Agent failed (${m.subtype})` : undefined
-      const turns = stampTurn(settlePending(completeResult(state.turns, m.result), "stopped"), m.duration_ms, state.stopping, error)
+      const turns = stampTurn(settlePending(completeResult(state.turns, m.result, at), "stopped"), m.duration_ms, state.stopping, error)
       return {
         ...state,
         busy: false,
+        activePromptId: undefined,
         stopping: false,
         error,
         logs: m.is_error && m.errors?.length ? [...state.logs, ...m.errors].slice(-MAX_LOGS) : state.logs,
@@ -672,7 +678,7 @@ function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
 
 // The complete assistant message is authoritative: it replaces whatever the
 // stream accumulated, and keeps tool results that already arrived.
-function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: string): Turn[] {
+function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: string, at?: number): Turn[] {
   content = content.filter(block => block.type === "text" || block.type === "thinking" || block.type === "tool_use")
   if (!content.length) return turns
   const index = streamingIndex(turns)
@@ -690,7 +696,7 @@ function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: s
   let blockIndex = 0
   const blocks: Block[] = content.flatMap((block): Block[] => {
     const prior = streamedBlocks[blockIndex++]
-    if (block.type === "text") return [{ kind: "text", text: block.text, done: true, streamIndex: prior && "streamIndex" in prior ? prior.streamIndex : undefined, startedAt: prior?.kind === "text" ? prior.startedAt : undefined }]
+    if (block.type === "text") return [{ kind: "text", text: block.text, done: true, streamIndex: prior && "streamIndex" in prior ? prior.streamIndex : undefined, startedAt: prior?.kind === "text" ? prior.startedAt : undefined, sentAt: at }]
     if (block.type === "thinking") return [{
       kind: "thinking",
       text: block.thinking,
@@ -716,6 +722,7 @@ function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: s
           interrupted: existing?.interrupted,
           startedAt: existing?.startedAt,
           endedAt: existing?.endedAt,
+          sentAt: existing?.sentAt ?? at,
         },
       ]
     }
@@ -756,7 +763,7 @@ function hasDelivered(turns: Turn[], messageId: string, block: ContentBlock): bo
           : false))
 }
 
-function applyToolResults(turns: Turn[], content: ContentBlock[], toolUseResult?: unknown): Turn[] {
+function applyToolResults(turns: Turn[], content: ContentBlock[], toolUseResult?: unknown, at?: number): Turn[] {
   const results = content.filter(
     (block): block is Extract<ContentBlock, { type: "tool_result" }> => block.type === "tool_result",
   )
@@ -781,6 +788,7 @@ function applyToolResults(turns: Turn[], content: ContentBlock[], toolUseResult?
           exitCode: content.exitCode,
           interrupted: content.interrupted,
           endedAt: Date.now(),
+          sentAt: at ?? b.sentAt,
         }
       }),
     }
@@ -942,11 +950,11 @@ function userTurn(id: string, content: UserContent, sentAt?: number): Turn {
   return { role: "user", id, sentAt, text: typeof content === "string" ? content : content.filter((b) => b.type === "text").map((b) => b.text).join("\n"), images: typeof content === "string" ? undefined : content.filter((b): b is ImageBlock => b.type === "image") }
 }
 
-function completeResult(turns: Turn[], result?: string): Turn[] {
+function completeResult(turns: Turn[], result?: string, at?: number): Turn[] {
   const closed = closeStreaming(turns)
   if (!result?.trim()) return closed
   let lastUser = closed.length - 1
   while (lastUser >= 0 && closed[lastUser]?.role !== "user") lastUser--
   const hasAnswer = closed.slice(lastUser + 1).some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "text" && block.text.trim()))
-  return hasAnswer ? closed : [...closed, { role: "assistant", id: crypto.randomUUID(), blocks: [{ kind: "text", text: result, done: true }], streaming: false }]
+  return hasAnswer ? closed : [...closed, { role: "assistant", id: crypto.randomUUID(), blocks: [{ kind: "text", text: result, done: true, sentAt: at }], streaming: false }]
 }

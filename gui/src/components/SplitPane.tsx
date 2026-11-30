@@ -55,6 +55,7 @@ function SplitPaneView({
   onClose: (cwd: string, id: string) => void
   onGripPointerDown: (event: ReactPointerEvent<HTMLElement>, cwd: string, id: string) => void
 }) {
+  const personalMode = projects.some(project => project.kind === "personal" && project.path === cwd)
   const [runtimeId] = useState(() => crypto.randomUUID())
   const {
     state,
@@ -417,6 +418,7 @@ function SplitPaneView({
         <div className="relative flex min-h-0 flex-1 flex-col" style={{ minWidth: PANE_CHAT_OVERFLOW_MIN }}>
         <div
           ref={chatRef}
+          data-personal-conversation={personalMode || undefined}
           className="relative flex min-h-0 flex-1 flex-col"
           style={{ "--composer-overlay": `${footerHeight}px` } as CSSProperties}
         >
@@ -426,6 +428,7 @@ function SplitPaneView({
               cwd={cwd}
               sessionId={id}
               busy={state.busy}
+              activePromptId={state.activePromptId}
               result={state.result}
               readingWidth={settings.appearance.maxWidth}
               tasks={state.tasks}
@@ -438,6 +441,7 @@ function SplitPaneView({
               historyBefore={state.historyBefore}
               historyLoading={state.historyLoading}
               onLoadEarlier={loadEarlier}
+              personalMode={personalMode}
               transcriptView={settings.appearance.transcriptView}
             />
           ) : showSkeleton ? (
@@ -504,6 +508,7 @@ function SplitPaneView({
                 onEffort={setEffort}
                 cwd={cwd}
                 projects={projects}
+                personalMode={personalMode}
                 onProject={noop}
                 onBranchChange={() => setRefreshTick((n) => n + 1)}
                 onWorktree={async () => {}}

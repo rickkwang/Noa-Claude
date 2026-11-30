@@ -46,6 +46,7 @@ interface MessageListProps {
   cwd?: string
   onOpenFile?: (path: string, line?: number, endLine?: number) => void
   busy: boolean
+  activePromptId?: AgentState["activePromptId"]
   result?: AgentState["result"]
   readingWidth: number
   liveDiff?: TurnDiff
@@ -69,7 +70,7 @@ interface MessageListProps {
   historyLoading?: boolean
   onLoadEarlier?: () => void
   transcriptView?: AppSettings["appearance"]["transcriptView"]
-  hasFloatingAvatar?: boolean
+  personalMode?: boolean
 }
 
 // Follows the bottom while the user is near it; a scroll away releases the pin.
@@ -85,7 +86,7 @@ const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGe
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, transcriptView = "normal", hasFloatingAvatar = false }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, transcriptView = "normal", personalMode = false }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
@@ -268,7 +269,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const stableTurnDiffAction = useCallback((diff: TurnDiff, action: "undo" | "reapply") => handlers.current.onTurnDiffAction?.(diff, action), [])
   const segmentCache = useRef<SegmentCache>(new Map())
   const segments = useMemo(() => groupTurns(turns, segmentCache.current), [turns])
-  const layout = useMemo(() => layoutTurns(segments, heightsRef.current), [segments, measured])
+  const tail = segments.at(-1)
+  const waitingForReply = personalMode && busy && !!tail
+  const pendingPersonalReplies = useMemo(() => {
+    const pending = new Set<string>()
+    if (!personalMode) return pending
+    const prompt = waitingForReply && activePromptId ? segments.findIndex(segment => segment.id === activePromptId) : -1
+    const pendingFrom = prompt === -1 ? segments.length - 1 : prompt + 1
+    for (const [index, segment] of segments.entries()) {
+      if (segment.role === "assistant" && (segment.streaming || waitingForReply && index >= pendingFrom)) pending.add(segment.id)
+    }
+    return pending
+  }, [segments, personalMode, waitingForReply, activePromptId])
+  const turnGap = personalMode ? 8 : TURN_GAP
+  const layout = useMemo(() => layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies), [segments, measured, turnGap, pendingPersonalReplies])
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
   const visible = visibleTurnRange(
@@ -336,14 +350,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
   // Between sending and the first token, and between model messages, nothing on screen
   // is live; keep a Thinking row so the turn never looks stalled.
-  const tail = segments[segments.length - 1]
-  const awaitingModel = busy && !!tail && (tail.role === "user" || !hasLiveBlock(tail.blocks))
+  const awaitingModel = !personalMode && busy && !!tail && (tail.role === "user" || !hasLiveBlock(tail.blocks))
+  const timeDividers = personalMode ? personalTimeDividers(segments, !!historyBefore, pendingPersonalReplies) : undefined
   // A trailing tool group shows the wait in its own row instead (see ActivityGroup's pending).
   const awaitingInGroup = awaitingModel && tail?.role === "assistant" && endsInToolGroup(tail.blocks)
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && awaitingModel && pinnedRef.current) el.scrollTop = el.scrollHeight
-  }, [awaitingModel])
+    if (el && (awaitingModel || waitingForReply) && pinnedRef.current) el.scrollTop = el.scrollHeight
+  }, [awaitingModel, waitingForReply])
 
   const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" ? index : last, -1)
 
@@ -354,9 +368,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (segment.role !== "user") continue
     const reply = segments[index + 1]
     let preview = ""
-    if (reply?.role === "assistant") {
-      for (let blockIndex = reply.blocks.length - 1; blockIndex >= 0; blockIndex--) {
-        const block = reply.blocks[blockIndex]!
+    if (reply?.role === "assistant" && !pendingPersonalReplies.has(reply.id)) {
+      const blocks = personalMode ? personalReplyContent(reply, reply.interrupted).blocks : reply.blocks
+      for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex--) {
+        const block = blocks[blockIndex]!
         if (block.kind !== "text") continue
         // The card clamps to three lines; copying only the head keeps streaming cheap.
         const start = block.text.search(/\S/)
@@ -431,10 +446,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         `[data-virtual-turn-id="${cssEscape(id)}"] [data-user-message-bubble]`,
       )
       if (bubble) {
+        const resting = personalMode ? "var(--personal-sent-fill)" : "color-mix(in srgb, var(--accent-color) 8%, transparent)"
+        const highlight = personalMode ? "color-mix(in srgb, var(--personal-sent-fill) 80%, black)" : "color-mix(in srgb, var(--accent-color) 26%, transparent)"
         bubble.animate([
-          { backgroundColor: "color-mix(in srgb, var(--accent-color) 26%, transparent)" },
-          { backgroundColor: "color-mix(in srgb, var(--accent-color) 26%, transparent)", offset: 0.35 },
-          { backgroundColor: "color-mix(in srgb, var(--accent-color) 8%, transparent)" },
+          { backgroundColor: highlight },
+          { backgroundColor: highlight, offset: 0.35 },
+          { backgroundColor: resting },
         ], { duration: reduced ? 0 : 900, easing: "cubic-bezier(0.23, 1, 0.32, 1)" })
         return
       }
@@ -498,7 +515,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div className="group/message flex flex-col items-end gap-1">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
-          {prose && <UserBubble text={prose} />}
+          {prose && <UserBubble
+            text={prose}
+            joinAbove={personalMode && !timeDividers?.has(segment.id) && segments[index - 1]?.role === "user"}
+            joinBelow={personalMode && segments[index + 1]?.role === "user" && !timeDividers?.has(segments[index + 1]!.id)}
+          />}
           <MessageActions
             text={prose}
             kind="user"
@@ -511,12 +532,17 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
       )
     }
+    const active = busy && index === segments.length - 1
+    const interrupted = segment.interrupted ?? (index === segments.length - 1 && !busy ? result?.interrupted : undefined)
+    if (personalMode) {
+      return <PersonalReply segment={segment} interrupted={interrupted} onRemember={!busy && onRemember ? stableRemember : undefined} />
+    }
     return (
       <AssistantSegment
         segment={segment}
-        busy={busy && index === segments.length - 1}
+        busy={active}
         durationMs={segment.durationMs ?? (index === segments.length - 1 && !busy ? result?.durationMs : undefined)}
-        interrupted={segment.interrupted ?? (index === segments.length - 1 && !busy ? result?.interrupted : undefined)}
+        interrupted={interrupted}
         liveDiff={index === segments.length - 1 ? liveDiff : undefined}
         tasks={tasks}
         onStopTask={onStopTask ? stableStopTask : undefined}
@@ -556,22 +582,30 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         const turn = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-virtual-turn-id]") : null
         if (turn?.dataset.virtualTurnId) focusedTurn.current = turn.dataset.virtualTurnId
       }}
+      data-personal-chat={personalMode || undefined}
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
-      <div ref={contentRef} className={`noa-conversation-column flex flex-col gap-4 px-5 ${hasFloatingAvatar ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: "calc(var(--composer-overlay, 0px) + 32px)" }}>
+      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: "calc(var(--composer-overlay, 0px) + 32px)" }}>
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={onLoadEarlier} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
-          {visibleRows.map((row) => (
-            <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn}>
-              <ErrorBoundary resetKey={row.segment.id}>
-                <div className="noa-turn-item noa-virtual-turn">{renderSegment(row.segment, row.index)}</div>
-              </ErrorBoundary>
-            </VirtualTurnRow>
-          ))}
+          {visibleRows.map((row) => {
+            const at = timeDividers?.get(row.segment.id)
+            return (
+              <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn}>
+                <ErrorBoundary resetKey={row.segment.id}>
+                  <div className="noa-turn-item noa-virtual-turn">
+                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-4 pt-2 text-center font-ui text-caption leading-4 text-[var(--text-tertiary)]">{formatTimeDivider(at)}</time>}
+                    {renderSegment(row.segment, row.index)}
+                  </div>
+                </ErrorBoundary>
+              </VirtualTurnRow>
+            )
+          })}
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
+        {waitingForReply && <Working personalMode />}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
@@ -695,14 +729,17 @@ function VirtualTurnRow({ id, top, observe, children }: {
   )
 }
 
-function layoutTurns(segments: Segment[], heights: Map<string, number>): TurnLayoutRow[] {
+function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number, pendingReplies: ReadonlySet<string>): TurnLayoutRow[] {
   let top = 0
-  return segments.map((segment, index) => {
+  const rows: TurnLayoutRow[] = []
+  for (const [index, segment] of segments.entries()) {
+    // Unpublished replies have no row or gap. Measuring an empty row would move the pinned viewport twice.
+    if (pendingReplies.has(segment.id)) continue
     const height = heights.get(segment.id) ?? ESTIMATED_TURN_HEIGHT
-    const row = { segment, index, top, height }
-    top += height + TURN_GAP
-    return row
-  })
+    rows.push({ segment, index, top, height })
+    top += height + gap
+  }
+  return rows
 }
 
 function visibleTurnRange(
@@ -801,6 +838,110 @@ function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): Ass
         }
   }
   return segment!
+}
+
+function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean) {
+  // The protocol has no final channel. Text after the last tool call is the reply.
+  const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
+  const complete = !interrupted && !segment.incomplete && !segment.error
+  const blocks = segment.blocks.filter((block, index) => {
+    if (block.kind === "rewind") return true
+    if (block.kind === "tool") return block.name === "ShowWidget" && block.status === "done" && typeof block.input.widget_code === "string" && !!block.input.widget_code
+    return block.kind === "text" && complete && index > lastCall && block.done !== false && !!block.text.trim()
+  })
+  const tool = segment.blocks[lastCall]
+  const toolStatus = complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
+  const receipt = toolStatus === "done" ? "Done." : toolStatus === "error" ? "The action couldn’t be completed." : undefined
+  return { blocks, receipt, receiptAt: receipt && tool?.kind === "tool" ? tool.sentAt : undefined }
+}
+
+function personalTimeDividers(segments: Segment[], hasOlderMessages: boolean, pendingReplies: ReadonlySet<string>) {
+  const dividers = new Map<string, number>()
+  let previous: number | undefined
+  for (const segment of segments) {
+    const times: (number | undefined)[] = []
+    if (segment.role === "user") {
+      if (relayed(segment.text)?.kind === "activity") continue
+      times.push(segment.sentAt)
+    } else {
+      if (pendingReplies.has(segment.id)) continue
+      const { blocks, receiptAt } = personalReplyContent(segment, segment.interrupted)
+      for (const block of blocks) {
+        if (block.kind === "text" || block.kind === "tool") times.push(block.sentAt)
+      }
+      times.push(receiptAt)
+    }
+    const knownTimes = times.filter((at): at is number => at !== undefined && Number.isFinite(at))
+    const first = knownTimes[0]
+    if (first === undefined) continue
+    if (previous === undefined ? !hasOlderMessages : first - previous >= 5 * 60_000 || new Date(first).toDateString() !== new Date(previous).toDateString()) {
+      dividers.set(segment.id, first)
+    }
+    previous = knownTimes.at(-1)
+  }
+  return dividers
+}
+
+function formatTimeDivider(at: number, now = new Date()): string {
+  const date = new Date(at)
+  const timeOptions: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }
+  const time = date.toLocaleTimeString(undefined, timeOptions)
+  if (date.toDateString() === now.toDateString()) return time
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return `Yesterday, ${time}`
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7)
+  if (date >= monday && date < now) return `${date.toLocaleDateString(undefined, { weekday: "long" })} ${time}`
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", ...timeOptions })
+}
+
+const PersonalReply = memo(function PersonalReply({ segment, interrupted, onRemember }: {
+  segment: AssistantSegmentData
+  interrupted?: boolean
+  onRemember?: (text: string) => void
+}) {
+  const { blocks, receipt } = personalReplyContent(segment, interrupted)
+  const items: ReactNode[] = []
+  let messages: string[] = []
+  function addMessageGroup() {
+    if (!messages.length) return
+    const text = messages.join("\n\n")
+    items.push(
+      <div key={items.length} data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
+        <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1.5">
+          {messages.map((message, index) => (
+            <div key={index} className="noa-personal-received noa-response-text">
+              {contextCardFor(message) ?? <Markdown text={message} />}
+            </div>
+          ))}
+        </div>
+        <MessageActions text={text} onRemember={onRemember ? () => onRemember(text) : undefined} />
+      </div>,
+    )
+    messages = []
+  }
+  for (const block of blocks) {
+    if (block.kind === "text") {
+      messages.push(stripAnsi(block.text))
+      continue
+    }
+    addMessageGroup()
+    if (block.kind === "rewind") items.push(<RewindMarker key={items.length} block={block} />)
+    if (block.kind === "tool") items.push(<ToolCard key={items.length} block={block} />)
+  }
+  addMessageGroup()
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1.5">
+      {items}
+      {receipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt} /></div>}
+      {interrupted && <span role="status" className="text-caption text-[var(--text-secondary)]">Response stopped</span>}
+      {segment.error && <AssistantError text={segment.error} />}
+    </div>
+  )
+})
+
+function AssistantError({ text }: { text: string }) {
+  return <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size={16} className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
 }
 
 // Tool calls and reasoning fold into one "Worked for" row; the final answer stays visible.
@@ -1029,7 +1170,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
       )}
       {turnDiff}
       {interrupted && !hasActivity && <WorkedFor durationMs={durationMs} interrupted collapsed={false} />}
-      {segment.error && <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size={16} className="shrink-0" /><span className="whitespace-pre-wrap break-words">{segment.error}</span></div>}
+      {segment.error && <AssistantError text={segment.error} />}
     </div>
   )
 }
@@ -1217,7 +1358,7 @@ function relayed(text: string): { kind: "activity"; lines: { title?: string; id?
   }
 }
 
-export function UserBubble({ text }: { text: string }) {
+export function UserBubble({ text, joinAbove, joinBelow }: { text: string; joinAbove?: boolean; joinBelow?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const fontRef = useRef<HTMLSpanElement>(null)
   const [long, setLong] = useState(false)
@@ -1240,6 +1381,8 @@ export function UserBubble({ text }: { text: string }) {
     <div
       ref={ref}
       data-user-message-bubble=""
+      data-join-above={joinAbove || undefined}
+      data-join-below={joinBelow || undefined}
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>
@@ -1275,11 +1418,15 @@ function formatDuration(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-export function Working() {
+export function Working({ personalMode = false }: { personalMode?: boolean } = {}) {
   // Sits outside the turn items, so it carries the conversation typeface itself to match the rows above.
-  return <div className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)]" style={{ fontFamily: "var(--font-content, var(--font-ui))" }}>
-    <WorkingOrb size={16} />
-    <span className="noa-shimmer">Thinking</span>
+  return <div
+    role={personalMode ? "status" : undefined}
+    className={`flex items-center text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] ${personalMode ? "px-3" : "gap-1.5"}`}
+    style={{ fontFamily: "var(--font-content, var(--font-ui))" }}
+  >
+    {!personalMode && <WorkingOrb size={16} />}
+    <span className="noa-shimmer">{personalMode ? "Working" : "Thinking"}</span>
   </div>
 }
 
@@ -1309,7 +1456,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
   if (!text || !complete) return null
   const copyLabel = kind === "user" ? "Copy message" : "Copy response"
   return (
-    <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-5 gap-0.5" : "mx-1 items-center gap-1.5"} flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
+    <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-5 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
       {kind === "user" && sentAt !== undefined && <time dateTime={new Date(sentAt).toISOString()} className="text-caption text-[var(--text-tertiary)]">{formatSentAt(sentAt)}</time>}
       <div className={kind === "user" ? "flex items-center" : "contents"}>
       <button

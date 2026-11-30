@@ -352,7 +352,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
             if ([...pendingRef.current.values()].includes("context_usage")) contextRefreshAfterRef.current ??= "summary"
             else control({ subtype: "get_context_usage", detail: "summary" }, "context_usage")
           }
-          dispatch({ type: "agent", message })
+          dispatch({ type: "agent", message, at: envelope.at })
           break
         }
         case "log":

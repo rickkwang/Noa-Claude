@@ -1833,7 +1833,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
-              onTranscriptViewChange={(transcriptView) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: transcriptView }))}
+              onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
               onFork={forkSession}
               resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
             onRename={
@@ -1941,7 +1941,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                     actions={activeId && <SessionActions
                       disabled={forkBlocked}
                       transcriptView={transcriptView}
-                      onTranscriptViewChange={(transcriptView) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: transcriptView }))}
+                      onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
                       onFork={forkSession}
                       resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
                     onRename={
@@ -1994,6 +1994,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           {/* The conversation and its floating composer sit above the terminal panel. */}
           <div
             ref={primaryCellRef}
+            data-personal-conversation={appMode === "personal" || undefined}
             className="pointer-events-auto relative flex min-h-0 flex-1 flex-col"
             onDragEnter={(event) => {
               if (event.dataTransfer.types.includes("Files")) setDraggingFiles(true)
@@ -2033,6 +2034,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onOpenFile={openFile}
                   turns={state.turns}
                   busy={state.busy}
+                  activePromptId={state.activePromptId}
                   result={state.result}
                   readingWidth={readingWidth}
                   liveDiff={state.liveDiff}
@@ -2057,7 +2059,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   tasks={state.tasks}
                   onStopTask={stopTask}
                   onOpenTask={openTask}
-                  hasFloatingAvatar={appMode === "personal"}
+                  personalMode={appMode === "personal"}
                   transcriptView={transcriptView}
                 />
               </HoldWhileResizing>
@@ -2076,7 +2078,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             )}
             {/* With a conversation the composer floats over the list:
                 messages scroll beneath it and a gradient fades them out above the card. */}
-            <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "shrink-0 pb-2 pt-2"}>
+            <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
               <div data-wave-obstacle="18" className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ maxWidth: readingWidth }}>
                 {state.external && (
                   <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">

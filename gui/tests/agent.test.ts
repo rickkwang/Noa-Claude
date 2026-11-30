@@ -922,3 +922,15 @@ test("loadHistory invalidates its cache when gui-events.jsonl changes", async ()
   const after = (await loadHistory(cwd, id))!
   expect(after.some(item => item.kind === "agent" && item.message.type === "system" && item.message.subtype === "hook_started" && item.message.hook_id === "h1")).toBe(true)
 })
+
+test("stopping a run marks only the cut-off reply incomplete", () => {
+  let state = reducer(initialState, { type: "user-sent", id: "u1", text: "first" })
+  state = reducer(state, { type: "agent", message: { type: "assistant", message: { id: "m1", content: [{ type: "text", text: "First answer" }] } } as any })
+  state = reducer(state, { type: "user-sent", id: "u2", text: "steer" })
+  state = reducer(state, { type: "agent", message: { type: "assistant", message: { id: "m2", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "sleep 9" } }] } } as any })
+  state = reducer(state, { type: "interrupt-requested" })
+  state = reducer(state, { type: "agent", message: { type: "result", subtype: "success", is_error: false, duration_ms: 1, result: "" } as any })
+  const replies = state.turns.filter(turn => turn.role === "assistant")
+  expect(replies[0]?.incomplete).toBeFalsy()
+  expect(replies[1]).toMatchObject({ interrupted: true })
+})

@@ -942,7 +942,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     // The CLI answers a finished background task with a turn of its own; queued messages wait for it.
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
     trackTurnResult(current, message)
-    emit(current, { kind: "agent", message })
+    if (message.type === "assistant" || message.type === "user" || message.type === "result") {
+      emit(current, { kind: "agent", message, at: Date.now() })
+    } else emit(current, { kind: "agent", message })
     if (message.type === "control_request") runHooks.waiting?.(runInfo(current))
     if (message.type === "result" && !message.parent_tool_use_id) {
       if (message.is_error && current.sessionId && current.turn && !current.turn.interrupted) {

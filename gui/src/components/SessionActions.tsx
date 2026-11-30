@@ -11,7 +11,7 @@ export function SessionActions({ disabled, transcriptView, onTranscriptViewChang
   // A thread in a project with a coordinator can be resolved or reopened from here.
   resolve?: { resolved: boolean; onSelect: () => void }
   transcriptView: TranscriptView
-  onTranscriptViewChange: (view: TranscriptView) => void
+  onTranscriptViewChange?: (view: TranscriptView) => void
   onFork: () => Promise<void>
 }) {
   const [anchor, setAnchor] = useState<PopupMenuAnchor>()
@@ -28,12 +28,14 @@ export function SessionActions({ disabled, transcriptView, onTranscriptViewChang
         setError(undefined)
         void onFork().catch(error => setError(error.message)).finally(() => setPending(false))
       } },
-      { kind: "separator" },
-      { label: "Transcript view", submenu: [
-        { label: "Normal", checked: transcriptView === "normal", onSelect: () => onTranscriptViewChange("normal") },
-        { label: "Thinking", checked: transcriptView === "thinking", onSelect: () => onTranscriptViewChange("thinking") },
-        { label: "Verbose", checked: transcriptView === "verbose", onSelect: () => onTranscriptViewChange("verbose") },
-      ] },
+      ...(onTranscriptViewChange ? [
+        { kind: "separator" as const },
+        { label: "Transcript view", submenu: [
+          { label: "Normal", checked: transcriptView === "normal", onSelect: () => onTranscriptViewChange("normal") },
+          { label: "Thinking", checked: transcriptView === "thinking", onSelect: () => onTranscriptViewChange("thinking") },
+          { label: "Verbose", checked: transcriptView === "verbose", onSelect: () => onTranscriptViewChange("verbose") },
+        ] },
+      ] : []),
     ]} />}
     {error && <span role="alert" className="text-caption text-[var(--text-danger)]">{error}</span>}
   </>
