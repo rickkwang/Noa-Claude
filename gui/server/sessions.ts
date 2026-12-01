@@ -768,7 +768,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
   let interrupted = false
   // Transcripts written without turn_duration records still end a stopped turn as stopped.
   const endInterruptedTurn = () => {
-    if (interrupted) items.push({ kind: "turn-duration", interrupted })
+    if (interrupted && currentUserMessageId !== undefined) items.push({ kind: "turn-duration", interrupted })
     interrupted = false
   }
   let recordIndex = 0

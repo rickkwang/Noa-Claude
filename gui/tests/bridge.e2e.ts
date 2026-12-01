@@ -155,6 +155,7 @@ const provider = Bun.serve({
     const personalBash = !hasResult && bashMarker
       ? { type: "tool_use", id: `pbash_${calls}`, name: "Bash", input: bashMarker === "OSASCRIPT"
           ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
+          : bashMarker === "READ" ? { command: "date", description: "Show the date" }
           : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
       : undefined
     const writeMarker = JSON.stringify(last).match(/GUI_PERSONAL_WRITE_(\w+)/)?.[1]
@@ -459,6 +460,31 @@ try {
   assert.deepEqual(cleared.scheduleActions, [])
   scheduled.socket.close()
   console.log("PASS Always allow on a scheduled-task change skips later cards in chat, still asks in background runs, and can be removed")
+  // With commands always allowed, a background run asks before a command that changes things, but runs a read-only one.
+  const setCommands = (access: string) => fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set-tool-action", name: "commands", access }) })
+  await setCommands("allow")
+  // Task names stay free of mock markers: a run's update reaches the Main chat with its name.
+  const runInBackground = async (prompt: string, name: string) => {
+    const task = (await scheduleAction({ action: "create", name, prompt, cwd: personal.cwd, frequency })).find((item: any) => item.name === name)
+    const started = await scheduleAction({ action: "run", id: task.id })
+    const state = async () => (await (await fetch(`${base}/api/schedule`)).json() as any[]).find(item => item.id === task.id).runs[0].state
+    await wait(async () => ["waiting", "succeeded", "failed"].includes(await state()), `${prompt} settles in the background`)
+    return { task, started, state }
+  }
+  const readOnlyRun = await runInBackground("GUI_PERSONAL_BASH_READ", "Background read")
+  assert.equal(await readOnlyRun.state(), "succeeded", "A read-only command runs in the background with commands allowed")
+  await scheduleAction({ action: "delete", id: readOnlyRun.task.id })
+  const touchRun = await runInBackground("GUI_PERSONAL_BASH_BACKGROUND", "Background touch")
+  assert.equal(await touchRun.state(), "waiting", "A command that changes files still asks in the background")
+  const touchChat = connect(crypto.randomUUID(), touchRun.started.sessionId, touchRun.started.cwd)
+  const touchCard = () => touchChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Run a command?") as any
+  await wait(() => !!touchCard(), "the background command shows its card")
+  touchChat.send({ type: "control_response", response: { subtype: "success", request_id: touchCard().message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(async () => (await touchRun.state()) !== "waiting", "the denied background command finishes")
+  touchChat.socket.close()
+  await scheduleAction({ action: "delete", id: touchRun.task.id })
+  assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false)
+  await setCommands("ask")
 
   // A stand-in desktop shell answers the Personal browser's host calls.
   const opened: string[] = [], signedIn: string[] = []
@@ -593,9 +619,16 @@ try {
   assert.equal(existsSync(join(directory, "bash-THREE")), false)
   assert.equal(commandCards().length, 1, "Always deny refuses without a card")
   assert.deepEqual((await (await connectors({ action: "set-tool-action", name: "commands", access: "ask" })).json() as any).toolAccess, {})
+  // A read-only command still asks under "Ask every time" and is logged.
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_READ")
+  await wait(() => commandCards().length === 2, "a read-only command asks too")
+  vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: commandCards()[1].message.request_id, response: { behavior: "allow", updatedInput: {} } } })
+  await wait(vaultDone, "the approved read-only command runs")
+  const readActivity = (await (await fetch(`${base}/api/personal/activity`)).json() as any[])[0]
+  assert.deepEqual([readActivity.outcome, readActivity.detail], ["approved", "command: date"])
   // Stopping while a card waits ends it as cancelled, not as the user's refusal.
   vaultDone = vaultTurn("GUI_PERSONAL_BASH_FOUR")
-  await wait(() => commandCards().length === 2, "a command waits for approval")
+  await wait(() => commandCards().length === 3, "a command waits for approval")
   vaultChat.send({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
   await wait(vaultDone, "the stopped turn ends")
   assert.equal(existsSync(join(directory, "bash-FOUR")), false)

@@ -136,7 +136,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
               const shortInlineContent = key === "content" && typeof value === "string" && value.length <= 120 && !value.includes("\n")
               return (
                 <div key={key} className="contents">
-                  <dt className="text-[var(--sidebar-text-muted)]">{key.replace(/_/g, " ")}</dt>
+                  <dt className="text-[var(--sidebar-text-muted)]">{fieldLabel(key)}</dt>
                   <dd className="m-0 min-w-0 break-words">
                     {targetSummary ? (
                       <>
@@ -315,7 +315,18 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
   </div>
 }
 
+// Tool input keys as words: "replace_all" → "Replace all", "dueIso" → "Due".
+function fieldLabel(key: string): string {
+  const words = key.replace(/Iso$/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 function formatValue(value: unknown): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No"
+  // ISO-8601 date-times read as local dates; date-only values stay as written.
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value) && !Number.isNaN(Date.parse(value))) {
+    return new Date(value).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+  }
   return typeof value === "string" ? value : JSON.stringify(value, null, 2) ?? "—"
 }
 

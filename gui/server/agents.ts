@@ -778,7 +778,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const startMode = personalWorkspace ? "acceptEdits" : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   if (opts.model) args.push("--model", opts.model)
-  if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
+  // Personal sends every command to its approvals, including ones the CLI would run unasked as read-only,
+  // so "Ask every time" holds and each command reaches the Activity log.
+  const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && { permissions: { ask: ["Bash"] } }) }
+  if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
     // Refuses direct Mac app scripting; another shell or interpreter can still reach osascript, so the commands approval is the boundary.
@@ -997,9 +1000,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     // Personal runs answer the CLI's own permission requests with Personal approvals, so one card, one "Always allow" list
     // and the Activity log cover every action.
-    const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown>; safety_check?: boolean } : undefined
+    const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown>; safety_check?: boolean; tool_allows?: boolean } : undefined
     if (current.personal && message.type === "control_request" && toolRequest && toolRequest.tool_name !== "AskUserQuestion") {
-      const { tool_name, input, safety_check } = toolRequest
+      const { tool_name, input, safety_check, tool_allows } = toolRequest
       const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
       // Gate WebFetch per origin just like browser_open so private context cannot leak via arbitrary URLs.
       if (tool_name === "WebFetch") {
@@ -1017,8 +1020,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const access = readToolAccess()[action]
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       // Files the CLI guards (shell profiles, settings, Personal connector access) ask every time, whatever was saved.
+      // A scheduled run still asks before allowed commands, except ones the CLI would run unasked, such as read-only ones.
       const preapproved = access === "allow" && !safety_check
-      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" }).then(
+      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" && !tool_allows }).then(
         ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )

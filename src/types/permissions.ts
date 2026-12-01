@@ -222,6 +222,8 @@ export type PermissionAskDecision<
    * approve the command instead of prompting.
    */
   bashAllowRuleOverridable?: boolean
+  /** The tool's own checks allow this call (e.g. a read-only command); only a whole-tool ask rule asks. */
+  toolAllows?: boolean
   metadata?: PermissionMetadata
   /**
    * If true, this ask decision was triggered by a bashCommandIsSafe_DEPRECATED security check

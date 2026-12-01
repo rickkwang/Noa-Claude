@@ -1590,6 +1590,8 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 @property --top-fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @keyframes noa-edge-fade { from { --top-fade: 0px; } to { --top-fade: var(--edge-fade-distance); } }
 .noa-scroll-fade { --edge-fade-distance: 40px; }
+/* Personal chats fade text out before it reaches the floating avatar and its name pill. */
+.noa-scroll-fade[data-personal-chat] { --edge-fade-distance: 72px; }
 .noa-agent-input textarea.noa-scroll-fade { --edge-fade-distance: 20px; }
 @supports (animation-timeline: scroll()) {
   /* Keep the overlay scrollbar out of the fade. */

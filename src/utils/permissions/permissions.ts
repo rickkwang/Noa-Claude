@@ -1206,6 +1206,7 @@ export async function checkRuleBasedPermissions(
   }
 
   // 1b. Entire tool has an ask rule
+  let wholeToolAsk: PermissionRule | undefined
   const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
   if (askRule) {
     const canSandboxAutoAllow =
@@ -1214,16 +1215,8 @@ export async function checkRuleBasedPermissions(
       SandboxManager.isAutoAllowBashIfSandboxedEnabled() &&
       shouldUseSandbox(input)
 
-    if (!canSandboxAutoAllow) {
-      return {
-        behavior: 'ask',
-        decisionReason: {
-          type: 'rule',
-          rule: askRule,
-        },
-        message: createPermissionRequestMessage(tool.name),
-      }
-    }
+    // Asked after tool.checkPermissions, so its deny rules and safety checks are not downgraded to this ask.
+    if (!canSandboxAutoAllow) wholeToolAsk = askRule
     // Fall through to let tool.checkPermissions handle command-specific rules
   }
 
@@ -1276,6 +1269,14 @@ export async function checkRuleBasedPermissions(
     return toolPermissionResult
   }
 
+  if (wholeToolAsk) {
+    return {
+      behavior: 'ask',
+      decisionReason: { type: 'rule', rule: wholeToolAsk },
+      message: createPermissionRequestMessage(tool.name),
+    }
+  }
+
   // No rule-based objection
   return null
 }
@@ -1306,6 +1307,7 @@ async function hasPermissionsToUseToolInner(
   }
 
   // 1b. Check if the entire tool should always ask for permission
+  let wholeToolAsk: PermissionRule | undefined
   const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
   if (askRule) {
     // When autoAllowBashIfSandboxed is on, sandboxed commands skip the ask rule and
@@ -1317,16 +1319,8 @@ async function hasPermissionsToUseToolInner(
       SandboxManager.isAutoAllowBashIfSandboxedEnabled() &&
       shouldUseSandbox(input)
 
-    if (!canSandboxAutoAllow) {
-      return {
-        behavior: 'ask',
-        decisionReason: {
-          type: 'rule',
-          rule: askRule,
-        },
-        message: createPermissionRequestMessage(tool.name),
-      }
-    }
+    // Asked after tool.checkPermissions, so its deny rules and safety checks are not downgraded to this ask.
+    if (!canSandboxAutoAllow) wholeToolAsk = askRule
     // Fall through to let Bash's checkPermissions handle command-specific rules
   }
 
@@ -1388,6 +1382,15 @@ async function hasPermissionsToUseToolInner(
     toolPermissionResult.decisionReason?.type === 'safetyCheck'
   ) {
     return toolPermissionResult
+  }
+
+  if (wholeToolAsk) {
+    return {
+      behavior: 'ask',
+      decisionReason: { type: 'rule', rule: wholeToolAsk },
+      message: createPermissionRequestMessage(tool.name),
+      ...(toolPermissionResult?.behavior === 'allow' && { toolAllows: true }),
+    }
   }
 
   // 2a. Check if mode allows the tool to run

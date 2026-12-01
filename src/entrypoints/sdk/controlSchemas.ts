@@ -115,6 +115,8 @@ export const SDKControlPermissionRequestSchema = lazySchema(() =>
       decision_reason: z.string().optional(),
       // Set when a safety check (sensitive files, settings) asks; hosts should not answer it from a saved allow.
       safety_check: z.boolean().optional(),
+      // Set when only a whole-tool ask rule asks and the tool's own checks would run the call (e.g. a read-only command).
+      tool_allows: z.boolean().optional(),
       title: z.string().optional(),
       display_name: z.string().optional(),
       tool_use_id: z.string(),

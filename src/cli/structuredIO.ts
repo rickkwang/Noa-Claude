@@ -685,6 +685,7 @@ export class StructuredIO {
             ...(mainPermissionResult.decisionReason?.type === 'safetyCheck' && {
               safety_check: true,
             }),
+            ...(mainPermissionResult.toolAllows && { tool_allows: true }),
             tool_use_id: toolUseID,
             agent_id: toolUseContext.agentId,
           },

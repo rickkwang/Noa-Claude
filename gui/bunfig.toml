@@ -1,2 +1,5 @@
 [test]
 preload = ["../scripts/bun-test-preload.ts"]
+
+[loader]
+".svg" = "file"
