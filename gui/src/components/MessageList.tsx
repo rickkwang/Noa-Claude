@@ -1,7 +1,7 @@
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { flushSync } from "react-dom"
-import { createContext, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
 import type { ImageBlock, TurnDiff } from "../agent/protocol"
 import type { AppSettings } from "../types"
@@ -520,10 +520,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   function renderSegment(segment: Segment, index: number) {
     const relay = segment.role === "user" ? relayed(segment.text) : undefined
     if (relay?.kind === "activity") {
+      // In Personal chats the reply that follows names its source instead.
+      if (personalMode && segments[index + 1]?.role === "assistant") return null
       return (
         <div role="status" aria-label="Thread activity" className="flex flex-col gap-0.5 text-chat-sm leading-5 text-[var(--text-tertiary)]">
           {relay.lines.map((line, i) => <p key={i} className="m-0 truncate">
-            {line.id && onOpenThread ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">{line.title}</button> : line.title}{line.text}
+            {line.id && onOpenThread ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">{line.title}</button> : line.title}{line.text}
           </p>)}
         </div>
       )
@@ -563,7 +565,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const active = busy && index === segments.length - 1
     const interrupted = segment.interrupted ?? (index === segments.length - 1 && !busy ? result?.interrupted : undefined)
     if (personalMode) {
-      return <PersonalReply segment={segment} interrupted={interrupted} onRemember={!busy && onRemember ? stableRemember : undefined} />
+      const previous = segments[index - 1]
+      const source = previous?.role === "user" ? relayed(previous.text) : undefined
+      const sources = source?.kind === "activity" ? source.lines.filter((line) => line.title) : undefined
+      return <PersonalReply segment={segment} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
     }
     return (
       <AssistantSegment
@@ -923,14 +928,25 @@ function formatTimeDivider(at: number, now = new Date()): string {
   return date.toLocaleString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", ...timeOptions })
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, interrupted, onRemember }: {
+const PersonalReply = memo(function PersonalReply({ segment, interrupted, sources, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
   interrupted?: boolean
+  // Threads whose update this reply answers.
+  sources?: { title?: string; id?: string }[]
+  onOpenThread?: (id: string) => void
   onRemember?: (text: string) => void
 }) {
   const { blocks, receipt } = personalReplyContent(segment, interrupted)
   const items: ReactNode[] = []
   let messages: string[] = []
+  // The source sits right under the first bubble, aligned with its text.
+  let source = !!sources?.length && (
+    <p className="m-0 ps-3 text-caption text-[var(--text-tertiary)]">
+      From {sources!.map((line, i) => <Fragment key={i}>{i > 0 && " · "}{line.id && onOpenThread
+        ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer underline underline-offset-2 hover:text-[var(--text-secondary)]">{line.title}</button>
+        : line.title}</Fragment>)}
+    </p>
+  )
   function addMessageGroup() {
     if (!messages.length) return
     const text = messages.join("\n\n")
@@ -942,11 +958,13 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, onReme
               {contextCardFor(message) ?? <Markdown text={message} />}
             </div>
           ))}
+          {source}
         </div>
         <MessageActions text={text} onRemember={onRemember ? () => onRemember(text) : undefined} />
       </div>,
     )
     messages = []
+    source = false
   }
   for (const block of blocks) {
     if (block.kind === "text") {
