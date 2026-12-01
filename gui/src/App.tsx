@@ -1020,6 +1020,17 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setRightNewTab(false)
     setRightTab("thread")
   })
+  // Personal Main chat relays updates from both Personal side chats/schedules and dispatched Coding threads.
+  const openPersonalRelayedThread = useEvent((id: string) => {
+    for (const [projCwd, list] of Object.entries(sessionsByProject)) {
+      const found = list.find((item) => item.id === id)
+      if (found) {
+        selectSession(found.cwd ?? projCwd, id)
+        return
+      }
+    }
+    selectSession(session.cwd, id)
+  })
   const activeThread = coordinatorId && !inCoordinator ? sessionsByProject[projectCwd]?.find((item) => item.id === activeId) : undefined
   // Keyed by the titles themselves, so a session list refresh that changes no title keeps the transcript's context stable.
   const threadTitlesKey = inCoordinator ? JSON.stringify((sessionsByProject[projectCwd] ?? []).map((item) => [item.id, item.title])) : ""
@@ -2025,7 +2036,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   key={session.key}
                   dockMotion={dockMotion}
                   threadTitles={threadTitles}
-                  onOpenThread={inCoordinator ? openThread : activeId && activeId === personalMainSessionId ? (id: string) => selectSession(session.cwd, id) : undefined}
+                  onOpenThread={inCoordinator ? openThread : activeId && activeId === personalMainSessionId ? openPersonalRelayedThread : undefined}
                   cwd={session.cwd}
                   sessionId={activeId}
                   historyBefore={state.historyBefore}
