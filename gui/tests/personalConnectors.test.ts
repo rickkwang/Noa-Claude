@@ -243,6 +243,15 @@ describe("personalConnectors & personalMac", () => {
     expect(validateEmailAddress(" alice@example.com ", "to")).toBe("alice@example.com")
     expect(() => validateEmailAddress("alice@example.com\r\nBcc: evil@x.com", "to")).toThrow(/invalid to email/i)
     expect(() => validateEmailAddress("not-an-email", "cc")).toThrow(/invalid cc email/i)
+
+    const toolsByName = Object.fromEntries(enabledMacTools(getPersonalConnectorsState().mac, "darwin").map((t) => [t.name, t]))
+    const notesReadProps = (toolsByName.mac_notes_read?.inputSchema as { properties?: Record<string, unknown>; required?: string[] })
+    expect(notesReadProps?.properties).toHaveProperty("id")
+    expect(notesReadProps?.properties).toHaveProperty("title")
+    expect(notesReadProps?.required).toBeUndefined()
+    const notesAppendProps = (toolsByName.mac_notes_append?.inputSchema as { properties?: Record<string, unknown>; required?: string[] })
+    expect(notesAppendProps?.properties).toHaveProperty("id")
+    expect(notesAppendProps?.required).toEqual(["content"])
   })
 
   test("markScheduleSeen does not create ~/.noa/personal when there are no unread Personal tasks", () => {

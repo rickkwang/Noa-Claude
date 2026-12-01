@@ -246,10 +246,16 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
             </div>
             <div className="flex min-w-0 flex-col gap-2">
               <span className={fieldLabel}>Permissions</span>
-              <Select aria-label="Permissions" value={draft.mode} onChange={(e) => set({ mode: e.target.value })} width="w-[150px]">
-                {MODES.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
-              </Select>
-              <span className={fieldHint}>{MODES.find(([mode]) => mode === draft.mode)?.[2]}</span>
+              {personal ? (
+                <span className={fieldHint}>Personal tasks follow your Profile → Connectors settings instead of Coding permission modes.</span>
+              ) : (
+                <>
+                  <Select aria-label="Permissions" value={draft.mode} onChange={(e) => set({ mode: e.target.value })} width="w-[150px]">
+                    {MODES.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+                  </Select>
+                  <span className={fieldHint}>{MODES.find(([mode]) => mode === draft.mode)?.[2]}</span>
+                </>
+              )}
             </div>
           </div>
           <label className="flex flex-col gap-2">

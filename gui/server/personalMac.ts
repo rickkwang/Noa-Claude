@@ -141,14 +141,14 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_notes_read: {
     name: "mac_notes_read",
-    description: "Read the plaintext contents of a note in Apple Notes by exact title.",
+    description: "Read the plaintext contents of a note in Apple Notes by id (preferred, from mac_notes_search) or exact title.",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Exact note title" },
+        id: { type: "string", description: "Note id returned by mac_notes_search (preferred)" },
+        title: { type: "string", description: "Exact note title (fallback when id is omitted)" },
         folder: { type: "string", description: "Optional folder name" },
       },
-      required: ["title"],
     },
   },
   mac_notes_create: {
@@ -166,15 +166,16 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_notes_append: {
     name: "mac_notes_append",
-    description: "Append plaintext to an existing note in Apple Notes by exact title.",
+    description: "Append plaintext to an existing note in Apple Notes by id (preferred, from mac_notes_search) or exact title.",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Exact title of the existing note" },
+        id: { type: "string", description: "Note id returned by mac_notes_search (preferred)" },
+        title: { type: "string", description: "Exact title of the existing note (fallback when id is omitted)" },
         content: { type: "string", description: "Plaintext to append to the note" },
         folder: { type: "string", description: "Optional folder name" },
       },
-      required: ["title", "content"],
+      required: ["content"],
     },
   },
   mac_mail_accounts: {
@@ -819,11 +820,15 @@ on run argv
         end if
         repeat with nt in folderNotes
           if n ≥ maxItems then exit repeat
+          set nId to ""
+          try
+            set nId to (id of nt) as string
+          end try
           set nTitle to name of nt
           set nMod to (modification date of nt) as string
           set snippet to plaintext of nt
           if (length of snippet) > 220 then set snippet to text 1 thru 220 of snippet
-          set out to out & fName & us & nTitle & us & nMod & us & snippet & rs
+          set out to out & nId & us & fName & us & nTitle & us & nMod & us & snippet & rs
           set n to n + 1
         end repeat
       end if
@@ -834,7 +839,8 @@ on run argv
 end run`
 
   const raw = await runAppleScript(script, [query, String(limit)])
-  const notes = splitRecords(raw).map(([folder, title, modifiedAt, snippet]) => ({
+  const notes = splitRecords(raw).map(([id, folder, title, modifiedAt, snippet]) => ({
+    ...(id ? { id } : {}),
     folder,
     title,
     modifiedAt,
@@ -844,21 +850,31 @@ end run`
 }
 
 async function notesRead(args: Record<string, unknown>) {
+  const id = typeof args.id === "string" ? args.id.trim() : ""
   const title = typeof args.title === "string" ? args.title.trim() : ""
-  if (!title) throw new Error("title is required.")
+  if (!id && !title) throw new Error("id or title is required.")
   const folder = typeof args.folder === "string" ? args.folder.trim() : ""
   const script = `
 on run argv
-  set nTitle to item 1 of argv
-  set folderName to item 2 of argv
+  set targetId to item 1 of argv
+  set nTitle to item 2 of argv
+  set folderName to item 3 of argv
   set us to character id 31
   tell application "Notes"
     repeat with f in folders
-      if folderName is "" or name of f is folderName then
-        set matches to (every note of f whose name is nTitle)
+      if name of f is not "Recently Deleted" and (folderName is "" or name of f is folderName) then
+        if targetId is not "" then
+          set matches to (every note of f whose id is targetId)
+        else
+          set matches to (every note of f whose name is nTitle)
+        end if
         if (count of matches) > 0 then
           set nt to item 1 of matches
-          return (name of f) & us & (name of nt) & us & ((modification date of nt) as string) & us & (plaintext of nt)
+          set nId to ""
+          try
+            set nId to (id of nt) as string
+          end try
+          return nId & us & (name of f) & us & (name of nt) & us & ((modification date of nt) as string) & us & (plaintext of nt)
         end if
       end if
     end repeat
@@ -866,9 +882,9 @@ on run argv
   error "Note not found."
 end run`
 
-  const raw = await runAppleScript(script, [title, folder])
-  const [fName, nTitle, modifiedAt, body = ""] = raw.split(US)
-  return { folder: fName, title: nTitle, modifiedAt, content: truncate(body) }
+  const raw = await runAppleScript(script, [id, title, folder])
+  const [nId, fName, nTitle, modifiedAt, body = ""] = raw.split(US)
+  return { ...(nId ? { id: nId } : {}), folder: fName, title: nTitle, modifiedAt, content: truncate(body) }
 }
 
 async function notesCreate(args: Record<string, unknown>) {
@@ -900,26 +916,33 @@ end run`
 }
 
 async function notesAppend(args: Record<string, unknown>) {
+  const id = typeof args.id === "string" ? args.id.trim() : ""
   const title = typeof args.title === "string" ? args.title.trim() : ""
   const content = typeof args.content === "string" ? args.content : ""
-  if (!title || !content.trim()) throw new Error("title and content are required.")
+  if ((!id && !title) || !content.trim()) throw new Error("id or title, and content, are required.")
   const folder = typeof args.folder === "string" ? args.folder.trim() : ""
   const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
   const htmlChunk = `<div><br>${escapeHtml(content).replace(/\r?\n/g, "<br>")}</div>`
 
   const script = `
 on run argv
-  set nTitle to item 1 of argv
-  set folderName to item 2 of argv
-  set chunk to item 3 of argv
+  set targetId to item 1 of argv
+  set nTitle to item 2 of argv
+  set folderName to item 3 of argv
+  set chunk to item 4 of argv
+  set us to character id 31
   tell application "Notes"
     repeat with f in folders
-      if folderName is "" or name of f is folderName then
-        set matches to (every note of f whose name is nTitle)
+      if name of f is not "Recently Deleted" and (folderName is "" or name of f is folderName) then
+        if targetId is not "" then
+          set matches to (every note of f whose id is targetId)
+        else
+          set matches to (every note of f whose name is nTitle)
+        end if
         if (count of matches) > 0 then
           set nt to item 1 of matches
           set body of nt to (body of nt) & chunk
-          return name of f
+          return (name of f) & us & (name of nt)
         end if
       end if
     end repeat
@@ -927,8 +950,9 @@ on run argv
   error "Note not found."
 end run`
 
-  const targetFolder = await runAppleScript(script, [title, folder, htmlChunk])
-  return { ok: true, folder: targetFolder, title, appended: true }
+  const raw = await runAppleScript(script, [id, title, folder, htmlChunk])
+  const [targetFolder, resolvedTitle] = raw.split(US)
+  return { ok: true, ...(id ? { id } : {}), folder: targetFolder, title: resolvedTitle || title, appended: true }
 }
 
 const EMAIL_ADDR_RE = /^[^\s<>@,;:"()[\]\\]+@[^\s<>@,;:"()[\]\\]+$/
@@ -1162,6 +1186,20 @@ async function contactsSearch(args: Record<string, unknown>) {
   if (!query) throw new Error("query is required.")
   const limit = clampInt(args.limit, 20, 1, 50)
   const script = `
+on joinList(itemsList)
+  if itemsList is missing value then return ""
+  if class of itemsList is not list then return itemsList as string
+  set joined to ""
+  repeat with v in itemsList
+    try
+      if v is not missing value then
+        if joined is not "" then set joined to joined & ","
+        set joined to joined & (v as string)
+      end if
+    end try
+  end repeat
+  return joined
+end joinList
 on run argv
   set q to item 1 of argv
   set maxItems to (item 2 of argv) as integer
@@ -1170,39 +1208,80 @@ on run argv
   set out to ""
   set n to 0
   tell application "Contacts"
-    repeat with p in people
-      if n ≥ maxItems then exit repeat
-      set pName to ""
-      try
-        set pName to name of p
-      end try
-      set pOrg to ""
-      try
-        if organization of p is not missing value then set pOrg to organization of p
-      end try
-      set emailList to ""
-      try
-        repeat with em in emails of p
-          if emailList is not "" then set emailList to emailList & ","
-          set emailList to emailList & (value of em as string)
-        end repeat
-      end try
-      set phoneList to ""
-      try
-        repeat with ph in phones of p
-          if phoneList is not "" then set phoneList to phoneList & ","
-          set phoneList to phoneList & (value of ph as string)
-        end repeat
-      end try
-      set matched to false
-      ignoring case
-        if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
-      end ignoring
-      if matched then
-        set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
-        set n to n + 1
-      end if
-    end repeat
+    -- Fetch all fields in 4 bulk Apple Events instead of 4 per contact, which avoids 30s timeouts on large address books.
+    set usedBulk to false
+    try
+      set allNames to name of people
+      set allOrgs to organization of people
+      set allEmails to value of emails of people
+      set allPhones to value of phones of people
+      set totalPeople to count of allNames
+      set usedBulk to true
+      repeat with i from 1 to totalPeople
+        if n ≥ maxItems then exit repeat
+        set pName to ""
+        try
+          set rawName to item i of allNames
+          if rawName is not missing value then set pName to rawName as string
+        end try
+        set pOrg to ""
+        try
+          set rawOrg to item i of allOrgs
+          if rawOrg is not missing value then set pOrg to rawOrg as string
+        end try
+        set emailList to ""
+        try
+          set emailList to my joinList(item i of allEmails)
+        end try
+        set phoneList to ""
+        try
+          set phoneList to my joinList(item i of allPhones)
+        end try
+        set matched to false
+        ignoring case
+          if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
+        end ignoring
+        if matched then
+          set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
+          set n to n + 1
+        end if
+      end repeat
+    end try
+    if not usedBulk then
+      repeat with p in people
+        if n ≥ maxItems then exit repeat
+        set pName to ""
+        try
+          set pName to name of p
+        end try
+        set pOrg to ""
+        try
+          if organization of p is not missing value then set pOrg to organization of p
+        end try
+        set emailList to ""
+        try
+          repeat with em in emails of p
+            if emailList is not "" then set emailList to emailList & ","
+            set emailList to emailList & (value of em as string)
+          end repeat
+        end try
+        set phoneList to ""
+        try
+          repeat with ph in phones of p
+            if phoneList is not "" then set phoneList to phoneList & ","
+            set phoneList to phoneList & (value of ph as string)
+          end repeat
+        end try
+        set matched to false
+        ignoring case
+          if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
+        end ignoring
+        if matched then
+          set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
+          set n to n + 1
+        end if
+      end repeat
+    end if
   end tell
   return out
 end run`

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { addProject } from "../server/projects"
-import { frameDispatchedMessage, listCodingProjects, resolveCodingProject } from "../server/personalCoding"
+import { frameDispatchedMessage, listCodingProjects, readDispatchedThreads, resolveCodingProject, trackDispatchedThread, untrackDispatchedThread } from "../server/personalCoding"
 
 describe("personalCoding", () => {
   let prevConfigDir: string | undefined
@@ -55,5 +55,25 @@ describe("personalCoding", () => {
     const openMatch = framed.match(/<dispatch-context nonce="([a-f0-9]+)"/)
     expect(openMatch).not.toBeNull()
     expect(framed).toContain(`</dispatch-context nonce="${openMatch![1]}">`)
+  })
+
+  test("dispatchedThreads persist with 0o600, prune expired entries, and do not touch ~/.noa/personal when empty", () => {
+    const personalPath = join(process.env.CLAUDE_CONFIG_DIR!, "personal")
+    expect(readDispatchedThreads().size).toBe(0)
+    expect(existsSync(personalPath)).toBe(false)
+
+    const now = 1_700_000_000_000
+    trackDispatchedThread("sess-old", { project: "alpha", cwd: repoA }, now - 8 * 86_400_000)
+    trackDispatchedThread("sess-live", { project: "beta", cwd: repoB }, now)
+
+    const storeFile = join(personalPath, "dispatched-coding.json")
+    expect(statSync(storeFile).mode & 0o777).toBe(0o600)
+
+    const reloaded = readDispatchedThreads(now)
+    expect(reloaded.has("sess-old")).toBe(false)
+    expect(reloaded.get("sess-live")).toMatchObject({ project: "beta", cwd: repoB, dispatchedAt: now })
+
+    untrackDispatchedThread("sess-live", now)
+    expect(readDispatchedThreads(now).size).toBe(0)
   })
 })

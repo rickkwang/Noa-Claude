@@ -277,7 +277,15 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
               <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
               <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
             </div>
-            <Select compact value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={(mode) => void call({ action: "set-mode", id: login.id, mode: mode as SavedLogin["mode"] })} />
+            <Select compact value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={async (mode) => {
+              const next = mode as SavedLogin["mode"]
+              if (next === "auto" && login.mode !== "auto" && !await confirm({
+                title: `Sign in to ${siteName(login.origin)} automatically?`,
+                description: "Personal Agent will fill and submit this saved login on its site without asking first.",
+                confirmLabel: "Use automatically",
+              })) return
+              void call({ action: "set-mode", id: login.id, mode: next })
+            }} />
             <button
               type="button"
               disabled={busy}
@@ -461,6 +469,17 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     })) return
     await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
   }
+  const setToolActionAccess = async (name: string, label: string, next: "allow" | "ask" | "deny") => {
+    const current = state?.toolAccess[name] ?? "ask"
+    if (next === "allow" && current !== "allow" && !await confirm({
+      title: `Always allow “${label}”?`,
+      description: name === "commands"
+        ? "Personal Agent will run shell commands without asking first. Commands can access local files and apps outside Connectors."
+        : `Personal Agent will be able to ${label.toLowerCase()} without asking first.`,
+      confirmLabel: "Allow",
+    })) return
+    await mutate({ action: "set-tool-action", name, access: next })
+  }
   const row = (connector: keyof MacConnectorConfig, title: string, extra?: string) => {
     const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; allowedActions: string[] }
     const isMail = connector === "mail"
@@ -554,7 +573,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
             <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
               <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label}</span>
-              <Select compact value={state.toolAccess[name] ?? "ask"} options={TOOL_ACCESS} disabled={busy} label={`${label} access`} onChange={(next) => void mutate({ action: "set-tool-action", name, access: next as "allow" | "ask" | "deny" })} />
+              <Select compact value={state.toolAccess[name] ?? "ask"} options={TOOL_ACCESS} disabled={busy} label={`${label} access`} onChange={(next) => void setToolActionAccess(name, label, next as "allow" | "ask" | "deny")} />
             </div>
           ))}
           {Object.entries(state.toolAccess).filter(([name]) => !TOOL_ACTIONS.some(([known]) => known === name)).map(([name, access]) => (

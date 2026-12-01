@@ -1,8 +1,9 @@
 // In-process SDK MCP server letting Personal Agent inspect Coding projects and dispatch coding threads.
-import { resolve } from "node:path"
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
 import { interruptSession, listAgentRuns, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type RunInfo } from "./agents"
 import { coordinatorSession } from "./coordinator"
-import { isPersonalCwd } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalDir } from "./personal"
 import { queuePersonalUpdate } from "./personalAgent"
 import { listProjects, type ProjectInfo } from "./projects"
 import { canonicalCwd, lastReply, listSessions, type SessionSummary } from "./sessions"
@@ -10,14 +11,75 @@ import { branches, isManagedWorktree, projectWorktrees, worktreeRequest } from "
 
 const SERVER = "personal_coding"
 const MAX_REPLY_CHARS = 4_000
+const DISPATCHED_TTL_MS = 7 * 86_400_000
 
-// Tracks Coding threads dispatched from Personal so completion or approval waits relay back to Main chat.
-const dispatchedThreads = new Map<string, { project: string; cwd: string; lastWaitKey?: string }>()
+export interface DispatchedThread {
+  project: string
+  cwd: string
+  dispatchedAt: number
+  lastWaitKey?: string
+}
+
+// Tracks Coding threads dispatched from Personal on disk so completion or approval waits still relay after restarts.
+const dispatchedPath = () => join(personalDir(), "dispatched-coding.json")
+
+export function readDispatchedThreads(now = Date.now()): Map<string, DispatchedThread> {
+  const file = dispatchedPath()
+  if (!existsSync(file)) return new Map()
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { threads?: Record<string, unknown> }
+    const raw = parsed?.threads
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return new Map()
+    const out = new Map<string, DispatchedThread>()
+    for (const [sessionId, value] of Object.entries(raw)) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue
+      const item = value as Record<string, unknown>
+      if (typeof item.project !== "string" || typeof item.cwd !== "string") continue
+      const dispatchedAt = typeof item.dispatchedAt === "number" && Number.isFinite(item.dispatchedAt) ? item.dispatchedAt : now
+      if (now - dispatchedAt > DISPATCHED_TTL_MS) continue
+      out.set(sessionId, {
+        project: item.project,
+        cwd: item.cwd,
+        dispatchedAt,
+        ...(typeof item.lastWaitKey === "string" ? { lastWaitKey: item.lastWaitKey } : {}),
+      })
+    }
+    return out
+  } catch {
+    return new Map()
+  }
+}
+
+function writeDispatchedThreads(threads: Map<string, DispatchedThread>): void {
+  ensurePersonalWorkspace()
+  const file = dispatchedPath()
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify({ threads: Object.fromEntries(threads) }, null, 2) + "\n", { mode: 0o600, flag: "wx" })
+    renameSync(temporary, file)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+export function trackDispatchedThread(sessionId: string, entry: { project: string; cwd: string }, now = Date.now()): void {
+  const threads = readDispatchedThreads(now)
+  threads.set(sessionId, { project: entry.project, cwd: entry.cwd, dispatchedAt: now })
+  writeDispatchedThreads(threads)
+}
+
+export function untrackDispatchedThread(sessionId: string, now = Date.now()): void {
+  const threads = readDispatchedThreads(now)
+  if (!threads.delete(sessionId)) return
+  writeDispatchedThreads(threads)
+}
+
 let hooksInstalled = false
 
 function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): void {
   if (!info.sessionId) return
-  const tracked = dispatchedThreads.get(info.sessionId)
+  const threads = readDispatchedThreads()
+  const tracked = threads.get(info.sessionId)
   if (!tracked) return
   const title = listSessions(tracked.cwd).find((s) => s.id === info.sessionId)?.title || "Coding thread"
   if (event === "waiting") {
@@ -25,6 +87,7 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
     const waitKey = info.waitingKinds.join(",")
     if (tracked.lastWaitKey === waitKey) return
     tracked.lastWaitKey = waitKey
+    try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
     queuePersonalUpdate({
       sessionId: info.sessionId,
       title: `Coding · ${tracked.project}`,
@@ -32,7 +95,8 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
     })
     return
   }
-  dispatchedThreads.delete(info.sessionId)
+  threads.delete(info.sessionId)
+  try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
   const reply = lastReply(tracked.cwd, info.sessionId)?.replace(/\s+/g, " ").trim() ?? ""
   const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
   queuePersonalUpdate({
@@ -265,11 +329,11 @@ async function callCodingTool(
       : project.path
     const sessionId = crypto.randomUUID()
     // Never inherit bypass permissions across workspaces; let the Coding project's safe default mode apply.
-    dispatchedThreads.set(sessionId, { project: project.name, cwd })
+    trackDispatchedThread(sessionId, { project: project.name, cwd })
     try {
       await sendToSession({ cwd, sessionId, isNew: true }, frameDispatchedMessage(personalSessionId || "personal", prompt), cliRoot)
     } catch (error) {
-      dispatchedThreads.delete(sessionId)
+      untrackDispatchedThread(sessionId)
       throw error
     }
     return {
@@ -305,7 +369,7 @@ async function callCodingTool(
       throw new Error("message cannot start with a slash command.")
     }
     await approve("Send this follow-up to Coding Agent?", { project: project.name, thread: thread.title, destination: thread.cwd, content: message })
-    dispatchedThreads.set(thread.sessionId, { project: project.name, cwd: thread.cwd })
+    trackDispatchedThread(thread.sessionId, { project: project.name, cwd: thread.cwd })
     try {
       await sendToSession(
         { cwd: thread.cwd, sessionId: thread.sessionId },
@@ -313,7 +377,7 @@ async function callCodingTool(
         cliRoot,
       )
     } catch (error) {
-      dispatchedThreads.delete(thread.sessionId)
+      untrackDispatchedThread(thread.sessionId)
       throw error
     }
     return { ok: true, project: project.name, sessionId: thread.sessionId, title: thread.title }
@@ -321,7 +385,7 @@ async function callCodingTool(
 
   if (name === "coding_stop_thread") {
     await approve("Stop this Coding Agent thread?", { project: project.name, thread: thread.title, destination: thread.cwd })
-    dispatchedThreads.delete(thread.sessionId)
+    untrackDispatchedThread(thread.sessionId)
     const stopped = interruptSession(thread.sessionId)
     return { ok: true, stopped, project: project.name, sessionId: thread.sessionId, title: thread.title }
   }

@@ -422,7 +422,20 @@ You can manage the user's persistent Personal scheduled tasks via the \`noa_sche
 - Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal.`
 
 const PERSONAL_TOOLS = [
-  ...TOOLS,
+  TOOLS[0]!,
+  {
+    name: "create_scheduled_task",
+    description: "Create a scheduled task in Personal. The user may be asked to approve it first. Returns the task's name, schedule and next run time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short name shown in the list" },
+        prompt: { type: "string", description: "What each run should do" },
+        frequency: FREQUENCY_SCHEMA,
+      },
+      required: ["name", "prompt", "frequency"],
+    },
+  },
   {
     name: "update_scheduled_task",
     description: "Enable/disable or update an existing Personal scheduled task by id or name.",
@@ -481,8 +494,8 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
     return tasks.length ? tasks.map((t) => `- [${t.id}] ${t.name} (${t.summary}${t.enabled ? "" : ", off"})${personal ? "" : ` in ${t.cwd}`}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
   }
   if (name === "create_scheduled_task") {
-    if (approve) await approveChange(approve, name, "Create this scheduled task?", { name: args.name, content: args.prompt, frequency: describeFrequency(args.frequency), mode: args.mode })
-    const result = await scheduleAction({ action: "create", name: args.name, prompt: args.prompt, cwd, frequency: args.frequency, mode: args.mode })
+    if (approve) await approveChange(approve, name, "Create this scheduled task?", { name: args.name, content: args.prompt, frequency: describeFrequency(args.frequency), ...(!personal && args.mode !== undefined ? { mode: args.mode } : {}) })
+    const result = await scheduleAction({ action: "create", name: args.name, prompt: args.prompt, cwd, frequency: args.frequency, mode: personal ? undefined : args.mode })
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const task = (result.body as ScheduleView[]).find((t) => t.cwd === cwd && t.name.toLowerCase() === String(args.name).trim().toLowerCase())
     return task ? `Created “${task.name}”: ${task.summary}${task.nextRunAt ? `, next run ${new Date(task.nextRunAt).toString()}` : ""}.` : "Created."
@@ -543,7 +556,7 @@ registerSessionToolProvider((cwd, sessionId) => {
   return {
     server: SERVER,
     appendSystemPrompt: composing ? COMPOSE_PROMPT : PERSONAL_SCHEDULE_PROMPT,
-    mcp: scheduleMcpHandler(cwd, composing ? TOOLS : PERSONAL_TOOLS),
+    mcp: scheduleMcpHandler(cwd, composing ? PERSONAL_TOOLS.slice(0, 2) : PERSONAL_TOOLS),
   }
 })
 
