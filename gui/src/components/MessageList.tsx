@@ -962,7 +962,6 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, onReme
     <div className="flex min-w-0 flex-col items-start gap-1.5">
       {items}
       {receipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt} /></div>}
-      {interrupted && <span role="status" className="text-caption text-[var(--text-secondary)]">Response stopped</span>}
       {segment.error && <AssistantError text={segment.error} />}
     </div>
   )
