@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, type PersonalActivity } from "./personal"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -246,11 +246,12 @@ export function emit(run: AgentRun, envelope: Envelope) {
 }
 function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
   for (const entry of [...(run.approvals?.values() ?? [])]) {
-    if (!mcpRequestId || entry.mcpRequestId === mcpRequestId) entry.answer(false)
+    if (!mcpRequestId || entry.mcpRequestId === mcpRequestId) entry.answer(false, false, "cancelled")
   }
 }
 
-type HostApproval = { answer: (allow: boolean, remember?: boolean) => void; mcpRequestId?: string; readOnly?: boolean }
+// `ended` marks a card nobody answered: the turn stopped first ("cancelled") or the wait ran out ("expired").
+type HostApproval = { answer: (allow: boolean, remember?: boolean, ended?: "cancelled" | "expired") => void; mcpRequestId?: string; readOnly?: boolean }
 // `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice;
 // `preapproved` passes the same gate without asking.
 // `askInBackground`: a scheduled run asks even when preapproved, because nobody asked for the change there.
@@ -260,7 +261,7 @@ export type ApproveAction = (title: string, input: Record<string, unknown>, opti
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
-  const record = (outcome: "auto" | "approved" | "denied") => {
+  const record = (outcome: PersonalActivity["outcome"]) => {
     if (run.personal && !options.readOnly) recordPersonalActivity({ sessionId: run.sessionId, title, input, outcome })
   }
   if (options.preapproved && !(options.askInBackground && run.scheduledRun)) {
@@ -270,20 +271,20 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
   const id = crypto.randomUUID()
   const approvals = run.approvals ??= new Map<string, HostApproval>()
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => approvals.get(id)?.answer(false), 15 * 60_000)
+    const timer = setTimeout(() => approvals.get(id)?.answer(false, false, "expired"), 15 * 60_000)
     timer.unref?.()
     approvals.set(id, {
       mcpRequestId,
       readOnly: options.readOnly,
-      answer: (allow, remember = false) => {
+      answer: (allow, remember = false, ended) => {
         clearTimeout(timer)
         approvals.delete(id)
         setRunWaiting(run, id, undefined)
         run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
         emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
-        record(allow ? "approved" : "denied")
+        record(allow ? "approved" : ended ?? "denied")
         if (allow) resolve({ remember })
-        else reject(new Error("The operation was not approved."))
+        else reject(new Error(ended === "cancelled" ? "The turn stopped before the user answered." : ended === "expired" ? "The user did not answer within 15 minutes." : "The operation was not approved."))
       },
     })
     setRunWaiting(run, id, { kind: "permission", text: title })
@@ -780,7 +781,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (opts.outputStyle) args.push("--settings", JSON.stringify({ outputStyle: opts.outputStyle }))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
-    // Mac apps are reached only through their connectors, so a shell script cannot get around their settings.
+    // Refuses direct Mac app scripting; another shell or interpreter can still reach osascript, so the commands approval is the boundary.
     args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "Bash(osascript:*)")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
@@ -996,9 +997,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     // Personal runs answer the CLI's own permission requests with Personal approvals, so one card, one "Always allow" list
     // and the Activity log cover every action.
-    const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown> } : undefined
+    const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown>; safety_check?: boolean } : undefined
     if (current.personal && message.type === "control_request" && toolRequest && toolRequest.tool_name !== "AskUserQuestion") {
-      const { tool_name, input } = toolRequest
+      const { tool_name, input, safety_check } = toolRequest
       const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
       // Gate WebFetch per origin just like browser_open so private context cannot leak via arbitrary URLs.
       if (tool_name === "WebFetch") {
@@ -1015,8 +1016,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const { action, title } = personalToolAction(tool_name)
       const access = readToolAccess()[action]
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
-      const preapproved = access === "allow"
-      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved, preapproved, askInBackground: action !== "reading" }).then(
+      // Files the CLI guards (shell profiles, settings, Personal connector access) ask every time, whatever was saved.
+      const preapproved = access === "allow" && !safety_check
+      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" }).then(
         ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )

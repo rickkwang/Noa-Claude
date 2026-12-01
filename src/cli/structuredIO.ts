@@ -682,6 +682,9 @@ export class StructuredIO {
             decision_reason: serializeDecisionReason(
               mainPermissionResult.decisionReason,
             ),
+            ...(mainPermissionResult.decisionReason?.type === 'safetyCheck' && {
+              safety_check: true,
+            }),
             tool_use_id: toolUseID,
             agent_id: toolUseContext.agentId,
           },

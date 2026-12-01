@@ -52,8 +52,12 @@ function createLogins({ file, encryption, partitionFor, chromeDir = CHROME_DIR, 
   const write = (logins) => {
     fs.mkdirSync(path.dirname(file()), { recursive: true })
     const temporary = `${file()}.${randomUUID()}.tmp`
-    fs.writeFileSync(temporary, JSON.stringify({ logins }, null, 2), { mode: 0o600 })
-    fs.renameSync(temporary, file())
+    try {
+      fs.writeFileSync(temporary, JSON.stringify({ logins }, null, 2), { mode: 0o600 })
+      fs.renameSync(temporary, file())
+    } finally {
+      fs.rmSync(temporary, { force: true })
+    }
   }
   const summary = ({ id, origin, username, mode }) => ({ id, origin, username, mode })
   const list = () => read().map(summary)
@@ -130,11 +134,12 @@ function createLogins({ file, encryption, partitionFor, chromeDir = CHROME_DIR, 
         const version = Number(db.prepare("SELECT value FROM meta WHERE key = 'version'").get()?.value ?? 0)
         return db.prepare('SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite FROM cookies').all().map(row => ({ ...row, version }))
       })
-      // Chrome's cookies replace the built-in browser's.
-      await partition.clearStorageData({ storages: ['cookies'] })
+      // Only the picked sites' cookies (including their parent and sub domains) come over; they overwrite the built-in browser's.
+      const sites = [...picked].flatMap(origin => URL.parse(String(origin))?.hostname ?? [])
       const sameSite = { 0: 'no_restriction', 1: 'lax', 2: 'strict' }
       for (const row of rows) {
         const host = String(row.host_key).replace(/^\./, '')
+        if (!sites.some(site => site === host || site.endsWith(`.${host}`) || host.endsWith(`.${site}`))) continue
         const expires = Number(row.expires_utc) / 1e6 - 11644473600
         try {
           await partition.cookies.set({

@@ -151,7 +151,7 @@ export interface PersonalActivity {
   sessionId?: string
   title: string
   detail?: string
-  outcome: "auto" | "approved" | "denied" | "sent"
+  outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent"
 }
 
 const ACTIVITY_KEEP = 500

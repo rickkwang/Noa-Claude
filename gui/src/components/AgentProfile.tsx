@@ -17,7 +17,7 @@ const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typ
 }
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
-const OUTCOMES: Record<PersonalActivity["outcome"], string> = { auto: "Allowed by your settings", approved: "You approved", denied: "You declined", sent: "Sent" }
+const OUTCOMES: Record<PersonalActivity["outcome"], string> = { auto: "Allowed by your settings", approved: "You approved", denied: "You declined", cancelled: "Cancelled before you answered", expired: "Request expired", sent: "Sent" }
 const edited = (time: number | null) => time === null ? "Not created" : `Edited ${new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
 
 export function parsePersonalIdentity(content?: string): { name: string; tagline: string; vibe: string } {

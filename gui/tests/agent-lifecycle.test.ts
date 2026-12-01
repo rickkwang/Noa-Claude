@@ -168,7 +168,7 @@ test("host approvals are cancelled when a turn finishes after CLI MCP timeout", 
   try {
     await sendToSession({ cwd, sessionId, isNew: true, scheduledRun: (event) => events.push(event) }, "hi", root)
     await waitFor(() => approvalOutcome !== undefined && events.some((event) => event.state === "succeeded"))
-    expect(approvalOutcome).toBe("The operation was not approved.")
+    expect(approvalOutcome).toBe("The turn stopped before the user answered.")
   } finally {
     await releaseSessionRuns(cwd, sessionId)
     await rm(root, { recursive: true, force: true })

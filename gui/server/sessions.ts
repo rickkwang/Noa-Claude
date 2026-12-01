@@ -766,6 +766,11 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
   for (const message of byTurn.get(0) ?? []) items.push({ kind: "agent", message })
   byTurn.delete(0)
   let interrupted = false
+  // Transcripts written without turn_duration records still end a stopped turn as stopped.
+  const endInterruptedTurn = () => {
+    if (interrupted) items.push({ kind: "turn-duration", interrupted })
+    interrupted = false
+  }
   let recordIndex = 0
   for (const entry of entries) {
     const userId = entry.uuid ?? `${id}:user:${recordIndex}`
@@ -832,7 +837,9 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
     }
 
     const content = entry.message?.content
-    if (entry.type === "user" && typeof content === "string" && INTERRUPT_MARKER.test(content.trim())) {
+    // The CLI writes the marker as a string or, after a refused tool call, as a single text block.
+    const marker = typeof content === "string" ? content : Array.isArray(content) && content.length === 1 && content[0]?.type === "text" ? content[0].text : undefined
+    if (entry.type === "user" && typeof marker === "string" && INTERRUPT_MARKER.test(marker.trim())) {
       interrupted = true
       continue
     }
@@ -852,6 +859,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
     const text = userText(entry)
     const images = Array.isArray(content) ? content.filter((b: any) => b?.type === "image") : []
     if (text !== null || (entry.type === "user" && !entry.isMeta && !entry.isCompactSummary && images.length)) {
+      endInterruptedTurn()
       if (currentUserMessageId !== undefined) flushTurnDiff()
       if (currentUserMessageId === undefined) turnNumber++
       currentUserMessageId = entry.uuid ?? currentUserMessageId
@@ -893,6 +901,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       }
     }
   }
+  endInterruptedTurn()
   flushTurnDiff()
   // The CLI records /compact after its new boundary; show the action before its outcome.
   for (let i = 0; i < items.length - 1; i++) {

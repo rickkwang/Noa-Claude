@@ -86,6 +86,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
   cookieDb.run("INSERT INTO meta VALUES ('version', '24')")
   cookieDb.run('CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)')
   cookieDb.run("INSERT INTO cookies VALUES ('public.test', 'chrome_session', '', ?, '/', 0, 0, 1, 1)", [chromeEncrypt(Buffer.concat([createHash('sha256').update('public.test').digest(), Buffer.from('from-chrome')]))])
+  cookieDb.run("INSERT INTO cookies VALUES ('.unpicked.test', 'unpicked_session', 'other-site', NULL, '/', 0, 1, 1, 1)")
   cookieDb.close()
   writeFileSync(join(temporary, 'main.cjs'), `
 const {app,BrowserWindow,ipcMain,session,shell}=require('electron'),fs=require('fs'),assert=require('node:assert/strict');

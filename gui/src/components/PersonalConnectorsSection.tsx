@@ -363,12 +363,12 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
           {scan.cookies && (
             <label className="flex items-start gap-2 border-t border-[var(--divider-subtle)] pt-2 text-caption">
               <input type="checkbox" checked={scan.copyCookies} onChange={(e) => setScan({ ...scan, copyCookies: e.target.checked })} />
-              <span>Also copy Chrome’s cookies, so sites you are signed in to there stay signed in. They replace the built-in browser’s cookies.</span>
+              <span>Also copy Chrome’s cookies for the sites you picked, so you stay signed in to them.</span>
             </label>
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className={actionButton} onClick={() => setScan(undefined)}>Cancel</button>
-            <button type="button" className={primaryButton} disabled={busy || (!scan.picked.size && !scan.copyCookies)} onClick={() => void finishImport()}>Import</button>
+            <button type="button" className={primaryButton} disabled={busy || !scan.picked.size} onClick={() => void finishImport()}>Import</button>
           </div>
         </div>
       )}

@@ -101,7 +101,8 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   // Strip order: tools, terminals, browser pages, then an open New tab, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
   const visibleTabs = isPersonal
-    ? tabs.filter((item) => item === tab || (item !== "changes" && item !== "threads" && item !== "subagents"))
+    // Personal has no Git working tree: Changes appears only to review a turn's edits.
+    ? tabs.filter((item) => item === "changes" ? item === tab && !!turnDiff : item === tab || (item !== "threads" && item !== "subagents"))
     : tabs
   const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }
@@ -311,7 +312,7 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
               trigger={sourceMenu.trigger}
               label="Review source"
               onClose={() => setSourceMenu(undefined)}
-              entries={(Object.keys(SOURCES) as (keyof typeof SOURCES)[]).filter((id) => id !== "turn" || turnDiff).map((id) => ({ key: id, label: SOURCES[id], checked: id === shownSource, onSelect: () => setSource(id) }))}
+              entries={(Object.keys(SOURCES) as (keyof typeof SOURCES)[]).filter((id) => (id === "turn" ? !!turnDiff : !isPersonal)).map((id) => ({ key: id, label: SOURCES[id], checked: id === shownSource, onSelect: () => setSource(id) }))}
             />
           )}
           {(source === "branch" || source === "commit") && (() => {

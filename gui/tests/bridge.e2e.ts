@@ -73,6 +73,7 @@ let personalScheduleId = ""
 let scheduleListing: string | undefined
 let chatSearchResult: string | undefined
 let sawPreviousRun = false
+let personalCwd = ""
 const personalRequests: any[] = []
 const provider = Bun.serve({
   hostname: "127.0.0.1",
@@ -156,10 +157,14 @@ const provider = Bun.serve({
           ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
           : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
       : undefined
+    const writeMarker = JSON.stringify(last).match(/GUI_PERSONAL_WRITE_(\w+)/)?.[1]
+    const personalWrite = !hasResult && writeMarker
+      ? { type: "tool_use", id: `pwrite_${calls}`, name: "Write", input: { file_path: writeMarker === "MCP" ? join(personalCwd, "mcp.json") : join(directory, "personal-write.txt"), content: "{}\n" } }
+      : undefined
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? personalBash ?? signIn ?? (mcp
+    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? personalBash ?? personalWrite ?? signIn ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -380,6 +385,7 @@ try {
   }
   const base = `http://127.0.0.1:${port}`
   const personal = await (await fetch(`${base}/api/personal/main-session`)).json() as { cwd: string }
+  personalCwd = personal.cwd
   const scheduleAction = async (request: object) => {
     const response = await fetch(`${base}/api/schedule`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
@@ -503,7 +509,8 @@ try {
   assert.deepEqual(removed.browserSites, [])
   console.log("PASS a denied page opens nothing, and an allowed site can be removed")
 
-  const chatRequests = personalRequests.slice(requestsBefore)
+  // Only this chat's turns: the Main chat may still be relaying the earlier background run meanwhile.
+  const chatRequests = personalRequests.slice(requestsBefore).filter((body) => JSON.stringify(body.messages).includes("GUI_BROWSER_OPEN_A"))
   assert.ok(chatRequests.length >= 3)
   for (const body of chatRequests) {
     assert.doesNotMatch(JSON.stringify(body.system), /Current local time/)
@@ -561,6 +568,21 @@ try {
   const commandActivity = (await (await fetch(`${base}/api/personal/activity`)).json() as any[]).slice(0, 2)
   assert.deepEqual(commandActivity.map((entry) => [entry.title, entry.outcome]), [["Run a command?", "auto"], ["Run a command?", "approved"]])
   assert.match(commandActivity[0].detail, /command: touch .*bash-TWO/, "Activity shows which command ran")
+  // Always allow for file changes still asks before a file the CLI guards, such as the Personal connector settings.
+  await connectors({ action: "set-tool-action", name: "files", access: "allow" })
+  const fileCards = () => vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Change a file?") as any[]
+  vaultDone = vaultTurn("GUI_PERSONAL_WRITE_PLAIN")
+  await wait(vaultDone, "an always-allowed file change runs")
+  assert.ok(existsSync(join(directory, "personal-write.txt")))
+  assert.equal(fileCards().length, 0)
+  vaultDone = vaultTurn("GUI_PERSONAL_WRITE_MCP")
+  await wait(() => fileCards().length === 1, "a change to Personal connector settings asks despite Always allow")
+  assert.equal(fileCards()[0].message.request.permission_suggestions, undefined, "A guarded file offers no Always allow")
+  vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: fileCards()[0].message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(vaultDone, "the denied change returns to the agent")
+  assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
+  await connectors({ action: "set-tool-action", name: "files", access: "ask" })
+  console.log("PASS Always allow for files skips the card for ordinary files but still asks before guarded ones")
   vaultDone = vaultTurn("GUI_PERSONAL_BASH_OSASCRIPT")
   await wait(vaultDone, "a Mac app script is refused")
   assert.equal(commandCards().length, 1, "Scripting a Mac app is refused even with commands always allowed")
@@ -571,6 +593,21 @@ try {
   assert.equal(existsSync(join(directory, "bash-THREE")), false)
   assert.equal(commandCards().length, 1, "Always deny refuses without a card")
   assert.deepEqual((await (await connectors({ action: "set-tool-action", name: "commands", access: "ask" })).json() as any).toolAccess, {})
+  // Stopping while a card waits ends it as cancelled, not as the user's refusal.
+  vaultDone = vaultTurn("GUI_PERSONAL_BASH_FOUR")
+  await wait(() => commandCards().length === 2, "a command waits for approval")
+  vaultChat.send({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
+  await wait(vaultDone, "the stopped turn ends")
+  assert.equal(existsSync(join(directory, "bash-FOUR")), false)
+  const stoppedActivity = (await (await fetch(`${base}/api/personal/activity`)).json() as any[])[0]
+  assert.deepEqual([stoppedActivity.title, stoppedActivity.outcome], ["Run a command?", "cancelled"])
+  // Reloaded history still shows that turn as stopped, not as a failed action.
+  const vaultSession = (vaultChat.events.find((e) => e.kind === "agent" && e.message.type === "system" && e.message.subtype === "init") as any).message.session_id
+  const vaultHistory = await fetch(`${base}/api/sessions/${vaultSession}?${new URLSearchParams({ cwd: personal.cwd })}`).then(r => r.json()) as any[]
+  const stoppedAt = vaultHistory.findIndex((item) => item.kind === "user" && item.text === "GUI_PERSONAL_BASH_FOUR")
+  assert.ok(stoppedAt >= 0)
+  const stoppedTurn = vaultHistory.slice(stoppedAt)
+  assert.ok(stoppedTurn.some((item) => item.kind === "turn-duration" && item.interrupted === true), "The stopped turn reloads as interrupted")
   vaultChat.socket.close()
   console.log("PASS Personal has no permission modes; its commands follow Always allow, Ask or Always deny, are logged with the command, and cannot script Mac apps")
 
