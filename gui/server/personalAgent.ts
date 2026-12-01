@@ -4,9 +4,9 @@ import { createReadStream, existsSync, readFileSync, renameSync, rmSync, writeFi
 import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { listAgentRuns, registerSessionToolProvider, sendToSession } from "./agents"
+import { listAgentRuns, registerSessionToolProvider, runHooks, sendToSession } from "./agents"
 import { ensurePersonalWorkspace, isPersonalCwd, personalDir, personalMainSessionId, recordPersonalActivity } from "./personal"
-import { listSessions, projectDir, transcriptPath } from "./sessions"
+import { lastReply, listSessions, projectDir, transcriptPath } from "./sessions"
 
 const SERVER = "personal_agent"
 const RETRY_MS = 15_000
@@ -14,15 +14,14 @@ const MAX_MESSAGE_CHARS = 2_000
 
 const SEARCH_TOOL = {
   name: "search_chats",
-  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs), and the part of this chat that context compaction already summarized away, for messages matching the query (supports both English keywords and Chinese phrases). Returns the chat title, date and a snippet for each match, newest first.",
+  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs), and the part of this chat that context compaction already summarized away, for messages matching the query (supports both English keywords and Chinese phrases). Omit query (or pass an empty string) to list the most recent Personal chats with their latest reply snippet.",
   inputSchema: {
     type: "object",
     properties: {
-      query: { type: "string", description: "Keywords or phrase to look for (case-insensitive; supports English and CJK)" },
+      query: { type: "string", description: "Keywords or phrase to look for (case-insensitive; supports English and CJK). Omit to list recent chats." },
       limit: { type: "number", description: "Maximum matches to return (default 10, max 30)" },
       daysBack: { type: "number", description: "Optional number of recent days to restrict search to" },
     },
-    required: ["query"],
   },
 }
 const SEND_TOOL = {
@@ -209,15 +208,28 @@ export async function scanTranscriptForMatches(
   return opts.compactedOnly ? compacted : [...compacted, ...matches]
 }
 
-async function searchChats(currentSessionId: string, args: Record<string, unknown>): Promise<string> {
+export async function searchPersonalChats(currentSessionId: string, args: Record<string, unknown>): Promise<string> {
   const rawQuery = typeof args.query === "string" ? args.query.trim() : ""
-  if (!rawQuery) throw new Error("query is required.")
   const limit = Math.min(30, Math.max(1, Math.floor(Number(args.limit) || 10)))
   const daysBack = typeof args.daysBack === "number" && Number.isFinite(args.daysBack) && args.daysBack > 0 ? args.daysBack : undefined
-  const cutoffIso = daysBack ? new Date(Date.now() - daysBack * 86_400_000).toISOString() : undefined
+  const cutoffMs = daysBack ? Date.now() - daysBack * 86_400_000 : undefined
+  const cutoffIso = cutoffMs ? new Date(cutoffMs).toISOString() : undefined
   const cwd = personalDir()
+  const sessions = listSessions(cwd)
+  if (!rawQuery) {
+    const recent = sessions
+      .filter((session) => session.id !== currentSessionId && (!cutoffMs || session.updatedAt >= cutoffMs))
+      .slice(0, limit)
+    if (!recent.length) return "No earlier Personal chats found."
+    return recent.map((session) => {
+      const when = new Date(session.updatedAt).toISOString().slice(0, 16).replace("T", " ")
+      const reply = lastReply(cwd, session.id)?.replace(/\s+/g, " ").trim() ?? ""
+      const snippet = reply.length > 200 ? `${reply.slice(0, 200)}…` : reply
+      return `- ${when} · "${session.title}"${snippet ? `: ${snippet}` : ""}`
+    }).join("\n")
+  }
   const dir = projectDir(cwd)
-  const titles = new Map(listSessions(cwd).map((session) => [session.id, session.title]))
+  const titles = new Map(sessions.map((session) => [session.id, session.title]))
   const matches: ChatSearchMatch[] = []
   let files: string[] = []
   try { files = (await readdir(dir)).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
@@ -237,8 +249,20 @@ async function searchChats(currentSessionId: string, args: Record<string, unknow
   return matches.slice(0, limit).map((match) => `- ${match.at.slice(0, 16).replace("T", " ")} · "${match.title}" · ${match.role === "user" ? "user" : "you"}: ${match.snippet}`).join("\n")
 }
 
+let settledHookInstalled = false
+
 export function initPersonalAgent(root: string): void {
   cliRoot = root
+  if (!settledHookInstalled) {
+    settledHookInstalled = true
+    const prevSettled = runHooks.settled
+    runHooks.settled = (info) => {
+      prevSettled?.(info)
+      if (info.sessionId && isPersonalCwd(info.cwd) && info.sessionId === personalMainSessionId() && readOutbox().length > 0) {
+        void deliver()
+      }
+    }
+  }
   registerSessionToolProvider((cwd, sessionId) => {
     if (!isPersonalCwd(cwd)) return undefined
     const main = sessionId === personalMainSessionId()
@@ -256,7 +280,7 @@ export function initPersonalAgent(root: string): void {
           const args = (message.params?.arguments ?? {}) as Record<string, unknown>
           try {
             if (name !== "search_chats" && (name !== "send_to_user" || main)) throw new Error(`Unknown tool ${name}`)
-            const text = name === "search_chats" ? await searchChats(sessionId, args) : sendToUser(sessionId, args)
+            const text = name === "search_chats" ? await searchPersonalChats(sessionId, args) : sendToUser(sessionId, args)
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

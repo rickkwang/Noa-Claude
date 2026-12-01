@@ -290,6 +290,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const stableTurnDiffAction = useCallback((diff: TurnDiff, action: "undo" | "reapply") => handlers.current.onTurnDiffAction?.(diff, action), [])
   const segmentCache = useRef<SegmentCache>(new Map())
   const segments = useMemo(() => groupTurns(turns, segmentCache.current), [turns])
+  useEffect(() => {
+    if (heightsRef.current.size <= segments.length + 32) return
+    const active = new Set(segments.map((segment) => segment.id))
+    for (const id of heightsRef.current.keys()) {
+      if (!active.has(id)) heightsRef.current.delete(id)
+    }
+  }, [segments])
   const tail = segments.at(-1)
   const waitingForReply = personalMode && busy && !!tail
   const pendingPersonalReplies = useMemo(() => {

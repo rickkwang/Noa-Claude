@@ -293,7 +293,7 @@ export function McpPage({ agent, onChangeMcp }: { agent: AgentState; onChangeMcp
   return (
     <Section title="Connected servers">
       {!agent.mcpServers?.length ? (
-        <Row label={agent.mcpServers ? "No MCP servers connected" : "Loading…"} />
+        <Row label={agent.mcpServers ? "No MCP servers connected" : agent.connection === "closed" ? "Noa is disconnected" : "Loading…"} />
       ) : (
         agent.mcpServers.map((server) => {
           const action = mcpActionStatus(agent.mcpAction, server.name)

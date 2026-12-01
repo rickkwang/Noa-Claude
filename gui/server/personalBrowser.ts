@@ -144,7 +144,7 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     const login = logins.find((item) => item.id === args.loginId)
     if (!login) throw new Error("No saved login has this ID. Call browser_logins first.")
     // "Use automatically" logins still pass the gate, which refuses them in Plan mode.
-    const { remember } = await approve(`Sign in to ${new URL(login.origin).host}${login.username ? ` as ${login.username}` : ""}?`, { site: login.origin, username: login.username }, { remember: login.mode === "ask", preapproved: login.mode === "auto" })
+    const { remember } = await approve(`Sign in to ${new URL(login.origin).host}${login.username ? ` as ${login.username}` : ""}?`, { site: login.origin, username: login.username }, { remember: login.mode === "ask", preapproved: login.mode === "auto", askInBackground: true })
     if (remember) await callHostBridge("logins.allow", { cwd, id: login.id })
     const result = await callHostBridge<Record<string, unknown>>("browser.login", { cwd, tabId: args.tabId, loginId: login.id })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }

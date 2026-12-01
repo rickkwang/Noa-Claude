@@ -187,7 +187,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
             <ChevronLeft size={14} />
             Scheduled
           </button>
-          <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">Create with Claude</h1>
+          <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">Create with Noa</h1>
         </div>
         <div className="flex flex-col gap-2">
           <span className={fieldLabel}>What should run on a schedule?</span>
@@ -223,7 +223,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           </label>
           <div className="flex flex-col gap-2">
             <span className={fieldLabel}>Instructions</span>
-            <PromptBox label="Instructions" value={draft.prompt} onChange={(prompt) => set({ prompt })} placeholder="Review yesterday’s commits and list anything risky." cwd={draft.cwd} onCwd={(cwd) => set({ cwd })} projects={usable} projectName={projectName} />
+            <PromptBox label="Instructions" value={draft.prompt} onChange={(prompt) => set({ prompt })} placeholder={personal ? "Check my calendar and mail for anything urgent today." : "Review yesterday’s commits and list anything risky."} cwd={draft.cwd} onCwd={(cwd) => set({ cwd })} projects={usable} projectName={projectName} />
           </div>
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <div className="flex min-w-0 flex-col gap-2">
@@ -433,7 +433,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           entries={
             headerMenu.kind === "new"
               ? [
-                  { label: "Create with Claude", icon: MessageCircle, onSelect: () => setCompose({ request: "", cwd: defaultCwd }) },
+                  { label: "Create with Noa", icon: MessageCircle, onSelect: () => setCompose({ request: "", cwd: defaultCwd }) },
                   { label: "Set up manually", icon: Settings, onSelect: () => setDraft(blank(defaultCwd)) },
                 ]
               : headerMenu.kind === "filter"

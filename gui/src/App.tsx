@@ -1187,8 +1187,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     return true
   }
   const hasTurns = state.turns.length > 0
+  // Personal Main chat is pre-named before its first message; treat it as a fresh chat until its transcript exists.
+  const isFreshPersonalMain = appMode === "personal"
+    && !!personalMainSessionId
+    && session.resume === personalMainSessionId
+    && loadedProjects.has(session.cwd)
+    && !(sessionsByProject[session.cwd] ?? []).some((item) => item.id === personalMainSessionId)
   // A resumed session is never a new task; keep the conversation layout until history arrives.
-  const resumingEmpty = !!session.resume && !hasTurns
+  const resumingEmpty = !!session.resume && !hasTurns && !isFreshPersonalMain
   const isNewTask = !hasTurns && !resumingEmpty
   // Settled once sessions have loaded, so the mascot does not greet from an empty history.
   const sessionsLoaded = loadedProjects.size > 0
@@ -1840,15 +1846,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         center={customizeOpen || splitActive ? undefined : (
           <SessionTitle
             key={activeId ?? session.key}
-            title={title ?? (appMode === "personal" ? "New chat" : undefined)}
-            actions={activeId && <SessionActions
+            title={title ?? (isFreshPersonalMain ? "Main chat" : appMode === "personal" ? "New chat" : undefined)}
+            actions={activeId && !isFreshPersonalMain && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
               onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
               onFork={forkSession}
               resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
             onRename={
-              activeId && !state.busy
+              activeId && !isFreshPersonalMain && !state.busy
                 ? async (name) => {
                     expectSessionUpdate(session.cwd, activeId)
                     const updated = await renameSession(session.cwd, activeId, name)

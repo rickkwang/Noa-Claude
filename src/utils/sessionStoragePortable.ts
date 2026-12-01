@@ -574,6 +574,7 @@ function processStraddle(
   s: LoadState,
   chunk: Buffer,
   bytesRead: number,
+  keepPreCompact: boolean,
 ): number {
   s.straddleSnapCarryLen = 0
   s.straddleSnapTailEnd = 0
@@ -589,7 +590,7 @@ function processStraddle(
   } else if (s.carryLen < ATTR_SNAP_PREFIX.length) {
     return 0 // too short to rule out attr-snap
   } else {
-    if (hasPrefix(cb, SYSTEM_PREFIX, 0, s.carryLen)) {
+    if (!keepPreCompact && hasPrefix(cb, SYSTEM_PREFIX, 0, s.carryLen)) {
       const hit = parseBoundaryLine(
         cb.toString('utf-8', 0, s.carryLen) +
           chunk.toString('utf-8', 0, firstNl),
@@ -611,13 +612,14 @@ function processStraddle(
   return tailEnd
 }
 
-// Strip attr-snaps, truncate on boundaries. Kept lines write as runs.
+// Strip attr-snaps, and truncate on boundaries unless keepPreCompact is set. Kept lines write as runs.
 function scanChunkLines(
   s: LoadState,
   buf: Buffer,
   boundaryMarker: Buffer,
+  keepPreCompact: boolean,
 ): { lastSnapStart: number; lastSnapEnd: number; trailStart: number } {
-  let boundaryAt = buf.indexOf(boundaryMarker)
+  let boundaryAt = keepPreCompact ? -1 : buf.indexOf(boundaryMarker)
   let runStart = 0
   let lineStart = 0
   let lastSnapStart = -1
@@ -625,7 +627,7 @@ function scanChunkLines(
   let nl = buf.indexOf(LF)
   while (nl !== -1) {
     const lineEnd = nl + 1
-    if (boundaryAt !== -1 && boundaryAt < lineStart) {
+    if (!keepPreCompact && boundaryAt !== -1 && boundaryAt < lineStart) {
       boundaryAt = buf.indexOf(boundaryMarker, lineStart)
     }
     if (hasPrefix(buf, ATTR_SNAP_PREFIX, lineStart, lineEnd)) {
@@ -634,6 +636,7 @@ function scanChunkLines(
       lastSnapEnd = lineEnd
       runStart = lineEnd
     } else if (
+      !keepPreCompact &&
       boundaryAt >= lineStart &&
       boundaryAt < Math.min(lineStart + BOUNDARY_SEARCH_BOUND, lineEnd)
     ) {
@@ -718,11 +721,13 @@ function finalizeOutput(s: LoadState): void {
 export async function readTranscriptForLoad(
   filePath: string,
   fileSize: number,
+  opts?: { keepPreCompact?: boolean },
 ): Promise<{
   boundaryStartOffset: number
   postBoundaryBuf: Buffer
   hasPreservedSegment: boolean
 }> {
+  const keepPreCompact = opts?.keepPreCompact === true
   const boundaryMarker = compactBoundaryMarker()
   const CHUNK_SIZE = TRANSCRIPT_READ_CHUNK_SIZE
 
@@ -764,7 +769,7 @@ export async function readTranscriptForLoad(
       if (bytesRead === 0) break
       filePos += bytesRead
 
-      const chunkOff = processStraddle(s, chunk, bytesRead)
+      const chunkOff = processStraddle(s, chunk, bytesRead, keepPreCompact)
 
       let buf: Buffer
       if (s.carryLen > 0) {
@@ -776,7 +781,7 @@ export async function readTranscriptForLoad(
         buf = chunk.subarray(chunkOff, bytesRead)
       }
 
-      const r = scanChunkLines(s, buf, boundaryMarker)
+      const r = scanChunkLines(s, buf, boundaryMarker, keepPreCompact)
       captureSnap(s, buf, chunk, r.lastSnapStart, r.lastSnapEnd)
       captureCarry(s, buf, r.trailStart)
       s.bufFileOff += r.trailStart

@@ -235,8 +235,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
       }
       let turns = settlePending(restored.turns, "unknown").map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
       const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown") }))
-      // Reuse existing turn IDs when hydrating over a cached snapshot so React keeps mounted rows and scroll heights stable.
-      if (!action.prepend && state.turns.length > 0) {
+      // Reuse existing turn IDs when hydrating over a cached snapshot of the same page so React keeps mounted rows and scroll heights stable.
+      if (!action.prepend && state.turns.length > 0 && action.before === state.historyBefore) {
         turns = turns.map((turn, i) => {
           const prev = state.turns[i]
           if (!prev || prev.role !== turn.role) return turn
@@ -244,7 +244,6 @@ export function reducer(state: AgentState, action: Action): AgentState {
           return turn
         })
         if (
-          action.before === state.historyBefore &&
           turns.length === state.turns.length &&
           tasks.length === state.tasks.length &&
           JSON.stringify(turns) === JSON.stringify(state.turns) &&

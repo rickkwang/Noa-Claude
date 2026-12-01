@@ -116,11 +116,22 @@ const workspaceOperations = new Map<string, Promise<void>>()
 
 const PERSONAL_JOURNAL_FOLD_THRESHOLD = 160
 
+function currentInitEnvelope(run: AgentRun): Envelope | undefined {
+  const envelope = run.initEnvelope
+  if (!envelope || envelope.kind !== "agent" || envelope.message.type !== "system" || envelope.message.subtype !== "init") return envelope
+  const message = envelope.message
+  const model = run.model ?? message.model
+  const permissionMode = (run.mode as typeof message.permissionMode | undefined) ?? message.permissionMode
+  if (model === message.model && permissionMode === message.permissionMode) return envelope
+  return { ...envelope, message: { ...message, model, permissionMode } }
+}
+
 function replacePersonalJournal(run: AgentRun, items: import("./sessions").HistoryItem[]): void {
+  const init = currentInitEnvelope(run)
   run.history = items
   run.needsJournalFold = false
   run.journal = [
-    ...(run.initEnvelope ? [run.initEnvelope] : []),
+    ...(init ? [init] : []),
     { kind: "history", ...historyPage(items) },
     queueEnvelope(run),
   ]
@@ -1005,7 +1016,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const access = readToolAccess()[action]
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       const preapproved = access === "allow"
-      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved, preapproved }).then(
+      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved, preapproved, askInBackground: action !== "reading" }).then(
         ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )
@@ -1162,13 +1173,23 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     return
   }
   if (message.type === "history_latest") {
-    if (!run.personal || !run.sessionId || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+    if (!run.personal || !run.sessionId || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+    // The client sees a turn finish at its result, a moment before the CLI reports idle and turnSettled finishes.
+    for (let waited = 0; waited < 5000 && run.busy && run.turnSucceeded !== undefined && !run.exited && !run.restarting; waited += 50) await Bun.sleep(50)
+    if (ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+    if (run.journalFoldPending) await run.journalFoldPending
+    if (ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
     const sessionId = run.sessionId
-    const journalLenBefore = run.journal.length
+    const journalBefore = run.journal
+    const journalLenBefore = journalBefore.length
     const items = await loadHistory(run.cwd, sessionId).catch(() => null)
     if (!items || ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
-    if (run.sessionId !== sessionId || run.journal.length !== journalLenBefore) return
-    replacePersonalJournal(run, items)
+    if (run.sessionId !== sessionId) return
+    if (run.journal === journalBefore && run.journal.length === journalLenBefore) {
+      replacePersonalJournal(run, items)
+    } else {
+      run.history = items
+    }
     ws.send(JSON.stringify({ kind: "history", ...historyPage(items) }))
     return
   }

@@ -6,8 +6,8 @@ import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, p
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
-import { matchesChatQuery, scanTranscriptForMatches } from "../server/personalAgent"
-import { fileContainsText } from "../server/sessions"
+import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
+import { fileContainsText, projectDir } from "../server/sessions"
 import { listSchedules, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -334,5 +334,23 @@ describe("personalConnectors & personalMac", () => {
     const prompt = buildPersonalSystemPrompt(dir)
     expect(prompt).toContain("summarize the conversation for compaction")
     expect(prompt).toContain("memory/")
+  })
+
+  test("searchPersonalChats lists recent side chats when query is omitted", async () => {
+    const dir = ensurePersonalWorkspace()
+    const proj = projectDir(dir)
+    mkdirSync(proj, { recursive: true })
+    const sideId = "11111111-1111-4111-8111-111111111111"
+    const mainId = personalMainSessionId()
+    writeFileSync(
+      join(proj, `${sideId}.jsonl`),
+      [
+        JSON.stringify({ cwd: dir, type: "user", uuid: "u1", parentUuid: null, timestamp: "2026-12-01T12:00:00Z", message: { content: "Plan weekend hike" } }),
+        JSON.stringify({ cwd: dir, type: "assistant", uuid: "a1", parentUuid: "u1", timestamp: "2026-12-01T12:01:00Z", message: { content: [{ type: "text", text: "Let's hike Mount Tam on Saturday morning." }] } }),
+      ].join("\n") + "\n",
+    )
+    const listing = await searchPersonalChats(mainId, {})
+    expect(listing).toContain("Plan weekend hike")
+    expect(listing).toContain("Mount Tam")
   })
 })

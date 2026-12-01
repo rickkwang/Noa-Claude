@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { sanitizePath } from "../../src/utils/sessionStoragePortable"
+import { readTranscriptForLoad, sanitizePath } from "../../src/utils/sessionStoragePortable"
 import { agentMessage } from "../server/agents"
 import { findTurnUserMessage, loadHistory, listSessions, renameSession, transcriptPath } from "../server/sessions"
 import { initialState, reducer } from "../src/agent/reducer"
@@ -40,19 +40,103 @@ test("history preserves identical blocks at distinct transcript positions", asyn
   expect((await loadHistory(cwd, id))?.[1]).toMatchObject({ kind: "agent", message: { message: { content: [{ type: "text", text: "same" }, { type: "text", text: "same" }] } } })
 })
 
-test("history_latest folds an idle Personal journal to the latest history page", async () => {
+test("history_latest folds an idle Personal journal to the latest history page and keeps updated model/mode", async () => {
   const cwd = "/private/tmp/noa-personal-fold"
   const id = transcript(cwd, [
     { type: "user", uuid: "u", parentUuid: null, message: { content: "hello" } },
     { type: "assistant", uuid: "a", parentUuid: "u", message: { id: "m", content: [{ type: "text", text: "hi" }] } },
   ])
-  const init = { kind: "agent", message: { type: "system", subtype: "init", session_id: id, model: "m", permissionMode: "default" } }
+  const init = { kind: "agent", message: { type: "system", subtype: "init", session_id: id, model: "old-model", permissionMode: "default" } }
   const sent: any[] = []
-  const run: any = { personal: true, sessionId: id, cwd, historyReady: Promise.resolve(), initEnvelope: init, journal: [init, ...Array.from({ length: 200 }, (_, i) => ({ kind: "log", text: String(i) }))], queue: [], clients: new Set(), waiting: new Set(), activeTasks: new Set(), busy: false }
+  const run: any = { personal: true, sessionId: id, cwd, model: "new-model", mode: "acceptEdits", historyReady: Promise.resolve(), initEnvelope: init, journal: [init, ...Array.from({ length: 200 }, (_, i) => ({ kind: "log", text: String(i) }))], queue: [], clients: new Set(), waiting: new Set(), activeTasks: new Set(), busy: false }
   const socket: any = { readyState: 1, data: { run }, send: (raw: string) => sent.push(JSON.parse(raw)) }
   await agentMessage(socket, JSON.stringify({ type: "history_latest" }))
   expect(run.journal.map((entry: any) => entry.kind === "agent" ? entry.message.subtype : entry.kind)).toEqual(["init", "history", "queue"])
+  expect(run.journal[0]).toMatchObject({ kind: "agent", message: { subtype: "init", model: "new-model", permissionMode: "acceptEdits" } })
   expect(sent).toMatchObject([{ kind: "history", items: [{ kind: "user", text: "hello" }, { kind: "agent" }] }])
+})
+
+test("history_latest waits for turn settlement and concurrent journal fold before replying", async () => {
+  const cwd = "/private/tmp/noa-personal-fold-race"
+  const id = transcript(cwd, [
+    { type: "user", uuid: "u", parentUuid: null, message: { content: "hello" } },
+    { type: "assistant", uuid: "a", parentUuid: "u", message: { id: "m", content: [{ type: "text", text: "hi" }] } },
+  ])
+  const init = { kind: "agent", message: { type: "system", subtype: "init", session_id: id, model: "m", permissionMode: "acceptEdits" } }
+  const sent: any[] = []
+  let releaseFold!: () => void
+  const foldPending = new Promise<void>((resolve) => { releaseFold = resolve })
+  const run: any = {
+    personal: true,
+    sessionId: id,
+    cwd,
+    historyReady: Promise.resolve(),
+    initEnvelope: init,
+    journal: [init, ...Array.from({ length: 200 }, (_, i) => ({ kind: "log", text: String(i) }))],
+    queue: [],
+    clients: new Set(),
+    waiting: new Set(),
+    activeTasks: new Set(),
+    busy: true,
+    turnSucceeded: true,
+    journalFoldPending: foldPending,
+  }
+  const socket: any = { readyState: 1, data: { run }, send: (raw: string) => sent.push(JSON.parse(raw)) }
+  const request = agentMessage(socket, JSON.stringify({ type: "history_latest" }))
+  setTimeout(() => {
+    run.busy = false
+    run.journal = [init, { kind: "history", items: [], before: 0 }, { kind: "queue", messages: [] }]
+    run.journalFoldPending = undefined
+    releaseFold()
+  }, 30)
+  await request
+  expect(sent).toMatchObject([{ kind: "history", items: [{ kind: "user", text: "hello" }, { kind: "agent" }] }])
+})
+
+test("readTranscriptForLoad with keepPreCompact strips stale attribution snapshots while preserving pre-compact entries", async () => {
+  const file = join(config, "attr-snap-strip.jsonl")
+  // Real CLI transcripts emit `"type":"attribution-snapshot"` as the first JSON key.
+  const lines = [
+    JSON.stringify({ type: "user", uuid: "u1", parentUuid: null, message: { content: "before" } }),
+    JSON.stringify({ type: "attribution-snapshot", messageId: "a1", files: { a: "x".repeat(4096) } }),
+    JSON.stringify({ type: "attribution-snapshot", messageId: "a2", files: { b: "y".repeat(4096) } }),
+    JSON.stringify({ type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, logicalParentUuid: "u1", compactMetadata: { trigger: "manual" } }),
+    JSON.stringify({ type: "user", uuid: "u2", parentUuid: "b1", message: { content: "after" } }),
+    JSON.stringify({ type: "attribution-snapshot", messageId: "a3", files: { c: "z" } }),
+  ]
+  writeFileSync(file, `${lines.join("\n")}\n`)
+  const scan = await readTranscriptForLoad(file, statSync(file).size, { keepPreCompact: true })
+  const text = scan.postBoundaryBuf.toString("utf8")
+  expect(scan.boundaryStartOffset).toBe(0)
+  expect(text).toContain('"before"')
+  expect(text).toContain('"after"')
+  expect(text).not.toContain('"messageId":"a1"')
+  expect(text).not.toContain('"messageId":"a2"')
+  expect(text).toContain('"messageId":"a3"')
+})
+
+test("reducer does not reuse earlier assistant turn IDs when folding to a later history page", () => {
+  let state = reducer(initialState, {
+    type: "history",
+    before: 0,
+    items: [
+      { kind: "user", id: "u1", text: "first" },
+      { kind: "agent", message: { type: "assistant", parent_tool_use_id: null, message: { id: "m1", content: [{ type: "text", text: "r1" }] } } },
+      { kind: "user", id: "u2", text: "second" },
+      { kind: "agent", message: { type: "assistant", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "text", text: "r2" }] } } },
+    ],
+  })
+  const firstAssistantId = state.turns[1]!.id
+  state = reducer(state, {
+    type: "history",
+    before: 2,
+    items: [
+      { kind: "user", id: "u2", text: "second" },
+      { kind: "agent", message: { type: "assistant", parent_tool_use_id: null, message: { id: "m2", content: [{ type: "text", text: "r2" }] } } },
+    ],
+  })
+  expect(state.turns).toHaveLength(2)
+  expect(state.turns[1]!.id).not.toBe(firstAssistantId)
 })
 
 test("Personal history spans compactions, even past the large-transcript skip; other chats stop at the latest one", async () => {

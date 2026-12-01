@@ -8,6 +8,7 @@ import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isPersonalCwd, personalMainSessionId } from "./personal"
+import { queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -276,12 +277,14 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
   const { sessionId, cwd, task, run } = claim
   if (!task || !run) return { sessionId, cwd }
   const report = (event: ScheduledRunEvent) => {
+    let enteredWaiting = false
     try {
       withScheduleLock(() => {
         const tasks = readStore()
         const current = tasks.find(t => t.id === id)
         const previous = current?.runs?.find(item => item.id === run.id)
         if (!current || !previous || !active(previous) || previous.state === event.state) return
+        enteredWaiting = event.state === "waiting"
         const updated: StoredRun = { ...previous, state: event.state, error: event.error?.slice(0, 500) }
         if (!active(updated)) {
           updated.finishedAt = Date.now()
@@ -294,6 +297,13 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         }))
       })
     } catch (error) { console.error(`Could not save scheduled run status: ${String(error)}`) }
+    if (enteredWaiting && isPersonalCwd(task.cwd)) {
+      queuePersonalUpdate({
+        sessionId,
+        title: task.name,
+        message: `Scheduled task "${task.name}" is waiting for your approval to continue.`,
+      })
+    }
   }
   try {
     await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model, scheduledRun: report }, runPrompt(task, mail), cliRoot)

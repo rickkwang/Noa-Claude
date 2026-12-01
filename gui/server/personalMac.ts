@@ -1429,7 +1429,7 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     const target = name === "obsidian_write"
       ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
       : undefined
-    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: !preapproved, preapproved })
+    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: !preapproved, preapproved, askInBackground: kind === "write" })
     const latest = readMacConnectors()
     if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
     if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)

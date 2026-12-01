@@ -389,7 +389,12 @@ Bun.serve<BridgeSocketData>({
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
       const body = await req.json().catch(() => null) as { action?: unknown } | null
       if (body?.action !== "reset") return json({ error: "Expected action: reset" }, 400)
-      return json({ cwd: ensurePersonalWorkspace(), sessionId: resetPersonalMainSession() })
+      const cwd = ensurePersonalWorkspace()
+      const currentMain = personalMainSessionId()
+      if (!await releaseSessionRuns(cwd, currentMain)) {
+        return json({ error: "Stop the current main chat before starting a fresh one." }, 409)
+      }
+      return json({ cwd, sessionId: resetPersonalMainSession() })
     }
     if (url.pathname === "/ws/host-bridge") {
       if (server.upgrade(req, { data: { kind: "host-bridge" } as HostBridgeSocketData })) return undefined

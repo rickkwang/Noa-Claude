@@ -560,21 +560,39 @@ function SidebarView({
         const mainActive = !scheduleOpen && !customizeOpen && !!personalMainSessionId && !!personalProject && isActive(personalProject.path, personalMainSessionId)
         return (
           <>
-            <button
-              type="button"
-              data-personal-main-chat
-              aria-current={mainActive ? "page" : undefined}
-              onClick={onOpenMainChat}
-              onContextMenu={(event) => {
-                if (!onResetMainChat) return
-                event.preventDefault()
-                setMainChatMenu({ anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })
-              }}
-              className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${mainActive ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
-            >
-              <MessageCircle size={14} className="shrink-0" />
-              Main chat
-            </button>
+            <div className={`group/main noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${mainActive ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center rounded-lg pl-[7px] pr-1 text-body`}>
+              <button
+                type="button"
+                data-personal-main-chat
+                aria-current={mainActive ? "page" : undefined}
+                onClick={onOpenMainChat}
+                onContextMenu={(event) => {
+                  if (!onResetMainChat) return
+                  event.preventDefault()
+                  setMainChatMenu({ anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })
+                }}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              >
+                <MessageCircle size={14} className="shrink-0" />
+                <span className="truncate">Main chat</span>
+              </button>
+              {onResetMainChat && (
+                <button
+                  type="button"
+                  title="Main chat options"
+                  aria-label="Main chat options"
+                  aria-haspopup="menu"
+                  aria-expanded={!!mainChatMenu}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setMainChatMenu((current) => current ? undefined : { anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })
+                  }}
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--sidebar-text-muted)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/main:opacity-100 aria-expanded:opacity-100"
+                >
+                  <MoreHorizontal size={14} />
+                </button>
+              )}
+            </div>
             {mainChatMenu && onResetMainChat && (
               <PopupMenu
                 anchor={mainChatMenu.anchor}

@@ -4194,14 +4194,15 @@ export async function loadTranscriptFile(
     let buf: Buffer | null = null
     let metadataLines: string[] | null = null
     let hasPreservedSegment = false
-    if (!opts?.asRecorded && !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP)) {
+    if (opts?.asRecorded || !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP)) {
       const { size } = await stat(filePath)
       if (size > SKIP_PRECOMPACT_THRESHOLD) {
-        let scan = await readTranscriptForLoad(filePath, size)
+        const scanOpts = opts?.asRecorded ? { keepPreCompact: true } : undefined
+        let scan = await readTranscriptForLoad(filePath, size, scanOpts)
         // If a concurrent flush or transient short read returned an empty
         // slice on a non-empty large transcript, retry the scan once.
         if (scan.postBoundaryBuf.length === 0) {
-          scan = await readTranscriptForLoad(filePath, (await stat(filePath)).size)
+          scan = await readTranscriptForLoad(filePath, (await stat(filePath)).size, scanOpts)
         }
         buf = scan.postBoundaryBuf
         hasPreservedSegment = scan.hasPreservedSegment
