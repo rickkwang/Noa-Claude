@@ -8,7 +8,7 @@ const SERVER = "personal_browser"
 
 const BROWSER_PROMPT = `# Built-in Personal Browser
 The \`personal_browser\` tools drive the user's built-in, isolated Browser panel.
-Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. Ask the user to review and submit forms directly in the browser; signing in with a saved login is the exception. When a page needs a login that is not saved, ask the user to sign in in the browser themselves.`
+Prefer \`browser_snapshot\` before clicking or typing so you always use fresh element refs. When the user needs to sign in (without a saved login), complete 2FA/CAPTCHA, or review and submit a form, call \`browser_wait_for_user\` to hand control over cleanly — once they finish and click continue, you will receive an updated snapshot automatically.`
 
 const TOOLS = [
   {
@@ -75,6 +75,18 @@ const TOOLS = [
       required: ["loginId"],
     },
   },
+  {
+    name: "browser_wait_for_user",
+    description: "Pause and hand control of the built-in Personal Browser to the user so they can sign in, complete 2FA/CAPTCHA, or review and submit a form. Returns a fresh snapshot once the user clicks 'Done, continue'.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        reason: { type: "string", description: "Short instruction telling the user what to finish in the browser (e.g. 'Sign in and complete 2FA', 'Review and submit the form')" },
+        tabId: { type: "string", description: "Optional browser tab ID; defaults to the active Personal browser tab" },
+      },
+      required: ["reason"],
+    },
+  },
 ]
 
 type LoginSummary = { id: string; origin: string; username: string; mode: "auto" | "ask" }
@@ -136,6 +148,24 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     if (remember) await callHostBridge("logins.allow", { cwd, id: login.id })
     const result = await callHostBridge<Record<string, unknown>>("browser.login", { cwd, tabId: args.tabId, loginId: login.id })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
+  }
+  if (name === "browser_wait_for_user") {
+    const reason = typeof args.reason === "string" ? args.reason.trim() : ""
+    if (!reason) throw new Error("reason is required.")
+    const before = await callHostBridge<{ tabId?: string; url?: string; title?: string }>("browser.snapshot", { cwd, tabId: args.tabId })
+    const tabId = typeof args.tabId === "string" ? args.tabId : before.tabId
+    await approve(
+      "Finish this step in the browser",
+      { takeover: true, reason, ...(before.url ? { page: before.url } : {}), ...(before.title ? { title: before.title } : {}) },
+      { readOnly: true },
+    )
+    let after: Record<string, unknown>
+    try {
+      after = await callHostBridge<Record<string, unknown>>("browser.snapshot", { cwd, tabId })
+    } catch {
+      after = await callHostBridge<Record<string, unknown>>("browser.snapshot", { cwd })
+    }
+    return { content: [{ type: "text", text: JSON.stringify({ ok: true, resumed: true, snapshot: after }, null, 2) }] }
   }
   if (name === "browser_screenshot") {
     const result = await callHostBridge<{ mimeType: string; data: string; url?: string; title?: string }>("browser.screenshot", { cwd, tabId: args.tabId })

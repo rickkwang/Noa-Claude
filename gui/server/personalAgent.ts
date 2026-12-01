@@ -1,6 +1,7 @@
 // Personal session tools: side chats and scheduled runs reach the user through the Main chat, and every
 // Personal chat can search the earlier ones.
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { listAgentRuns, registerSessionToolProvider, sendToSession } from "./agents"
 import { ensurePersonalWorkspace, isPersonalCwd, personalDir, personalMainSessionId, recordPersonalActivity } from "./personal"
@@ -12,12 +13,13 @@ const MAX_MESSAGE_CHARS = 2_000
 
 const SEARCH_TOOL = {
   name: "search_chats",
-  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs) for messages containing all the given words. Returns the chat title, date and a snippet for each match, newest first.",
+  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs) for messages matching the query (supports both English keywords and Chinese phrases). Returns the chat title, date and a snippet for each match, newest first.",
   inputSchema: {
     type: "object",
     properties: {
-      query: { type: "string", description: "Words to look for (case-insensitive; every word must appear in the message)" },
+      query: { type: "string", description: "Keywords or phrase to look for (case-insensitive; supports English and CJK)" },
       limit: { type: "number", description: "Maximum matches to return (default 10, max 30)" },
+      daysBack: { type: "number", description: "Optional number of recent days to restrict search to" },
     },
     required: ["query"],
   },
@@ -98,15 +100,21 @@ async function deliver() {
   }
 }
 
+export function queuePersonalUpdate(entry: { sessionId: string; title: string; message: string }): void {
+  const message = entry.message.trim().slice(0, MAX_MESSAGE_CHARS)
+  if (!message) return
+  writeOutbox([...readOutbox(), { id: crypto.randomUUID(), sessionId: entry.sessionId, title: entry.title || "Personal chat", message, at: Date.now() }])
+  recordPersonalActivity({ sessionId: entry.sessionId, title: "Sent an update to the Main chat", input: { title: entry.title }, outcome: "sent" })
+  void deliver()
+}
+
 function sendToUser(sessionId: string, args: Record<string, unknown>): string {
   const message = typeof args.message === "string" ? args.message.trim() : ""
   if (!message) throw new Error("message is required.")
   if (message.length > MAX_MESSAGE_CHARS) throw new Error(`Keep the message under ${MAX_MESSAGE_CHARS} characters.`)
   const cwd = personalDir()
   const title = listSessions(cwd).find((session) => session.id === sessionId)?.title || "Personal chat"
-  writeOutbox([...readOutbox(), { id: crypto.randomUUID(), sessionId, title, message, at: Date.now() }])
-  recordPersonalActivity({ sessionId, title: "Sent an update to the Main chat", input: { message }, outcome: "sent" })
-  void deliver()
+  queuePersonalUpdate({ sessionId, title, message })
   return "Sent. The user will see it in the Main chat."
 }
 
@@ -120,36 +128,72 @@ function messageText(content: unknown): string {
   return content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text as string).join("\n")
 }
 
-function searchChats(currentSessionId: string, args: Record<string, unknown>): string {
-  const words = (typeof args.query === "string" ? args.query : "").toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) throw new Error("query is required.")
+const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]/
+const CJK_PARTICLES_RE = /[的了呢吗吧呀啊和与在去到把被给]/g
+const QUERY_SPLIT_RE = /[\s，。、？！：；“”‘’（）()【】[\],.;:!?]+/
+
+// Matches English space-separated words verbatim and unsegmented CJK phrases via bigram overlap.
+export function matchesChatQuery(lowerBody: string, rawQuery: string): { matched: boolean; anchor: string } {
+  const terms = rawQuery.toLowerCase().split(QUERY_SPLIT_RE).filter(Boolean)
+  if (!terms.length) return { matched: false, anchor: "" }
+  let anchor = ""
+  for (const term of terms) {
+    if (lowerBody.includes(term)) {
+      if (!anchor) anchor = term
+      continue
+    }
+    if (!CJK_RE.test(term) || term.length < 3) return { matched: false, anchor: "" }
+    const cleaned = term.replace(CJK_PARTICLES_RE, "")
+    const source = cleaned.length >= 2 ? cleaned : term
+    if (lowerBody.includes(source)) {
+      if (!anchor) anchor = source
+      continue
+    }
+    const bigrams: string[] = []
+    for (let i = 0; i < source.length - 1; i++) bigrams.push(source.slice(i, i + 2))
+    const hits = bigrams.filter((bg) => lowerBody.includes(bg))
+    if (!bigrams.length || hits.length / bigrams.length < 0.6) return { matched: false, anchor: "" }
+    if (!anchor) anchor = hits[0]!
+  }
+  return { matched: true, anchor }
+}
+
+async function searchChats(currentSessionId: string, args: Record<string, unknown>): Promise<string> {
+  const rawQuery = typeof args.query === "string" ? args.query.trim() : ""
+  if (!rawQuery) throw new Error("query is required.")
   const limit = Math.min(30, Math.max(1, Math.floor(Number(args.limit) || 10)))
+  const daysBack = typeof args.daysBack === "number" && Number.isFinite(args.daysBack) && args.daysBack > 0 ? args.daysBack : undefined
+  const cutoffIso = daysBack ? new Date(Date.now() - daysBack * 86_400_000).toISOString() : undefined
   const cwd = personalDir()
   const dir = projectDir(cwd)
   const titles = new Map(listSessions(cwd).map((session) => [session.id, session.title]))
   const matches: { at: string; title: string; sessionId: string; role: string; snippet: string }[] = []
   let files: string[] = []
-  try { files = readdirSync(dir).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
+  try { files = (await readdir(dir)).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
   for (const name of files) {
     const sessionId = name.slice(0, -6)
     if (sessionId === currentSessionId) continue
     let text: string
     try {
-      if (statSync(join(dir, name)).size > 50_000_000) continue
-      text = readFileSync(join(dir, name), "utf8")
+      const info = await stat(join(dir, name))
+      if (info.size > 50_000_000) continue
+      text = await readFile(join(dir, name), "utf8")
     } catch { continue }
     for (const line of text.split("\n")) {
       if (!line) continue
       let entry: any
       try { entry = JSON.parse(line) } catch { continue }
       if ((entry.type !== "user" && entry.type !== "assistant") || entry.isSidechain || entry.isMeta || entry.isCompactSummary) continue
+      const atStr = String(entry.timestamp ?? "")
+      if (cutoffIso && atStr && atStr < cutoffIso) continue
       const body = messageText(entry.message?.content).replace(RUN_CONTEXT, "").trim()
       if (!body || SYSTEM_TEXT.test(body)) continue
       const lower = body.toLowerCase()
-      if (!words.every((word) => lower.includes(word))) continue
-      const at = Math.max(0, lower.indexOf(words[0]!) - 150)
+      const hit = matchesChatQuery(lower, rawQuery)
+      if (!hit.matched) continue
+      const at = Math.max(0, (hit.anchor ? lower.indexOf(hit.anchor) : 0) - 150)
       const snippet = `${at > 0 ? "…" : ""}${body.slice(at, at + 400).replace(/\s+/g, " ")}${at + 400 < body.length ? "…" : ""}`
-      matches.push({ at: String(entry.timestamp ?? ""), title: titles.get(sessionId) ?? "Personal chat", sessionId, role: entry.type, snippet })
+      matches.push({ at: atStr, title: titles.get(sessionId) ?? "Personal chat", sessionId, role: entry.type, snippet })
     }
   }
   if (!matches.length) return "No earlier Personal chat mentions that."
@@ -176,7 +220,7 @@ export function initPersonalAgent(root: string): void {
           const args = (message.params?.arguments ?? {}) as Record<string, unknown>
           try {
             if (name !== "search_chats" && (name !== "send_to_user" || main)) throw new Error(`Unknown tool ${name}`)
-            const text = name === "search_chats" ? searchChats(sessionId, args) : sendToUser(sessionId, args)
+            const text = name === "search_chats" ? await searchChats(sessionId, args) : sendToUser(sessionId, args)
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

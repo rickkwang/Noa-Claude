@@ -7,7 +7,7 @@ import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isPersonalCwd } from "./personal"
+import { isPersonalCwd, personalMainSessionId } from "./personal"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -308,8 +308,16 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
 export function markScheduleSeen(sessionId: string): void {
   // Transcript attachment should keep working even if the schedule store is unavailable.
   try {
-    const unread = (task: ScheduleTask) => task.lastSessionId === sessionId && (task.unreadRuns ?? 0) > 0
-    if (!readStore().some(unread)) return
+    const initial = readStore()
+    if (!initial.some((task) => (task.unreadRuns ?? 0) > 0)) return
+    // Personal scheduled tasks surface through the Main chat (or stay silent when nothing changed),
+    // so viewing Main chat also counts as seeing them and prevents false auto-pauses.
+    // Only resolve personalMainSessionId when there is an unread Personal task, so Coding-only sessions never touch ~/.noa/personal.
+    const isMain = initial.some((task) => (task.unreadRuns ?? 0) > 0 && isPersonalCwd(task.cwd))
+      && sessionId === personalMainSessionId()
+    const unread = (task: ScheduleTask) =>
+      (task.unreadRuns ?? 0) > 0 && (task.lastSessionId === sessionId || (isMain && isPersonalCwd(task.cwd)))
+    if (!initial.some(unread)) return
     withScheduleLock(() => {
       const tasks = readStore()
       if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))

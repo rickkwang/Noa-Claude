@@ -1,5 +1,5 @@
 // Persistent configuration for Personal Agent connectors: built-in Mac apps and external MCP servers.
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { ensurePersonalWorkspace, personalDir } from "./personal"
@@ -16,6 +16,7 @@ export interface MacConnectorConfig {
   reminders: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   notes: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   mail: { read: ConnectorAccess; draft: ConnectorAccess } & Saved
+  contacts: { read: ConnectorAccess } & Saved
   obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string } & Saved
 }
 
@@ -52,6 +53,7 @@ const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
   reminders: { read: "allow", write: "ask", allowedActions: [] },
   notes: { read: "allow", write: "ask", allowedActions: [] },
   mail: { read: "off", draft: "ask", allowedActions: [] },
+  contacts: { read: "off", allowedActions: [] },
   obsidian: { read: "off", write: "ask", vaultPath: "", allowedActions: [] },
 }
 
@@ -94,6 +96,7 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   const reminders = sub("reminders")
   const notes = sub("notes")
   const mail = sub("mail")
+  const contacts = sub("contacts")
   const obsidian = sub("obsidian")
   const pair = (sub: Record<string, unknown>, key: "calendar" | "reminders" | "notes") => ({
     read: asAccess(sub.read, DEFAULT_MAC_CONNECTORS[key].read, "allow"),
@@ -108,6 +111,10 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
       read: asAccess(mail.read, DEFAULT_MAC_CONNECTORS.mail.read, "allow"),
       draft: asAccess(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft, "ask", "ask"),
       allowedActions: asActions(mail.allowedActions),
+    },
+    contacts: {
+      read: asAccess(contacts.read, DEFAULT_MAC_CONNECTORS.contacts.read, "allow"),
+      allowedActions: asActions(contacts.allowedActions),
     },
     obsidian: {
       read: asAccess(obsidian.read, DEFAULT_MAC_CONNECTORS.obsidian.read, "allow"),
@@ -129,9 +136,19 @@ function readConnectorsFile(): Record<string, unknown> {
   }
 }
 
-function writeConnectorsFile(patch: Record<string, unknown>): void {
+function writeJsonAtomic(file: string, data: unknown): void {
   ensurePersonalWorkspace()
-  writeFileSync(connectorsConfigPath(), JSON.stringify({ ...readConnectorsFile(), ...patch }, null, 2) + "\n")
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" })
+    renameSync(temporary, file)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+function writeConnectorsFile(patch: Record<string, unknown>): void {
+  writeJsonAtomic(connectorsConfigPath(), { ...readConnectorsFile(), ...patch })
 }
 
 export function readMacConnectors(): MacConnectorConfig {
@@ -222,10 +239,7 @@ export function readPersonalMcpMap(): Record<string, PersonalMcpServerConfig> {
 }
 
 function writePersonalMcpMap(servers: Record<string, PersonalMcpServerConfig>): void {
-  ensurePersonalWorkspace()
-  const file = personalMcpFilePath()
-  writeFileSync(file, JSON.stringify({ mcpServers: servers }, null, 2) + "\n")
-  try { chmodSync(file, 0o600) } catch { /* Best-effort permission tightening. */ }
+  writeJsonAtomic(personalMcpFilePath(), { mcpServers: servers })
 }
 
 function sanitizeStringRecord(raw: unknown): Record<string, string> | undefined {
@@ -288,11 +302,11 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
     const p = patch as Record<string, unknown>
     if (!Object.hasOwn(current, connector)) return { status: 400, body: { error: `Unknown connector: ${connector}` } }
     const entry = current[connector as keyof MacConnectorConfig] as Record<string, unknown> & Saved
-    const writeKey = connector === "mail" ? "draft" : "write"
-    for (const key of ["read", writeKey]) {
+    const writeKey = connector === "mail" ? "draft" : connector === "contacts" ? undefined : "write"
+    for (const key of writeKey ? ["read", writeKey] : ["read"]) {
       if (p[key] === undefined) continue
       const next = asAccess(p[key], entry[key] as ConnectorAccess, key === "read" ? "allow" : "ask")
-      if (key === writeKey && next !== entry[key]) entry.allowedActions = []
+      if (writeKey && key === writeKey && next !== entry[key]) entry.allowedActions = []
       entry[key] = next
     }
     if (connector === "obsidian" && typeof p.vaultPath === "string") entry.vaultPath = p.vaultPath.trim()

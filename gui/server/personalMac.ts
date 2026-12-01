@@ -47,6 +47,35 @@ const TOOL_DEFS: Record<string, ToolDef> = {
       required: ["title", "startIso", "endIso"],
     },
   },
+  mac_calendar_update_event: {
+    name: "mac_calendar_update_event",
+    description: "Update an existing event in Apple Calendar by uid (from mac_calendar_list_events).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        uid: { type: "string", description: "Event uid returned by mac_calendar_list_events" },
+        calendar: { type: "string", description: "Optional calendar name hint" },
+        title: { type: "string", description: "New event title (optional)" },
+        startIso: { type: "string", description: "New start date/time in ISO-8601 format (optional)" },
+        endIso: { type: "string", description: "New end date/time in ISO-8601 format (optional)" },
+        location: { type: "string", description: "New location (optional)" },
+        notes: { type: "string", description: "New event description/notes (optional)" },
+      },
+      required: ["uid"],
+    },
+  },
+  mac_calendar_delete_event: {
+    name: "mac_calendar_delete_event",
+    description: "Delete an event in Apple Calendar by uid (from mac_calendar_list_events).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        uid: { type: "string", description: "Event uid returned by mac_calendar_list_events" },
+        calendar: { type: "string", description: "Optional calendar name hint" },
+      },
+      required: ["uid"],
+    },
+  },
   mac_reminders_list: {
     name: "mac_reminders_list",
     description: "List incomplete reminders from Apple Reminders.",
@@ -74,14 +103,29 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_reminders_complete: {
     name: "mac_reminders_complete",
-    description: "Mark an incomplete reminder in Apple Reminders as completed by exact title.",
+    description: "Mark an incomplete reminder in Apple Reminders as completed by id (preferred, from mac_reminders_list) or exact title.",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string", description: "Exact title of the incomplete reminder" },
+        id: { type: "string", description: "Reminder id returned by mac_reminders_list (preferred)" },
+        title: { type: "string", description: "Exact title of the incomplete reminder (fallback when id is omitted)" },
         list: { type: "string", description: "Optional reminder list name" },
       },
-      required: ["title"],
+    },
+  },
+  mac_reminders_update: {
+    name: "mac_reminders_update",
+    description: "Update an incomplete reminder's title, due date, or notes in Apple Reminders by id or exact title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Reminder id returned by mac_reminders_list (preferred)" },
+        title: { type: "string", description: "Current exact title (fallback when id is omitted)" },
+        newTitle: { type: "string", description: "New reminder title (optional)" },
+        dueIso: { type: "string", description: "New due date/time in ISO-8601 format (optional)" },
+        notes: { type: "string", description: "New reminder notes/body (optional)" },
+        list: { type: "string", description: "Optional reminder list name" },
+      },
     },
   },
   mac_notes_search: {
@@ -120,6 +164,24 @@ const TOOL_DEFS: Record<string, ToolDef> = {
       required: ["title", "body"],
     },
   },
+  mac_notes_append: {
+    name: "mac_notes_append",
+    description: "Append plaintext to an existing note in Apple Notes by exact title.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Exact title of the existing note" },
+        content: { type: "string", description: "Plaintext to append to the note" },
+        folder: { type: "string", description: "Optional folder name" },
+      },
+      required: ["title", "content"],
+    },
+  },
+  mac_mail_accounts: {
+    name: "mac_mail_accounts",
+    description: "List configured email accounts and addresses in Apple Mail.",
+    inputSchema: { type: "object", properties: {} },
+  },
   mac_mail_list: {
     name: "mac_mail_list",
     description: "List recent messages from Apple Mail's inbox.",
@@ -145,16 +207,30 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_mail_draft: {
     name: "mac_mail_draft",
-    description: "Create and open an unsent email draft in Apple Mail for the user to review and send manually.",
+    description: "Create and open an unsent email draft (or threaded reply when replyToMessageId is given) in Apple Mail for the user to review and send manually.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "Recipient email address" },
-        subject: { type: "string", description: "Email subject line" },
+        to: { type: "string", description: "Recipient email address (required unless replyToMessageId is set)" },
+        subject: { type: "string", description: "Email subject line (required unless replyToMessageId is set)" },
         body: { type: "string", description: "Email plaintext body" },
         cc: { type: "string", description: "Optional CC email address" },
+        from: { type: "string", description: "Optional sender email address from mac_mail_accounts" },
+        replyToMessageId: { type: "string", description: "Optional numeric inbox messageId to open a threaded reply draft" },
       },
-      required: ["to", "subject", "body"],
+      required: ["body"],
+    },
+  },
+  mac_contacts_search: {
+    name: "mac_contacts_search",
+    description: "Search people in Apple Contacts by name, email, phone number, or organization.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Case-insensitive text to match in name, organization, email, or phone" },
+        limit: { type: "number", description: "Maximum contacts to return (default 20, max 50)" },
+      },
+      required: ["query"],
     },
   },
   obsidian_search: {
@@ -198,15 +274,21 @@ const TOOL_DEFS: Record<string, ToolDef> = {
 const TOOL_ACCESS: Record<string, [keyof MacConnectorConfig, "read" | "write", string]> = {
   mac_calendar_list_events: ["calendar", "read", "Read your calendar?"],
   mac_calendar_create_event: ["calendar", "write", "Create a calendar event?"],
+  mac_calendar_update_event: ["calendar", "write", "Update a calendar event?"],
+  mac_calendar_delete_event: ["calendar", "write", "Delete a calendar event?"],
   mac_reminders_list: ["reminders", "read", "Read your reminders?"],
   mac_reminders_create: ["reminders", "write", "Create a reminder?"],
   mac_reminders_complete: ["reminders", "write", "Complete a reminder?"],
+  mac_reminders_update: ["reminders", "write", "Update a reminder?"],
   mac_notes_search: ["notes", "read", "Search your notes?"],
   mac_notes_read: ["notes", "read", "Read a note?"],
   mac_notes_create: ["notes", "write", "Create an Apple Notes note?"],
+  mac_notes_append: ["notes", "write", "Append to an Apple Notes note?"],
+  mac_mail_accounts: ["mail", "read", "List your Mail accounts?"],
   mac_mail_list: ["mail", "read", "Read your mail?"],
   mac_mail_read: ["mail", "read", "Read an email?"],
   mac_mail_draft: ["mail", "write", "Create an unsent Apple Mail draft?"],
+  mac_contacts_search: ["contacts", "read", "Search your contacts?"],
   obsidian_search: ["obsidian", "read", "Search your Obsidian vault?"],
   obsidian_read: ["obsidian", "read", "Read an Obsidian note?"],
   obsidian_write: ["obsidian", "write", "Write to the Obsidian vault?"],
@@ -215,7 +297,7 @@ const TOOL_ACCESS: Record<string, [keyof MacConnectorConfig, "read" | "write", s
 function toolAccess(cfg: MacConnectorConfig, name: string) {
   const [connector, kind] = TOOL_ACCESS[name]!
   const entry = cfg[connector]
-  return kind === "read" ? entry.read : "draft" in entry ? entry.draft : entry.write
+  return kind === "read" ? entry.read : "draft" in entry ? entry.draft : "write" in entry ? entry.write : "off"
 }
 
 export function enabledMacTools(cfg: MacConnectorConfig, platform = process.platform): ToolDef[] {
@@ -229,10 +311,11 @@ export function enabledMacTools(cfg: MacConnectorConfig, platform = process.plat
 function buildMacPrompt(cfg: MacConnectorConfig): string {
   const names = new Set(enabledMacTools(cfg).map((tool) => tool.name))
   const apps: [string, string[], [string, string][]][] = [
-    ["Apple Calendar", ["mac_calendar_list_events"], [["mac_calendar_create_event", "create"]]],
-    ["Apple Reminders", ["mac_reminders_list"], [["mac_reminders_create", "create/complete"]]],
-    ["Apple Notes", ["mac_notes_search"], [["mac_notes_create", "create"]]],
-    ["Apple Mail", ["mac_mail_list"], [["mac_mail_draft", "draft only — never auto-send"]]],
+    ["Apple Calendar", ["mac_calendar_list_events"], [["mac_calendar_create_event", "create/update/delete"]]],
+    ["Apple Reminders", ["mac_reminders_list"], [["mac_reminders_create", "create/update/complete"]]],
+    ["Apple Notes", ["mac_notes_search"], [["mac_notes_create", "create/append"]]],
+    ["Apple Mail", ["mac_mail_list"], [["mac_mail_draft", "draft/reply only — never auto-send"]]],
+    ["Apple Contacts", ["mac_contacts_search"], []],
     ["Obsidian Vault", ["obsidian_search"], [["obsidian_write", "write"]]],
   ]
   const lines = ["# Connected Local Apps (personal_mac)"]
@@ -329,6 +412,19 @@ on dateFromParts(y, m, d, hh, mm, ss)
   set seconds of dt to (ss as integer)
   return dt
 end dateFromParts
+on pad2(n)
+  if n < 10 then return "0" & (n as string)
+  return n as string
+end pad2
+on isoFromDate(dt)
+  set y to year of dt as integer
+  set m to month of dt as integer
+  set d to day of dt as integer
+  set hh to hours of dt as integer
+  set mm to minutes of dt as integer
+  set ss to seconds of dt as integer
+  return (y as string) & "-" & my pad2(m) & "-" & my pad2(d) & "T" & my pad2(hh) & ":" & my pad2(mm) & ":" & my pad2(ss)
+end isoFromDate
 `
 
 function splitRecords(raw: string): string[][] {
@@ -359,14 +455,18 @@ on run argv
     repeat with c in calendars
       set calName to name of c
       if calFilter is "" or calName is calFilter then
-        set evs to (every event of c whose start date ≥ startDt and start date ≤ endDt)
+        set evs to (every event of c whose end date ≥ startDt and start date ≤ endDt)
         repeat with e in evs
+          set sUid to ""
+          try
+            set sUid to uid of e
+          end try
           set sTitle to ""
           try
             set sTitle to summary of e
           end try
-          set sStart to (start date of e) as string
-          set sEnd to (end date of e) as string
+          set sStart to my isoFromDate(start date of e)
+          set sEnd to my isoFromDate(end date of e)
           set sLoc to ""
           try
             if location of e is not missing value then set sLoc to location of e
@@ -375,7 +475,7 @@ on run argv
           try
             if description of e is not missing value then set sDesc to description of e
           end try
-          set out to out & calName & us & sTitle & us & sStart & us & sEnd & us & sLoc & us & sDesc & rs
+          set out to out & sUid & us & calName & us & sTitle & us & sStart & us & sEnd & us & sLoc & us & sDesc & rs
         end repeat
       end if
     end repeat
@@ -388,7 +488,8 @@ end run`
     ...parseIsoParts(end.toISOString()),
     calendarFilter,
   ])
-  const events = splitRecords(raw).map(([calendar, title, startDate, endDate, location, notes]) => ({
+  const events = splitRecords(raw).map(([uid, calendar, title, startDate, endDate, location, notes]) => ({
+    ...(uid ? { uid } : {}),
     calendar,
     title,
     start: startDate,
@@ -441,10 +542,98 @@ end run`
   return { ok: true, calendar: targetCal, title, startIso, endIso }
 }
 
+async function calendarUpdateEvent(args: Record<string, unknown>) {
+  const uid = typeof args.uid === "string" ? args.uid.trim() : ""
+  if (!uid) throw new Error("uid is required.")
+  const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
+  const hasTitle = typeof args.title === "string" && args.title.trim().length > 0 ? "1" : "0"
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  const startIso = typeof args.startIso === "string" ? args.startIso.trim() : ""
+  const endIso = typeof args.endIso === "string" ? args.endIso.trim() : ""
+  const hasStart = startIso ? "1" : "0"
+  const hasEnd = endIso ? "1" : "0"
+  const startParts = startIso ? parseIsoParts(startIso) : ["2000", "1", "1", "0", "0", "0"]
+  const endParts = endIso ? parseIsoParts(endIso) : ["2000", "1", "1", "0", "0", "0"]
+  if (startIso && endIso) {
+    const startMs = new Date(Number(startParts[0]), Number(startParts[1]) - 1, Number(startParts[2]), Number(startParts[3]), Number(startParts[4]), Number(startParts[5])).getTime()
+    const endMs = new Date(Number(endParts[0]), Number(endParts[1]) - 1, Number(endParts[2]), Number(endParts[3]), Number(endParts[4]), Number(endParts[5])).getTime()
+    if (startMs > endMs) throw new Error("startIso must be earlier than or equal to endIso.")
+  }
+  const hasLoc = typeof args.location === "string" ? "1" : "0"
+  const location = typeof args.location === "string" ? args.location.trim() : ""
+  const hasNotes = typeof args.notes === "string" ? "1" : "0"
+  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+
+  const script = `${APPLESCRIPT_DATE_HELPER}
+on run argv
+  set targetUid to item 1 of argv
+  set calFilter to item 2 of argv
+  set hasTitle to item 3 of argv
+  set evTitle to item 4 of argv
+  set hasStart to item 5 of argv
+  set startDt to my dateFromParts(item 6 of argv, item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv)
+  set hasEnd to item 12 of argv
+  set endDt to my dateFromParts(item 13 of argv, item 14 of argv, item 15 of argv, item 16 of argv, item 17 of argv, item 18 of argv)
+  set hasLoc to item 19 of argv
+  set evLoc to item 20 of argv
+  set hasNotes to item 21 of argv
+  set evNotes to item 22 of argv
+  tell application "Calendar"
+    repeat with c in calendars
+      if calFilter is "" or name of c is calFilter then
+        set matches to (every event of c whose uid is targetUid)
+        if (count of matches) > 0 then
+          set e to item 1 of matches
+          if hasTitle is "1" then set summary of e to evTitle
+          if hasStart is "1" then set start date of e to startDt
+          if hasEnd is "1" then set end date of e to endDt
+          if hasLoc is "1" then set location of e to evLoc
+          if hasNotes is "1" then set description of e to evNotes
+          return name of c
+        end if
+      end if
+    end repeat
+  end tell
+  error "Calendar event not found."
+end run`
+
+  const targetCal = await runAppleScript(script, [
+    uid, calendar, hasTitle, title, hasStart, ...startParts, hasEnd, ...endParts, hasLoc, location, hasNotes, notes,
+  ])
+  return { ok: true, uid, calendar: targetCal }
+}
+
+async function calendarDeleteEvent(args: Record<string, unknown>) {
+  const uid = typeof args.uid === "string" ? args.uid.trim() : ""
+  if (!uid) throw new Error("uid is required.")
+  const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
+  const script = `
+on run argv
+  set targetUid to item 1 of argv
+  set calFilter to item 2 of argv
+  tell application "Calendar"
+    repeat with c in calendars
+      if calFilter is "" or name of c is calFilter then
+        set matches to (every event of c whose uid is targetUid)
+        if (count of matches) > 0 then
+          set calName to name of c
+          delete (item 1 of matches)
+          return calName
+        end if
+      end if
+    end repeat
+  end tell
+  error "Calendar event not found."
+end run`
+
+  const targetCal = await runAppleScript(script, [uid, calendar])
+  return { ok: true, uid, calendar: targetCal, deleted: true }
+}
+
 async function remindersList(args: Record<string, unknown>) {
   const listFilter = typeof args.list === "string" ? args.list.trim() : ""
   const limit = clampInt(args.limit, 50, 1, 100)
-  const script = `
+  const script = `${APPLESCRIPT_DATE_HELPER}
 on run argv
   set listFilter to item 1 of argv
   set maxItems to (item 2 of argv) as integer
@@ -459,16 +648,20 @@ on run argv
         set rems to (every reminder of l whose completed is false)
         repeat with r in rems
           if n ≥ maxItems then exit repeat
+          set rId to ""
+          try
+            set rId to (id of r) as string
+          end try
           set rName to name of r
           set rDue to ""
           try
-            if due date of r is not missing value then set rDue to (due date of r) as string
+            if due date of r is not missing value then set rDue to my isoFromDate(due date of r)
           end try
           set rBody to ""
           try
             if body of r is not missing value then set rBody to body of r
           end try
-          set out to out & lName & us & rName & us & rDue & us & rBody & rs
+          set out to out & rId & us & lName & us & rName & us & rDue & us & rBody & rs
           set n to n + 1
         end repeat
       end if
@@ -479,7 +672,8 @@ on run argv
 end run`
 
   const raw = await runAppleScript(script, [listFilter, String(limit)])
-  const reminders = splitRecords(raw).map(([list, title, due, notes]) => ({
+  const reminders = splitRecords(raw).map(([id, list, title, due, notes]) => ({
+    ...(id ? { id } : {}),
     list,
     title,
     ...(due ? { due } : {}),
@@ -523,17 +717,23 @@ end run`
 }
 
 async function remindersComplete(args: Record<string, unknown>) {
+  const id = typeof args.id === "string" ? args.id.trim() : ""
   const title = typeof args.title === "string" ? args.title.trim() : ""
-  if (!title) throw new Error("title is required.")
+  if (!id && !title) throw new Error("id or title is required.")
   const list = typeof args.list === "string" ? args.list.trim() : ""
   const script = `
 on run argv
-  set rTitle to item 1 of argv
-  set listName to item 2 of argv
+  set targetId to item 1 of argv
+  set rTitle to item 2 of argv
+  set listName to item 3 of argv
   tell application "Reminders"
     repeat with l in lists
       if listName is "" or name of l is listName then
-        set matches to (every reminder of l whose completed is false and name is rTitle)
+        if targetId is not "" then
+          set matches to (every reminder of l whose completed is false and id is targetId)
+        else
+          set matches to (every reminder of l whose completed is false and name is rTitle)
+        end if
         if (count of matches) > 0 then
           set completed of (item 1 of matches) to true
           return name of l
@@ -544,8 +744,57 @@ on run argv
   error "No matching incomplete reminder found."
 end run`
 
-  const targetList = await runAppleScript(script, [title, list])
-  return { ok: true, list: targetList, title, completed: true }
+  const targetList = await runAppleScript(script, [id, title, list])
+  return { ok: true, list: targetList, ...(id ? { id } : {}), ...(title ? { title } : {}), completed: true }
+}
+
+async function remindersUpdate(args: Record<string, unknown>) {
+  const id = typeof args.id === "string" ? args.id.trim() : ""
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  if (!id && !title) throw new Error("id or title is required.")
+  const list = typeof args.list === "string" ? args.list.trim() : ""
+  const hasNewTitle = typeof args.newTitle === "string" && args.newTitle.trim().length > 0 ? "1" : "0"
+  const newTitle = typeof args.newTitle === "string" ? args.newTitle.trim() : ""
+  const dueIso = typeof args.dueIso === "string" ? args.dueIso.trim() : ""
+  const hasDue = dueIso ? "1" : "0"
+  const dueParts = dueIso ? parseIsoParts(dueIso) : ["2000", "1", "1", "0", "0", "0"]
+  const hasNotes = typeof args.notes === "string" ? "1" : "0"
+  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+
+  const script = `${APPLESCRIPT_DATE_HELPER}
+on run argv
+  set targetId to item 1 of argv
+  set rTitle to item 2 of argv
+  set listName to item 3 of argv
+  set hasNewTitle to item 4 of argv
+  set nextTitle to item 5 of argv
+  set hasDue to item 6 of argv
+  set dueDt to my dateFromParts(item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv)
+  set hasNotes to item 13 of argv
+  set rNotes to item 14 of argv
+  tell application "Reminders"
+    repeat with l in lists
+      if listName is "" or name of l is listName then
+        if targetId is not "" then
+          set matches to (every reminder of l whose completed is false and id is targetId)
+        else
+          set matches to (every reminder of l whose completed is false and name is rTitle)
+        end if
+        if (count of matches) > 0 then
+          set r to item 1 of matches
+          if hasNewTitle is "1" then set name of r to nextTitle
+          if hasDue is "1" then set due date of r to dueDt
+          if hasNotes is "1" then set body of r to rNotes
+          return name of l
+        end if
+      end if
+    end repeat
+  end tell
+  error "No matching incomplete reminder found."
+end run`
+
+  const targetList = await runAppleScript(script, [id, title, list, hasNewTitle, newTitle, hasDue, ...dueParts, hasNotes, notes])
+  return { ok: true, list: targetList, ...(id ? { id } : {}), ...(newTitle ? { title: newTitle } : title ? { title } : {}) }
 }
 
 async function notesSearch(args: Record<string, unknown>) {
@@ -650,6 +899,80 @@ end run`
   return { ok: true, folder: targetFolder, title }
 }
 
+async function notesAppend(args: Record<string, unknown>) {
+  const title = typeof args.title === "string" ? args.title.trim() : ""
+  const content = typeof args.content === "string" ? args.content : ""
+  if (!title || !content.trim()) throw new Error("title and content are required.")
+  const folder = typeof args.folder === "string" ? args.folder.trim() : ""
+  const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  const htmlChunk = `<div><br>${escapeHtml(content).replace(/\r?\n/g, "<br>")}</div>`
+
+  const script = `
+on run argv
+  set nTitle to item 1 of argv
+  set folderName to item 2 of argv
+  set chunk to item 3 of argv
+  tell application "Notes"
+    repeat with f in folders
+      if folderName is "" or name of f is folderName then
+        set matches to (every note of f whose name is nTitle)
+        if (count of matches) > 0 then
+          set nt to item 1 of matches
+          set body of nt to (body of nt) & chunk
+          return name of f
+        end if
+      end if
+    end repeat
+  end tell
+  error "Note not found."
+end run`
+
+  const targetFolder = await runAppleScript(script, [title, folder, htmlChunk])
+  return { ok: true, folder: targetFolder, title, appended: true }
+}
+
+const EMAIL_ADDR_RE = /^[^\s<>@,;:"()[\]\\]+@[^\s<>@,;:"()[\]\\]+$/
+const HEADER_CTRL_RE = /[\p{Cc}\u2028\u2029]/u
+
+export function validateEmailAddress(value: string, field: string): string {
+  const trimmed = value.trim()
+  if (!trimmed || HEADER_CTRL_RE.test(trimmed) || !EMAIL_ADDR_RE.test(trimmed)) {
+    throw new Error(`Invalid ${field} email address.`)
+  }
+  return trimmed
+}
+
+async function mailAccounts() {
+  const script = `
+on run argv
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  tell application "Mail"
+    repeat with a in accounts
+      if enabled of a is true then
+        set aName to name of a
+        set addrs to email addresses of a
+        set addrList to ""
+        repeat with addr in addrs
+          if addrList is not "" then set addrList to addrList & ","
+          set addrList to addrList & (addr as string)
+        end repeat
+        set out to out & aName & us & addrList & rs
+      end if
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script)
+  const accounts = splitRecords(raw).map(([name, addrs = ""]) => ({
+    name,
+    emails: addrs.split(",").map((item) => item.trim()).filter(Boolean),
+  }))
+  return { count: accounts.length, accounts }
+}
+
 async function mailList(args: Record<string, unknown>) {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   const unreadOnly = args.unreadOnly === true ? "1" : "0"
@@ -741,32 +1064,157 @@ end run`
 }
 
 async function mailDraft(args: Record<string, unknown>) {
-  const to = typeof args.to === "string" ? args.to.trim() : ""
+  const replyToMessageId = typeof args.replyToMessageId === "string" ? args.replyToMessageId.trim() : ""
+  const rawTo = typeof args.to === "string" ? args.to.trim() : ""
   const subject = typeof args.subject === "string" ? args.subject.trim() : ""
   const body = typeof args.body === "string" ? args.body : ""
-  const cc = typeof args.cc === "string" ? args.cc.trim() : ""
-  if (!to || !subject) throw new Error("to and subject are required.")
-  const script = `
+  const rawCc = typeof args.cc === "string" ? args.cc.trim() : ""
+  const rawFrom = typeof args.from === "string" ? args.from.trim() : ""
+
+  if (replyToMessageId && !/^\d+$/.test(replyToMessageId)) {
+    throw new Error("replyToMessageId must be a numeric id.")
+  }
+  if (!replyToMessageId && (!rawTo || !subject)) {
+    throw new Error("to and subject are required unless replyToMessageId is set.")
+  }
+  if (HEADER_CTRL_RE.test(subject)) throw new Error("subject contains invalid control characters.")
+  const to = rawTo ? validateEmailAddress(rawTo, "to") : ""
+  const cc = rawCc ? validateEmailAddress(rawCc, "cc") : ""
+  const from = rawFrom ? validateEmailAddress(rawFrom, "from") : ""
+
+  const script = replyToMessageId
+    ? `
+on run argv
+  set targetId to item 1 of argv
+  set msgBody to item 2 of argv
+  set ccAddr to item 3 of argv
+  set fromAddr to item 4 of argv
+  tell application "Mail"
+    if (count of accounts) is 0 then error "No email accounts are configured in Apple Mail."
+    set matches to (every message of inbox whose id is (targetId as integer))
+    if (count of matches) is 0 then error "Message not found in inbox."
+    set orig to item 1 of matches
+    set newMsg to reply orig with opening window
+    if fromAddr is not "" then set sender of newMsg to fromAddr
+    if ccAddr is not "" then
+      tell newMsg to make new cc recipient at end of cc recipients with properties {address:ccAddr}
+    end if
+    if msgBody is not "" then
+      set existingBody to ""
+      try
+        set existingBody to content of newMsg
+      end try
+      set content of newMsg to msgBody & linefeed & linefeed & existingBody
+      set written to ""
+      try
+        set written to content of newMsg
+      end try
+      if written is "" or (length of written) ≤ (length of existingBody) then error "Apple Mail did not keep the reply draft body. Offer to create a fresh draft instead."
+    end if
+    activate
+    return subject of newMsg
+  end tell
+end run`
+    : `
 on run argv
   set toAddr to item 1 of argv
   set subj to item 2 of argv
   set msgBody to item 3 of argv
   set ccAddr to item 4 of argv
+  set fromAddr to item 5 of argv
   tell application "Mail"
+    if (count of accounts) is 0 then error "No email accounts are configured in Apple Mail."
     set newMsg to make new outgoing message with properties {subject:subj, content:msgBody, visible:true}
+    if fromAddr is not "" then set sender of newMsg to fromAddr
     tell newMsg
       make new to recipient at end of to recipients with properties {address:toAddr}
       if ccAddr is not "" then
         make new cc recipient at end of cc recipients with properties {address:ccAddr}
       end if
     end tell
+    if msgBody is not "" then
+      set written to ""
+      try
+        set written to content of newMsg
+      end try
+      if written is "" then error "Apple Mail did not keep the draft body. Tell the user so they can paste the text manually."
+    end if
     activate
+    return subj
   end tell
-  return "ok"
 end run`
 
-  await runAppleScript(script, [to, subject, body, cc])
-  return { ok: true, status: "draft_opened", to, subject, note: "Draft opened in Apple Mail. It has NOT been sent." }
+  const finalSubject = replyToMessageId
+    ? await runAppleScript(script, [replyToMessageId, body, cc, from])
+    : await runAppleScript(script, [to, subject, body, cc, from])
+  return {
+    ok: true,
+    status: "draft_opened",
+    ...(replyToMessageId ? { replyToMessageId } : { to }),
+    subject: finalSubject || subject,
+    ...(from ? { from } : {}),
+    note: "Draft opened in Apple Mail. It has NOT been sent.",
+  }
+}
+
+async function contactsSearch(args: Record<string, unknown>) {
+  const query = typeof args.query === "string" ? args.query.trim() : ""
+  if (!query) throw new Error("query is required.")
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const script = `
+on run argv
+  set q to item 1 of argv
+  set maxItems to (item 2 of argv) as integer
+  set us to character id 31
+  set rs to character id 30
+  set out to ""
+  set n to 0
+  tell application "Contacts"
+    repeat with p in people
+      if n ≥ maxItems then exit repeat
+      set pName to ""
+      try
+        set pName to name of p
+      end try
+      set pOrg to ""
+      try
+        if organization of p is not missing value then set pOrg to organization of p
+      end try
+      set emailList to ""
+      try
+        repeat with em in emails of p
+          if emailList is not "" then set emailList to emailList & ","
+          set emailList to emailList & (value of em as string)
+        end repeat
+      end try
+      set phoneList to ""
+      try
+        repeat with ph in phones of p
+          if phoneList is not "" then set phoneList to phoneList & ","
+          set phoneList to phoneList & (value of ph as string)
+        end repeat
+      end try
+      set matched to false
+      ignoring case
+        if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
+      end ignoring
+      if matched then
+        set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
+        set n to n + 1
+      end if
+    end repeat
+  end tell
+  return out
+end run`
+
+  const raw = await runAppleScript(script, [query, String(limit)])
+  const contacts = splitRecords(raw).map(([name, organization, emails = "", phones = ""]) => ({
+    name,
+    ...(organization ? { organization } : {}),
+    emails: emails.split(",").map((item) => item.trim()).filter(Boolean),
+    phones: phones.split(",").map((item) => item.trim()).filter(Boolean),
+  }))
+  return { count: contacts.length, contacts }
 }
 
 export function resolveObsidianVault(rawPath: string): string {
@@ -913,15 +1361,21 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
   switch (name) {
     case "mac_calendar_list_events": result = await calendarListEvents(args); break
     case "mac_calendar_create_event": result = await calendarCreateEvent(args); break
+    case "mac_calendar_update_event": result = await calendarUpdateEvent(args); break
+    case "mac_calendar_delete_event": result = await calendarDeleteEvent(args); break
     case "mac_reminders_list": result = await remindersList(args); break
     case "mac_reminders_create": result = await remindersCreate(args); break
     case "mac_reminders_complete": result = await remindersComplete(args); break
+    case "mac_reminders_update": result = await remindersUpdate(args); break
     case "mac_notes_search": result = await notesSearch(args); break
     case "mac_notes_read": result = await notesRead(args); break
     case "mac_notes_create": result = await notesCreate(args); break
+    case "mac_notes_append": result = await notesAppend(args); break
+    case "mac_mail_accounts": result = await mailAccounts(); break
     case "mac_mail_list": result = await mailList(args); break
     case "mac_mail_read": result = await mailRead(args); break
     case "mac_mail_draft": result = await mailDraft(args); break
+    case "mac_contacts_search": result = await contactsSearch(args); break
     case "obsidian_search": result = obsidianSearch(cfg.obsidian.vaultPath, args); break
     case "obsidian_read": result = obsidianRead(cfg.obsidian.vaultPath, args); break
     case "obsidian_write": result = obsidianWrite(cfg.obsidian.vaultPath, args); break

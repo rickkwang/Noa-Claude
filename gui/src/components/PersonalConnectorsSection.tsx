@@ -7,7 +7,7 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Terminal, Trash2 } from "../lib/icons"
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Terminal, Trash2, User } from "../lib/icons"
 import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
 import { Segmented, Select, type SelectOption, actionButton, fieldInput, primaryButton } from "./settings/controls"
@@ -42,9 +42,9 @@ const ACCESS_OPTIONS: SelectOption[] = [
   ["off", "Off"],
 ]
 
-function accessSummary(read: ConnectorAccess, second: ConnectorAccess, isMail: boolean, configured = true): string {
+function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, isMail: boolean, configured = true): string {
   if (!configured) return "Not set"
-  if (read === "off" && second === "off") return "Off"
+  if (read === "off" && (!second || second === "off")) return "Off"
   const parts: string[] = []
   if (read === "allow") parts.push("Read")
   else if (read === "ask") parts.push("Ask read")
@@ -146,13 +146,13 @@ function MacConnectorRow({
   secondLabel?: string
   note?: string
   read: ConnectorAccess
-  second: ConnectorAccess
+  second?: ConnectorAccess
   disabled: boolean
   expanded: boolean
   showControls?: boolean
   onToggle: () => void
   onRead: (next: ConnectorAccess) => void
-  onSecond: (next: ConnectorAccess) => void
+  onSecond?: (next: ConnectorAccess) => void
   children?: React.ReactNode
 }) {
   return (
@@ -181,10 +181,12 @@ function MacConnectorRow({
                 <span className="text-caption text-[var(--sidebar-text-muted)]">Read</span>
                 <Select compact value={read} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} read access`} onChange={(next) => onRead(next as ConnectorAccess)} />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
-                <Select compact value={second} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
-              </div>
+              {second !== undefined && onSecond && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
+                  <Select compact value={second} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
+                </div>
+              )}
             </>
           )}
           {note && <p className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{note}</p>}
@@ -462,20 +464,22 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   const row = (connector: keyof MacConnectorConfig, title: string, extra?: string) => {
     const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; allowedActions: string[] }
     const isMail = connector === "mail"
-    const secondKey = isMail ? "draft" : "write"
+    const isReadOnly = connector === "contacts"
+    const secondKey = isMail ? "draft" : isReadOnly ? undefined : "write"
+    const secondVal = secondKey ? entry[secondKey] : undefined
     const configured = connector !== "obsidian" || !!mac!.obsidian.vaultPath
     return {
       title,
-      summary: accessSummary(entry.read, entry[secondKey]!, isMail, configured),
+      summary: accessSummary(entry.read, secondVal, isMail, configured),
       secondLabel: isMail ? "Drafts" : "Write",
       read: entry.read,
-      second: entry[secondKey]!,
+      second: secondVal,
       disabled: busy,
       expanded: expandedConnector === connector,
       onToggle: () => setExpandedConnector((curr) => curr === connector ? undefined : connector),
       note: connectorNote(entry.allowedActions.length, extra),
       onRead: (next: ConnectorAccess) => void setAccess(connector, title, "read", next),
-      onSecond: (next: ConnectorAccess) => void setAccess(connector, title, secondKey, next),
+      onSecond: secondKey ? (next: ConnectorAccess) => void setAccess(connector, title, secondKey, next) : undefined,
     }
   }
 
@@ -498,6 +502,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
               <MacConnectorRow icon={CheckCircle2} {...row("reminders", "Reminders")} />
               <MacConnectorRow icon={FileText} {...row("notes", "Notes")} />
               <MacConnectorRow icon={MessageCircle} {...row("mail", "Mail", "Never sends email")} />
+              <MacConnectorRow icon={User} {...row("contacts", "Contacts", "Read-only")} />
             </>
           )}
           {/* Without a vault the tools stay hidden, so access controls appear once a folder is set. */}

@@ -94,7 +94,8 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
   }, [permission.requestId, submitting, onAnswer, isPersonalApproval])
 
   const description = permission.description ?? (typeof permission.input.description === "string" ? permission.input.description : undefined)
-  const properties = Object.entries(permission.input).filter(([key, value]) => !["command", "file_path", "old_string", "new_string", "plan", "questions"].includes(key) && (key !== "description" || value !== description))
+  const isBrowserTakeover = isPersonalApproval && permission.input.takeover === true
+  const properties = Object.entries(permission.input).filter(([key, value]) => !["command", "file_path", "old_string", "new_string", "plan", "questions", "takeover"].includes(key) && (key !== "description" || value !== description))
   const command = typeof permission.input.command === "string" ? permission.input.command : undefined
   const file = typeof permission.input.file_path === "string" ? permission.input.file_path : undefined
   const plan = typeof permission.input.plan === "string" ? permission.input.plan : undefined
@@ -183,19 +184,19 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
           onClick={() => answer(false, false)}
           className={`noa-approval-button noa-press border border-[var(--border-default)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)] disabled:opacity-40`}
         >
-          {submitting === "deny" ? "Denying…" : "Deny"}
+          {submitting === "deny" ? (isBrowserTakeover ? "Cancelling…" : "Denying…") : (isBrowserTakeover ? "Cancel" : "Deny")}
         </button>
         <div className="flex">
           <button
             ref={allowRef}
             aria-keyshortcuts={isPersonalApproval ? undefined : "Enter"}
-            title={isPersonalApproval ? "Allow once" : "Allow once (Enter)"}
+            title={isBrowserTakeover ? "Done, continue" : isPersonalApproval ? "Allow once" : "Allow once (Enter)"}
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}
             className={`noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] hover:opacity-80 disabled:opacity-40 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : ""}`}
           >
-            {submitting === "allow" ? "Allowing…" : "Allow once"}
+            {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : (isBrowserTakeover ? "Done, continue" : "Allow once")}
           </button>
           {canRemember && (
             <details ref={optionsRef} className="relative">

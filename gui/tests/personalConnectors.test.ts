@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensurePersonalWorkspace, personalMainSessionId, personalMcpConfigPath, resetPersonalMainSession } from "../server/personal"
+import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
-import { getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
-import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath } from "../server/personalMac"
+import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
+import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
+import { matchesChatQuery } from "../server/personalAgent"
+import { listSchedules, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
 
@@ -181,9 +183,82 @@ describe("personalConnectors & personalMac", () => {
     const prompt = buildPersonalSystemPrompt(ensurePersonalWorkspace())
     expect(prompt).toContain("## Discretion & Privacy Boundaries")
     expect(prompt).toContain("Never leak private personal context into Coding project threads")
+    expect(prompt).toContain("one-time `once`")
+    expect(prompt).not.toContain("no one-time option")
     expect(prompt).toContain("## IDENTITY.md")
     expect(prompt).toContain("## SOUL.md")
     expect(prompt).toContain("## USER.md")
+  })
+
+  test("connectors.json is written with 0o600 permissions and activity omits message bodies", () => {
+    expect(personalConnectorsAction({ action: "set-tool-action", name: "commands", access: "allow" }).status).toBe(200)
+    expect(statSync(connectorsConfigPath()).mode & 0o777).toBe(0o600)
+
+    recordPersonalActivity({
+      title: "Create an unsent Apple Mail draft?",
+      outcome: "approved",
+      input: { to: "alice@example.com", subject: "Flight", body: "Secret booking code 123456", content: "private", message: "private", text: "private" },
+    })
+    const [latest] = listPersonalActivity(1)
+    expect(latest?.detail).toContain("to: alice@example.com")
+    expect(latest?.detail).toContain("subject: Flight")
+    expect(latest?.detail).not.toContain("Secret booking code")
+    expect(latest?.detail).not.toContain("private")
+  })
+
+  test("viewing Personal Main chat marks Personal scheduled tasks seen without touching Coding tasks", () => {
+    const personal = ensurePersonalWorkspace()
+    const coding = join(tempRoot, "repo")
+    mkdirSync(coding, { recursive: true })
+    const storePath = join(process.env.CLAUDE_CONFIG_DIR!, "gui-schedules.json")
+    writeFileSync(storePath, JSON.stringify({
+      tasks: [
+        { id: "p1", name: "Daily check", prompt: "check", cwd: personal, frequency: { kind: "daily", time: "09:00" }, mode: "acceptEdits", enabled: true, createdAt: 1, lastSessionId: "bg-1", unreadRuns: 2 },
+        { id: "c1", name: "Repo check", prompt: "test", cwd: coding, frequency: { kind: "daily", time: "09:00" }, mode: "acceptEdits", enabled: true, createdAt: 1, lastSessionId: "bg-2", unreadRuns: 2 },
+      ],
+    }))
+    markScheduleSeen(personalMainSessionId())
+    const after = Object.fromEntries(listSchedules().map((task) => [task.id, task.unreadRuns]))
+    expect(after.p1).toBe(0)
+    expect(after.c1).toBe(2)
+  })
+
+  test("new Mac connectors: Contacts read-only, Calendar/Reminders/Notes/Mail tools, and email validation", () => {
+    const initial = getPersonalConnectorsState().mac
+    expect(initial.contacts).toEqual({ read: "off", allowedActions: [] })
+    const initialNames = enabledMacTools(initial, "darwin").map((t) => t.name)
+    expect(initialNames).toContain("mac_calendar_update_event")
+    expect(initialNames).toContain("mac_calendar_delete_event")
+    expect(initialNames).toContain("mac_reminders_update")
+    expect(initialNames).toContain("mac_notes_append")
+    expect(initialNames).not.toContain("mac_contacts_search")
+    expect(initialNames).not.toContain("mac_mail_accounts")
+
+    expect(personalConnectorsAction({ action: "set-mac", connector: "contacts", patch: { read: "allow" } }).status).toBe(200)
+    expect(personalConnectorsAction({ action: "set-mac", connector: "mail", patch: { read: "allow" } }).status).toBe(200)
+    const updatedNames = enabledMacTools(getPersonalConnectorsState().mac, "darwin").map((t) => t.name)
+    expect(updatedNames).toContain("mac_contacts_search")
+    expect(updatedNames).toContain("mac_mail_accounts")
+
+    expect(validateEmailAddress(" alice@example.com ", "to")).toBe("alice@example.com")
+    expect(() => validateEmailAddress("alice@example.com\r\nBcc: evil@x.com", "to")).toThrow(/invalid to email/i)
+    expect(() => validateEmailAddress("not-an-email", "cc")).toThrow(/invalid cc email/i)
+  })
+
+  test("markScheduleSeen does not create ~/.noa/personal when there are no unread Personal tasks", () => {
+    const personalPath = join(process.env.CLAUDE_CONFIG_DIR!, "personal")
+    expect(existsSync(personalPath)).toBe(false)
+    markScheduleSeen("coding-session-only")
+    expect(existsSync(personalPath)).toBe(false)
+  })
+
+  test("matchesChatQuery supports English keywords and unsegmented Chinese phrases", () => {
+    expect(matchesChatQuery("we booked a flight to tokyo", "flight tokyo").matched).toBe(true)
+    expect(matchesChatQuery("we booked a flight to tokyo", "flight london").matched).toBe(false)
+    expect(matchesChatQuery("我订了周三去北京的航班和机票", "去北京的机票").matched).toBe(true)
+    expect(matchesChatQuery("我订了周三去北京的航班和机票", "北京，机票").matched).toBe(true)
+    expect(matchesChatQuery("明天下午三点开会", "去北京的机票").matched).toBe(false)
+    expect(matchesChatQuery("周五下午牙医预约改到四点", "牙医预约").matched).toBe(true)
   })
 
   test("personalMainSessionId persists across reads and rotates on reset", () => {

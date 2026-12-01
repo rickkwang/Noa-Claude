@@ -1,14 +1,48 @@
 // In-process SDK MCP server letting Personal Agent inspect Coding projects and dispatch coding threads.
 import { resolve } from "node:path"
-import { interruptSession, listAgentRuns, registerSessionToolProvider, sendToSession, type ApproveAction } from "./agents"
+import { interruptSession, listAgentRuns, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type RunInfo } from "./agents"
 import { coordinatorSession } from "./coordinator"
 import { isPersonalCwd } from "./personal"
+import { queuePersonalUpdate } from "./personalAgent"
 import { listProjects, type ProjectInfo } from "./projects"
 import { canonicalCwd, lastReply, listSessions, type SessionSummary } from "./sessions"
 import { branches, isManagedWorktree, projectWorktrees, worktreeRequest } from "./workspace"
 
 const SERVER = "personal_coding"
 const MAX_REPLY_CHARS = 4_000
+
+// Tracks Coding threads dispatched from Personal so completion or approval waits relay back to Main chat.
+const dispatchedThreads = new Map<string, { project: string; cwd: string; lastWaitKey?: string }>()
+let hooksInstalled = false
+
+function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): void {
+  if (!info.sessionId) return
+  const tracked = dispatchedThreads.get(info.sessionId)
+  if (!tracked) return
+  const title = listSessions(tracked.cwd).find((s) => s.id === info.sessionId)?.title || "Coding thread"
+  if (event === "waiting") {
+    if (!info.waitingKinds.length) return
+    const waitKey = info.waitingKinds.join(",")
+    if (tracked.lastWaitKey === waitKey) return
+    tracked.lastWaitKey = waitKey
+    queuePersonalUpdate({
+      sessionId: info.sessionId,
+      title: `Coding · ${tracked.project}`,
+      message: `Needs your input (${info.waitingKinds.join(", ")}) in "${title}".`,
+    })
+    return
+  }
+  dispatchedThreads.delete(info.sessionId)
+  const reply = lastReply(tracked.cwd, info.sessionId)?.replace(/\s+/g, " ").trim() ?? ""
+  const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
+  queuePersonalUpdate({
+    sessionId: info.sessionId,
+    title: `Coding · ${tracked.project}`,
+    message: info.failed
+      ? `Failed in "${title}"${snippet ? `: ${snippet}` : "."}`
+      : `Finished "${title}"${snippet ? `: ${snippet}` : "."}`,
+  })
+}
 
 const CODING_PROMPT = `# Coding Projects Dispatch (personal_coding)
 When the user asks you to investigate, fix, or build something in one of their software repositories, dispatch it to that Coding project instead of trying to code inside the Personal workspace. Write self-contained briefs (goal, constraints, definition of done) and call \`coding_list_projects\` first if the target project is ambiguous.`
@@ -231,7 +265,13 @@ async function callCodingTool(
       : project.path
     const sessionId = crypto.randomUUID()
     // Never inherit bypass permissions across workspaces; let the Coding project's safe default mode apply.
-    await sendToSession({ cwd, sessionId, isNew: true }, prompt, cliRoot)
+    dispatchedThreads.set(sessionId, { project: project.name, cwd })
+    try {
+      await sendToSession({ cwd, sessionId, isNew: true }, frameDispatchedMessage(personalSessionId || "personal", prompt), cliRoot)
+    } catch (error) {
+      dispatchedThreads.delete(sessionId)
+      throw error
+    }
     return {
       ok: true,
       project: project.name,
@@ -265,16 +305,23 @@ async function callCodingTool(
       throw new Error("message cannot start with a slash command.")
     }
     await approve("Send this follow-up to Coding Agent?", { project: project.name, thread: thread.title, destination: thread.cwd, content: message })
-    await sendToSession(
-      { cwd: thread.cwd, sessionId: thread.sessionId },
-      frameDispatchedMessage(personalSessionId || "personal", message),
-      cliRoot,
-    )
+    dispatchedThreads.set(thread.sessionId, { project: project.name, cwd: thread.cwd })
+    try {
+      await sendToSession(
+        { cwd: thread.cwd, sessionId: thread.sessionId },
+        frameDispatchedMessage(personalSessionId || "personal", message),
+        cliRoot,
+      )
+    } catch (error) {
+      dispatchedThreads.delete(thread.sessionId)
+      throw error
+    }
     return { ok: true, project: project.name, sessionId: thread.sessionId, title: thread.title }
   }
 
   if (name === "coding_stop_thread") {
     await approve("Stop this Coding Agent thread?", { project: project.name, thread: thread.title, destination: thread.cwd })
+    dispatchedThreads.delete(thread.sessionId)
     const stopped = interruptSession(thread.sessionId)
     return { ok: true, stopped, project: project.name, sessionId: thread.sessionId, title: thread.title }
   }
@@ -283,6 +330,19 @@ async function callCodingTool(
 }
 
 export function initPersonalCoding(cliRoot: string): void {
+  if (!hooksInstalled) {
+    hooksInstalled = true
+    const prevSettled = runHooks.settled
+    runHooks.settled = (info) => {
+      prevSettled?.(info)
+      notifyDispatchedThread(info, "settled")
+    }
+    const prevWaiting = runHooks.waiting
+    runHooks.waiting = (info) => {
+      prevWaiting?.(info)
+      notifyDispatchedThread(info, "waiting")
+    }
+  }
   registerSessionToolProvider((cwd, sessionId) => {
     if (!isPersonalCwd(cwd)) return undefined
     return {

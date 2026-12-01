@@ -4,7 +4,7 @@ import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "./personal"
-import { personalToolAction, readToolAccess, setToolAccess } from "./personalConnectors"
+import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
   captureTree,
@@ -734,7 +734,6 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
     // Mac apps are reached only through their connectors, so a shell script cannot get around their settings.
     args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "Bash(osascript:*)")
-    args.push("--allowedTools", "WebFetch")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }
@@ -951,9 +950,21 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     const toolRequest = message.type === "control_request" && message.request.subtype === "can_use_tool" ? message.request as { tool_name: string; input: Record<string, unknown> } : undefined
     if (current.personal && message.type === "control_request" && toolRequest && toolRequest.tool_name !== "AskUserQuestion") {
       const { tool_name, input } = toolRequest
+      const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
+      // Gate WebFetch per origin just like browser_open so private context cannot leak via arbitrary URLs.
+      if (tool_name === "WebFetch") {
+        const target = URL.parse(String(input.url ?? ""))
+        if (target?.protocol !== "http:" && target?.protocol !== "https:") {
+          return void answer({ behavior: "deny", message: "Enter a full HTTP or HTTPS URL." })
+        }
+        const preapproved = readBrowserSites().includes(target.origin)
+        return void approveHostAction(current, `Fetch a page on ${target.host}?`, { url: input.url }, message.request_id, { readOnly: true, remember: !preapproved, preapproved }).then(
+          ({ remember }) => { if (remember) allowBrowserSite(target.origin); answer({ behavior: "allow", updatedInput: input }) },
+          (error) => answer({ behavior: "deny", message: (error as Error).message }),
+        )
+      }
       const { action, title } = personalToolAction(tool_name)
       const access = readToolAccess()[action]
-      const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       const preapproved = access === "allow"
       return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved, preapproved }).then(
