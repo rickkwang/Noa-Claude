@@ -67,6 +67,9 @@ interface AgentRun {
   proc: Subprocess<"pipe", "pipe", "pipe">
   clients: Set<ServerWebSocket<SocketData>>
   journal: Envelope[]
+  initEnvelope?: Envelope
+  needsJournalFold?: boolean
+  journalFoldPending?: Promise<void>
   history?: import("./sessions").HistoryItem[]
   queue: QueuedMessage[]
   startingMessageId?: string
@@ -111,6 +114,38 @@ interface AgentRun {
 const runs = new Map<string, AgentRun>()
 const workspaceOperations = new Map<string, Promise<void>>()
 
+const PERSONAL_JOURNAL_FOLD_THRESHOLD = 160
+
+function replacePersonalJournal(run: AgentRun, items: import("./sessions").HistoryItem[]): void {
+  run.history = items
+  run.needsJournalFold = false
+  run.journal = [
+    ...(run.initEnvelope ? [run.initEnvelope] : []),
+    { kind: "history", ...historyPage(items) },
+    queueEnvelope(run),
+  ]
+}
+
+function foldPersonalJournal(run: AgentRun): void {
+  if (!run.personal || !run.sessionId || run.journalFoldPending) return
+  if (run.busy || run.exited || run.restarting || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+  if (!run.needsJournalFold && run.journal.length <= PERSONAL_JOURNAL_FOLD_THRESHOLD) return
+  const sessionId = run.sessionId
+  const journalLenBefore = run.journal.length
+  const pending = loadHistory(run.cwd, sessionId)
+    .then((items) => {
+      if (!items) return
+      if (run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+      if (run.sessionId !== sessionId || run.journal.length !== journalLenBefore) return
+      replacePersonalJournal(run, items)
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (run.journalFoldPending === pending) run.journalFoldPending = undefined
+    })
+  run.journalFoldPending = pending
+}
+
 function reclaimIfIdle(run: AgentRun): void {
   if (!run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited) {
     run.proc.kill()
@@ -146,6 +181,8 @@ export function emit(run: AgentRun, envelope: Envelope) {
   let finishedTask = false
   if (envelope.kind === "agent" && envelope.message.type === "system") {
     const message = envelope.message
+    if (message.subtype === "init") run.initEnvelope = envelope
+    if (message.subtype === "compact_boundary" && run.personal) run.needsJournalFold = true
     if ((message.subtype === "init" || message.subtype === "status") && message.permissionMode) { run.mode = message.permissionMode; runModes.set(run.sessionId ?? run.id, message.permissionMode) }
     if (message.subtype === "task_started" || message.subtype === "task_progress") (run.activeTasks ??= new Set()).add(message.task_id)
     else if (message.subtype === "task_notification" && ["completed", "failed", "stopped"].includes(message.status ?? "")) {
@@ -845,6 +882,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       emit(current, queueEnvelope(current))
     }
     if (current.turnSucceeded && !current.queuePaused) void startNext(current)
+    foldPersonalJournal(current)
     reclaimIfIdle(current)
   }
   lines(proc.stdout, async (line) => {
@@ -1115,8 +1153,23 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     return
   }
   if (message.type === "history_before") {
-    if (Number.isInteger(message.before) && message.before > 0 && run.history && message.before <= run.history.length)
+    if (Number.isInteger(message.before) && message.before > 0 && run.history && message.before <= run.history.length) {
       ws.send(JSON.stringify({ kind: "history", prepend: true, ...historyPage(run.history, message.before) }))
+    } else {
+      // A page this run cannot serve (a view restored from cache, say) still gets an answer, so the client leaves its loading state.
+      ws.send(JSON.stringify({ kind: "history", prepend: true, items: [], before: 0 }))
+    }
+    return
+  }
+  if (message.type === "history_latest") {
+    if (!run.personal || !run.sessionId || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+    const sessionId = run.sessionId
+    const journalLenBefore = run.journal.length
+    const items = await loadHistory(run.cwd, sessionId).catch(() => null)
+    if (!items || ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
+    if (run.sessionId !== sessionId || run.journal.length !== journalLenBefore) return
+    replacePersonalJournal(run, items)
+    ws.send(JSON.stringify({ kind: "history", ...historyPage(items) }))
     return
   }
   if (message.type === "control_request" && message.request.subtype === "session_action") {

@@ -4124,7 +4124,11 @@ function walkChainBeforeParse(buf: Buffer): Buffer {
  */
 export async function loadTranscriptFile(
   filePath: string,
-  opts?: { keepAllLeaves?: boolean },
+  // asRecorded loads every message with the parent links it was written with,
+  // to show a whole conversation rather than resume it: nothing before a
+  // compact boundary is skipped or pruned, and neither preserved-segment
+  // relinks nor snip removals apply.
+  opts?: { keepAllLeaves?: boolean; asRecorded?: boolean },
 ): Promise<{
   messages: Map<UUID, TranscriptMessage>
   summaries: Map<UUID, string>
@@ -4190,7 +4194,7 @@ export async function loadTranscriptFile(
     let buf: Buffer | null = null
     let metadataLines: string[] | null = null
     let hasPreservedSegment = false
-    if (!isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP)) {
+    if (!opts?.asRecorded && !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP)) {
       const { size } = await stat(filePath)
       if (size > SKIP_PRECOMPACT_THRESHOLD) {
         let scan = await readTranscriptForLoad(filePath, size)
@@ -4234,6 +4238,7 @@ export async function loadTranscriptFile(
     if (
       !opts?.keepAllLeaves &&
       !hasPreservedSegment &&
+      !opts?.asRecorded &&
       !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_PRECOMPACT_SKIP) &&
       buf.length > SKIP_PRECOMPACT_THRESHOLD
     ) {
@@ -4374,8 +4379,10 @@ export async function loadTranscriptFile(
     // File doesn't exist or can't be read
   }
 
-  applyPreservedSegmentRelinks(messages)
-  applySnipRemovals(messages)
+  if (!opts?.asRecorded) {
+    applyPreservedSegmentRelinks(messages)
+    applySnipRemovals(messages)
+  }
 
   // Compute leaf UUIDs once at load time
   // Only user/assistant messages should be considered as leaves for anchoring resume.

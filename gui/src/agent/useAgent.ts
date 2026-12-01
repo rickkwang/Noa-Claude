@@ -628,6 +628,11 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     if (write({ type: "history_before", before: state.historyBefore })) dispatch({ type: "history-loading" })
   }, [write, state.historyBefore, state.historyLoading])
 
+  const compactView = useCallback(() => {
+    if (state.busy || state.historyLoading || state.permissions.length > 0 || state.elicitations.length > 0) return
+    write({ type: "history_latest" })
+  }, [write, state.busy, state.historyLoading, state.permissions.length, state.elicitations.length])
+
   // Both resolve once the response is applied, or to false when it failed; a CLI error also shows on the settings page.
   const refreshSettings = useCallback(() => request({ subtype: "get_settings" }, { expects: "settings" }).then(() => true, () => false), [request])
   const changeMcp = useCallback((serverName: string, enabled?: boolean) => {
@@ -721,7 +726,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   }, [control])
   const closeAuthentication = useCallback(() => dispatch({ type: "auth-close" }), [])
 
-  return { state: ownerRef.current === runtimeId ? state : initialState, request, sendMessage, reloadCommands, loadEarlier, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
+  return { state: ownerRef.current === runtimeId ? state : initialState, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
 }
 
 export function parseAuthorizationCode(raw: string): { authorizationCode: string; state: string } | undefined {

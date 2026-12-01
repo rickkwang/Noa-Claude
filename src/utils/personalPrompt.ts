@@ -68,6 +68,7 @@ export function buildPersonalSystemPrompt(dir: string): string {
       "  - `memory/`: evolving context, ongoing commitments, people, and project threads across chats (update or prune stale facts proactively).",
       "  - `notes/`: long-lived briefs, plans, research, and drafts.",
       "- Save lasting facts as you learn them, one topic per file under 4KB, updating an existing file before adding one. Start each file with frontmatter (`name`, a one-line `description`, and `metadata.type`: user, feedback, project, or reference), and list it in `memory/MEMORY.md` as `- [Title](file.md) — hook`.",
+      "- This chat is long-lived and its context gets compacted. When asked to summarize the conversation for compaction, end the summary with a section listing durable preferences, active commitments, and open loops not yet saved to `memory/`. When you continue from such a summary, save those items to `memory/` (pruning stale entries) before anything else; `search_chats` still finds the original messages.",
       "- `memory/MEMORY.md` is only an index: read the linked file before relying on what it says.",
       "- Only modify `IDENTITY.md` or `SOUL.md` when the user explicitly asks to change your persona or rules.",
       "",

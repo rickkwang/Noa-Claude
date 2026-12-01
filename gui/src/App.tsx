@@ -294,7 +294,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => { setFocusTask(undefined) }, [session.key])
   useEffect(() => { setTurnDiff(undefined) }, [session.key])
 
-  const { state, request, sendMessage, reloadCommands, loadEarlier, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
+  const { state, request, sendMessage, reloadCommands, loadEarlier, compactView, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
     useAgent({
       cwd: session.cwd,
       resume: session.resume,
@@ -2042,6 +2042,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   historyBefore={state.historyBefore}
                   historyLoading={state.historyLoading}
                   onLoadEarlier={loadEarlier}
+                  onCompactView={appMode === "personal" ? compactView : undefined}
                   onOpenFile={openFile}
                   turns={state.turns}
                   busy={state.busy}

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
+import { agentMessage } from "../server/agents"
 import { findTurnUserMessage, loadHistory, listSessions, renameSession, transcriptPath } from "../server/sessions"
 import { initialState, reducer } from "../src/agent/reducer"
 import { parseAuthorizationCode } from "../src/agent/useAgent"
@@ -37,6 +38,58 @@ test("history preserves identical blocks at distinct transcript positions", asyn
     { type: "assistant", uuid: "b", parentUuid: "a", message: { id: "m", content: [{ type: "text", text: "same" }] } },
   ])
   expect((await loadHistory(cwd, id))?.[1]).toMatchObject({ kind: "agent", message: { message: { content: [{ type: "text", text: "same" }, { type: "text", text: "same" }] } } })
+})
+
+test("history_latest folds an idle Personal journal to the latest history page", async () => {
+  const cwd = "/private/tmp/noa-personal-fold"
+  const id = transcript(cwd, [
+    { type: "user", uuid: "u", parentUuid: null, message: { content: "hello" } },
+    { type: "assistant", uuid: "a", parentUuid: "u", message: { id: "m", content: [{ type: "text", text: "hi" }] } },
+  ])
+  const init = { kind: "agent", message: { type: "system", subtype: "init", session_id: id, model: "m", permissionMode: "default" } }
+  const sent: any[] = []
+  const run: any = { personal: true, sessionId: id, cwd, historyReady: Promise.resolve(), initEnvelope: init, journal: [init, ...Array.from({ length: 200 }, (_, i) => ({ kind: "log", text: String(i) }))], queue: [], clients: new Set(), waiting: new Set(), activeTasks: new Set(), busy: false }
+  const socket: any = { readyState: 1, data: { run }, send: (raw: string) => sent.push(JSON.parse(raw)) }
+  await agentMessage(socket, JSON.stringify({ type: "history_latest" }))
+  expect(run.journal.map((entry: any) => entry.kind === "agent" ? entry.message.subtype : entry.kind)).toEqual(["init", "history", "queue"])
+  expect(sent).toMatchObject([{ kind: "history", items: [{ kind: "user", text: "hello" }, { kind: "agent" }] }])
+})
+
+test("Personal history spans compactions, even past the large-transcript skip; other chats stop at the latest one", async () => {
+  const entries = [
+    { type: "user", uuid: "u1", parentUuid: null, timestamp: "2026-12-01T10:00:00Z", message: { content: "before compaction" } },
+    { type: "assistant", uuid: "a1", parentUuid: "u1", timestamp: "2026-12-01T10:00:01Z", message: { id: "m1", content: [{ type: "text", text: "x".repeat(6_000_000) }] } },
+    { type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, logicalParentUuid: "a1", timestamp: "2026-12-01T10:01:00Z", compactMetadata: { trigger: "manual" } },
+    { type: "user", uuid: "s1", parentUuid: "b1", isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: "2026-12-01T10:01:01Z", message: { content: "Summary" } },
+    { type: "user", uuid: "u2", parentUuid: "s1", timestamp: "2026-12-01T10:02:00Z", message: { content: "after compaction" } },
+    { type: "assistant", uuid: "a2", parentUuid: "u2", timestamp: "2026-12-01T10:02:01Z", message: { id: "m2", content: [{ type: "text", text: "ok" }] } },
+  ]
+  const users = (items: any[] | null) => (items ?? []).filter((item) => item.kind === "user").map((item) => item.text)
+  mkdirSync(join(config, "personal"), { recursive: true })
+  const personal = realpathSync(join(config, "personal"))
+  expect(users(await loadHistory(personal, transcript(personal, entries)))).toEqual(["before compaction", "after compaction"])
+  const coding = "/private/tmp/noa-coding-compacted"
+  expect(users(await loadHistory(coding, transcript(coding, entries)))).toEqual(["after compaction"])
+})
+
+test("Personal history keeps the prefix an auto compaction summarized while preserving the recent tail", async () => {
+  const at = (minute: number) => `2026-12-01T10:${String(minute).padStart(2, "0")}:00Z`
+  const said = (uuid: string, parentUuid: string | null, text: string, minute: number) => [
+    { type: "user", uuid, parentUuid, timestamp: at(minute), message: { content: text } },
+    { type: "assistant", uuid: `${uuid}-reply`, parentUuid: uuid, timestamp: at(minute + 1), message: { id: `${uuid}-m`, content: [{ type: "text", text: "ok" }] } },
+  ]
+  // On disk an "up_to" compaction writes only the boundary and summary; the kept tail stays where it was and the next turn continues from it.
+  const entries = [
+    ...said("u1", null, "summarized away", 0),
+    ...said("u2", "u1-reply", "kept tail", 2),
+    { type: "system", subtype: "compact_boundary", uuid: "b1", parentUuid: null, logicalParentUuid: "u2-reply", timestamp: at(4), compactMetadata: { trigger: "auto", preservedSegment: { headUuid: "u2", anchorUuid: "s1", tailUuid: "u2-reply" } } },
+    { type: "user", uuid: "s1", parentUuid: "b1", isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: at(5), message: { content: "Summary" } },
+    ...said("u3", "u2-reply", "after compaction", 6),
+  ]
+  mkdirSync(join(config, "personal"), { recursive: true })
+  const personal = realpathSync(join(config, "personal"))
+  const users = (await loadHistory(personal, transcript(personal, entries)) ?? []).filter((item) => item.kind === "user").map((item: any) => item.text)
+  expect(users).toEqual(["summarized away", "kept tail", "after compaction"])
 })
 
 test("long project paths use the CLI transcript directory", async () => {

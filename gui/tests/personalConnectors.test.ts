@@ -6,7 +6,8 @@ import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, p
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
-import { matchesChatQuery } from "../server/personalAgent"
+import { matchesChatQuery, scanTranscriptForMatches } from "../server/personalAgent"
+import { fileContainsText } from "../server/sessions"
 import { listSchedules, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -276,5 +277,62 @@ describe("personalConnectors & personalMac", () => {
     const rotated = resetPersonalMainSession()
     expect(rotated).not.toBe(first)
     expect(personalMainSessionId()).toBe(rotated)
+  })
+
+  test("fileContainsText scans chunked transcripts across chunk boundaries", async () => {
+    const file = join(tempRoot, "chunked.jsonl")
+    const prefix = "a".repeat(60)
+    writeFileSync(file, `${prefix}rewindUndoMetadata${"b".repeat(80)}`)
+    expect(await fileContainsText(file, "rewindUndoMetadata", 64)).toBe(true)
+    expect(await fileContainsText(file, "notPresentMarker", 64)).toBe(false)
+    expect(await fileContainsText(join(tempRoot, "missing.jsonl"), "rewindUndoMetadata", 64)).toBe(false)
+  })
+
+  test("scanTranscriptForMatches streams lines, filters compact summaries, and honors cutoffIso", async () => {
+    const file = join(tempRoot, "stream.jsonl")
+    const lines = [
+      JSON.stringify({ type: "user", timestamp: "2026-10-01T10:00:00Z", message: { content: "Old Tokyo flight note" } }),
+      JSON.stringify({ type: "assistant", isCompactSummary: true, timestamp: "2026-11-28T10:00:00Z", message: { content: "Summary mentioning Tokyo flight" } }),
+      JSON.stringify({ type: "user", timestamp: "2026-11-29T10:00:00Z", message: { content: "我订了去东京的机票" } }),
+      JSON.stringify({ type: "assistant", timestamp: "2026-11-30T10:00:00Z", message: { content: "Booked your Tokyo flight confirmation #42" } }),
+    ]
+    writeFileSync(file, `${lines.join("\n")}\n`)
+
+    const enHits = await scanTranscriptForMatches(file, {
+      sessionId: "s1",
+      title: "Main",
+      query: "tokyo flight",
+      cutoffIso: "2026-11-01T00:00:00Z",
+    })
+    expect(enHits).toHaveLength(1)
+    expect(enHits[0]?.snippet).toContain("#42")
+
+    const zhHits = await scanTranscriptForMatches(file, {
+      sessionId: "s1",
+      title: "Main",
+      query: "去东京的机票",
+    })
+    expect(zhHits).toHaveLength(1)
+    expect(zhHits[0]?.role).toBe("user")
+  })
+
+  test("scanTranscriptForMatches with compactedOnly returns only matches before the last compact boundary", async () => {
+    const file = join(tempRoot, "compacted.jsonl")
+    const lines = [
+      JSON.stringify({ type: "user", timestamp: "2026-11-01T10:00:00Z", message: { content: "Tokyo hotel booked" } }),
+      JSON.stringify({ type: "system", subtype: "compact_boundary", timestamp: "2026-11-02T10:00:00Z" }),
+      JSON.stringify({ type: "user", timestamp: "2026-11-03T10:00:00Z", message: { content: "Tokyo hotel checkout time" } }),
+    ]
+    writeFileSync(file, `${lines.join("\n")}\n`)
+    const compacted = await scanTranscriptForMatches(file, { sessionId: "s1", title: "Main", query: "tokyo hotel", compactedOnly: true })
+    expect(compacted.map((match) => match.snippet)).toEqual(["Tokyo hotel booked"])
+    expect(await scanTranscriptForMatches(file, { sessionId: "s1", title: "Main", query: "tokyo hotel" })).toHaveLength(2)
+  })
+
+  test("personal system prompt guides post-compaction memory consolidation", () => {
+    const dir = ensurePersonalWorkspace()
+    const prompt = buildPersonalSystemPrompt(dir)
+    expect(prompt).toContain("summarize the conversation for compaction")
+    expect(prompt).toContain("memory/")
   })
 })

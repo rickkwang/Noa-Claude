@@ -2,12 +2,14 @@
 // so the GUI can list past sessions and rebuild their history.
 import { appendFileSync, closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { StringDecoder } from "node:string_decoder"
+import { open, type FileHandle } from "node:fs/promises"
 import { execFile } from "node:child_process"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import type { AgentMessage, ContentBlock, ImageBlock, TurnDiff } from "../src/agent/protocol"
 import { isGuiCommand } from "../src/agent/commands"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
+import { isPersonalCwd } from "./personal"
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_SESSION_SUMMARIES = 200
@@ -157,6 +159,7 @@ interface Entry {
   content?: string
   uuid?: string
   parentUuid?: string | null
+  logicalParentUuid?: string | null
   timestamp?: string
   cwd?: string
   isMeta?: boolean
@@ -488,11 +491,11 @@ export function deleteSession(cwd: string, id: string): void {
   sessionSummaryCaches.get(dir)?.delete(file)
 }
 
-async function conversationChain(file: string, includeSidechain = false): Promise<Entry[]> {
+async function conversationChain(file: string, includeSidechain = false, acrossCompactions = false): Promise<Entry[]> {
   // Load the CLI's recovery rules, including compact/snip and orphaned tool results.
   const modulePath = "../../src/utils/sessionStorage"
   const { loadTranscriptFile, buildConversationChain } = await import(modulePath)
-  const { messages, leafUuids } = await loadTranscriptFile(file) as { messages: Map<string, Entry>; leafUuids: Set<string> }
+  const { messages, leafUuids } = await loadTranscriptFile(file, { asRecorded: acrossCompactions }) as { messages: Map<string, Entry>; leafUuids: Set<string> }
   let hasUuid = false
   for (const entry of messages.values()) if (entry.uuid) { hasUuid = true; break }
   if (!hasUuid) return readEntries(file)
@@ -503,7 +506,17 @@ async function conversationChain(file: string, includeSidechain = false): Promis
     if (leafUuids.size && !leafUuids.has(entry.uuid!)) continue
     if (!leaf || (entry.timestamp ?? "") >= (leaf.timestamp ?? "")) leaf = entry
   }
-  return leaf ? buildConversationChain(messages, leaf) : []
+  if (!leaf) return []
+  let chain: Entry[] = buildConversationChain(messages, leaf)
+  // A compact boundary starts a new model chain; its logical parent ends the one it summarized.
+  while (acrossCompactions && chain[0]?.type === "system" && chain[0].subtype === "compact_boundary") {
+    const parent = chain[0].logicalParentUuid ? messages.get(chain[0].logicalParentUuid) : undefined
+    const seen = new Set(chain.map((entry) => entry.uuid))
+    const earlier = parent ? (buildConversationChain(messages, parent) as Entry[]).filter((entry) => !seen.has(entry.uuid)) : []
+    if (!earlier.length) break
+    chain = [...earlier, ...chain]
+  }
+  return chain
 }
 
 // History items use the same shapes as live stream-json messages, so the
@@ -641,12 +654,42 @@ export async function loadHistory(cwd: string, id: string): Promise<HistoryItem[
   return promise
 }
 
+// Chunked byte scan so large transcripts do not materialize as one multi-MB string
+// just to check for a rare marker like `rewindUndoMetadata`.
+export async function fileContainsText(file: string, needle: string, chunkSize = 65_536): Promise<boolean> {
+  const needleBuf = Buffer.from(needle, "utf8")
+  if (needleBuf.length === 0) return true
+  const overlap = needleBuf.length - 1
+  const step = Math.max(chunkSize, needleBuf.length)
+  const buf = Buffer.allocUnsafe(overlap + step)
+  let handle: FileHandle | undefined
+  try {
+    handle = await open(file, "r")
+    let carry = 0
+    while (true) {
+      const { bytesRead } = await handle.read(buf, carry, step, null)
+      if (bytesRead <= 0) return false
+      const total = carry + bytesRead
+      if (buf.subarray(0, total).includes(needleBuf)) return true
+      if (overlap > 0) {
+        const nextCarry = Math.min(overlap, total)
+        buf.copy(buf, 0, total - nextCarry, total)
+        carry = nextCarry
+      }
+    }
+  } catch {
+    return false
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
 async function loadHistoryUncached(cwd: string, id: string, file: string): Promise<HistoryItem[] | null> {
-  const entries = await conversationChain(file)
+  // Personal chats run indefinitely, so their view spans every compaction instead of stopping at the latest one.
+  const entries = await conversationChain(file, false, isPersonalCwd(cwd))
   // A rewind that was later undone left no cut; only rescan the file if any rewindUndoMetadata marker exists.
   const undoneRewinds = new Set<string>()
-  const rawText = await Bun.file(file).text()
-  if (rawText.includes("rewindUndoMetadata")) {
+  if (await fileContainsText(file, "rewindUndoMetadata")) {
     for (const entry of scanEntries(file)) for (const uuid of entry.rewindUndoMetadata?.rewindUuids ?? []) undoneRewinds.add(uuid)
   }
   const owner = entries.find((entry) => typeof entry.cwd === "string")?.cwd

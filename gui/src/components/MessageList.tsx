@@ -69,6 +69,7 @@ interface MessageListProps {
   historyBefore?: number
   historyLoading?: boolean
   onLoadEarlier?: () => void
+  onCompactView?: () => void
   transcriptView?: AppSettings["appearance"]["transcriptView"]
   personalMode?: boolean
 }
@@ -81,12 +82,16 @@ const JUMP_THRESHOLD = 24
 const TURN_GAP = 16
 const TURN_OVERSCAN = 2
 const ESTIMATED_TURN_HEIGHT = 160
+// Dual-threshold windowing for long-lived Personal Agent chats: when new content arrives, fold back
+// to the latest history page (about 80 turns) if idle at the bottom (soft) or above the hard ceiling.
+const PERSONAL_SOFT_TURNS = 160
+const PERSONAL_HARD_TURNS = 320
 const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"]
 // Errors that only signing in again fixes; Retry would fail the same way.
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, transcriptView = "normal", personalMode = false }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
@@ -242,6 +247,21 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }
 
+  const compactCheck = useRef<{ last?: string; busy?: boolean }>({})
+
+  useEffect(() => {
+    const previous = compactCheck.current
+    const last = turns.at(-1)?.id
+    compactCheck.current = { last, busy }
+    // Only new content at the end (a new turn, or one that just finished) may fold the view; loading earlier pages must not.
+    if (last === previous.last && !(previous.busy && !busy)) return
+    if (!personalMode || !onCompactView || busy || historyLoading || turns.length <= PERSONAL_SOFT_TURNS) return
+    const overHard = turns.length > PERSONAL_HARD_TURNS
+    if (!overHard && !pinnedRef.current) return
+    if (overHard) pinnedRef.current = true
+    onCompactView()
+  }, [personalMode, onCompactView, turns, busy, historyLoading])
+
   function jumpToBottom() {
     const el = scrollRef.current
     if (!el) return
@@ -249,6 +269,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     el.scrollTop = el.scrollHeight
     setViewport({ top: el.scrollTop, height: el.clientHeight })
     setShowJump(false)
+    if (personalMode && onCompactView && !busy && !historyLoading && turns.length > PERSONAL_SOFT_TURNS) onCompactView()
   }
 
   // Rows are memoized, so handlers they receive must keep one identity across renders.

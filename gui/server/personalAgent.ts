@@ -1,8 +1,9 @@
 // Personal session tools: side chats and scheduled runs reach the user through the Main chat, and every
 // Personal chat can search the earlier ones.
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import { readdir, readFile, stat } from "node:fs/promises"
+import { createReadStream, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { readdir } from "node:fs/promises"
 import { join } from "node:path"
+import { createInterface } from "node:readline"
 import { listAgentRuns, registerSessionToolProvider, sendToSession } from "./agents"
 import { ensurePersonalWorkspace, isPersonalCwd, personalDir, personalMainSessionId, recordPersonalActivity } from "./personal"
 import { listSessions, projectDir, transcriptPath } from "./sessions"
@@ -13,7 +14,7 @@ const MAX_MESSAGE_CHARS = 2_000
 
 const SEARCH_TOOL = {
   name: "search_chats",
-  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs) for messages matching the query (supports both English keywords and Chinese phrases). Returns the chat title, date and a snippet for each match, newest first.",
+  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs), and the part of this chat that context compaction already summarized away, for messages matching the query (supports both English keywords and Chinese phrases). Returns the chat title, date and a snippet for each match, newest first.",
   inputSchema: {
     type: "object",
     properties: {
@@ -158,6 +159,56 @@ export function matchesChatQuery(lowerBody: string, rawQuery: string): { matched
   return { matched: true, anchor }
 }
 
+export interface ChatSearchMatch {
+  at: string
+  title: string
+  sessionId: string
+  role: string
+  snippet: string
+}
+
+// Stream line-by-line so multi-hundred-MB Personal Main transcripts stay searchable
+// without loading the entire file into memory.
+export async function scanTranscriptForMatches(
+  filePath: string,
+  opts: { sessionId: string; title: string; query: string; cutoffIso?: string; compactedOnly?: boolean },
+): Promise<ChatSearchMatch[]> {
+  // With compactedOnly, matches count only once a later compact boundary has dropped them from the live context.
+  const compacted: ChatSearchMatch[] = []
+  let matches: ChatSearchMatch[] = []
+  const stream = createReadStream(filePath, { encoding: "utf8" })
+  const rl = createInterface({ input: stream, crlfDelay: Infinity })
+  try {
+    for await (const line of rl) {
+      if (!line) continue
+      let entry: any
+      try { entry = JSON.parse(line) } catch { continue }
+      if (entry.type === "system" && entry.subtype === "compact_boundary") {
+        compacted.push(...matches)
+        matches = []
+        continue
+      }
+      if ((entry.type !== "user" && entry.type !== "assistant") || entry.isSidechain || entry.isMeta || entry.isCompactSummary) continue
+      const atStr = String(entry.timestamp ?? "")
+      if (opts.cutoffIso && atStr && atStr < opts.cutoffIso) continue
+      const body = messageText(entry.message?.content).replace(RUN_CONTEXT, "").trim()
+      if (!body || SYSTEM_TEXT.test(body)) continue
+      const lower = body.toLowerCase()
+      const hit = matchesChatQuery(lower, opts.query)
+      if (!hit.matched) continue
+      const at = Math.max(0, (hit.anchor ? lower.indexOf(hit.anchor) : 0) - 150)
+      const snippet = `${at > 0 ? "…" : ""}${body.slice(at, at + 400).replace(/\s+/g, " ")}${at + 400 < body.length ? "…" : ""}`
+      matches.push({ at: atStr, title: opts.title, sessionId: opts.sessionId, role: entry.type, snippet })
+    }
+  } catch {
+    // Ignore unreadable or concurrently removed transcripts.
+  } finally {
+    rl.close()
+    stream.destroy()
+  }
+  return opts.compactedOnly ? compacted : [...compacted, ...matches]
+}
+
 async function searchChats(currentSessionId: string, args: Record<string, unknown>): Promise<string> {
   const rawQuery = typeof args.query === "string" ? args.query.trim() : ""
   if (!rawQuery) throw new Error("query is required.")
@@ -167,34 +218,19 @@ async function searchChats(currentSessionId: string, args: Record<string, unknow
   const cwd = personalDir()
   const dir = projectDir(cwd)
   const titles = new Map(listSessions(cwd).map((session) => [session.id, session.title]))
-  const matches: { at: string; title: string; sessionId: string; role: string; snippet: string }[] = []
+  const matches: ChatSearchMatch[] = []
   let files: string[] = []
   try { files = (await readdir(dir)).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
   for (const name of files) {
     const sessionId = name.slice(0, -6)
-    if (sessionId === currentSessionId) continue
-    let text: string
-    try {
-      const info = await stat(join(dir, name))
-      if (info.size > 50_000_000) continue
-      text = await readFile(join(dir, name), "utf8")
-    } catch { continue }
-    for (const line of text.split("\n")) {
-      if (!line) continue
-      let entry: any
-      try { entry = JSON.parse(line) } catch { continue }
-      if ((entry.type !== "user" && entry.type !== "assistant") || entry.isSidechain || entry.isMeta || entry.isCompactSummary) continue
-      const atStr = String(entry.timestamp ?? "")
-      if (cutoffIso && atStr && atStr < cutoffIso) continue
-      const body = messageText(entry.message?.content).replace(RUN_CONTEXT, "").trim()
-      if (!body || SYSTEM_TEXT.test(body)) continue
-      const lower = body.toLowerCase()
-      const hit = matchesChatQuery(lower, rawQuery)
-      if (!hit.matched) continue
-      const at = Math.max(0, (hit.anchor ? lower.indexOf(hit.anchor) : 0) - 150)
-      const snippet = `${at > 0 ? "…" : ""}${body.slice(at, at + 400).replace(/\s+/g, " ")}${at + 400 < body.length ? "…" : ""}`
-      matches.push({ at: atStr, title: titles.get(sessionId) ?? "Personal chat", sessionId, role: entry.type, snippet })
-    }
+    const found = await scanTranscriptForMatches(join(dir, name), {
+      sessionId,
+      title: titles.get(sessionId) ?? "Personal chat",
+      query: rawQuery,
+      cutoffIso,
+      compactedOnly: sessionId === currentSessionId,
+    })
+    matches.push(...found)
   }
   if (!matches.length) return "No earlier Personal chat mentions that."
   matches.sort((a, b) => b.at.localeCompare(a.at))
