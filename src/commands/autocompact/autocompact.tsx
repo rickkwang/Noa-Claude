@@ -6,6 +6,7 @@ import { KeyboardShortcutHint } from '../../components/design-system/KeyboardSho
 import { Box, Text } from '../../ink.js'
 import { useKeybindings } from '../../keybindings/useKeybinding.js'
 import type { LocalJSXCommandCall } from '../../types/command.js'
+import type { Message } from '../../types/message.js'
 import { isAutoCompactEnabled, resolveAutoCompactWindow } from '../../services/compact/autoCompact.js'
 import { formatTokens } from '../../utils/format.js'
 import {
@@ -21,13 +22,15 @@ export { parseWindowArg }
 
 function AutoCompactWindowDialog({
   model,
+  messages,
   onDone,
 }: {
   model: string
+  messages: readonly Message[]
   onDone: (result: string) => void
 }): React.ReactNode {
   const resolution = resolveAutoCompactWindow(model)
-  const { name, header, unchanged } = describeAutoCompactWindow(model)
+  const { name, header, unchanged } = describeAutoCompactWindow(model, messages)
   const fromEnv = resolution.source === 'env'
   // Only an explicit setting starts from its own value; defaults start at auto.
   const initial =
@@ -133,6 +136,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   return (
     <AutoCompactWindowDialog
       model={model}
+      messages={context.messages}
       onDone={result => onDone(result)}
     />
   )

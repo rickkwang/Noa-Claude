@@ -7,5 +7,5 @@ export const call: LocalCommandCall = async (args, context) => {
   if (trimmed) {
     return { type: 'text', value: await applyAutoCompactWindow(trimmed, model) }
   }
-  return { type: 'text', value: describeAutoCompactWindowStatus(model) }
+  return { type: 'text', value: describeAutoCompactWindowStatus(model, context.messages) }
 }

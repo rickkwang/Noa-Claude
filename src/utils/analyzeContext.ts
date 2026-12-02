@@ -12,6 +12,7 @@ import {
   getEffectiveContextWindowSize,
   isAutoCompactEnabled,
   MANUAL_COMPACT_BUFFER_TOKENS,
+  previewLowerAutoWindow,
   resolveAutoCompactWindow,
   type AutoCompactWindowOverride,
   type AutoCompactWindowSource,
@@ -1197,15 +1198,20 @@ export async function analyzeContextUsage(
   // is enabled, and the same value feeds both the displayed window and the
   // threshold — otherwise the buffer is computed against a different window.
   const isAutoCompact = isAutoCompactEnabled()
+  const requestedWindow = toolUseContext?.options.autoCompactWindow ?? configuredWindow
+  // A fresh conversation shows the lower auto window its first request gets.
+  const lowerAutoPreview = isAutoCompact
+    ? previewLowerAutoWindow(runtimeModel, messages, requestedWindow)
+    : undefined
   const effectiveWindowOverride = isAutoCompact
-    ? (toolUseContext?.options.autoCompactWindow ?? configuredWindow)
+    ? (lowerAutoPreview ?? requestedWindow)
     : undefined
   const windowResolution = resolveAutoCompactWindow(
     runtimeModel,
     effectiveWindowOverride,
   )
   const contextWindow = windowResolution.window
-  const autocompactSource = windowResolution.source
+  const autocompactSource = lowerAutoPreview === undefined ? windowResolution.source : 'experiment'
   const countTokens = createTokenCounter(detail)
 
   // Build the effective system prompt using the shared utility

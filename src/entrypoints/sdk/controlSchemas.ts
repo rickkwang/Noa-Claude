@@ -223,7 +223,7 @@ export const SDKControlGetContextUsageResponseSchema = lazySchema(() =>
       maxTokens: z.number(),
       rawMaxTokens: z.number(),
       autocompactSource: z
-        .enum(['env', 'settings', 'model-default', 'unknown-model', 'auto'])
+        .enum(['env', 'settings', 'experiment', 'model-default', 'unknown-model', 'auto'])
         .optional(),
       percentage: z.number(),
       gridRows: z.array(z.array(ContextGridSquareSchema())),

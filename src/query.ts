@@ -14,6 +14,7 @@ import {
   isAutoCompactEnabled,
   isBackgroundForkQuerySource,
   RAPID_REFILL_MAX_CONSECUTIVE,
+  updateLowerAutoWindow,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
 import { CONTEXT_MANAGEMENT_BETA_HEADER } from './constants/betas.js'
@@ -726,6 +727,17 @@ async function* queryLoop(
     const compactContext = compactModel === toolUseContext.options.mainLoopModel
       ? toolUseContext
       : { ...toolUseContext, options: { ...toolUseContext.options, mainLoopModel: compactModel } }
+
+    const lowerAutoNotice = updateLowerAutoWindow(
+      messagesForQuery,
+      compactModel,
+      querySource,
+      toolUseContext.agentId,
+      toolUseContext.options.autoCompactWindow,
+    )
+    if (lowerAutoNotice !== undefined) {
+      yield createSystemMessage(lowerAutoNotice, 'notice')
+    }
 
     queryCheckpoint('query_autocompact_start')
     // Avoid compacting mid-recovery after max_output_tokens so partial tool

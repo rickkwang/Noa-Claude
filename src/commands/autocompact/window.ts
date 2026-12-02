@@ -1,4 +1,10 @@
-import { isAutoCompactEnabled, resolveAutoCompactWindow, type AutoCompactWindowSource } from '../../services/compact/autoCompact.js'
+import {
+  isAutoCompactEnabled,
+  previewLowerAutoWindow,
+  resolveAutoCompactWindow,
+  type AutoCompactWindowSource,
+} from '../../services/compact/autoCompact.js'
+import type { Message } from '../../types/message.js'
 import { formatTokens } from '../../utils/format.js'
 import { getEffortModelKey } from '../../utils/effort.js'
 import { getMarketingNameForModel } from '../../utils/model/model.js'
@@ -40,6 +46,7 @@ export function parseWindowArg(raw: string): number | 'auto' | null {
 export const SOURCE_LABEL: Record<AutoCompactWindowSource, string> = {
   env: 'from CLAUDE_CODE_AUTO_COMPACT_WINDOW',
   settings: 'from settings',
+  experiment: 'auto',
   'model-default': 'default for this model',
   'unknown-model': 'default for an unrecognized model',
   auto: 'auto',
@@ -80,7 +87,7 @@ export async function applyAutoCompactWindow(
   if (parsed === 'auto') {
     return overridden
       ? `${message} set to auto in settings${override}`
-      : `${message} set to auto`
+      : `${message} set to auto${after.source === 'experiment' ? ` (${formatTokens(after.window)} tokens)` : ''}`
   }
   const capped =
     !overridden && after.window < parsed
@@ -89,20 +96,28 @@ export async function applyAutoCompactWindow(
   return `${message} set to ${formatTokens(parsed)} tokens${overridden ? override : capped}`
 }
 
-/** The header line both the dialog and the headless status print. */
-export function describeAutoCompactWindow(model: string): {
+/**
+ * The header line both the dialog and the headless status print. A fresh
+ * conversation shows the lower auto window its first request will get.
+ */
+export function describeAutoCompactWindow(model: string, messages: readonly Message[]): {
   name: string
   header: string
   unchanged: string
 } {
   const resolution = resolveAutoCompactWindow(model)
+  const preview = previewLowerAutoWindow(model, messages)
   // Name from the settings key, as upstream does: the [1m] suffix is not shown.
   const key = getEffortModelKey(model)
   const name = getMarketingNameForModel(key) ?? key
   const header =
     resolution.source === 'auto'
       ? 'auto'
-      : `${formatTokens(resolution.configured)} tokens (${SOURCE_LABEL[resolution.source]})` +
+      : preview !== undefined
+        ? `auto (${formatTokens(preview)} tokens)`
+        : resolution.source === 'experiment'
+          ? `auto (${formatTokens(resolution.configured)} tokens)`
+          : `${formatTokens(resolution.configured)} tokens (${SOURCE_LABEL[resolution.source]})` +
         (resolution.configured > resolution.window
           ? ` · capped to ${formatTokens(resolution.window)} by model`
           : '')
@@ -114,9 +129,9 @@ export function describeAutoCompactWindow(model: string): {
  * the disabled note, two explanations, and the override warning for env or
  * settings sources.
  */
-export function describeAutoCompactWindowStatus(model: string): string {
+export function describeAutoCompactWindowStatus(model: string, messages: readonly Message[]): string {
   const resolution = resolveAutoCompactWindow(model)
-  const { name, header } = describeAutoCompactWindow(model)
+  const { name, header } = describeAutoCompactWindow(model, messages)
   const lines = [`Auto-compact window for ${name}: ${header}`]
   if (!isAutoCompactEnabled()) {
     lines.push('Auto-compact is currently disabled (see /config)')

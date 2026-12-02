@@ -260,6 +260,7 @@ export type GlobalConfig = {
    */
   env: { [key: string]: string } // Environment variables to set for the CLI
   hasSeenTasksHint?: boolean // Whether the user has seen the tasks hint
+  lowerAutoWindowNoticeShown?: boolean // Whether the 400k auto-compact window notice was shown
   hasUsedStash?: boolean // Whether the user has used the stash feature (Ctrl+S)
   hasUsedBackgroundTask?: boolean // Whether the user has backgrounded a task (Ctrl+B)
   queuedCommandUpHintCount?: number // Counter for how many times the user has seen the queued command up hint

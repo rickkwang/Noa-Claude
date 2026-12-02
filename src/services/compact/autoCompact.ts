@@ -1,5 +1,6 @@
 import { feature } from 'bun:bundle'
 import {
+  getIsNonInteractiveSession,
   getSdkBetas,
   getSessionId,
   isLongContext1mCreditsBlocked,
@@ -8,13 +9,14 @@ import {
 import type { QuerySource } from '../../constants/querySource.js'
 import type { ToolUseContext } from '../../Tool.js'
 import type { Message } from '../../types/message.js'
-import { getGlobalConfig } from '../../utils/config.js'
+import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js'
 import { getContextWindowForModel } from '../../utils/context.js'
+import { hasNative1mContext } from '../../utils/model/native1m.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
-import { tokenCountWithEstimation } from '../../utils/tokens.js'
+import { getTokenUsage, tokenCountWithEstimation } from '../../utils/tokens.js'
 import {
   roughTokenCountEstimationForMessage,
   roughTokenCountEstimationForMessages,
@@ -134,6 +136,7 @@ export function parseAutoCompactWindowEnv(raw: string): number | undefined {
 export type AutoCompactWindowSource =
   | 'env'
   | 'settings'
+  | 'experiment'
   | 'model-default'
   | 'unknown-model'
   | 'auto'
@@ -264,6 +267,9 @@ export function resolveAutoCompactWindow(
     return { window: contextWindow, configured: contextWindow, source: 'auto' }
   }
   if (contextWindow >= 1_000_000) {
+    if (lowerAuto.active && isLowerAutoModel(model, contextWindow)) {
+      return { window: LOWER_AUTO_WINDOW, configured: LOWER_AUTO_WINDOW, source: 'experiment' }
+    }
     return { window: contextWindow, configured: contextWindow, source: 'model-default' }
   }
   // A [1m] suffix is an explicit opt-in, and an unresolved inference profile
@@ -278,6 +284,122 @@ export function resolveAutoCompactWindow(
     configured: contextWindow,
     source: unknownModel ? 'unknown-model' : 'auto',
   }
+}
+
+// The auto window for models that serve 1M natively: compacting near 400k
+// instead of 1M lowers the cost of every turn in a long session.
+const LOWER_AUTO_WINDOW = 400_000
+// A conversation this large when the lower window would first apply is a long
+// one, which may keep 1M (see updateLowerAutoWindow).
+const LOWER_AUTO_LONG_CONTEXT = 200_000
+
+// Per process: whether the lower window applies, and the session, first
+// message and model it was last checked for.
+const lowerAuto: { active: boolean; requestSeen: boolean; checkedFor?: string } = {
+  active: false,
+  requestSeen: false,
+}
+const lowerAutoNoticedSessions = new Set<string>()
+
+function isLowerAutoModel(model: string, contextWindow: number): boolean {
+  const pct = parseFloat(process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE ?? '')
+  return (
+    contextWindow === 1_000_000 &&
+    hasNative1mContext(model) &&
+    !(pct > 0 && pct <= 100)
+  )
+}
+
+/**
+ * Before each main-thread request: turns the lower auto window on for native
+ * 1M models left on auto, and keeps 1M for a long conversation that already
+ * outgrew it. A conversation of 200k+ tokens is only switched on the first
+ * request of the process (a resume), and then only when no response in it went
+ * past 400k and it is not already past the lower threshold; otherwise it stays
+ * on 1M until a compaction brings it under 200k. Returns the one-time notice
+ * to show when a long conversation runs on the lower window.
+ */
+export function updateLowerAutoWindow(
+  messages: Message[],
+  model: string,
+  querySource: QuerySource | undefined,
+  agentId: string | undefined,
+  override?: AutoCompactWindowOverride,
+): string | undefined {
+  if (agentId !== undefined || !isPrecomputeOwner(querySource)) return undefined
+  const firstRequest = !lowerAuto.requestSeen
+  lowerAuto.requestSeen = true
+  const sessionId = getSessionId()
+  const checkedFor = `${sessionId} ${messages[0]?.uuid} ${getEffortModelKey(model)}`
+  const recheck = !lowerAuto.active || lowerAuto.checkedFor !== checkedFor
+  lowerAuto.checkedFor = checkedFor
+
+  const source = resolveAutoCompactWindow(model, override).source
+  if (
+    !isLowerAutoModel(model, getContextWindowForModel(model, getSdkBetas())) ||
+    (source !== 'model-default' && source !== 'experiment')
+  ) {
+    return undefined
+  }
+  if (!recheck && lowerAutoNoticedSessions.has(sessionId)) return undefined
+
+  const tokens = tokenCountWithEstimation(messages)
+  const long = tokens >= LOWER_AUTO_LONG_CONTEXT
+  if (!lowerAuto.active && long && !firstRequest) return undefined
+  if (recheck) {
+    lowerAuto.active = true
+    if (long) {
+      const anyUsage = messages.some(m => getTokenUsage(m) !== undefined)
+      const outgrown =
+        (!messages.some(m => m.type === 'assistant') &&
+          tokens >= getAutoCompactThreshold(model, LOWER_AUTO_WINDOW)) ||
+        messages.some(m => {
+          if (m.type !== 'assistant') return false
+          const usage = getTokenUsage(m)
+          const input = usage
+            ? usage.input_tokens +
+              (usage.cache_creation_input_tokens ?? 0) +
+              (usage.cache_read_input_tokens ?? 0)
+            : anyUsage
+              ? 0
+              : tokens
+          return input > LOWER_AUTO_WINDOW
+        })
+      if (outgrown) {
+        lowerAuto.active = false
+        logForDebugging(`autocompact: keeping 1M for this conversation (${tokens} tokens)`)
+        return undefined
+      }
+    }
+  }
+  if (!long || getIsNonInteractiveSession()) return undefined
+  if (lowerAutoNoticedSessions.has(sessionId) || getGlobalConfig().lowerAutoWindowNoticeShown) {
+    return undefined
+  }
+  lowerAutoNoticedSessions.add(sessionId)
+  saveGlobalConfig(current => ({ ...current, lowerAutoWindowNoticeShown: true }))
+  return 'This session is on auto, which now autocompacts near 400k tokens instead of 1m to lower the cost of long sessions. To opt out, run /autocompact 1m.'
+}
+
+/**
+ * The lower window a fresh conversation would get on its first request, for
+ * /autocompact and /context to show before it is sent.
+ */
+export function previewLowerAutoWindow(
+  model: string,
+  messages: readonly Message[],
+  override?: AutoCompactWindowOverride,
+): number | undefined {
+  if (
+    lowerAuto.requestSeen ||
+    messages.some(m => m.type === 'assistant') ||
+    !isAutoCompactEnabled() ||
+    resolveAutoCompactWindow(model, override).source !== 'model-default' ||
+    !isLowerAutoModel(model, getContextWindowForModel(model, getSdkBetas()))
+  ) {
+    return undefined
+  }
+  return LOWER_AUTO_WINDOW
 }
 
 // Returns the auto-compact window minus the summary output reserve
