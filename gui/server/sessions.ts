@@ -167,6 +167,8 @@ interface Entry {
   isSidechain?: boolean
   isApiErrorMessage?: boolean
   durationMs?: number
+  level?: string
+  tag?: string
   compactMetadata?: { trigger?: "manual" | "auto" }
   rewindMetadata?: { filesRestored?: boolean }
   rewindUndoMetadata?: { rewindUuids?: string[] }
@@ -785,6 +787,10 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       // Rewinding to the same point again leaves its marker right after the earlier one; show the cut once.
       if (items.at(-1)?.kind === "rewind") items.pop()
       items.push({ kind: "rewind", filesRestored: entry.rewindMetadata.filesRestored === true, at: entryTime(entry) })
+      continue
+    }
+    if (entry.type === "system" && entry.subtype === "informational" && entry.tag === "auto_compact_window" && typeof entry.content === "string") {
+      items.push({ kind: "agent", at: entryTime(entry), message: { type: "system", subtype: "informational", content: entry.content, level: entry.level === "warning" ? "warning" : "notice", tag: "auto_compact_window" } })
       continue
     }
     if (entry.type === "system" && entry.subtype === "turn_duration" && typeof entry.durationMs === "number") {

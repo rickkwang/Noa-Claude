@@ -726,12 +726,13 @@ export class QueryEngine {
       terminalReason = (yield* queryIterator)?.reason
     })()
     for await (const message of queryMessages) {
-      // Record assistant, user, and compact boundary messages
+      // Record assistant, user, compact boundary and tagged notice messages
       if (
         message.type === 'assistant' ||
         message.type === 'user' ||
         (message.type === 'system' &&
           (message.subtype === 'compact_boundary' ||
+            (message.subtype === 'informational' && typeof message.tag === 'string') ||
             message.subtype === 'thinking_signature_recovery' ||
             message.subtype === 'empty_text_recovery'))
       ) {
@@ -1009,6 +1010,18 @@ export class QueryEngine {
               retry_delay_ms: retry.retryInMs,
               error_status: retry.error.status ?? null,
               error: categorizeRetryableAPIError(retry.error),
+              session_id: getSessionId(),
+              uuid: message.uuid,
+            }
+          }
+          // Tagged notices reach hosts that show them (auto_compact_window)
+          if (message.subtype === 'informational' && typeof message.tag === 'string') {
+            yield {
+              type: 'system',
+              subtype: 'informational' as const,
+              content: message.content,
+              level: message.level,
+              tag: message.tag,
               session_id: getSessionId(),
               uuid: message.uuid,
             }

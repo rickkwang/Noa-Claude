@@ -1628,6 +1628,25 @@ export const SDKAPIRetryMessageSchema = lazySchema(() =>
     ),
 )
 
+export const SDKInformationalMessageSchema = lazySchema(() =>
+  z
+    .object({
+      type: z.literal('system'),
+      subtype: z.literal('informational'),
+      content: z.string(),
+      level: z.enum(['info', 'notice', 'suggestion', 'warning']),
+      tag: z
+        .string()
+        .optional()
+        .describe('Feature tag a host may treat specially. Hosts ignore values they do not know.'),
+      uuid: UUIDPlaceholder(),
+      session_id: z.string(),
+    })
+    .describe(
+      "A notice line meant for the person in the session. Only tagged lines are sent; 'auto_compact_window' announces the lower auto-compact window.",
+    ),
+)
+
 export const SDKLocalCommandOutputMessageSchema = lazySchema(() =>
   z
     .object({
@@ -1906,6 +1925,7 @@ export const SDKMessageSchema = lazySchema(() =>
     SDKCompactBoundaryMessageSchema(),
     SDKStatusMessageSchema(),
     SDKAPIRetryMessageSchema(),
+    SDKInformationalMessageSchema(),
     SDKLocalCommandOutputMessageSchema(),
     SDKHookStartedMessageSchema(),
     SDKHookProgressMessageSchema(),

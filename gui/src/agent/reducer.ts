@@ -45,10 +45,13 @@ type CompactionBlock = { kind: "compaction"; status: "running" | "done" | "stopp
 type RewindBlock = { kind: "rewind"; filesRestored?: boolean; at?: number }
 type RetryBlock = { kind: "retry"; attempt: number; maxRetries: number; delayMs: number; errorStatus?: number | null; done?: boolean }
 export type SubagentBlock = { kind: "subagent"; id: string; taskId: string; description: string; status: AgentTask["status"] }
+// A line the CLI addresses to the person, such as the auto-compact window notice.
+type NoticeBlock = { kind: "notice"; text: string; level: "notice" | "warning" }
 export type Block =
   | CompactionBlock
   | RewindBlock
   | RetryBlock
+  | NoticeBlock
   | SubagentBlock
   // startedAt marks text produced in this session; history and replays carry none.
   | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number }
@@ -351,7 +354,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
             (turn) => turn.role === "assistant" && turn.diff?.turnIndex === action.diff.turnIndex,
           )
       if (action.updateOnly && matching === -1) return state
-      const fallback = state.turns.map((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind")).lastIndexOf(true)
+      const fallback = state.turns.map((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind" && block.kind !== "notice")).lastIndexOf(true)
       const index = matching === -1 ? fallback : matching
       if (index === -1) return state
       const turns = state.turns.slice()
@@ -497,6 +500,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): Age
         return { ...state, turns, tasks: [...state.tasks.filter((t) => t !== existing), task] }
       }
       if (m.subtype === "compact_boundary") return { ...state, turns: updateCompaction(state.turns, "done", m.compact_metadata.trigger) }
+      if (m.subtype === "informational") return m.tag === "auto_compact_window" ? { ...state, turns: appendNotice(state.turns, { kind: "notice", text: m.content, level: m.level === "warning" ? "warning" : "notice" }) } : state
       if (m.subtype === "api_retry") return { ...state, turns: appendNotice(settleRetry(state.turns), { kind: "retry", attempt: m.attempt, maxRetries: m.max_retries, delayMs: m.retry_delay_ms, errorStatus: m.error_status }) }
       if (m.subtype === "status") return { ...state, permissionMode: m.permissionMode ?? state.permissionMode, turns: m.status === "compacting" ? updateCompaction(state.turns, "running") : state.turns }
       if (m.subtype === "session_state_changed" && m.state === "idle") return { ...state, busy: false, activePromptId: undefined, turns: settlePending(state.turns, "stopped") }

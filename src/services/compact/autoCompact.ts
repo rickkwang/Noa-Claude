@@ -372,11 +372,22 @@ export function updateLowerAutoWindow(
       }
     }
   }
-  if (!long || getIsNonInteractiveSession()) return undefined
+  // Shown where a person reads the session: the terminal, or a host that says
+  // it renders notices (the desktop app).
+  if (
+    !long ||
+    (getIsNonInteractiveSession() && !isEnvTruthy(process.env.NOA_CLAUDE_HOST_NOTICES))
+  ) {
+    return undefined
+  }
   if (lowerAutoNoticedSessions.has(sessionId) || getGlobalConfig().lowerAutoWindowNoticeShown) {
     return undefined
   }
   lowerAutoNoticedSessions.add(sessionId)
+  // A window raised for the fixed load is not near 400k; the notice would be wrong.
+  if (resolveFixedLoadWindowOverride(messages, model, tokens, override).raisedTo !== undefined) {
+    return undefined
+  }
   saveGlobalConfig(current => ({ ...current, lowerAutoWindowNoticeShown: true }))
   return 'This session is on auto, which now autocompacts near 400k tokens instead of 1m to lower the cost of long sessions. To opt out, run /autocompact 1m.'
 }

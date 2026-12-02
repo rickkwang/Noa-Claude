@@ -810,6 +810,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       NOA_CLAUDE_HOST_MEMORY_EXTRACT: "1",
       // The chat renders ShowWidget visuals, which the TUI cannot.
       NOA_CLAUDE_SHOW_WIDGET: "1",
+      // The coding chat shows notices meant for the person, such as the
+      // auto-compact window; Personal replies drop them, so it does not ask.
+      ...(!personalWorkspace && { NOA_CLAUDE_HOST_NOTICES: "1" }),
     },
     stdin: "pipe",
     stdout: "pipe",

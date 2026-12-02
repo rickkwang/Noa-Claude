@@ -1672,6 +1672,7 @@ function BlockView({ block, streaming, streamKey }: { block: Block; streaming?: 
     case "compaction":
     case "retry":
     case "rewind":
+    case "notice":
       return <StatusBlock block={block} />
     case "text":
       return contextCardFor(block.text) ?? <PacedMarkdown text={stripAnsi(block.text)} streaming={streaming} fresh={block.startedAt !== undefined && Date.now() - block.startedAt < FRESH_TEXT_MS} streamKey={streamKey} />
@@ -1682,8 +1683,9 @@ function BlockView({ block, streaming, streamKey }: { block: Block; streaming?: 
   }
 }
 
-function StatusBlock({ block }: { block: Extract<Block, { kind: "compaction" | "retry" | "rewind" }> }) {
+function StatusBlock({ block }: { block: Extract<Block, { kind: "compaction" | "retry" | "rewind" | "notice" }> }) {
   if (block.kind === "rewind") return <RewindMarker block={block} />
+  if (block.kind === "notice") return <NoticeLine block={block} />
   return <ProgressStatus block={block} />
 }
 
@@ -1700,6 +1702,14 @@ function ProgressStatus({ block }: { block: Extract<Block, { kind: "compaction" 
     : block.status === "running" ? `Compacting context${delayed ? " · This can take a few minutes" : ""}`
       : block.status === "unknown" ? "Compaction connection lost" : block.status === "stopped" ? "Compaction interrupted" : block.trigger === "auto" ? "Context automatically compacted" : "Context compacted"
   return <div role="status" className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size={16} />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
+}
+
+// Plain secondary text; only a warning carries an icon.
+function NoticeLine({ block }: { block: Extract<Block, { kind: "notice" }> }) {
+  return <div role="note" className="flex items-start gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)] select-text">
+    {block.level === "warning" && <span aria-hidden="true" className="flex h-5 shrink-0 items-center"><AlertTriangle size={16} /></span>}
+    <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{block.text}</span>
+  </div>
 }
 
 const RewindMarkerContext = createContext<{ live?: Block; blocked?: string; onUndo?: () => Promise<void> }>({})

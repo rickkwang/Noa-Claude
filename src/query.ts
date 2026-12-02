@@ -736,7 +736,7 @@ async function* queryLoop(
       toolUseContext.options.autoCompactWindow,
     )
     if (lowerAutoNotice !== undefined) {
-      yield createSystemMessage(lowerAutoNotice, 'notice')
+      yield { ...createSystemMessage(lowerAutoNotice, 'notice'), tag: 'auto_compact_window' }
     }
 
     queryCheckpoint('query_autocompact_start')
