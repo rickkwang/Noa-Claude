@@ -1599,6 +1599,51 @@ try {
   assert.equal((await fetch(heldUrl, { method: "DELETE" })).status, 200)
   console.log("PASS deleting a task another live Noa process holds is refused until it lets go")
 
+  // Personal chats keep their own model: switching it leaves the global default alone, and a respawned chat keeps it.
+  const globalModel = () => JSON.parse(readFileSync(join(config, "settings.json"), "utf8")).model
+  const appliedModel = async (chat: ReturnType<typeof connect>) => (await chat.request({ subtype: "get_settings" })).applied.model
+  const picking = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await picking.initialize()
+  await picking.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
+  assert.equal(await appliedModel(picking), "claude-sonnet-5-5")
+  assert.equal(globalModel(), "claude-haiku-5-5")
+  picking.socket.close()
+  const pinned = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await pinned.initialize()
+  assert.equal(await appliedModel(pinned), "claude-sonnet-5-5")
+  const pinnedBefore = personalRequests.length
+  pinned.send({ type: "user", message: { role: "user", content: "GUI_PERSONAL_MODEL" }, parent_tool_use_id: null })
+  await wait(() => pinned.results().length === 1, "the Personal turn on its own model")
+  assert.deepEqual([...new Set(personalRequests.slice(pinnedBefore).map((body) => body.model))], ["claude-sonnet-5-5"])
+  await pinned.request({ subtype: "set_model", model: "default" })
+  assert.equal(await appliedModel(pinned), "claude-haiku-5-5")
+  assert.equal(globalModel(), "claude-haiku-5-5")
+  pinned.socket.close()
+  const following = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await following.initialize()
+  assert.equal(await appliedModel(following), "claude-haiku-5-5")
+  following.socket.close()
+  console.log("PASS a Personal model switch stays out of the global default, survives a respawn, and Default follows the global model again")
+
+  // Switching provider in a Personal chat brings back the model it last picked on that provider.
+  const switching = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await switching.initialize()
+  const saveProfile = async (name: string) => (await switching.request({ subtype: "provider_save", type: "kimi", name, baseUrl: `http://127.0.0.1:${provider.port}`, apiKey: "fixture", model: `${name}-default` })).providers.find((p: any) => p.name === name).id as string
+  const profileA = await saveProfile("fixture-a")
+  const profileB = await saveProfile("fixture-b")
+  await switching.request({ subtype: "set_provider", providerId: profileA })
+  await switching.request({ subtype: "set_model", model: "fixture-a-picked" })
+  await switching.request({ subtype: "set_provider", providerId: profileB })
+  assert.notEqual(await appliedModel(switching), "fixture-a-picked")
+  await switching.request({ subtype: "set_provider", providerId: profileA })
+  assert.equal(await appliedModel(switching), "fixture-a-picked")
+  switching.socket.close()
+  const reopened = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await reopened.initialize()
+  assert.equal(await appliedModel(reopened), "fixture-a-picked")
+  reopened.socket.close()
+  console.log("PASS a Personal chat keeps a model per provider and returns to it when the provider switches back")
+
 
 } finally {
   for (const socket of sockets) socket.close()

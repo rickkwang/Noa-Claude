@@ -2276,6 +2276,9 @@ async function run(): Promise<CommanderCommand> {
       const defaultState = getDefaultAppState();
       const headlessInitialState: AppState = {
         ...defaultState,
+        // As in the REPL: left null while --model sets the override, the first
+        // state change would read as a switch to Default and clear the saved model.
+        mainLoopModel: initialMainLoopModel,
         mcp: {
           ...defaultState.mcp,
           clients: mcpClients,

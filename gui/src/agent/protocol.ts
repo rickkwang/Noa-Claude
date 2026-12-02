@@ -307,7 +307,7 @@ export type ControlRequest =
   | { subtype: "mcp_toggle"; serverName: string; enabled: boolean }
   | { subtype: "get_settings" }
   | { subtype: "reload_plugins" }
-  | { subtype: "apply_flag_settings"; settings: { effortLevel?: string | null; outputStyle?: string | null } }
+  | { subtype: "apply_flag_settings"; settings: { effortLevel?: string | null; outputStyle?: string | null; model?: string | null } }
   | { subtype: "claude_authenticate"; loginWithClaudeAi?: boolean }
   | { subtype: "claude_oauth_callback"; authorizationCode: string; state: string }
   | { subtype: "claude_oauth_wait_for_completion" }

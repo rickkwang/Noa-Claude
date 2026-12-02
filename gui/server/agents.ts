@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, type PersonalActivity } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, personalModel, recordPersonalActivity, setPersonalModel, type PersonalActivity } from "./personal"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -57,6 +57,8 @@ interface AgentRun {
   cwd: string
   cliRoot?: string
   model?: string
+  // The set_provider request in flight, whose success drops a model picked on the previous provider.
+  providerSwitch?: string
   outputStyle?: string
   runtimeSignature?: string
   additionalDirectories: string[]
@@ -777,7 +779,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
   const startMode = personalWorkspace ? "acceptEdits" : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
-  if (opts.model) args.push("--model", opts.model)
+  // A Personal chat starts on the Personal model, not the global default a coding chat may have changed.
+  const model = opts.model ?? (personalWorkspace ? personalModel() : undefined)
+  if (model) args.push("--model", model)
   // Personal sends every command to its approvals, including ones the CLI would run unasked as read-only,
   // so "Ask every time" holds and each command reaches the Activity log.
   const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && { permissions: { ask: ["Bash"] } }) }
@@ -822,7 +826,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     id: opts.runtimeId,
     cwd: opts.cwd,
     cliRoot: root,
-    model: opts.model,
+    model,
     outputStyle: opts.outputStyle,
     runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId),
     additionalDirectories,
@@ -944,6 +948,15 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       if (message.response.subtype === "success" && Array.isArray(refreshedCommands) && current.initialization) {
         const original = current.initialization.response.response as Record<string, unknown>
         current.initialization = { ...current.initialization, response: { ...current.initialization.response, response: { ...original, commands: refreshedCommands } } }
+      }
+      if (message.response.request_id === current.providerSwitch) {
+        current.providerSwitch = undefined
+        if (message.response.subtype === "success") {
+          // A Personal chat moves to the model it last used on the new provider, before the client reads the settings back.
+          current.model = current.personal ? personalModel() : undefined
+          // Null drops the previous provider's pick, so a provider with none starts on its own default.
+          if (current.personal) write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model ?? null } } })
+        }
       }
       const switched = message.response.response as { models?: unknown; providers?: unknown; account?: unknown } | undefined
       if (message.response.subtype === "success" && Array.isArray(switched?.providers) && Array.isArray(switched?.models) && current.initialization) {
@@ -1310,8 +1323,17 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     ws.send(JSON.stringify({ kind: "agent", message: { type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "Personal chats have no permission modes. Choose what runs without asking in Connectors." } } }))
   } else {
     if (message.type === "control_request" && message.request.subtype === "set_model" && typeof (message.request as { model?: unknown }).model === "string") {
-      run.model = (message.request as { model: string }).model
+      const model = (message.request as { model: string }).model
+      if (run.personal) {
+        // Applied to this CLI only: set_model would also save it as the global default coding chats start on.
+        setPersonalModel(model)
+        run.model = model === "default" ? undefined : model
+        write(run, { type: "control_request", request_id: message.request_id, request: { subtype: "apply_flag_settings", settings: { model: run.model ?? null } } })
+        return
+      }
+      run.model = model
     }
+    if (message.type === "control_request" && message.request.subtype === "set_provider") run.providerSwitch = message.request_id
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true
       if (run.turn) run.turn.interrupted = true

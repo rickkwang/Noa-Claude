@@ -55,29 +55,65 @@ function personalStatePath(): string {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+// state.json: the Main chat's session id and the model Personal chats use, per provider.
+type PersonalState = { mainSessionId?: unknown; models?: Record<string, string> }
+
+function readPersonalState(): PersonalState {
+  try {
+    const parsed = JSON.parse(readFileSync(personalStatePath(), "utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writePersonalState(state: PersonalState): void {
+  writeFileSync(personalStatePath(), JSON.stringify(state, null, 2) + "\n")
+}
+
 export function personalMainSessionId(): string {
   ensurePersonalWorkspace()
-  const file = personalStatePath()
-  if (existsSync(file)) {
-    try {
-      const parsed = JSON.parse(readFileSync(file, "utf8")) as { mainSessionId?: unknown }
-      if (typeof parsed?.mainSessionId === "string" && UUID_RE.test(parsed.mainSessionId)) {
-        return parsed.mainSessionId
-      }
-    } catch {
-      // Malformed state file: regenerate a fresh main session id below.
-    }
-  }
+  const state = readPersonalState()
+  if (typeof state.mainSessionId === "string" && UUID_RE.test(state.mainSessionId)) return state.mainSessionId
   const id = crypto.randomUUID()
-  writeFileSync(file, JSON.stringify({ mainSessionId: id }, null, 2) + "\n")
+  writePersonalState({ ...state, mainSessionId: id })
   return id
 }
 
 export function resetPersonalMainSession(): string {
   ensurePersonalWorkspace()
   const id = crypto.randomUUID()
-  writeFileSync(personalStatePath(), JSON.stringify({ mainSessionId: id }, null, 2) + "\n")
+  writePersonalState({ ...readPersonalState(), mainSessionId: id })
   return id
+}
+
+// The provider the CLI will start on: the active profile, else the Anthropic account.
+function activeProviderId(): string {
+  try {
+    const profiles = JSON.parse(readFileSync(join(configHome(), "provider-profiles.json"), "utf8")) as { id?: unknown; active?: unknown }[]
+    const active = Array.isArray(profiles) ? profiles.find((profile) => profile?.active === true) : undefined
+    if (typeof active?.id === "string") return active.id
+  } catch {
+    // No profiles file: the Anthropic account.
+  }
+  return "anthropic"
+}
+
+// Personal chats keep their own model so a switch in a coding chat, which changes the global default,
+// does not move the long Main chat to another model and rebuild its whole prompt cache. Kept per provider,
+// because a model name only means something on the provider it was picked on.
+export function personalModel(): string | undefined {
+  return readPersonalState().models?.[activeProviderId()]
+}
+
+// "default" clears the choice, so Personal chats follow the global default again.
+export function setPersonalModel(model: string): void {
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const models = { ...state.models }
+  if (model === "default") delete models[activeProviderId()]
+  else models[activeProviderId()] = model
+  writePersonalState({ ...state, models })
 }
 
 function ensurePersonalMemorySetting(dir: string, memDir: string): void {
