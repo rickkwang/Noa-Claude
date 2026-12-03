@@ -127,6 +127,14 @@ export function getBundledSkills(): Command[] {
   return [...bundledSkills]
 }
 
+export function unregisterBundledSkillForTesting(name: string): void {
+  for (let i = bundledSkills.length - 1; i >= 0; i--) {
+    if (bundledSkills[i]?.name === name) {
+      bundledSkills.splice(i, 1)
+    }
+  }
+}
+
 /**
  * Deterministic extraction directory for a bundled skill's reference files.
  */

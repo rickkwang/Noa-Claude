@@ -136,6 +136,8 @@ type State = {
   kairosActive: boolean
   // Personal workspace sessions get the local time with each user turn
   localTimeReminder: boolean
+  // The session serves the Personal workspace, so only a personal assistant's commands are exposed
+  personalSession: boolean
   // When true, ensureToolResultPairing throws on mismatch instead of
   // repairing with synthetic placeholders. HFI opts in at startup so
   // trajectories fail fast rather than conditioning the model on fake
@@ -363,6 +365,7 @@ function getInitialState(): State {
     printOutputFormat: undefined,
     kairosActive: false,
     localTimeReminder: false,
+    personalSession: false,
     strictToolResultPairing: false,
     sdkAgentProgressSummariesEnabled: false,
     userMsgOptIn: false,
@@ -1193,6 +1196,14 @@ export function getLocalTimeReminder(): boolean {
 
 export function setLocalTimeReminder(value: boolean): void {
   STATE.localTimeReminder = value
+}
+
+export function isPersonalSession(): boolean {
+  return STATE.personalSession
+}
+
+export function setPersonalSession(value: boolean): void {
+  STATE.personalSession = value
 }
 
 export function getStrictToolResultPairing(): boolean {

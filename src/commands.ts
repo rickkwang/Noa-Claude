@@ -73,6 +73,7 @@ import sandboxToggle from './commands/sandbox-toggle/index.js'
 import { logError } from './utils/log.js'
 import { toError } from './utils/errors.js'
 import { logForDebugging } from './utils/debug.js'
+import { isPersonalSession } from './bootstrap/state.js'
 import {
   getSkillDirCommands,
   clearSkillCaches,
@@ -345,6 +346,20 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
 })
 
 /**
+ * Commands a Personal Agent session exposes: the conversation and memory
+ * commands that apply to any chat. Everything else — bundled coding skills,
+ * user and project skills, harness maintenance commands — stays out of the
+ * composer menu, the model's skill listing and the Skill tool alike.
+ */
+export const PERSONAL_COMMANDS: ReadonlySet<string> = new Set([
+  'compact',
+  'context',
+  'autocompact',
+  'pause-memory',
+  'dream',
+])
+
+/**
  * Returns commands available to the current user. The expensive loading is
  * memoized, but availability and isEnabled checks run fresh every call so
  * auth changes (e.g. /login) take effect immediately.
@@ -352,13 +367,24 @@ const loadAllCommands = memoize(async (cwd: string): Promise<Command[]> => {
 export async function getCommands(cwd: string): Promise<Command[]> {
   const allCommands = await loadAllCommands(cwd)
   const skillModeOverrides = getSkillModeOverrides(getSettings_DEPRECATED())
+  const personal = isPersonalSession()
+  const isBuiltInOrBundled = (command: Command) =>
+    command.type !== 'prompt' ||
+    command.source === 'builtin' ||
+    command.source === 'bundled'
+  const exposed = (command: Command) =>
+    !personal ||
+    (PERSONAL_COMMANDS.has(command.name) && isBuiltInOrBundled(command))
 
-  // Get dynamic skills discovered during file operations
-  const dynamicSkills = getDynamicSkills()
+  // Get dynamic skills discovered during file operations (skipped in Personal sessions)
+  const dynamicSkills = personal ? [] : getDynamicSkills()
 
   // Build base commands without dynamic skills
   const baseCommands = allCommands
-    .filter(_ => meetsAvailabilityRequirement(_) && isCommandEnabled(_))
+    .filter(
+      _ =>
+        exposed(_) && meetsAvailabilityRequirement(_) && isCommandEnabled(_),
+    )
     .map(command =>
       applySkillModeOverrideToCommand(command, skillModeOverrides?.[command.name]),
     )

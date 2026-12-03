@@ -192,6 +192,7 @@ import {
   getInitJsonSchema,
   setSdkAgentProgressSummariesEnabled,
   setLocalTimeReminder,
+  setPersonalSession,
 } from 'src/bootstrap/state.js'
 import { createSyntheticOutputTool } from 'src/tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { parseSessionIdentifier } from 'src/utils/sessionUrl.js'
@@ -348,7 +349,11 @@ import {
 import { asSessionId } from 'src/types/ids.js'
 import { jsonStringify } from '../utils/slowOperations.js'
 import { skillChangeDetector } from '../utils/skills/skillChangeDetector.js'
-import { getCommands, clearCommandsCache } from '../commands.js'
+import {
+  getCommands,
+  clearCommandsCache,
+  clearCommandMemoizationCaches,
+} from '../commands.js'
 import {
   isBareMode,
   isEnvTruthy,
@@ -2964,16 +2969,23 @@ function runHeadlessStreaming(
           break // exits for-await → falls through to inputClosed=true drain below
         } else if (message.request.subtype === 'initialize') {
           if (!initialized && message.request.personalWorkspace !== undefined) {
+            let workspace: string
             try {
-              const workspace = (await realpath(message.request.personalWorkspace)).normalize('NFC')
+              workspace = (await realpath(message.request.personalWorkspace)).normalize('NFC')
               const cwd = (await realpath(getCwd())).normalize('NFC')
               if (workspace !== cwd) throw new Error('Workspace mismatch')
-              options.personalWorkspace = workspace
-              setLocalTimeReminder(true)
             } catch {
               sendControlResponseError(message, 'Personal workspace does not match the agent working directory.')
               continue
             }
+            options.personalWorkspace = workspace
+            setLocalTimeReminder(true)
+            setPersonalSession(true)
+            clearCommandMemoizationCaches()
+            // Commands were loaded before the workspace was known; reload
+            // them so the Personal allowlist covers this session's menu and
+            // skill listing.
+            currentCommands = await getCommands(getCwd())
           }
           // SDK MCP server names from the initialize message
           // Populated by both browser and ProcessTransport sessions
@@ -2996,7 +3008,7 @@ function runHeadlessStreaming(
             message.request_id,
             initialized,
             output,
-            commands,
+            uniqBy([...currentCommands, ...getAppState().mcp.commands], 'name'),
             modelInfos,
             structuredIO,
             !!options.enableAuthStatus,
@@ -4283,7 +4295,10 @@ function runHeadlessStreaming(
                   }
                 : await buildSideQuestionFallbackParams({
                     tools: buildAllTools(getAppState()),
-                    commands: currentCommands,
+                    commands: uniqBy(
+                      [...currentCommands, ...getAppState().mcp.commands],
+                      'name',
+                    ),
                     mcpClients: [
                       ...getAppState().mcp.clients,
                       ...sdkClients,

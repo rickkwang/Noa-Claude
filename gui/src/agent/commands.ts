@@ -106,36 +106,13 @@ const guiCommands: ComposerCommand[] = [
   { name: "btw", description: "Ask a quick side question without adding to the session", argumentHint: "[question]", action: "btw", group: "Commands" },
   { name: "fork", description: "Branch this conversation; in a project thread, ask the coordinator for a new thread from it", argumentHint: "[direction]", action: "fork", group: "Commands" },
 ]
-// Coding/repository-specific slash commands hidden from Personal Agent's composer menu.
+// GUI commands that only make sense in a Coding project, hidden from Personal Agent's composer menu.
+// The CLI sends a Personal chat only the commands a personal assistant can run, so no CLI names belong here.
 const PERSONAL_HIDDEN_COMMANDS = new Set([
-  "add-dir",
-  "agents",
-  "branch",
-  "cd",
-  "commit",
-  "commit-push-pr",
-  "diff",
-  "doctor",
-  "files",
   "fork",
-  "hooks",
-  "ide",
-  "init",
-  "install-github-app",
   "permissions",
   "plan",
-  "plugin",
-  "pr-comments",
-  "pr_comments",
-  "release-notes",
   "reload-plugins",
-  "review",
-  "sandbox",
-  "sandbox-toggle",
-  "security-review",
-  "terminal-setup",
-  "vim",
-  "worktree",
 ])
 
 export function composerCommands(commands: SlashCommand[], personalMode = false): ComposerCommand[] {
@@ -152,7 +129,6 @@ export function composerCommands(commands: SlashCommand[], personalMode = false)
         (command) =>
           !guiNames.has(command.name) &&
           command.name !== "provider" &&
-          (!personalMode || !PERSONAL_HIDDEN_COMMANDS.has(command.name)) &&
           !command.hidden &&
           command.type !== "local-jsx" &&
           !command.description.startsWith("(removed)"),

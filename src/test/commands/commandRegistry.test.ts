@@ -1,5 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { builtInCommandNames, getCommands } from '../../commands.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import {
+  builtInCommandNames,
+  clearCommandsCache,
+  getCommands,
+  PERSONAL_COMMANDS,
+} from '../../commands.js'
+import { setPersonalSession } from '../../bootstrap/state.js'
+import { registerDreamSkill } from '../../skills/bundled/dream.js'
+import {
+  getBundledSkills,
+  unregisterBundledSkillForTesting,
+} from '../../skills/bundledSkills.js'
 import { getCwd } from '../../utils/cwd.js'
 
 describe('built-in command registry', () => {
@@ -59,5 +73,68 @@ describe('built-in command registry', () => {
     }
 
     expect(collisions).toEqual([])
+  })
+
+  test('a Personal session exposes only the personal assistant commands', async () => {
+    const project = mkdtempSync(join(tmpdir(), 'personal-commands-'))
+    const skillDir = join(project, '.noa', 'skills', 'dream')
+    mkdirSync(skillDir, { recursive: true })
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: dream\ndescription: Project skill shadowing dream\n---\nshadow body\n',
+    )
+    const registeredDream = !getBundledSkills().some(
+      skill => skill.name === 'dream',
+    )
+    if (registeredDream) {
+      registerDreamSkill()
+    }
+    clearCommandsCache()
+
+    try {
+      // Confirm the fixture actually loads in a Coding session so the Personal
+      // assertion below cannot pass vacuously.
+      const codingCommands = await getCommands(project)
+      expect(codingCommands.map(command => command.name)).toContain('init')
+      expect(
+        codingCommands.some(
+          command =>
+            command.name === 'dream' &&
+            command.type === 'prompt' &&
+            command.source === 'projectSettings',
+        ),
+      ).toBe(true)
+
+      setPersonalSession(true)
+      const personalCommands = await getCommands(project)
+      const names = personalCommands.map(command => command.name)
+      expect(names).toContain('compact')
+      expect(names).toContain('context')
+      expect(names).toContain('dream')
+      expect(names.filter(name => !PERSONAL_COMMANDS.has(name))).toEqual([])
+      expect(
+        personalCommands.some(
+          command =>
+            command.name === 'dream' &&
+            command.type === 'prompt' &&
+            command.source === 'bundled',
+        ),
+      ).toBe(true)
+      expect(
+        personalCommands.some(
+          command =>
+            command.type === 'prompt' &&
+            command.source !== 'builtin' &&
+            command.source !== 'bundled',
+        ),
+      ).toBe(false)
+    } finally {
+      setPersonalSession(false)
+      if (registeredDream) {
+        unregisterBundledSkillForTesting('dream')
+      }
+      clearCommandsCache()
+      rmSync(project, { recursive: true, force: true })
+    }
   })
 })
