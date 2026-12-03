@@ -286,7 +286,10 @@ import { ensureModelStringsInitialized } from 'src/utils/model/modelStrings.js'
 import {
   addProviderProfile,
   applyActiveProviderProfileEnv,
+  ANTHROPIC_ACCOUNT_PROVIDER_ID,
+  getPinnedProviderId,
   loadProviderProfiles,
+  PINNED_PROVIDER_ENV_KEY,
   PROVIDER_TYPE_LABELS,
   refreshActiveProviderModels,
   removeProviderProfile,
@@ -303,6 +306,7 @@ import { getGlobalConfig } from 'src/utils/config.js'
 import {
   getSessionId,
   resetCostState,
+  setInitialMainLoopModel,
   setMainLoopModelOverride,
   setMainThreadAgentType,
   switchSession,
@@ -565,6 +569,8 @@ export async function runHeadless(
     setSDKStatus?: (status: SDKStatus) => void
   },
 ): Promise<void> {
+  // A pinned provider is applied before the first request; startup applies it only in the background.
+  if (getPinnedProviderId()) await applyActiveProviderProfileEnv()
 
   // In headless mode there is no React tree, so the useSettingsChange hook
   // never runs. Subscribe directly so that settings changes (including
@@ -1053,7 +1059,7 @@ function runHeadlessStreaming(
   turnInterruptionState?: TurnInterruptionState,
 ): AsyncIterable<StdoutMessage> {
   const queryPrompts = () => ({
-    customSystemPrompt: options.personalWorkspace ? buildPersonalSystemPrompt(options.personalWorkspace) : options.systemPrompt,
+    customSystemPrompt: options.personalWorkspace ? buildPersonalSystemPrompt(options.personalWorkspace, getMainLoopModel()) : options.systemPrompt,
     appendSystemPrompt: options.appendSystemPrompt,
   })
   let running = false
@@ -2811,6 +2817,7 @@ function runHeadlessStreaming(
     resetCostState()
     resetAutoModeGateCheck()
     setMainLoopModelOverride(undefined)
+    setInitialMainLoopModel(null)
     activeUserSpecifiedModel = undefined
     options.userSpecifiedModel = undefined
     mutableMessages.splice(
@@ -2832,11 +2839,16 @@ function runHeadlessStreaming(
   ) => {
     modelInfos = buildModelInfos()
     const accountInfo = getAccountInformation()
+    const model = getMainLoopModel()
+    const effort = modelSupportsEffort(model)
+      ? resolveAppliedEffort(model, getAppState().effortValue)
+      : undefined
     sendControlResponseSuccess(message, {
       ...extra,
       models: modelInfos,
       providers: await listProviderChoices(),
-      model: getMainLoopModel(),
+      model,
+      effort: effort ?? null,
       account: {
         displayName: accountInfo?.subscription ? getOauthAccountInfo()?.displayName : undefined,
         email: accountInfo?.email,
@@ -3060,13 +3072,40 @@ function runHeadlessStreaming(
               throw new Error('Cannot switch provider while a turn is running')
             }
             const providerId = message.request.providerId
-            if (providerId === ANTHROPIC_PROVIDER_ID) {
+            const isPersonalSwitch = Boolean((message.request as { personal?: unknown }).personal)
+            if (isPersonalSwitch) {
+              // Process-local switch for Personal chats: pin this CLI only, never mutate
+              // provider-profiles.json or settings.json that coding chats use.
+              if (providerId !== ANTHROPIC_PROVIDER_ID) {
+                const profiles = await loadProviderProfiles()
+                if (!profiles.some(p => p.id === providerId)) {
+                  throw new Error(`provider profile ${providerId} no longer exists`)
+                }
+              }
+              process.env[PINNED_PROVIDER_ENV_KEY] = providerId
+              await applyActiveProviderProfileEnv()
+              // Apply Personal's saved model for the target provider atomically before
+              // sendProviderState so the reply carries the final model in one round trip.
+              if ('model' in message.request) {
+                const nextModel = (message.request as { model?: string | null }).model
+                const existing = getFlagSettingsInline() ?? {}
+                const merged = { ...existing }
+                if (typeof nextModel === 'string' && nextModel) merged.model = nextModel
+                else delete merged.model
+                setFlagSettingsInline(merged)
+                settingsChangeDetector.notifyChange('flagSettings')
+              }
+            } else if (providerId === ANTHROPIC_PROVIDER_ID) {
               await switchToAnthropicAccount()
+              if (getPinnedProviderId()) delete process.env[PINNED_PROVIDER_ENV_KEY]
             } else {
               const activated = await setActiveProviderProfile(providerId)
               if (!activated) {
                 throw new Error(`provider profile ${providerId} no longer exists`)
               }
+              // A non-personal set_provider moves the global active profile, so clear any
+              // process-local pin once activation succeeds to keep settings.json, process.env, and listProviderChoices in sync.
+              if (getPinnedProviderId()) delete process.env[PINNED_PROVIDER_ENV_KEY]
               await applyActiveProviderProfileEnv()
               void refreshActiveProviderModels().catch(() => {})
             }
@@ -3090,7 +3129,9 @@ function runHeadlessStreaming(
             if (id) {
               const updated = await updateProviderProfile(id, fields)
               if (!updated) throw new Error(`provider profile ${id} no longer exists`)
-              if (updated.active && !running) {
+              const pinned = getPinnedProviderId()
+              const affectsThisProcess = pinned ? updated.id === pinned : updated.active
+              if (affectsThisProcess && !running) {
                 // The running session still holds the old endpoint and key.
                 await applyActiveProviderProfileEnv()
                 clearProviderSwitchCaches()
@@ -3132,8 +3173,17 @@ function runHeadlessStreaming(
           }
         } else if (message.request.subtype === 'provider_delete') {
           try {
-            if (!(await removeProviderProfile(message.request.providerId))) {
+            const deletedId = message.request.providerId
+            if (!(await removeProviderProfile(deletedId))) {
               throw new Error('provider profile no longer exists')
+            }
+            if (getPinnedProviderId() === deletedId) {
+              delete process.env[PINNED_PROVIDER_ENV_KEY]
+              if (!running) {
+                // The pinned profile is gone; fall back to the active provider immediately.
+                await applyActiveProviderProfileEnv()
+                clearProviderSwitchCaches()
+              }
             }
             await sendProviderState(message)
           } catch (error) {
@@ -4623,7 +4673,7 @@ export function getCanUseToolFn(
   }
 }
 
-const ANTHROPIC_PROVIDER_ID = '__anthropic__'
+const ANTHROPIC_PROVIDER_ID = ANTHROPIC_ACCOUNT_PROVIDER_ID
 
 // Choices for the GUI provider picker: saved profiles plus the stored
 // Anthropic account, whose OAuth tokens outlive a profile switch.
@@ -4641,7 +4691,10 @@ async function listProviderChoices(): Promise<
   }[]
 > {
   const profiles = await loadProviderProfiles()
-  const activeProfile = profiles.find(p => p.active)
+  const pinned = getPinnedProviderId()
+  const pinnedProfile = pinned && pinned !== ANTHROPIC_PROVIDER_ID ? profiles.find(p => p.id === pinned) : undefined
+  const hasValidPin = pinned === ANTHROPIC_PROVIDER_ID || pinnedProfile !== undefined
+  const activeProfile = hasValidPin ? pinnedProfile : profiles.find(p => p.active)
   const email = getGlobalConfig().oauthAccount?.emailAddress
   const hasAccount = Boolean(getGlobalConfig().oauthAccount)
   return [
@@ -4652,7 +4705,7 @@ async function listProviderChoices(): Promise<
             name: email ? `Anthropic (${email})` : 'Anthropic',
             type: 'anthropic',
             typeLabel: 'Anthropic',
-            active: !activeProfile && isAnthropicAuthEnabled(),
+            active: hasValidPin ? pinned === ANTHROPIC_PROVIDER_ID : !activeProfile && isAnthropicAuthEnabled(),
           },
         ]
       : []),
@@ -4661,7 +4714,7 @@ async function listProviderChoices(): Promise<
       name: p.name,
       type: p.type,
       typeLabel: PROVIDER_TYPE_LABELS[p.type],
-      active: Boolean(p.active),
+      active: p === activeProfile,
       baseUrl: p.baseUrl,
       model: p.model,
       models: p.models,

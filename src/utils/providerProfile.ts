@@ -801,6 +801,15 @@ const PROVIDER_ENV_KEYS = [
   ...PROVIDER_CATALOGUE_ENV_KEYS,
 ] as const
 
+// A host can pin one process to a provider, a profile id or the Anthropic account, without moving the
+// active profile that every other session starts on. Nothing about a pinned provider is persisted.
+export const PINNED_PROVIDER_ENV_KEY = 'NOA_CLAUDE_PROVIDER_PROFILE'
+export const ANTHROPIC_ACCOUNT_PROVIDER_ID = '__anthropic__'
+
+export function getPinnedProviderId(): string | undefined {
+  return process.env[PINNED_PROVIDER_ENV_KEY] || undefined
+}
+
 export async function applyActiveProviderProfileEnv(
   options: {
     clearProviderStateWhenInactive?: boolean
@@ -814,6 +823,15 @@ export async function applyActiveProviderProfileEnv(
   if (bare && !options.clearProviderStateWhenInactive) return null
 
   const profiles = await loadProviderProfiles()
+  const pinned = getPinnedProviderId()
+  if (pinned && !options.clearProviderStateWhenInactive) {
+    const profile = profiles.find(p => p.id === pinned) ?? null
+    if (profile || pinned === ANTHROPIC_ACCOUNT_PROVIDER_ID) {
+      for (const key of PROVIDER_ENV_KEYS) delete process.env[key]
+      if (profile) Object.assign(process.env, buildProviderEnv(profile))
+      return profile
+    }
+  }
   const active = getActiveProviderProfile(profiles)
   if (active && options.clearProviderStateWhenInactive) {
     throw new Error(

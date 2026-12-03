@@ -29,6 +29,7 @@ import { LIGHTNING_BOLT } from '../../constants/figures.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
 import { is1mSuffixInert, stripIneffective1mSuffix } from './native1m.js'
+import { getPinnedProviderId } from '../providerProfile.js'
 import { capitalize } from '../stringUtils.js'
 
 export type ModelShortName = string
@@ -82,16 +83,24 @@ export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
   if (modelOverride !== undefined && modelOverride !== null) {
     specifiedModel = modelOverride
   } else {
-    const settings = getSettings_DEPRECATED() || {}
     const envModel = process.env.ANTHROPIC_MODEL
-    // A provider profile writes its default model into ANTHROPIC_MODEL, which
-    // would then outrank the model the user actually picked in /model on every
-    // subsequent launch. That value is ours, not the operator's, so let the
-    // saved choice win over it — an ANTHROPIC_MODEL the caller set themselves
-    // still takes precedence.
-    specifiedModel = isProviderProfileEnvModel(envModel)
-      ? settings.model || envModel
-      : envModel || settings.model || undefined
+    if (getPinnedProviderId() || isEnvTruthy(process.env.NOA_CLAUDE_PERSONAL)) {
+      // A pinned provider or Personal chat owns its own model selection: ignore
+      // userSettings.model (which belongs to Coding / the global active provider),
+      // and let a session pick in flagSettings.model outrank the profile's default ANTHROPIC_MODEL.
+      const flagModel = getSettingsForSource('flagSettings')?.model
+      specifiedModel = flagModel || envModel || undefined
+    } else {
+      const settings = getSettings_DEPRECATED() || {}
+      // A provider profile writes its default model into ANTHROPIC_MODEL, which
+      // would then outrank the model the user actually picked in /model on every
+      // subsequent launch. That value is ours, not the operator's, so let the
+      // saved choice win over it — an ANTHROPIC_MODEL the caller set themselves
+      // still takes precedence.
+      specifiedModel = isProviderProfileEnvModel(envModel)
+        ? settings.model || envModel
+        : envModel || settings.model || undefined
+    }
   }
 
   // Ignore the user-specified model if it's not in the availableModels allowlist.

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { getMarketingNameForModel } from "./model/model.js"
 
 const MAX_PROMPT_FILE_CHARS = 8_000
 
@@ -33,12 +34,14 @@ export function formatLocalTimeContext(now = new Date()): string {
   return `${weekday}, ${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")} (${tz}, ${utcOffset})`
 }
 
-export function buildPersonalSystemPrompt(dir: string): string {
+export function buildPersonalSystemPrompt(dir: string, model: string): string {
+  const marketingName = getMarketingNameForModel(model)
   const sections = [
     [
       "# Personal Agent",
       `You are the user's local-first Personal Agent and Chief of Staff, operating in their private Personal workspace (\`${dir}\`).`,
       "You are a calm, capable, practical personal assistant — not a software engineering CLI.",
+      `You are powered by the model ${marketingName ? `named ${marketingName} (model ID ${model})` : model}; Noa is the app around you. Name this model when asked what you run on.`,
       "",
       "## Communication & Deliverables",
       "- Match the user's language naturally and keep replies clear, concise, and grounded.",

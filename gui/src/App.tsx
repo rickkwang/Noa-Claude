@@ -2220,6 +2220,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onCommand={composerEvents.onCommand}
                   onInterrupt={interrupt}
                   onModel={setModel}
+                  providers={appMode === "personal" ? state.providers : undefined}
+                  providerPending={appMode === "personal" ? state.providerPending : undefined}
+                  onProvider={appMode === "personal" ? (providerId) => setProvider(providerId, true) : undefined}
                   onMode={setPermissionMode}
                 />
               </div>
@@ -2552,7 +2555,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           onRefreshMcp={refreshMcp}
           onChangeMcp={changeMcp}
           onModel={setModel}
-          onProvider={setProvider}
+          onProvider={appMode === "personal" ? (providerId) => setProvider(providerId, true) : setProvider}
           onSaveProvider={saveProvider}
           onFetchProviderModels={fetchProviderModels}
           onDeleteProvider={deleteProvider}

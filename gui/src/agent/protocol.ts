@@ -149,7 +149,7 @@ export interface CliSettings {
 // Responses to requests the GUI sent, keyed by request_id on the client.
 export type ControlPayload =
   | { kind: "initialize"; models: ModelInfo[]; commands: SlashCommand[]; account?: AccountInfo; providers?: ProviderInfo[] }
-  | { kind: "provider"; models: ModelInfo[]; providers: ProviderInfo[]; account?: AccountInfo; model?: string }
+  | { kind: "provider"; models: ModelInfo[]; providers: ProviderInfo[]; account?: AccountInfo; model?: string; effort?: string | null }
   | { kind: "context_usage"; usage: ContextUsage }
   | { kind: "mcp_status"; servers: McpServerStatus[] }
   | { kind: "commands"; commands: SlashCommand[] }
@@ -295,7 +295,8 @@ export type ControlRequest =
   | { subtype: "interrupt" }
   | { subtype: "stop_task"; task_id: string }
   | { subtype: "set_model"; model: string }
-  | { subtype: "set_provider"; providerId: string }
+  // personal: switch only Personal chats, leaving the provider coding chats use.
+  | { subtype: "set_provider"; providerId: string; personal?: boolean }
   | { subtype: "provider_save"; id?: string; type?: string; name: string; baseUrl: string; apiKey: string; model: string }
   | { subtype: "provider_models"; id?: string; type?: string; baseUrl: string; apiKey: string }
   | { subtype: "provider_delete"; providerId: string }

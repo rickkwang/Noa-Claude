@@ -4,7 +4,7 @@ import { composerCommands, findComposerCommand, filterComposerCommands, slashAtC
 import { loadImageDraft, saveImageDraft } from "../agent/imageDrafts"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
 import { startEffortPixelGrid } from "./effortPixelGrid"
-import type { ContextUsage, ImageAttachment, RateLimitInfo, UserContent, ModelInfo, PermissionMode, SlashCommand } from "../agent/protocol"
+import type { ContextUsage, ImageAttachment, RateLimitInfo, UserContent, ModelInfo, PermissionMode, ProviderInfo, SlashCommand } from "../agent/protocol"
 import { RateLimitNotice } from "./RateLimitNotice"
 import { ComposerCaret } from "./ComposerCaret"
 import { ComposerMascots } from "./ComposerMascots"
@@ -94,6 +94,10 @@ interface ComposerProps {
   onCommand: (action: GuiCommandAction, value?: string) => Promise<boolean> | void
   onInterrupt: () => void
   onModel: (model: string) => void
+  /** Personal chats pick their own provider under the models; coding chats use the one chosen in Settings. */
+  providers?: ProviderInfo[]
+  providerPending?: boolean
+  onProvider?: (providerId: string) => void
   onMode: (mode: PermissionMode) => void
   draftKey: string
   reference?: { path: string; key: number }
@@ -167,6 +171,9 @@ export const Composer = memo(function Composer({
   onCommand,
   onInterrupt,
   onModel,
+  providers,
+  providerPending,
+  onProvider,
   onMode,
   draftKey,
   reference,
@@ -820,6 +827,16 @@ export const Composer = memo(function Composer({
     onSelect: () => onModel(m.value),
     heading: i === 0 ? "Select model" : undefined,
   }))
+  const providerItems: PickerItem[] = onProvider && providers && providers.length > 1
+    ? providers.map((provider, i) => ({
+        key: `provider:${provider.id}`,
+        title: provider.name,
+        active: provider.active,
+        disabled: (busy || !!providerPending) && !provider.active,
+        onSelect: () => { if (!provider.active) onProvider(provider.id) },
+        heading: i === 0 ? "Provider" : undefined,
+      }))
+    : []
 
   const idlePlaceholder = useMemo(() => {
     const pool = personalMode
@@ -1132,7 +1149,7 @@ export const Composer = memo(function Composer({
               </>
             }
             disabled={modelDisabled || models.length === 0}
-            items={modelItems}
+            items={[...modelItems, ...providerItems]}
             header={effortLevels.length > 0 ? (toggleModels, active) => (
               <EffortSlider
                 levels={effortLevels}

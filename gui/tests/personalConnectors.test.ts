@@ -181,7 +181,9 @@ describe("personalConnectors & personalMac", () => {
     const timeLine = formatLocalTimeContext(sample)
     expect(timeLine).toMatch(/^[A-Z][a-z]+, \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(.+, UTC[+-]\d{2}:\d{2}\)$/)
 
-    const prompt = buildPersonalSystemPrompt(ensurePersonalWorkspace())
+    const prompt = buildPersonalSystemPrompt(ensurePersonalWorkspace(), "claude-sonnet-5-5")
+    expect(prompt).toContain("You are powered by the model")
+    expect(prompt).toContain("claude-sonnet-5-5")
     expect(prompt).toContain("## Discretion & Privacy Boundaries")
     expect(prompt).toContain("Never leak private personal context into Coding project threads")
     expect(prompt).toContain("one-time `once`")
@@ -370,7 +372,8 @@ describe("personalConnectors & personalMac", () => {
 
   test("personal system prompt guides post-compaction memory consolidation", () => {
     const dir = ensurePersonalWorkspace()
-    const prompt = buildPersonalSystemPrompt(dir)
+    const prompt = buildPersonalSystemPrompt(dir, "deepseek-chat")
+    expect(prompt).toContain("You are powered by the model deepseek-chat;")
     expect(prompt).toContain("summarize the conversation for compaction")
     expect(prompt).toContain("memory/")
   })

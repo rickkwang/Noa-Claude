@@ -437,7 +437,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
           providers: action.payload.providers,
           account: action.payload.account ?? state.account,
           model: action.payload.model ?? state.model,
-          contextUsage: undefined,
+          ...(action.payload.effort !== undefined ? { effort: action.payload.effort ?? undefined } : {}),
           providerPending: false,
           providerError: undefined,
         }

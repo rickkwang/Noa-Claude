@@ -55,8 +55,8 @@ function personalStatePath(): string {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// state.json: the Main chat's session id and the model Personal chats use, per provider.
-type PersonalState = { mainSessionId?: unknown; models?: Record<string, string> }
+// state.json: the Main chat's session id, the provider Personal chats run on, and their model per provider.
+type PersonalState = { mainSessionId?: unknown; models?: Record<string, string>; provider?: string }
 
 function readPersonalState(): PersonalState {
   try {
@@ -87,16 +87,44 @@ export function resetPersonalMainSession(): string {
   return id
 }
 
-// The provider the CLI will start on: the active profile, else the Anthropic account.
-function activeProviderId(): string {
+// The CLI's id for the Anthropic account in provider lists.
+const ANTHROPIC_ACCOUNT_ID = "__anthropic__"
+
+function providerProfiles(): { id?: unknown; active?: unknown }[] {
   try {
-    const profiles = JSON.parse(readFileSync(join(configHome(), "provider-profiles.json"), "utf8")) as { id?: unknown; active?: unknown }[]
-    const active = Array.isArray(profiles) ? profiles.find((profile) => profile?.active === true) : undefined
-    if (typeof active?.id === "string") return active.id
+    const profiles = JSON.parse(readFileSync(join(configHome(), "provider-profiles.json"), "utf8"))
+    return Array.isArray(profiles) ? profiles : []
   } catch {
     // No profiles file: the Anthropic account.
+    return []
   }
-  return "anthropic"
+}
+
+// The provider picked in a Personal chat, which Personal CLIs are pinned to so coding chats keep the
+// active provider. Unset, or a deleted profile, leaves Personal on the active provider too.
+export function personalProvider(): string | undefined {
+  const id = readPersonalState().provider
+  if (id === ANTHROPIC_ACCOUNT_ID || providerProfiles().some((profile) => profile?.id === id)) return id
+  return undefined
+}
+
+export function setPersonalProvider(id: string | undefined): void {
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  if (id === undefined) {
+    delete state.provider
+    writePersonalState(state)
+  } else {
+    writePersonalState({ ...state, provider: id })
+  }
+}
+
+// The provider Personal CLIs start on, as the key of the per-provider model choice.
+function activeProviderId(): string {
+  const pinned = personalProvider()
+  if (pinned) return pinned === ANTHROPIC_ACCOUNT_ID ? "anthropic" : pinned
+  const active = providerProfiles().find((profile) => profile?.active === true)
+  return typeof active?.id === "string" ? active.id : "anthropic"
 }
 
 // Personal chats keep their own model so a switch in a coding chat, which changes the global default,
@@ -104,6 +132,11 @@ function activeProviderId(): string {
 // because a model name only means something on the provider it was picked on.
 export function personalModel(): string | undefined {
   return readPersonalState().models?.[activeProviderId()]
+}
+
+export function personalModelFor(providerId: string): string | undefined {
+  const key = providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId
+  return readPersonalState().models?.[key]
 }
 
 // "default" clears the choice, so Personal chats follow the global default again.

@@ -7,7 +7,7 @@ import {
   SAFE_ENV_VARS,
 } from './managedEnvConstants.js'
 import { logForDebugging } from './debug.js'
-import { applyActiveProviderProfileEnv } from './providerProfile.js'
+import { applyActiveProviderProfileEnv, getPinnedProviderId } from './providerProfile.js'
 import { clearMTLSCache } from './mtls.js'
 import { clearProxyCache, configureGlobalAgents } from './proxy.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
@@ -61,7 +61,8 @@ function withoutHostManagedProviderVars(
   env: Record<string, string> | undefined,
 ): Record<string, string> {
   if (!env) return {}
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST)) {
+  // A pinned provider also owns routing: settings carry the active profile's, which this process does not use.
+  if (!isEnvTruthy(process.env.CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST) && !getPinnedProviderId()) {
     return env
   }
   const out: Record<string, string> = {}

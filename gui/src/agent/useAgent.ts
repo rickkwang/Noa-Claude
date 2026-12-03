@@ -45,6 +45,7 @@ type ResponseKind =
   | "effort"
   | "output_style"
   | "provider"
+  | "personal_provider"
   | "commands"
   | "commands-quiet"
   | { model: string }
@@ -333,7 +334,10 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
                 const error = message.response.error ?? "Agent rejected the request"
                 if (kind === "context_usage") dispatch({ type: "context-error", error })
                 else if (kind === "auth_urls" || kind === "auth_complete") dispatch({ type: "auth-error", error })
-                else if (kind === "provider") dispatch({ type: "provider-error", error })
+                else if (kind === "provider" || kind === "personal_provider") {
+                  dispatch({ type: "provider-error", error })
+                  if (kind === "personal_provider") dispatch({ type: "error", text: error })
+                }
                 // An MCP action's error shows on the server's row instead.
                 else if (kind !== "mcp_action") dispatch({ type: "error", text: error })
                 if (kind === "initialize" || kind === "startup_settings") socket.close()
@@ -397,7 +401,9 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     function routeResponse(kind: ResponseKind, response: unknown) {
       if (typeof kind === "object") {
         if ("model" in kind) {
-          dispatch({ type: "model-set", model: kind.model })
+          // "default" resolves to the provider's concrete model in get_settings right below;
+          // skipping the intermediate literal avoids a "Default" -> "<model>" label flash.
+          if (kind.model !== "default") dispatch({ type: "model-set", model: kind.model })
           control({ subtype: "get_settings" }, "settings")
         } else { modeRef.current = kind.mode; dispatch({ type: "permission-mode-set", mode: kind.mode }) }
         return
@@ -444,7 +450,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         control({ subtype: "get_context_usage", detail: "summary" }, "context_usage")
         return
       }
-      if (kind === "provider") {
+      if (kind === "provider" || kind === "personal_provider") {
         const body = (response ?? {}) as Record<string, unknown>
         dispatch({
           type: "control",
@@ -454,6 +460,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
             providers: (body.providers as ProviderInfo[] | undefined) ?? [],
             account: body.account as AccountInfo | undefined,
             model: body.model as string | undefined,
+            ...(body.effort !== undefined ? { effort: body.effort as string | null } : {}),
           },
         })
         control({ subtype: "get_settings" }, "settings")
@@ -567,16 +574,20 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   )
 
   const sendProviderControl = useCallback(
-    (payload: ControlRequest) => {
+    (payload: ControlRequest, kind: "provider" | "personal_provider" = "provider") => {
       dispatch({ type: "provider-pending", pending: true })
-      if (!control(payload, "provider"))
-        dispatch({ type: "provider-error", error: "Noa is not connected. Reconnect and try again." })
+      if (!control(payload, kind)) {
+        const error = "Noa is not connected. Reconnect and try again."
+        dispatch({ type: "provider-error", error })
+        if (kind === "personal_provider") dispatch({ type: "error", text: error })
+      }
     },
     [control],
   )
 
   const setProvider = useCallback(
-    (providerId: string) => sendProviderControl({ subtype: "set_provider", providerId }),
+    (providerId: string, personal?: boolean) =>
+      sendProviderControl({ subtype: "set_provider", providerId, ...(personal && { personal }) }, personal ? "personal_provider" : "provider"),
     [sendProviderControl],
   )
 

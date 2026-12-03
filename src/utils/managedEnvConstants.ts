@@ -65,6 +65,8 @@ const PROVIDER_MANAGED_ENV_PREFIXES = [
   // Per-model Vertex region overrides — scales with model releases, so
   // prefix-matched to avoid drift on each launch.
   'VERTEX_REGION_CLAUDE_',
+  // Provider profile catalogue and capability metadata persisted by the active profile.
+  'NOA_CLAUDE_PROVIDER_',
 ]
 
 export function isProviderManagedEnvVar(key: string): boolean {

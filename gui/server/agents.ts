@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, personalModel, recordPersonalActivity, setPersonalModel, type PersonalActivity } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, personalModel, personalModelFor, personalProvider, recordPersonalActivity, setPersonalModel, setPersonalProvider, type PersonalActivity } from "./personal"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -57,8 +57,8 @@ interface AgentRun {
   cwd: string
   cliRoot?: string
   model?: string
-  // The set_provider request in flight, whose success drops a model picked on the previous provider.
-  providerSwitch?: string
+  // The set_provider request in flight, whose success updates the Personal provider/model or drops a coding model override.
+  providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string }
   outputStyle?: string
   runtimeSignature?: string
   additionalDirectories: string[]
@@ -793,6 +793,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }
+  const pinnedProvider = personalWorkspace ? personalProvider() : undefined
   const retainedQueue = previous?.queue ?? []
   // A resumed session continues from its transcript turn count, not from the
   // last stored diff, so skipped-diff turns do not shift later indexes.
@@ -817,6 +818,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       // The coding chat shows notices meant for the person, such as the
       // auto-compact window; Personal replies drop them, so it does not ask.
       ...(!personalWorkspace && { NOA_CLAUDE_HOST_NOTICES: "1" }),
+      // Personal chats keep their own model state and must not inherit Coding's userSettings.model.
+      ...(personalWorkspace && { NOA_CLAUDE_PERSONAL: "1" }),
+      // A provider picked in a Personal chat applies to Personal CLIs only.
+      ...(pinnedProvider && { NOA_CLAUDE_PROVIDER_PROFILE: pinnedProvider }),
     },
     stdin: "pipe",
     stdout: "pipe",
@@ -949,13 +954,20 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         const original = current.initialization.response.response as Record<string, unknown>
         current.initialization = { ...current.initialization, response: { ...current.initialization.response, response: { ...original, commands: refreshedCommands } } }
       }
-      if (message.response.request_id === current.providerSwitch) {
+      if (message.response.request_id === current.providerSwitch?.requestId) {
+        const pending = current.providerSwitch
         current.providerSwitch = undefined
         if (message.response.subtype === "success") {
-          // A Personal chat moves to the model it last used on the new provider, before the client reads the settings back.
-          current.model = current.personal ? personalModel() : undefined
-          // Null drops the previous provider's pick, so a provider with none starts on its own default.
-          if (current.personal) write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model ?? null } } })
+          if (pending.personalProviderId !== undefined) {
+            // Persist only after the Personal CLI accepted the switch; future respawns start on this provider.
+            setPersonalProvider(pending.personalProviderId)
+            current.model = pending.personalModel
+          } else {
+            // A Personal chat moves to the model it last used on the new provider, before the client reads the settings back.
+            current.model = current.personal ? personalModel() : undefined
+            // Null drops the previous provider's pick, so a provider with none starts on its own default.
+            if (current.personal) write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model ?? null } } })
+          }
         }
       }
       const switched = message.response.response as { models?: unknown; providers?: unknown; account?: unknown } | undefined
@@ -1333,7 +1345,20 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       }
       run.model = model
     }
-    if (message.type === "control_request" && message.request.subtype === "set_provider") run.providerSwitch = message.request_id
+    if (message.type === "control_request" && message.request.subtype === "set_provider") {
+      if (run.personal && message.request.personal) {
+        const providerId = message.request.providerId
+        const nextModel = personalModelFor(providerId)
+        run.providerSwitch = { requestId: message.request_id, personalProviderId: providerId, personalModel: nextModel }
+        // Switch in-process inside the Personal CLI (no respawn): pin this process only and apply its saved model.
+        write(run, {
+          ...message,
+          request: { ...message.request, personal: true, model: nextModel ?? null },
+        })
+        return
+      }
+      run.providerSwitch = { requestId: message.request_id }
+    }
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true
       if (run.turn) run.turn.interrupted = true
