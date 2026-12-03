@@ -444,7 +444,7 @@ describe('context window for provider profile models', () => {
     // A type with no defaults of its own, so this sees the serializer alone.
     const env = buildProviderEnv(
       profile({
-        type: 'minimax',
+        type: 'anthropic',
         baseUrl: 'https://api.minimaxi.com/anthropic',
         contextWindows: {
           'a=b': 100,
@@ -509,7 +509,7 @@ describe('max output tokens for provider profile models', () => {
     const env = buildProviderEnv(
       profile({
         // A type with no defaults of its own, so this sees the serializer alone.
-        type: 'minimax',
+        type: 'anthropic',
         baseUrl: 'https://api.minimaxi.com/anthropic',
         maxOutputTokens: {
           // default above the ceiling would be rejected as max_tokens

@@ -130,6 +130,11 @@ export const PROVIDER_TYPE_EFFORT_LEVELS: Partial<
     'deepseek-flash': [...DEEPSEEK_EFFORT_LEVELS],
     'deepseek-v4-pro': [...DEEPSEEK_EFFORT_LEVELS],
   },
+  // Per MiniMax's Anthropic-compatible API reference, `output_config.effort`
+  // takes low/medium/high/xhigh/max for M4 and defaults to max when omitted.
+  minimax: {
+    'MiniMax-M4': ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
 }
 
 /**
@@ -179,6 +184,10 @@ export const PROVIDER_TYPE_CONTEXT_WINDOWS: Partial<
     'glm-5.3': 1_000_000,
     'glm-5.3-flash': 1_000_000,
   },
+  // Per MiniMax's Anthropic-compatible API reference: 1,000,000 tokens for M4.
+  minimax: {
+    'MiniMax-M4': 1_000_000,
+  },
 }
 
 /**
@@ -202,6 +211,9 @@ export const PROVIDER_TYPE_MAX_OUTPUT_TOKENS: Partial<
   },
   // Z.AI's GLM-5.3 page: 128K max output; its examples send max_tokens 65536.
   glm: { 'glm-5.3': { default: 65_536, upperLimit: 128_000 } },
+  // MiniMax's Anthropic-compatible API reference documents max_tokens for M4:
+  // 131072 recommended, 262144 maximum (a larger value is rejected).
+  minimax: { 'MiniMax-M4': { default: 131_072, upperLimit: 262_144 } },
 }
 
 // Resolved per call, not at module load: CLAUDE_CONFIG_DIR is set by the

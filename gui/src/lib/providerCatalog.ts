@@ -16,7 +16,7 @@ export const PROVIDER_CATALOG: CatalogEntry[] = [
   { type: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-flash", description: "DeepSeek V4 and reasoning models" },
   { type: "kimi", label: "Kimi Code", baseUrl: "https://api.kimi.com/coding", model: "kimi-for-coding", description: "Kimi coding plan" },
   { type: "moonshot", label: "Moonshot", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k2.6", description: "Kimi models through the open platform" },
-  { type: "minimax", label: "MiniMax", baseUrl: "https://api.minimaxi.com/anthropic", model: "MiniMax-M2.7", description: "MiniMax M-series models" },
+  { type: "minimax", label: "MiniMax", baseUrl: "https://api.minimaxi.com/anthropic", model: "MiniMax-M4", description: "MiniMax M-series models" },
   { type: "glm", label: "Z.AI GLM", baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4", model: "glm-5.3", description: "GLM coding plan" },
   { type: "mimo", label: "Xiaomi MiMo", baseUrl: "https://api.xiaomimimo.com/v1", model: "mimo-v2.5-pro", description: "MiMo models" },
   { type: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", model: "mistral-large-latest", description: "Mistral and Codestral models" },
