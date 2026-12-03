@@ -73,7 +73,7 @@ interface AgentRun {
   needsJournalFold?: boolean
   journalFoldPending?: Promise<void>
   history?: import("./sessions").HistoryItem[]
-  queue: QueuedMessage[]
+  queue: (QueuedMessage & { synthetic?: boolean })[]
   startingMessageId?: string
   busy: boolean
   queuePaused?: boolean
@@ -178,7 +178,7 @@ function afterWorkspaceOperation<T>(cwd: string, operation: () => Promise<T>): P
 }
 
 function queueEnvelope(run: AgentRun): Envelope {
-  return { kind: "queue", messages: run.queue.filter(message => message.id !== run.startingMessageId), paused: run.queuePaused }
+  return { kind: "queue", messages: run.queue.filter(message => message.id !== run.startingMessageId && !message.synthetic), paused: run.queuePaused }
 }
 // Reconnects replay the journal in full, so one huge tool result must not be kept verbatim.
 // Only prose is shortened: image payloads under `data` must stay intact to remain viewable.
@@ -432,7 +432,7 @@ async function startNextSerialized(run: AgentRun) {
   run.pendingTimeline = []
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
-  if (!write(run, { type: "user", message: { role: "user", content: next.content }, parent_tool_use_id: null, uuid: next.id })) {
+  if (!write(run, { type: "user", message: { role: "user", content: next.content }, parent_tool_use_id: null, uuid: next.id, ...(next.synthetic && { isSynthetic: true }) })) {
     run.queue.unshift(next)
     run.busy = false
     run.turnCounter--
@@ -443,8 +443,8 @@ async function startNextSerialized(run: AgentRun) {
   }
   run.scheduledRun?.({ state: "running" })
   emit(run, queueEnvelope(run))
-  emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now() })
-  requestSessionTitle(run, next.content)
+  emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now(), ...(next.synthetic && { synthetic: true }) })
+  if (!next.synthetic) requestSessionTitle(run, next.content)
 }
 
 // The CLI persists the title as the transcript's ai-title, so the sidebar and the
@@ -1362,9 +1362,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     write(run, message)
   }
 }
-function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false): QueuedMessage {
+function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false): QueuedMessage {
   if (!run.busy) run.queuePaused = false
-  const queued = { id: crypto.randomUUID(), content, at: Date.now() }
+  const queued = { id: crypto.randomUUID(), content, at: Date.now(), ...(synthetic && { synthetic: true }) }
   run.queue.push(queued)
   if (steer && run.busy && run.turn && !run.turn.finalizing) return queued
   if (run.busy || run.waiting.size) emit(run, queueEnvelope(run))
@@ -1375,7 +1375,7 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
@@ -1385,7 +1385,7 @@ export async function sendToSession(target: { cwd: string; sessionId: string; is
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
-  enqueue(run, content)
+  enqueue(run, content, false, target.synthetic)
 }
 export function sessionMode(sessionId: string): string | undefined {
   return liveRun(sessionId)?.mode ?? runModes.get(sessionId)
@@ -1405,13 +1405,13 @@ function steerQueued(run: AgentRun, id: string) {
   const index = run.queue.findIndex((item) => item.id === id)
   const item = index === -1 ? undefined : run.queue[index]
   if (!item || !run.busy || !run.turn || run.turn.finalizing) return
-  if (!write(run, { type: "user", message: { role: "user", content: item.content }, parent_tool_use_id: null, uuid: item.id })) {
+  if (!write(run, { type: "user", message: { role: "user", content: item.content }, parent_tool_use_id: null, uuid: item.id, ...(item.synthetic && { isSynthetic: true }) })) {
     emit(run, queueEnvelope(run))
     return
   }
   run.queue.splice(index, 1)
   emit(run, queueEnvelope(run))
-  emit(run, { kind: "user", id: item.id, content: item.content, at: item.at ?? Date.now() })
+  emit(run, { kind: "user", id: item.id, content: item.content, at: item.at ?? Date.now(), ...(item.synthetic && { synthetic: true }) })
 }
 
 export function detachAgent(ws: ServerWebSocket<SocketData>) {

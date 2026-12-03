@@ -174,7 +174,7 @@ type Action =
   | { type: "queue"; messages: QueuedMessage[]; paused?: boolean }
   | { type: "connection"; status: AgentState["connection"] }
   | { type: "external"; pid: number; status?: string }
-  | { type: "user-sent"; id: string; text?: string; content?: UserContent; sentAt?: number }
+  | { type: "user-sent"; id: string; text?: string; content?: UserContent; sentAt?: number; synthetic?: boolean }
   | { type: "history-user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number }
   | { type: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
   | { type: "exit"; code: number | null }
@@ -326,7 +326,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
           : state.auth,
       }
     }
-    case "user-sent":
+    case "user-sent": {
+      const prior = state.busy ? state.turns : closeStreaming(state.turns)
       return {
         ...state,
         busy: true,
@@ -335,9 +336,11 @@ export function reducer(state: AgentState, action: Action): AgentState {
         error: undefined,
         notice: undefined,
         liveDiff: undefined,
+        // A synthetic trigger (e.g. Personal scheduled task) starts the turn without showing a user bubble.
         // A message sent while the agent is busy is a steer: the in-flight message keeps streaming above it.
-        turns: [...(state.busy ? state.turns : closeStreaming(state.turns)), userTurn(action.id, action.content ?? action.text ?? "", action.sentAt)],
+        turns: action.synthetic ? prior : [...prior, userTurn(action.id, action.content ?? action.text ?? "", action.sentAt)],
       }
+    }
     case "history-user":
       return { ...state, turns: [...state.turns, { role: "user", id: action.id, text: action.text, images: action.images, sentAt: action.sentAt }] }
     case "turn-duration":

@@ -1071,3 +1071,15 @@ test("stopping a run marks only the cut-off reply incomplete", () => {
   expect(replies[0]?.incomplete).toBeFalsy()
   expect(replies[1]).toMatchObject({ interrupted: true })
 })
+
+test("synthetic user-sent starts a busy turn without appending a user bubble", () => {
+  let state = reducer(initialState, { type: "user-sent", id: "s1", content: "Check inbox", synthetic: true })
+  expect(state.busy).toBe(true)
+  expect(state.activePromptId).toBe("s1")
+  expect(state.turns).toHaveLength(0)
+  state = reducer(state, { type: "agent", message: { type: "assistant", message: { id: "m1", content: [{ type: "text", text: "All clear." }] } } as any })
+  state = reducer(state, { type: "agent", message: { type: "result", subtype: "success", is_error: false, duration_ms: 10, result: "" } as any })
+  expect(state.busy).toBe(false)
+  expect(state.turns).toHaveLength(1)
+  expect(state.turns[0]?.role).toBe("assistant")
+})

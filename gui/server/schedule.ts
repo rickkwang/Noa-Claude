@@ -8,7 +8,7 @@ import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isPersonalCwd, personalMainSessionId } from "./personal"
-import { queuePersonalUpdate } from "./personalAgent"
+import { personalUpdateHooks, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -28,7 +28,7 @@ type MailSummary = { id: string; subject: string; sender: string; date: string }
 
 const AUTO_PAUSE_UNREAD_RUNS = 3
 
-type StoredRun = ScheduleRun & { ownerPid?: number }
+type StoredRun = ScheduleRun & { ownerPid?: number; countedUnread?: boolean }
 
 interface ScheduleTask {
   id: string
@@ -180,7 +180,7 @@ function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
   const { mailSeen: _, ...shown } = task
-  return { ...shown, runs: task.runs?.map(({ ownerPid: _, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
+  return { ...shown, runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
 export function listSchedules(): ScheduleView[] {
@@ -241,9 +241,11 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   const startedAt = now
   const run: StoredRun = { id: crypto.randomUUID(), sessionId, cwd: task.cwd, trigger: manual ? "manual" : mail ? "event" : "schedule", startedAt, state: "starting", ownerPid: process.pid }
   // Persist the claim while holding the cross-process lock, before spawning.
+  // Personal scheduled runs stay silent when nothing notable happened, so they only count as unread
+  // if they actually notify the user, wait for approval, or fail.
   save({
     lastRunAt: startedAt,
-    ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: startedAt, unreadRuns: (task.unreadRuns ?? 0) + 1 }),
+    ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: startedAt, ...(!personal && { unreadRuns: (task.unreadRuns ?? 0) + 1 }) }),
     // A one-time task is done once its time has fired it.
     ...(!manual && task.frequency.kind === "once" && { enabled: false }),
     lastSessionId: sessionId,
@@ -304,15 +306,39 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         message: `Scheduled task "${task.name}" is waiting for your approval to continue.`,
       })
     }
+    if (!manual && event.state === "failed" && isPersonalCwd(task.cwd)) {
+      markPersonalRunUnread(sessionId)
+    }
   }
   try {
-    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model, scheduledRun: report }, runPrompt(task, mail), cliRoot)
+    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model, scheduledRun: report, synthetic: isPersonalCwd(task.cwd) }, runPrompt(task, mail), cliRoot)
     renameSessionWhenReady(task.cwd, sessionId, task.name)
   } catch (error) {
     report({ state: "failed", error: (error as Error).message })
     throw error
   }
   return { sessionId, cwd: task.cwd }
+}
+
+export function markPersonalRunUnread(sessionId: string): void {
+  try {
+    const initial = readStore()
+    const matches = (task: ScheduleTask) =>
+      isPersonalCwd(task.cwd) && !!task.runs?.some((run) => run.sessionId === sessionId && run.trigger !== "manual" && !run.countedUnread)
+    if (!initial.some(matches)) return
+    withScheduleLock(() => {
+      const tasks = readStore()
+      if (!tasks.some(matches)) return
+      writeStore(tasks.map((task) => {
+        if (!matches(task)) return task
+        return {
+          ...task,
+          unreadRuns: (task.unreadRuns ?? 0) + 1,
+          runs: task.runs!.map((run) => run.sessionId === sessionId ? { ...run, countedUnread: true } : run),
+        }
+      }))
+    })
+  } catch (error) { console.error(`Could not mark scheduled run unread: ${String(error)}`) }
 }
 
 export function markScheduleSeen(sessionId: string): void {
@@ -365,6 +391,7 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   cliRoot = root
   allowedFolder = allowed
   runHooks.seen = markScheduleSeen
+  personalUpdateHooks.queued = markPersonalRunUnread
   const tick = () => {
     const now = Date.now()
     let tasks = readStore()

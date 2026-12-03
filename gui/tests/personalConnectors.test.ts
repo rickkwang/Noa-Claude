@@ -8,7 +8,7 @@ import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAct
 import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
 import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
-import { listSchedules, markScheduleSeen } from "../server/schedule"
+import { listSchedules, markPersonalRunUnread, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
 
@@ -222,6 +222,45 @@ describe("personalConnectors & personalMac", () => {
     const after = Object.fromEntries(listSchedules().map((task) => [task.id, task.unreadRuns]))
     expect(after.p1).toBe(0)
     expect(after.c1).toBe(2)
+  })
+
+  test("Personal scheduled runs only count toward unreadRuns once when notified, and manual runs never count", () => {
+    const personal = ensurePersonalWorkspace()
+    const storePath = join(process.env.CLAUDE_CONFIG_DIR!, "gui-schedules.json")
+    writeFileSync(storePath, JSON.stringify({
+      tasks: [
+        {
+          id: "p-quiet",
+          name: "Inbox watch",
+          prompt: "check inbox",
+          cwd: personal,
+          frequency: { kind: "hourly" },
+          mode: "acceptEdits",
+          enabled: true,
+          createdAt: 1,
+          lastSessionId: "run-sched-1",
+          unreadRuns: 0,
+          runs: [
+            { id: "r1", sessionId: "run-sched-1", cwd: personal, trigger: "schedule", startedAt: 10, state: "running" },
+            { id: "r0", sessionId: "run-manual-0", cwd: personal, trigger: "manual", startedAt: 5, state: "succeeded" },
+          ],
+        },
+      ],
+    }))
+    // Manual runs never increment unreadRuns.
+    markPersonalRunUnread("run-manual-0")
+    expect(listSchedules()[0]?.unreadRuns).toBe(0)
+
+    // Multiple notifications in the same scheduled run only count once.
+    markPersonalRunUnread("run-sched-1")
+    markPersonalRunUnread("run-sched-1")
+    const [view] = listSchedules()
+    expect(view?.unreadRuns).toBe(1)
+    expect("countedUnread" in (view?.runs?.[0] ?? {})).toBe(false)
+
+    // Viewing Personal Main chat clears it back to 0.
+    markScheduleSeen(personalMainSessionId())
+    expect(listSchedules()[0]?.unreadRuns).toBe(0)
   })
 
   test("new Mac connectors: Contacts read-only, Calendar/Reminders/Notes/Mail tools, and email validation", () => {

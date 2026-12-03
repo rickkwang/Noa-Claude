@@ -100,11 +100,14 @@ async function deliver() {
   }
 }
 
+export const personalUpdateHooks: { queued?: (sessionId: string) => void } = {}
+
 export function queuePersonalUpdate(entry: { sessionId: string; title: string; message: string }): void {
   const message = entry.message.trim().slice(0, MAX_MESSAGE_CHARS)
   if (!message) return
   writeOutbox([...readOutbox(), { id: crypto.randomUUID(), sessionId: entry.sessionId, title: entry.title || "Personal chat", message, at: Date.now() }])
   recordPersonalActivity({ sessionId: entry.sessionId, title: "Sent an update to the Main chat", input: { title: entry.title }, outcome: "sent" })
+  personalUpdateHooks.queued?.(entry.sessionId)
   void deliver()
 }
 

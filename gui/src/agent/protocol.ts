@@ -246,7 +246,7 @@ export type Envelope =
   // Another Noa process (usually a terminal) is writing this task; the GUI only follows it.
   | { kind: "external"; pid: number; status?: string }
   | { kind: "history"; items: HistoryItem[]; before?: number; prepend?: boolean }
-  | { kind: "user"; id: string; content: UserContent; at?: number }
+  | { kind: "user"; id: string; content: UserContent; at?: number; synthetic?: boolean }
   | { kind: "queue"; messages: QueuedMessage[]; paused?: boolean }
   | { kind: "agent"; message: AgentMessage; at?: number }
   | { kind: "turn-diff"; diff: TurnDiff; updateOnly?: boolean }

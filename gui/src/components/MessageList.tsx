@@ -303,7 +303,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [segments])
   const tail = segments.at(-1)
-  const waitingForReply = personalMode && busy && !!tail
+  const waitingForReply = personalMode && busy && (!!tail || !!activePromptId)
   const pendingPersonalReplies = useMemo(() => {
     const pending = new Set<string>()
     if (!personalMode) return pending
@@ -383,7 +383,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
   // Between sending and the first token, and between model messages, nothing on screen
   // is live; keep a Thinking row so the turn never looks stalled.
-  const awaitingModel = !personalMode && busy && !!tail && (tail.role === "user" || !hasLiveBlock(tail.blocks))
+  const awaitingModel = !personalMode && busy && (!tail ? !!activePromptId : tail.role === "user" || !hasLiveBlock(tail.blocks))
   const timeDividers = personalMode ? personalTimeDividers(segments, !!historyBefore, pendingPersonalReplies) : undefined
   // A trailing tool group shows the wait in its own row instead (see ActivityGroup's pending).
   const awaitingInGroup = awaitingModel && tail?.role === "assistant" && endsInToolGroup(tail.blocks)

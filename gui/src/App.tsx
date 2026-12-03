@@ -1186,7 +1186,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setEditDraft(current => current === editDraft ? undefined : current)
     return true
   }
-  const hasTurns = state.turns.length > 0
+  const hasTurns = state.turns.length > 0 || state.busy
   // Personal Main chat is pre-named before its first message; treat it as a fresh chat until its transcript exists.
   const isFreshPersonalMain = appMode === "personal"
     && !!personalMainSessionId
