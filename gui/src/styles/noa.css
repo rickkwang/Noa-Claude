@@ -2082,6 +2082,21 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   min-width: 0;
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
+  --accent-color: var(--personal-received-text);
+}
+.noa-personal-received .noa-output-markdown a {
+  font-weight: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2.5px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  transition: text-decoration-color 140ms ease;
+}
+.noa-personal-received .noa-output-markdown a:hover {
+  text-decoration-color: currentColor;
+}
+.noa-personal-received .noa-output-markdown li::marker {
+  font-weight: normal;
 }
 .noa-personal-typing {
   display: inline-flex;
