@@ -57,8 +57,8 @@ interface AgentRun {
   cwd: string
   cliRoot?: string
   model?: string
-  // The set_provider request in flight, whose success updates the Personal provider/model or drops a coding model override.
-  providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string }
+  // The set_provider/provider_delete request in flight, whose success updates the Personal provider/model or drops a coding model override.
+  providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; clearPersonalProvider?: boolean }
   outputStyle?: string
   runtimeSignature?: string
   additionalDirectories: string[]
@@ -958,7 +958,13 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         const pending = current.providerSwitch
         current.providerSwitch = undefined
         if (message.response.subtype === "success") {
-          if (pending.personalProviderId !== undefined) {
+          if (pending.clearPersonalProvider) {
+            setPersonalProvider(undefined)
+            current.model = personalModel()
+            if (current.model) {
+              write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model } } })
+            }
+          } else if (pending.personalProviderId !== undefined) {
             // Persist only after the Personal CLI accepted the switch; future respawns start on this provider.
             setPersonalProvider(pending.personalProviderId)
             current.model = pending.personalModel
@@ -1358,6 +1364,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
         return
       }
       run.providerSwitch = { requestId: message.request_id }
+    }
+    if (message.type === "control_request" && message.request.subtype === "provider_delete" && run.personal && personalProvider() === message.request.providerId) {
+      run.providerSwitch = { requestId: message.request_id, clearPersonalProvider: true }
     }
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true

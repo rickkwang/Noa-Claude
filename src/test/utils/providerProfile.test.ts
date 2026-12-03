@@ -893,4 +893,107 @@ describe('provider env ownership', () => {
       rmSync(configDir, { recursive: true, force: true })
     }
   })
+
+  test('clears pinned provider endpoint, token, and model from process.env after delete when falling back to Anthropic', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'noa-pinned-delete-anthropic-'))
+    try {
+      runInConfigDir(
+        configDir,
+        `
+        const { existsSync } = await import('fs')
+        const { join } = await import('path')
+        const {
+          addProviderProfile,
+          applyActiveProviderProfileEnv,
+          PINNED_PROVIDER_ENV_KEY,
+          removeProviderProfile,
+        } = await import('./src/utils/providerProfile.ts')
+
+        const pinned = await addProviderProfile({
+          name: 'OpenRouter',
+          type: 'openrouter',
+          baseUrl: 'https://openrouter.example.test/v1',
+          apiKey: 'sk-pinned-token',
+          model: 'openai/gpt-5',
+        })
+        process.env[PINNED_PROVIDER_ENV_KEY] = pinned.id
+        await applyActiveProviderProfileEnv()
+
+        if (
+          process.env.OPENAI_BASE_URL !== 'https://openrouter.example.test/v1' ||
+          process.env.OPENAI_API_KEY !== 'sk-pinned-token' ||
+          process.env.ANTHROPIC_MODEL !== 'openai/gpt-5'
+        ) {
+          throw new Error('pinned provider env was not applied')
+        }
+
+        await removeProviderProfile(pinned.id)
+        delete process.env[PINNED_PROVIDER_ENV_KEY]
+        await applyActiveProviderProfileEnv({ clearProcessEnvWhenInactive: true })
+
+        for (const key of [
+          'CLAUDE_CODE_USE_OPENAI',
+          'OPENAI_BASE_URL',
+          'OPENAI_API_KEY',
+          'OPENAI_MODEL',
+          'ANTHROPIC_MODEL',
+          'ANTHROPIC_DEFAULT_OPUS_MODEL',
+          'ANTHROPIC_DEFAULT_SONNET_MODEL',
+          'ANTHROPIC_DEFAULT_HAIKU_MODEL',
+        ]) {
+          if (process.env[key] !== undefined) {
+            throw new Error('stale pinned provider env survived delete: ' + key + '=' + process.env[key])
+          }
+        }
+        if (existsSync(join(process.env.CLAUDE_CONFIG_DIR, 'settings.json'))) {
+          throw new Error('unpinning a deleted provider should not create or mutate settings.json')
+        }
+        `,
+      )
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+
+  test('clears stale pinned provider env even when NOA_CLAUDE_PROVIDER_PROFILE still references a deleted profile', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'noa-pinned-stale-clear-'))
+    try {
+      runInConfigDir(
+        configDir,
+        `
+        const {
+          addProviderProfile,
+          applyActiveProviderProfileEnv,
+          PINNED_PROVIDER_ENV_KEY,
+          removeProviderProfile,
+        } = await import('./src/utils/providerProfile.ts')
+
+        const pinned = await addProviderProfile({
+          name: 'MiniMax',
+          type: 'minimax',
+          baseUrl: 'https://minimax.example.test/anthropic',
+          apiKey: 'mm-pinned-token',
+          model: 'MiniMax-M3',
+        })
+        process.env[PINNED_PROVIDER_ENV_KEY] = pinned.id
+        await applyActiveProviderProfileEnv()
+        await removeProviderProfile(pinned.id)
+        await applyActiveProviderProfileEnv()
+
+        for (const key of [
+          'ANTHROPIC_BASE_URL',
+          'ANTHROPIC_AUTH_TOKEN',
+          'ANTHROPIC_MODEL',
+          'ANTHROPIC_DEFAULT_SONNET_MODEL',
+        ]) {
+          if (process.env[key] !== undefined) {
+            throw new Error('stale pinned provider env survived external delete: ' + key)
+          }
+        }
+        `,
+      )
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
 })

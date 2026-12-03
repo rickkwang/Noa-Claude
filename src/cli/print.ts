@@ -3174,16 +3174,23 @@ function runHeadlessStreaming(
         } else if (message.request.subtype === 'provider_delete') {
           try {
             const deletedId = message.request.providerId
+            if (running && getPinnedProviderId() === deletedId) {
+              throw new Error('Cannot delete the active provider while a turn is running')
+            }
             if (!(await removeProviderProfile(deletedId))) {
               throw new Error('provider profile no longer exists')
             }
             if (getPinnedProviderId() === deletedId) {
               delete process.env[PINNED_PROVIDER_ENV_KEY]
-              if (!running) {
-                // The pinned profile is gone; fall back to the active provider immediately.
-                await applyActiveProviderProfileEnv()
-                clearProviderSwitchCaches()
+              // The pinned profile is gone; clear its process-local env and fall back to the active provider.
+              await applyActiveProviderProfileEnv({ clearProcessEnvWhenInactive: true })
+              const existing = getFlagSettingsInline()
+              if (existing && 'model' in existing) {
+                const { model: _dropped, ...rest } = existing
+                setFlagSettingsInline(rest)
+                settingsChangeDetector.notifyChange('flagSettings')
               }
+              applyProviderSwitchSideEffects()
             }
             await sendProviderState(message)
           } catch (error) {

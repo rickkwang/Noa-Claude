@@ -813,6 +813,7 @@ export function getPinnedProviderId(): string | undefined {
 export async function applyActiveProviderProfileEnv(
   options: {
     clearProviderStateWhenInactive?: boolean
+    clearProcessEnvWhenInactive?: boolean
     modelToClearWhenInactive?: string
   } = {},
 ): Promise<ProviderProfile | null> {
@@ -824,6 +825,7 @@ export async function applyActiveProviderProfileEnv(
 
   const profiles = await loadProviderProfiles()
   const pinned = getPinnedProviderId()
+  let stalePinned = false
   if (pinned && !options.clearProviderStateWhenInactive) {
     const profile = profiles.find(p => p.id === pinned) ?? null
     if (profile || pinned === ANTHROPIC_ACCOUNT_PROVIDER_ID) {
@@ -831,6 +833,7 @@ export async function applyActiveProviderProfileEnv(
       if (profile) Object.assign(process.env, buildProviderEnv(profile))
       return profile
     }
+    stalePinned = true
   }
   const active = getActiveProviderProfile(profiles)
   if (active && options.clearProviderStateWhenInactive) {
@@ -857,6 +860,14 @@ export async function applyActiveProviderProfileEnv(
         providerEnvKeys,
       )
       if (persistenceError) throw persistenceError
+      return null
+    }
+    if (options.clearProcessEnvWhenInactive || stalePinned) {
+      // Unpinning a process-local provider (e.g. after it is deleted) must drop
+      // its endpoint, token, and model from process.env without mutating userSettings.
+      for (const key of providerEnvKeys) {
+        delete process.env[key]
+      }
       return null
     }
 
