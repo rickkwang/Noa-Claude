@@ -314,6 +314,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     return pending
   }, [segments, personalMode, waitingForReply, activePromptId])
+  const personalActivity = useMemo(
+    () => (waitingForReply ? personalTypingActivity(segments, pendingPersonalReplies) : undefined),
+    [waitingForReply, segments, pendingPersonalReplies],
+  )
   const turnGap = personalMode ? personalTurnGap : TURN_GAP
   const layout = useMemo(() => layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies), [segments, measured, turnGap, pendingPersonalReplies])
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
@@ -762,7 +766,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
-        {waitingForReply && <Working personalMode />}
+        {waitingForReply && <Working personalMode activity={personalActivity} />}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
@@ -1591,16 +1595,92 @@ function formatDuration(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-export function Working({ personalMode = false }: { personalMode?: boolean } = {}) {
+type PersonalTypingActivity = { glyph: string; label: string }
+
+const DEFAULT_PERSONAL_ACTIVITY: PersonalTypingActivity = { glyph: "💭", label: "Thinking" }
+
+function personalActivityForTool(name: string): PersonalTypingActivity {
+  const lower = name.toLowerCase()
+  if (lower.includes("calendar")) return { glyph: "📅", label: "Checking calendar" }
+  if (lower.includes("mail")) return { glyph: "✉️", label: "Checking mail" }
+  if (lower.includes("reminder") || lower.includes("schedule")) return { glyph: "⏰", label: "Checking reminders" }
+  if (lower.includes("contact")) return { glyph: "👤", label: "Checking contacts" }
+  if (lower.includes("browser")) return { glyph: "🌐", label: "Browsing" }
+  if (lower.includes("coding")) return { glyph: "💻", label: "Working on code" }
+  if (lower.includes("websearch") || lower.includes("webfetch") || lower.includes("search") || lower === "grep" || lower === "glob") {
+    return { glyph: "🔍", label: "Looking that up" }
+  }
+  if (lower.includes("note") || lower.includes("obsidian") || lower === "read" || lower === "write" || lower === "edit") {
+    return { glyph: "📝", label: "Checking notes" }
+  }
+  return DEFAULT_PERSONAL_ACTIVITY
+}
+
+function personalTypingActivity(segments: Segment[], pending: Set<string>): PersonalTypingActivity {
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const segment = segments[i]!
+    if (segment.role !== "assistant" || !pending.has(segment.id)) continue
+    for (let j = segment.blocks.length - 1; j >= 0; j--) {
+      const block = segment.blocks[j]!
+      if (block.kind === "tool" && block.status === "running") {
+        return personalActivityForTool(block.name)
+      }
+    }
+  }
+  return DEFAULT_PERSONAL_ACTIVITY
+}
+
+const TOOL_GLYPH_DELAY_MS = 150
+const TOOL_GLYPH_MIN_DWELL_MS = 450
+
+function PersonalTypingBubble({ activity }: { activity?: PersonalTypingActivity }) {
+  const target = activity ?? DEFAULT_PERSONAL_ACTIVITY
+  const [shown, setShown] = useState<PersonalTypingActivity>(DEFAULT_PERSONAL_ACTIVITY)
+  const shownAt = useRef(0)
+
+  useEffect(() => {
+    if (target.glyph === shown.glyph) {
+      if (target.label !== shown.label) setShown(target)
+      return
+    }
+    const enteringTool = shown.glyph === DEFAULT_PERSONAL_ACTIVITY.glyph && target.glyph !== DEFAULT_PERSONAL_ACTIVITY.glyph
+    const remainingDwell = shown.glyph === DEFAULT_PERSONAL_ACTIVITY.glyph
+      ? 0
+      : Math.max(0, TOOL_GLYPH_MIN_DWELL_MS - (Date.now() - shownAt.current))
+    const delay = enteringTool ? TOOL_GLYPH_DELAY_MS : remainingDwell
+    const timer = window.setTimeout(() => {
+      shownAt.current = Date.now()
+      setShown(target)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [target.glyph, target.label, shown.glyph, shown.label])
+
+  return <div
+    role="status"
+    aria-label={shown.label}
+    title={shown.label}
+    data-personal-working=""
+    className="noa-personal-typing"
+  >
+    <span key={shown.glyph} className="noa-personal-typing-glyph" aria-hidden="true">{shown.glyph}</span>
+    <span className="noa-personal-typing-dots" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </span>
+    <span className="sr-only">{shown.label}</span>
+  </div>
+}
+
+export function Working({ personalMode = false, activity }: { personalMode?: boolean; activity?: PersonalTypingActivity } = {}) {
+  if (personalMode) return <PersonalTypingBubble activity={activity} />
   // Sits outside the turn items, so it carries the conversation typeface itself to match the rows above.
   return <div
-    role={personalMode ? "status" : undefined}
-    data-personal-working={personalMode ? "" : undefined}
-    className={`flex items-center text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] ${personalMode ? "px-3" : "gap-1.5"}`}
+    className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)]"
     style={{ fontFamily: "var(--font-content, var(--font-ui))" }}
   >
-    {!personalMode && <WorkingOrb size={16} />}
-    <span className="noa-shimmer">{personalMode ? "Working" : "Thinking"}</span>
+    <WorkingOrb size={16} />
+    <span className="noa-shimmer">Thinking</span>
   </div>
 }
 

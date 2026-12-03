@@ -2083,6 +2083,67 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
 }
+.noa-personal-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  width: fit-content;
+  height: 36px;
+  padding: 0 17px 0 15px;
+  border-radius: 9999px;
+  background: var(--personal-received-fill);
+  user-select: none;
+  animation: noa-typing-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.noa-personal-typing-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+  animation: noa-typing-glyph-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both, noa-typing-glyph 2.6s ease-in-out 180ms infinite;
+}
+.noa-personal-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.noa-personal-typing-dots > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  animation: noa-typing-dot 1.35s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+[data-theme="dark"] .noa-personal-typing-dots > span {
+  background: color-mix(in srgb, var(--text-primary) 34%, transparent);
+}
+.noa-personal-typing-dots > span:nth-child(2) { animation-delay: 0.16s; }
+.noa-personal-typing-dots > span:nth-child(3) { animation-delay: 0.32s; }
+@keyframes noa-typing-enter {
+  from { opacity: 0; transform: translateY(4px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes noa-typing-glyph-in {
+  from { opacity: 0; transform: scale(0.84); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes noa-typing-glyph {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1.5px) scale(1.04); }
+}
+@keyframes noa-typing-dot {
+  0%, 58%, 100% { opacity: 0.45; transform: translateY(0) scale(0.92); }
+  28% { opacity: 1; transform: translateY(-2.5px) scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .noa-personal-typing,
+  .noa-personal-typing-glyph,
+  .noa-personal-typing-dots > span { animation: none; }
+}
+[data-reduce-motion="true"] .noa-personal-typing,
+[data-reduce-motion="true"] .noa-personal-typing-glyph,
+[data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
 /* Actions show beside the message on hover instead of taking a row under it. */
 [data-personal-chat] .group\/message { position: relative; anchor-scope: --personal-bubble; }
