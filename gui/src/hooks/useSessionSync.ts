@@ -8,6 +8,10 @@ const SESSION_REQUEST_TIMEOUT = 8000
 const RUN_ONLY = Symbol("run-only session")
 
 type SidebarSession = SessionSummary & { [RUN_ONLY]?: true }
+
+export function isRunOnlySession(session: SidebarSession): boolean {
+  return Boolean(session[RUN_ONLY])
+}
 type SessionRun = { cwd: string; sessionId?: string; title?: string; coordinator?: boolean; busy: boolean; waiting: boolean; waitingFor?: string; queued: number }
 
 interface SessionTarget {

@@ -47,7 +47,7 @@ import { openTerminal, setTerminalFontFamily, terminalTabs } from "./lib/termina
 import { openBrowser, projectBrowser } from "./lib/browserTabs"
 import { abandonSideChat, askSideChat, clearSideChat, moveSideChat, pumpSideChat } from "./lib/sideChat"
 import { useAppSettings } from "./hooks/useAppSettings"
-import { removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
+import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
@@ -908,7 +908,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   const firstUserText = state.turns.find((t) => t.role === "user")?.text
   const title =
-    sessionsByProject[session.cwd]?.find((s) => s.id === activeId)?.title ??
+    sessionsByProject[session.cwd]?.find((s) => !isRunOnlySession(s) && s.id === activeId)?.title ??
     firstUserText?.replace(/\s+/g, " ").trim().slice(0, 80)
 
   // Retry resends the last prompt: the bridge has no regenerate call, so this is a new turn with the same content.
@@ -1192,7 +1192,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     && !!personalMainSessionId
     && session.resume === personalMainSessionId
     && loadedProjects.has(session.cwd)
-    && !(sessionsByProject[session.cwd] ?? []).some((item) => item.id === personalMainSessionId)
+    && !(sessionsByProject[session.cwd] ?? []).some((item) => !isRunOnlySession(item) && item.id === personalMainSessionId)
   // A resumed session is never a new task; keep the conversation layout until history arrives.
   const resumingEmpty = !!session.resume && !hasTurns && !isFreshPersonalMain
   const isNewTask = !hasTurns && !resumingEmpty
