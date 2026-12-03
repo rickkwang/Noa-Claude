@@ -43,18 +43,7 @@ const REPLY_PLACEHOLDERS = [
   "Still here, still listening.",
 ]
 
-const PERSONAL_NEW_PLACEHOLDERS = [
-  "Ask anything...",
-  "What’s on your mind?",
-  "How can I help today?",
-  "Tell Noa what you need.",
-]
-
-const PERSONAL_REPLY_PLACEHOLDERS = [
-  "Message Noa...",
-  "What’s next?",
-  "Keep the conversation going.",
-]
+const PERSONAL_PLACEHOLDER = "Message Noa"
 
 const MODE_OPTIONS: { value: PermissionMode; label: string; description: string }[] = [
   { value: "auto", label: "Auto", description: "Noa handles permission decisions" },
@@ -839,11 +828,10 @@ export const Composer = memo(function Composer({
     : []
 
   const idlePlaceholder = useMemo(() => {
-    const pool = personalMode
-      ? (newTask ? PERSONAL_NEW_PLACEHOLDERS : PERSONAL_REPLY_PLACEHOLDERS)
-      : (newTask ? NEW_TASK_PLACEHOLDERS : REPLY_PLACEHOLDERS)
+    if (personalMode) return PERSONAL_PLACEHOLDER
+    const pool = newTask ? NEW_TASK_PLACEHOLDERS : REPLY_PLACEHOLDERS
     return pool[Math.floor(Math.random() * pool.length)]!
-  }, [newTask])
+  }, [newTask, personalMode])
 
   return (
     <div ref={composerRef} data-new-task={newTask || undefined} className="noa-agent-composer relative">
