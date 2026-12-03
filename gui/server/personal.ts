@@ -1,5 +1,5 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { canonicalCwd, configHome } from "./sessions"
 
@@ -68,8 +68,14 @@ function readPersonalState(): PersonalState {
   }
 }
 
+function writeFileAtomic(path: string, content: string): void {
+  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`
+  writeFileSync(tmp, content, { mode: 0o600 })
+  renameSync(tmp, path)
+}
+
 function writePersonalState(state: PersonalState): void {
-  writeFileSync(personalStatePath(), JSON.stringify(state, null, 2) + "\n")
+  writeFileAtomic(personalStatePath(), JSON.stringify(state, null, 2) + "\n")
 }
 
 export function personalMainSessionId(): string {
@@ -225,6 +231,8 @@ export interface PersonalActivity {
 }
 
 const ACTIVITY_KEEP = 500
+const ACTIVITY_TRIM_INTERVAL = 50
+let activityWritesSinceTrim = 0
 const DETAIL_KEYS = ["name", "title", "command", "file_path", "to", "subject", "url", "site", "username", "project", "thread", "destination", "list", "path", "action"]
 
 function activityPath(): string {
@@ -249,8 +257,11 @@ export function recordPersonalActivity(entry: Omit<PersonalActivity, "at" | "det
     ensurePersonalWorkspace()
     const file = activityPath()
     appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 })
-    const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
-    if (lines.length > ACTIVITY_KEEP * 2) writeFileSync(file, `${lines.slice(-ACTIVITY_KEEP).join("\n")}\n`, { mode: 0o600 })
+    if (++activityWritesSinceTrim >= ACTIVITY_TRIM_INTERVAL) {
+      activityWritesSinceTrim = 0
+      const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
+      if (lines.length > ACTIVITY_KEEP * 2) writeFileAtomic(file, `${lines.slice(-ACTIVITY_KEEP).join("\n")}\n`)
+    }
   } catch (error) {
     console.error(`Could not record Personal activity: ${String(error)}`)
   }

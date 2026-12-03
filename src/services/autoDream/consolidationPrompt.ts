@@ -2,6 +2,7 @@
 // Extracted from dream.ts so auto-dream ships independently of KAIROS
 // feature flags (dream.ts is behind a feature()-gated require).
 
+import { isPersonalSession } from '../../bootstrap/state.js'
 import {
   DIR_EXISTS_GUIDANCE,
   ENTRYPOINT_NAME,
@@ -25,6 +26,61 @@ Do not promote personal memories into \`team/\` during a dream — that is a del
 
 `
 
+function buildPersonalConsolidationPrompt(
+  memoryRoot: string,
+  transcriptDir: string,
+  extra: string,
+): string {
+  return `# Dream: Personal Memory Consolidation
+
+You are performing a dream — a reflective pass over the user's personal memory files. Synthesize what you've learned recently into durable, concise, well-organized memories so future turns have accurate personal context.
+
+Memory directory: \`${memoryRoot}\`
+${DIR_EXISTS_GUIDANCE}
+
+Conversation transcripts: \`${transcriptDir}\` (large JSONL files — search narrowly with \`search_chats\` or targeted grep, never read whole files)
+
+---
+
+## Phase 1 — Orient
+
+- List the memory directory to see what already exists
+- Read \`${ENTRYPOINT_NAME}\` to understand the current index
+- Skim existing topic files so you update and merge rather than creating duplicates
+- Keep \`USER.md\`, \`IDENTITY.md\`, and \`SOUL.md\` in mind as the durable profile and persona baseline (do not edit \`IDENTITY.md\` or \`SOUL.md\` during a dream)
+
+## Phase 2 — Gather recent signal
+
+Look for personal context worth persisting or updating:
+
+1. **Ongoing commitments, people, routines, and preferences** that have evolved across recent chats
+2. **Stale or completed items** — finished trips, past deadlines, resolved tasks, or preferences the user later changed
+3. **Targeted transcript checks** — only when verifying a specific date, name, or decision you suspect matters
+
+## Phase 3 — Consolidate
+
+For each durable topic, update an existing topic file or add a concise new one under 4KB with frontmatter (\`name\`, one-line \`description\`, and \`metadata.type\`: \`user\`, \`feedback\`, \`project\`, or \`reference\`).
+
+Focus on:
+- Merging new signal into existing topic files rather than creating near-duplicates
+- Staying factual — record only what the user actually shared or confirmed; never store passwords, tokens, one-time codes, or unverified assumptions
+- Converting relative dates ("yesterday", "next Tuesday") to absolute dates anchored to the conversation timestamp
+- Fixing or removing a memory only when newer user statements or transcripts clearly supersede it; if ambiguous, leave it and note it in your summary
+- Reconciling against \`USER.md\` so \`memory/\` complements rather than contradicts durable profile facts
+
+## Phase 4 — Prune and index
+
+Update \`${ENTRYPOINT_NAME}\` so it stays under ${MAX_ENTRYPOINT_LINES} lines AND under ~25KB. It is an **index**, not a dump — each entry should be one line under ~150 characters: \`- [Title](file.md) — one-line hook\`.
+
+- Remove pointers to memories confirmed stale, completed, or superseded
+- Add pointers to newly important memories
+- Resolve contradictions cleanly based on the newest confirmed facts
+
+---
+
+Return a brief summary of what you consolidated, updated, or pruned. If nothing changed (memories are already tight), say so.${extra ? `\n\n## Additional context\n\n${extra}` : ''}`
+}
+
 // Shared by auto-dream (forked, constrained tools) and the manual /dream skill
 // (main loop, normal tools), so both read and write the same memory index.
 export function buildConsolidationPrompt(
@@ -33,6 +89,9 @@ export function buildConsolidationPrompt(
   extra: string,
   teamMemoryEnabled = false,
 ): string {
+  if (isPersonalSession()) {
+    return buildPersonalConsolidationPrompt(memoryRoot, transcriptDir, extra)
+  }
   return `# Dream: Memory Consolidation
 
 You are performing a dream — a reflective pass over your memory files. Synthesize what you've learned recently into durable, well-organized memories so that future sessions can orient quickly.

@@ -2,6 +2,7 @@
 import memoize from 'lodash-es/memoize.js'
 import {
   getAdditionalDirectoriesForClaudeMd,
+  isPersonalSession,
   setCachedClaudeMdContent,
 } from './bootstrap/state.js'
 import { getLocalISODate } from './constants/common.js'
@@ -137,7 +138,10 @@ export const getUserContext = memoize(
     // CLAUDE_CODE_DISABLE_CLAUDE_MDS: hard off, always.
     // --bare: skip auto-discovery (cwd walk), BUT honor explicit --add-dir.
     // --bare means "skip what I didn't ask for", not "ignore what I asked for".
+    // Personal sessions use IDENTITY.md / SOUL.md / USER.md and local_time instead of coding CLAUDE.md / currentDate.
+    const personal = isPersonalSession()
     const shouldDisableClaudeMd =
+      personal ||
       isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS) ||
       (isBareMode() && getAdditionalDirectoriesForClaudeMd().length === 0)
     // Await the async I/O (readFile/readdir directory walk) so the event
@@ -158,11 +162,12 @@ export const getUserContext = memoize(
 
     return {
       ...(claudeMd && { claudeMd }),
-      // --bare / SIMPLE: the system prompt already carries the date, and with
-      // no CLAUDE.md this leaves the context empty, so no reminder is sent.
-      ...(!isBareMode() && {
-        currentDate: `Today's date is ${getLocalISODate()}.`,
-      }),
+      // --bare / SIMPLE / Personal: the system prompt or local_time already carries the date,
+      // and with no CLAUDE.md this leaves the context empty, so no reminder is sent.
+      ...(!isBareMode() &&
+        !personal && {
+          currentDate: `Today's date is ${getLocalISODate()}.`,
+        }),
     }
   },
 )

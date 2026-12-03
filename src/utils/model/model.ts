@@ -4,7 +4,10 @@
  * Wrap any codename string literal in process.env.USER_TYPE === 'ant' so Bun's
  * dead code elimination removes it from external builds.
  */
-import { getMainLoopModelOverride } from '../../bootstrap/state.js'
+import {
+  getMainLoopModelOverride,
+  isPersonalSession,
+} from '../../bootstrap/state.js'
 import {
   getSubscriptionType,
   isClaudeAISubscriber,
@@ -84,7 +87,7 @@ export function getUserSpecifiedModelSetting(): ModelSetting | undefined {
     specifiedModel = modelOverride
   } else {
     const envModel = process.env.ANTHROPIC_MODEL
-    if (getPinnedProviderId() || isEnvTruthy(process.env.NOA_CLAUDE_PERSONAL)) {
+    if (getPinnedProviderId() || isPersonalSession()) {
       // A pinned provider or Personal chat owns its own model selection: ignore
       // userSettings.model (which belongs to Coding / the global active provider),
       // and let a session pick in flagSettings.model outrank the profile's default ANTHROPIC_MODEL.

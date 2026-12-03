@@ -192,8 +192,10 @@ import {
   getInitJsonSchema,
   setSdkAgentProgressSummariesEnabled,
   setLocalTimeReminder,
+  isPersonalSession,
   setPersonalSession,
 } from 'src/bootstrap/state.js'
+import { getUserContext } from '../context.js'
 import { createSyntheticOutputTool } from 'src/tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import { parseSessionIdentifier } from 'src/utils/sessionUrl.js'
 import { getPreferredCliCommandName } from 'src/utils/commandName.js'
@@ -581,6 +583,8 @@ export async function runHeadless(
   // never runs. Subscribe directly so that settings changes (including
   // managed-settings / policy updates) are fully applied.
   settingsChangeDetector.subscribe(source => {
+    // Coding/CLI edits to global userSettings must not live-mutate a running Personal session.
+    if (isPersonalSession() && source === 'userSettings') return
     applySettingsChange(source, setAppState)
 
     // In headless mode, also sync the denormalized fastMode field from
@@ -2981,6 +2985,7 @@ function runHeadlessStreaming(
             options.personalWorkspace = workspace
             setLocalTimeReminder(true)
             setPersonalSession(true)
+            getUserContext.cache.clear?.()
             clearCommandMemoizationCaches()
             // Commands were loaded before the workspace was known; reload
             // them so the Personal allowlist covers this session's menu and
@@ -3063,17 +3068,30 @@ function runHeadlessStreaming(
               ? getDefaultMainLoopModel()
               : requestedModel
           activeUserSpecifiedModel = model
-          // Persist like the TUI /model picker: onChangeAppState writes (or,
-          // for Default, clears) the saved userSettings model.
-          setAppState(prev => ({
-            ...prev,
-            mainLoopModel: requestedModel === 'default' ? null : model,
-            mainLoopModelForSession: null,
-          }))
-          if (requestedModel !== 'default') {
-            void setActiveProviderProfileModel(model).catch(logError)
+          if (isPersonalSession()) {
+            // Process-local model switch for Personal sessions: never mutate Coding/CLI's userSettings or provider-profiles.json.
+            const existing = getFlagSettingsInline() ?? {}
+            const merged = { ...existing }
+            if (requestedModel === 'default') delete merged.model
+            else merged.model = model
+            setFlagSettingsInline(merged)
+            settingsChangeDetector.notifyChange('flagSettings')
+            setMainLoopModelOverride(
+              requestedModel === 'default' ? undefined : model,
+            )
+          } else {
+            // Persist like the TUI /model picker: onChangeAppState writes (or,
+            // for Default, clears) the saved userSettings model.
+            setAppState(prev => ({
+              ...prev,
+              mainLoopModel: requestedModel === 'default' ? null : model,
+              mainLoopModelForSession: null,
+            }))
+            if (requestedModel !== 'default') {
+              void setActiveProviderProfileModel(model).catch(logError)
+            }
+            setMainLoopModelOverride(model)
           }
-          setMainLoopModelOverride(model)
           notifySessionMetadataChanged({ model })
           injectModelSwitchBreadcrumbs(requestedModel, model)
 
@@ -3084,7 +3102,9 @@ function runHeadlessStreaming(
               throw new Error('Cannot switch provider while a turn is running')
             }
             const providerId = message.request.providerId
-            const isPersonalSwitch = Boolean((message.request as { personal?: unknown }).personal)
+            const isPersonalSwitch =
+              isPersonalSession() ||
+              Boolean((message.request as { personal?: unknown }).personal)
             if (isPersonalSwitch) {
               // Process-local switch for Personal chats: pin this CLI only, never mutate
               // provider-profiles.json or settings.json that coding chats use.

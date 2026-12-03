@@ -97,6 +97,8 @@ async function deliver() {
     retryLater()
   } finally {
     delivering = false
+    // Re-check for updates queued while sendToSession was in flight so they are not stranded.
+    if (readOutbox().length) retryLater()
   }
 }
 

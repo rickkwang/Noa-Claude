@@ -416,9 +416,9 @@ async function startNextSerialized(run: AgentRun) {
   emit(run, queueEnvelope(run))
   run.turnSucceeded = undefined
   const index = ++run.turnCounter
-  // Snapshot before the user message is written, so the turn's diff starts here.
+  // Snapshot before the user message is written, so the turn's diff starts here (Coding only).
   const transcriptOffset = run.sessionId ? await fileSize(transcriptPath(run.cwd, run.sessionId)) : 0
-  const before = await captureTree(run.cwd).catch(() => null)
+  const before = run.personal ? null : await captureTree(run.cwd).catch(() => null)
   if (run.exited) {
     await disposeSnapshot(before)
     run.busy = false
@@ -460,7 +460,7 @@ function requestSessionTitle(run: AgentRun, content: QueuedMessage["content"]) {
 
 function trackTurnResult(run: AgentRun, message: AgentMessage) {
   const turn = run.turn
-  if (!turn || message.type !== "user") return
+  if (run.personal || !turn || message.type !== "user") return
   const hasToolResult = Array.isArray(message.message.content)
     && message.message.content.some((block) => block.type === "tool_result")
   if (!hasToolResult) return
@@ -531,6 +531,10 @@ export function finalizeTurnDiff(run: AgentRun): Promise<void> {
   if (!turn) return Promise.resolve()
   if (turn.finalizing) return turn.finalizing
   if (turn.liveTimer) clearTimeout(turn.liveTimer)
+  if (run.personal) {
+    run.turn = undefined
+    return Promise.resolve()
+  }
   turn.finalizing = afterWorkspaceOperation(run.cwd, async () => {
     try {
       const after = await captureTree(run.cwd).catch(() => null)
@@ -760,7 +764,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     "--permission-prompt-tool",
     "stdio",
   ]
-  const additionalDirectories = projectAdditionalDirectories(root, opts.cwd)
+  const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
+  const additionalDirectories = personalWorkspace ? [] : projectAdditionalDirectories(root, opts.cwd)
   if (additionalDirectories.length) args.push("--add-dir", ...additionalDirectories)
   if (opts.resume) args.push("--resume", opts.resume)
   else if (opts.sessionId) args.push("--session-id", opts.sessionId)
@@ -773,7 +778,6 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     ...extraTools.map((item) => item.server),
   ])]
   for (const serverName of mcpServerNames) args.push("--allowedTools", `mcp__${serverName}`)
-  const personalWorkspace = isPersonalCwd(opts.cwd) ? canonicalCwd(ensurePersonalWorkspace()) : undefined
   // A respawn keeps the mode the session was in; only start-safe modes are restored, never bypass.
   // Personal chats have no modes: their own folder is editable and every other action asks through Personal approvals.
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
@@ -799,7 +803,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   // last stored diff, so skipped-diff turns do not shift later indexes.
   const priorTurn = opts.resume
     ? Math.max(
-        readTurnDiffs(opts.cwd, opts.resume).reduce((max, record) => Math.max(max, record.index), 0),
+        personalWorkspace ? 0 : readTurnDiffs(opts.cwd, opts.resume).reduce((max, record) => Math.max(max, record.index), 0),
         countUserTurns(opts.cwd, opts.resume),
       )
     : 0
@@ -809,8 +813,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       ...process.env,
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
       CLAUDE_CODE_EAGER_FLUSH: "1",
-      // Per-turn file-history checkpoints back the non-git diff fallback.
-      CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1",
+      // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).
+      ...(!personalWorkspace && { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" }),
       // Turn-end memory extraction, as in interactive sessions.
       NOA_CLAUDE_HOST_MEMORY_EXTRACT: "1",
       // The chat renders ShowWidget visuals, which the TUI cannot.

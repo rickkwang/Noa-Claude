@@ -1198,8 +1198,19 @@ export function setLocalTimeReminder(value: boolean): void {
   STATE.localTimeReminder = value
 }
 
+function isTruthyPersonalEnv(value: string | undefined): boolean {
+  if (!value) return false
+  const normalized = value.trim().toLowerCase()
+  return (
+    normalized === '1' ||
+    normalized === 'true' ||
+    normalized === 'yes' ||
+    normalized === 'on'
+  )
+}
+
 export function isPersonalSession(): boolean {
-  return STATE.personalSession
+  return STATE.personalSession || isTruthyPersonalEnv(process.env.NOA_CLAUDE_PERSONAL)
 }
 
 export function setPersonalSession(value: boolean): void {

@@ -1,3 +1,4 @@
+import { isPersonalSession } from '../../bootstrap/state.js'
 import {
   isAutoCompactEnabled,
   previewLowerAutoWindow,
@@ -68,7 +69,9 @@ export async function applyAutoCompactWindow(
     return `Couldn't parse '${raw}'. Expected 'auto' or 100k–1M tokens (e.g. 500k, 200000, or 200 as shorthand)`
   }
   const key = getEffortModelKey(model)
-  const { error } = updateSettingsForSource('userSettings', current => ({
+  // Personal sessions write to their workspace-local settings so Coding/CLI's global userSettings stay untouched.
+  const targetSource = isPersonalSession() ? 'localSettings' : 'userSettings'
+  const { error } = updateSettingsForSource(targetSource, current => ({
     ...current,
     modelSettings: {
       ...current.modelSettings,

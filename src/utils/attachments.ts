@@ -86,7 +86,7 @@ import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
 import { getSkillToolCommands, getMcpSkillCommands } from '../commands.js'
 import type { Command } from '../types/command.js'
 import uniqBy from 'lodash-es/uniqBy.js'
-import { getLocalTimeReminder, getProjectRoot } from '../bootstrap/state.js'
+import { getLocalTimeReminder, getProjectRoot, isPersonalSession } from '../bootstrap/state.js'
 import { formatLocalTimeContext } from './personalPrompt.js'
 import { getAgentContext } from './agentContext.js'
 import { formatCommandsWithinBudget } from '../tools/SkillTool/prompt.js'
@@ -1243,6 +1243,8 @@ export async function getAttachments(
   // This ensures files are added to nestedMemoryAttachmentTriggers before nested_memory processes them
   const userAttachmentResults = await Promise.all(userInputAttachments)
 
+  const personal = isPersonalSession()
+
   // Thread-safe attachments available in sub-agents
   // NOTE: These must be created AFTER userInputAttachments completes to ensure
   // nestedMemoryAttachmentTriggers is populated before getNestedMemoryAttachments runs
@@ -1252,7 +1254,7 @@ export async function getAttachments(
     // Must run for all threads or subagent notifications drain into the void
     // (removed from queue by removeFromQueue but never attached).
     maybe('queued_commands', () => getQueuedCommandAttachments(queuedCommands)),
-    ...(!isMainThread && getAgentContext()?.agentType !== 'teammate'
+    ...(personal || (!isMainThread && getAgentContext()?.agentType !== 'teammate')
       ? []
       : [
           maybe('output_style_instructions', () =>
@@ -1289,9 +1291,15 @@ export async function getAttachments(
         ),
       ),
     ),
-    maybe('agent_listing_delta', () =>
-      Promise.resolve(getAgentListingDeltaAttachment(toolUseContext, messages)),
-    ),
+    ...(personal
+      ? []
+      : [
+          maybe('agent_listing_delta', () =>
+            Promise.resolve(
+              getAgentListingDeltaAttachment(toolUseContext, messages),
+            ),
+          ),
+        ]),
     maybe('mcp_instructions_delta', () =>
       Promise.resolve(
         getMcpInstructionsDeltaAttachment(
@@ -1303,33 +1311,47 @@ export async function getAttachments(
       ),
     ),
     maybe('changed_files', () => getChangedFiles(context)),
-    maybe('nested_memory', () =>
-      getNestedMemoryAttachments(context, messages),
-    ),
-    // relevant_memories moved to async prefetch (startRelevantMemoryPrefetch)
-    maybe('dynamic_skill', () => getDynamicSkillAttachments(context)),
-    maybe('skill_listing', () => getSkillListingAttachments(context, messages ?? context.messages)),
-    // Inter-turn skill discovery now runs via startSkillDiscoveryPrefetch
-    // (query.ts, concurrent with the main turn). The blocking call that
-    // previously lived here was the assistant_turn signal — 97% of those
-    // Haiku calls found nothing in prod. Prefetch + await-at-collection
-    // replaces it; see src/services/skillSearch/prefetch.ts.
-    maybe('plan_mode', () => getPlanModeAttachments(messages, toolUseContext)),
-    maybe('plan_mode_exit', () => getPlanModeExitAttachment(toolUseContext)),
-    ...[
+    ...(personal
+      ? []
+      : [
+          maybe('nested_memory', () =>
+            getNestedMemoryAttachments(context, messages),
+          ),
+          // relevant_memories moved to async prefetch (startRelevantMemoryPrefetch)
+          maybe('dynamic_skill', () => getDynamicSkillAttachments(context)),
+          maybe('skill_listing', () =>
+            getSkillListingAttachments(context, messages ?? context.messages),
+          ),
+          // Inter-turn skill discovery now runs via startSkillDiscoveryPrefetch
+          // (query.ts, concurrent with the main turn). The blocking call that
+          // previously lived here was the assistant_turn signal — 97% of those
+          // Haiku calls found nothing in prod. Prefetch + await-at-collection
+          // replaces it; see src/services/skillSearch/prefetch.ts.
+          maybe('plan_mode', () =>
+            getPlanModeAttachments(messages, toolUseContext),
+          ),
+          maybe('plan_mode_exit', () =>
+            getPlanModeExitAttachment(toolUseContext),
+          ),
+        ]),
+    ...(personal ? [] : [
           maybe('auto_mode', () =>
             getAutoModeAttachments(messages, toolUseContext),
           ),
           maybe('auto_mode_exit', () =>
             getAutoModeExitAttachment(messages, toolUseContext),
           ),
-        ],
-    maybe('todo_reminders', () =>
-      isTodoV2Enabled()
-        ? getTaskReminderAttachments(messages, toolUseContext)
-        : getTodoReminderAttachments(messages, toolUseContext),
-    ),
-    ...[
+        ]),
+    ...(personal
+      ? []
+      : [
+          maybe('todo_reminders', () =>
+            isTodoV2Enabled()
+              ? getTaskReminderAttachments(messages, toolUseContext)
+              : getTodoReminderAttachments(messages, toolUseContext),
+          ),
+        ]),
+    ...(personal ? [] : [
           // Skip teammate mailbox for the session_memory forked agent.
           // It shares AppState.teamContext with the leader, so isTeamLead resolves
           // true and it reads+marks-as-read the leader's DMs as ephemeral attachments,
@@ -1344,7 +1366,7 @@ export async function getAttachments(
           maybe('team_context', async () =>
             getTeamContextAttachment(messages ?? []),
           ),
-        ],
+        ]),
     maybe('agent_pending_messages', async () =>
       getAgentPendingMessageAttachments(toolUseContext),
     ),
@@ -1369,24 +1391,30 @@ export async function getAttachments(
   // Attachments which are semantically only for the main conversation or don't have concurrency-safe implementations
   const mainThreadAttachments = isMainThread
     ? [
-        maybe('ide_selection', async () =>
-          getSelectedLinesFromIDE(ideSelection, toolUseContext),
-        ),
-        maybe('ide_opened_file', async () =>
-          getOpenedFileFromIDE(ideSelection, toolUseContext),
-        ),
-        maybe('output_style', () => getOutputStyleAttachment(toolUseContext)),
-        maybe('diagnostics', async () =>
-          getDiagnosticAttachments(toolUseContext),
-        ),
-        maybe('lsp_diagnostics', async () =>
-          getLSPDiagnosticAttachments(toolUseContext),
-        ),
+        ...(personal
+          ? []
+          : [
+              maybe('ide_selection', async () =>
+                getSelectedLinesFromIDE(ideSelection, toolUseContext),
+              ),
+              maybe('ide_opened_file', async () =>
+                getOpenedFileFromIDE(ideSelection, toolUseContext),
+              ),
+              maybe('output_style', () =>
+                getOutputStyleAttachment(toolUseContext),
+              ),
+              maybe('diagnostics', async () =>
+                getDiagnosticAttachments(toolUseContext),
+              ),
+              maybe('lsp_diagnostics', async () =>
+                getLSPDiagnosticAttachments(toolUseContext),
+              ),
+              maybe('async_hook_responses', async () =>
+                getAsyncHookResponseAttachments(),
+              ),
+            ]),
         maybe('unified_tasks', async () =>
           getUnifiedTaskAttachments(toolUseContext),
-        ),
-        maybe('async_hook_responses', async () =>
-          getAsyncHookResponseAttachments(),
         ),
         maybe('token_usage', async () =>
           Promise.resolve(
