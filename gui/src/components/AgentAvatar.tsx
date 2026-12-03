@@ -8,7 +8,6 @@ const CLIPS = ["idle", "working", "making_something"] as const
 const STATUS: Record<AvatarClip, string> = { idle: "", working: "Working", making_something: "Making", still: "Needs approval" }
 // A clip stays up at least this long, so quick status flips don't flicker.
 const DWELL_MS = 1000
-const FADE_MS = 500
 
 /**
  * The user's imported animated avatar. With `onOpen` it floats over the top of the pane with a name pill and
@@ -53,10 +52,9 @@ export function AgentAvatar({ clip, name, inset = 0, reduceMotion, visible, onOp
 
   useEffect(() => {
     if (visible) void videos.current[shown]?.play().catch(() => {})
-    const timer = setTimeout(() => {
-      for (const name of CLIPS) if (!visible || name !== shown) videos.current[name]?.pause()
-    }, FADE_MS)
-    return () => clearTimeout(timer)
+    // The outgoing clip fades out on its last frame: while two videos play at once, Chromium drops the window
+    // to 30fps as if for a video call, and every other animation on screen stutters.
+    for (const name of CLIPS) if (!visible || name !== shown) videos.current[name]?.pause()
   }, [shown, version, dark, visible])
 
   if (version === null) return null

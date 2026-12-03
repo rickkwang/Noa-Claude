@@ -1679,6 +1679,11 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   --noa-conversation-edge-inset: 0.5px;
 }
 [data-personal-conversation] .noa-agent-scroll[data-personal-chat] { padding-left: var(--noa-conversation-edge-inset); }
+/* The last message sits 16px above the input card, so the fade above the card is 16px too. */
+[data-personal-conversation] > .noa-conversation-footer {
+  padding-top: 16px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 16px);
+}
 [data-personal-conversation] > .noa-conversation-footer-flow {
   margin-left: var(--noa-conversation-edge-inset);
   margin-right: var(--noa-scrollbar-strip);
@@ -2039,38 +2044,38 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-user-message-bubble .noa-output-markdown li > :is(ul, ol) { margin-block: .25em; }
 .noa-user-message-bubble .noa-output-markdown li::marker { font-weight: normal; }
 
+/* Personal chats read at the interface text size, like a messaging app, rather than the transcript size. */
 [data-personal-chat] {
-  --personal-sent-fill: #2173e6;
+  --transcript-text-size: var(--font-ui-size, 13px);
+  --personal-sent-fill: #3566f0;
   --personal-sent-text: #fff;
-  --personal-received-fill: color-mix(in srgb, var(--surface-page) 96%, black);
+  --personal-received-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --personal-received-text: #1f1f1f;
   --personal-action-text: #727272;
 }
 [data-theme="dark"] [data-personal-chat] {
-  --personal-sent-fill: #3275d5;
-  --personal-received-fill: color-mix(in srgb, var(--surface-page) 91%, white);
   --personal-received-text: #f0f0f0;
   --personal-action-text: #b2b2b2;
 }
+/* Pills 36px tall for one line: the line is the text size plus 6px, centred by the vertical padding. */
 [data-personal-chat] .noa-user-message-bubble,
 .noa-personal-received {
-  border-radius: 20px;
-  padding: 8px 12px;
+  min-height: 36px;
+  border-radius: 22px;
+  padding: max(8px, calc((36px - var(--font-text-md-size) - 6px) / 2)) 16px;
 }
 [data-personal-chat] .noa-user-message-bubble {
-  max-width: min(85%, 768px);
+  max-width: 88%;
   color: var(--personal-sent-text);
   background: var(--personal-sent-fill);
   --text-primary: var(--personal-sent-text);
   --accent-color: var(--personal-sent-text);
 }
-[data-personal-chat] .noa-user-message-bubble[data-join-above] { border-start-end-radius: 8px; }
-[data-personal-chat] .noa-user-message-bubble[data-join-below] { border-end-end-radius: 8px; }
 [data-personal-chat] .noa-user-message-bubble > .noa-output-markdown,
 .noa-personal-received > .noa-output-markdown {
-  --font-text-md-line-height: calc(var(--font-text-md-size) * 22 / 14);
+  --font-text-md-line-height: calc(var(--font-text-md-size) + 6px);
 }
-.noa-personal-reply { max-width: min(85%, 768px); }
+.noa-personal-reply { max-width: min(88%, 100% - 73px); }
 .noa-personal-received {
   width: fit-content;
   max-width: 100%;
@@ -2078,17 +2083,25 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
 }
-.noa-personal-reply .noa-personal-received + .noa-personal-received { border-start-start-radius: 8px; }
-.noa-personal-reply .noa-personal-received:has(+ .noa-personal-received) { border-end-start-radius: 8px; }
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
-.noa-personal-reply > .noa-message-actions {
-  margin: 4px 0 0;
+/* Actions show beside the message on hover instead of taking a row under it. */
+[data-personal-chat] .group\/message { position: relative; anchor-scope: --personal-bubble; }
+[data-personal-chat] .noa-user-message-bubble,
+.noa-personal-reply .noa-personal-received:last-of-type { anchor-name: --personal-bubble; }
+[data-personal-chat] .group\/message > .noa-message-actions {
+  position: absolute;
+  top: anchor(--personal-bubble top);
+  bottom: anchor(--personal-bubble bottom);
+  align-items: center;
+  margin: 0;
   gap: 2px;
 }
+[data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions { right: anchor(--personal-bubble left); margin-right: 9px; }
+.noa-personal-reply > .noa-message-actions { left: anchor(--personal-bubble right); margin-left: 9px; }
 .noa-personal-reply > .noa-message-actions button {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: 50%;
   color: var(--personal-action-text);
 }
 .noa-personal-reply > .noa-message-actions button:is(:hover, :focus-visible) {

@@ -30,6 +30,7 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
+import { animatePersonalSend } from "./personalSendMotion"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -136,6 +137,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       window.removeEventListener("blur", release)
     }
   }, [])
+
+  // The scroll position on screen before this commit, read first so effects below that pin the list cannot change it.
+  const scrollBeforeCommit = useRef(0)
+  useLayoutEffect(() => { scrollBeforeCommit.current = scrollRef.current?.scrollTop ?? 0 })
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current
@@ -309,7 +314,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     return pending
   }, [segments, personalMode, waitingForReply, activePromptId])
-  const turnGap = personalMode ? 8 : TURN_GAP
+  const turnGap = personalMode ? personalTurnGap : TURN_GAP
   const layout = useMemo(() => layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies), [segments, measured, turnGap, pendingPersonalReplies])
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
@@ -388,6 +393,53 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [awaitingModel, waitingForReply])
 
   const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" ? index : last, -1)
+
+  // A message the person just sent in a Personal chat flies in from the composer. Until its row is mounted and
+  // measured, the bubble stays hidden and the rows already on screen are held where they were painted.
+  const sentUser = personalMode && lastUserIndex >= 0 ? segments[lastUserIndex] : undefined
+  const seenUserId = useRef(sentUser?.id)
+  const pendingSend = useRef<{ id: string; scrollTop: number; origin: DOMRect; held: HTMLElement[]; timer: number }>(undefined)
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    if (sentUser && sentUser.id !== seenUserId.current) {
+      seenUserId.current = sentUser.id
+      const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      const composer = el.closest("[data-personal-conversation]")?.querySelector(".noa-agent-input")
+      // A newly opened chat's last message is not one just sent.
+      if (!reduced && composer && sentUser.role === "user" && sentUser.sentAt && Date.now() - sentUser.sentAt < 3000) {
+        const id = sentUser.id
+        const timer = window.setTimeout(() => {
+          const pending = pendingSend.current
+          if (pending?.id !== id) return
+          pendingSend.current = undefined
+          for (const row of pending.held) row.style.removeProperty("translate")
+          el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] [data-user-message-bubble]`)?.style.removeProperty("visibility")
+        }, 500)
+        pendingSend.current = { id, scrollTop: scrollBeforeCommit.current, origin: composer.getBoundingClientRect(), held: [], timer }
+      }
+    }
+    const pending = pendingSend.current
+    if (!pending) return
+    const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
+    const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
+    const bubble = row?.querySelector<HTMLElement>("[data-user-message-bubble]")
+    const others = rows.filter((item) => item !== row)
+    const shift = el.scrollTop - pending.scrollTop
+    for (const item of pending.held) item.style.removeProperty("translate")
+    if (!bubble || !heightsRef.current.has(pending.id)) {
+      if (bubble) bubble.style.visibility = "hidden"
+      for (const item of others) item.style.translate = `0px ${shift}px`
+      pending.held = others
+      return
+    }
+    pendingSend.current = undefined
+    window.clearTimeout(pending.timer)
+    bubble.style.removeProperty("visibility")
+    // The flight replaces the row's fade-in.
+    for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
+    animatePersonalSend(bubble, pending.origin, others.map((element) => ({ element, offset: shift })))
+  })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
   const railItems: MessageRailItem[] = []
@@ -535,7 +587,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div className="group/message flex flex-col items-end gap-1">
           <span className="text-caption text-[var(--text-tertiary)]">From coordinator</span>
           <UserBubble text={relay.text} />
-          <MessageActions text={relay.text} kind="user" sentAt={segment.sentAt} />
+          <MessageActions text={relay.text} kind="user" sentAt={personalMode ? undefined : segment.sentAt} />
         </div>
       )
     }
@@ -545,15 +597,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div className="group/message flex flex-col items-end gap-1">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
-          {prose && <UserBubble
-            text={prose}
-            joinAbove={personalMode && !timeDividers?.has(segment.id) && segments[index - 1]?.role === "user"}
-            joinBelow={personalMode && segments[index + 1]?.role === "user" && !timeDividers?.has(segments[index + 1]!.id)}
-          />}
+          {prose && <UserBubble text={prose} />}
           <MessageActions
             text={prose}
             kind="user"
-            sentAt={segment.sentAt}
+            // Personal chats date messages with dividers only.
+            sentAt={personalMode ? undefined : segment.sentAt}
             onRewind={onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
             rewindBlocked={rewindBlocked}
             onEdit={onEdit && index === lastUserIndex ? () => onEdit(segment.text, segment.images) : undefined}
@@ -565,9 +614,15 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const active = busy && index === segments.length - 1
     const interrupted = segment.interrupted ?? (index === segments.length - 1 && !busy ? result?.interrupted : undefined)
     if (personalMode) {
-      const previous = segments[index - 1]
-      const source = previous?.role === "user" ? relayed(previous.text) : undefined
-      const sources = source?.kind === "activity" ? source.lines.filter((line) => line.title) : undefined
+      const sourcesAt = (at: number) => {
+        const previous = segments[at - 1]
+        const source = previous?.role === "user" ? relayed(previous.text) : undefined
+        return source?.kind === "activity" ? source.lines.filter((line) => line.title) : undefined
+      }
+      const key = (lines?: { title?: string; id?: string }[]) => lines?.map((line) => line.id ?? line.title).join("\n") ?? ""
+      // Only the first of consecutive updates from the same source names it.
+      const own = sourcesAt(index)
+      const sources = own?.length && segments[index - 2]?.role === "assistant" && key(sourcesAt(index - 2)) === key(own) ? undefined : own
       return <PersonalReply segment={segment} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
     }
     return (
@@ -619,7 +674,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
-      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: "calc(var(--composer-overlay, 0px) + 32px)" }}>
+      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` }}>
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={onLoadEarlier} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
           {visibleRows.map((row) => {
@@ -628,7 +683,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn}>
                 <ErrorBoundary resetKey={row.segment.id}>
                   <div className="noa-turn-item noa-virtual-turn">
-                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-4 pt-2 text-center font-ui text-caption leading-4 text-[var(--text-tertiary)]">{formatTimeDivider(at)}</time>}
+                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-[12px] leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
                     {renderSegment(row.segment, row.index)}
                   </div>
                 </ErrorBoundary>
@@ -656,7 +711,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       </div>
 
     </div>
-      <MessageRail key={sessionId ?? "new"} items={railItems} activeIds={activeRailIds} sessionId={sessionId} onJump={scrollToSegment} visible={showRail} />
+      {!personalMode && <MessageRail key={sessionId ?? "new"} items={railItems} activeIds={activeRailIds} sessionId={sessionId} onJump={scrollToSegment} visible={showRail} />}
       {/* Scroll-to-bottom: a 32px round button that fades rather than mounts. */}
       <button
         type="button"
@@ -762,15 +817,21 @@ function VirtualTurnRow({ id, top, observe, children }: {
   )
 }
 
-function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number, pendingReplies: ReadonlySet<string>): TurnLayoutRow[] {
+// Personal chats keep messages from one side close together and leave more room where the speaker changes.
+function personalTurnGap(previous: Segment, next: Segment): number {
+  return previous.role === next.role ? 4 : 16
+}
+
+function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number | ((previous: Segment, next: Segment) => number), pendingReplies: ReadonlySet<string>): TurnLayoutRow[] {
   let top = 0
   const rows: TurnLayoutRow[] = []
   for (const [index, segment] of segments.entries()) {
     // Unpublished replies have no row or gap. Measuring an empty row would move the pinned viewport twice.
     if (pendingReplies.has(segment.id)) continue
+    const previous = rows.at(-1)
+    if (previous) top += previous.height + (typeof gap === "number" ? gap : gap(previous.segment, segment))
     const height = heights.get(segment.id) ?? ESTIMATED_TURN_HEIGHT
     rows.push({ segment, index, top, height })
-    top += height + gap
   }
   return rows
 }
@@ -907,7 +968,7 @@ function personalTimeDividers(segments: Segment[], hasOlderMessages: boolean, pe
     const knownTimes = times.filter((at): at is number => at !== undefined && Number.isFinite(at))
     const first = knownTimes[0]
     if (first === undefined) continue
-    if (previous === undefined ? !hasOlderMessages : first - previous >= 5 * 60_000 || new Date(first).toDateString() !== new Date(previous).toDateString()) {
+    if (previous === undefined ? !hasOlderMessages : first - previous > 30 * 60_000 || new Date(first).toDateString() !== new Date(previous).toDateString()) {
       dividers.set(segment.id, first)
     }
     previous = knownTimes.at(-1)
@@ -952,7 +1013,7 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, source
     const text = messages.join("\n\n")
     items.push(
       <div key={items.length} data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
-        <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1.5">
+        <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
           {messages.map((message, index) => (
             <div key={index} className="noa-personal-received noa-response-text">
               {contextCardFor(message) ?? <Markdown text={message} />}
@@ -977,7 +1038,7 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, source
   }
   addMessageGroup()
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5">
+    <div className="flex min-w-0 flex-col items-start gap-1">
       {items}
       {receipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt} /></div>}
       {segment.error && <AssistantError text={segment.error} />}
@@ -1403,7 +1464,7 @@ function relayed(text: string): { kind: "activity"; lines: { title?: string; id?
   }
 }
 
-export function UserBubble({ text, joinAbove, joinBelow }: { text: string; joinAbove?: boolean; joinBelow?: boolean }) {
+export function UserBubble({ text }: { text: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const fontRef = useRef<HTMLSpanElement>(null)
   const [long, setLong] = useState(false)
@@ -1426,8 +1487,6 @@ export function UserBubble({ text, joinAbove, joinBelow }: { text: string; joinA
     <div
       ref={ref}
       data-user-message-bubble=""
-      data-join-above={joinAbove || undefined}
-      data-join-below={joinBelow || undefined}
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>
