@@ -472,6 +472,7 @@ window.runVisualChecks = async () => {
     {panel("visual-code", "Highlighted code", <Markdown text={code} />)}
     {panel("visual-prose", "Text, table, formula and references", <Markdown text={"### Conversation rendering\n\nReadable **strong text**, `inline code`, [a reference](https://example.com), and \\(x^2 + y^2\\).\n\n> A quoted observation.\n\n| State | Result |\n| --- | --- |\n| Completed | No animation |\n| Background | Still running |\n\n- First item\n- Second item"} />)}
     {panel("visual-approval", "Pending edit approval", <PermissionCard permission={permission} onAnswer={() => { approvalAnswers++ }} />)}
+    {panel("visual-approval-fields", "Pending approval with fields", <PermissionCard permission={{ requestId: "visual-fields", toolName: "Personal Agent", title: "Delete this scheduled task?", input: { name: "Weekday morning briefing", id: "6dd41acd-7e86-42ef-bee3-d1d7587fde3d", content: "Summarize my calendar\nand unread mail" }, suggestions: [{ destination: "session" }] }} onAnswer={() => {}} />)}
     {panel("visual-diagram", "Theme-aware diagram", <Markdown text={"```mermaid\ngraph LR\nA[Protocol event] --> B[State] --> C[Rendered message]\n```"} />)}
     {panel("visual-file", "File viewer", <div className="noa-panel-body" style={{ maxHeight: 200 }}><CodeView path="a.ts" content={"// Syntax should remain readable\nconst pattern = /conversation/gi;\nconst title = 'Rendering';\nfunction render(value: number) { return value + 42 }"} /></div>)}
   </div></>)

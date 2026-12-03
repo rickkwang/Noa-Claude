@@ -1957,6 +1957,16 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 [data-approval-diff-preview] .noa-code-sign { display: block !important; }
 [data-approval-diff-preview] .noa-code-view.is-diff .noa-code-line code { padding-left: 0; }
 .noa-approval-button { height: 28px; padding: 0 8px; border-radius: 999px; font-size: var(--text-chat-sm); line-height: 18px; white-space: nowrap; }
+.noa-tool-approval { gap: 12px; padding: 12px; border-radius: 12px; background: var(--bg-card); box-shadow: 0 0 0 .5px var(--border-strong); }
+.noa-tool-approval-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 16px; margin: 0; font-size: var(--text-chat-sm); line-height: 20px; }
+.noa-tool-approval-fields dt { color: var(--sidebar-text-muted); }
+.noa-tool-approval-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text-primary); }
+.noa-tool-approval-disclosure > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: var(--text-secondary); }
+.noa-tool-approval-disclosure > summary::-webkit-details-marker { display: none; }
+.noa-tool-approval-disclosure > summary:hover { color: var(--text-primary); }
+.noa-tool-approval-disclosure > summary svg { transition: transform 120ms ease; }
+.noa-tool-approval-disclosure[open] > summary svg { transform: rotate(90deg); }
+.noa-tool-approval-block { margin: 0; overflow: auto; border-radius: 8px; background: var(--fill-hover); padding: 8px 12px; color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--code-font-size); line-height: max(1.5em, 20px); white-space: pre-wrap; overflow-wrap: anywhere; }
 .noa-code-block { border-color: var(--border-light); background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
 @supports (corner-shape: superellipse(1.1)) {
   .noa-code-block { corner-shape: superellipse(1.1); }

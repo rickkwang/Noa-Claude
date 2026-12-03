@@ -4,7 +4,7 @@ import { createPatch } from "diff"
 import { toolDiffStats } from "../agent/toolActivity"
 import { MiddlePath } from "./TurnDiffCard"
 import CodeView from "./CodeView"
-import { ChevronDown, X } from "../lib/icons"
+import { ChevronDown, ChevronRight, X } from "../lib/icons"
 import { Markdown } from "./Markdown"
 
 export interface QuestionDraft {
@@ -18,9 +18,6 @@ interface PermissionCardProps {
   permission: Permission
   onAnswer: (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>) => void
 }
-
-const button =
-  "noa-approval-button noa-press min-w-16 text-center border border-[var(--border-default)]"
 
 export function permissionRememberLabel(suggestions: unknown[]): string {
   const destinations = suggestions.flatMap((suggestion) =>
@@ -114,42 +111,37 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
           answer(false, false)
         }
       }}
-      className="noa-approval-card flex min-w-0 flex-col overflow-hidden shrink-0 rounded-3xl border border-[var(--border-default)] font-ui text-[var(--text-primary)]"
+      className="noa-tool-approval flex min-w-0 shrink-0 flex-col overflow-hidden font-ui text-[var(--text-primary)]"
     >
-      <div className="flex min-h-0 min-w-0 shrink-0 flex-col gap-2 px-4 pt-4 pb-3">
+      <div className="flex min-h-0 min-w-0 shrink-0 flex-col gap-2">
         <div className="min-w-0" role="alert" aria-atomic="true">
           <h3 className="m-0 break-words text-[length:var(--font-text-md-size)] font-medium leading-5">
             {permission.title ?? `Allow ${permission.toolName}?`}
           </h3>
           {description && <p className="m-0 mt-0.5 text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]">{description}</p>}
         </div>
-        {permission.decisionReason && (
-          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-[length:var(--font-text-md-size)]">
-            <dt className="text-[var(--sidebar-text-muted)]">Reason</dt>
-            <dd className="m-0 min-w-0 break-words">{permission.decisionReason}</dd>
-          </dl>
-        )}
-        {!!properties.length && (
-          <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[length:var(--font-text-md-size)]">
+        {(permission.decisionReason || !!properties.length) && (
+          <dl className="noa-tool-approval-fields">
+            {permission.decisionReason && <><dt>Reason</dt><dd>{permission.decisionReason}</dd></>}
             {properties.map(([key, value]) => {
               const targetSummary = key === "target" ? describeBrowserTarget(value) : undefined
               const shortInlineContent = key === "content" && typeof value === "string" && value.length <= 120 && !value.includes("\n")
               return (
                 <div key={key} className="contents">
-                  <dt className="text-[var(--sidebar-text-muted)]">{fieldLabel(key)}</dt>
-                  <dd className="m-0 min-w-0 break-words">
+                  <dt>{fieldLabel(key)}</dt>
+                  <dd>
                     {targetSummary ? (
                       <>
                         <span>{targetSummary}</span>
-                        <details className="mt-0.5 text-caption text-[var(--sidebar-text-muted)]">
-                          <summary className="cursor-pointer hover:text-[var(--text-primary)]">Element details</summary>
-                          <pre className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--code-font-size)] leading-[max(1.5em,20px)] text-[var(--text-secondary)]">{formatValue(value)}</pre>
+                        <details className="noa-tool-approval-disclosure">
+                          <summary>Element details<ChevronRight size={12} aria-hidden="true" /></summary>
+                          <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
                         </details>
                       </>
                     ) : (!shortInlineContent && key === "content") || typeof value === "object" || String(value).length > 120 ? (
-                      <details>
-                        <summary className="cursor-pointer break-words">{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}</summary>
-                        <pre className="m-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--code-font-size)] leading-[max(1.5em,20px)]">{formatValue(value)}</pre>
+                      <details className="noa-tool-approval-disclosure">
+                        <summary>{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}<ChevronRight size={12} aria-hidden="true" /></summary>
+                        <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
                       </details>
                     ) : formatValue(value)}
                   </dd>
@@ -160,12 +152,10 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         )}
       </div>
       {command && (
-        <div className="mx-3 overflow-hidden rounded-md bg-[var(--fill-hover)]">
-          <pre className="m-0 max-h-80 overflow-auto p-2 font-mono text-[length:var(--code-font-size)] font-medium leading-[max(1.5em,20px)] whitespace-pre-wrap break-words text-[var(--text-secondary)]">{command}</pre>
-        </div>
+        <pre className="noa-tool-approval-block max-h-80">{command}</pre>
       )}
       {file && !edit && (
-        <div className="mx-3 flex items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-page)] px-2.5 py-2 text-caption">
+        <div className="flex items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-page)] px-2.5 py-2 text-caption">
           <span className="text-[var(--sidebar-text-muted)]">File</span>
           <span className="min-w-0 truncate text-right text-[var(--text-secondary)]" title={file}>{file}</span>
         </div>
@@ -177,7 +167,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
       ) : null}
       {edit && <EditApprovalPreview file={file ?? "Proposed changes"} oldText={permission.input.old_string as string} newText={permission.input.new_string as string} />}
 
-      <div className="flex shrink-0 justify-end gap-2 px-4 pt-2 pb-4">
+      <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 self-end">
         <button
           type="button"
           disabled={!!submitting}
@@ -194,7 +184,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}
-            className={`noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] hover:opacity-80 disabled:opacity-40 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : ""}`}
+            className={`noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] flex-1 hover:opacity-80 disabled:opacity-40 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : ""}`}
           >
             {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : (isBrowserTakeover ? "Done, continue" : "Allow once")}
           </button>
@@ -291,7 +281,7 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
     setOpen(false)
   }
   const counts = stats && <span className="noa-turn-diff-stats"><span className="is-added">+{stats.additions}</span><span className="is-removed">-{stats.deletions}</span></span>
-  return <div className="px-4 py-2">
+  return <div>
     <div className="noa-turn-diff-card">
       <button ref={trigger} type="button" className="flex w-full min-w-0 items-center gap-2 p-1.5 text-left text-body hover:bg-[var(--fill-hover)]"
         aria-label={`Preview proposed changes to ${file}`} aria-expanded={open} aria-controls={open ? id : undefined} disabled={!stats}
@@ -318,6 +308,7 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
 // Tool input keys as words: "replace_all" → "Replace all", "dueIso" → "Due".
 function fieldLabel(key: string): string {
   const words = key.replace(/Iso$/, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase()
+  if (words === "id") return "ID"
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
