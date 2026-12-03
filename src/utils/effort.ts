@@ -542,7 +542,7 @@ const OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT: OpusDefaultEffortConfig = {
   enabled: true,
   dialogTitle: 'Choose the default effort for Opus',
   dialogDescription:
-    'Effort determines how long Noa Claude thinks for when completing your task. Opus 5.5 defaults to medium effort; earlier Opus models default to high. You can raise it (high, xhigh, max) when you want stronger reasoning or lower it when you want faster responses or lower usage.',
+    'Effort determines how long Noa Claude thinks for when completing your task. Opus 5.5 defaults to medium effort; earlier Opus models default to high or xhigh. You can raise it (high, xhigh, max) when you want stronger reasoning or lower it when you want faster responses or lower usage.',
 }
 
 export function getOpusDefaultEffortConfig(): OpusDefaultEffortConfig {
