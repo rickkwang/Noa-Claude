@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -5,7 +6,7 @@ import { join } from "node:path"
 import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
-import { enabledMacTools, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
+import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
 import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
 import { listSchedules, markPersonalRunUnread, markScheduleSeen } from "../server/schedule"
@@ -394,5 +395,161 @@ describe("personalConnectors & personalMac", () => {
     const listing = await searchPersonalChats(mainId, {})
     expect(listing).toContain("Plan weekend hike")
     expect(listing).toContain("Mount Tam")
+  })
+
+  test("messages connector defaults off and gates read/send tools cleanly", () => {
+    const initial = getPersonalConnectorsState()
+    expect(initial.mac.messages).toEqual({ read: "off", send: "off", allowedActions: [] })
+    const initialTools = enabledMacTools(initial.mac, "darwin").map((t) => t.name)
+    expect(initialTools).not.toContain("mac_messages_list_chats")
+    expect(initialTools).not.toContain("mac_messages_send")
+
+    expect(personalConnectorsAction({ action: "set-mac", connector: "messages", patch: { read: "allow", send: "ask" } }).status).toBe(200)
+    const updated = getPersonalConnectorsState().mac
+    expect(updated.messages).toEqual({ read: "allow", send: "ask", allowedActions: [] })
+
+    const darwinTools = enabledMacTools(updated, "darwin").map((t) => t.name)
+    expect(darwinTools).toContain("mac_messages_list_chats")
+    expect(darwinTools).toContain("mac_messages_read")
+    expect(darwinTools).toContain("mac_messages_search")
+    expect(darwinTools).toContain("mac_messages_send")
+    expect(enabledMacTools(updated, "linux").map((t) => t.name)).not.toContain("mac_messages_list_chats")
+
+    const offPrompt = buildMacPrompt(initial.mac, "darwin")
+    expect(offPrompt).toContain("Supported but currently off in Profile → Connectors:")
+    expect(offPrompt).toContain("Apple Messages (iMessage/SMS)")
+    expect(offPrompt).toContain("Full Disk Access")
+
+    const onPrompt = buildMacPrompt(updated, "darwin")
+    expect(onPrompt).toContain("- Apple Messages (iMessage/SMS) (read, send")
+    expect(onPrompt).toContain("mac_contacts_search")
+  })
+
+  test("decodeAttributedBody and appleDateToIso decode Ventura+ typedstream blobs and timestamps", () => {
+    const makeTypedStream = (text: string) => {
+      const bytes = Buffer.from(text, "utf8")
+      const header = Buffer.concat([Buffer.from("streamtyped\x00NSString\x01\x94\x84\x01+", "binary")])
+      const lenBuf = bytes.length < 0x80
+        ? Buffer.from([bytes.length])
+        : Buffer.concat([Buffer.from([0x81]), Buffer.from([bytes.length & 0xff, (bytes.length >> 8) & 0xff])])
+      return Buffer.concat([header, lenBuf, bytes, Buffer.from("\x86\x84\x02", "binary")])
+    }
+
+    expect(decodeAttributedBody(makeTypedStream("See you at 7pm!"))).toBe("See you at 7pm!")
+    expect(decodeAttributedBody(makeTypedStream("晚上一起吃饭 🍜\uFFFC"))).toBe("晚上一起吃饭 🍜")
+    const longText = "A".repeat(160)
+    expect(decodeAttributedBody(makeTypedStream(longText))).toBe(longText)
+    expect(decodeAttributedBody(Buffer.from("not-a-typedstream"))).toBe("")
+
+    // 2026-01-01T00:00:00.000Z in Apple epoch seconds (25 years = 788918400s)
+    expect(appleDateToIso(788_918_400)).toBe("2026-01-01T00:00:00.000Z")
+    expect(appleDateToIso(788_918_400_000_000_000)).toBe("2026-01-01T00:00:00.000Z")
+  })
+
+  test("messagesListChats, messagesRead, and messagesSearch query chat.db including attributedBody", () => {
+    const dbPath = join(tempRoot, "chat.db")
+    const db = new Database(dbPath)
+    db.exec(`
+      CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT, service TEXT);
+      CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, chat_identifier TEXT, display_name TEXT, service_name TEXT);
+      CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB, handle_id INTEGER, date INTEGER, is_from_me INTEGER, associated_message_type INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0, date_retracted INTEGER DEFAULT 0, balloon_bundle_id TEXT DEFAULT '');
+      CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
+      CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER, message_date INTEGER);
+      CREATE TABLE attachment (ROWID INTEGER PRIMARY KEY, filename TEXT, mime_type TEXT, transfer_name TEXT);
+      CREATE TABLE message_attachment_join (message_id INTEGER, attachment_id INTEGER);
+    `)
+
+    const makeBlob = (text: string) => {
+      const bytes = Buffer.from(text, "utf8")
+      return Buffer.concat([Buffer.from("streamtyped\x00NSString\x01\x94\x84\x01+", "binary"), Buffer.from([bytes.length]), bytes])
+    }
+
+    const t1 = 788_918_400_000_000_000
+    const t2 = 788_918_460_000_000_000
+    const t3 = 788_918_520_000_000_000
+
+    db.query("INSERT INTO handle (ROWID, id, service) VALUES (1, '+15551112222', 'iMessage'), (2, 'bob@example.com', 'iMessage')").run()
+    db.query("INSERT INTO chat (ROWID, guid, chat_identifier, display_name, service_name) VALUES (1, 'iMessage;-;+15551112222', '+15551112222', '', 'iMessage'), (2, 'iMessage;+;chat99', 'chat99', 'Weekend Trip', 'iMessage')").run()
+    db.query("INSERT INTO chat_handle_join VALUES (1, 1), (2, 1), (2, 2)").run()
+
+    db.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, associated_message_type) VALUES (1, 'm1', 'Hey, dinner tonight?', NULL, 1, ?, 0, 0)").run(t1)
+    db.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, associated_message_type) VALUES (2, 'm2', NULL, ?, 0, ?, 1, 0)").run(makeBlob("Sure, sushi at 7!"), t2)
+    // Tapback reaction should be filtered out
+    db.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, associated_message_type) VALUES (3, 'm3', 'Liked \"Sure, sushi at 7!\"', NULL, 1, ?, 0, 2001)").run(t2 + 1_000_000_000)
+    db.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, associated_message_type) VALUES (4, 'm4', NULL, ?, 2, ?, 0, 0)").run(makeBlob("Booked the Tahoe cabin"), t3)
+    db.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, associated_message_type) VALUES (5, 'm5', 'Bringing ski gear', NULL, 0, ?, 1, 0)").run(t3 + 1_000_000_000)
+    db.query("INSERT INTO chat_message_join VALUES (1, 1, ?), (1, 2, ?), (1, 3, ?), (2, 4, ?), (2, 5, ?)").run(t1, t2, t2 + 1_000_000_000, t3, t3 + 1_000_000_000)
+    db.query("INSERT INTO attachment (ROWID, filename, mime_type, transfer_name) VALUES (1, '~/Library/Messages/Attachments/menu.png', 'image/png', 'menu.png')").run()
+    db.query("INSERT INTO message_attachment_join VALUES (1, 1)").run()
+    db.close()
+
+    const chats = messagesListChats({}, dbPath)
+    expect(chats.count).toBe(2)
+    expect(chats.chats[0]?.chatId).toBe("iMessage;+;chat99")
+    expect(chats.chats[0]?.isGroup).toBe(true)
+    expect(chats.chats[0]?.lastMessage).toBe("Bringing ski gear")
+    expect(chats.chats[1]?.lastMessage).toBe("Sure, sushi at 7!")
+
+    const filtered = messagesListChats({ query: "weekend" }, dbPath)
+    expect(filtered.count).toBe(1)
+    expect(filtered.chats[0]?.displayName).toBe("Weekend Trip")
+
+    const read = messagesRead({ chatId: "iMessage;-;+15551112222" }, dbPath)
+    expect(read.count).toBe(2)
+    expect(read.messages[0]).toMatchObject({ sender: "+15551112222", fromMe: false, text: "Hey, dinner tonight?", attachments: ["menu.png"] })
+    expect(read.messages[1]).toMatchObject({ sender: "me", fromMe: true, text: "Sure, sushi at 7!" })
+
+    // Reading by handle stays scoped to the 1:1 chat and does not mix in group chats.
+    const readByHandle = messagesRead({ handle: "+15551112222" }, dbPath)
+    expect(readByHandle.count).toBe(2)
+    expect(readByHandle.messages.every((m) => m.chatId === "iMessage;-;+15551112222")).toBe(true)
+
+    const search = messagesSearch({ query: "sushi" }, dbPath)
+    expect(search.count).toBe(1)
+    expect(search.matches[0]?.text).toBe("Sure, sushi at 7!")
+
+    // Searching by handle includes messages you sent (handle_id = 0) in group chats with that participant.
+    const searchSentInGroup = messagesSearch({ handle: "bob@example.com", query: "ski gear" }, dbPath)
+    expect(searchSentInGroup.count).toBe(1)
+    expect(searchSentInGroup.matches[0]).toMatchObject({ fromMe: true, chatId: "iMessage;+;chat99" })
+
+    // System events (item_type != 0) are filtered out; retracted & app-card messages are annotated.
+    const db2 = new Database(dbPath)
+    db2.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, item_type) VALUES (6, 'm6', NULL, NULL, 1, ?, 0, 1)").run(t3 + 2_000_000_000)
+    db2.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, date_retracted) VALUES (7, 'm7', NULL, NULL, 1, ?, 0, ?)").run(t3 + 3_000_000_000, t3 + 3_500_000_000)
+    db2.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, balloon_bundle_id) VALUES (8, 'm8', NULL, NULL, 1, ?, 0, 'com.apple.findmy.FindMyMessagesApp')").run(t3 + 4_000_000_000)
+    db2.query("INSERT INTO chat_message_join VALUES (1, 6, ?), (1, 7, ?), (1, 8, ?)").run(t3 + 2_000_000_000, t3 + 3_000_000_000, t3 + 4_000_000_000)
+    db2.close()
+
+    const readAnnotated = messagesRead({ chatId: "iMessage;-;+15551112222" }, dbPath)
+    expect(readAnnotated.count).toBe(4) // m1, m2, m7, m8 (m3 tapback & m6 system event excluded)
+    expect(readAnnotated.messages[2]).toMatchObject({ id: "7", retracted: true, note: "unsent/retracted message" })
+    expect(readAnnotated.messages[3]).toMatchObject({ id: "8", app: "com.apple.findmy.FindMyMessagesApp", note: "app/card message (com.apple.findmy.FindMyMessagesApp)" })
+  })
+
+  test("decodeAttributedBody decodes NSKeyedArchiver bplist00 payloads without subprocesses", () => {
+    if (process.platform !== "darwin") return
+    for (const sample of ["Short ASCII", "Hello from bplist 晚上见 🍜", "Long message ".repeat(20).trim()]) {
+      const json = JSON.stringify({ $objects: ["$null", { "NS.string": `${sample}\uFFFC` }] })
+      const proc = Bun.spawnSync(["plutil", "-convert", "binary1", "-o", "-", "-"], {
+        stdin: Buffer.from(json, "utf8"),
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      expect(proc.exitCode).toBe(0)
+      expect(decodeAttributedBody(proc.stdout)).toBe(sample)
+    }
+    expect(decodeAttributedBody(Buffer.from("bplist00corrupted"))).toBe("")
+  })
+
+  test("Apple Messages send AppleScripts compile cleanly with osacompile on macOS", () => {
+    if (process.platform !== "darwin") return
+    for (const byChatId of [true, false]) {
+      const proc = Bun.spawnSync(["osacompile", "-o", "/dev/null", "-e", buildMessagesSendScript(byChatId)], {
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      expect(proc.exitCode, new TextDecoder().decode(proc.stderr)).toBe(0)
+    }
   })
 })

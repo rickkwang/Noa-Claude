@@ -1,5 +1,7 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
+import { Database } from "bun:sqlite"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
@@ -222,6 +224,59 @@ const TOOL_DEFS: Record<string, ToolDef> = {
       required: ["body"],
     },
   },
+  mac_messages_list_chats: {
+    name: "mac_messages_list_chats",
+    description: "List recent Apple Messages (iMessage/SMS) conversations with chatId, display name, participants, and latest message snippet. Requires Full Disk Access.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Optional case-insensitive filter matching display name, chat identifier, or participant phone/email" },
+        limit: { type: "number", description: "Maximum chats to return (default 20, max 50)" },
+      },
+    },
+  },
+  mac_messages_read: {
+    name: "mac_messages_read",
+    description: "Read recent messages from an Apple Messages (iMessage/SMS) conversation by chatId (preferred, from mac_messages_list_chats) or participant handle (phone/email).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chatId: { type: "string", description: "Chat guid returned by mac_messages_list_chats (preferred; works for both 1:1 and group chats)" },
+        handle: { type: "string", description: "Participant phone number or Apple ID email (fallback when chatId is omitted)" },
+        daysBack: { type: "number", description: "Optional number of recent days to include (max 365)" },
+        limit: { type: "number", description: "Maximum messages to return (default 30, max 100)" },
+      },
+    },
+  },
+  mac_messages_search: {
+    name: "mac_messages_search",
+    description: "Search Apple Messages (iMessage/SMS) history by keyword across conversations (including macOS Ventura+ attributedBody text).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Case-insensitive keyword or phrase to search for" },
+        chatId: { type: "string", description: "Optional chat guid to restrict search to one conversation" },
+        handle: { type: "string", description: "Optional participant phone/email to restrict search to" },
+        daysBack: { type: "number", description: "Optional number of recent days to search (max 365)" },
+        limit: { type: "number", description: "Maximum matching messages to return (default 20, max 50)" },
+      },
+      required: ["query"],
+    },
+  },
+  mac_messages_send: {
+    name: "mac_messages_send",
+    description: "Send an iMessage or SMS via Apple Messages. Always confirm the recipient and exact message text with the user before sending.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        chatId: { type: "string", description: "Existing chat guid from mac_messages_list_chats (preferred; supports both 1:1 and group chats)" },
+        to: { type: "string", description: "Recipient phone number or Apple ID email for a 1:1 chat (used when chatId is omitted)" },
+        text: { type: "string", description: "Plaintext message body to send" },
+        service: { enum: ["iMessage", "SMS"], description: "Service type when sending by 'to' without chatId (default iMessage)" },
+      },
+      required: ["text"],
+    },
+  },
   mac_contacts_search: {
     name: "mac_contacts_search",
     description: "Search people in Apple Contacts by name, email, phone number, or organization.",
@@ -289,6 +344,10 @@ const TOOL_ACCESS: Record<string, [keyof MacConnectorConfig, "read" | "write", s
   mac_mail_list: ["mail", "read", "Read your mail?"],
   mac_mail_read: ["mail", "read", "Read an email?"],
   mac_mail_draft: ["mail", "write", "Create an unsent Apple Mail draft?"],
+  mac_messages_list_chats: ["messages", "read", "List your Messages chats?"],
+  mac_messages_read: ["messages", "read", "Read your Messages?"],
+  mac_messages_search: ["messages", "read", "Search your Messages?"],
+  mac_messages_send: ["messages", "write", "Send a message via Apple Messages?"],
   mac_contacts_search: ["contacts", "read", "Search your contacts?"],
   obsidian_search: ["obsidian", "read", "Search your Obsidian vault?"],
   obsidian_read: ["obsidian", "read", "Read an Obsidian note?"],
@@ -298,7 +357,12 @@ const TOOL_ACCESS: Record<string, [keyof MacConnectorConfig, "read" | "write", s
 function toolAccess(cfg: MacConnectorConfig, name: string) {
   const [connector, kind] = TOOL_ACCESS[name]!
   const entry = cfg[connector]
-  return kind === "read" ? entry.read : "draft" in entry ? entry.draft : "write" in entry ? entry.write : "off"
+  return kind === "read"
+    ? entry.read
+    : "draft" in entry ? entry.draft
+    : "send" in entry ? entry.send
+    : "write" in entry ? entry.write
+    : "off"
 }
 
 export function enabledMacTools(cfg: MacConnectorConfig, platform = process.platform): ToolDef[] {
@@ -309,23 +373,33 @@ export function enabledMacTools(cfg: MacConnectorConfig, platform = process.plat
   }).map((name) => TOOL_DEFS[name]!)
 }
 
-function buildMacPrompt(cfg: MacConnectorConfig): string {
-  const names = new Set(enabledMacTools(cfg).map((tool) => tool.name))
-  const apps: [string, string[], [string, string][]][] = [
-    ["Apple Calendar", ["mac_calendar_list_events"], [["mac_calendar_create_event", "create/update/delete"]]],
-    ["Apple Reminders", ["mac_reminders_list"], [["mac_reminders_create", "create/update/complete"]]],
-    ["Apple Notes", ["mac_notes_search"], [["mac_notes_create", "create/append"]]],
-    ["Apple Mail", ["mac_mail_list"], [["mac_mail_draft", "draft/reply only — never auto-send"]]],
-    ["Apple Contacts", ["mac_contacts_search"], []],
-    ["Obsidian Vault", ["obsidian_search"], [["obsidian_write", "write"]]],
+export function buildMacPrompt(cfg: MacConnectorConfig, platform = process.platform): string {
+  const names = new Set(enabledMacTools(cfg, platform).map((tool) => tool.name))
+  const apps: [string, boolean, string[], [string, string][]][] = [
+    ["Apple Calendar", platform === "darwin", ["mac_calendar_list_events"], [["mac_calendar_create_event", "create/update/delete"]]],
+    ["Apple Reminders", platform === "darwin", ["mac_reminders_list"], [["mac_reminders_create", "create/update/complete"]]],
+    ["Apple Notes", platform === "darwin", ["mac_notes_search"], [["mac_notes_create", "create/append"]]],
+    ["Apple Mail", platform === "darwin", ["mac_mail_list"], [["mac_mail_draft", "draft/reply only — never auto-send"]]],
+    ["Apple Messages (iMessage/SMS)", platform === "darwin", ["mac_messages_list_chats"], [["mac_messages_send", "send — always confirm recipient and exact message first"]]],
+    ["Apple Contacts", platform === "darwin", ["mac_contacts_search"], []],
+    ["Obsidian Vault", true, ["obsidian_search"], [["obsidian_write", "write"]]],
   ]
   const lines = ["# Connected Local Apps (personal_mac)"]
-  for (const [title, reads, writes] of apps) {
+  const offApps: string[] = []
+  for (const [title, supported, reads, writes] of apps) {
+    if (!supported) continue
     const parts = [...(reads.some((name) => names.has(name)) ? ["read"] : []), ...writes.filter(([name]) => names.has(name)).map(([, label]) => label)]
     if (parts.length) lines.push(`- ${title} (${parts.join(", ")})`)
+    else offApps.push(title)
+  }
+  if (offApps.length) {
+    lines.push(`Supported but currently off in Profile → Connectors: ${offApps.join(", ")}.`)
+  }
+  if (names.has("mac_messages_list_chats")) {
+    lines.push("For Apple Messages, 1:1 chats store phone numbers or emails rather than contact names — if looking up a person by name finds no chat, check mac_contacts_search (if enabled) or ask for their phone/email.")
   }
   lines.push("The app asks the user for approval itself when a setting requires it. Still confirm details in chat before creating or changing anything the user did not clearly ask for.")
-  lines.push("Reach these apps only through these tools, never with shell commands or scripts. If an action you need is missing, tell the user they can turn it on in Profile → Connectors; don't look for another way in.")
+  lines.push("Reach these apps only through these tools, never with shell commands or scripts. If the user asks for an app or action that is currently off (such as Apple Messages / iMessage, Mail, Contacts, or Obsidian), do not say you cannot access it — concisely tell them which connector and permission to turn on in Profile → Connectors (and for Messages reading, note that Full Disk Access is also needed in macOS System Settings); don't look for another way in.")
   return lines.join("\n")
 }
 
@@ -1181,6 +1255,515 @@ end run`
   }
 }
 
+const APPLE_EPOCH_OFFSET_SEC = 978_307_200
+const MAX_MESSAGE_SEND_CHARS = 4_000
+const MAX_MESSAGES_SEARCH_SCAN = 5_000
+const NS_STRING_MARKERS = [Buffer.from("NSString"), Buffer.from("NSMutableString")]
+const BPLIST_HEADER = Buffer.from("bplist00")
+const TYPEDSTREAM_END = Buffer.from([0x86, 0x84])
+const NON_TAPBACK_FILTER = "(m.associated_message_type IS NULL OR m.associated_message_type < 2000 OR m.associated_message_type > 3006)"
+
+export function appleDateToIso(raw: number | bigint | null | undefined): string {
+  const n = typeof raw === "bigint" ? Number(raw) : typeof raw === "number" ? raw : 0
+  if (!Number.isFinite(n) || n <= 0) return ""
+  const seconds = n > 1e12 ? n / 1e9 : n
+  return new Date((seconds + APPLE_EPOCH_OFFSET_SEC) * 1000).toISOString()
+}
+
+function readUIntBE(buf: Buffer, offset: number, size: number): number {
+  let value = 0
+  for (let i = 0; i < size; i++) value = value * 256 + buf[offset + i]!
+  return value
+}
+
+// Pure-JS binary plist (bplist00) extractor for NSKeyedArchiver NS.string entries — zero subprocesses.
+function decodeKeyedArchiverPlist(buf: Buffer): string {
+  if (buf.length < 40) return ""
+  const trailer = buf.length - 32
+  const offsetSize = buf[trailer + 6]!
+  const refSize = buf[trailer + 7]!
+  if (![1, 2, 4, 8].includes(offsetSize) || ![1, 2, 4, 8].includes(refSize)) return ""
+  const numObjects = readUIntBE(buf, trailer + 8, 8)
+  const offsetTableStart = readUIntBE(buf, trailer + 24, 8)
+  if (!Number.isSafeInteger(numObjects) || numObjects <= 0 || numObjects > 100_000) return ""
+  if (offsetTableStart < 8 || offsetTableStart + numObjects * offsetSize > trailer) return ""
+
+  const offsetOf = (idx: number): number => {
+    if (idx < 0 || idx >= numObjects) return -1
+    const off = readUIntBE(buf, offsetTableStart + idx * offsetSize, offsetSize)
+    return off >= 8 && off < offsetTableStart ? off : -1
+  }
+
+  const readCount = (off: number, info: number): { count: number; dataStart: number } | null => {
+    if (info < 0x0f) return { count: info, dataStart: off + 1 }
+    if (off + 2 > offsetTableStart) return null
+    const sizeMarker = buf[off + 1]!
+    if ((sizeMarker >> 4) !== 0x1) return null
+    const intBytes = 1 << (sizeMarker & 0x0f)
+    if (intBytes > 8 || off + 2 + intBytes > offsetTableStart) return null
+    return { count: readUIntBE(buf, off + 2, intBytes), dataStart: off + 2 + intBytes }
+  }
+
+  const readStringAt = (idx: number): string | null => {
+    const off = offsetOf(idx)
+    if (off === -1) return null
+    const marker = buf[off]!
+    const type = marker >> 4
+    if (type !== 0x5 && type !== 0x6) return null
+    const lenInfo = readCount(off, marker & 0x0f)
+    if (!lenInfo) return null
+    const byteLen = type === 0x6 ? lenInfo.count * 2 : lenInfo.count
+    if (lenInfo.dataStart + byteLen > offsetTableStart) return null
+    if (type === 0x5) return buf.subarray(lenInfo.dataStart, lenInfo.dataStart + byteLen).toString("latin1")
+    // UTF-16BE -> swap pairs to decode via Node/Bun utf16le
+    const swapped = Buffer.allocUnsafe(byteLen)
+    for (let i = 0; i < byteLen; i += 2) {
+      swapped[i] = buf[lenInfo.dataStart + i + 1]!
+      swapped[i + 1] = buf[lenInfo.dataStart + i]!
+    }
+    return swapped.toString("utf16le")
+  }
+
+  for (let i = 0; i < numObjects; i++) {
+    const off = offsetOf(i)
+    if (off === -1) continue
+    const marker = buf[off]!
+    if ((marker >> 4) !== 0xd) continue // Dictionary
+    const countInfo = readCount(off, marker & 0x0f)
+    if (!countInfo) continue
+    const { count, dataStart } = countInfo
+    if (dataStart + count * 2 * refSize > offsetTableStart) continue
+    for (let k = 0; k < count; k++) {
+      const keyRef = readUIntBE(buf, dataStart + k * refSize, refSize)
+      if (readStringAt(keyRef) !== "NS.string") continue
+      const valRef = readUIntBE(buf, dataStart + (count + k) * refSize, refSize)
+      const val = readStringAt(valRef)
+      if (val) {
+        const clean = val.replace(/\uFFFC/g, "").trim()
+        if (clean) return clean
+      }
+    }
+  }
+  return ""
+}
+
+// macOS Ventura+ stores many message bodies as an NSAttributedString typedstream (or NSKeyedArchiver bplist) in attributedBody.
+export function decodeAttributedBody(blob: Uint8Array | Buffer | null | undefined): string {
+  if (!blob || !blob.length) return ""
+  const buf = Buffer.isBuffer(blob) ? blob : Buffer.from(blob)
+  if (buf.length >= BPLIST_HEADER.length && buf.subarray(0, BPLIST_HEADER.length).equals(BPLIST_HEADER)) {
+    return decodeKeyedArchiverPlist(buf)
+  }
+  for (const marker of NS_STRING_MARKERS) {
+    let searchFrom = 0
+    while (searchFrom < buf.length) {
+      const idx = buf.indexOf(marker, searchFrom)
+      if (idx === -1) break
+      const markerEnd = idx + marker.length
+      searchFrom = markerEnd
+      const plusIdx = buf.indexOf(0x2b, markerEnd)
+      if (plusIdx === -1 || plusIdx - markerEnd > 16 || plusIdx + 1 >= buf.length) continue
+      const lenByte = buf[plusIdx + 1]!
+      let length = 0
+      let start = plusIdx + 2
+      if (lenByte < 0x80) {
+        length = lenByte
+      } else if (lenByte === 0x81 && plusIdx + 3 < buf.length) {
+        length = buf.readUInt16LE(plusIdx + 2)
+        start = plusIdx + 4
+      } else if (lenByte === 0x82 && plusIdx + 5 < buf.length) {
+        length = buf.readUInt32LE(plusIdx + 2)
+        start = plusIdx + 6
+      }
+      if (length > 0 && start + length <= buf.length) {
+        const decoded = buf.subarray(start, start + length).toString("utf8").replace(/\uFFFC/g, "").trim()
+        if (decoded) return decoded
+      }
+      // Fallback: scan up to the typedstream object end marker (0x86 0x84) when length encoding differs.
+      const endIdx = buf.indexOf(TYPEDSTREAM_END, plusIdx + 2)
+      if (endIdx !== -1 && endIdx > plusIdx + 2) {
+        const fallback = buf.subarray(plusIdx + 2, endIdx).toString("utf8").replace(/\uFFFC/g, "").trim()
+        if (fallback) return fallback
+      }
+    }
+  }
+  return ""
+}
+
+interface MessagesDbSchema {
+  hasDateRetracted: boolean
+  hasItemType: boolean
+  hasBalloon: boolean
+  hasRecoverable: boolean
+}
+
+function inspectMessagesSchema(db: Database): MessagesDbSchema {
+  const cols = new Set(
+    (db.query("PRAGMA table_info(message)").all() as Array<{ name: string }>).map((row) => row.name),
+  )
+  const recoverable = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chat_recoverable_message_join'").get()
+  return {
+    hasDateRetracted: cols.has("date_retracted"),
+    hasItemType: cols.has("item_type"),
+    hasBalloon: cols.has("balloon_bundle_id"),
+    hasRecoverable: Boolean(recoverable),
+  }
+}
+
+function baseMessageConditions(schema: MessagesDbSchema): string[] {
+  const conditions = [NON_TAPBACK_FILTER]
+  if (schema.hasItemType) conditions.push("COALESCE(m.item_type, 0) = 0")
+  if (schema.hasRecoverable) {
+    conditions.push("(NOT EXISTS (SELECT 1 FROM chat_recoverable_message_join r WHERE r.message_id = m.ROWID) OR EXISTS (SELECT 1 FROM chat_message_join a WHERE a.message_id = m.ROWID))")
+  }
+  return conditions
+}
+
+function defaultMessagesDbPath(): string {
+  return join(homedir(), "Library", "Messages", "chat.db")
+}
+
+function openMessagesDb(dbPath = defaultMessagesDbPath()): Database {
+  if (!existsSync(dbPath)) {
+    throw new Error("Apple Messages database not found at ~/Library/Messages/chat.db.")
+  }
+  try {
+    return new Database(dbPath, { readonly: true })
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error)
+    if (/EPERM|EACCES|unable to open|authorization denied|operation not permitted/i.test(msg)) {
+      throw new Error("macOS denied access to ~/Library/Messages/chat.db. Grant Full Disk Access to Noa Agent in System Settings → Privacy & Security → Full Disk Access, then restart Noa and retry.")
+    }
+    throw error
+  }
+}
+
+function messageBodyOf(text: string | null, attributedBody: Uint8Array | Buffer | null): string {
+  const plain = typeof text === "string" ? text.replace(/\uFFFC/g, "").trim() : ""
+  return plain || decodeAttributedBody(attributedBody)
+}
+
+function appleCutoffNs(daysBack: unknown): number | undefined {
+  if (typeof daysBack !== "number" || !Number.isFinite(daysBack) || daysBack <= 0) return undefined
+  const clamped = Math.min(365, daysBack)
+  return Math.floor((Date.now() / 1000 - clamped * 86_400 - APPLE_EPOCH_OFFSET_SEC) * 1e9)
+}
+
+export function messagesListChats(args: Record<string, unknown>, dbPath = defaultMessagesDbPath()) {
+  const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : ""
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const db = openMessagesDb(dbPath)
+  try {
+    const schema = inspectMessagesSchema(db)
+    const msgFilter = baseMessageConditions(schema).join(" AND ")
+    const rows = db.query(`
+      SELECT
+        c.ROWID AS rowId,
+        c.guid AS chatId,
+        COALESCE(c.display_name, '') AS displayName,
+        COALESCE(c.chat_identifier, '') AS identifier,
+        COALESCE(c.service_name, '') AS service,
+        (
+          SELECT GROUP_CONCAT(h.id, ',')
+          FROM chat_handle_join chj
+          JOIN handle h ON h.ROWID = chj.handle_id
+          WHERE chj.chat_id = c.ROWID
+        ) AS participants,
+        (
+          SELECT MAX(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END)
+          FROM chat_message_join cmj
+          JOIN message m ON m.ROWID = cmj.message_id
+          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
+        ) AS lastDate,
+        (
+          SELECT m.text
+          FROM chat_message_join cmj
+          JOIN message m ON m.ROWID = cmj.message_id
+          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
+          ORDER BY m.date DESC, m.ROWID DESC
+          LIMIT 1
+        ) AS lastText,
+        (
+          SELECT m.attributedBody
+          FROM chat_message_join cmj
+          JOIN message m ON m.ROWID = cmj.message_id
+          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
+          ORDER BY m.date DESC, m.ROWID DESC
+          LIMIT 1
+        ) AS lastAttributedBody
+      FROM chat c
+      ORDER BY lastDate DESC NULLS LAST, c.ROWID DESC
+      LIMIT 300
+    `).all() as Array<{
+      rowId: number
+      chatId: string
+      displayName: string
+      identifier: string
+      service: string
+      participants: string | null
+      lastDate: number | null
+      lastText: string | null
+      lastAttributedBody: Uint8Array | null
+    }>
+
+    const chats = []
+    for (const row of rows) {
+      const participants = (row.participants ?? "").split(",").map((p) => p.trim()).filter(Boolean)
+      const haystack = `${row.displayName}\n${row.identifier}\n${participants.join("\n")}`.toLowerCase()
+      if (query && !haystack.includes(query)) continue
+      const snippet = truncate(messageBodyOf(row.lastText, row.lastAttributedBody).replace(/\s+/g, " "), 200)
+      chats.push({
+        chatId: row.chatId,
+        ...(row.displayName ? { displayName: row.displayName } : {}),
+        identifier: row.identifier,
+        service: row.service || "iMessage",
+        participants,
+        isGroup: participants.length > 1 || row.chatId.includes(";+;"),
+        ...(row.lastDate ? { lastMessageAt: appleDateToIso(row.lastDate) } : {}),
+        ...(snippet ? { lastMessage: snippet } : {}),
+      })
+      if (chats.length >= limit) break
+    }
+    return { count: chats.length, chats }
+  } finally {
+    db.close()
+  }
+}
+
+export function messagesRead(args: Record<string, unknown>, dbPath = defaultMessagesDbPath()) {
+  const chatId = typeof args.chatId === "string" ? args.chatId.trim() : ""
+  const handle = typeof args.handle === "string" ? args.handle.trim() : ""
+  if (!chatId && !handle) throw new Error("chatId or handle is required.")
+  const limit = clampInt(args.limit, 30, 1, 100)
+  const cutoffNs = appleCutoffNs(args.daysBack)
+  const db = openMessagesDb(dbPath)
+  try {
+    const schema = inspectMessagesSchema(db)
+    const conditions = baseMessageConditions(schema)
+    const params: Array<string | number> = []
+    if (chatId) {
+      conditions.push("c.guid = ?")
+      params.push(chatId)
+    } else {
+      conditions.push("LOWER(c.chat_identifier) = LOWER(?)")
+      params.push(handle)
+    }
+    if (cutoffNs !== undefined) {
+      conditions.push("(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) >= ?")
+      params.push(cutoffNs)
+    }
+    params.push(limit)
+
+    const retractedExpr = schema.hasDateRetracted ? "COALESCE(m.date_retracted, 0) AS dateRetracted" : "0 AS dateRetracted"
+    const balloonExpr = schema.hasBalloon ? "COALESCE(m.balloon_bundle_id, '') AS balloonBundleId" : "'' AS balloonBundleId"
+
+    const rows = db.query(`
+      SELECT
+        m.ROWID AS id,
+        c.guid AS chatId,
+        COALESCE(c.display_name, '') AS displayName,
+        m.date AS date,
+        m.is_from_me AS isFromMe,
+        COALESCE(h.id, '') AS sender,
+        m.text AS text,
+        m.attributedBody AS attributedBody,
+        ${retractedExpr},
+        ${balloonExpr},
+        (
+          SELECT GROUP_CONCAT(COALESCE(a.transfer_name, a.filename, a.mime_type, 'attachment'), ', ')
+          FROM message_attachment_join maj
+          JOIN attachment a ON a.ROWID = maj.attachment_id
+          WHERE maj.message_id = m.ROWID
+        ) AS attachments
+      FROM message m
+      JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+      JOIN chat c ON c.ROWID = cmj.chat_id
+      LEFT JOIN handle h ON h.ROWID = m.handle_id
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY m.date DESC, m.ROWID DESC
+      LIMIT ?
+    `).all(...params) as Array<{
+      id: number
+      chatId: string
+      displayName: string
+      date: number | null
+      isFromMe: number
+      sender: string
+      text: string | null
+      attributedBody: Uint8Array | null
+      dateRetracted: number
+      balloonBundleId: string
+      attachments: string | null
+    }>
+
+    const messages = rows.reverse().map((row) => {
+      const body = truncate(messageBodyOf(row.text, row.attributedBody), 2_000)
+      const attachments = row.attachments ? row.attachments.split(", ").filter(Boolean) : []
+      const retracted = row.dateRetracted > 0
+      const note = !body
+        ? retracted
+          ? "unsent/retracted message"
+          : row.balloonBundleId
+            ? `app/card message (${row.balloonBundleId})`
+            : attachments.length
+              ? undefined
+              : row.attributedBody && row.attributedBody.length > 0
+                ? "non-text or undecoded attributedBody"
+                : "no text stored in chat.db (may be iCloud undownloaded or non-text event)"
+        : undefined
+      return {
+        id: String(row.id),
+        chatId: row.chatId,
+        ...(row.displayName ? { chatName: row.displayName } : {}),
+        date: appleDateToIso(row.date),
+        fromMe: row.isFromMe === 1,
+        sender: row.isFromMe === 1 ? "me" : row.sender || "unknown",
+        text: body,
+        ...(retracted ? { retracted: true } : {}),
+        ...(row.balloonBundleId ? { app: row.balloonBundleId } : {}),
+        ...(attachments.length ? { attachments } : {}),
+        ...(note ? { note } : {}),
+      }
+    })
+    return { count: messages.length, messages }
+  } finally {
+    db.close()
+  }
+}
+
+export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMessagesDbPath()) {
+  const query = typeof args.query === "string" ? args.query.trim() : ""
+  if (!query) throw new Error("query is required.")
+  const lowerQuery = query.toLowerCase()
+  const chatId = typeof args.chatId === "string" ? args.chatId.trim() : ""
+  const handle = typeof args.handle === "string" ? args.handle.trim() : ""
+  const limit = clampInt(args.limit, 20, 1, 50)
+  const cutoffNs = appleCutoffNs(args.daysBack)
+  const db = openMessagesDb(dbPath)
+  try {
+    const schema = inspectMessagesSchema(db)
+    const conditions = baseMessageConditions(schema)
+    const params: Array<string | number> = []
+    if (chatId) {
+      conditions.push("c.guid = ?")
+      params.push(chatId)
+    }
+    if (handle) {
+      conditions.push("(LOWER(c.chat_identifier) = LOWER(?) OR EXISTS (SELECT 1 FROM chat_handle_join chj JOIN handle hh ON hh.ROWID = chj.handle_id WHERE chj.chat_id = c.ROWID AND LOWER(hh.id) = LOWER(?)))")
+      params.push(handle, handle)
+    }
+    if (cutoffNs !== undefined) {
+      conditions.push("(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) >= ?")
+      params.push(cutoffNs)
+    }
+    params.push(MAX_MESSAGES_SEARCH_SCAN)
+
+    const rows = db.query(`
+      SELECT
+        m.ROWID AS id,
+        c.guid AS chatId,
+        COALESCE(c.display_name, '') AS displayName,
+        m.date AS date,
+        m.is_from_me AS isFromMe,
+        COALESCE(h.id, '') AS sender,
+        m.text AS text,
+        m.attributedBody AS attributedBody
+      FROM message m
+      JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+      JOIN chat c ON c.ROWID = cmj.chat_id
+      LEFT JOIN handle h ON h.ROWID = m.handle_id
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY m.date DESC, m.ROWID DESC
+      LIMIT ?
+    `).all(...params) as Array<{
+      id: number
+      chatId: string
+      displayName: string
+      date: number | null
+      isFromMe: number
+      sender: string
+      text: string | null
+      attributedBody: Uint8Array | null
+    }>
+
+    const matches = []
+    for (const row of rows) {
+      const body = messageBodyOf(row.text, row.attributedBody)
+      if (!body || !body.toLowerCase().includes(lowerQuery)) continue
+      matches.push({
+        id: String(row.id),
+        chatId: row.chatId,
+        ...(row.displayName ? { chatName: row.displayName } : {}),
+        date: appleDateToIso(row.date),
+        fromMe: row.isFromMe === 1,
+        sender: row.isFromMe === 1 ? "me" : row.sender || "unknown",
+        text: truncate(body, 600),
+      })
+      if (matches.length >= limit) break
+    }
+    return { count: matches.length, matches }
+  } finally {
+    db.close()
+  }
+}
+
+export function buildMessagesSendScript(byChatId: boolean): string {
+  return byChatId
+    ? `
+on run argv
+  set targetChatId to item 1 of argv
+  set msgText to item 2 of argv
+  tell application "Messages"
+    set targetChat to first chat whose id is targetChatId
+    send msgText to targetChat
+    return id of targetChat
+  end tell
+end run`
+    : `
+on run argv
+  set recipientHandle to item 1 of argv
+  set msgText to item 2 of argv
+  set svcName to item 3 of argv
+  tell application "Messages"
+    if svcName is "SMS" then
+      set targetAccount to 1st account whose service type = SMS and enabled is true
+    else
+      set targetAccount to 1st account whose service type = iMessage and enabled is true
+    end if
+    set targetBuddy to participant recipientHandle of targetAccount
+    send msgText to targetBuddy
+    return recipientHandle
+  end tell
+end run`
+}
+
+async function messagesSend(args: Record<string, unknown>) {
+  const chatId = typeof args.chatId === "string" ? args.chatId.trim() : ""
+  const to = typeof args.to === "string" ? args.to.trim() : ""
+  const text = typeof args.text === "string" ? args.text.trim() : ""
+  const service = args.service === "SMS" ? "SMS" : "iMessage"
+
+  if (!text) throw new Error("text is required.")
+  if (text.length > MAX_MESSAGE_SEND_CHARS) {
+    throw new Error(`Message text must be under ${MAX_MESSAGE_SEND_CHARS} characters.`)
+  }
+  if (!chatId && !to) throw new Error("chatId or to is required.")
+  if (HEADER_CTRL_RE.test(chatId) || HEADER_CTRL_RE.test(to)) {
+    throw new Error("Recipient contains invalid control characters.")
+  }
+
+  const script = buildMessagesSendScript(Boolean(chatId))
+
+  const target = chatId
+    ? await runAppleScript(script, [chatId, text])
+    : await runAppleScript(script, [to, text, service])
+  return {
+    ok: true,
+    sent: true,
+    ...(chatId ? { chatId: target || chatId } : { to: target || to, service }),
+  }
+}
+
 async function contactsSearch(args: Record<string, unknown>) {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   if (!query) throw new Error("query is required.")
@@ -1429,12 +2012,13 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     const target = name === "obsidian_write"
       ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
       : undefined
-    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: !preapproved, preapproved, askInBackground: kind === "write" })
+    const allowRemember = !preapproved && name !== "mac_messages_send"
+    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, preapproved, askInBackground: kind === "write" })
     const latest = readMacConnectors()
     if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
     if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)
       throw new Error("The Obsidian destination changed. Request approval again.")
-    if (remember) rememberMacApproval(connector, kind, name)
+    if (remember && allowRemember) rememberMacApproval(connector, kind, name)
   }
   let result: unknown
   switch (name) {
@@ -1454,6 +2038,10 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     case "mac_mail_list": result = await mailList(args); break
     case "mac_mail_read": result = await mailRead(args); break
     case "mac_mail_draft": result = await mailDraft(args); break
+    case "mac_messages_list_chats": result = messagesListChats(args); break
+    case "mac_messages_read": result = messagesRead(args); break
+    case "mac_messages_search": result = messagesSearch(args); break
+    case "mac_messages_send": result = await messagesSend(args); break
     case "mac_contacts_search": result = await contactsSearch(args); break
     case "obsidian_search": result = obsidianSearch(cfg.obsidian.vaultPath, args); break
     case "obsidian_read": result = obsidianRead(cfg.obsidian.vaultPath, args); break

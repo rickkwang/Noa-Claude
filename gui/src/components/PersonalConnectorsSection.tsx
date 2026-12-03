@@ -42,14 +42,16 @@ const ACCESS_OPTIONS: SelectOption[] = [
   ["off", "Off"],
 ]
 
-function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, isMail: boolean, configured = true): string {
+function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, secondKind: "write" | "draft" | "send" | undefined, configured = true): string {
   if (!configured) return "Not set"
   if (read === "off" && (!second || second === "off")) return "Off"
   const parts: string[] = []
   if (read === "allow") parts.push("Read")
   else if (read === "ask") parts.push("Ask read")
-  if (second === "allow") parts.push(isMail ? "Drafts" : "Write")
-  else if (second === "ask") parts.push(isMail ? "Ask drafts" : "Ask write")
+  const allowLabel = secondKind === "draft" ? "Drafts" : secondKind === "send" ? "Send" : "Write"
+  const askLabel = secondKind === "draft" ? "Ask drafts" : secondKind === "send" ? "Ask send" : "Ask write"
+  if (second === "allow") parts.push(allowLabel)
+  else if (second === "ask") parts.push(askLabel)
   return parts.join(" · ")
 }
 
@@ -458,13 +460,15 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   }
 
   // Loosening access asks once; tightening applies at once. A changed write setting clears its saved actions.
-  const setAccess = async (connector: keyof MacConnectorConfig, title: string, key: "read" | "write" | "draft", next: ConnectorAccess) => {
+  const setAccess = async (connector: keyof MacConnectorConfig, title: string, key: "read" | "write" | "draft" | "send", next: ConnectorAccess) => {
     const current = (state!.mac[connector] as Record<string, unknown>)[key]
     if (next === "allow" && current !== "allow" && !await confirm({
       title: "Allow more access?",
       description: key === "read"
         ? `Personal Agent will read from ${title} without asking first.`
-        : `Personal Agent will be able to change ${title} without asking first.`,
+        : key === "send"
+          ? `Personal Agent will be able to send messages through ${title} without asking first.`
+          : `Personal Agent will be able to change ${title} without asking first.`,
       confirmLabel: "Allow",
     })) return
     await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
@@ -481,16 +485,15 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     await mutate({ action: "set-tool-action", name, access: next })
   }
   const row = (connector: keyof MacConnectorConfig, title: string, extra?: string) => {
-    const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; allowedActions: string[] }
-    const isMail = connector === "mail"
-    const isReadOnly = connector === "contacts"
-    const secondKey = isMail ? "draft" : isReadOnly ? undefined : "write"
+    const entry = mac![connector] as { read: ConnectorAccess; write?: ConnectorAccess; draft?: ConnectorAccess; send?: ConnectorAccess; allowedActions: string[] }
+    const secondKey: "write" | "draft" | "send" | undefined =
+      connector === "mail" ? "draft" : connector === "messages" ? "send" : connector === "contacts" ? undefined : "write"
     const secondVal = secondKey ? entry[secondKey] : undefined
     const configured = connector !== "obsidian" || !!mac!.obsidian.vaultPath
     return {
       title,
-      summary: accessSummary(entry.read, secondVal, isMail, configured),
-      secondLabel: isMail ? "Drafts" : "Write",
+      summary: accessSummary(entry.read, secondVal, secondKey, configured),
+      secondLabel: secondKey === "draft" ? "Drafts" : secondKey === "send" ? "Send" : "Write",
       read: entry.read,
       second: secondVal,
       disabled: busy,
@@ -521,6 +524,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
               <MacConnectorRow icon={CheckCircle2} {...row("reminders", "Reminders")} />
               <MacConnectorRow icon={FileText} {...row("notes", "Notes")} />
               <MacConnectorRow icon={MessageCircle} {...row("mail", "Mail", "Never sends email")} />
+              <MacConnectorRow icon={MessageCircle} {...row("messages", "Messages", "Read needs Full Disk Access · Send uses Messages.app")} />
               <MacConnectorRow icon={User} {...row("contacts", "Contacts", "Read-only")} />
             </>
           )}

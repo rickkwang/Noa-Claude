@@ -16,6 +16,7 @@ export interface MacConnectorConfig {
   reminders: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   notes: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   mail: { read: ConnectorAccess; draft: ConnectorAccess } & Saved
+  messages: { read: ConnectorAccess; send: ConnectorAccess } & Saved
   contacts: { read: ConnectorAccess } & Saved
   obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string } & Saved
 }
@@ -53,6 +54,7 @@ const DEFAULT_MAC_CONNECTORS: MacConnectorConfig = {
   reminders: { read: "allow", write: "ask", allowedActions: [] },
   notes: { read: "allow", write: "ask", allowedActions: [] },
   mail: { read: "off", draft: "ask", allowedActions: [] },
+  messages: { read: "off", send: "off", allowedActions: [] },
   contacts: { read: "off", allowedActions: [] },
   obsidian: { read: "off", write: "ask", vaultPath: "", allowedActions: [] },
 }
@@ -96,6 +98,7 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   const reminders = sub("reminders")
   const notes = sub("notes")
   const mail = sub("mail")
+  const messages = sub("messages")
   const contacts = sub("contacts")
   const obsidian = sub("obsidian")
   const pair = (sub: Record<string, unknown>, key: "calendar" | "reminders" | "notes") => ({
@@ -111,6 +114,11 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
       read: asAccess(mail.read, DEFAULT_MAC_CONNECTORS.mail.read, "allow"),
       draft: asAccess(mail.draft, DEFAULT_MAC_CONNECTORS.mail.draft, "ask", "ask"),
       allowedActions: asActions(mail.allowedActions),
+    },
+    messages: {
+      read: asAccess(messages.read, DEFAULT_MAC_CONNECTORS.messages.read, "allow"),
+      send: asAccess(messages.send, DEFAULT_MAC_CONNECTORS.messages.send, "ask", "off"),
+      allowedActions: asActions(messages.allowedActions),
     },
     contacts: {
       read: asAccess(contacts.read, DEFAULT_MAC_CONNECTORS.contacts.read, "allow"),
@@ -302,7 +310,7 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
     const p = patch as Record<string, unknown>
     if (!Object.hasOwn(current, connector)) return { status: 400, body: { error: `Unknown connector: ${connector}` } }
     const entry = current[connector as keyof MacConnectorConfig] as Record<string, unknown> & Saved
-    const writeKey = connector === "mail" ? "draft" : connector === "contacts" ? undefined : "write"
+    const writeKey = connector === "mail" ? "draft" : connector === "messages" ? "send" : connector === "contacts" ? undefined : "write"
     for (const key of writeKey ? ["read", writeKey] : ["read"]) {
       if (p[key] === undefined) continue
       const next = asAccess(p[key], entry[key] as ConnectorAccess, key === "read" ? "allow" : "ask")

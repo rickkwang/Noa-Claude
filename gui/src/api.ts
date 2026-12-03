@@ -397,6 +397,7 @@ export interface MacConnectorConfig {
   reminders: { read: ConnectorAccess; write: ConnectorAccess; allowedActions: string[] }
   notes: { read: ConnectorAccess; write: ConnectorAccess; allowedActions: string[] }
   mail: { read: ConnectorAccess; draft: ConnectorAccess; allowedActions: string[] }
+  messages: { read: ConnectorAccess; send: ConnectorAccess; allowedActions: string[] }
   contacts: { read: ConnectorAccess; allowedActions: string[] }
   obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string; allowedActions: string[] }
 }
@@ -423,6 +424,7 @@ export interface PersonalConnectorsState {
 export type PersonalConnectorsRequest =
   | { action: "set-mac"; connector: "calendar" | "reminders" | "notes"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess }> }
   | { action: "set-mac"; connector: "mail"; patch: Partial<{ read: ConnectorAccess; draft: ConnectorAccess }> }
+  | { action: "set-mac"; connector: "messages"; patch: Partial<{ read: ConnectorAccess; send: ConnectorAccess }> }
   | { action: "set-mac"; connector: "contacts"; patch: Partial<{ read: ConnectorAccess }> }
   | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess; vaultPath: string }> }
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
