@@ -21,7 +21,7 @@ If called outside an EnterWorktree session, the tool is a **no-op**: it reports 
 - \`action\` (required): \`"keep"\` or \`"remove"\`
   - \`"keep"\` — leave the worktree directory and branch intact on disk. Use this if the user wants to come back to the work later, or if there are changes to preserve.
   - \`"remove"\` — delete a worktree created by this session and its branch. Worktrees entered with \`path\` cannot be removed; use \`"keep"\`.
-- \`discard_changes\` (optional, default false): only meaningful with \`action: "remove"\`. If the worktree has uncommitted files or commits not on the original branch, the tool will REFUSE to remove it unless this is set to \`true\`. If the tool returns an error listing changes, confirm with the user before re-invoking with \`discard_changes: true\`.
+- \`discard_changes\` (optional, default false): only meaningful with \`action: "remove"\`. Every removal requires \`true\`, even when the worktree looks clean. Set it only after the user confirms permanent deletion, including ignored files and unmerged commits.
 
 ## Behavior
 

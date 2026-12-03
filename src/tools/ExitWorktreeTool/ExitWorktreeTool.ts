@@ -41,7 +41,7 @@ const inputSchema = lazySchema(() =>
       .boolean()
       .optional()
       .describe(
-        'Required true when action is "remove" and the worktree has uncommitted files or unmerged commits. The tool will refuse and list them otherwise.',
+        'Required true for every "remove". Set it only after the user confirms permanent deletion of the worktree, including ignored files and unmerged commits.',
       ),
   }),
 )
@@ -196,6 +196,11 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
           errorCode: 2,
         }
       }
+      return {
+        result: false,
+        message: 'Removing even a clean worktree can discard files written during removal. Confirm with the user before using discard_changes: true, or use action: "keep".',
+        errorCode: 2,
+      }
     }
 
     return { result: true }
@@ -228,9 +233,8 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
     const projectRootIsWorktree = getProjectRoot() === getOriginalCwd()
 
     const summary = await countWorktreeChanges(worktreePath, originalHeadCommit, worktreeBranch)
-    if (input.action === 'remove' && !input.discard_changes &&
-        (summary === null || summary.changedFiles > 0 || summary.commits > 0)) {
-      throw new Error('Worktree state changed or could not be verified. Keep it, or confirm removal before using discard_changes: true.')
+    if (input.action === 'remove' && !input.discard_changes) {
+      throw new Error('Keep the worktree, or confirm permanent removal before using discard_changes: true.')
     }
     const { changedFiles, commits } = summary ?? { changedFiles: 0, commits: 0 }
 
@@ -266,10 +270,12 @@ export const ExitWorktreeTool: Tool<InputSchema, Output> = buildTool({
     }
 
     // action === 'remove'
+    if (!(await cleanupWorktree(input.discard_changes === true))) {
+      throw new Error(`Worktree at ${worktreePath} was not removed. Check its state or use action: "keep".`)
+    }
     if (tmuxSessionName) {
       await killTmuxSession(tmuxSessionName)
     }
-    await cleanupWorktree()
     restoreSessionToOriginalCwd(originalCwd, projectRootIsWorktree)
 
 

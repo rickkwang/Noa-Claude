@@ -324,16 +324,16 @@ try {
     const session: any = { originalCwd: repo, worktreePath: wt, worktreeBranch: 'fixture-work', originalHeadCommit: base }
     restoreWorktreeSession(session)
     try {
-      assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext)).result, true, 'clean worktree should be removable even from another cwd')
+      assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext) as { errorCode?: number }).errorCode, 2, 'clean worktree removal must still require explicit confirmation')
       writeFileSync(join(wt, 'file'), 'commit to preserve'); git(['add', '.'], wt); git(['commit', '-m', 'preserve'], wt)
       for (const checkout of [['checkout', '--detach', base], ['checkout', 'other']]) {
         git(checkout, wt)
-        assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext)).result, false, 'switched HEAD allowed deleting a branch with commits')
+        assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext) as { errorCode?: number }).errorCode, 3, 'switched HEAD allowed deleting a branch with commits')
         assert.equal(await hasWorktreeChanges(wt, base, 'fixture-work'), true, 'agent cleanup considered switched HEAD safe')
       }
       git(['checkout', 'fixture-work'], wt)
       restoreWorktreeSession({ ...session, originalHeadCommit: 'missing-baseline' })
-      assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext)).result, false)
+      assert.equal((await ExitWorktreeTool.validateInput!({ action: 'remove' }, agentContext) as { errorCode?: number }).errorCode, 3)
     } finally { restoreWorktreeSession(null) }
   })
   await maintenance('stale-worktree-keeps-original-branch', async () => {

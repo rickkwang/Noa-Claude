@@ -871,10 +871,8 @@ export function saveGlobalConfig(
     // window: if another process is mid-write (or the file got truncated),
     // getConfig returns defaults. Refuse to write those over a good cached
     // config to avoid wiping auth. See GH #3117.
-    const currentConfig = getConfig(
-      getGlobalClaudeFile(),
-      createDefaultGlobalConfig,
-    )
+    const currentConfig = readConfigForWrite(getGlobalClaudeFile(), createDefaultGlobalConfig)
+    if (currentConfig === null) return
     if (wouldLoseAuthState(currentConfig)) {
       logForDebugging(
         'saveGlobalConfig fallback: re-read config is missing auth that cache has; refusing to write. See GH #3117.',
@@ -1257,7 +1255,8 @@ function saveConfigWithLock<A extends object>(
     // Re-read the current config to get latest state. If the file is
     // momentarily corrupted (concurrent writes, kill-during-write), this
     // returns defaults -- we must not write those back over good config.
-    const currentConfig = getConfig(file, createDefault)
+    const currentConfig = readConfigForWrite(file, createDefault)
+    if (currentConfig === null) return false
     if (file === getGlobalClaudeFile() && wouldLoseAuthState(currentConfig)) {
       logForDebugging(
         'saveConfigWithLock: re-read config is missing auth that cache has; refusing to write to avoid wiping ~/.noa/.config.json. See GH #3117.',
@@ -1390,7 +1389,7 @@ export function enableConfigs(): void {
   getConfig(
     getGlobalClaudeFile(),
     createDefaultGlobalConfig,
-    true /* throw on invalid */,
+    'startup',
   )
 
   logForDiagnosticsNoPII('info', 'enable_configs_completed', {
@@ -1461,10 +1460,25 @@ function findMostRecentBackup(file: string): string | null {
   return null
 }
 
+let configWriteSkipNoticeShown = false
+
+function readConfigForWrite<A>(file: string, createDefault: () => A): A | null {
+  try {
+    return getConfig(file, createDefault, 'write')
+  } catch (error) {
+    logForDebugging(`Config could not be read; skipping write: ${error}`, { level: 'error' })
+    if (!configWriteSkipNoticeShown) {
+      configWriteSkipNoticeShown = true
+      process.stderr.write(`\nConfiguration file at ${file} could not be read, so settings changes are not being saved: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
+    return null
+  }
+}
+
 function getConfig<A>(
   file: string,
   createDefault: () => A,
-  throwOnInvalid?: boolean,
+  mode?: 'startup' | 'write',
 ): A {
   // Log a warning if config is accessed before it's allowed
   if (!configReadingAllowed && process.env.NODE_ENV !== 'test') {
@@ -1505,8 +1519,7 @@ function getConfig<A>(
       return createDefault()
     }
 
-    // Re-throw ConfigParseError if throwOnInvalid is true
-    if (error instanceof ConfigParseError && throwOnInvalid) {
+    if (error instanceof ConfigParseError ? mode !== undefined : mode === 'write') {
       throw error
     }
 
@@ -1707,7 +1720,8 @@ export function saveCurrentProjectConfig(
 
     // Same race window as saveGlobalConfig's fallback -- refuse to write
     // defaults over good cached config. See GH #3117.
-    const config = getConfig(getGlobalClaudeFile(), createDefaultGlobalConfig)
+    const config = readConfigForWrite(getGlobalClaudeFile(), createDefaultGlobalConfig)
+    if (config === null) return
     if (wouldLoseAuthState(config)) {
       logForDebugging(
         'saveCurrentProjectConfig fallback: re-read config is missing auth that cache has; refusing to write. See GH #3117.',

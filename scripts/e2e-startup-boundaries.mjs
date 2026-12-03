@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync, readdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,13 @@ const definitions = [
   { name: 'user-helper', trust: false, scope: 'user', run: true },
   // Real TUI via tmux: /cd into an untrusted repository, confirm, and the trust lands on that repository.
   { name: 'cd-trust', cd: true, trust: true },
-  { name: 'worktree-exit-switched-head', worktreeExit: true, trust: true },
+  { name: 'worktree-exit-switched-head', worktreeExit: 'switched-head', trust: true },
+  { name: 'worktree-exit-late-work', worktreeExit: 'late-work', trust: true },
+  { name: 'worktree-exit-replaced-file', worktreeExit: 'replaced-file', trust: true },
+  { name: 'worktree-exit-rewritten-file', worktreeExit: 'rewritten-file', trust: true },
+  { name: 'worktree-exit-clean', worktreeExit: 'clean', trust: true },
+  { name: 'worktree-exit-clean-remove', worktreeExit: 'clean-remove', trust: true },
+  { name: 'worktree-exit-ignored', worktreeExit: 'ignored', trust: true },
   { name: 'memory-ascii', memory: 'MEMORY_SENTINEL_', expected: 1 },
   { name: 'memory-cjk', memory: '汉'.repeat(20000), expected: 8333, marker: '汉', warning: 'everything after the first 8333 characters of line 1 was cut off' },
   { name: 'memory-emoji', memory: '🦊'.repeat(8000), expected: 6250, marker: '🦊', warning: 'everything after the first 6250 characters of line 1 was cut off' },
@@ -143,6 +149,10 @@ try {
       if (c.worktreeExit) {
         execFileSync('git', ['config', 'user.email', 'fixture@example.invalid'], { cwd: project });
         execFileSync('git', ['config', 'user.name', 'Fixture'], { cwd: project });
+        if (c.worktreeExit === 'ignored' || c.worktreeExit === 'clean') {
+          writeFileSync(join(project, '.gitignore'), 'ignored.txt\n');
+          execFileSync('git', ['add', '.gitignore'], { cwd: project });
+        }
         execFileSync('git', ['commit', '--allow-empty', '-qm', 'base'], { cwd: project });
       }
       if (c.cd || c.latchUsage || c.worktreeExit || c.tmuxMode || c.effortState || c.bypassCycle) {
@@ -155,7 +165,7 @@ try {
         const readConfig = () => JSON.parse(readFileSync(join(config, '.config.json'), 'utf8'));
         // env -i: the tmux server inherits the caller's environment, and a caller
         // running inside Noa (CLAUDE_CODE_PRODUCT_DIR) would point the TUI at the real config.
-        tmux('new-session', '-d', '-s', 'cd', '-x', '120', '-y', '40', ['cd', sh(project), '&&', 'env', '-i', 'TERM=xterm-256color', ...Object.entries(env).map(([k, v]) => sh(k + '=' + v)), sh(entry), '--model', c.effortState ? 'claude-opus-5' : 'claude-opus-5-5', ...(c.effortState ? ['--effort', 'high'] : []), ...(c.tmuxMode ? ['--dangerously-skip-permissions'] : []), ...(c.worktreeExit ? ['--worktree', 'fixture'] : [])].join(' ') + (c.worktreeExit ? '; printf "\\nCLI_EXIT=%s\\n" "$?"; read -r fixture_end' : ''));
+        tmux('new-session', '-d', '-s', 'cd', '-x', '120', '-y', '40', ['cd', sh(project), '&&', 'env', '-i', 'TERM=xterm-256color', ...Object.entries(env).map(([k, v]) => sh(k + '=' + v)), sh(entry), '--model', c.worktreeExit ? 'claude-haiku-5-5' : c.effortState ? 'claude-opus-5' : 'claude-opus-5-5', ...(c.effortState ? ['--effort', 'high'] : []), ...(c.tmuxMode ? ['--dangerously-skip-permissions'] : []), ...(c.worktreeExit ? ['--worktree', 'fixture'] : [])].join(' ') + (c.worktreeExit ? '; printf "\\nCLI_EXIT=%s\\n" "$?"; read -r fixture_end' : ''));
         try {
           await until('prompt', () => /shift\+tab to cycle/.test(screen()));
           if (c.effortState) {
@@ -237,17 +247,59 @@ try {
             const wt = [...listing.matchAll(/^worktree (.+)$/gm)].map(m => m[1]).find(p => p !== realpathSync(project));
             assert.ok(wt, listing);
             const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim();
-            execFileSync('git', ['commit', '--allow-empty', '-qm', 'preserve'], { cwd: wt });
             const branch = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim();
-            const saved = execFileSync('git', ['rev-parse', branch], { cwd: wt, encoding: 'utf8' }).trim();
-            execFileSync('git', ['checkout', '--detach', base], { cwd: wt, stdio: 'pipe' });
+            if (c.worktreeExit === 'switched-head') {
+              execFileSync('git', ['commit', '--allow-empty', '-qm', 'preserve'], { cwd: wt });
+              execFileSync('git', ['checkout', '--detach', base], { cwd: wt, stdio: 'pipe' });
+            } else if (c.worktreeExit === 'late-work' || c.worktreeExit === 'replaced-file' || c.worktreeExit === 'rewritten-file') {
+              writeFileSync(join(wt, 'before.txt'), 'shown in the prompt');
+            } else if (c.worktreeExit === 'ignored') {
+              writeFileSync(join(wt, 'ignored.txt'), 'ignored but valuable');
+            }
+            let saved = execFileSync('git', ['rev-parse', branch], { cwd: wt, encoding: 'utf8' }).trim();
             tmux('send-keys', '-t', 'cd', '-l', '/exit');
             await until('exit input', () => /❯\s*\/exit/.test(screen()));
             tmux('send-keys', '-t', 'cd', 'Enter');
-            await until('worktree preservation prompt', () => screen().includes('Could not verify') && screen().includes('Keep worktree'));
+            if (['switched-head', 'ignored', 'clean'].includes(c.worktreeExit)) {
+              const warning = c.worktreeExit === 'switched-head' ? 'Could not verify' : c.worktreeExit === 'ignored' ? '1 uncommitted file' : 'Exiting worktree session';
+              await until('worktree preservation prompt', () => screen().includes(warning) && screen().includes('Keep worktree'));
+              if (c.worktreeExit === 'clean') writeFileSync(join(wt, 'ignored.txt'), 'arrived after the clean check');
+              tmux('send-keys', '-t', 'cd', 'Enter');
+            } else if (c.worktreeExit === 'clean-remove') {
+              await until('clean worktree confirmation', () => screen().includes('Exiting worktree session') && screen().includes('including ignored files'));
+              tmux('send-keys', '-t', 'cd', 'Down');
+              await until('remove selected', () => /❯\s*(\d+\.\s*)?Remove worktree/.test(screen()));
+              tmux('send-keys', '-t', 'cd', 'Enter');
+            } else if (c.worktreeExit === 'late-work' || c.worktreeExit === 'replaced-file' || c.worktreeExit === 'rewritten-file') {
+              await until('worktree removal prompt', () => screen().includes('1 uncommitted file') && screen().includes('Remove worktree'));
+              if (c.worktreeExit === 'rewritten-file') {
+                writeFileSync(join(wt, 'before.txt'), 'not shown in the prompt');
+              } else if (c.worktreeExit === 'replaced-file') {
+                unlinkSync(join(wt, 'before.txt'));
+              } else {
+                execFileSync('git', ['commit', '--allow-empty', '-qm', 'late commit'], { cwd: wt });
+                saved = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt, encoding: 'utf8' }).trim();
+              }
+              if (c.worktreeExit !== 'rewritten-file') writeFileSync(join(wt, 'late.txt'), 'not shown in the prompt');
+              tmux('send-keys', '-t', 'cd', 'Down');
+              await until('remove selected', () => /❯\s*(\d+\.\s*)?Remove worktree/.test(screen()));
+              tmux('send-keys', '-t', 'cd', 'Enter');
+            }
+            await until('successful CLI exit', () => scrollback().includes('CLI_EXIT=0'));
             observation = { name: c.name, screen: screen(), projects: readConfig().projects, requests, branch, saved };
-            assert.equal(execFileSync('git', ['rev-parse', branch], { cwd: project, encoding: 'utf8' }).trim(), saved);
-            assert.ok(existsSync(wt), 'exit silently removed detached worktree');
+            assert.ok(!requests.some(r => r.url.includes('/messages')), 'worktree exit called the model');
+            if (c.worktreeExit === 'clean-remove') {
+              assert.ok(!existsSync(wt), 'exit did not remove the clean worktree');
+              assert.equal(execFileSync('git', ['branch', '--list', branch], { cwd: project, encoding: 'utf8' }), '');
+            } else {
+              assert.ok(existsSync(wt), 'exit removed a worktree that should be preserved');
+              assert.equal(execFileSync('git', ['rev-parse', branch], { cwd: project, encoding: 'utf8' }).trim(), saved);
+              if (c.worktreeExit === 'late-work' || c.worktreeExit === 'replaced-file' || c.worktreeExit === 'rewritten-file') {
+                assert.equal(readFileSync(join(wt, c.worktreeExit === 'rewritten-file' ? 'before.txt' : 'late.txt'), 'utf8'), 'not shown in the prompt');
+              }
+              if (c.worktreeExit === 'ignored') assert.equal(readFileSync(join(wt, 'ignored.txt'), 'utf8'), 'ignored but valuable');
+              if (c.worktreeExit === 'clean') assert.equal(readFileSync(join(wt, 'ignored.txt'), 'utf8'), 'arrived after the clean check');
+            }
           } else if (c.latchUsage) {
             // Wait for React to commit the pasted input before sending Enter;
             // back-to-back tmux writes can submit the previous empty value.

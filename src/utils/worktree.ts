@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process'
 import { statSync } from 'fs'
 import {
   copyFile,
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -49,7 +50,6 @@ import {
   getInitialSettings,
   getRelativeSettingsFilePathForSource,
 } from './settings/settings.js'
-import { sleep } from './sleep.js'
 import { isInITerm2 } from './swarm/backends/detection.js'
 
 const VALID_WORKTREE_SLUG_SEGMENT = /^[a-zA-Z0-9._-]+$/
@@ -943,32 +943,34 @@ export async function keepWorktree(): Promise<void> {
   }
 }
 
-export async function cleanupWorktree(): Promise<void> {
+export async function cleanupWorktree(discardChanges: boolean): Promise<boolean> {
+  const session = currentWorktreeSession
   if (getCurrentWorktreeSession()?.enteredExisting) {
     throw new Error('Worktrees entered with path cannot be removed; use action: "keep"')
   }
-  if (!currentWorktreeSession) {
-    return
-  }
+  // Git can remove ignored files even without --force.
+  if (!session || !discardChanges) return false
 
+  const { worktreePath, originalCwd, worktreeBranch, hookBased } = session
+
+  let previousCwd: string | undefined
   try {
-    const { worktreePath, originalCwd, worktreeBranch, hookBased } =
-      currentWorktreeSession
-
+    previousCwd = process.cwd()
     // Change back to original directory first
     process.chdir(originalCwd)
 
     if (hookBased) {
       // Hook-based worktree: delegate cleanup to WorktreeRemove hook
       const hookRan = await executeWorktreeRemoveHook(worktreePath)
-      if (hookRan) {
-        logForDebugging(`Removed hook-based worktree at: ${worktreePath}`)
-      } else {
+      if (!hookRan) {
+        process.chdir(previousCwd!)
         logForDebugging(
-          `No WorktreeRemove hook configured, hook-based worktree left at: ${worktreePath}`,
+          `WorktreeRemove hook missing or failed, hook-based worktree left at: ${worktreePath}`,
           { level: 'warn' },
         )
+        return false
       }
+      logForDebugging(`Removed hook-based worktree at: ${worktreePath}`)
     } else {
       // Git-based worktree: use git worktree remove.
       // Explicit cwd: process.chdir above does NOT update getCwd() (the state
@@ -982,12 +984,13 @@ export async function cleanupWorktree(): Promise<void> {
         )
 
       if (removeCode !== 0) {
+        process.chdir(previousCwd!)
         logForDebugging(`Failed to remove linked worktree: ${removeError}`, {
           level: 'error',
         })
-      } else {
-        logForDebugging(`Removed linked worktree at: ${worktreePath}`)
+        return false
       }
+      logForDebugging(`Removed linked worktree at: ${worktreePath}`)
     }
 
     currentWorktreeSession = null
@@ -999,9 +1002,6 @@ export async function cleanupWorktree(): Promise<void> {
 
     // Delete the temporary worktree branch (git-based only)
     if (!hookBased && worktreeBranch) {
-      // Wait a bit to ensure git has released all locks
-      await sleep(100)
-
       const { code: deleteBranchCode, stderr: deleteBranchError } =
         await execFileNoThrowWithCwd(
           gitExe(),
@@ -1020,10 +1020,19 @@ export async function cleanupWorktree(): Promise<void> {
     }
 
     logForDebugging('Linked worktree cleaned up completely')
+    return true
   } catch (error) {
+    if (currentWorktreeSession && previousCwd) {
+      try {
+        process.chdir(previousCwd)
+      } catch {
+        // The previous cwd is gone; stay in originalCwd.
+      }
+    }
     logForDebugging(`Error cleaning up worktree: ${error}`, {
       level: 'error',
     })
+    return false
   }
 }
 
@@ -1104,7 +1113,7 @@ export async function removeAgentWorktree(
       logForDebugging(`Removed hook-based agent worktree at: ${worktreePath}`)
     } else {
       logForDebugging(
-        `No WorktreeRemove hook configured, hook-based agent worktree left at: ${worktreePath}`,
+        `WorktreeRemove hook missing or failed, hook-based agent worktree left at: ${worktreePath}`,
         { level: 'warn' },
       )
     }
@@ -1278,19 +1287,48 @@ export async function countWorktreeChanges(
   worktreePath: string,
   headCommit: string | undefined,
   worktreeBranch: string | undefined,
-): Promise<{ changedFiles: number; commits: number } | null> {
+  includeIgnored = true,
+): Promise<{ changedFiles: number; commits: number; porcelain: string; fileStatus: string; head: string } | null> {
   if (!headCommit || !worktreeBranch) return null
   const run = (args: string[]) => execFileNoThrowWithCwd(gitExe(), args, { cwd: worktreePath })
-  const [status, branch] = await Promise.all([
-    run(['status', '--porcelain']),
+  const [status, branch, revision] = await Promise.all([
+    run(['status', '--porcelain', '-z', includeIgnored ? '--untracked-files=all' : '--untracked-files=normal', ...(includeIgnored ? ['--ignored=matching'] : [])]),
     run(['symbolic-ref', '--quiet', '--short', 'HEAD']),
+    run(['rev-parse', '--verify', 'HEAD']),
   ])
   // A detached or switched HEAD cannot prove the branch we'll delete is safe.
-  if (status.code !== 0 || branch.code !== 0 || branch.stdout.trim() !== worktreeBranch) return null
-  const revList = await run(['rev-list', '--count', `${headCommit}..HEAD`])
+  if (status.code !== 0 || branch.code !== 0 || branch.stdout.trim() !== worktreeBranch || revision.code !== 0) return null
+  const head = revision.stdout.trim()
+  const revList = await run(['rev-list', '--count', `${headCommit}..${head}`])
   const commits = Number(revList.stdout.trim())
   if (revList.code !== 0 || !/^\d+$/.test(revList.stdout.trim()) || !Number.isSafeInteger(commits)) return null
-  return { changedFiles: status.stdout.split('\n').filter(line => line.trim()).length, commits }
+  // Ignored entries are collapsed to matching paths; they count as changes, but
+  // only their presence is compared, so watcher churn inside them is tolerated.
+  let changedFiles = 0
+  const paths: string[] = []
+  const entries = status.stdout.split('\0')
+  for (let index = 0; index < entries.length - 1; index++) {
+    const entry = entries[index]
+    changedFiles++
+    if (!entry.startsWith('!! ')) paths.push(entry.slice(3))
+    if (/[RC]/.test(entry.slice(0, 2))) index++
+  }
+  let fileStatus = status.stdout
+  if (includeIgnored && paths.length > 0) {
+    const staged = await run(['diff', '--cached', '--raw', '--no-abbrev', '--no-ext-diff', '-z', head, '--'])
+    if (staged.code !== 0) return null
+    const stamps = await Promise.all(paths.map(async path => {
+      try {
+        const info = await lstat(join(worktreePath, path), { bigint: true })
+        return `${info.dev}:${info.ino}:${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
+      } catch (error) {
+        return getErrnoCode(error) === 'ENOENT' ? 'missing' : null
+      }
+    }))
+    if (stamps.includes(null)) return null
+    fileStatus = JSON.stringify([status.stdout, staged.stdout, stamps])
+  }
+  return { changedFiles, commits, porcelain: status.stdout, fileStatus, head }
 }
 
 /** Unknown state, a switched HEAD or changes all require retaining an agent worktree. */
@@ -1299,7 +1337,7 @@ export async function hasWorktreeChanges(
   headCommit: string,
   worktreeBranch: string | undefined,
 ): Promise<boolean> {
-  const summary = await countWorktreeChanges(worktreePath, headCommit, worktreeBranch)
+  const summary = await countWorktreeChanges(worktreePath, headCommit, worktreeBranch, false)
   return summary === null || summary.changedFiles > 0 || summary.commits > 0
 }
 

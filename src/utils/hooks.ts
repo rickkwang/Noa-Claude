@@ -5083,7 +5083,7 @@ export async function executeWorktreeCreateHook(
 
 /**
  * Execute WorktreeRemove hooks if configured.
- * Returns true if hooks were configured and ran, false if no hooks are configured.
+ * Returns true only if hooks were configured and all succeeded.
  *
  * Checks both settings-file hooks (getHooksConfigFromSnapshot) and registered
  * hooks (plugin hooks + SDK callback hooks via registerHookCallbacks).
@@ -5114,8 +5114,10 @@ export async function executeWorktreeRemoveHook(
     return false
   }
 
+  let allSucceeded = true
   for (const result of results) {
     if (!result.succeeded) {
+      allSucceeded = false
       logForDebugging(
         `WorktreeRemove hook failed [${result.command}]: ${result.output.trim()}`,
         { level: 'error' },
@@ -5123,7 +5125,7 @@ export async function executeWorktreeRemoveHook(
     }
   }
 
-  return true
+  return allSucceeded
 }
 
 function getHookDefinitionsForTelemetry(

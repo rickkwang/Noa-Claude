@@ -30,9 +30,10 @@ export function WorktreeExitDialog({
   onCancel
 }: Props): React.ReactNode {
   const [status, setStatus] = useState<'loading' | 'asking' | 'keeping' | 'removing' | 'done'>('loading');
-  const [changedFiles, setChangedFiles] = useState(0);
-  const [commitCount, setCommitCount] = useState<number>(0);
-  const [stateUnknown, setStateUnknown] = useState(false);
+  const [confirmedState, setConfirmedState] = useState<Awaited<ReturnType<typeof countWorktreeChanges>>>(null);
+  const changedFiles = confirmedState?.changedFiles ?? 0;
+  const commitCount = confirmedState?.commits ?? 0;
+  const stateUnknown = confirmedState === null;
   const [resultMessage, setResultMessage] = useState<string | undefined>();
   const worktreeSession = getCurrentWorktreeSession();
   useEffect(() => {
@@ -48,31 +49,8 @@ export function WorktreeExitDialog({
       }
       if (worktreeSession) {
         const summary = await countWorktreeChanges(worktreeSession.worktreePath, worktreeSession.originalHeadCommit, worktreeSession.worktreeBranch);
-        setStateUnknown(summary === null);
-        const count = summary?.commits ?? 0;
-        setCommitCount(count);
-        setChangedFiles(summary?.changedFiles ?? 0);
-
-        if (summary !== null && summary.changedFiles === 0 && count === 0) {
-          setStatus('removing');
-          void cleanupWorktree().then(() => {
-            process.chdir(worktreeSession.originalCwd);
-            setCwd(worktreeSession.originalCwd);
-            recordWorktreeExit();
-            getPlansDirectory.cache.clear?.();
-            setResultMessage('Worktree removed (no changes)');
-          }).catch(error => {
-            logForDebugging(`Failed to clean up worktree: ${error}`, {
-              level: 'error'
-            });
-            setResultMessage('Worktree cleanup failed, exiting anyway');
-          }).then(() => {
-            setStatus('done');
-          });
-          return;
-        } else {
-          setStatus('asking');
-        }
+        setConfirmedState(summary);
+        setStatus('asking');
       }
     }
     void loadChanges();
@@ -123,15 +101,29 @@ export function WorktreeExitDialog({
       setStatus('done');
     } else if (value === 'remove' || value === 'remove-with-tmux') {
       setStatus('removing');
-      if (worktreeSession.tmuxSessionName) {
-        await killTmuxSession(worktreeSession.tmuxSessionName);
-      }
       try {
-        await cleanupWorktree();
+        // Stop tmux first so its processes cannot change the state being re-checked.
+        if (hasTmux) {
+          await killTmuxSession(worktreeSession.tmuxSessionName);
+        }
+        const latest = await countWorktreeChanges(worktreeSession.worktreePath, worktreeSession.originalHeadCommit, worktreeSession.worktreeBranch);
+        // Unknown state was disclosed in the subtitle, so an explicit Remove proceeds.
+        // Writes by the tmux processes the user chose to stop are expected, so
+        // with tmux only the changed paths and their status must still match.
+        const stateKey = hasTmux ? 'porcelain' : 'fileStatus';
+        const canRemove = confirmedState === null || latest !== null &&
+          latest[stateKey] === confirmedState[stateKey] && latest.head === confirmedState.head;
+        const removed = canRemove && await cleanupWorktree(true);
+        if (!removed) await keepWorktree();
         process.chdir(worktreeSession.originalCwd);
         setCwd(worktreeSession.originalCwd);
         recordWorktreeExit();
         getPlansDirectory.cache.clear?.();
+        if (!removed) {
+          setResultMessage(`Worktree kept at ${worktreeSession.worktreePath}; safe removal could not be confirmed.${hasTmux ? ' Tmux session terminated.' : ''}`);
+          setStatus('done');
+          return;
+        }
       } catch (error) {
         logForDebugging(`Failed to clean up worktree: ${error}`, {
           level: 'error'
@@ -189,7 +181,7 @@ export function WorktreeExitDialog({
     // Fallback: treat Escape as "keep" if no onCancel provided
     void handleSelect('keep');
   }
-  const removeDescription = stateUnknown || hasUncommitted || hasCommits ? 'All changes and commits will be lost.' : 'Clean up the worktree directory.';
+  const removeDescription = 'Permanently discard the worktree, its files (including ignored files), and its branch.';
   const hasTmuxSession = Boolean(worktreeSession.tmuxSessionName);
   const options = hasTmuxSession ? [{
     label: 'Keep worktree and tmux session',
