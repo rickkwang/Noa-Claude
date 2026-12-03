@@ -30,7 +30,7 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
-import { animatePersonalSend } from "./personalSendMotion"
+import { animatePersonalReceive, animatePersonalSend } from "./personalSendMotion"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -439,6 +439,75 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     // The flight replaces the row's fade-in.
     for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
     animatePersonalSend(bubble, pending.origin, others.map((element) => ({ element, offset: shift })))
+  })
+
+  // A reply that just finished in a Personal chat springs in from the bottom-left, matching the send flight.
+  const visibleReply = personalMode
+    ? [...segments].reverse().find((segment) => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
+    : undefined
+  const seenReplyId = useRef(visibleReply?.id)
+  const wasPendingReplies = useRef(new Set<string>())
+  const workingOriginTop = useRef<number | undefined>(undefined)
+  const pendingReceive = useRef<{ id: string; scrollTop: number; originTop?: number; held: HTMLElement[]; timer: number }>(undefined)
+  useEffect(() => () => {
+    if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
+    if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
+  }, [])
+  useLayoutEffect(() => {
+    for (const id of pendingPersonalReplies) wasPendingReplies.current.add(id)
+    const el = scrollRef.current
+    if (!el) return
+    const workingEl = waitingForReply ? el.querySelector<HTMLElement>("[data-personal-working]") : null
+    if (workingEl) workingOriginTop.current = workingEl.getBoundingClientRect().top
+    if (visibleReply && visibleReply.id !== seenReplyId.current) {
+      seenReplyId.current = visibleReply.id
+      const wasPending = wasPendingReplies.current.delete(visibleReply.id)
+      if (pendingPersonalReplies.size === 0) wasPendingReplies.current.clear()
+      const originTop = workingOriginTop.current
+      workingOriginTop.current = undefined
+      const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      if (!reduced && wasPending) {
+        if (pendingReceive.current) {
+          window.clearTimeout(pendingReceive.current.timer)
+          for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
+          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-personal-source]`)) {
+            node.style.removeProperty("visibility")
+          }
+        }
+        const id = visibleReply.id
+        const timer = window.setTimeout(() => {
+          const pending = pendingReceive.current
+          if (pending?.id !== id) return
+          pendingReceive.current = undefined
+          for (const row of pending.held) row.style.removeProperty("translate")
+          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(id)}"] [data-personal-source]`)) {
+            node.style.removeProperty("visibility")
+          }
+        }, 500)
+        pendingReceive.current = { id, scrollTop: scrollBeforeCommit.current, originTop, held: [], timer }
+      }
+    }
+    const pending = pendingReceive.current
+    if (!pending) return
+    const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
+    const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
+    const bubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
+    const sources = row ? [...row.querySelectorAll<HTMLElement>("[data-personal-source]")] : []
+    const others = rows.filter((item) => item !== row)
+    const shift = el.scrollTop - pending.scrollTop
+    for (const item of pending.held) item.style.removeProperty("translate")
+    if (!row || !heightsRef.current.has(pending.id)) {
+      for (const node of [...bubbles, ...sources]) node.style.visibility = "hidden"
+      for (const item of others) item.style.translate = `0px ${shift}px`
+      pending.held = others
+      return
+    }
+    pendingReceive.current = undefined
+    window.clearTimeout(pending.timer)
+    for (const node of [...bubbles, ...sources]) node.style.removeProperty("visibility")
+    if (!bubbles.length) return
+    for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
+    animatePersonalReceive(bubbles, others.map((element) => ({ element, offset: shift })), { originTop: pending.originTop, sources })
   })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
@@ -1002,7 +1071,7 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, source
   let messages: string[] = []
   // The source sits right under the first bubble, aligned with its text.
   let source = !!sources?.length && (
-    <p className="m-0 ps-3 text-caption text-[var(--text-tertiary)]">
+    <p data-personal-source="" className="m-0 ps-3 text-caption text-[var(--text-tertiary)]">
       From {sources!.map((line, i) => <Fragment key={i}>{i > 0 && " · "}{line.id && onOpenThread
         ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer underline underline-offset-2 hover:text-[var(--text-secondary)]">{line.title}</button>
         : line.title}</Fragment>)}
@@ -1526,6 +1595,7 @@ export function Working({ personalMode = false }: { personalMode?: boolean } = {
   // Sits outside the turn items, so it carries the conversation typeface itself to match the rows above.
   return <div
     role={personalMode ? "status" : undefined}
+    data-personal-working={personalMode ? "" : undefined}
     className={`flex items-center text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] ${personalMode ? "px-3" : "gap-1.5"}`}
     style={{ fontFamily: "var(--font-content, var(--font-ui))" }}
   >

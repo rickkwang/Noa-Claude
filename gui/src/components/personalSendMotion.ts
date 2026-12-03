@@ -1,15 +1,21 @@
 // A sent Personal message lifts off the composer: its fill starts as wide as the composer and shrinks to the
 // bubble while the bubble springs into its row with a short squash, and the messages above slide up to make room.
-const DURATION_MS = 600
-const OVERSHOOT_PX = 3
-const SQUISH_X_PX = 18
-const SQUISH_Y_PX = 4
-const STIFFNESS = 140
+const DURATION_MS = 440
+const OVERSHOOT_PX = 2.5
+const SQUISH_X_PX = 14
+const SQUISH_Y_PX = 3.5
+const MAX_WIDEN_PX = 160
+const STIFFNESS = 160
 const EASE_IN_OUT = "cubic-bezier(.65, 0, .35, 1)"
-const MAKE_ROOM: KeyframeAnimationOptions = { duration: DURATION_MS * 190 / 600, easing: "cubic-bezier(.73, .42, .54, 1)" }
+const MAKE_ROOM: KeyframeAnimationOptions = { duration: 170, easing: "cubic-bezier(.73, .42, .54, 1)" }
+
+const RECEIVE_DURATION_MS = 420
+const RECEIVE_OVERSHOOT_PX = 2
+const RECEIVE_OFFSET_Y = 12
+const RECEIVE_STAGGER_MS = 45
 
 // Damped spring from 0 to 100, played over the time it takes to settle and sampled into a CSS linear() easing.
-function springEasing(dampingRatio: number): string {
+function springEasing(dampingRatio: number, durationMs = DURATION_MS): string {
   const omega = Math.sqrt(STIFFNESS)
   const damped = omega * Math.sqrt(1 - dampingRatio * dampingRatio)
   const at = (seconds: number) =>
@@ -17,7 +23,7 @@ function springEasing(dampingRatio: number): string {
   // Settled once within half a unit of the end and moving slower than 15 units a second, checked every 50ms.
   let settle = 0.05
   while (settle < 20 && !(Math.abs(100 - at(settle)) <= .5 && Math.abs((at(settle) - at(settle - .005)) / .005) <= 15)) settle += .05
-  const count = Math.round(DURATION_MS / 10)
+  const count = Math.round(durationMs / 10)
   const points = Array.from({ length: count }, (_, index) => (Math.round(at(settle * index / (count - 1)) * 100) / 1e4).toString())
   return `linear(${points.join(", ")})`
 }
@@ -51,12 +57,12 @@ function widenFill(bubble: HTMLElement, text: HTMLElement | null, extra: number)
   const slide = [{ translate: `${-extra}px 0px` }, { translate: "0px 0px" }]
   const animations = [leftCap.animate(slide, options), middle.animate([{ transform: "scaleX(1)" }, { transform: `scaleX(${(width - left - right) / middleWidth})` }], options)]
   if (text) animations.push(text.animate(slide, options))
-  animations[0]!.onfinish = () => {
+  void animations[0]!.finished.catch(() => {}).finally(() => {
     for (const animation of animations) animation.cancel()
     layer.remove()
     bubble.style.removeProperty("background-color")
     bubble.style.removeProperty("isolation")
-  }
+  })
   return animations
 }
 
@@ -67,10 +73,13 @@ export function animatePersonalSend(bubble: HTMLElement, origin: DOMRect, rows: 
   const target = bubble.getBoundingClientRect()
   if (!target.width || !target.height) return
   const text = bubble.querySelector<HTMLElement>(".noa-output-markdown")
+  const extra = Math.min(MAX_WIDEN_PX, Math.max(0, origin.width - target.width))
   // Freeze the wrapping so the text does not reflow while the fill changes width.
-  bubble.style.width = `${target.width}px`
-  if (text) text.style.width = `${text.getBoundingClientRect().width}px`
-  widenFill(bubble, text, Math.max(0, origin.width - target.width))
+  if (extra >= 4) {
+    bubble.style.width = `${target.width}px`
+    if (text) text.style.width = `${text.getBoundingClientRect().width}px`
+    widenFill(bubble, text, extra)
+  }
   const dx = origin.right - target.right
   const dy = Math.min(origin.top, origin.bottom - target.height) - target.top
   const distance = Math.hypot(dx, dy)
@@ -89,9 +98,66 @@ export function animatePersonalSend(bubble: HTMLElement, origin: DOMRect, rows: 
     { transform: "scale(1)", offset: .9, easing: EASE_IN_OUT },
     { transform: "scale(1)", offset: 1 },
   ], { duration: DURATION_MS })
-  fly.onfinish = () => {
+  void fly.finished.catch(() => {}).finally(() => {
     bubble.style.removeProperty("width")
     bubble.style.removeProperty("transform-origin")
     text?.style.removeProperty("width")
+  })
+}
+
+// A received Personal reply springs in from the bottom-left while the rows above slide up to make room.
+export function animatePersonalReceive(
+  bubbles: HTMLElement[],
+  rows: { element: HTMLElement; offset: number }[],
+  options: { originTop?: number; sources?: HTMLElement[] } = {},
+): void {
+  for (const { element, offset } of rows) {
+    if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], MAKE_ROOM)
+  }
+  if (!bubbles.length) return
+  const firstRect = bubbles[0]!.getBoundingClientRect()
+  const workingDelta = options.originTop !== undefined && firstRect.height
+    ? options.originTop - firstRect.top
+    : undefined
+  const baseOffsetY = workingDelta !== undefined && Math.abs(workingDelta) <= 48
+    ? Math.max(4, Math.min(20, workingDelta))
+    : RECEIVE_OFFSET_Y
+  const overshoot = Math.min(RECEIVE_OVERSHOOT_PX / Math.max(baseOffsetY, 6), .99)
+  const decay = -Math.log(overshoot)
+  const dampingRatio = decay / Math.hypot(Math.PI, decay)
+  const easing = springEasing(dampingRatio, RECEIVE_DURATION_MS)
+  let lastDelay = 0
+  bubbles.forEach((bubble, index) => {
+    const rect = index === 0 ? firstRect : bubble.getBoundingClientRect()
+    // Short pills take the full pop; tall replies stay crisp by scaling subtly.
+    const tall = Math.min(1, Math.max(0, (rect.height - 56) / 220))
+    const scale = 0.92 + tall * 0.065
+    const offsetY = index === 0 ? baseOffsetY : Math.round(RECEIVE_OFFSET_Y * (1 - tall * 0.25))
+    const delay = Math.min(index * RECEIVE_STAGGER_MS, 180)
+    lastDelay = delay
+    bubble.style.transformOrigin = "0% 100%"
+    const pop = bubble.animate(
+      [
+        { translate: `0px ${offsetY}px`, transform: `scale(${scale.toFixed(3)})` },
+        { translate: "0px 0px", transform: "scale(1)" },
+      ],
+      { duration: RECEIVE_DURATION_MS, delay, easing, fill: "both" },
+    )
+    const fade = bubble.animate(
+      [{ opacity: 0 }, { opacity: 1 }],
+      { duration: Math.round(RECEIVE_DURATION_MS * 0.38), delay, easing: "ease-out", fill: "both" },
+    )
+    void pop.finished.catch(() => {}).finally(() => {
+      pop.cancel()
+      fade.cancel()
+      bubble.style.removeProperty("transform-origin")
+    })
+  })
+  for (const source of options.sources ?? []) {
+    const fade = source.animate(
+      [{ opacity: 0, translate: "0px 4px" }, { opacity: 1, translate: "0px 0px" }],
+      { duration: 180, delay: lastDelay + 60, easing: "ease-out", fill: "both" },
+    )
+    void fade.finished.catch(() => {}).finally(() => fade.cancel())
   }
 }
