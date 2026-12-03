@@ -304,19 +304,37 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [segments])
   const tail = segments.at(-1)
   const waitingForReply = personalMode && busy && (!!tail || !!activePromptId)
-  const pendingPersonalReplies = useMemo(() => {
-    const pending = new Set<string>()
-    if (!personalMode) return pending
+  const inFlightPersonalReplies = useMemo(() => {
+    const active = new Set<string>()
+    if (!personalMode) return active
     const prompt = waitingForReply && activePromptId ? segments.findIndex(segment => segment.id === activePromptId) : -1
     const pendingFrom = prompt === -1 ? segments.length - 1 : prompt + 1
     for (const [index, segment] of segments.entries()) {
-      if (segment.role === "assistant" && (segment.streaming || waitingForReply && index >= pendingFrom)) pending.add(segment.id)
+      if (segment.role === "assistant" && (segment.streaming || waitingForReply && index >= pendingFrom)) active.add(segment.id)
+    }
+    return active
+  }, [segments, personalMode, waitingForReply, activePromptId])
+  // Track replies observed live in this session so non-streamed pre-tool bubbles stay visible after the turn settles.
+  const livePersonalReplies = useRef(new Set<string>())
+  const liveSessionKey = useRef(sessionId)
+  if (liveSessionKey.current !== sessionId) {
+    liveSessionKey.current = sessionId
+    livePersonalReplies.current.clear()
+  }
+  for (const id of inFlightPersonalReplies) livePersonalReplies.current.add(id)
+  // Hide an in-flight Personal reply only until its first completed bubble is ready to show.
+  const pendingPersonalReplies = useMemo(() => {
+    const pending = new Set<string>()
+    if (!personalMode) return pending
+    for (const segment of segments) {
+      if (segment.role !== "assistant" || !inFlightPersonalReplies.has(segment.id)) continue
+      if (personalReplyContent(segment, segment.interrupted, true).blocks.length === 0) pending.add(segment.id)
     }
     return pending
-  }, [segments, personalMode, waitingForReply, activePromptId])
+  }, [segments, personalMode, inFlightPersonalReplies])
   const personalActivity = useMemo(
-    () => (waitingForReply ? personalTypingActivity(segments, pendingPersonalReplies) : undefined),
-    [waitingForReply, segments, pendingPersonalReplies],
+    () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
+    [waitingForReply, segments, inFlightPersonalReplies],
   )
   const turnGap = personalMode ? personalTurnGap : TURN_GAP
   const layout = useMemo(() => layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies), [segments, measured, turnGap, pendingPersonalReplies])
@@ -447,26 +465,40 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
   // A reply that just finished in a Personal chat springs in from the bottom-left, matching the send flight.
   const visibleReply = personalMode
-    ? [...segments].reverse().find((segment) => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
+    ? [...segments].reverse().find((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
     : undefined
-  const seenReplyId = useRef(visibleReply?.id)
+  const visibleReplyCount = visibleReply
+    ? (() => {
+        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id), livePersonalReplies.current.has(visibleReply.id))
+        return content.blocks.filter((block) => block.kind === "text").length + (content.receipt ? 1 : 0)
+      })()
+    : 0
+  const seenReply = useRef<{ id?: string; count: number }>({ id: visibleReply?.id, count: visibleReplyCount })
   const wasPendingReplies = useRef(new Set<string>())
   const workingOriginTop = useRef<number | undefined>(undefined)
-  const pendingReceive = useRef<{ id: string; scrollTop: number; originTop?: number; held: HTMLElement[]; timer: number }>(undefined)
+  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; originTop?: number; held: HTMLElement[]; timer: number }>(undefined)
   useEffect(() => () => {
     if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
     if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
   }, [])
   useLayoutEffect(() => {
-    for (const id of pendingPersonalReplies) wasPendingReplies.current.add(id)
+    for (const id of inFlightPersonalReplies) wasPendingReplies.current.add(id)
     const el = scrollRef.current
     if (!el) return
     const workingEl = waitingForReply ? el.querySelector<HTMLElement>("[data-personal-working]") : null
     if (workingEl) workingOriginTop.current = workingEl.getBoundingClientRect().top
-    if (visibleReply && visibleReply.id !== seenReplyId.current) {
-      seenReplyId.current = visibleReply.id
-      const wasPending = wasPendingReplies.current.delete(visibleReply.id)
-      if (pendingPersonalReplies.size === 0) wasPendingReplies.current.clear()
+    const sameReply = visibleReply?.id === seenReply.current.id
+    const hasNewBubbles = !!visibleReply && (
+      !sameReply
+        ? visibleReplyCount > 0
+        : visibleReplyCount > seenReply.current.count
+    )
+    if (visibleReply && hasNewBubbles) {
+      const fromIndex = sameReply ? seenReply.current.count : 0
+      seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
+      const wasPending = wasPendingReplies.current.has(visibleReply.id)
+      if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
+      if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
       const originTop = workingOriginTop.current
       workingOriginTop.current = undefined
       const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -488,15 +520,18 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
             node.style.removeProperty("visibility")
           }
         }, 500)
-        pendingReceive.current = { id, scrollTop: scrollBeforeCommit.current, originTop, held: [], timer }
+        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, originTop, held: [], timer }
       }
+    } else if (visibleReply && !sameReply) {
+      seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
     }
     const pending = pendingReceive.current
     if (!pending) return
     const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
     const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
-    const bubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
-    const sources = row ? [...row.querySelectorAll<HTMLElement>("[data-personal-source]")] : []
+    const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
+    const bubbles = allBubbles.slice(pending.fromIndex)
+    const sources = pending.fromIndex === 0 && row ? [...row.querySelectorAll<HTMLElement>("[data-personal-source]")] : []
     const others = rows.filter((item) => item !== row)
     const shift = el.scrollTop - pending.scrollTop
     for (const item of pending.held) item.style.removeProperty("translate")
@@ -696,7 +731,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       // Only the first of consecutive updates from the same source names it.
       const own = sourcesAt(index)
       const sources = own?.length && segments[index - 2]?.role === "assistant" && key(sourcesAt(index - 2)) === key(own) ? undefined : own
-      return <PersonalReply segment={segment} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
+      const live = inFlightPersonalReplies.has(segment.id)
+      const keepPreambles = livePersonalReplies.current.has(segment.id)
+      return <PersonalReply segment={segment} live={live} keepPreambles={keepPreambles} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
     }
     return (
       <AssistantSegment
@@ -1007,17 +1044,19 @@ function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): Ass
   return segment!
 }
 
-function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean) {
-  // The protocol has no final channel. Text after the last tool call is the reply.
+function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean, live = false, keepPreambles = false) {
+  // Show the final answer after the last tool call, plus any completed live preamble emitted before tools in this session.
   const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
   const complete = !interrupted && !segment.incomplete && !segment.error
   const blocks = segment.blocks.filter((block, index) => {
     if (block.kind === "rewind") return true
     if (block.kind === "tool") return block.name === "ShowWidget" && block.status === "done" && typeof block.input.widget_code === "string" && !!block.input.widget_code
-    return block.kind === "text" && complete && index > lastCall && block.done !== false && !!block.text.trim()
+    if (block.kind !== "text" || block.done === false || !block.text.trim()) return false
+    if (live) return true
+    return complete && (index > lastCall || keepPreambles || block.startedAt !== undefined)
   })
   const tool = segment.blocks[lastCall]
-  const toolStatus = complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
+  const toolStatus = !live && complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
   const receipt = toolStatus === "done" ? "Done." : toolStatus === "error" ? "The action couldn’t be completed." : undefined
   return { blocks, receipt, receiptAt: receipt && tool?.kind === "tool" ? tool.sentAt : undefined }
 }
@@ -1062,15 +1101,17 @@ function formatTimeDivider(at: number, now = new Date()): string {
   return date.toLocaleString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", ...timeOptions })
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, interrupted, sources, onOpenThread, onRemember }: {
+const PersonalReply = memo(function PersonalReply({ segment, live = false, keepPreambles = false, interrupted, sources, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
+  live?: boolean
+  keepPreambles?: boolean
   interrupted?: boolean
   // Threads whose update this reply answers.
   sources?: { title?: string; id?: string }[]
   onOpenThread?: (id: string) => void
   onRemember?: (text: string) => void
 }) {
-  const { blocks, receipt } = personalReplyContent(segment, interrupted)
+  const { blocks, receipt } = personalReplyContent(segment, interrupted, live, keepPreambles)
   const items: ReactNode[] = []
   let messages: string[] = []
   // The source sits right under the first bubble, aligned with its text.
@@ -1094,7 +1135,7 @@ const PersonalReply = memo(function PersonalReply({ segment, interrupted, source
           ))}
           {source}
         </div>
-        <MessageActions text={text} onRemember={onRemember ? () => onRemember(text) : undefined} />
+        {!live && <MessageActions text={text} onRemember={onRemember ? () => onRemember(text) : undefined} />}
       </div>,
     )
     messages = []
