@@ -55,11 +55,19 @@ export function faceFamilyName(face: ThemeFontFace): string {
  * it works before any user gesture. Full name resolves on macOS; the PostScript name is the fallback.
  */
 export function faceFontFaceRule(face: ThemeFontFace): string {
-  const sources = [face.fullName, face.postscriptName]
-    .filter(Boolean)
-    .map((name) => `local(${quoteFamily(name)})`)
-    .join(', ');
-  return `@font-face { font-family: ${quoteFamily(faceFamilyName(face))}; src: ${sources}; font-weight: 400; font-style: normal; }`;
+  const family = quoteFamily(faceFamilyName(face));
+  const sources = (names: string[]) => names.filter(Boolean).map((name) => `local(${quoteFamily(name)})`).join(', ');
+  // Bold text takes the family's own heavier faces; with the selected face alone the browser smears it
+  // into a fake bold. A weight none of these names resolve falls through to the family itself, next in the stack.
+  const prefix = face.postscriptName.split('-')[0];
+  const heavier = (styles: string[]) => sources(styles.flatMap((style) => [`${face.family} ${style}`, `${prefix}-${style}`]));
+  const rules = [`@font-face { font-family: ${family}; src: ${sources([face.fullName, face.postscriptName])}; font-weight: 400; font-style: normal; }`];
+  // A face already semibold or heavier, or slanted, keeps the synthesized bold so bold text still stands out and keeps its slant.
+  if (!/semi|demi|bold|black|heavy|italic|oblique/i.test(faceStyle(face))) rules.push(
+    `@font-face { font-family: ${family}; src: ${heavier(['Semibold', 'SemiBold', 'Demibold', 'Bold'])}; font-weight: 600; font-style: normal; }`,
+    `@font-face { font-family: ${family}; src: ${heavier(['Bold', 'Semibold', 'SemiBold'])}; font-weight: 700; font-style: normal; }`,
+  );
+  return rules.join('\n      ');
 }
 
 const FACE_ORDER = ['thin', 'ultralight', 'extralight', 'light', 'regular', 'normal', 'book', 'medium', 'semibold', 'demibold', 'bold', 'extrabold', 'ultrabold', 'black', 'heavy'];
