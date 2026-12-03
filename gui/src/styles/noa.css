@@ -2047,13 +2047,14 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 /* Personal chats read at the interface text size, like a messaging app, rather than the transcript size. */
 [data-personal-chat] {
   --transcript-text-size: var(--font-ui-size, 13px);
-  --personal-sent-fill: #3566f0;
+  --personal-sent-fill: #4e80f2;
   --personal-sent-text: #fff;
   --personal-received-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --personal-received-text: #1f1f1f;
   --personal-action-text: #727272;
 }
 [data-theme="dark"] [data-personal-chat] {
+  --personal-sent-fill: #3f6fe0;
   --personal-received-text: #f0f0f0;
   --personal-action-text: #b2b2b2;
 }

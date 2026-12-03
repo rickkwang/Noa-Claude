@@ -314,14 +314,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     return active
   }, [segments, personalMode, waitingForReply, activePromptId])
-  // Track replies observed live in this session so non-streamed pre-tool bubbles stay visible after the turn settles.
-  const livePersonalReplies = useRef(new Set<string>())
-  const liveSessionKey = useRef(sessionId)
-  if (liveSessionKey.current !== sessionId) {
-    liveSessionKey.current = sessionId
-    livePersonalReplies.current.clear()
-  }
-  for (const id of inFlightPersonalReplies) livePersonalReplies.current.add(id)
   // Hide an in-flight Personal reply only until its first completed bubble is ready to show.
   const pendingPersonalReplies = useMemo(() => {
     const pending = new Set<string>()
@@ -469,7 +461,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     : undefined
   const visibleReplyCount = visibleReply
     ? (() => {
-        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id), livePersonalReplies.current.has(visibleReply.id))
+        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
         return content.blocks.filter((block) => block.kind === "text").length + (content.receipt ? 1 : 0)
       })()
     : 0
@@ -732,8 +724,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const own = sourcesAt(index)
       const sources = own?.length && segments[index - 2]?.role === "assistant" && key(sourcesAt(index - 2)) === key(own) ? undefined : own
       const live = inFlightPersonalReplies.has(segment.id)
-      const keepPreambles = livePersonalReplies.current.has(segment.id)
-      return <PersonalReply segment={segment} live={live} keepPreambles={keepPreambles} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
+      return <PersonalReply segment={segment} live={live} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
     }
     return (
       <AssistantSegment
@@ -1044,16 +1035,15 @@ function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): Ass
   return segment!
 }
 
-function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean, live = false, keepPreambles = false) {
-  // Show the final answer after the last tool call, plus any completed live preamble emitted before tools in this session.
+function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean, live = false) {
+  // Show every completed non-empty text block as its own bubble, both live and after reload.
   const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
   const complete = !interrupted && !segment.incomplete && !segment.error
-  const blocks = segment.blocks.filter((block, index) => {
+  const blocks = segment.blocks.filter((block) => {
     if (block.kind === "rewind") return true
     if (block.kind === "tool") return block.name === "ShowWidget" && block.status === "done" && typeof block.input.widget_code === "string" && !!block.input.widget_code
     if (block.kind !== "text" || block.done === false || !block.text.trim()) return false
-    if (live) return true
-    return complete && (index > lastCall || keepPreambles || block.startedAt !== undefined)
+    return live || complete
   })
   const tool = segment.blocks[lastCall]
   const toolStatus = !live && complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
@@ -1101,17 +1091,16 @@ function formatTimeDivider(at: number, now = new Date()): string {
   return date.toLocaleString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", ...timeOptions })
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, live = false, keepPreambles = false, interrupted, sources, onOpenThread, onRemember }: {
+const PersonalReply = memo(function PersonalReply({ segment, live = false, interrupted, sources, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
   live?: boolean
-  keepPreambles?: boolean
   interrupted?: boolean
   // Threads whose update this reply answers.
   sources?: { title?: string; id?: string }[]
   onOpenThread?: (id: string) => void
   onRemember?: (text: string) => void
 }) {
-  const { blocks, receipt } = personalReplyContent(segment, interrupted, live, keepPreambles)
+  const { blocks, receipt } = personalReplyContent(segment, interrupted, live)
   const items: ReactNode[] = []
   let messages: string[] = []
   // The source sits right under the first bubble, aligned with its text.
