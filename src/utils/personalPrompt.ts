@@ -4,6 +4,18 @@ import { getMarketingNameForModel } from "./model/model.js"
 
 const MAX_PROMPT_FILE_CHARS = 8_000
 
+type PersonalPromptFiles = {
+  identity: string
+  soul: string
+  user: string
+}
+
+// Memoized per workspace for the lifetime of the session so mid-conversation edits to
+// USER.md / SOUL.md / IDENTITY.md do not mutate the system prompt and bust the prompt cache.
+// Cleared on compaction (see postCompactCleanup.ts) so fresh persona/user facts take effect
+// after the prefix is rebuilt anyway.
+const promptFilesCache = new Map<string, PersonalPromptFiles>()
+
 function readPromptSnippet(path: string): string {
   try {
     const text = readFileSync(path, "utf8").trim()
@@ -12,6 +24,23 @@ function readPromptSnippet(path: string): string {
   } catch {
     return ""
   }
+}
+
+function readPersonalPromptFiles(dir: string): PersonalPromptFiles {
+  const cached = promptFilesCache.get(dir)
+  if (cached) return cached
+  const files: PersonalPromptFiles = {
+    identity: readPromptSnippet(join(dir, "IDENTITY.md")),
+    soul: readPromptSnippet(join(dir, "SOUL.md")),
+    user: readPromptSnippet(join(dir, "USER.md")),
+  }
+  promptFilesCache.set(dir, files)
+  return files
+}
+
+export function clearPersonalPromptCache(dir?: string): void {
+  if (dir === undefined) promptFilesCache.clear()
+  else promptFilesCache.delete(dir)
 }
 
 export function formatLocalTimeContext(now = new Date()): string {
@@ -93,11 +122,9 @@ export function buildPersonalSystemPrompt(dir: string, model: string): string {
       "- Follow `IDENTITY.md`, `SOUL.md`, and `USER.md` below as your primary persona and boundaries. If any global user-level `CLAUDE.md` contains software-engineering rules, defer to these Personal files while in this workspace.",
     ].join("\n"),
   ]
-  const identity = readPromptSnippet(join(dir, "IDENTITY.md"))
+  const { identity, soul, user } = readPersonalPromptFiles(dir)
   if (identity) sections.push(`## IDENTITY.md (your name & vibe)\n${identity}`)
-  const soul = readPromptSnippet(join(dir, "SOUL.md"))
   if (soul) sections.push(`## SOUL.md (your persona & boundaries)\n${soul}`)
-  const user = readPromptSnippet(join(dir, "USER.md"))
   if (user) sections.push(`## USER.md (about the user)\n${user}`)
   return sections.join("\n\n")
 }

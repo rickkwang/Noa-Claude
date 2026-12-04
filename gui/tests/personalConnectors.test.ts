@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, sym
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
-import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
+import { buildPersonalSystemPrompt, clearPersonalPromptCache, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
 import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
@@ -378,6 +378,25 @@ describe("personalConnectors & personalMac", () => {
     expect(prompt).toContain("You are powered by the model deepseek-chat;")
     expect(prompt).toContain("summarize the conversation for compaction")
     expect(prompt).toContain("memory/")
+  })
+
+  test("buildPersonalSystemPrompt caches persona files across turns until cleared", () => {
+    const dir = ensurePersonalWorkspace()
+    clearPersonalPromptCache(dir)
+    writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Alice\n")
+    const first = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    expect(first).toContain("Preferred name: Alice")
+
+    // Mid-session edits to USER.md must not mutate the system prompt and bust the prompt cache.
+    writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Bob\n")
+    const second = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    expect(second).toBe(first)
+    expect(second).not.toContain("Preferred name: Bob")
+
+    // Clearing the cache (e.g., on compaction or session init) picks up the updated file.
+    clearPersonalPromptCache(dir)
+    const afterClear = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    expect(afterClear).toContain("Preferred name: Bob")
   })
 
   test("searchPersonalChats lists recent side chats when query is omitted", async () => {

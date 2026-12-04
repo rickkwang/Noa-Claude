@@ -3,7 +3,7 @@
 import { feature } from 'bun:bundle'
 import { readFile, realpath, stat } from 'fs/promises'
 import { dirname } from 'path'
-import { buildPersonalSystemPrompt } from '../utils/personalPrompt.js'
+import { buildPersonalSystemPrompt, clearPersonalPromptCache } from '../utils/personalPrompt.js'
 import { StructuredIO } from 'src/cli/structuredIO.js'
 import { RemoteIO } from 'src/cli/remoteIO.js'
 import {
@@ -2986,6 +2986,7 @@ function runHeadlessStreaming(
             setLocalTimeReminder(true)
             setPersonalSession(true)
             getUserContext.cache.clear?.()
+            clearPersonalPromptCache(workspace)
             clearCommandMemoizationCaches()
             // Commands were loaded before the workspace was known; reload
             // them so the Personal allowlist covers this session's menu and

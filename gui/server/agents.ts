@@ -111,12 +111,36 @@ interface AgentRun {
   historyReady: Promise<void>
   exited: boolean
   restarting?: boolean
+  idleReclaimTimer?: ReturnType<typeof setTimeout>
   sessionAction?: { requestId: string; rewind: boolean; filesFrom?: string; release: () => void }
 }
 const runs = new Map<string, AgentRun>()
 const workspaceOperations = new Map<string, Promise<void>>()
 
 const PERSONAL_JOURNAL_FOLD_THRESHOLD = 160
+// Keep an idle Personal Main CLI warm across brief tab switches so the prompt cache and
+// in-process USER.md/SOUL.md snapshot survive within the 5-minute hot cache window.
+const DEFAULT_PERSONAL_IDLE_RECLAIM_MS = 5 * 60_000
+let personalIdleReclaimDelayMs = DEFAULT_PERSONAL_IDLE_RECLAIM_MS
+
+export function setPersonalIdleReclaimMsForTest(ms?: number): void {
+  personalIdleReclaimDelayMs = ms ?? DEFAULT_PERSONAL_IDLE_RECLAIM_MS
+}
+
+function clearIdleReclaim(run: AgentRun): void {
+  if (run.idleReclaimTimer) {
+    clearTimeout(run.idleReclaimTimer)
+    run.idleReclaimTimer = undefined
+  }
+}
+
+function isRunIdle(run: AgentRun): boolean {
+  return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited
+}
+
+function shouldDeferIdleReclaim(run: AgentRun): boolean {
+  return Boolean(run.personal && !run.scheduledRun && run.sessionId && run.sessionId === personalMainSessionId())
+}
 
 function currentInitEnvelope(run: AgentRun): Envelope | undefined {
   const envelope = run.initEnvelope
@@ -160,10 +184,26 @@ function foldPersonalJournal(run: AgentRun): void {
 }
 
 function reclaimIfIdle(run: AgentRun): void {
-  if (!run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited) {
-    run.proc.kill()
-    runs.delete(run.id)
+  if (!isRunIdle(run)) {
+    clearIdleReclaim(run)
+    return
   }
+  const delayMs = shouldDeferIdleReclaim(run) ? personalIdleReclaimDelayMs : 0
+  if (delayMs > 0) {
+    if (run.idleReclaimTimer) return
+    run.idleReclaimTimer = setTimeout(() => {
+      run.idleReclaimTimer = undefined
+      if (isRunIdle(run)) {
+        run.proc.kill()
+        runs.delete(run.id)
+      }
+    }, delayMs)
+    run.idleReclaimTimer.unref?.()
+    return
+  }
+  clearIdleReclaim(run)
+  run.proc.kill()
+  runs.delete(run.id)
 }
 
 // Serialize snapshots and mutations within one workspace, never across projects.
@@ -358,6 +398,7 @@ async function startNext(run: AgentRun) {
 
 async function refreshStaleRun(run: AgentRun): Promise<void> {
   if (!run.sessionId || !run.cliRoot || run.restarting || run.exited) return
+  clearIdleReclaim(run)
   run.restarting = true
   const clients = [...run.clients].filter((ws) => ws.readyState === 1)
   run.clients.clear()
@@ -1103,6 +1144,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   }).catch((error) => emit(current, { kind: "log", text: String(error) }))
   lines(proc.stderr, (text) => emit(current, { kind: "log", text })).catch(() => {})
   proc.exited.then((code) => {
+    clearIdleReclaim(current)
     current.sessionAction?.release()
     current.sessionAction = undefined
     try { flushTimeline(current) } catch (error) { emit(current, { kind: "log", text: `Could not save activity: ${String(error)}` }) }
@@ -1151,7 +1193,7 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
         !r.exited &&
         // A replacement can start while the previous CLI finalizes; the
         // workspace operation queue orders its snapshot after the old one.
-        (r.restarting || r.clients.size > 0 || (r.busy && !r.turn?.finalizing) || r.queue.length > 0 || r.waiting.size > 0 || r.activeTasks.size > 0 || r.scheduledBackgroundPending),
+        (r.restarting || r.clients.size > 0 || Boolean(r.idleReclaimTimer) || (r.busy && !r.turn?.finalizing) || r.queue.length > 0 || r.waiting.size > 0 || r.activeTasks.size > 0 || r.scheduledBackgroundPending),
     ) ?? matches.find(r => r.exited && r.queue.length > 0)
   }
   if (run?.restarting) {
@@ -1182,7 +1224,11 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
   ws.data.run = run
   const current = run
   current.historyReady.then(() => {
-    if (ws.readyState !== 1) return
+    if (ws.readyState !== 1) {
+      reclaimIfIdle(current)
+      return
+    }
+    clearIdleReclaim(current)
     current.clients.add(ws)
     ws.send(JSON.stringify({ kind: "attached", runtimeId: current.id, mode: current.mode }))
     for (const envelope of current.journal) ws.send(JSON.stringify(envelope))
@@ -1401,6 +1447,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
   }
 }
 function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false): QueuedMessage {
+  clearIdleReclaim(run)
   if (!run.busy) run.queuePaused = false
   const queued = { id: crypto.randomUUID(), content, at: Date.now(), ...(synthetic && { synthetic: true }) }
   run.queue.push(queued)
@@ -1497,6 +1544,7 @@ export async function releaseSessionRuns(cwd: string, sessionId?: string, runtim
   const held = [...runs.values()].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
   if (held.some((run) => run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)) return false
   for (const run of held) {
+    clearIdleReclaim(run)
     run.restarting = true
     for (const client of run.clients) client.close(1012, "Noa restarted. Reconnect to continue.")
     run.proc.kill()
@@ -1506,7 +1554,10 @@ export async function releaseSessionRuns(cwd: string, sessionId?: string, runtim
   return true
 }
 function shutdown() {
-  for (const run of runs.values()) if (!run.exited) run.proc.kill()
+  for (const run of runs.values()) {
+    clearIdleReclaim(run)
+    if (!run.exited) run.proc.kill()
+  }
 }
 process.on("SIGTERM", () => {
   shutdown()

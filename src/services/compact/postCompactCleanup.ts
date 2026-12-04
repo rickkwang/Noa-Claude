@@ -7,6 +7,7 @@ import { getUserContext } from '../../context.js'
 import { clearSpeculativeChecks } from '../../tools/BashTool/bashPermissions.js'
 import { clearClassifierApprovals } from '../../utils/classifierApprovals.js'
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
+import { clearPersonalPromptCache } from '../../utils/personalPrompt.js'
 import { clearSessionMessagesCache } from '../../utils/sessionStorage.js'
 import { resetPrecomputeCycle } from './precomputedCompact.js'
 
@@ -53,6 +54,7 @@ export function runPostCompactCleanup(querySource?: QuerySource): void {
     // auto-compact and reactive-compact did not — this centralizes the
     // clear so all compaction paths behave consistently.
     getUserContext.cache.clear?.()
+    clearPersonalPromptCache()
     resetGetMemoryFilesCache('compact')
     clearAdvisorConversationRefusal()
   }
