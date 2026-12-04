@@ -1,5 +1,6 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { canonicalCwd, configHome } from "./sessions"
 
@@ -203,6 +204,34 @@ export function personalProjectInfo() {
     sources: [path],
     missing: false,
     kind: "personal" as const,
+  }
+}
+
+// Mac app data the connectors read, and the files that set what the agent may do or record what it did. The agent's
+// own file tools and its commands are kept out of them, so a connector and its approvals stay the only way in.
+const CONNECTOR_STORES = [
+  "Messages", "Mail", "Calendars", "Reminders", "Application Support/AddressBook",
+  "Group Containers/group.com.apple.notes", "Group Containers/group.com.apple.reminders", "Group Containers/group.com.apple.calendar",
+]
+
+// CLI settings for a Personal chat. Every command asks through Personal approvals, even ones the CLI would run unasked
+// as read-only. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
+// as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
+export function personalCliSettings(): Record<string, unknown> {
+  if (process.platform !== "darwin") return { permissions: { ask: ["Bash"] } }
+  const home = homedir()
+  const paths = [
+    ...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`),
+    `/${join(personalDir(), "connectors.json")}`,
+    `/${join(personalDir(), "mcp.json")}`,
+    `/${join(personalDir(), "activity.jsonl")}`,
+    `/${join(configHome(), "gui-schedules.json")}`,
+  ]
+  // Commands do not reach the bridge or anything else served on this machine.
+  const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
+  return {
+    permissions: { ask: ["Bash"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
+    sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
   }
 }
 

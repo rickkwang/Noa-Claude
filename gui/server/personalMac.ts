@@ -2106,19 +2106,24 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     }
   }
   const [connector, kind, approvalTitle] = TOOL_ACCESS[name]!
-  const preapproved = toolAccess(cfg, name) === "allow" || cfg[connector].allowedActions.includes(name)
+  // "Always allow" on a Messages send covers only that chat or address, never every recipient.
+  const sendTo = name === "mac_messages_send"
+    ? (typeof args.chatId === "string" && args.chatId.trim() ? `chat:${args.chatId.trim()}` : `to:${String(args.to ?? "").trim().toLowerCase()}`)
+    : undefined
+  const action = sendTo ? `${name}:${sendTo}` : name
+  const preapproved = toolAccess(cfg, name) === "allow" || cfg[connector].allowedActions.includes(action)
   // A preapproved write still goes through the gate, which refuses it in Plan mode or after the turn ended.
   if (!preapproved || kind === "write") {
     const target = name === "obsidian_write"
       ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
       : undefined
-    const allowRemember = !preapproved && name !== "mac_messages_send"
-    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, preapproved, askInBackground: kind === "write" })
+    const allowRemember = !preapproved
+    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), preapproved, askInBackground: kind === "write" })
     const latest = readMacConnectors()
     if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
     if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)
       throw new Error("The Obsidian destination changed. Request approval again.")
-    if (remember && allowRemember) rememberMacApproval(connector, kind, name)
+    if (remember && allowRemember) rememberMacApproval(connector, kind, action)
   }
   let result: unknown
   switch (name) {

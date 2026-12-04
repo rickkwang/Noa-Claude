@@ -16,7 +16,7 @@ export interface MacConnectorConfig {
   reminders: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   notes: { read: ConnectorAccess; write: ConnectorAccess } & Saved
   mail: { read: ConnectorAccess; draft: ConnectorAccess } & Saved
-  messages: { read: ConnectorAccess; send: ConnectorAccess } & Saved
+  messages: { read: ConnectorAccess; send: "ask" | "off" } & Saved
   contacts: { read: ConnectorAccess } & Saved
   obsidian: { read: ConnectorAccess; write: ConnectorAccess; vaultPath: string } & Saved
 }
@@ -117,7 +117,8 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
     },
     messages: {
       read: asAccess(messages.read, DEFAULT_MAC_CONNECTORS.messages.read, "allow"),
-      send: asAccess(messages.send, DEFAULT_MAC_CONNECTORS.messages.send, "ask", "off"),
+      // Sending is never allowed outright: "Always allow" on a card covers only that recipient.
+      send: asAccess(messages.send, DEFAULT_MAC_CONNECTORS.messages.send, "ask", "off") === "off" ? "off" : "ask",
       allowedActions: asActions(messages.allowedActions),
     },
     contacts: {
@@ -207,6 +208,8 @@ const TOOL_ACTIONS: Record<string, [action: string, title: string]> = {
   Read: ["reading", "Read a file?"],
   Glob: ["reading", "Read a file?"],
   Grep: ["reading", "Read a file?"],
+  // A sandboxed command asks for each new host it connects to.
+  SandboxNetworkAccess: ["network", "Let a command connect to the internet?"],
 }
 export function personalToolAction(tool: string): { action: string; title: string } {
   const [action, title] = TOOL_ACTIONS[tool] ?? [tool, `Use ${tool}?`]

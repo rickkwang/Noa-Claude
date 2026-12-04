@@ -20,6 +20,9 @@ interface PermissionCardProps {
 }
 
 export function permissionRememberLabel(suggestions: unknown[]): string {
+  const label = suggestions.find((suggestion): suggestion is { label: string } =>
+    typeof suggestion === "object" && suggestion !== null && "label" in suggestion && typeof suggestion.label === "string")
+  if (label) return label.label
   const destinations = suggestions.flatMap((suggestion) =>
     typeof suggestion === "object" && suggestion !== null && "destination" in suggestion &&
     typeof suggestion.destination === "string" ? [suggestion.destination] : [],

@@ -21,6 +21,7 @@ const SCHEDULE_ACTION_LABELS: Record<string, string> = {
 // The agent's own tools, by the action an approval card's "Always allow" saves.
 const TOOL_ACTIONS: [name: string, label: string, Icon: typeof Terminal][] = [
   ["commands", "Run commands", Terminal],
+  ["network", "Use the internet in commands", Globe],
   ["files", "Change files", FileText],
   ["reading", "Read files", Folder],
 ]
@@ -41,6 +42,8 @@ const ACCESS_OPTIONS: SelectOption[] = [
   ["ask", "Ask every time"],
   ["off", "Off"],
 ]
+// Sending is approved per recipient on the card, never for everyone at once.
+const SEND_OPTIONS: SelectOption[] = [["ask", "Ask every time"], ["off", "Off"]]
 
 function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, secondKind: "write" | "draft" | "send" | undefined, configured = true): string {
   if (!configured) return "Not set"
@@ -56,8 +59,8 @@ function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefine
 }
 
 // Only what the two controls do not already say.
-function connectorNote(saved: number, extra?: string): string | undefined {
-  const parts = [extra, saved ? `${saved} ${saved === 1 ? "action" : "actions"} always allowed` : undefined].filter(Boolean)
+function connectorNote(saved: number, extra?: string, noun = "action"): string | undefined {
+  const parts = [extra, saved ? `${saved} ${noun}${saved === 1 ? "" : "s"} always allowed` : undefined].filter(Boolean)
   return parts.length ? parts.join(" · ") : undefined
 }
 
@@ -131,6 +134,7 @@ function MacConnectorRow({
   title,
   summary,
   secondLabel = "Write",
+  secondOptions = ACCESS_OPTIONS,
   note,
   read,
   second,
@@ -146,6 +150,7 @@ function MacConnectorRow({
   title: string
   summary: string
   secondLabel?: string
+  secondOptions?: SelectOption[]
   note?: string
   read: ConnectorAccess
   second?: ConnectorAccess
@@ -186,7 +191,7 @@ function MacConnectorRow({
               {second !== undefined && onSecond && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
-                  <Select compact value={second} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
+                  <Select compact value={second} options={secondOptions} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
                 </div>
               )}
             </>
@@ -466,9 +471,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       title: "Allow more access?",
       description: key === "read"
         ? `Personal Agent will read from ${title} without asking first.`
-        : key === "send"
-          ? `Personal Agent will be able to send messages through ${title} without asking first.`
-          : `Personal Agent will be able to change ${title} without asking first.`,
+        : `Personal Agent will be able to change ${title} without asking first.`,
       confirmLabel: "Allow",
     })) return
     await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
@@ -478,7 +481,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     if (next === "allow" && current !== "allow" && !await confirm({
       title: `Always allow “${label}”?`,
       description: name === "commands"
-        ? "Personal Agent will run shell commands without asking first. Commands can access local files and apps outside Connectors."
+        ? "Personal Agent will run shell commands without asking first. Commands can change files in your home folder."
         : `Personal Agent will be able to ${label.toLowerCase()} without asking first.`,
       confirmLabel: "Allow",
     })) return
@@ -494,12 +497,13 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       title,
       summary: accessSummary(entry.read, secondVal, secondKey, configured),
       secondLabel: secondKey === "draft" ? "Drafts" : secondKey === "send" ? "Send" : "Write",
+      ...(secondKey === "send" && { secondOptions: SEND_OPTIONS }),
       read: entry.read,
       second: secondVal,
       disabled: busy,
       expanded: expandedConnector === connector,
       onToggle: () => setExpandedConnector((curr) => curr === connector ? undefined : connector),
-      note: connectorNote(entry.allowedActions.length, extra),
+      note: connectorNote(entry.allowedActions.length, extra, connector === "messages" ? "recipient" : "action"),
       onRead: (next: ConnectorAccess) => void setAccess(connector, title, "read", next),
       onSecond: secondKey ? (next: ConnectorAccess) => void setAccess(connector, title, secondKey, next) : undefined,
     }

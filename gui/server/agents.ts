@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalMainSessionId, personalMcpConfigPath, personalModel, personalModelFor, personalProvider, recordPersonalActivity, setPersonalModel, setPersonalProvider, type PersonalActivity } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, personalCliSettings, personalMainSessionId, personalMcpConfigPath, personalModel, personalModelFor, personalProvider, recordPersonalActivity, setPersonalModel, setPersonalProvider, type PersonalActivity } from "./personal"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -257,7 +257,8 @@ type HostApproval = { answer: (allow: boolean, remember?: boolean, ended?: "canc
 // `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice;
 // `preapproved` passes the same gate without asking.
 // `askInBackground`: a scheduled run asks even when preapproved, because nobody asked for the change there.
-export type ApproveOptions = { readOnly?: boolean; remember?: boolean; preapproved?: boolean; askInBackground?: boolean }
+// `rememberLabel` names what "Always allow" covers when it is narrower than the action.
+export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
@@ -293,7 +294,7 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
     emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: {
       subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title,
       input,
-      ...(options.remember && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings" }] }),
+      ...(options.remember && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings", ...(options.rememberLabel && { label: options.rememberLabel }) }] }),
     } } })
     runHooks.waiting?.(runInfo(run))
   })
@@ -786,13 +787,11 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   // A Personal chat starts on the Personal model, not the global default a coding chat may have changed.
   const model = opts.model ?? (personalWorkspace ? personalModel() : undefined)
   if (model) args.push("--model", model)
-  // Personal sends every command to its approvals, including ones the CLI would run unasked as read-only,
-  // so "Ask every time" holds and each command reaches the Activity log.
-  const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && { permissions: { ask: ["Bash"] } }) }
+  const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
-    // Refuses direct Mac app scripting; another shell or interpreter can still reach osascript, so the commands approval is the boundary.
+    // Refuses direct Mac app scripting; on macOS the sandbox also keeps any other interpreter from reaching other apps.
     args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "Bash(osascript:*)")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
@@ -810,7 +809,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const proc = Bun.spawn(args, {
     cwd: opts.cwd,
     env: {
-      ...process.env,
+      // The bridge token would let the agent's commands drive the bridge, Personal connector settings included.
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("NOA_GUI_"))),
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
       CLAUDE_CODE_EAGER_FLUSH: "1",
       // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).

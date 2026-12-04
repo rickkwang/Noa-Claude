@@ -1,5 +1,5 @@
 // Local HTTP and WebSocket bridge for the Noa CLI.
-import { existsSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import type { ServerWebSocket } from "bun"
 import { SESSION_ID, deleteSession, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
@@ -52,7 +52,10 @@ function serveStatic(pathname: string): Response {
   return new Response(Bun.file(path))
 }
 
-const TOKEN = process.env.NOA_GUI_TOKEN
+// The desktop shell writes the token on stdin: any process of this user can read another's environment.
+// It is kept on globalThis so a --hot reload, which reruns this module, still has it.
+const TOKEN: string | undefined = process.env.NOA_GUI_TOKEN || ((globalThis as { noaGuiToken?: string }).noaGuiToken ??=
+  process.env.NOA_GUI_TOKEN_STDIN === "1" ? readFileSync(0, "utf8").trim() || undefined : undefined)
 const TOKEN_COOKIE = "noa_token"
 // Without a token any local process can add a project and then read it, so running open is an explicit opt-in.
 if (!TOKEN && process.env.NOA_GUI_INSECURE !== "1") {
