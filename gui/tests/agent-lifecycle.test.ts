@@ -446,3 +446,204 @@ test("aborted reconnect before historyReady does not leak an idle Personal Main 
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("Personal web-read approvals coalesce same-origin cards, support per-task web grants, and remember scheduled task sites", async () => {
+  const prevHome = process.env.CLAUDE_CONFIG_DIR
+  const tmpHome = await mkdtemp(join(tmpdir(), "noa-web-grant-"))
+  const root = await mkdtemp(join(tmpdir(), "noa-web-root-"))
+  process.env.CLAUDE_CONFIG_DIR = tmpHome
+  await writeFile(join(root, "run-noa.js"), `
+    const readline = require("node:readline");
+    const rl = readline.createInterface({ input: process.stdin });
+    const pending = new Map();
+    let seq = 0;
+    const askFetch = (url) => new Promise((resolve) => {
+      const id = "wf-" + (++seq);
+      pending.set(id, resolve);
+      console.log(JSON.stringify({
+        type: "control_request",
+        request_id: id,
+        request: { subtype: "can_use_tool", tool_name: "WebFetch", tool_use_id: id, input: { url } },
+      }));
+    });
+    rl.on("line", async (line) => {
+      const msg = JSON.parse(line);
+      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
+        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
+        return;
+      }
+      if (msg.type === "control_response") {
+        const done = pending.get(msg.response?.request_id);
+        if (done) { pending.delete(msg.response.request_id); done(msg.response.response); }
+        return;
+      }
+      if (msg.type === "user") {
+        const text = msg.message?.content;
+        if (text === "TURN_ONE") {
+          const [a, b] = await Promise.all([
+            askFetch("https://apnews.com/article/1"),
+            askFetch("https://apnews.com/article/2"),
+          ]);
+          const [c, d] = await Promise.all([
+            askFetch("https://reuters.com/world/1"),
+            askFetch("https://bbc.com/news/1"),
+          ]);
+          const e = await askFetch("https://nytimes.com/2026/1");
+          const summary = [a, b, c, d, e].map((r) => r?.behavior).join(",");
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: summary }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "TURN_TWO") {
+          const r = await askFetch("https://nytimes.com/2026/2");
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior ?? "none" }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "SCHED_RUN") {
+          const r = await askFetch("https://apnews.com/article/3");
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior ?? "none" }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "SCHED_RUN_MULTI") {
+          const [a, b] = await Promise.all([
+            askFetch("https://reuters.com/world/2"),
+            askFetch("https://bbc.com/news/2"),
+          ]);
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: [a, b].map((r) => r?.behavior).join(",") }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        }
+      }
+    });
+  `)
+  const cwd = ensurePersonalWorkspace()
+  const sid = crypto.randomUUID()
+  const received: any[] = []
+  const ws: any = {
+    readyState: 1,
+    data: { cwd, runtimeId: crypto.randomUUID(), sessionId: sid },
+    send: (raw: string) => received.push(JSON.parse(raw)),
+    close: () => {},
+  }
+  const approvalCards = (list: any[]) =>
+    list.filter((e) => e.kind === "agent" && e.message?.type === "control_request" && e.message.request?.subtype === "can_use_tool")
+  try {
+    attachAgent(ws, root)
+    await waitFor(() => received.some((entry) => entry.kind === "attached"))
+
+    // Turn 1: two concurrent apnews.com cards resolve on one "Allow once" click;
+    // then choosing "Allow all web reads for this task" resolves both reuters.com and bbc.com
+    // and auto-allows nytimes.com for the rest of Turn 1.
+    agentMessage(ws, JSON.stringify({ type: "user", message: { role: "user", content: "TURN_ONE" }, parent_tool_use_id: null }))
+    await waitFor(() => approvalCards(received).filter((e) => e.message.request.title === "Fetch a page on apnews.com?").length === 2)
+    const apCard = approvalCards(received).find((e) => e.message.request.title === "Fetch a page on apnews.com?")!
+    agentMessage(ws, JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: apCard.message.request_id, response: { behavior: "allow", updatedInput: {} } },
+    }))
+
+    await waitFor(() =>
+      approvalCards(received).some((e) => e.message.request.title === "Fetch a page on reuters.com?") &&
+      approvalCards(received).some((e) => e.message.request.title === "Fetch a page on bbc.com?"),
+    )
+    const reutersCard = approvalCards(received).find((e) => e.message.request.title === "Fetch a page on reuters.com?")!
+    const turnGrant = (reutersCard.message.request.permission_suggestions as { type?: string }[]).find((s) => s.type === "personalWebTurn")
+    expect(turnGrant).toBeDefined()
+    agentMessage(ws, JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: reutersCard.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: [turnGrant] } },
+    }))
+
+    await waitFor(() => received.some((e) => e.kind === "agent" && e.message?.type === "result" && e.message.result === "allow,allow,allow,allow,allow"))
+    expect(approvalCards(received).some((e) => e.message.request.title === "Fetch a page on nytimes.com?")).toBe(false)
+
+    // Turn 2: per-task grant reset on the new turn, so nytimes.com asks again.
+    agentMessage(ws, JSON.stringify({ type: "user", message: { role: "user", content: "TURN_TWO" }, parent_tool_use_id: null }))
+    await waitFor(() => approvalCards(received).some((e) => e.message.request.title === "Fetch a page on nytimes.com?"))
+    const nyCard = approvalCards(received).find((e) => e.message.request.title === "Fetch a page on nytimes.com?")!
+    agentMessage(ws, JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: nyCard.message.request_id, response: { behavior: "deny", message: "No" } },
+    }))
+    await waitFor(() => received.some((e) => e.kind === "agent" && e.message?.type === "result" && e.message.result === "deny"))
+
+    // Scheduled run: primary allow saves the site for that schedule; next run with scheduledAllowedSites skips asking.
+    const savedForSchedule: string[] = []
+    const schedSid1 = crypto.randomUUID()
+    const schedEvents1: string[] = []
+    await sendToSession({
+      cwd,
+      sessionId: schedSid1,
+      isNew: true,
+      scheduledRun: (ev) => schedEvents1.push(ev.state),
+      onAllowScheduledSite: (origin) => savedForSchedule.push(origin),
+    }, "SCHED_RUN", root)
+    const schedReceived1: any[] = []
+    const schedWs1: any = {
+      readyState: 1,
+      data: { cwd, runtimeId: crypto.randomUUID(), resume: schedSid1 },
+      send: (raw: string) => schedReceived1.push(JSON.parse(raw)),
+      close: () => {},
+    }
+    attachAgent(schedWs1, root)
+    await waitFor(() => approvalCards(schedReceived1).some((e) => e.message.request.title === "Fetch a page on apnews.com?"))
+    const schedCard = approvalCards(schedReceived1).find((e) => e.message.request.title === "Fetch a page on apnews.com?")!
+    expect(schedCard.message.request.allow_label).toBe("Allow for this scheduled task")
+    agentMessage(schedWs1, JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: schedCard.message.request_id, response: { behavior: "allow", updatedInput: {} } },
+    }))
+    await waitFor(() => schedEvents1.includes("succeeded"))
+    expect(savedForSchedule).toEqual(["https://apnews.com"])
+
+    const schedSid2 = crypto.randomUUID()
+    const schedEvents2: string[] = []
+    await sendToSession({
+      cwd,
+      sessionId: schedSid2,
+      isNew: true,
+      scheduledRun: (ev) => schedEvents2.push(ev.state),
+      scheduledAllowedSites: savedForSchedule,
+      onAllowScheduledSite: (origin) => savedForSchedule.push(origin),
+    }, "SCHED_RUN", root)
+    await waitFor(() => schedEvents2.includes("succeeded"))
+    expect(schedEvents2).not.toContain("waiting")
+
+    // Scheduled run with "Allow all web reads for this run": cascades to other pending origins
+    // WITHOUT permanently saving them to the schedule's allowedSites.
+    const schedSid3 = crypto.randomUUID()
+    const schedEvents3: string[] = []
+    await sendToSession({
+      cwd,
+      sessionId: schedSid3,
+      isNew: true,
+      scheduledRun: (ev) => schedEvents3.push(ev.state),
+      onAllowScheduledSite: (origin) => savedForSchedule.push(origin),
+    }, "SCHED_RUN_MULTI", root)
+    const schedReceived3: any[] = []
+    const schedWs3: any = {
+      readyState: 1,
+      data: { cwd, runtimeId: crypto.randomUUID(), resume: schedSid3 },
+      send: (raw: string) => schedReceived3.push(JSON.parse(raw)),
+      close: () => {},
+    }
+    attachAgent(schedWs3, root)
+    await waitFor(() =>
+      approvalCards(schedReceived3).some((e) => e.message.request.title === "Fetch a page on reuters.com?") &&
+      approvalCards(schedReceived3).some((e) => e.message.request.title === "Fetch a page on bbc.com?"),
+    )
+    const schedReuters = approvalCards(schedReceived3).find((e) => e.message.request.title === "Fetch a page on reuters.com?")!
+    const runGrant = (schedReuters.message.request.permission_suggestions as { type?: string }[]).find((s) => s.type === "personalWebTurn")
+    agentMessage(schedWs3, JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: schedReuters.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: [runGrant] } },
+    }))
+    await waitFor(() => schedEvents3.includes("succeeded"))
+    expect(savedForSchedule).toEqual(["https://apnews.com"])
+
+    await releaseSessionRuns(cwd, schedSid1)
+    await releaseSessionRuns(cwd, schedSid2)
+    await releaseSessionRuns(cwd, schedSid3)
+  } finally {
+    await releaseSessionRuns(cwd, sid)
+    if (prevHome === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = prevHome
+    await rm(tmpHome, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true })
+  }
+})

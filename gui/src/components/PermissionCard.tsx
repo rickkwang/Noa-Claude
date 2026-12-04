@@ -16,7 +16,7 @@ interface PermissionCardProps {
   draft?: QuestionDraft
   onDraftChange?: (draft: QuestionDraft) => void
   permission: Permission
-  onAnswer: (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>) => void
+  onAnswer: (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>, updatedPermissions?: unknown[]) => void
 }
 
 export function permissionRememberLabel(suggestions: unknown[]): string {
@@ -57,6 +57,11 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
   const canRemember = permission.suggestions.length > 0
   const isPersonalApproval = permission.toolName === "Personal Agent"
   const rememberLabel = permissionRememberLabel(permission.suggestions)
+  const personalChoices = isPersonalApproval
+    ? permission.suggestions.filter((suggestion): suggestion is { label: string } =>
+        typeof suggestion === "object" && suggestion !== null && "label" in suggestion && typeof suggestion.label === "string")
+    : []
+  const hasMultipleChoices = personalChoices.length > 1
   const [submitting, setSubmitting] = useState<"allow" | "remember" | "deny">()
   const cardRef = useRef<HTMLElement>(null)
   const allowRef = useRef<HTMLButtonElement>(null)
@@ -72,9 +77,9 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
     document.addEventListener("mousedown", close)
     return () => document.removeEventListener("mousedown", close)
   }, [])
-  function answer(allow: boolean, remember: boolean) {
+  function answer(allow: boolean, remember: boolean, updatedPermissions?: unknown[]) {
     setSubmitting(remember ? "remember" : allow ? "allow" : "deny")
-    onAnswer(permission, allow, remember)
+    onAnswer(permission, allow, remember, undefined, updatedPermissions)
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -95,6 +100,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
 
   const description = permission.description ?? (typeof permission.input.description === "string" ? permission.input.description : undefined)
   const isBrowserTakeover = isPersonalApproval && permission.input.takeover === true
+  const primaryAllowLabel = isBrowserTakeover ? "Done, continue" : permission.allowLabel ?? "Allow once"
   const properties = Object.entries(permission.input).filter(([key, value]) => !["command", "file_path", "old_string", "new_string", "plan", "questions", "takeover"].includes(key) && (key !== "description" || value !== description))
   const command = typeof permission.input.command === "string" ? permission.input.command : undefined
   const file = typeof permission.input.file_path === "string" ? permission.input.file_path : undefined
@@ -183,13 +189,13 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
           <button
             ref={allowRef}
             aria-keyshortcuts={isPersonalApproval ? undefined : "Enter"}
-            title={isBrowserTakeover ? "Done, continue" : isPersonalApproval ? "Allow once" : "Allow once (Enter)"}
+            title={isBrowserTakeover ? "Done, continue" : isPersonalApproval ? primaryAllowLabel : "Allow once (Enter)"}
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}
             className={`noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] flex-1 hover:opacity-80 disabled:opacity-40 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : ""}`}
           >
-            {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : (isBrowserTakeover ? "Done, continue" : "Allow once")}
+            {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : primaryAllowLabel}
           </button>
           {canRemember && (
             <details ref={optionsRef} className="relative">
@@ -199,7 +205,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
               >
                 <ChevronDown size={14} className="opacity-50" aria-hidden="true" />
               </summary>
-              <div role="menu" className="noa-floating-panel absolute bottom-full end-0 z-30 mb-1 w-48 rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption shadow-[var(--menu-shadow)]">
+              <div role="menu" className={`noa-floating-panel absolute bottom-full end-0 z-30 mb-1 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption shadow-[var(--menu-shadow)]`}>
                 <button
                   type="button"
                   role="menuitem"
@@ -210,20 +216,38 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                   }}
                   className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
                 >
-                  Allow once
+                  {primaryAllowLabel}
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!!submitting}
-                  onClick={() => {
-                    if (optionsRef.current) optionsRef.current.open = false
-                    answer(true, true)
-                  }}
-                  className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
-                >
-                  {submitting === "remember" ? "Allowing…" : rememberLabel}
-                </button>
+                {hasMultipleChoices ? (
+                  personalChoices.map((choice, index) => (
+                    <button
+                      key={`${choice.label}-${index}`}
+                      type="button"
+                      role="menuitem"
+                      disabled={!!submitting}
+                      onClick={() => {
+                        if (optionsRef.current) optionsRef.current.open = false
+                        answer(true, true, [choice])
+                      }}
+                      className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                    >
+                      {submitting === "remember" ? "Allowing…" : choice.label}
+                    </button>
+                  ))
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!!submitting}
+                    onClick={() => {
+                      if (optionsRef.current) optionsRef.current.open = false
+                      answer(true, true)
+                    }}
+                    className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                  >
+                    {submitting === "remember" ? "Allowing…" : rememberLabel}
+                  </button>
+                )}
               </div>
             </details>
           )}

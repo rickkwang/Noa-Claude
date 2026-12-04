@@ -677,7 +677,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   const refreshContext = useCallback(() => control({ subtype: "get_context_usage", detail: "full" }, "context_usage"), [control])
 
   const answerPermission = useCallback(
-    (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>) => {
+    (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>, updatedPermissions?: unknown[]) => {
+      const permissions = updatedPermissions ?? (remember ? permission.suggestions : undefined)
       const sent = write({
         type: "control_response",
         response: {
@@ -687,7 +688,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
             ? {
                 behavior: "allow",
                 updatedInput: updatedInput ?? permission.input,
-                ...(remember ? { updatedPermissions: permission.suggestions } : {}),
+                ...(permissions?.length ? { updatedPermissions: permissions } : {}),
               }
             : { behavior: "deny", message: "User denied tool execution" },
         },

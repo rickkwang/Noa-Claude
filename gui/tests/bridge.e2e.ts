@@ -521,8 +521,11 @@ try {
   await wait(() => !!siteApproval("Open a page on site.test?"), "opening a new site asks first")
   const firstSite = siteApproval("Open a page on site.test?")
   assert.equal(opened.length, 0, "Nothing opens before approval")
-  assert.equal(firstSite.message.request.permission_suggestions?.length, 1, "The site approval offers Always allow")
-  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: firstSite.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: firstSite.message.request.permission_suggestions } } })
+  const siteSuggestions = firstSite.message.request.permission_suggestions as { type?: string; label?: string }[] | undefined
+  assert.equal(siteSuggestions?.length, 2, "The site approval offers per-task web reads and Always allow for this site")
+  const alwaysSite = siteSuggestions?.find((s) => s.type === "personalAlwaysAllow")
+  assert.ok(alwaysSite, "The site approval includes personalAlwaysAllow")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: firstSite.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: [alwaysSite] } } })
   await wait(done, "the approved page opens")
   assert.deepEqual(opened, ["https://site.test/A?q=1"])
   assert.deepEqual((await (await fetch(`${base}/api/personal/connectors`)).json() as any).browserSites, ["https://site.test"])

@@ -51,9 +51,11 @@ interface ScheduleTask {
   runs?: StoredRun[]
   // Mail trigger: unread message ids already seen, so each message fires at most once. Unset until the first check.
   mailSeen?: string[]
+  // Personal web origins approved for this scheduled task (e.g. "https://apnews.com").
+  allowedSites?: string[]
 }
 
-export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen"> {
+export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "allowedSites"> {
   runs?: ScheduleRun[]
   cron: string
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
@@ -179,7 +181,7 @@ function summaryOf(frequency: Frequency, cron: string): string {
 function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
-  const { mailSeen: _, ...shown } = task
+  const { mailSeen: _, allowedSites: __, ...shown } = task
   return { ...shown, runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
@@ -274,6 +276,18 @@ function runPrompt(task: ScheduleTask, mail?: MailSummary[]): string {
   return parts.join("\n\n")
 }
 
+function allowScheduledTaskSite(id: string, origin: string): void {
+  try {
+    withScheduleLock(() => {
+      const tasks = readStore()
+      const current = tasks.find((t) => t.id === id)
+      if (!current || current.allowedSites?.includes(origin)) return
+      const allowedSites = [...new Set([...(current.allowedSites ?? []), origin])].sort()
+      writeStore(tasks.map((t) => (t !== current ? t : { ...t, allowedSites })))
+    })
+  } catch (error) { console.error(`Could not save allowed site for scheduled task: ${String(error)}`) }
+}
+
 async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<{ sessionId: string; cwd: string }> {
   const claim = withScheduleLock(() => reserveRun(id, manual, mail))
   const { sessionId, cwd, task, run } = claim
@@ -311,7 +325,17 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
     }
   }
   try {
-    await sendToSession({ cwd: task.cwd, sessionId, isNew: true, mode: task.mode, model: task.model, scheduledRun: report, synthetic: isPersonalCwd(task.cwd) }, runPrompt(task, mail), cliRoot)
+    await sendToSession({
+      cwd: task.cwd,
+      sessionId,
+      isNew: true,
+      mode: task.mode,
+      model: task.model,
+      scheduledRun: report,
+      scheduledAllowedSites: task.allowedSites,
+      onAllowScheduledSite: (origin) => allowScheduledTaskSite(id, origin),
+      synthetic: isPersonalCwd(task.cwd),
+    }, runPrompt(task, mail), cliRoot)
     renameSessionWhenReady(task.cwd, sessionId, task.name)
   } catch (error) {
     report({ state: "failed", error: (error as Error).message })

@@ -82,6 +82,7 @@ export interface Permission {
   toolName: string
   input: Record<string, unknown>
   title?: string
+  allowLabel?: string
   description?: string
   decisionReason?: string
   suggestions: unknown[]
@@ -618,6 +619,7 @@ function toPermission(requestId: string, req: PermissionRequest): Permission {
     toolName: req.tool_name,
     input: req.input,
     title: req.title,
+    allowLabel: req.allow_label,
     description: req.description,
     decisionReason: req.decision_reason,
     suggestions: req.permission_suggestions ?? [],

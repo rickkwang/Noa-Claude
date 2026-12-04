@@ -3,7 +3,6 @@ import { lookup } from "node:dns/promises"
 import { isIP } from "node:net"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
-import { allowBrowserSite, readBrowserSites } from "./personalConnectors"
 
 const SERVER = "personal_feeds"
 const TIMEOUT_MS = 15_000
@@ -269,12 +268,9 @@ async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction):
   if (!url) throw new Error("url is required.")
   const limit = Math.min(40, Math.max(1, Math.floor(Number(args.limit) || 15)))
   const sinceHours = typeof args.sinceHours === "number" && Number.isFinite(args.sinceHours) && args.sinceHours > 0 ? args.sinceHours : undefined
-  // A URL can carry private context out, so a feed origin fetches without asking only after "Always allow".
+  // A URL can carry private context out, so a feed origin fetches without asking only after approval.
   const target = await validatePublicFeedUrl(url)
-  if (!readBrowserSites().includes(target.origin)) {
-    const { remember } = await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, remember: true })
-    if (remember) allowBrowserSite(target.origin)
-  }
+  await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, webReadOrigin: target.origin })
   const { text, finalUrl } = await fetchPublicText(target.toString())
   const parsed = parseFeedContent(text, finalUrl)
   const cutoffMs = sinceHours ? Date.now() - sinceHours * 3_600_000 : undefined

@@ -57,6 +57,7 @@ export interface PermissionRequest {
   tool_use_id: string
   input: Record<string, unknown>
   title?: string
+  allow_label?: string
   description?: string
   decision_reason?: string
   permission_suggestions?: unknown[]

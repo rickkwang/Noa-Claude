@@ -90,12 +90,17 @@ interface AgentRun {
     liveTimer?: ReturnType<typeof setTimeout>
     liveAt?: number
     finalizing?: Promise<void>
+    // Granted by "Allow all web reads for this task" for the remainder of this turn.
+    webReadAll?: boolean
   }
   waiting: Map<string, { kind: WaitKind; text?: string }>
   approvals?: Map<string, HostApproval>
   // Personal runs log their connector changes to the activity list.
   personal?: boolean
   scheduledRun?: (status: ScheduledRunEvent) => void
+  scheduledWebReadAll?: boolean
+  scheduledAllowedSites?: Set<string>
+  onAllowScheduledSite?: (origin: string) => void
   scheduledError?: string
   scheduledCancelled?: boolean
   scheduledBackgroundPending?: boolean
@@ -293,17 +298,33 @@ function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
 }
 
 // `ended` marks a card nobody answered: the turn stopped first ("cancelled") or the wait ran out ("expired").
-type HostApproval = { answer: (allow: boolean, remember?: boolean, ended?: "cancelled" | "expired") => void; mcpRequestId?: string; readOnly?: boolean }
+type HostApproval = {
+  answer: (allow: boolean, remember?: boolean, ended?: "cancelled" | "expired", updatedPermissions?: unknown[], cascaded?: boolean) => void
+  mcpRequestId?: string
+  readOnly?: boolean
+  webReadOrigin?: string
+}
 // `readOnly` actions stay available in Plan mode; `remember` offers "Always allow" and resolves with the choice;
 // `preapproved` passes the same gate without asking.
 // `askInBackground`: a scheduled run asks even when preapproved, because nobody asked for the change there.
 // `rememberLabel` names what "Always allow" covers when it is narrower than the action.
-export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean }
+// `webReadOrigin`: gates a Personal web read (WebFetch, feed, browser open) with same-origin batching,
+// per-task web-read grant, and per-schedule site persistence.
+export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean; webReadOrigin?: string }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
+  const webOrigin = options.webReadOrigin
+  if (webOrigin) {
+    const webPreapproved =
+      readBrowserSites().includes(webOrigin) ||
+      Boolean(run.scheduledAllowedSites?.has(webOrigin)) ||
+      run.turn?.webReadAll === true ||
+      Boolean(run.scheduledRun && run.scheduledWebReadAll)
+    if (webPreapproved) return Promise.resolve({ remember: false })
+  }
   const record = (outcome: PersonalActivity["outcome"]) => {
     if (run.personal && !options.readOnly) recordPersonalActivity({ sessionId: run.sessionId, title, input, outcome })
   }
@@ -311,6 +332,17 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
     record("auto")
     return Promise.resolve({ remember: false })
   }
+  const isScheduledWeb = Boolean(webOrigin && run.scheduledRun && run.onAllowScheduledSite)
+  const webHost = webOrigin ? (URL.parse(webOrigin)?.host ?? webOrigin) : undefined
+  const permissionSuggestions = webOrigin
+    ? [
+        { type: "personalWebTurn", destination: "session", label: isScheduledWeb ? "Allow all web reads for this run" : "Allow all web reads for this task" },
+        { type: "personalAlwaysAllow", destination: "personalSettings", label: `Always allow ${webHost}` },
+      ]
+    : options.remember
+      ? [{ type: "personalAlwaysAllow", destination: "personalSettings", ...(options.rememberLabel && { label: options.rememberLabel }) }]
+      : undefined
+  const allowLabel = isScheduledWeb ? "Allow for this scheduled task" : undefined
   const id = crypto.randomUUID()
   const approvals = run.approvals ??= new Map<string, HostApproval>()
   return new Promise((resolve, reject) => {
@@ -319,14 +351,41 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
     approvals.set(id, {
       mcpRequestId,
       readOnly: options.readOnly,
-      answer: (allow, remember = false, ended) => {
+      webReadOrigin: webOrigin,
+      answer: (allow, remember = false, ended, updatedPermissions, cascaded = false) => {
         clearTimeout(timer)
         approvals.delete(id)
         setRunWaiting(run, id, undefined)
         run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
         emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
         record(allow ? "approved" : ended ?? "denied")
-        if (allow) resolve({ remember })
+        if (allow) {
+          if (webOrigin && !cascaded) {
+            const hasList = Array.isArray(updatedPermissions) && updatedPermissions.length > 0
+            const grantWebTurn = hasList && updatedPermissions.some((p) => (p as { type?: string })?.type === "personalWebTurn")
+            const grantAlwaysSite = hasList
+              ? updatedPermissions.some((p) => (p as { type?: string })?.type === "personalAlwaysAllow")
+              : remember
+            if (grantWebTurn) {
+              if (run.turn) run.turn.webReadAll = true
+              if (run.scheduledRun) run.scheduledWebReadAll = true
+            }
+            if (grantAlwaysSite) {
+              allowBrowserSite(webOrigin)
+            } else if (!grantWebTurn && isScheduledWeb) {
+              run.scheduledAllowedSites ??= new Set()
+              run.scheduledAllowedSites.add(webOrigin)
+              run.onAllowScheduledSite?.(webOrigin)
+            }
+            for (const [otherId, other] of [...approvals.entries()]) {
+              if (!approvals.has(otherId) || !other.webReadOrigin) continue
+              if (grantWebTurn || other.webReadOrigin === webOrigin) {
+                other.answer(true, false, undefined, undefined, true)
+              }
+            }
+          }
+          resolve({ remember })
+        }
         else reject(new Error(ended === "cancelled" ? "The turn stopped before the user answered." : ended === "expired" ? "The user did not answer within 15 minutes." : "The operation was not approved."))
       },
     })
@@ -334,7 +393,8 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
     emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: {
       subtype: "can_use_tool", tool_name: "Personal Agent", tool_use_id: id, title,
       input,
-      ...(options.remember && { permission_suggestions: [{ type: "personalAlwaysAllow", destination: "personalSettings", ...(options.rememberLabel && { label: options.rememberLabel }) }] }),
+      ...(allowLabel && { allow_label: allowLabel }),
+      ...(permissionSuggestions && { permission_suggestions: permissionSuggestions }),
     } } })
     runHooks.waiting?.(runInfo(run))
   })
@@ -740,6 +800,8 @@ interface SpawnOptions {
   // Started with no window, so no client sends initialize; the bridge does, and later clients share the answer.
   headless?: boolean
   scheduledRun?: (event: ScheduledRunEvent) => void
+  scheduledAllowedSites?: string[]
+  onAllowScheduledSite?: (origin: string) => void
 }
 export interface SessionToolServer {
   server: string
@@ -892,6 +954,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     turnCounter: priorTurn,
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
+    ...(opts.scheduledAllowedSites?.length && { scheduledAllowedSites: new Set(opts.scheduledAllowedSites) }),
+    onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
     ...(personalWorkspace && { personal: true }),
     activeTasks: new Set(),
@@ -1089,9 +1153,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         if (target?.protocol !== "http:" && target?.protocol !== "https:") {
           return void answer({ behavior: "deny", message: "Enter a full HTTP or HTTPS URL." })
         }
-        const preapproved = readBrowserSites().includes(target.origin)
-        return void approveHostAction(current, `Fetch a page on ${target.host}?`, { url: input.url }, message.request_id, { readOnly: true, remember: !preapproved, preapproved }).then(
-          ({ remember }) => { if (remember) allowBrowserSite(target.origin); answer({ behavior: "allow", updatedInput: input }) },
+        return void approveHostAction(current, `Fetch a page on ${target.host}?`, { url: input.url }, message.request_id, { readOnly: true, webReadOrigin: target.origin }).then(
+          () => answer({ behavior: "allow", updatedInput: input }),
           (error) => answer({ behavior: "deny", message: (error as Error).message }),
         )
       }
@@ -1437,6 +1500,8 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
         approval.answer(
           message.response.subtype === "success" && response?.behavior === "allow" && (run.mode !== "plan" || !!approval.readOnly),
           !!response?.updatedPermissions?.length,
+          undefined,
+          response?.updatedPermissions,
         )
         return
       }
@@ -1460,13 +1525,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
     const model = target.model?.trim() || undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
