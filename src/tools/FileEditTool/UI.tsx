@@ -8,7 +8,7 @@ import { FileEditToolUseRejectedMessage } from 'src/components/FileEditToolUseRe
 import { MessageResponse } from 'src/components/MessageResponse.js';
 import { extractTag } from 'src/utils/messages.js';
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js';
-import { FileEditToolUpdatedMessage } from '../../components/FileEditToolUpdatedMessage.js';
+import { FileEditToolUpdatedMessage, isDiffTooLongToRender } from '../../components/FileEditToolUpdatedMessage.js';
 import { FilePathLink } from '../../components/FilePathLink.js';
 import { Text } from '../../ink.js';
 import type { Tools } from '../../Tool.js';
@@ -89,6 +89,14 @@ export function renderToolResultMessage({
   // For plan files, show /plan hint above the diff
   const isPlanFile = filePath.startsWith(getPlansDirectory());
   return <FileEditToolUpdatedMessage filePath={filePath} structuredPatch={structuredPatch} firstLine={originalFile.split('\n')[0] ?? null} fileContent={originalFile} style={style} verbose={verbose} previewHint={isPlanFile ? '/plan to preview' : undefined} />;
+}
+/** Gates fullscreen click-to-expand: a diff too long to render shows only its
+ *  counts until expanded. Plan files show a /plan hint instead of the diff. */
+export function isResultTruncated({
+  filePath,
+  structuredPatch
+}: FileEditOutput): boolean {
+  return Array.isArray(structuredPatch) && !filePath.startsWith(getPlansDirectory()) && isDiffTooLongToRender(structuredPatch);
 }
 export function renderToolUseRejectedMessage(input: {
   file_path: string;

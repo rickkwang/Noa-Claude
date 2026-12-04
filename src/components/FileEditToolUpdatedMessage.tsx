@@ -18,9 +18,20 @@ type Props = {
   previewHint?: string;
 };
 
-// Thousands of diff rows flood the screen and slow rendering; past this many hunk lines
-// only the counts are shown, and the transcript view (verbose) shows the diff.
-const MAX_DIFF_LINES_TO_RENDER = 1000;
+// Thousands of diff rows flood the screen and can freeze rendering. Past this many
+// rows (a diff line wraps about every 60 columns) only the counts are shown, and
+// the transcript view (verbose) shows the diff.
+const MAX_DIFF_ROWS_TO_RENDER = 4000;
+export function isDiffTooLongToRender(hunks) {
+  let rows = 0;
+  for (const hunk of hunks) {
+    for (const line of hunk.lines) {
+      rows += Math.ceil(Math.min(line.length, 2000) / 60);
+      if (rows > MAX_DIFF_ROWS_TO_RENDER) return true;
+    }
+  }
+  return false;
+}
 export function FileEditToolUpdatedMessage(t0) {
   const $ = _c(22);
   const {
@@ -83,8 +94,10 @@ export function FileEditToolUpdatedMessage(t0) {
       return text;
     }
   }
-  if (!verbose && structuredPatch.reduce(_temp5, 0) > MAX_DIFF_LINES_TO_RENDER) {
-    return <MessageResponse><Text>{text} <CtrlOToExpand /></Text></MessageResponse>;
+  if (!verbose && isDiffTooLongToRender(structuredPatch)) {
+    const hiddenLines = structuredPatch.reduce(_temp5, 0);
+    const hiddenChars = structuredPatch.reduce(_temp7, 0);
+    return <MessageResponse><Box flexDirection="column"><Text>{text}</Text><Text dimColor={true}>… +{hiddenLines} lines{hiddenChars >= 1000 && ` (~${Math.round(hiddenChars / 1000)} KB)`} <CtrlOToExpand /></Text></Box></MessageResponse>;
   }
   let t5;
   if ($[11] !== text) {
@@ -120,6 +133,12 @@ export function FileEditToolUpdatedMessage(t0) {
 }
 function _temp5(acc, hunk) {
   return acc + hunk.lines.length;
+}
+function _temp6(acc, line) {
+  return acc + line.length;
+}
+function _temp7(acc, hunk) {
+  return acc + hunk.lines.reduce(_temp6, 0);
 }
 function _temp4(acc_0, hunk_0) {
   return acc_0 + count(hunk_0.lines, _temp3);

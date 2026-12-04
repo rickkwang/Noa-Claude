@@ -98,6 +98,7 @@ function ripGrepRaw(
     stderr: string,
   ) => void,
   singleThread = false,
+  cwd?: string,
 ): ChildProcess {
   // NB: When running interactively, ripgrep does not require a path as its last
   // argument, but when run non-interactively, it will hang unless a path or file
@@ -125,6 +126,7 @@ function ripGrepRaw(
       maxBuffer: MAX_BUFFER_SIZE,
       signal: abortSignal,
       timeout,
+      cwd,
       killSignal: process.platform === 'win32' ? undefined : 'SIGKILL',
     },
     callback,
@@ -241,13 +243,15 @@ export async function ripGrepStream(
 /**
  * `onTimeout` fires when rg hits its own time limit. Partial results are still
  * resolved (or RipgrepTimeoutError is thrown when there are none), so callers
- * that need to report incompleteness must listen here.
+ * that need to report incompleteness must listen here. `cwd` is the folder rg
+ * runs in, which is what relative --glob patterns are matched against.
  */
 export async function ripGrep(
   args: string[],
   target: string,
   abortSignal: AbortSignal,
   onTimeout?: () => void,
+  cwd?: string,
 ): Promise<string[]> {
   // Test ripgrep on first use and cache the result (fire and forget)
   void testRipgrepOnFirstUse().catch(error => {
@@ -320,6 +324,7 @@ export async function ripGrep(
             handleResult(retryError, retryStdout, retryStderr, true)
           },
           true, // Force single-threaded mode for this retry only
+          cwd,
         )
         return
       }
@@ -386,9 +391,16 @@ export async function ripGrep(
       resolve(lines)
     }
 
-    ripGrepRaw(args, target, abortSignal, (error, stdout, stderr) => {
-      handleResult(error, stdout, stderr, false)
-    })
+    ripGrepRaw(
+      args,
+      target,
+      abortSignal,
+      (error, stdout, stderr) => {
+        handleResult(error, stdout, stderr, false)
+      },
+      false,
+      cwd,
+    )
   })
 }
 

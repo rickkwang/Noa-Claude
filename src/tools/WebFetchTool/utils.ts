@@ -136,15 +136,20 @@ const FETCH_TIMEOUT_MS = 60_000
 // CLAUDE_CODE_WEBFETCH_SILENCE_MS) overrides it; 0 turns it off.
 const DEFAULT_FETCH_SILENCE_MS = 30_000
 
-function getFetchSilenceMs(): number {
+// Give up on a fetch, redirects included, that is still running after this
+// long, even if data keeps trickling in. NOA_CLAUDE_WEBFETCH_DEADLINE_MS (or
+// CLAUDE_CODE_WEBFETCH_DEADLINE_MS) overrides it; 0 turns it off.
+const DEFAULT_FETCH_DEADLINE_MS = 300_000
+
+function getFetchMsSetting(name: string, fallback: number): number {
   const raw =
-    process.env.NOA_CLAUDE_WEBFETCH_SILENCE_MS ??
-    process.env.CLAUDE_CODE_WEBFETCH_SILENCE_MS
-  if (raw === undefined || raw.trim() === '') return DEFAULT_FETCH_SILENCE_MS
+    process.env[`NOA_CLAUDE_${name}`] ?? process.env[`CLAUDE_CODE_${name}`]
+  if (raw === undefined || raw.trim() === '') return fallback
   const parsed = Number(raw)
+  // Timers fire at once past the 32-bit limit, so cap the value there.
   return Number.isFinite(parsed) && parsed >= 0
-    ? parsed
-    : DEFAULT_FETCH_SILENCE_MS
+    ? Math.min(parsed, 2 ** 31 - 1)
+    : fallback
 }
 
 // Cap same-host redirect hops. Without this a malicious server can return
@@ -277,7 +282,10 @@ export async function getWithPermittedRedirects(
   if (depth > MAX_REDIRECTS) {
     throw new Error(`Too many redirects (exceeded ${MAX_REDIRECTS})`)
   }
-  const silenceMs = getFetchSilenceMs()
+  const silenceMs = getFetchMsSetting(
+    'WEBFETCH_SILENCE_MS',
+    DEFAULT_FETCH_SILENCE_MS,
+  )
   const silence = new AbortController()
   let silenceTimer: ReturnType<typeof setTimeout> | undefined
   const armSilence = () => {
@@ -418,11 +426,28 @@ export async function getURLMarkdownContent(
     logError(e)
   }
 
-  const response = await getWithPermittedRedirects(
-    upgradedUrl,
-    abortController.signal,
-    isPermittedRedirect,
+  const deadlineMs = getFetchMsSetting(
+    'WEBFETCH_DEADLINE_MS',
+    DEFAULT_FETCH_DEADLINE_MS,
   )
+  const deadline = deadlineMs > 0 ? AbortSignal.timeout(deadlineMs) : null
+  let response: AxiosResponse<ArrayBuffer> | RedirectInfo
+  try {
+    response = await getWithPermittedRedirects(
+      upgradedUrl,
+      deadline
+        ? AbortSignal.any([abortController.signal, deadline])
+        : abortController.signal,
+      isPermittedRedirect,
+    )
+  } catch (error) {
+    if (deadline?.aborted && !abortController.signal.aborted) {
+      throw new Error(
+        `Fetch did not complete within the ${deadlineMs / 1000}s deadline`,
+      )
+    }
+    throw error
+  }
 
   // Check if we got a redirect response
   if (isRedirectInfo(response)) {

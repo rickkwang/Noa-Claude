@@ -9,7 +9,7 @@ import { MessageResponse } from 'src/components/MessageResponse.js';
 import { extractTag } from 'src/utils/messages.js';
 import { CtrlOToExpand } from '../../components/CtrlOToExpand.js';
 import { FallbackToolUseErrorMessage } from '../../components/FallbackToolUseErrorMessage.js';
-import { FileEditToolUpdatedMessage } from '../../components/FileEditToolUpdatedMessage.js';
+import { FileEditToolUpdatedMessage, isDiffTooLongToRender } from '../../components/FileEditToolUpdatedMessage.js';
 import { FileEditToolUseRejectedMessage } from '../../components/FileEditToolUseRejectedMessage.js';
 import { FilePathLink } from '../../components/FilePathLink.js';
 import { HighlightedCode } from '../../components/HighlightedCode.js';
@@ -136,15 +136,20 @@ export function userFacingName(input: Partial<{
   return 'Write';
 }
 
-/** Gates fullscreen click-to-expand. Only `create` truncates (to
- *  MAX_LINES_TO_RENDER); `update` renders the full diff regardless of verbose.
- *  Called per visible message on hover/scroll, so early-exit after finding the
- *  (MAX+1)th line instead of splitting the whole (possibly huge) content. */
+/** Gates fullscreen click-to-expand. `create` truncates to MAX_LINES_TO_RENDER;
+ *  `update` shows only the counts when the diff is too long to render (plan
+ *  files show a /plan hint instead). Called per visible message on hover/scroll,
+ *  so early-exit after finding the (MAX+1)th line instead of splitting the whole
+ *  (possibly huge) content. */
 export function isResultTruncated({
   type,
-  content
+  content,
+  filePath,
+  structuredPatch
 }: Output): boolean {
-  if (type !== 'create') return false;
+  if (type !== 'create') {
+    return Array.isArray(structuredPatch) && !filePath.startsWith(getPlansDirectory()) && isDiffTooLongToRender(structuredPatch);
+  }
   let pos = 0;
   for (let i = 0; i < MAX_LINES_TO_RENDER; i++) {
     pos = content.indexOf(EOL, pos);

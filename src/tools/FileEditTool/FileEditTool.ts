@@ -71,6 +71,7 @@ import {
 } from './types.js'
 import {
   getToolUseSummary,
+  isResultTruncated,
   renderToolResultMessage,
   renderToolUseErrorMessage,
   renderToolUseMessage,
@@ -143,6 +144,7 @@ export const FileEditTool = buildTool({
     )
   },
   renderToolUseMessage,
+  isResultTruncated,
   renderToolResultMessage,
   renderToolUseRejectedMessage,
   renderToolUseErrorMessage,
