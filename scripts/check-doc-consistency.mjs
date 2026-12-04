@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import ignore from 'ignore'
 import {
   COMMAND_SURFACE_STATUS,
   getCommandSurfacesByCategory,
@@ -278,10 +280,100 @@ for (const [label, text] of [
   }
 }
 
-for (const match of matrix.matchAll(/`(src\/[^`\s]+)`/g)) {
+for (const match of matrix.matchAll(/`((?:src|scripts|gui|services|docs|bin)\/[^`\s*<]+)`/g)) {
   const relPath = match[1]
   if (!existsSync(resolve(root, relPath))) {
     failures.push(`Feature matrix references missing path ${relPath}`)
+  }
+}
+
+// build.ts profiles and FEATURES.md must agree about which flags are unlocked.
+const buildSource = readFileSync(resolve(root, 'build.ts'), 'utf8')
+const buildFlags = new Set()
+for (const profile of ['defaultFeatures', 'fullExperimentalFeatures']) {
+  const block = buildSource.match(new RegExp(`(?:const|let)\\s+${profile}\\b[^=]*=\\s*\\[([^\\]]*)\\]`, 's'))?.[1]
+  if (block === undefined) {
+    failures.push(`build.ts: could not parse the ${profile} array`)
+    continue
+  }
+  for (const flag of block.matchAll(/'([A-Z0-9_]+)'/g)) buildFlags.add(flag[1])
+}
+const unlockedFlags = new Set()
+let inUnlockedSection = false
+for (const line of matrix.split('\n')) {
+  if (line.startsWith('## ')) inUnlockedSection = line.startsWith('## Unlocked')
+  const entry = line.match(/^- `([A-Z][A-Z0-9_]+)`/)
+  if (inUnlockedSection && entry) unlockedFlags.add(entry[1])
+}
+for (const flag of buildFlags) {
+  if (!unlockedFlags.has(flag)) {
+    failures.push(`FEATURES.md does not list build flag ${flag} under an "Unlocked" section`)
+  }
+}
+for (const flag of unlockedFlags) {
+  if (!buildFlags.has(flag)) {
+    failures.push(`FEATURES.md lists ${flag} as unlocked, but no build profile enables it`)
+  }
+}
+
+// The released version is stated in three places; they drift silently otherwise.
+const packageVersion = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version
+const installScript = readFileSync(resolve(root, 'install.sh'), 'utf8')
+const fallbackRef = installScript.match(/FALLBACK_REF="([^"]+)"/)?.[1]
+if (fallbackRef !== `v${packageVersion}`) {
+  failures.push(`install.sh FALLBACK_REF ${fallbackRef} does not match package.json ${packageVersion}`)
+}
+const readmeTag = readme.match(/Noa-Claude\/v(\d+\.\d+\.\d+)\/install\.sh/)?.[1]
+if (readmeTag !== packageVersion) {
+  failures.push(`README release tag v${readmeTag} does not match package.json ${packageVersion}`)
+}
+
+// docs/release-notes.md is a build input parsed by src/utils/releaseNotes.ts: every `## `
+// section needs at least one `- ` bullet, and a bullet must not be glued onto the previous line.
+const releaseNotes = readFileSync(resolve(root, 'docs', 'release-notes.md'), 'utf8')
+const sections = releaseNotes.split(/^## /m).slice(1)
+for (const section of sections) {
+  const version = section.split('\n')[0].trim()
+  if (!/^\s*- /m.test(section)) failures.push(`Release notes section ${version} has no bullet, so the parser drops it`)
+}
+for (const [index, line] of releaseNotes.split('\n').entries()) {
+  if (/^- .*\. ?- [A-Z]/.test(line)) failures.push(`docs/release-notes.md:${index + 1}: two bullets are concatenated on one line`)
+}
+
+// A path-scoped rule that matches no tracked file never loads, so it is dead text.
+let trackedFiles = null
+try {
+  trackedFiles = execFileSync('git', ['ls-files'], { encoding: 'utf8', cwd: root })
+    .split('\n')
+    .filter(Boolean)
+} catch {
+  console.error('Skipping the path-scoped rule check: git ls-files is unavailable')
+}
+const rulesDirectory = resolve(root, '.claude', 'rules')
+const rulePaths = rule => {
+  const frontmatter = rule.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? ''
+  const paths = []
+  let inPaths = false
+  for (const line of frontmatter.split('\n')) {
+    if (/^paths:\s*$/.test(line)) { inPaths = true; continue }
+    if (!inPaths) continue
+    const entry = line.match(/^\s*-\s*(.+)$/)
+    if (entry) paths.push(entry[1].trim().replace(/^["']|["']$/g, ''))
+    else if (line.trim()) inPaths = false
+  }
+  return paths
+}
+for (const name of trackedFiles && existsSync(rulesDirectory) ? readdirSync(rulesDirectory) : []) {
+  if (!name.endsWith('.md')) continue
+  const paths = rulePaths(readFileSync(resolve(rulesDirectory, name), 'utf8'))
+  if (!paths.length) {
+    // No `paths` frontmatter means the rule loads in every session, so it is never dead.
+    continue
+  }
+  // The loader decides with the `ignore` package (src/utils/claudemd.ts), so match with it too.
+  const matcher = ignore().add(paths)
+  if (!trackedFiles.some(file => matcher.ignores(file))) {
+    failures.push(`Rule ${name} matches no tracked file: ${paths.join(', ')}`)
   }
 }
 

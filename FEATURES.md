@@ -147,13 +147,11 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 - `TREE_SITTER_BASH_SHADOW`
 - `ULTRATHINK`
 - `UNATTENDED_RETRY`
+- `VOICE_MODE` (default-on; `/voice` push-to-talk with Noa's native SoX/arecord capture and a pluggable STT backend — an OpenAI-compatible Whisper API or a local offline Whisper CLI — so it needs a working recorder and STT path at runtime)
 - `VERIFICATION_AGENT` (default-on; enables the built-in `verification` subagent, system-prompt verification guidance, and 3+ task completion verification nudges in `TaskUpdate`/`TodoWrite`. `NOA_CLAUDE_VERIFICATION_AGENT=0` / `CLAUDE_CODE_VERIFICATION_AGENT=0` turns it off)
 
 ## Unlocked but Runtime-Caveated
 
-- `BRIDGE_MODE` (requires claude.ai account + bridge prerequisites)
-- `CCR_AUTO_CONNECT` (depends on bridge + rollout/config state)
-- `CCR_MIRROR` (depends on bridge + env/config)
 - `KAIROS_CHANNELS` (channel-capable MCP + rollout requirements)
 - `KAIROS_PUSH_NOTIFICATION` (requires notification-capable context)
 - `IS_LIBC_GLIBC` (platform-specific)
@@ -165,12 +163,12 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 These flags build and are enabled in `dev-full`, but the implementation behind
 them is a placeholder in this fork, so enabling them adds no working behavior.
 The placeholders exist so the gated call sites resolve; each must keep exporting
-every name those call sites read (see `CLAUDE.md`, "Feature flags").
+every name those call sites read (see `docs/feature-flags.md`).
 
-- `EXPERIMENTAL_SKILL_SEARCH` — `services/skillSearch/` returns no results
-  (`isSkillSearchEnabled()` is `false`); the `DiscoverSkills` tool is a
-  name-constant stub with no implementation.
-- `HISTORY_SNIP` — `services/compact/snipCompact.ts` never snips
+- `EXPERIMENTAL_SKILL_SEARCH` — no skill-search service exists in this fork;
+  `src/tools/DiscoverSkillsTool/prompt.ts` only exports the tool name so the
+  gated call sites resolve at bundle time.
+- `HISTORY_SNIP` — `src/services/compact/snipCompact.ts` never snips
   (`isSnipRuntimeEnabled()` is `false`); the `Snip` tool is a null shell.
 - `TERMINAL_PANEL` — the `TerminalCapture` tool is a null shell and never
   registers.
@@ -191,12 +189,10 @@ to a build profile fails at bundle resolve time (see the omission note above
 - `COORDINATOR_MODE` (coordinator/workerAgent) — `isCoordinatorMode()` resolves
   false; its branches are deeply woven into resume/session hot paths and are
   retained rather than excised.
-
-`VOICE_MODE` builds, but is off in every profile, including dev-full: no
-native audio recorder is shipped in this build, so `/voice` throws, and the
-`voice_stream` STT endpoint needs claude.ai OAuth. Its branches stay in
-source, inert; re-add the flag to `build.ts` once a working recorder and STT
-path exist.
+- `BRIDGE_MODE` — its call site in `src/main.tsx` requires a BriefTool upload
+  module this fork does not ship, so enabling it fails at bundle resolve time.
+- `CCR_AUTO_CONNECT`, `CCR_MIRROR` — no `feature()` call site exists in this
+  fork, so enabling them changes nothing.
 
 Build-scope exclusions:
 

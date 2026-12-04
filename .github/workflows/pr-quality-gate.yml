@@ -74,6 +74,8 @@ jobs:
         run: bun ./scripts/check-workflow-security.mjs
       - name: Quality checks
         run: bun run check:quality
+      - name: Feature smoke
+        run: bun run smoke:features
       - name: "@ts-nocheck ratchet (debt may only shrink)"
         run: bun run check:nocheck
 

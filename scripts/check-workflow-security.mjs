@@ -43,6 +43,18 @@ for (const file of readdirSync(directory).filter(name => /\.ya?ml$/.test(name)))
       }
     }
   }
+  // `ci-ok` is the one required check, so a job it does not aggregate can fail without
+  // failing the gate.
+  if (file.startsWith('pr-quality-gate')) {
+    const aggregated = new Set(
+      [workflow.jobs?.['ci-ok']?.needs ?? []].flat().filter(Boolean),
+    )
+    for (const id of Object.keys(workflow.jobs ?? {})) {
+      if (id !== 'ci-ok' && !aggregated.has(id)) {
+        failures.push(`${file}:${id}: job must be listed in ci-ok.needs`)
+      }
+    }
+  }
 }
 // Local composite actions run inside those jobs, so their steps follow the same rules.
 const actionsDirectory = resolve(directory, '../actions')

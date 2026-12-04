@@ -69,7 +69,8 @@
 - Fixed: a forked skill no longer starts itself again in the same call chain.
 - Fixed: session timestamps fall back for cyclic parent chains; MCP remote HTTPS servers retry after 24h.
 - Fixed: `Read`, `grep` and NotebookEdit handle oversized inputs and keep output order and newlines.
-- Fixed: the HTTPS proxy connect times out after 25s.- Fixed: `/compact` summaries stay usable when output-limit recovery resumes them; `max_output_tokens` recovery and resume retry are hardened.
+- Fixed: the HTTPS proxy connect times out after 25s.
+- Fixed: `/compact` summaries stay usable when output-limit recovery resumes them; `max_output_tokens` recovery and resume retry are hardened.
 - Fixed: `TaskStop` cancels an agent that is still resuming; `ReportFindings` stays off unless a host renders findings.
 - Fixed: `/code-review` keeps untracked files out of the default scope and matches path targets literally.
 - Fixed: a conversation resumes in one process at a time.
