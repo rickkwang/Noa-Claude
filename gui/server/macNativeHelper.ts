@@ -1,8 +1,8 @@
 // Resolves, lazily compiles (in dev), and invokes the native macOS EventKit/Contacts helper.
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs"
-import { homedir } from "node:os"
 import { join, resolve } from "node:path"
+import { configHome } from "./sessions"
 
 const HELPER_TIMEOUT_MS = 30_000
 const COMPILE_TIMEOUT_MS = 60_000
@@ -26,7 +26,7 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
   const source = readFileSync(sourcePath)
   const target = `${process.arch === "arm64" ? "arm64" : "x86_64"}-apple-macosx13.0`
   const hash = createHash("sha256").update(target).update("\0").update(source).digest("hex").slice(0, 12)
-  const cacheDir = join(homedir(), ".noa", "cache", "mac-helper")
+  const cacheDir = join(configHome(), "cache", "mac-helper")
   const binPath = join(cacheDir, `noa-mac-helper-${hash}`)
   if (existsSync(binPath)) return binPath
 
