@@ -1,13 +1,15 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, symlinkSync, realpathSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { initialState, reducer } from "../src/agent/reducer"
 import type { ControlRequest, Envelope, Outgoing } from "../src/agent/protocol"
 
 const runtimeRoot = resolve(process.argv[2] ?? join(import.meta.dir, "../.."))
 const bridgeEntry = existsSync(join(runtimeRoot, "gui/server/main.ts")) ? "server/main.ts" : "server/main.js"
-const directory = realpathSync(mkdtempSync(join(tmpdir(), "noa-gui-runtime-")))
+// Personal commands run sandboxed on macOS with writes allowed only under the home folder,
+// so the fixture workspace must live there rather than in tmpdir().
+const directory = realpathSync(mkdtempSync(join(process.platform === "darwin" ? homedir() : tmpdir(), "noa-gui-runtime-")))
 const cwd = join(directory, "workspace")
 const aliasCwd = join(directory, "workspace-alias")
 const plainCwd = join(directory, "plain")
@@ -156,7 +158,11 @@ const provider = Bun.serve({
       ? { type: "tool_use", id: `pbash_${calls}`, name: "Bash", input: bashMarker === "OSASCRIPT"
           ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
           : bashMarker === "READ" ? { command: "date", description: "Show the date" }
-          : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
+          : bashMarker === "BACKGROUND"
+            // The background ask triggers on a write outside the sandbox's home-only
+            // allowance, so this probe must stay outside the (home-based) fixture dir.
+            ? { command: `touch ${join(tmpdir(), "noa-gui-bash-BACKGROUND")}`, description: "Touch a file outside the sandbox" }
+            : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
       : undefined
     const writeMarker = JSON.stringify(last).match(/GUI_PERSONAL_WRITE_(\w+)/)?.[1]
     const personalWrite = !hasResult && writeMarker
@@ -602,11 +608,20 @@ try {
   assert.ok(existsSync(join(directory, "personal-write.txt")))
   assert.equal(fileCards().length, 0)
   vaultDone = vaultTurn("GUI_PERSONAL_WRITE_MCP")
-  await wait(() => fileCards().length === 1, "a change to Personal connector settings asks despite Always allow")
-  assert.equal(fileCards()[0].message.request.permission_suggestions, undefined, "A guarded file offers no Always allow")
-  vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: fileCards()[0].message.request_id, response: { behavior: "deny", message: "No" } } })
-  await wait(vaultDone, "the denied change returns to the agent")
-  assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
+  if (process.platform === "darwin") {
+    // On macOS the CLI settings deny Edit of the connector settings outright,
+    // so the guarded write is refused without a card instead of asking.
+    await wait(vaultDone, "a change to Personal connector settings is refused despite Always allow")
+    assert.equal(fileCards().length, 0)
+    assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
+    assert.match(JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /denied|not allowed|permission/i)
+  } else {
+    await wait(() => fileCards().length === 1, "a change to Personal connector settings asks despite Always allow")
+    assert.equal(fileCards()[0].message.request.permission_suggestions, undefined, "A guarded file offers no Always allow")
+    vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: fileCards()[0].message.request_id, response: { behavior: "deny", message: "No" } } })
+    await wait(vaultDone, "the denied change returns to the agent")
+    assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
+  }
   await connectors({ action: "set-tool-action", name: "files", access: "ask" })
   console.log("PASS Always allow for files skips the card for ordinary files but still asks before guarded ones")
   vaultDone = vaultTurn("GUI_PERSONAL_BASH_OSASCRIPT")
@@ -1631,11 +1646,11 @@ try {
   const saveProfile = async (name: string) => (await switching.request({ subtype: "provider_save", type: "kimi", name, baseUrl: `http://127.0.0.1:${provider.port}`, apiKey: "fixture", model: `${name}-default` })).providers.find((p: any) => p.name === name).id as string
   const profileA = await saveProfile("fixture-a")
   const profileB = await saveProfile("fixture-b")
-  await switching.request({ subtype: "set_provider", providerId: profileA })
+  await switching.request({ subtype: "set_provider", providerId: profileA, personal: true })
   await switching.request({ subtype: "set_model", model: "fixture-a-picked" })
-  await switching.request({ subtype: "set_provider", providerId: profileB })
+  await switching.request({ subtype: "set_provider", providerId: profileB, personal: true })
   assert.notEqual(await appliedModel(switching), "fixture-a-picked")
-  await switching.request({ subtype: "set_provider", providerId: profileA })
+  await switching.request({ subtype: "set_provider", providerId: profileA, personal: true })
   assert.equal(await appliedModel(switching), "fixture-a-picked")
   switching.socket.close()
   const reopened = connect(crypto.randomUUID(), undefined, personal.cwd)

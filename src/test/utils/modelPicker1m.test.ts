@@ -143,6 +143,9 @@ describe('native-1M model-setting normalization', () => {
 
   afterEach(() => {
     process.env = { ...SAVED }
+    // bun test shares one process across files, so a leaked mock subscription
+    // would flip pro-gated branches in unrelated test files.
+    setMockSubscriptionType(null)
   })
 
   test('normalizes fable[1m] away on direct first-party', () => {

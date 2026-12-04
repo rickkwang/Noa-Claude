@@ -1356,7 +1356,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       run.model = model
     }
     if (message.type === "control_request" && message.request.subtype === "set_provider") {
-      if (run.personal && message.request.personal) {
+      if (run.personal) {
         const providerId = message.request.providerId
         const nextModel = personalModelFor(providerId)
         run.providerSwitch = { requestId: message.request_id, personalProviderId: providerId, personalModel: nextModel }
