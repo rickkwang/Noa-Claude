@@ -5,6 +5,7 @@ import * as React from 'react';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { Box, Text } from '../ink.js';
 import { count } from '../utils/array.js';
+import { CtrlOToExpand } from './CtrlOToExpand.js';
 import { MessageResponse } from './MessageResponse.js';
 import { StructuredDiffList } from './StructuredDiffList.js';
 type Props = {
@@ -16,6 +17,10 @@ type Props = {
   verbose: boolean;
   previewHint?: string;
 };
+
+// Thousands of diff rows flood the screen and slow rendering; past this many hunk lines
+// only the counts are shown, and the transcript view (verbose) shows the diff.
+const MAX_DIFF_LINES_TO_RENDER = 1000;
 export function FileEditToolUpdatedMessage(t0) {
   const $ = _c(22);
   const {
@@ -78,6 +83,9 @@ export function FileEditToolUpdatedMessage(t0) {
       return text;
     }
   }
+  if (!verbose && structuredPatch.reduce(_temp5, 0) > MAX_DIFF_LINES_TO_RENDER) {
+    return <MessageResponse><Text>{text} <CtrlOToExpand /></Text></MessageResponse>;
+  }
   let t5;
   if ($[11] !== text) {
     t5 = <Text>{text}</Text>;
@@ -109,6 +117,9 @@ export function FileEditToolUpdatedMessage(t0) {
     t8 = $[21];
   }
   return t8;
+}
+function _temp5(acc, hunk) {
+  return acc + hunk.lines.length;
 }
 function _temp4(acc_0, hunk_0) {
   return acc_0 + count(hunk_0.lines, _temp3);

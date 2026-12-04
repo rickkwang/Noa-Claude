@@ -130,6 +130,23 @@ const MAX_HTTP_CONTENT_LENGTH = 10 * 1024 * 1024
 // Prevents hanging indefinitely on slow/unresponsive servers.
 const FETCH_TIMEOUT_MS = 60_000
 
+// Give up when the site sends nothing for this long. FETCH_TIMEOUT_MS only
+// covers the wait for headers, so a body that stalls would otherwise hang the
+// tool until the user interrupts. NOA_CLAUDE_WEBFETCH_SILENCE_MS (or
+// CLAUDE_CODE_WEBFETCH_SILENCE_MS) overrides it; 0 turns it off.
+const DEFAULT_FETCH_SILENCE_MS = 30_000
+
+function getFetchSilenceMs(): number {
+  const raw =
+    process.env.NOA_CLAUDE_WEBFETCH_SILENCE_MS ??
+    process.env.CLAUDE_CODE_WEBFETCH_SILENCE_MS
+  if (raw === undefined || raw.trim() === '') return DEFAULT_FETCH_SILENCE_MS
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : DEFAULT_FETCH_SILENCE_MS
+}
+
 // Cap same-host redirect hops. Without this a malicious server can return
 // a redirect loop (/a → /b → /a …) and the per-request FETCH_TIMEOUT_MS
 // resets on every hop, hanging the tool until user interrupt. 10 matches
@@ -260,9 +277,20 @@ export async function getWithPermittedRedirects(
   if (depth > MAX_REDIRECTS) {
     throw new Error(`Too many redirects (exceeded ${MAX_REDIRECTS})`)
   }
+  const silenceMs = getFetchSilenceMs()
+  const silence = new AbortController()
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined
+  const armSilence = () => {
+    clearTimeout(silenceTimer)
+    if (silenceMs > 0) {
+      silenceTimer = setTimeout(c => c.abort(), silenceMs, silence)
+    }
+  }
+  armSilence()
   try {
     return await axios.get(url, {
-      signal,
+      signal: AbortSignal.any([signal, silence.signal]),
+      onDownloadProgress: armSilence,
       timeout: FETCH_TIMEOUT_MS,
       maxRedirects: 0,
       responseType: 'arraybuffer',
@@ -273,6 +301,12 @@ export async function getWithPermittedRedirects(
       },
     })
   } catch (error) {
+    clearTimeout(silenceTimer)
+    if (silence.signal.aborted && !signal.aborted) {
+      throw new Error(
+        `No data for ${silenceMs / 1000}s. The site or this network isn't answering.`,
+      )
+    }
     if (
       axios.isAxiosError(error) &&
       error.response &&
@@ -317,6 +351,8 @@ export async function getWithPermittedRedirects(
     }
 
     throw error
+  } finally {
+    clearTimeout(silenceTimer)
   }
 }
 

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { realpath, stat } from 'fs/promises'
 import { basename, dirname, isAbsolute, join, sep } from 'path'
 import type { ToolPermissionContext } from '../Tool.js'
 import { isEnvTruthy } from './envUtils.js'
@@ -64,6 +65,45 @@ export function extractGlobBaseDirectory(pattern: string): {
   return { baseDir, relativePattern }
 }
 
+/**
+ * For a relative pattern that starts with literal folders (`src/**\/*.ts`),
+ * returns that folder so ripgrep walks only it instead of all of cwd. ripgrep
+ * matches --glob against paths relative to its own working directory, not the
+ * search path, so the pattern and ignore globs stay as they are; only the
+ * search path narrows, plus --max-depth when the rest has no `**`. Returns
+ * null whenever the narrower search could list different files: cwd is not
+ * the process cwd, Windows paths, ignore/hidden filtering (which depends on
+ * the search root), `.`/`..` or blank segments, and a folder that is missing,
+ * not a directory, a symlink, or spelled in a different case than on disk.
+ */
+async function scopeToLiteralFolder(
+  pattern: string,
+  cwd: string,
+  noIgnore: boolean,
+  hidden: boolean,
+): Promise<{ searchDir: string; maxDepth?: number } | null> {
+  if (getPlatform() === 'windows' || !noIgnore || !hidden) return null
+  const segments = pattern.split('/')
+  if (segments.some(s => s === '' || s === '.' || s === '..' || s !== s.trim())) {
+    return null
+  }
+  const firstGlob = segments.findIndex(s => /[*?[\]{}!\\]/.test(s))
+  const folders = segments.slice(0, firstGlob === -1 ? -1 : firstGlob)
+  if (folders.length === 0) return null
+  const searchDir = join(cwd, ...folders)
+  const [realDir, realCwd, realProcessCwd] = await Promise.all(
+    [searchDir, cwd, process.cwd()].map(p => realpath(p).catch(() => null)),
+  )
+  if (!realDir || !realCwd || realCwd !== realProcessCwd) return null
+  if (realDir !== join(realCwd, ...folders)) return null
+  if (!(await stat(realDir)).isDirectory()) return null
+  const rest = segments.slice(folders.length)
+  return {
+    searchDir,
+    maxDepth: /\*\*|[[\]{}\\]/.test(rest.join('/')) ? undefined : rest.length,
+  }
+}
+
 export async function glob(
   filePattern: string,
   cwd: string,
@@ -78,6 +118,14 @@ export async function glob(
 }> {
   let searchDir = cwd
   let searchPattern = filePattern
+  let ignoreRoot = cwd
+  let maxDepth: number | undefined
+
+  // --no-ignore: don't respect .gitignore (default true, set CLAUDE_CODE_GLOB_NO_IGNORE=false to respect .gitignore)
+  // --hidden: include hidden files (default true, set CLAUDE_CODE_GLOB_HIDDEN=false to exclude)
+  // Note: use || instead of ?? to treat empty string as unset (defaulting to true)
+  const noIgnore = isEnvTruthy(process.env.CLAUDE_CODE_GLOB_NO_IGNORE || 'true')
+  const hidden = isEnvTruthy(process.env.CLAUDE_CODE_GLOB_HIDDEN || 'true')
 
   // Handle absolute paths by extracting the base directory and converting to relative pattern
   // ripgrep's --glob flag only works with relative patterns
@@ -86,23 +134,25 @@ export async function glob(
     if (baseDir) {
       searchDir = baseDir
       searchPattern = relativePattern
+      ignoreRoot = baseDir
+    }
+  } else {
+    const scoped = await scopeToLiteralFolder(filePattern, cwd, noIgnore, hidden)
+    if (scoped) {
+      searchDir = scoped.searchDir
+      maxDepth = scoped.maxDepth
     }
   }
 
   const ignorePatterns = normalizePatternsToPath(
     getFileReadIgnorePatterns(toolPermissionContext),
-    searchDir,
+    ignoreRoot,
   )
 
   // Use ripgrep for better memory performance
   // --files: list files instead of searching content
   // --glob: filter by pattern
   // --sort=modified: sort by modification time (oldest first)
-  // --no-ignore: don't respect .gitignore (default true, set CLAUDE_CODE_GLOB_NO_IGNORE=false to respect .gitignore)
-  // --hidden: include hidden files (default true, set CLAUDE_CODE_GLOB_HIDDEN=false to exclude)
-  // Note: use || instead of ?? to treat empty string as unset (defaulting to true)
-  const noIgnore = isEnvTruthy(process.env.CLAUDE_CODE_GLOB_NO_IGNORE || 'true')
-  const hidden = isEnvTruthy(process.env.CLAUDE_CODE_GLOB_HIDDEN || 'true')
   const args = [
     '--files',
     '--glob',
@@ -110,6 +160,7 @@ export async function glob(
     '--sort=modified',
     ...(noIgnore ? ['--no-ignore'] : []),
     ...(hidden ? ['--hidden'] : []),
+    ...(maxDepth === undefined ? [] : ['--max-depth', String(maxDepth)]),
   ]
 
   // Add ignore patterns. Use --iglob (case-insensitive) so Read(deny:…) rules
