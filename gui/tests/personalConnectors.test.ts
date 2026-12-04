@@ -525,6 +525,47 @@ describe("personalConnectors & personalMac", () => {
     expect(readAnnotated.count).toBe(4) // m1, m2, m7, m8 (m3 tapback & m6 system event excluded)
     expect(readAnnotated.messages[2]).toMatchObject({ id: "7", retracted: true, note: "unsent/retracted message" })
     expect(readAnnotated.messages[3]).toMatchObject({ id: "8", app: "com.apple.findmy.FindMyMessagesApp", note: "app/card message (com.apple.findmy.FindMyMessagesApp)" })
+
+    // Cursor pagination (beforeId / afterId), aroundId context expansion, and date range filtering.
+    const page1 = messagesRead({ chatId: "iMessage;-;+15551112222", limit: 2 }, dbPath)
+    expect(page1.messages.map((m) => m.id)).toEqual(["7", "8"])
+    expect(page1.oldestId).toBe("7")
+    expect(page1.newestId).toBe("8")
+    expect(page1.hasMoreBefore).toBe(true)
+
+    const page2 = messagesRead({ chatId: "iMessage;-;+15551112222", beforeId: page1.oldestId, limit: 2 }, dbPath)
+    expect(page2.messages.map((m) => m.id)).toEqual(["1", "2"])
+    expect(page2.hasMoreBefore).toBe(false)
+
+    const forward = messagesRead({ chatId: "iMessage;-;+15551112222", afterId: "1", limit: 2 }, dbPath)
+    expect(forward.messages.map((m) => m.id)).toEqual(["2", "7"])
+    expect(forward.hasMoreAfter).toBe(true)
+
+    const around = messagesRead({ chatId: "iMessage;-;+15551112222", aroundId: "2", limit: 3 }, dbPath)
+    expect(around.messages.map((m) => m.id)).toEqual(["1", "2", "7"])
+    expect(around.hasMoreBefore).toBe(false)
+    expect(around.hasMoreAfter).toBe(true)
+
+    const dateFiltered = messagesRead({ chatId: "iMessage;-;+15551112222", startIso: "2026-01-01T00:00:30Z", endIso: "2026-01-01T00:01:30Z" }, dbPath)
+    expect(dateFiltered.messages.map((m) => m.id)).toEqual(["2"])
+
+    const searchByDate = messagesSearch({ query: "dinner", startIso: "2026-01-01T00:00:00Z", endIso: "2026-01-01T00:00:30Z" }, dbPath)
+    expect(searchByDate.count).toBe(1)
+    expect(searchByDate.matches[0]?.id).toBe("1")
+
+    expect(() => messagesRead({ chatId: "iMessage;-;+15551112222", beforeId: "7", afterId: "1" }, dbPath)).toThrow(/at most one/i)
+    expect(() => messagesRead({ chatId: "iMessage;-;+15551112222", beforeId: "abc" }, dbPath)).toThrow(/numeric/i)
+    expect(() => messagesRead({ chatId: "iMessage;-;+15551112222", beforeId: "999999" }, dbPath)).toThrow(/not found/i)
+
+    // Backfilled older message with a higher ROWID is still paged cleanly via composite (date, ROWID) cursor.
+    const db3 = new Database(dbPath)
+    db3.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me) VALUES (99, 'm99', 'Backfilled middle message', NULL, 1, ?, 0)").run(t1 + 30_000_000_000)
+    db3.query("INSERT INTO chat_message_join VALUES (1, 99, ?)").run(t1 + 30_000_000_000)
+    db3.close()
+
+    const p1 = messagesRead({ chatId: "iMessage;-;+15551112222", limit: 2 }, dbPath)
+    const p2 = messagesRead({ chatId: "iMessage;-;+15551112222", beforeId: p1.oldestId, limit: 3 }, dbPath)
+    expect([...p2.messages.map((m) => m.id), ...p1.messages.map((m) => m.id)]).toEqual(["1", "99", "2", "7", "8"])
   })
 
   test("decodeAttributedBody decodes NSKeyedArchiver bplist00 payloads without subprocesses", () => {

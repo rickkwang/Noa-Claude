@@ -237,27 +237,34 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_messages_read: {
     name: "mac_messages_read",
-    description: "Read recent messages from an Apple Messages (iMessage/SMS) conversation by chatId (preferred, from mac_messages_list_chats) or participant handle (phone/email).",
+    description: "Read messages from an Apple Messages (iMessage/SMS) conversation by chatId (preferred, from mac_messages_list_chats) or participant handle. Supports full-history pagination via beforeId/afterId, expanding context around a search hit via aroundId, and date-range filtering via startIso/endIso.",
     inputSchema: {
       type: "object",
       properties: {
         chatId: { type: "string", description: "Chat guid returned by mac_messages_list_chats (preferred; works for both 1:1 and group chats)" },
-        handle: { type: "string", description: "Participant phone number or Apple ID email (fallback when chatId is omitted)" },
-        daysBack: { type: "number", description: "Optional number of recent days to include (max 365)" },
+        handle: { type: "string", description: "Participant phone number or Apple ID email for a 1:1 chat (fallback when chatId is omitted)" },
+        beforeId: { type: "string", description: "Optional message id cursor (e.g. previous oldestId) to page backwards to older messages" },
+        afterId: { type: "string", description: "Optional message id cursor (e.g. previous newestId) to page forwards to newer messages" },
+        aroundId: { type: "string", description: "Optional message id (e.g. from mac_messages_search) to read surrounding messages before and after it" },
+        startIso: { type: "string", description: "Optional inclusive start date/time in ISO-8601 format (e.g. 2025-07-01)" },
+        endIso: { type: "string", description: "Optional inclusive end date/time in ISO-8601 format (e.g. 2025-07-31)" },
+        daysBack: { type: "number", description: "Optional number of recent days to include (max 365; ignored if startIso is set)" },
         limit: { type: "number", description: "Maximum messages to return (default 30, max 100)" },
       },
     },
   },
   mac_messages_search: {
     name: "mac_messages_search",
-    description: "Search Apple Messages (iMessage/SMS) history by keyword across conversations (including macOS Ventura+ attributedBody text).",
+    description: "Search Apple Messages (iMessage/SMS) history by keyword across conversations (including macOS Ventura+ attributedBody text). Use mac_messages_read with aroundId on a returned id to view full surrounding context.",
     inputSchema: {
       type: "object",
       properties: {
         query: { type: "string", description: "Case-insensitive keyword or phrase to search for" },
         chatId: { type: "string", description: "Optional chat guid to restrict search to one conversation" },
         handle: { type: "string", description: "Optional participant phone/email to restrict search to" },
-        daysBack: { type: "number", description: "Optional number of recent days to search (max 365)" },
+        startIso: { type: "string", description: "Optional inclusive start date/time in ISO-8601 format (e.g. 2025-07-01)" },
+        endIso: { type: "string", description: "Optional inclusive end date/time in ISO-8601 format (e.g. 2025-07-31)" },
+        daysBack: { type: "number", description: "Optional number of recent days to search (max 365; ignored if startIso is set)" },
         limit: { type: "number", description: "Maximum matching messages to return (default 20, max 50)" },
       },
       required: ["query"],
@@ -1443,10 +1450,39 @@ function messageBodyOf(text: string | null, attributedBody: Uint8Array | Buffer 
   return plain || decodeAttributedBody(attributedBody)
 }
 
+const NORM_APPLE_DATE_EXPR = "(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END)"
+const MAX_MESSAGES_SCOPED_SEARCH_SCAN = 20_000
+
 function appleCutoffNs(daysBack: unknown): number | undefined {
   if (typeof daysBack !== "number" || !Number.isFinite(daysBack) || daysBack <= 0) return undefined
   const clamped = Math.min(365, daysBack)
   return Math.floor((Date.now() / 1000 - clamped * 86_400 - APPLE_EPOCH_OFFSET_SEC) * 1e9)
+}
+
+function parseIsoToAppleNs(raw: unknown, endOfDay: boolean): number | undefined {
+  if (typeof raw !== "string" || !raw.trim()) return undefined
+  const trimmed = raw.trim()
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+  let ms: number
+  if (dateOnly) {
+    const [y, m, d] = parseIsoParts(trimmed).map(Number)
+    ms = endOfDay
+      ? new Date(y!, m! - 1, d!, 23, 59, 59, 999).getTime()
+      : new Date(y!, m! - 1, d!, 0, 0, 0, 0).getTime()
+  } else {
+    ms = new Date(trimmed).getTime()
+    if (Number.isNaN(ms)) throw new Error(`Invalid ISO date: ${trimmed}`)
+  }
+  return Math.floor((ms / 1000 - APPLE_EPOCH_OFFSET_SEC) * 1e9)
+}
+
+function parseMessageIdCursor(raw: unknown, field: string): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined
+  const str = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : ""
+  if (!/^\d+$/.test(str)) throw new Error(`${field} must be a numeric message id.`)
+  const n = Number(str)
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`${field} must be a positive integer.`)
+  return n
 }
 
 export function messagesListChats(args: Record<string, unknown>, dbPath = defaultMessagesDbPath()) {
@@ -1534,55 +1570,40 @@ export function messagesRead(args: Record<string, unknown>, dbPath = defaultMess
   const chatId = typeof args.chatId === "string" ? args.chatId.trim() : ""
   const handle = typeof args.handle === "string" ? args.handle.trim() : ""
   if (!chatId && !handle) throw new Error("chatId or handle is required.")
+  const beforeId = parseMessageIdCursor(args.beforeId, "beforeId")
+  const afterId = parseMessageIdCursor(args.afterId, "afterId")
+  const aroundId = parseMessageIdCursor(args.aroundId, "aroundId")
+  if ([beforeId, afterId, aroundId].filter((v) => v !== undefined).length > 1) {
+    throw new Error("Specify at most one of beforeId, afterId, or aroundId.")
+  }
   const limit = clampInt(args.limit, 30, 1, 100)
-  const cutoffNs = appleCutoffNs(args.daysBack)
+  const startNs = parseIsoToAppleNs(args.startIso, false) ?? appleCutoffNs(args.daysBack)
+  const endNs = parseIsoToAppleNs(args.endIso, true)
   const db = openMessagesDb(dbPath)
   try {
     const schema = inspectMessagesSchema(db)
-    const conditions = baseMessageConditions(schema)
-    const params: Array<string | number> = []
+    const baseConditions = baseMessageConditions(schema)
+    const baseParams: Array<string | number> = []
     if (chatId) {
-      conditions.push("c.guid = ?")
-      params.push(chatId)
+      baseConditions.push("c.guid = ?")
+      baseParams.push(chatId)
     } else {
-      conditions.push("LOWER(c.chat_identifier) = LOWER(?)")
-      params.push(handle)
+      baseConditions.push("LOWER(c.chat_identifier) = LOWER(?)")
+      baseParams.push(handle)
     }
-    if (cutoffNs !== undefined) {
-      conditions.push("(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) >= ?")
-      params.push(cutoffNs)
+    if (startNs !== undefined) {
+      baseConditions.push(`${NORM_APPLE_DATE_EXPR} >= ?`)
+      baseParams.push(startNs)
     }
-    params.push(limit)
+    if (endNs !== undefined) {
+      baseConditions.push(`${NORM_APPLE_DATE_EXPR} <= ?`)
+      baseParams.push(endNs)
+    }
 
     const retractedExpr = schema.hasDateRetracted ? "COALESCE(m.date_retracted, 0) AS dateRetracted" : "0 AS dateRetracted"
     const balloonExpr = schema.hasBalloon ? "COALESCE(m.balloon_bundle_id, '') AS balloonBundleId" : "'' AS balloonBundleId"
 
-    const rows = db.query(`
-      SELECT
-        m.ROWID AS id,
-        c.guid AS chatId,
-        COALESCE(c.display_name, '') AS displayName,
-        m.date AS date,
-        m.is_from_me AS isFromMe,
-        COALESCE(h.id, '') AS sender,
-        m.text AS text,
-        m.attributedBody AS attributedBody,
-        ${retractedExpr},
-        ${balloonExpr},
-        (
-          SELECT GROUP_CONCAT(COALESCE(a.transfer_name, a.filename, a.mime_type, 'attachment'), ', ')
-          FROM message_attachment_join maj
-          JOIN attachment a ON a.ROWID = maj.attachment_id
-          WHERE maj.message_id = m.ROWID
-        ) AS attachments
-      FROM message m
-      JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
-      JOIN chat c ON c.ROWID = cmj.chat_id
-      LEFT JOIN handle h ON h.ROWID = m.handle_id
-      WHERE ${conditions.join(" AND ")}
-      ORDER BY m.date DESC, m.ROWID DESC
-      LIMIT ?
-    `).all(...params) as Array<{
+    type ReadRow = {
       id: number
       chatId: string
       displayName: string
@@ -1594,9 +1615,77 @@ export function messagesRead(args: Record<string, unknown>, dbPath = defaultMess
       dateRetracted: number
       balloonBundleId: string
       attachments: string | null
-    }>
+    }
 
-    const messages = rows.reverse().map((row) => {
+    const runQuery = (extraCondition: string | undefined, extraParams: number[], order: "ASC" | "DESC", rowLimit: number): ReadRow[] => {
+      const conds = extraCondition ? [...baseConditions, extraCondition] : baseConditions
+      const params = [...baseParams, ...extraParams, rowLimit]
+      return db.query(`
+        SELECT
+          m.ROWID AS id,
+          c.guid AS chatId,
+          COALESCE(c.display_name, '') AS displayName,
+          m.date AS date,
+          m.is_from_me AS isFromMe,
+          COALESCE(h.id, '') AS sender,
+          m.text AS text,
+          m.attributedBody AS attributedBody,
+          ${retractedExpr},
+          ${balloonExpr},
+          (
+            SELECT GROUP_CONCAT(COALESCE(a.transfer_name, a.filename, a.mime_type, 'attachment'), ', ')
+            FROM message_attachment_join maj
+            JOIN attachment a ON a.ROWID = maj.attachment_id
+            WHERE maj.message_id = m.ROWID
+          ) AS attachments
+        FROM message m
+        JOIN chat_message_join cmj ON cmj.message_id = m.ROWID
+        JOIN chat c ON c.ROWID = cmj.chat_id
+        LEFT JOIN handle h ON h.ROWID = m.handle_id
+        WHERE ${conds.join(" AND ")}
+        ORDER BY ${NORM_APPLE_DATE_EXPR} ${order}, m.ROWID ${order}
+        LIMIT ?
+      `).all(...params) as ReadRow[]
+    }
+
+    const cursorId = aroundId ?? afterId ?? beforeId
+    const anchorRow = cursorId !== undefined
+      ? (db.query(`SELECT ${NORM_APPLE_DATE_EXPR} AS normDate FROM message m WHERE m.ROWID = ?`).get(cursorId) as { normDate: number } | null)
+      : null
+    if (cursorId !== undefined && !anchorRow) {
+      throw new Error(`Message id ${cursorId} not found.`)
+    }
+    const anchorDate = anchorRow?.normDate ?? 0
+
+    let orderedRows: ReadRow[]
+    let hasMoreBefore: boolean | undefined
+    let hasMoreAfter: boolean | undefined
+
+    if (aroundId !== undefined) {
+      const beforeTarget = Math.floor((limit - 1) / 2) + 1 // includes anchor itself
+      const afterTarget = limit - beforeTarget
+      const beforeRaw = runQuery(`(${NORM_APPLE_DATE_EXPR} < ? OR (${NORM_APPLE_DATE_EXPR} = ? AND m.ROWID <= ?))`, [anchorDate, anchorDate, aroundId], "DESC", beforeTarget + 1)
+      hasMoreBefore = beforeRaw.length > beforeTarget
+      const beforeSlice = beforeRaw.slice(0, beforeTarget).reverse()
+      const afterRaw = afterTarget > 0
+        ? runQuery(`(${NORM_APPLE_DATE_EXPR} > ? OR (${NORM_APPLE_DATE_EXPR} = ? AND m.ROWID > ?))`, [anchorDate, anchorDate, aroundId], "ASC", afterTarget + 1)
+        : []
+      hasMoreAfter = afterTarget > 0 ? afterRaw.length > afterTarget : undefined
+      const afterSlice = afterRaw.slice(0, afterTarget)
+      orderedRows = [...beforeSlice, ...afterSlice]
+    } else if (afterId !== undefined) {
+      const raw = runQuery(`(${NORM_APPLE_DATE_EXPR} > ? OR (${NORM_APPLE_DATE_EXPR} = ? AND m.ROWID > ?))`, [anchorDate, anchorDate, afterId], "ASC", limit + 1)
+      hasMoreAfter = raw.length > limit
+      orderedRows = raw.slice(0, limit)
+    } else {
+      const raw = beforeId !== undefined
+        ? runQuery(`(${NORM_APPLE_DATE_EXPR} < ? OR (${NORM_APPLE_DATE_EXPR} = ? AND m.ROWID < ?))`, [anchorDate, anchorDate, beforeId], "DESC", limit + 1)
+        : runQuery(undefined, [], "DESC", limit + 1)
+      hasMoreBefore = raw.length > limit
+      orderedRows = raw.slice(0, limit).reverse()
+    }
+
+    const messages = orderedRows.map((row) => {
       const body = truncate(messageBodyOf(row.text, row.attributedBody), 2_000)
       const attachments = row.attachments ? row.attachments.split(", ").filter(Boolean) : []
       const retracted = row.dateRetracted > 0
@@ -1625,7 +1714,13 @@ export function messagesRead(args: Record<string, unknown>, dbPath = defaultMess
         ...(note ? { note } : {}),
       }
     })
-    return { count: messages.length, messages }
+    return {
+      count: messages.length,
+      ...(messages.length ? { oldestId: messages[0]!.id, newestId: messages[messages.length - 1]!.id } : {}),
+      ...(hasMoreBefore !== undefined ? { hasMoreBefore } : {}),
+      ...(hasMoreAfter !== undefined ? { hasMoreAfter } : {}),
+      messages,
+    }
   } finally {
     db.close()
   }
@@ -1638,7 +1733,8 @@ export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMe
   const chatId = typeof args.chatId === "string" ? args.chatId.trim() : ""
   const handle = typeof args.handle === "string" ? args.handle.trim() : ""
   const limit = clampInt(args.limit, 20, 1, 50)
-  const cutoffNs = appleCutoffNs(args.daysBack)
+  const startNs = parseIsoToAppleNs(args.startIso, false) ?? appleCutoffNs(args.daysBack)
+  const endNs = parseIsoToAppleNs(args.endIso, true)
   const db = openMessagesDb(dbPath)
   try {
     const schema = inspectMessagesSchema(db)
@@ -1652,11 +1748,15 @@ export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMe
       conditions.push("(LOWER(c.chat_identifier) = LOWER(?) OR EXISTS (SELECT 1 FROM chat_handle_join chj JOIN handle hh ON hh.ROWID = chj.handle_id WHERE chj.chat_id = c.ROWID AND LOWER(hh.id) = LOWER(?)))")
       params.push(handle, handle)
     }
-    if (cutoffNs !== undefined) {
-      conditions.push("(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) >= ?")
-      params.push(cutoffNs)
+    if (startNs !== undefined) {
+      conditions.push(`${NORM_APPLE_DATE_EXPR} >= ?`)
+      params.push(startNs)
     }
-    params.push(MAX_MESSAGES_SEARCH_SCAN)
+    if (endNs !== undefined) {
+      conditions.push(`${NORM_APPLE_DATE_EXPR} <= ?`)
+      params.push(endNs)
+    }
+    params.push(chatId || handle ? MAX_MESSAGES_SCOPED_SEARCH_SCAN : MAX_MESSAGES_SEARCH_SCAN)
 
     const rows = db.query(`
       SELECT
