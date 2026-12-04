@@ -16,7 +16,7 @@ const MTIME_SKEW_MS = 60_000
 
 const SEARCH_TOOL = {
   name: "search_chats",
-  description: "Search the user's earlier Personal chats (Main chat, side chats and scheduled runs), and the part of this chat that context compaction already summarized away, for messages matching the query (supports both English keywords and Chinese phrases). Omit query (or pass an empty string) to list the most recent Personal chats with their latest reply snippet.",
+  description: `Search the user's earlier Personal chats (Main chat, side chats and scheduled runs; up to the ${MAX_SEARCH_FILES} most recent chats), and the part of this chat that context compaction already summarized away, for messages matching the query (supports both English keywords and Chinese phrases). Omit query (or pass an empty string) to list the most recent Personal chats with their latest reply snippet.`,
   inputSchema: {
     type: "object",
     properties: {
@@ -92,11 +92,11 @@ async function deliver() {
   try {
     const cwd = ensurePersonalWorkspace()
     await sendToSession({ cwd, sessionId, isNew: !existsSync(transcriptPath(cwd, sessionId)) }, relayText(updates), cliRoot)
+    const sent = new Set(updates.map((update) => update.id))
+    writeOutbox(readOutbox().filter((update) => !sent.has(update.id)))
     for (const update of updates) {
       recordPersonalActivity({ sessionId: update.sessionId, title: "Sent an update to the Main chat", input: { title: update.title }, outcome: "sent" })
     }
-    const sent = new Set(updates.map((update) => update.id))
-    writeOutbox(readOutbox().filter((update) => !sent.has(update.id)))
   } catch (error) {
     console.error(`Could not deliver Personal updates: ${String(error)}`)
     retryLater()
@@ -278,8 +278,12 @@ export async function searchPersonalChats(currentSessionId: string, args: Record
 
   let matches: ChatSearchMatch[] = []
   let minTopMs: number | undefined
+  let stoppedEarly = false
   for (const file of candidates.slice(0, MAX_SEARCH_FILES)) {
-    if (minTopMs !== undefined && file.mtimeMs + MTIME_SKEW_MS < minTopMs) break
+    if (minTopMs !== undefined && file.mtimeMs + MTIME_SKEW_MS < minTopMs) {
+      stoppedEarly = true
+      break
+    }
     const sessionId = file.name.slice(0, -6)
     const found = await scanTranscriptForMatches(file.filePath, {
       sessionId,
@@ -298,9 +302,17 @@ export async function searchPersonalChats(currentSessionId: string, args: Record
       if (Number.isFinite(parsed)) minTopMs = parsed
     }
   }
-  if (!matches.length) return "No earlier Personal chat mentions that."
+  const truncatedByCap = candidates.length > MAX_SEARCH_FILES && !stoppedEarly
+  if (!matches.length) {
+    return truncatedByCap
+      ? `No matches found in the ${MAX_SEARCH_FILES} most recent Personal chats.`
+      : "No earlier Personal chat mentions that."
+  }
   matches.sort((a, b) => b.at.localeCompare(a.at))
-  return matches.slice(0, limit).map((match) => `- ${match.at.slice(0, 16).replace("T", " ")} · "${match.title}" · ${match.role === "user" ? "user" : "you"}: ${match.snippet}`).join("\n")
+  const formatted = matches.slice(0, limit).map((match) => `- ${match.at.slice(0, 16).replace("T", " ")} · "${match.title}" · ${match.role === "user" ? "user" : "you"}: ${match.snippet}`).join("\n")
+  return truncatedByCap
+    ? `${formatted}\n\n(Searched the ${MAX_SEARCH_FILES} most recent Personal chats; older chats were not scanned.)`
+    : formatted
 }
 
 let settledHookInstalled = false

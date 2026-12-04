@@ -456,7 +456,7 @@ describe("personalConnectors & personalMac", () => {
     expect(hits[1]?.snippet).toContain("third-target-token")
   })
 
-  test("searchPersonalChats orders newest matches first and prunes stale files by daysBack", async () => {
+  test("searchPersonalChats prunes stale files by mtime for daysBack and stops early once newer files fill limit", async () => {
     const dir = ensurePersonalWorkspace()
     const proj = projectDir(dir)
     mkdirSync(proj, { recursive: true })
@@ -464,20 +464,23 @@ describe("personalConnectors & personalMac", () => {
     const recentId = "22222222-2222-4222-8222-222222222222"
     const staleId = "33333333-3333-4333-8333-333333333333"
     const nowIso = new Date().toISOString()
+    // Give the stale-mtime file a newer inner timestamp so a full-scan implementation would return it,
+    // while mtime-based daysBack pruning and minTopMs early-stop skip reading it altogether.
+    const futureIso = new Date(Date.now() + 86_400_000).toISOString()
     const staleDate = new Date(Date.now() - 40 * 86_400_000)
     const recentPath = join(proj, `${recentId}.jsonl`)
     const stalePath = join(proj, `${staleId}.jsonl`)
     writeFileSync(recentPath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: nowIso, message: { content: "Recent Kyoto itinerary" } })}\n`)
-    writeFileSync(stalePath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: staleDate.toISOString(), message: { content: "Old Kyoto itinerary" } })}\n`)
+    writeFileSync(stalePath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: futureIso, message: { content: "Stale-mtime Kyoto itinerary" } })}\n`)
     utimesSync(stalePath, staleDate, staleDate)
 
     const recentOnly = await searchPersonalChats(mainId, { query: "Kyoto", daysBack: 7, limit: 5 })
     expect(recentOnly).toContain("Recent Kyoto itinerary")
-    expect(recentOnly).not.toContain("Old Kyoto itinerary")
+    expect(recentOnly).not.toContain("Stale-mtime Kyoto itinerary")
 
     const topOne = await searchPersonalChats(mainId, { query: "Kyoto", limit: 1 })
     expect(topOne).toContain("Recent Kyoto itinerary")
-    expect(topOne).not.toContain("Old Kyoto itinerary")
+    expect(topOne).not.toContain("Stale-mtime Kyoto itinerary")
   })
 
   test("messages connector defaults off and gates read/send tools cleanly", () => {
