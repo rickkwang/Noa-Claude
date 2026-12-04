@@ -2111,7 +2111,9 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   --text-primary: var(--personal-received-text);
   --accent-color: var(--personal-received-text);
 }
-.noa-personal-received .noa-output-markdown a {
+.noa-personal-received .noa-output-markdown a,
+.noa-personal-received .noa-output-markdown button.underline {
+  color: inherit;
   font-weight: inherit;
   text-decoration: underline;
   text-underline-offset: 2.5px;
@@ -2119,12 +2121,122 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   transition: text-decoration-color 140ms ease;
 }
-.noa-personal-received .noa-output-markdown a:hover {
+.noa-personal-received .noa-output-markdown a:hover,
+.noa-personal-received .noa-output-markdown button.underline:hover {
   text-decoration-color: currentColor;
 }
 .noa-personal-received .noa-output-markdown li::marker {
   font-weight: normal;
 }
+/* Messaging-proportioned Markdown inside Personal chat bubbles instead of full-width document layout. */
+[data-personal-chat] .noa-output-markdown {
+  --output-space: 3px;
+}
+[data-personal-chat] .noa-output-markdown > * + p,
+[data-personal-chat] .noa-output-markdown > :is(ul, ol, blockquote) + :is(ul, ol, blockquote) {
+  margin-top: 8px;
+}
+[data-personal-chat] .noa-output-markdown :is(h1, h2, h3, h4) {
+  font-size: 1.04em;
+  line-height: inherit;
+  margin: 10px 0 4px;
+}
+[data-personal-chat] .noa-output-markdown :is(ul, ol) {
+  padding-inline-start: 1.35em;
+}
+[data-personal-chat] .noa-output-markdown li + li {
+  margin-top: 2px;
+}
+[data-personal-chat] .noa-output-markdown blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 10px;
+  line-height: inherit;
+  opacity: 0.88;
+}
+[data-personal-chat] .noa-output-markdown blockquote::after {
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+[data-personal-chat] .noa-output-markdown hr {
+  margin: 10px 0;
+}
+[data-personal-chat] .noa-output-markdown :not(pre) > code {
+  font-size: 0.9em;
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+[data-personal-chat] .noa-output-markdown .noa-markdown-table {
+  margin-block: 8px;
+}
+[data-personal-chat] .noa-output-markdown .noa-markdown-table + * {
+  margin-top: 8px;
+}
+[data-personal-chat] .noa-output-markdown table {
+  font-size: 0.92em;
+}
+/* Compact inset code blocks inside Personal bubbles: omit the IDE header bar and float Copy on hover. */
+[data-personal-chat] .noa-output-markdown .noa-code-block {
+  min-width: 120px;
+  min-height: 32px;
+  margin-block: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block-header {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-height: 0;
+  padding: 0;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block:hover .noa-code-block-header,
+[data-personal-chat] .noa-output-markdown .noa-code-block:focus-within .noa-code-block-header {
+  opacity: 1;
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block-header > svg,
+[data-personal-chat] .noa-output-markdown .noa-code-block-header > span,
+[data-personal-chat] .noa-output-markdown .noa-code-block-wrap {
+  display: none;
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block-copy {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-page, #f9f9f7) 85%, transparent);
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block-copy svg {
+  width: 13px;
+  height: 13px;
+}
+[data-personal-chat] .noa-output-markdown .noa-code-block pre {
+  padding: 8px 10px;
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+/* When a Personal bubble is solely a code block, let the bubble itself be the container (no nested box or duplicate Copy). */
+[data-personal-chat] .noa-output-markdown > .noa-code-block:only-child {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+[data-personal-chat] .noa-output-markdown > .noa-code-block:only-child .noa-code-block-header {
+  display: none;
+}
+[data-personal-chat] .noa-output-markdown > .noa-code-block:only-child pre {
+  padding: 0;
+}
+[data-personal-chat] .noa-output-markdown > :first-child { margin-top: 0; }
+[data-personal-chat] .noa-output-markdown > :last-child { margin-bottom: 0; }
 .noa-personal-typing {
   display: inline-flex;
   align-items: center;

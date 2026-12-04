@@ -992,12 +992,12 @@ export const Composer = memo(function Composer({
             hideChevron
             iconOnly
             label={<ComposerPlusIcon />}
-            ariaLabel="Add task context"
+            ariaLabel={personalMode ? "Add attachment" : "Add task context"}
             items={[
               { key: "images", title: "Add photos", icon: <Photo size={16} />, active: false, onSelect: () => fileRef.current?.click() },
               {
                 key: "files",
-                title: "Files and folders",
+                title: personalMode ? "Files" : "Files and folders",
                 icon: <FileText size={16} />,
                 active: false,
                 onSelect: () => {
@@ -1011,32 +1011,34 @@ export const Composer = memo(function Composer({
                   requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(next, next) })
                 },
               },
-              {
-                key: "skills",
-                title: "Skills",
-                icon: <List size={16} />,
-                active: false,
-                onSelect: () => {
-                  setBrowserSearch("")
-                  setBrowserOpen(true)
-                  setBrowserFilter("Skills")
-                  setMenuDismissed(false)
-                  textareaRef.current?.focus()
+              ...(!personalMode ? [
+                {
+                  key: "skills",
+                  title: "Skills",
+                  icon: <List size={16} />,
+                  active: false,
+                  onSelect: () => {
+                    setBrowserSearch("")
+                    setBrowserOpen(true)
+                    setBrowserFilter("Skills")
+                    setMenuDismissed(false)
+                    textareaRef.current?.focus()
+                  },
                 },
-              },
-              {
-                key: "commands",
-                title: "Commands",
-                icon: <Terminal size={16} />,
-                active: false,
-                onSelect: () => {
-                  setBrowserSearch("")
-                  setBrowserOpen(true)
-                  setBrowserFilter(undefined)
-                  setMenuDismissed(false)
-                  textareaRef.current?.focus()
+                {
+                  key: "commands",
+                  title: "Commands",
+                  icon: <Terminal size={16} />,
+                  active: false,
+                  onSelect: () => {
+                    setBrowserSearch("")
+                    setBrowserOpen(true)
+                    setBrowserFilter(undefined)
+                    setMenuDismissed(false)
+                    textareaRef.current?.focus()
+                  },
                 },
-              },
+              ] : []),
             ]}
             menuTitle="Add"
           />
@@ -1065,7 +1067,7 @@ export const Composer = memo(function Composer({
               aria-activedescendant={mentionOpen && mentionItems[mentionIndex] ? `noa-file-option-${mentionIndex}` : menuOpen && menuItems[menuIndex] ? `noa-slash-option-${menuIndex}` : undefined}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => { setComposing(false); compositionEndAt.current = performance.now() }}
-              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? onReconnect ? "Send to reconnect" : "Noa disconnected" : disabled ? "Starting Noa…" : busy ? followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…" : idlePlaceholder}
+              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? onReconnect ? "Send to reconnect" : "Noa disconnected" : disabled ? "Starting Noa…" : busy ? (personalMode ? "Message Noa…" : followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…") : idlePlaceholder}
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
@@ -1077,8 +1079,8 @@ export const Composer = memo(function Composer({
             type="button"
             onClick={busy && !editDraft?.queued && empty ? onInterrupt : submit}
             disabled={(!busy || editDraft?.queued) && (connection === "closed" && !onReconnect || forking || !!readOnly && disabled || sendWhenReady || loadingImages || !imagesLoaded || empty)}
-            aria-label={editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? followUpMode === "steer" ? "Steer" : "Queue message" : "Run task"}
-            title={editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn" : "Run task"}
+            aria-label={editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send now" : "Send next") : followUpMode === "steer" ? "Steer" : "Queue message") : (personalMode ? "Send message" : "Run task")}
+            title={editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send without interrupting" : "Send after this reply") : followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn") : (personalMode ? "Send message" : "Run task")}
             data-action={busy && empty ? "stop" : busy ? followUpMode : "send"}
             className={`noa-primary-action absolute right-[7.5px] z-10 flex size-[23px] shrink-0 items-center justify-center rounded-[6px] transition-[background-color,color,opacity,transform] noa-press ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"} ${
               busy && !editDraft?.queued && !empty

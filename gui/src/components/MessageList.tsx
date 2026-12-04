@@ -689,8 +689,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       return (
         <div className="group/message flex flex-col items-end gap-1">
           <span className="text-caption text-[var(--text-tertiary)]">From coordinator</span>
-          <UserBubble text={relay.text} />
-          <MessageActions text={relay.text} kind="user" sentAt={personalMode ? undefined : segment.sentAt} />
+          <UserBubble text={relay.text} fold={!personalMode} />
+          <MessageActions text={relay.text} kind="user" personalMode={personalMode} sentAt={personalMode ? undefined : segment.sentAt} />
         </div>
       )
     }
@@ -700,7 +700,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div className="group/message flex flex-col items-end gap-1">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
-          {prose && <UserBubble text={prose} />}
+          {prose && <UserBubble text={prose} fold={!personalMode} />}
           <MessageActions
             text={prose}
             kind="user"
@@ -802,14 +802,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
-            {!turns.some(turn => turn.role === "assistant" && turn.error) && <span className="text-[#C24444]">Finished with an error</span>}
+            {!turns.some(turn => turn.role === "assistant" && turn.error) && <span className="text-[#C24444]">{personalMode ? "Couldn’t finish that reply." : "Finished with an error"}</span>}
             <button
               type="button"
               onClick={onRetry}
               className="noa-press flex h-6 items-center rounded-md px-1.5 text-caption text-[var(--accent-color)] first:-ml-1.5 hover:bg-[var(--fill-hover)]"
               title="Send the last message again"
             >
-              Retry
+              {personalMode ? "Try again" : "Retry"}
             </button>
           </div>
         )}
@@ -1570,12 +1570,13 @@ function relayed(text: string): { kind: "activity"; lines: { title?: string; id?
   }
 }
 
-export function UserBubble({ text }: { text: string }) {
+export function UserBubble({ text, fold = true }: { text: string; fold?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const fontRef = useRef<HTMLSpanElement>(null)
   const [long, setLong] = useState(false)
   const [expanded, setExpanded] = useState(false)
   useEffect(() => {
+    if (!fold) { setLong(false); return }
     const el = ref.current?.querySelector<HTMLElement>(".noa-output-markdown")
     if (!el) return
     const measure = () => {
@@ -1586,9 +1587,9 @@ export function UserBubble({ text }: { text: string }) {
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [expanded, text])
-  const folded = long && !expanded
-  useUserBubbleWidth(ref, fontRef, text, expanded)
+  }, [expanded, fold, text])
+  const folded = fold && long && !expanded
+  useUserBubbleWidth(ref, fontRef, text, !fold || expanded)
   return (
     <div
       ref={ref}
@@ -1596,8 +1597,8 @@ export function UserBubble({ text }: { text: string }) {
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>
-      <Markdown text={text} preserveUserText className={expanded ? undefined : `max-h-[16rem] overflow-hidden ${folded ? "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_3rem),transparent)]" : ""}`} />
-      {long && (
+      <Markdown text={text} preserveUserText className={!fold || expanded ? undefined : `max-h-[16rem] overflow-hidden ${folded ? "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_3rem),transparent)]" : ""}`} />
+      {fold && long && (
         <button
           type="button"
           aria-expanded={expanded}
