@@ -66,7 +66,7 @@ async function textFile(cwd: string, path: string) {
   const target = await inside(cwd, path)
   const info = await stat(target)
   if (!info.isFile()) throw Object.assign(new Error("Select a file to preview"), { code: "EISDIR" })
-  if (info.size > MAX_PREVIEW) throw new Error("This file is too large to preview (512 KB limit)")
+  if (info.size > MAX_PREVIEW) throw new Error("This file is too large to preview (512 KiB limit)")
   const bytes = await readFile(target)
   return { target, info, bytes, revision: digest(bytes), binary: bytes.includes(0), content: bytes.toString("utf8") }
 }

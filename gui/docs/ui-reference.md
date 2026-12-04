@@ -73,7 +73,9 @@ The workspace E2E starts real HTTP bridges against temporary Git repositories.
 It covers workspace boundaries, file saves, Git mutations, project names and source
 folders, session metadata and transcript restoration. `bun run test:bridge` verifies
 that additional project folders reach the real CLI as `--add-dir`. Browser-level
-layout, menu, draft, file-reference and agent-approval checks are not automated yet.
+checks live in `gui/scripts/e2e-*.ts` and `gui/tests/*.e2e.*` (the `.mjs` verifiers
+are driven by cua_repl against a real window); only the workspace, terminal and
+bridge E2E run in CI.
 
 Sidebar exception requested by the user: retain Noa's original system font stack,
 12px inherited text, 400 normal/medium weight and original text color tiers.
@@ -91,8 +93,7 @@ divider positions at 413, 400, 388, 375 and 363px with transition duration 0s.
 The titlebar shows the bounded task title alone (no project breadcrumb), matching
 Claude Code's session header; it reads existing `custom-title` records, and supports
 renaming through the same metadata format without modifying user instructions. The
-workspace E2E now includes 13 cases, including title metadata, rename persistence and
-rejection of empty names.
+workspace E2E covers title metadata, rename persistence and rejection of empty names.
 
 Project headers and task rows use 29px minimum height with a 1px gap after the
 project header. Top and side dividers share 0.5px geometry and the same Noa border

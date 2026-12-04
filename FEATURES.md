@@ -208,16 +208,20 @@ Build-scope exclusions:
 - `PERFETTO_TRACING` (telemetry/tracing disabled in this build)
 - `PROACTIVE` (product scope intentionally excluded)
 - `DUMP_SYSTEM_PROMPT` (ant-only `--dump-system-prompt` eval entrypoint; eliminated from external builds by design)
-- `SKIP_DETECTION_WHEN_AUTOUPDATES_DISABLED` (orphan optimization gate; referenced in `AutoUpdaterWrapper` but not part of any named build profile)
+- `SKIP_DETECTION_WHEN_AUTOUPDATES_DISABLED` (orphan optimization gate; no code reference remains and it is not part of any named build profile)
 
 ## Runtime GrowthBook Gates That Always Resolve to Defaults
 
 There is no GrowthBook client or gate shim: all former GrowthBook gates have
 been folded to their in-code defaults (boolean gates without one resolve to
-`false`). For example:
+`false`):
 
-- `tengu_otk_slot_v1` (default `false`) — max_output_tokens same-request 8k→64k
-  escalate retry in query.ts never fires; multi-turn recovery still applies.
+- The max_output_tokens same-request 8k→64k escalate gate in `src/query.ts` is
+  folded to `false`, so it never fires. The same branch still escalates to 128k
+  in the same request for models whose default cap is at most 32k with a 128k
+  upper limit; with any other model, or once `maxOutputTokensOverride` or
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS` is set, the turn falls through to multi-turn
+  recovery.
 
 ## Command Surfaces Outside Flag Unlock
 

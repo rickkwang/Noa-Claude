@@ -280,10 +280,23 @@ for (const [label, text] of [
   }
 }
 
-for (const match of matrix.matchAll(/`((?:src|scripts|gui|services|docs|bin)\/[^`\s*<]+)`/g)) {
-  const relPath = match[1]
-  if (!existsSync(resolve(root, relPath))) {
-    failures.push(`Feature matrix references missing path ${relPath}`)
+// Every repo path quoted in agent-facing Markdown must exist. The changelog is
+// excluded: it records paths as they were at the time of each release.
+let markdownFiles = []
+try {
+  markdownFiles = execFileSync('git', ['ls-files', '--', '*.md'], { encoding: 'utf8', cwd: root })
+    .split('\n')
+    .filter(file => file && !file.startsWith('.') && file !== 'docs/release-notes.md')
+} catch {
+  console.error('Skipping the doc path check: git ls-files is unavailable')
+}
+for (const file of markdownFiles) {
+  const text = readFileSync(resolve(root, file), 'utf8')
+  for (const match of text.matchAll(/`((?:src|scripts|gui|services|docs|bin)\/[^`\s*<]+)`/g)) {
+    const relPath = match[1]
+    if (!existsSync(resolve(root, relPath))) {
+      failures.push(`${file} references missing path ${relPath}`)
+    }
   }
 }
 

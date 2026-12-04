@@ -36,7 +36,7 @@ export const PROMPT_CACHE_1H_DEFAULT_SOURCES = [
  *
  * **Off by default; whether it pays depends on the user's rhythm.** A 1h cache
  * write bills at 2x input against 1.25x for the 5-minute entry, so switching
- * every write to the long TTL only pays when more than ~37.5% of a session's
+ * every write to the long TTL only pays when more than 60% of a session's
  * cache-write *volume* follows a gap of five minutes to an hour. That share
  * varies widely between users (2.6% in one set of this repo's transcripts,
  * 48% in another) — measure it from the transcripts' `usage` before opting in.
