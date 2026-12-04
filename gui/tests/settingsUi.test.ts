@@ -4,6 +4,7 @@ import type { ProviderInfo } from "../src/agent/protocol"
 import { composerShortcutRows } from "../src/lib/shortcuts"
 import { buildSettingsSearchIndex, filterSettingsSearch } from "../src/components/settings/searchIndex"
 import { defaultSettings, isDefaultAppearance } from "../src/theme/settings"
+import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset } from "../src/lib/personalBubbles"
 
 const sampleProviders: ProviderInfo[] = [
   { id: "__anthropic__", name: "Anthropic", type: "anthropic", active: true },
@@ -130,5 +131,32 @@ describe("isDefaultAppearance", () => {
       contrast: { light: 45 },
     } as unknown as AppSettings["appearance"]
     expect(isDefaultAppearance(partialContrast)).toBe(true)
+  })
+})
+
+describe("personal agent settings", () => {
+  test("indexes Personal Agent settings under the dedicated personal page", () => {
+    const index = buildSettingsSearchIndex({
+      soundEnabled: false,
+      supportsSidebarTranslucency: false,
+      providers: [],
+    })
+
+    const bubbleMatches = filterSettingsSearch(index, "Bubble color")
+    expect(bubbleMatches.some((match) => match.page.key === "personal" && match.target === "Bubble color")).toBe(true)
+
+    const tailMatches = filterSettingsSearch(index, "Bubble tail")
+    expect(tailMatches.some((match) => match.page.key === "personal" && match.target === "Bubble tail")).toBe(true)
+
+    const avatarMatches = filterSettingsSearch(index, "Muse avatar")
+    expect(avatarMatches.some((match) => match.page.key === "personal" && match.target === "Muse avatar")).toBe(true)
+  })
+
+  test("resolves known bubble presets and falls back to the default preset", () => {
+    expect(findPersonalBubblePreset(undefined).id).toBe(DEFAULT_PERSONAL_BUBBLE_PRESET)
+    expect(findPersonalBubblePreset("unknown-preset").id).toBe(DEFAULT_PERSONAL_BUBBLE_PRESET)
+    for (const preset of PERSONAL_BUBBLE_PRESETS) {
+      expect(findPersonalBubblePreset(preset.id)).toBe(preset)
+    }
   })
 })

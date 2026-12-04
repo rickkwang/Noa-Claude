@@ -139,7 +139,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [settings, setSettings] = useAppSettings()
   const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>({})
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance">()
+  const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance" | "personal">()
   const [page, setPage] = useState<"customize" | "schedule">()
   // Either full-window page.
   const customizeOpen = page !== undefined
@@ -1802,7 +1802,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               avatar={<AgentAvatar {...avatar} visible={profileOpen} />}
               agentName={personalAgentName}
               onClose={() => setProfile(undefined)}
-              onEditAvatar={() => { setSettingsPage("appearance"); setSettingsOpen(true) }}
+              onEditAvatar={() => { setSettingsPage("personal"); setSettingsOpen(true) }}
               onOpenSchedule={sidebarSchedule}
               onIdentityNameChange={setPersonalAgentName}
               onSendToAgent={sendComposer}
@@ -2069,9 +2069,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   diffActionPending={pendingDiffAction}
                   onRetry={retryLast}
                   onEdit={editMessage}
-                  onRewind={state.external ? undefined : startRewind}
+                  onRewind={state.external || appMode === "personal" ? undefined : startRewind}
                   rewindBlocked={rewindBlocked}
-                  onUndoRewind={state.external ? undefined : undoRewind}
+                  onUndoRewind={state.external || appMode === "personal" ? undefined : undoRewind}
                   onQuote={text => setQuote({ text, key: Date.now() })}
                   onRemember={appMode === "personal" ? text => void sendComposer(`Remember this for future conversations:\n\n${text.split("\n").map(line => `> ${line}`).join("\n")}`) : undefined}
                   tasks={state.tasks}
@@ -2565,7 +2565,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           onChange={setSettings}
           onClose={() => { setSettingsOpen(false); setSettingsSignIn(false); setSettingsPage(undefined) }}
           signIn={settingsSignIn}
-          initialPage={settingsPage}
+          initialPage={settingsPage ?? (appMode === "personal" ? "personal" : undefined)}
           account={state.account}
           auth={state.auth}
           onStartAuthentication={startAuthentication}

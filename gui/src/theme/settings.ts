@@ -3,6 +3,7 @@ import { SYSTEM_DEFAULT_FONT, CONTENT_SAME_AS_UI } from '../lib/fontFamily'
 import { activeTranslucency } from '../lib/translucency'
 import type { AppSettings, ChromeThemeConfig, ThemeFonts } from '../types'
 import { defaultShortcuts } from '../lib/shortcuts'
+import { DEFAULT_PERSONAL_BUBBLE_PRESET } from '../lib/personalBubbles'
 
 const defaultFonts = (): ThemeFonts => ({
   ui: SYSTEM_DEFAULT_FONT,
@@ -35,6 +36,7 @@ export const defaultSettings: AppSettings = {
     outputStyle: 'inherit',
   },
   notifications: { turnMode: 'unfocused', sound: 'default', permissions: true, questions: true, dot: true },
+  personal: { bubblePreset: DEFAULT_PERSONAL_BUBBLE_PRESET, bubbleTail: true },
 };
 
 function isDefaultFonts(fonts: Partial<ThemeFonts> | undefined): boolean {

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import type { AppSettings } from "../types"
 import type { AgentState } from "../agent/reducer"
 import type { PermissionMode, AccountInfo, ControlRequest } from "../agent/protocol"
-import { ArrowLeft, Check, Cloud, Keyboard, List, Palette, Plug, RefreshCcw, Search, Settings, SlidersHorizontal, X } from "../lib/icons"
+import { ArrowLeft, Check, Cloud, Keyboard, List, MessageCircle, Palette, Plug, RefreshCcw, Search, Settings, SlidersHorizontal, X } from "../lib/icons"
 import { findModel } from "../lib/models"
 import type { ProviderDraft } from "../lib/providerCatalog"
 import { supportsSidebarTranslucency } from "../lib/translucency"
@@ -14,6 +14,7 @@ import { AppearancePage } from "./settings/AppearancePage"
 import { ConfigurationEditor } from "./settings/ConfigurationEditor"
 import { ConfigurationPage, HooksPage, McpPage, RefreshBar } from "./settings/ConfigurationPages"
 import { GeneralPage } from "./settings/GeneralPage"
+import { PersonalPage } from "./settings/PersonalPage"
 import { ProvidersPage } from "./settings/ProvidersPage"
 import { ShortcutsPage } from "./settings/ShortcutsPage"
 import { actionButton } from "./settings/controls"
@@ -28,6 +29,7 @@ const PAGE_ICONS: Record<Page, ReactNode> = {
   general: <Settings size={16} />,
   appearance: <Palette size={16} />,
   shortcuts: <Keyboard size={16} />,
+  personal: <MessageCircle size={16} />,
   configuration: <SlidersHorizontal size={16} />,
   providers: <Cloud size={16} />,
   hooks: <List size={16} />,
@@ -389,6 +391,12 @@ export function SettingsDialog({
           )}
           {page === "appearance" && (
             <AppearancePage
+              settings={settings}
+              onChange={onChange}
+            />
+          )}
+          {page === "personal" && (
+            <PersonalPage
               settings={settings}
               onChange={onChange}
             />

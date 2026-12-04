@@ -12,6 +12,7 @@ import {
   resolveCodeThemeId,
   resolveSemanticColors,
 } from '../lib/themePalette';
+import { findPersonalBubblePreset } from '../lib/personalBubbles';
 import type { AppSettings, ThemeFontFace } from '../types';
 
 interface ThemeInjectorProps {
@@ -184,6 +185,8 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
   const transcriptOffset = ({ small: -1, medium: 0, large: 2 } as Record<string, number>)[settings.appearance.transcriptTextSize] ?? 0;
   const transcriptTextSize = Math.min(18, Math.max(11, uiFontSize + transcriptOffset));
   const userMessageLineHeight = ({ 11: 16, 12: 17, 13: 18, 14: 18, 15: 22, 16: 24, 17: 26, 18: 28 } as Record<number, number>)[transcriptTextSize] ?? 18;
+  const personalBubble = findPersonalBubblePreset(settings.personal?.bubblePreset);
+  const personalBubbleTail = settings.personal?.bubbleTail ?? true;
 
   // Second of two !important colour-remap layers (index.css holds the dark set). This sheet is later in
   // document order and wins any overlap; keep the two in sync.
@@ -256,6 +259,24 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
         --content-font-style: normal;
       }
       code, pre { font-size: var(--code-font-size); }
+
+      [data-personal-chat] {
+        --personal-sent-fill: ${personalBubble.light.fill};
+        --personal-sent-text: ${personalBubble.light.text};
+      }
+      [data-theme="dark"] [data-personal-chat] {
+        --personal-sent-fill: ${personalBubble.dark.fill};
+        --personal-sent-text: ${personalBubble.dark.text};
+      }
+      ${personalBubbleTail ? '' : `
+      [data-personal-chat] .noa-user-message-bubble {
+        margin-right: 0;
+        border-bottom-right-radius: 18px;
+      }
+      [data-personal-chat] .noa-user-message-bubble::after {
+        display: none;
+      }
+      `}
 
       ${settings.appearance.usePointerCursors ? '' : `
       html[data-pointer-cursors="disabled"] button:not(:disabled),

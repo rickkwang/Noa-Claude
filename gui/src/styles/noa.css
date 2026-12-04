@@ -2057,29 +2057,45 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 /* Personal chats read at the interface text size, like a messaging app, rather than the transcript size. */
 [data-personal-chat] {
   --transcript-text-size: var(--font-ui-size, 13px);
-  --personal-sent-fill: #3566f0;
-  --personal-sent-text: #fff;
+  --personal-sent-fill: #feceba;
+  --personal-sent-text: #2c1810;
   --personal-received-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --personal-received-text: #1f1f1f;
   --personal-action-text: #727272;
 }
 [data-theme="dark"] [data-personal-chat] {
+  --personal-sent-fill: #59382b;
+  --personal-sent-text: #fcece5;
   --personal-received-text: #f0f0f0;
   --personal-action-text: #b2b2b2;
 }
-/* Pills 36px tall for one line: the line is the text size plus 6px, centred by the vertical padding. */
+/* Bubbles 36px tall for one line: the line is the text size plus 6px, centred by the vertical padding. */
 [data-personal-chat] .noa-user-message-bubble,
 .noa-personal-received {
   min-height: 36px;
-  border-radius: 22px;
-  padding: max(8px, calc((36px - var(--font-text-md-size) - 6px) / 2)) 16px;
+  border-radius: 18px;
+  padding: max(8px, calc((36px - var(--font-text-md-size) - 6px) / 2)) 15px;
 }
 [data-personal-chat] .noa-user-message-bubble {
   max-width: 88%;
+  margin-right: 5px;
+  border-bottom-right-radius: 4px;
   color: var(--personal-sent-text);
   background: var(--personal-sent-fill);
   --text-primary: var(--personal-sent-text);
   --accent-color: var(--personal-sent-text);
+}
+[data-personal-chat] .noa-user-message-bubble::after {
+  content: "";
+  position: absolute;
+  right: -5px;
+  bottom: 0;
+  width: 9px;
+  height: 14px;
+  background: inherit;
+  pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14'%3E%3Cpath d='M0 0H4V4C4 9.5 6 12.2 8.7 13.4C9.1 13.6 9 14 8.5 14H0Z'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 14'%3E%3Cpath d='M0 0H4V4C4 9.5 6 12.2 8.7 13.4C9.1 13.6 9 14 8.5 14H0Z'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
 }
 [data-personal-chat] .noa-user-message-bubble > .noa-output-markdown,
 .noa-personal-received > .noa-output-markdown {
@@ -2090,6 +2106,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   width: fit-content;
   max-width: 100%;
   min-width: 0;
+  color: var(--personal-received-text);
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
   --accent-color: var(--personal-received-text);
@@ -2178,19 +2195,21 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   position: absolute;
   top: anchor(--personal-bubble top);
   bottom: anchor(--personal-bubble bottom);
-  align-items: center;
+  align-items: flex-end;
+  padding-bottom: 6px;
   margin: 0;
   gap: 2px;
 }
-[data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions { right: anchor(--personal-bubble left); margin-right: 9px; }
-.noa-personal-reply > .noa-message-actions { left: anchor(--personal-bubble right); margin-left: 9px; }
-.noa-personal-reply > .noa-message-actions button {
-  width: 28px;
-  height: 28px;
+[data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions { right: anchor(--personal-bubble left); margin-right: 6px; }
+[data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions > div { gap: 2px; }
+[data-personal-chat] .group\/message.noa-personal-reply > .noa-message-actions { left: anchor(--personal-bubble right); margin-left: 6px; }
+[data-personal-chat] .group\/message > .noa-message-actions button {
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   color: var(--personal-action-text);
 }
-.noa-personal-reply > .noa-message-actions button:is(:hover, :focus-visible) {
+[data-personal-chat] .group\/message > .noa-message-actions button:is(:hover, :focus-visible) {
   color: var(--text-primary);
 }
 

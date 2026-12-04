@@ -314,13 +314,16 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     return active
   }, [segments, personalMode, waitingForReply, activePromptId])
-  // Hide an in-flight Personal reply only until its first completed bubble is ready to show.
+  // Hide Personal assistant segments that have nothing to render (in-flight replies before
+  // their first completed bubble, or rewind-only markers omitted in Personal chats).
   const pendingPersonalReplies = useMemo(() => {
     const pending = new Set<string>()
     if (!personalMode) return pending
     for (const segment of segments) {
-      if (segment.role !== "assistant" || !inFlightPersonalReplies.has(segment.id)) continue
-      if (personalReplyContent(segment, segment.interrupted, true).blocks.length === 0) pending.add(segment.id)
+      if (segment.role !== "assistant") continue
+      const live = inFlightPersonalReplies.has(segment.id)
+      const { blocks, receipt } = personalReplyContent(segment, segment.interrupted, live)
+      if (live ? blocks.length === 0 : blocks.length === 0 && !receipt && !segment.error) pending.add(segment.id)
     }
     return pending
   }, [segments, personalMode, inFlightPersonalReplies])
@@ -701,12 +704,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           <MessageActions
             text={prose}
             kind="user"
-            // Personal chats date messages with dividers only.
+            personalMode={personalMode}
+            // Personal chats date messages with dividers only, and omit coding-style rewind and user-side remember.
             sentAt={personalMode ? undefined : segment.sentAt}
-            onRewind={onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
-            rewindBlocked={rewindBlocked}
+            onRewind={!personalMode && onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
+            rewindBlocked={personalMode ? undefined : rewindBlocked}
             onEdit={onEdit && index === lastUserIndex ? () => onEdit(segment.text, segment.images) : undefined}
-            onRemember={onRemember && !busy ? () => onRemember(prose) : undefined}
+            onRemember={!personalMode && onRemember && !busy ? () => onRemember(prose) : undefined}
           />
         </div>
       )
@@ -1040,7 +1044,6 @@ function personalReplyContent(segment: AssistantSegmentData, interrupted?: boole
   const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
   const complete = !interrupted && !segment.incomplete && !segment.error
   const blocks = segment.blocks.filter((block) => {
-    if (block.kind === "rewind") return true
     if (block.kind === "tool") return block.name === "ShowWidget" && block.status === "done" && typeof block.input.widget_code === "string" && !!block.input.widget_code
     if (block.kind !== "text" || block.done === false || !block.text.trim()) return false
     return live || complete
@@ -1124,7 +1127,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
           ))}
           {source}
         </div>
-        {!live && <MessageActions text={text} onRemember={onRemember ? () => onRemember(text) : undefined} />}
+        {!live && <MessageActions text={text} personalMode onRemember={onRemember ? () => onRemember(text) : undefined} />}
       </div>,
     )
     messages = []
@@ -1136,10 +1139,10 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
       continue
     }
     addMessageGroup()
-    if (block.kind === "rewind") items.push(<RewindMarker key={items.length} block={block} />)
     if (block.kind === "tool") items.push(<ToolCard key={items.length} block={block} />)
   }
   addMessageGroup()
+  if (!items.length && !receipt && !segment.error) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {items}
@@ -1725,10 +1728,11 @@ function formatSentAt(sentAt: number, now = new Date()): string {
   return date.toLocaleString(undefined, { ...time, month: "short", day: "numeric" })
 }
 
-function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember }: {
+function MessageActions({ text, kind = "assistant", personalMode = false, onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember }: {
   text: string
   onRemember?: () => void
   kind?: "user" | "assistant"
+  personalMode?: boolean
   onRewind?: () => void
   rewindBlocked?: string
   onEdit?: () => void
@@ -1738,6 +1742,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   if (!text || !complete) return null
+  const iconSize = personalMode ? 13 : kind === "assistant" ? 16 : 13
   const copyLabel = kind === "user" ? "Copy message" : "Copy response"
   return (
     <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-5 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
@@ -1758,7 +1763,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
         aria-label={copied ? "Copied" : copyLabel}
         title={copied ? "Copied" : copyLabel}
       >
-        {copied ? <Check size={kind === "assistant" ? 16 : 13} /> : <Copy size={kind === "assistant" ? 16 : 13} />}
+        {copied ? <Check size={iconSize} /> : <Copy size={iconSize} />}
       </button>
       {copyError && <span role="status" className="self-center text-caption text-[#C24444]">Could not copy. Try again.</span>}
       {onRemember && (
@@ -1769,7 +1774,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
           aria-label="Remember this"
           title="Remember this"
         >
-          <Bookmark size={kind === "assistant" ? 16 : 13} />
+          <Bookmark size={iconSize} />
         </button>
       )}
       {onRewind && <RewindButton blocked={rewindBlocked} onClick={onRewind} />}
@@ -1781,7 +1786,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
           aria-label="Edit message"
           title="Edit message"
         >
-          <Edit2 size={13} />
+          <Edit2 size={iconSize} />
         </button>
       )}
       </div>

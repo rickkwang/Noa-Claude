@@ -1,4 +1,5 @@
 import type { ShortcutBindings } from './lib/shortcuts';
+import type { PersonalBubblePresetId } from './lib/personalBubbles';
 /** One selectable face of a locally installed family, as stored in the theme. */
 export interface ThemeFontFace {
   family: string;
@@ -100,6 +101,12 @@ export interface AppSettings {
     questions: boolean;
     /** Badge on the Dock icon while a notification is waiting and the window is not focused. */
     dot: boolean;
+  };
+  personal: {
+    /** Sent-message bubble color preset in Personal Agent chat. */
+    bubblePreset: PersonalBubblePresetId;
+    /** Subtle bottom-right corner tail on sent messages in Personal Agent chat. */
+    bubbleTail: boolean;
   };
 }
 

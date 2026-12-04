@@ -20,7 +20,6 @@ import {
 import { useIsDark } from "../../hooks/useIsDark"
 import { defaultSettings, isDefaultAppearance } from "../../theme/settings"
 import { useConfirm } from "../ConfirmDialog"
-import { AvatarSection } from "./AvatarSection"
 import { NumberField, Row, Section, Segmented, Select, Slider, Toggle, actionButton, dangerButton, fieldInput, primaryButton, type SelectOption } from "./controls"
 
 // Icon-only theme choices, drawn from a 1000-unit grid.
@@ -501,8 +500,6 @@ export function AppearancePage({
           />
         </Row>
       </Section>
-
-      <AvatarSection darkTheme={isDark} />
 
       <Section title="Text">
         <Row label="UI font" description="Typeface for the interface.">

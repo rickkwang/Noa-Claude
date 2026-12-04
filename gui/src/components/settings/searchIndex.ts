@@ -5,6 +5,7 @@ export type SettingsPageKey =
   | "general"
   | "appearance"
   | "shortcuts"
+  | "personal"
   | "configuration"
   | "providers"
   | "mcp"
@@ -13,7 +14,7 @@ export type SettingsPageKey =
 export interface SettingsPageMeta {
   key: SettingsPageKey
   label: string
-  group: "Personal" | "Coding" | "Integrations"
+  group: "Preferences" | "Personal Agent" | "Coding" | "Integrations"
 }
 
 export interface SearchRowEntry {
@@ -29,9 +30,10 @@ export interface SearchResult {
 }
 
 export const SETTINGS_PAGES: readonly SettingsPageMeta[] = [
-  { key: "general", label: "General", group: "Personal" },
-  { key: "appearance", label: "Appearance", group: "Personal" },
-  { key: "shortcuts", label: "Keyboard shortcuts", group: "Personal" },
+  { key: "general", label: "General", group: "Preferences" },
+  { key: "appearance", label: "Appearance", group: "Preferences" },
+  { key: "shortcuts", label: "Keyboard shortcuts", group: "Preferences" },
+  { key: "personal", label: "Chat & style", group: "Personal Agent" },
   { key: "configuration", label: "Configuration", group: "Coding" },
   { key: "providers", label: "Providers", group: "Coding" },
   { key: "hooks", label: "Hooks", group: "Coding" },
@@ -114,8 +116,19 @@ export function buildSettingsSearchIndex({
         { label: "Output width", keywords: ["compact", "comfortable", "wide", "reading width"] },
         { label: "Reduce motion", keywords: ["animations", "transitions"] },
         { label: "Pointer cursors" },
-        { label: "Muse avatar", keywords: ["avatar", "import", "profile picture", "animation"] },
         { label: "Reset appearance", keywords: ["restore", "default"] },
+      ],
+    },
+    {
+      page: pageByKey.personal,
+      rows: [
+        {
+          label: "Bubble color",
+          keywords: ["personal", "chat", "bubble", "peach", "mist", "sage", "lavender", "butter", "ocean", "graphite", "color"],
+        },
+        { label: "Bubble tail", keywords: ["personal", "chat", "bubble", "corner", "tail"] },
+        { label: "Muse avatar", keywords: ["avatar", "import", "profile picture", "animation", "personal"] },
+        { label: "Reset Personal Agent settings", keywords: ["restore", "default", "personal"] },
       ],
     },
     {
