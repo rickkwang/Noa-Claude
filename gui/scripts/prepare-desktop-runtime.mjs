@@ -143,6 +143,21 @@ copyFileSync(join(staging, RG_NAME, "rg"), join(rgDir, "rg"))
 rmSync(join(staging, RG_NAME), { recursive: true, force: true })
 rmSync(rgArchive, { force: true })
 
+// Native macOS EventKit/Contacts helper: reads/writes Calendar, Reminders, and Contacts without launching their apps.
+if (process.platform === "darwin") {
+  const helperSrc = join(gui, "server", "native", "noa-mac-helper.swift")
+  if (!existsSync(helperSrc)) fail(`native helper source missing: ${helperSrc}`)
+  const helperDir = join(staging, "mac-helper")
+  mkdirSync(helperDir, { recursive: true })
+  const helperOut = join(helperDir, "noa-mac-helper")
+  const compiled = spawnSync(
+    "swiftc",
+    ["-O", "-target", "arm64-apple-macosx13.0", "-framework", "EventKit", "-framework", "Contacts", helperSrc, "-o", helperOut],
+    { stdio: "inherit" },
+  )
+  if (compiled.status !== 0) fail("compiling noa-mac-helper failed")
+}
+
 function sizeOf(path) {
   let total = 0
   for (const entry of readdirSync(path, { withFileTypes: true })) {

@@ -260,7 +260,15 @@ async function startBridge() {
     cwd: GUI_DIR,
     // A packaged app has no project of its own, so it starts in the home folder, not the bundled repo.
     // The token goes over stdin, not the environment, which other processes of this user can read.
-    env: { ...process.env, NOA_GUI_PORT: String(port), NOA_GUI_TOKEN_STDIN: '1', ...(app.isPackaged ? { NOA_GUI_DEFAULT_CWD: app.getPath('home') } : {}) },
+    env: {
+      ...process.env,
+      NOA_GUI_PORT: String(port),
+      NOA_GUI_TOKEN_STDIN: '1',
+      ...(app.isPackaged ? {
+        NOA_GUI_DEFAULT_CWD: app.getPath('home'),
+        NOA_MAC_HELPER_PATH: path.join(process.resourcesPath, 'mac-helper', 'noa-mac-helper'),
+      } : {}),
+    },
     stdio: ['pipe', 'inherit', 'inherit'],
   })
   bridge.stdin.end(BRIDGE_TOKEN)

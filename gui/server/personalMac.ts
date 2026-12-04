@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
+import { runMacHelper } from "./macNativeHelper"
 import { isPersonalCwd } from "./personal"
 import { expandHomePath, readMacConnectors, rememberMacApproval, type MacConnectorConfig } from "./personalConnectors"
 
@@ -444,6 +445,17 @@ export function parseIsoParts(iso: string): [string, string, string, string, str
   ]
 }
 
+export function parseIsoToEpochSec(iso: string): number {
+  const trimmed = iso.trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = parseIsoParts(trimmed).map(Number)
+    return Math.floor(new Date(y!, m! - 1, d!, 0, 0, 0).getTime() / 1000)
+  }
+  const ms = new Date(trimmed).getTime()
+  if (Number.isNaN(ms)) throw new Error(`Invalid ISO date: ${iso}`)
+  return Math.floor(ms / 1000)
+}
+
 async function runAppleScript(script: string, argv: string[] = []): Promise<string> {
   if (process.platform !== "darwin") {
     throw new Error("Apple app connectors are only available on macOS.")
@@ -482,36 +494,19 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
   }
 }
 
-const APPLESCRIPT_DATE_HELPER = `
-on dateFromParts(y, m, d, hh, mm, ss)
-  set dt to current date
-  set day of dt to 1
-  set year of dt to (y as integer)
-  set month of dt to (m as integer)
-  set day of dt to (d as integer)
-  set hours of dt to (hh as integer)
-  set minutes of dt to (mm as integer)
-  set seconds of dt to (ss as integer)
-  return dt
-end dateFromParts
-on pad2(n)
-  if n < 10 then return "0" & (n as string)
-  return n as string
-end pad2
-on isoFromDate(dt)
-  set y to year of dt as integer
-  set m to month of dt as integer
-  set d to day of dt as integer
-  set hh to hours of dt as integer
-  set mm to minutes of dt as integer
-  set ss to seconds of dt as integer
-  return (y as string) & "-" & my pad2(m) & "-" & my pad2(d) & "T" & my pad2(hh) & ":" & my pad2(mm) & ":" & my pad2(ss)
-end isoFromDate
-`
-
 function splitRecords(raw: string): string[][] {
   if (!raw) return []
   return raw.split(RS).filter(Boolean).map((row) => row.split(US))
+}
+
+interface HelperCalendarEvent {
+  uid?: string
+  calendar: string
+  title: string
+  start: string
+  end: string
+  location?: string
+  notes?: string
 }
 
 async function calendarListEvents(args: Record<string, unknown>) {
@@ -525,59 +520,19 @@ async function calendarListEvents(args: Record<string, unknown>) {
   end.setHours(23, 59, 59, 0)
   end.setDate(end.getDate() + daysAhead)
 
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set startDt to my dateFromParts(item 1 of argv, item 2 of argv, item 3 of argv, item 4 of argv, item 5 of argv, item 6 of argv)
-  set endDt to my dateFromParts(item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv)
-  set calFilter to item 13 of argv
-  set us to character id 31
-  set rs to character id 30
-  set out to ""
-  tell application "Calendar"
-    repeat with c in calendars
-      set calName to name of c
-      if calFilter is "" or calName is calFilter then
-        set evs to (every event of c whose end date ≥ startDt and start date ≤ endDt)
-        repeat with e in evs
-          set sUid to ""
-          try
-            set sUid to uid of e
-          end try
-          set sTitle to ""
-          try
-            set sTitle to summary of e
-          end try
-          set sStart to my isoFromDate(start date of e)
-          set sEnd to my isoFromDate(end date of e)
-          set sLoc to ""
-          try
-            if location of e is not missing value then set sLoc to location of e
-          end try
-          set sDesc to ""
-          try
-            if description of e is not missing value then set sDesc to description of e
-          end try
-          set out to out & sUid & us & calName & us & sTitle & us & sStart & us & sEnd & us & sLoc & us & sDesc & rs
-        end repeat
-      end if
-    end repeat
-  end tell
-  return out
-end run`
-
-  const raw = await runAppleScript(script, [
-    ...parseIsoParts(start.toISOString()),
-    ...parseIsoParts(end.toISOString()),
-    calendarFilter,
-  ])
-  const events = splitRecords(raw).map(([uid, calendar, title, startDate, endDate, location, notes]) => ({
-    ...(uid ? { uid } : {}),
-    calendar,
-    title,
-    start: startDate,
-    end: endDate,
-    ...(location ? { location } : {}),
-    ...(notes ? { notes: truncate(notes, 500) } : {}),
+  const data = await runMacHelper<{ events?: HelperCalendarEvent[] }>("calendar-list", {
+    startEpoch: Math.floor(start.getTime() / 1000),
+    endEpoch: Math.floor(end.getTime() / 1000),
+    calendar: calendarFilter,
+  })
+  const events = (data.events ?? []).map((ev) => ({
+    ...(ev.uid ? { uid: ev.uid } : {}),
+    calendar: ev.calendar,
+    title: ev.title,
+    start: ev.start,
+    end: ev.end,
+    ...(ev.location ? { location: ev.location } : {}),
+    ...(ev.notes ? { notes: truncate(ev.notes, 500) } : {}),
   }))
   return { count: events.length, events }
 }
@@ -587,179 +542,82 @@ async function calendarCreateEvent(args: Record<string, unknown>) {
   const startIso = typeof args.startIso === "string" ? args.startIso.trim() : ""
   const endIso = typeof args.endIso === "string" ? args.endIso.trim() : ""
   if (!title || !startIso || !endIso) throw new Error("title, startIso, and endIso are required.")
+  const startEpoch = parseIsoToEpochSec(startIso)
+  const endEpoch = parseIsoToEpochSec(endIso)
+  if (startEpoch > endEpoch) throw new Error("startIso must be earlier than or equal to endIso.")
   const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
   const location = typeof args.location === "string" ? args.location.trim() : ""
   const notes = typeof args.notes === "string" ? args.notes.trim() : ""
 
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set evTitle to item 1 of argv
-  set startDt to my dateFromParts(item 2 of argv, item 3 of argv, item 4 of argv, item 5 of argv, item 6 of argv, item 7 of argv)
-  set endDt to my dateFromParts(item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv, item 13 of argv)
-  set calName to item 14 of argv
-  set evLoc to item 15 of argv
-  set evNotes to item 16 of argv
-  tell application "Calendar"
-    if calName is not "" then
-      set targetCal to first calendar whose name is calName
-    else
-      set targetCal to first calendar whose writable is true
-    end if
-    set props to {summary:evTitle, start date:startDt, end date:endDt}
-    if evLoc is not "" then set props to props & {location:evLoc}
-    if evNotes is not "" then set props to props & {description:evNotes}
-    make new event at end of events of targetCal with properties props
-    return name of targetCal
-  end tell
-end run`
-
-  const targetCal = await runAppleScript(script, [
+  const data = await runMacHelper<{ calendar: string; uid?: string }>("calendar-create", {
     title,
-    ...parseIsoParts(startIso),
-    ...parseIsoParts(endIso),
+    startEpoch,
+    endEpoch,
     calendar,
     location,
     notes,
-  ])
-  return { ok: true, calendar: targetCal, title, startIso, endIso }
+  })
+  return { ok: true, ...(data.uid ? { uid: data.uid } : {}), calendar: data.calendar, title, startIso, endIso }
 }
 
 async function calendarUpdateEvent(args: Record<string, unknown>) {
   const uid = typeof args.uid === "string" ? args.uid.trim() : ""
   if (!uid) throw new Error("uid is required.")
   const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
-  const hasTitle = typeof args.title === "string" && args.title.trim().length > 0 ? "1" : "0"
-  const title = typeof args.title === "string" ? args.title.trim() : ""
+  const title = typeof args.title === "string" && args.title.trim().length > 0 ? args.title.trim() : undefined
   const startIso = typeof args.startIso === "string" ? args.startIso.trim() : ""
   const endIso = typeof args.endIso === "string" ? args.endIso.trim() : ""
-  const hasStart = startIso ? "1" : "0"
-  const hasEnd = endIso ? "1" : "0"
-  const startParts = startIso ? parseIsoParts(startIso) : ["2000", "1", "1", "0", "0", "0"]
-  const endParts = endIso ? parseIsoParts(endIso) : ["2000", "1", "1", "0", "0", "0"]
-  if (startIso && endIso) {
-    const startMs = new Date(Number(startParts[0]), Number(startParts[1]) - 1, Number(startParts[2]), Number(startParts[3]), Number(startParts[4]), Number(startParts[5])).getTime()
-    const endMs = new Date(Number(endParts[0]), Number(endParts[1]) - 1, Number(endParts[2]), Number(endParts[3]), Number(endParts[4]), Number(endParts[5])).getTime()
-    if (startMs > endMs) throw new Error("startIso must be earlier than or equal to endIso.")
+  const startEpoch = startIso ? parseIsoToEpochSec(startIso) : undefined
+  const endEpoch = endIso ? parseIsoToEpochSec(endIso) : undefined
+  if (startEpoch !== undefined && endEpoch !== undefined && startEpoch > endEpoch) {
+    throw new Error("startIso must be earlier than or equal to endIso.")
   }
-  const hasLoc = typeof args.location === "string" ? "1" : "0"
-  const location = typeof args.location === "string" ? args.location.trim() : ""
-  const hasNotes = typeof args.notes === "string" ? "1" : "0"
-  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+  const location = typeof args.location === "string" ? args.location.trim() : undefined
+  const notes = typeof args.notes === "string" ? args.notes.trim() : undefined
 
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set targetUid to item 1 of argv
-  set calFilter to item 2 of argv
-  set hasTitle to item 3 of argv
-  set evTitle to item 4 of argv
-  set hasStart to item 5 of argv
-  set startDt to my dateFromParts(item 6 of argv, item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv)
-  set hasEnd to item 12 of argv
-  set endDt to my dateFromParts(item 13 of argv, item 14 of argv, item 15 of argv, item 16 of argv, item 17 of argv, item 18 of argv)
-  set hasLoc to item 19 of argv
-  set evLoc to item 20 of argv
-  set hasNotes to item 21 of argv
-  set evNotes to item 22 of argv
-  tell application "Calendar"
-    repeat with c in calendars
-      if calFilter is "" or name of c is calFilter then
-        set matches to (every event of c whose uid is targetUid)
-        if (count of matches) > 0 then
-          set e to item 1 of matches
-          if hasTitle is "1" then set summary of e to evTitle
-          if hasStart is "1" then set start date of e to startDt
-          if hasEnd is "1" then set end date of e to endDt
-          if hasLoc is "1" then set location of e to evLoc
-          if hasNotes is "1" then set description of e to evNotes
-          return name of c
-        end if
-      end if
-    end repeat
-  end tell
-  error "Calendar event not found."
-end run`
-
-  const targetCal = await runAppleScript(script, [
-    uid, calendar, hasTitle, title, hasStart, ...startParts, hasEnd, ...endParts, hasLoc, location, hasNotes, notes,
-  ])
-  return { ok: true, uid, calendar: targetCal }
+  const data = await runMacHelper<{ calendar: string }>("calendar-update", {
+    uid,
+    calendar,
+    ...(title !== undefined ? { title } : {}),
+    ...(startEpoch !== undefined ? { startEpoch } : {}),
+    ...(endEpoch !== undefined ? { endEpoch } : {}),
+    ...(location !== undefined ? { location } : {}),
+    ...(notes !== undefined ? { notes } : {}),
+  })
+  return { ok: true, uid, calendar: data.calendar }
 }
 
 async function calendarDeleteEvent(args: Record<string, unknown>) {
   const uid = typeof args.uid === "string" ? args.uid.trim() : ""
   if (!uid) throw new Error("uid is required.")
   const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
-  const script = `
-on run argv
-  set targetUid to item 1 of argv
-  set calFilter to item 2 of argv
-  tell application "Calendar"
-    repeat with c in calendars
-      if calFilter is "" or name of c is calFilter then
-        set matches to (every event of c whose uid is targetUid)
-        if (count of matches) > 0 then
-          set calName to name of c
-          delete (item 1 of matches)
-          return calName
-        end if
-      end if
-    end repeat
-  end tell
-  error "Calendar event not found."
-end run`
 
-  const targetCal = await runAppleScript(script, [uid, calendar])
-  return { ok: true, uid, calendar: targetCal, deleted: true }
+  const data = await runMacHelper<{ calendar: string }>("calendar-delete", { uid, calendar })
+  return { ok: true, uid, calendar: data.calendar, deleted: true }
+}
+
+interface HelperReminder {
+  id?: string
+  list: string
+  title: string
+  due?: string
+  notes?: string
 }
 
 async function remindersList(args: Record<string, unknown>) {
   const listFilter = typeof args.list === "string" ? args.list.trim() : ""
   const limit = clampInt(args.limit, 50, 1, 100)
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set listFilter to item 1 of argv
-  set maxItems to (item 2 of argv) as integer
-  set us to character id 31
-  set rs to character id 30
-  set out to ""
-  set n to 0
-  tell application "Reminders"
-    repeat with l in lists
-      set lName to name of l
-      if listFilter is "" or lName is listFilter then
-        set rems to (every reminder of l whose completed is false)
-        repeat with r in rems
-          if n ≥ maxItems then exit repeat
-          set rId to ""
-          try
-            set rId to (id of r) as string
-          end try
-          set rName to name of r
-          set rDue to ""
-          try
-            if due date of r is not missing value then set rDue to my isoFromDate(due date of r)
-          end try
-          set rBody to ""
-          try
-            if body of r is not missing value then set rBody to body of r
-          end try
-          set out to out & rId & us & lName & us & rName & us & rDue & us & rBody & rs
-          set n to n + 1
-        end repeat
-      end if
-      if n ≥ maxItems then exit repeat
-    end repeat
-  end tell
-  return out
-end run`
 
-  const raw = await runAppleScript(script, [listFilter, String(limit)])
-  const reminders = splitRecords(raw).map(([id, list, title, due, notes]) => ({
-    ...(id ? { id } : {}),
-    list,
-    title,
-    ...(due ? { due } : {}),
-    ...(notes ? { notes: truncate(notes, 400) } : {}),
+  const data = await runMacHelper<{ reminders?: HelperReminder[] }>("reminders-list", {
+    list: listFilter,
+    limit,
+  })
+  const reminders = (data.reminders ?? []).map((r) => ({
+    ...(r.id ? { id: r.id } : {}),
+    list: r.list,
+    title: r.title,
+    ...(r.due ? { due: r.due } : {}),
+    ...(r.notes ? { notes: truncate(r.notes, 400) } : {}),
   }))
   return { count: reminders.length, reminders }
 }
@@ -770,32 +628,15 @@ async function remindersCreate(args: Record<string, unknown>) {
   const list = typeof args.list === "string" ? args.list.trim() : ""
   const notes = typeof args.notes === "string" ? args.notes.trim() : ""
   const dueIso = typeof args.dueIso === "string" ? args.dueIso.trim() : ""
-  const hasDue = dueIso ? "1" : "0"
-  const dueParts = dueIso ? parseIsoParts(dueIso) : ["2000", "1", "1", "0", "0", "0"]
+  const dueEpoch = dueIso ? parseIsoToEpochSec(dueIso) : undefined
 
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set rTitle to item 1 of argv
-  set listName to item 2 of argv
-  set rNotes to item 3 of argv
-  set hasDue to item 4 of argv
-  set dueDt to my dateFromParts(item 5 of argv, item 6 of argv, item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv)
-  tell application "Reminders"
-    if listName is not "" then
-      set targetList to first list whose name is listName
-    else
-      set targetList to default list
-    end if
-    set props to {name:rTitle}
-    if rNotes is not "" then set props to props & {body:rNotes}
-    if hasDue is "1" then set props to props & {due date:dueDt}
-    make new reminder at end of reminders of targetList with properties props
-    return name of targetList
-  end tell
-end run`
-
-  const targetList = await runAppleScript(script, [title, list, notes, hasDue, ...dueParts])
-  return { ok: true, list: targetList, title, ...(dueIso ? { dueIso } : {}) }
+  const data = await runMacHelper<{ list: string; id?: string }>("reminders-create", {
+    title,
+    list,
+    notes,
+    ...(dueEpoch !== undefined ? { dueEpoch } : {}),
+  })
+  return { ok: true, ...(data.id ? { id: data.id } : {}), list: data.list, title, ...(dueIso ? { dueIso } : {}) }
 }
 
 async function remindersComplete(args: Record<string, unknown>) {
@@ -803,31 +644,15 @@ async function remindersComplete(args: Record<string, unknown>) {
   const title = typeof args.title === "string" ? args.title.trim() : ""
   if (!id && !title) throw new Error("id or title is required.")
   const list = typeof args.list === "string" ? args.list.trim() : ""
-  const script = `
-on run argv
-  set targetId to item 1 of argv
-  set rTitle to item 2 of argv
-  set listName to item 3 of argv
-  tell application "Reminders"
-    repeat with l in lists
-      if listName is "" or name of l is listName then
-        if targetId is not "" then
-          set matches to (every reminder of l whose completed is false and id is targetId)
-        else
-          set matches to (every reminder of l whose completed is false and name is rTitle)
-        end if
-        if (count of matches) > 0 then
-          set completed of (item 1 of matches) to true
-          return name of l
-        end if
-      end if
-    end repeat
-  end tell
-  error "No matching incomplete reminder found."
-end run`
 
-  const targetList = await runAppleScript(script, [id, title, list])
-  return { ok: true, list: targetList, ...(id ? { id } : {}), ...(title ? { title } : {}), completed: true }
+  const data = await runMacHelper<{ list: string; id?: string }>("reminders-complete", { id, title, list })
+  return {
+    ok: true,
+    list: data.list,
+    ...(data.id || id ? { id: data.id || id } : {}),
+    ...(title ? { title } : {}),
+    completed: true,
+  }
 }
 
 async function remindersUpdate(args: Record<string, unknown>) {
@@ -835,48 +660,25 @@ async function remindersUpdate(args: Record<string, unknown>) {
   const title = typeof args.title === "string" ? args.title.trim() : ""
   if (!id && !title) throw new Error("id or title is required.")
   const list = typeof args.list === "string" ? args.list.trim() : ""
-  const hasNewTitle = typeof args.newTitle === "string" && args.newTitle.trim().length > 0 ? "1" : "0"
-  const newTitle = typeof args.newTitle === "string" ? args.newTitle.trim() : ""
+  const newTitle = typeof args.newTitle === "string" && args.newTitle.trim().length > 0 ? args.newTitle.trim() : undefined
   const dueIso = typeof args.dueIso === "string" ? args.dueIso.trim() : ""
-  const hasDue = dueIso ? "1" : "0"
-  const dueParts = dueIso ? parseIsoParts(dueIso) : ["2000", "1", "1", "0", "0", "0"]
-  const hasNotes = typeof args.notes === "string" ? "1" : "0"
-  const notes = typeof args.notes === "string" ? args.notes.trim() : ""
+  const dueEpoch = dueIso ? parseIsoToEpochSec(dueIso) : undefined
+  const notes = typeof args.notes === "string" ? args.notes.trim() : undefined
 
-  const script = `${APPLESCRIPT_DATE_HELPER}
-on run argv
-  set targetId to item 1 of argv
-  set rTitle to item 2 of argv
-  set listName to item 3 of argv
-  set hasNewTitle to item 4 of argv
-  set nextTitle to item 5 of argv
-  set hasDue to item 6 of argv
-  set dueDt to my dateFromParts(item 7 of argv, item 8 of argv, item 9 of argv, item 10 of argv, item 11 of argv, item 12 of argv)
-  set hasNotes to item 13 of argv
-  set rNotes to item 14 of argv
-  tell application "Reminders"
-    repeat with l in lists
-      if listName is "" or name of l is listName then
-        if targetId is not "" then
-          set matches to (every reminder of l whose completed is false and id is targetId)
-        else
-          set matches to (every reminder of l whose completed is false and name is rTitle)
-        end if
-        if (count of matches) > 0 then
-          set r to item 1 of matches
-          if hasNewTitle is "1" then set name of r to nextTitle
-          if hasDue is "1" then set due date of r to dueDt
-          if hasNotes is "1" then set body of r to rNotes
-          return name of l
-        end if
-      end if
-    end repeat
-  end tell
-  error "No matching incomplete reminder found."
-end run`
-
-  const targetList = await runAppleScript(script, [id, title, list, hasNewTitle, newTitle, hasDue, ...dueParts, hasNotes, notes])
-  return { ok: true, list: targetList, ...(id ? { id } : {}), ...(newTitle ? { title: newTitle } : title ? { title } : {}) }
+  const data = await runMacHelper<{ list: string; id?: string; title?: string }>("reminders-update", {
+    id,
+    title,
+    list,
+    ...(newTitle !== undefined ? { newTitle } : {}),
+    ...(dueEpoch !== undefined ? { dueEpoch } : {}),
+    ...(notes !== undefined ? { notes } : {}),
+  })
+  return {
+    ok: true,
+    list: data.list,
+    ...(data.id || id ? { id: data.id || id } : {}),
+    ...(newTitle ? { title: newTitle } : data.title || title ? { title: data.title || title } : {}),
+  }
 }
 
 async function notesSearch(args: Record<string, unknown>) {
@@ -1864,117 +1666,24 @@ async function messagesSend(args: Record<string, unknown>) {
   }
 }
 
+interface HelperContact {
+  name: string
+  organization?: string
+  emails?: string[]
+  phones?: string[]
+}
+
 async function contactsSearch(args: Record<string, unknown>) {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   if (!query) throw new Error("query is required.")
   const limit = clampInt(args.limit, 20, 1, 50)
-  const script = `
-on joinList(itemsList)
-  if itemsList is missing value then return ""
-  if class of itemsList is not list then return itemsList as string
-  set joined to ""
-  repeat with v in itemsList
-    try
-      if v is not missing value then
-        if joined is not "" then set joined to joined & ","
-        set joined to joined & (v as string)
-      end if
-    end try
-  end repeat
-  return joined
-end joinList
-on run argv
-  set q to item 1 of argv
-  set maxItems to (item 2 of argv) as integer
-  set us to character id 31
-  set rs to character id 30
-  set out to ""
-  set n to 0
-  tell application "Contacts"
-    -- Fetch all fields in 4 bulk Apple Events instead of 4 per contact, which avoids 30s timeouts on large address books.
-    set usedBulk to false
-    try
-      set allNames to name of people
-      set allOrgs to organization of people
-      set allEmails to value of emails of people
-      set allPhones to value of phones of people
-      set totalPeople to count of allNames
-      set usedBulk to true
-      repeat with i from 1 to totalPeople
-        if n ≥ maxItems then exit repeat
-        set pName to ""
-        try
-          set rawName to item i of allNames
-          if rawName is not missing value then set pName to rawName as string
-        end try
-        set pOrg to ""
-        try
-          set rawOrg to item i of allOrgs
-          if rawOrg is not missing value then set pOrg to rawOrg as string
-        end try
-        set emailList to ""
-        try
-          set emailList to my joinList(item i of allEmails)
-        end try
-        set phoneList to ""
-        try
-          set phoneList to my joinList(item i of allPhones)
-        end try
-        set matched to false
-        ignoring case
-          if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
-        end ignoring
-        if matched then
-          set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
-          set n to n + 1
-        end if
-      end repeat
-    end try
-    if not usedBulk then
-      repeat with p in people
-        if n ≥ maxItems then exit repeat
-        set pName to ""
-        try
-          set pName to name of p
-        end try
-        set pOrg to ""
-        try
-          if organization of p is not missing value then set pOrg to organization of p
-        end try
-        set emailList to ""
-        try
-          repeat with em in emails of p
-            if emailList is not "" then set emailList to emailList & ","
-            set emailList to emailList & (value of em as string)
-          end repeat
-        end try
-        set phoneList to ""
-        try
-          repeat with ph in phones of p
-            if phoneList is not "" then set phoneList to phoneList & ","
-            set phoneList to phoneList & (value of ph as string)
-          end repeat
-        end try
-        set matched to false
-        ignoring case
-          if pName contains q or pOrg contains q or emailList contains q or phoneList contains q then set matched to true
-        end ignoring
-        if matched then
-          set out to out & pName & us & pOrg & us & emailList & us & phoneList & rs
-          set n to n + 1
-        end if
-      end repeat
-    end if
-  end tell
-  return out
-end run`
 
-  const raw = await runAppleScript(script, [query, String(limit)])
-  const contacts = splitRecords(raw).map(([name, organization, emails = "", phones = ""]) => ({
-    name,
-    ...(organization ? { organization } : {}),
-    emails: emails.split(",").map((item) => item.trim()).filter(Boolean),
-    phones: phones.split(",").map((item) => item.trim()).filter(Boolean),
+  const data = await runMacHelper<{ contacts?: HelperContact[] }>("contacts-search", { query, limit })
+  const contacts = (data.contacts ?? []).map((c) => ({
+    name: c.name,
+    ...(c.organization ? { organization: c.organization } : {}),
+    emails: c.emails ?? [],
+    phones: c.phones ?? [],
   }))
   return { count: contacts.length, contacts }
 }

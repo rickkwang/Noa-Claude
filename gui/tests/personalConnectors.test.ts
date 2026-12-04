@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
-import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
+import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
+import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
 import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
 import { listSchedules, markPersonalRunUnread, markScheduleSeen } from "../server/schedule"
@@ -593,4 +594,25 @@ describe("personalConnectors & personalMac", () => {
       expect(proc.exitCode, new TextDecoder().decode(proc.stderr)).toBe(0)
     }
   })
+
+  test("parseIsoToEpochSec converts local date-only and ISO datetimes accurately", () => {
+    const localMidnight = Math.floor(new Date(2026, 10, 30, 0, 0, 0).getTime() / 1000)
+    expect(parseIsoToEpochSec("2026-11-30")).toBe(localMidnight)
+    const localAfternoon = Math.floor(new Date(2026, 10, 30, 14, 35, 0).getTime() / 1000)
+    expect(parseIsoToEpochSec("2026-11-30T14:35:00")).toBe(localAfternoon)
+    expect(parseIsoToEpochSec("2026-11-01T08:30:00Z")).toBe(Math.floor(Date.UTC(2026, 10, 1, 8, 30, 0) / 1000))
+    expect(() => parseIsoToEpochSec("2026-02-31")).toThrow(/invalid iso date/i)
+  })
+
+  test("native macOS EventKit/Contacts helper compiles for macOS 13+ and speaks structured JSON errors", async () => {
+    if (process.platform !== "darwin") return
+    const bin = await ensureMacHelperBinary()
+    expect(existsSync(bin)).toBe(true)
+    const otool = Bun.spawnSync(["otool", "-l", bin], { stdout: "pipe", stderr: "pipe" })
+    expect(otool.exitCode).toBe(0)
+    expect(new TextDecoder().decode(otool.stdout)).toContain("minos 13.0")
+    await expect(runMacHelper("contacts-search", { query: "" }, bin)).rejects.toThrow(/query is required/i)
+    await expect(runMacHelper("calendar-delete", { uid: "" }, bin)).rejects.toThrow(/uid is required/i)
+    await expect(runMacHelper("reminders-complete", { id: "", title: "" }, bin)).rejects.toThrow(/id or title is required/i)
+  }, 60_000)
 })

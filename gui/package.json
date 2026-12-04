@@ -81,6 +81,13 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "release-runtime/mac-helper",
+        "to": "mac-helper",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "mac": {
@@ -89,7 +96,14 @@
       "target": [
         "dir"
       ],
-      "sign": "./scripts/sign-mac.cjs"
+      "sign": "./scripts/sign-mac.cjs",
+      "extendInfo": {
+        "NSCalendarsFullAccessUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",
+        "NSCalendarsUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",
+        "NSRemindersFullAccessUsageDescription": "Noa Agent uses Reminders access to view and manage your reminders without launching the Reminders app.",
+        "NSRemindersUsageDescription": "Noa Agent uses Reminders access to view and manage your reminders without launching the Reminders app.",
+        "NSContactsUsageDescription": "Noa Agent uses Contacts access to search your contacts without launching the Contacts app."
+      }
     },
     "artifactName": "Noa-Agent-${version}-${arch}.${ext}",
     "dmg": {
