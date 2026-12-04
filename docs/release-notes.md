@@ -1,5 +1,29 @@
 # Release Notes
 
+## 1.29.0
+
+- Changed: native-1M models left on auto now auto-compact near 367k instead of 967k. The lower window applies from a conversation's first main-thread request; a resumed conversation already past it keeps 1M until a compaction brings it under 200k. Env, numeric settings, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `/autocompact 1m` opt out, and `/autocompact`, `/context` and the SDK report the source as `auto (400k tokens)`.
+- New: the MiniMax provider preset defaults to MiniMax-M4, configured with its documented context window, max_tokens limits and effort levels.
+- Fixed: the effort dialog states the actual model defaults — Opus 5.5 defaults to medium, earlier Opus models to high or xhigh.
+- Fixed: deleting a provider profile clears its pinned environment and model state.
+- Security: removing a worktree requires confirmation and is refused if the worktree changed since the prompt; a failed WorktreeRemove hook or `git worktree remove` keeps the worktree and restores the previous cwd.
+
+### Desktop app (gui-v1.29.0)
+
+- New: Personal mode, a separate assistant workspace with its own identity, memory and notes (`IDENTITY.md`, `SOUL.md`, `USER.md`), a persistent Main chat plus Side chats, and a dedicated system prompt; the local time rides with each turn so the cached prompt prefix stays stable.
+- New: Personal connectors for macOS Calendar, Reminders, Notes, Mail and an Obsidian vault, each with Read and Write (Mail: Draft) set to Always allow, Ask every time or Off; loosening a setting asks for confirmation.
+- New: an Apple Messages (iMessage/SMS) connector with cursor pagination, around-id and date-range tools; connector data and access files stay out of the agent's commands.
+- New: Personal browser control with per-site open approval and saved website logins encrypted with the system keychain; sign-in fills and submits only on the login's own origin, and logins can be imported from Chrome's default profile.
+- New: dispatch from the Personal Main chat to Coding projects — start, follow up on and stop threads, each asking first; relayed updates show their source under the reply and open in the thread's own project.
+- New: Personal scheduled tasks run silently without a visible prompt, with a menu bar tray and Routines upgrades.
+- New: Personal chats behave like a messaging app — reply bubbles with entrance motion, a typing indicator, progressive pre-tool reply bubbles, message times, reply grouping, stop handling, plain underlined links, and multi-bubble replies that persist across reloads.
+- New: chat search in Personal, memory controls in the profile (search, forget a note, reset the folder, import memory) and Remember this on messages.
+- New: Personal sessions have their own permissions plus provider and model switching, isolated from Coding and CLI state; only conversation and memory commands are available there.
+- Changed: long-running Personal chats stay bounded and continuous across compactions.
+- Changed: restyled tool approval card; Always allow on an approval card sets the connector's Read or saves that one write action.
+- Changed: coding chats show a one-time notice when a native-1M model on auto moves to the 400k auto-compact window.
+- Fixed: bold text renders in the selected font face's own semibold, and the session title stays inside its button.
+
 ## 1.28.0
 
 - New: voice input uses OpenAI-compatible transcription endpoints or offline Whisper tools (`mlx_whisper`, `whisper-cli`, `whisper`, or a custom local command), including Chinese dictation; the Anthropic-only voice stream is removed.
