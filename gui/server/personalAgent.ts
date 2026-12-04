@@ -1,7 +1,7 @@
 // Personal session tools: side chats and scheduled runs reach the user through the Main chat, and every
 // Personal chat can search the earlier ones.
 import { createReadStream, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import { readdir } from "node:fs/promises"
+import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { listAgentRuns, registerSessionToolProvider, runHooks, sendToSession } from "./agents"
@@ -11,6 +11,8 @@ import { lastReply, listSessions, projectDir, transcriptPath } from "./sessions"
 const SERVER = "personal_agent"
 const RETRY_MS = 15_000
 const MAX_MESSAGE_CHARS = 2_000
+const MAX_SEARCH_FILES = 200
+const MTIME_SKEW_MS = 60_000
 
 const SEARCH_TOOL = {
   name: "search_chats",
@@ -90,6 +92,9 @@ async function deliver() {
   try {
     const cwd = ensurePersonalWorkspace()
     await sendToSession({ cwd, sessionId, isNew: !existsSync(transcriptPath(cwd, sessionId)) }, relayText(updates), cliRoot)
+    for (const update of updates) {
+      recordPersonalActivity({ sessionId: update.sessionId, title: "Sent an update to the Main chat", input: { title: update.title }, outcome: "sent" })
+    }
     const sent = new Set(updates.map((update) => update.id))
     writeOutbox(readOutbox().filter((update) => !sent.has(update.id)))
   } catch (error) {
@@ -108,7 +113,6 @@ export function queuePersonalUpdate(entry: { sessionId: string; title: string; m
   const message = entry.message.trim().slice(0, MAX_MESSAGE_CHARS)
   if (!message) return
   writeOutbox([...readOutbox(), { id: crypto.randomUUID(), sessionId: entry.sessionId, title: entry.title || "Personal chat", message, at: Date.now() }])
-  recordPersonalActivity({ sessionId: entry.sessionId, title: "Sent an update to the Main chat", input: { title: entry.title }, outcome: "sent" })
   personalUpdateHooks.queued?.(entry.sessionId)
   void deliver()
 }
@@ -120,7 +124,7 @@ function sendToUser(sessionId: string, args: Record<string, unknown>): string {
   const cwd = personalDir()
   const title = listSessions(cwd).find((session) => session.id === sessionId)?.title || "Personal chat"
   queuePersonalUpdate({ sessionId, title, message })
-  return "Sent. The user will see it in the Main chat."
+  return "Queued. The user will see it in the Main chat once it's ready."
 }
 
 const SYSTEM_TEXT = /^<(local-command-|command-|system-reminder|task-notification|project-activity)/
@@ -171,11 +175,28 @@ export interface ChatSearchMatch {
   snippet: string
 }
 
+function snippetStartOffset(body: string, lower: string, anchor: string): number {
+  if (!anchor) return 0
+  const idx = lower.indexOf(anchor)
+  if (idx <= 0) return 0
+  let bodyIdx = idx
+  if (lower.length !== body.length) {
+    let lowerPos = 0
+    bodyIdx = 0
+    for (const ch of body) {
+      if (lowerPos >= idx) break
+      lowerPos += ch.toLowerCase().length
+      bodyIdx += ch.length
+    }
+  }
+  return Math.max(0, bodyIdx - 150)
+}
+
 // Stream line-by-line so multi-hundred-MB Personal Main transcripts stay searchable
 // without loading the entire file into memory.
 export async function scanTranscriptForMatches(
   filePath: string,
-  opts: { sessionId: string; title: string; query: string; cutoffIso?: string; compactedOnly?: boolean },
+  opts: { sessionId: string; title: string; query: string; cutoffIso?: string; compactedOnly?: boolean; maxMatches?: number },
 ): Promise<ChatSearchMatch[]> {
   // With compactedOnly, matches count only once a later compact boundary has dropped them from the live context.
   const compacted: ChatSearchMatch[] = []
@@ -189,6 +210,9 @@ export async function scanTranscriptForMatches(
       try { entry = JSON.parse(line) } catch { continue }
       if (entry.type === "system" && entry.subtype === "compact_boundary") {
         compacted.push(...matches)
+        if (opts.maxMatches && compacted.length > opts.maxMatches * 2) {
+          compacted.splice(0, compacted.length - opts.maxMatches)
+        }
         matches = []
         continue
       }
@@ -200,9 +224,12 @@ export async function scanTranscriptForMatches(
       const lower = body.toLowerCase()
       const hit = matchesChatQuery(lower, opts.query)
       if (!hit.matched) continue
-      const at = Math.max(0, (hit.anchor ? lower.indexOf(hit.anchor) : 0) - 150)
+      const at = snippetStartOffset(body, lower, hit.anchor)
       const snippet = `${at > 0 ? "…" : ""}${body.slice(at, at + 400).replace(/\s+/g, " ")}${at + 400 < body.length ? "…" : ""}`
       matches.push({ at: atStr, title: opts.title, sessionId: opts.sessionId, role: entry.type, snippet })
+      if (opts.maxMatches && matches.length > opts.maxMatches * 2) {
+        matches = matches.slice(-opts.maxMatches)
+      }
     }
   } catch {
     // Ignore unreadable or concurrently removed transcripts.
@@ -210,7 +237,8 @@ export async function scanTranscriptForMatches(
     rl.close()
     stream.destroy()
   }
-  return opts.compactedOnly ? compacted : [...compacted, ...matches]
+  const result = opts.compactedOnly ? compacted : [...compacted, ...matches]
+  return opts.maxMatches && result.length > opts.maxMatches ? result.slice(-opts.maxMatches) : result
 }
 
 export async function searchPersonalChats(currentSessionId: string, args: Record<string, unknown>): Promise<string> {
@@ -235,19 +263,40 @@ export async function searchPersonalChats(currentSessionId: string, args: Record
   }
   const dir = projectDir(cwd)
   const titles = new Map(sessions.map((session) => [session.id, session.title]))
-  const matches: ChatSearchMatch[] = []
-  let files: string[] = []
-  try { files = (await readdir(dir)).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
-  for (const name of files) {
-    const sessionId = name.slice(0, -6)
-    const found = await scanTranscriptForMatches(join(dir, name), {
+  let names: string[] = []
+  try { names = (await readdir(dir)).filter((name) => /^[0-9a-f-]{36}\.jsonl$/.test(name)) } catch { /* No Personal chats yet. */ }
+  const candidates = (await Promise.all(names.map(async (name) => {
+    const filePath = join(dir, name)
+    try {
+      const info = await stat(filePath)
+      return { name, filePath, mtimeMs: info.mtimeMs }
+    } catch {
+      return null
+    }
+  }))).filter((item): item is { name: string; filePath: string; mtimeMs: number } => item !== null && (!cutoffMs || item.mtimeMs + MTIME_SKEW_MS >= cutoffMs))
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
+
+  let matches: ChatSearchMatch[] = []
+  let minTopMs: number | undefined
+  for (const file of candidates.slice(0, MAX_SEARCH_FILES)) {
+    if (minTopMs !== undefined && file.mtimeMs + MTIME_SKEW_MS < minTopMs) break
+    const sessionId = file.name.slice(0, -6)
+    const found = await scanTranscriptForMatches(file.filePath, {
       sessionId,
       title: titles.get(sessionId) ?? "Personal chat",
       query: rawQuery,
       cutoffIso,
       compactedOnly: sessionId === currentSessionId,
+      maxMatches: limit,
     })
+    if (!found.length) continue
     matches.push(...found)
+    if (matches.length >= limit) {
+      matches.sort((a, b) => b.at.localeCompare(a.at))
+      if (matches.length > limit) matches = matches.slice(0, limit)
+      const parsed = Date.parse(matches[limit - 1]!.at)
+      if (Number.isFinite(parsed)) minTopMs = parsed
+    }
   }
   if (!matches.length) return "No earlier Personal chat mentions that."
   matches.sort((a, b) => b.at.localeCompare(a.at))

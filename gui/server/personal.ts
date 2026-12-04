@@ -220,6 +220,8 @@ const CONNECTOR_STORES = [
 export function personalCliSettings(): Record<string, unknown> {
   if (process.platform !== "darwin") return { permissions: { ask: ["Bash"] } }
   const home = homedir()
+  // Permission rules require `//` for filesystem-root absolute paths (single `/` is settings-relative).
+  // `join(home, ...)` already starts with `/`, so prepending `/` produces `//Users/...`.
   const paths = [
     ...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`),
     `/${join(personalDir(), "connectors.json")}`,

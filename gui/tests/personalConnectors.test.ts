@@ -1,9 +1,9 @@
 import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensurePersonalWorkspace, listPersonalActivity, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
+import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
 import { buildPersonalSystemPrompt, clearPersonalPromptCache, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
@@ -11,7 +11,8 @@ import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
 import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
 import { listSchedules, markPersonalRunUnread, markScheduleSeen } from "../server/schedule"
-import { checkPathSafetyForAutoEdit } from "../../src/utils/permissions/filesystem"
+import { checkPathSafetyForAutoEdit, patternWithRoot } from "../../src/utils/permissions/filesystem"
+import { resolvePathPatternForSandbox } from "../../src/utils/sandbox/sandbox-adapter"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
 
 describe("personalConnectors & personalMac", () => {
@@ -415,6 +416,68 @@ describe("personalConnectors & personalMac", () => {
     const listing = await searchPersonalChats(mainId, {})
     expect(listing).toContain("Plan weekend hike")
     expect(listing).toContain("Mount Tam")
+  })
+
+  test("personalCliSettings emits // absolute deny rules that resolve to filesystem root", () => {
+    if (process.platform !== "darwin") return
+    const settings = personalCliSettings() as { permissions: { deny: string[] } }
+    const pathRules = settings.permissions.deny.filter((rule) => rule.startsWith("Read(") || rule.startsWith("Edit("))
+    expect(pathRules.length).toBeGreaterThan(0)
+    const home = homedir()
+    for (const rule of pathRules) {
+      const pattern = rule.slice(rule.indexOf("(") + 1, -1)
+      expect(pattern.startsWith("//")).toBe(true)
+      const parsed = patternWithRoot(pattern, "flagSettings")
+      expect(parsed.root).toBe("/")
+      expect(parsed.relativePattern.startsWith("/")).toBe(true)
+      expect(parsed.relativePattern.startsWith("//")).toBe(false)
+      expect(resolvePathPatternForSandbox(pattern, "flagSettings")).toBe(parsed.relativePattern)
+    }
+    expect(pathRules).toContain(`Read(/${join(home, "Library", "Messages")}/**)`)
+  })
+
+  test("scanTranscriptForMatches keeps snippet aligned across toLowerCase length changes and respects maxMatches", async () => {
+    const file = join(tempRoot, "unicode.jsonl")
+    const prefix = "İ".repeat(220)
+    const lines = [
+      JSON.stringify({ type: "user", timestamp: "2026-11-01T10:00:00Z", message: { content: `${prefix} first-target-token alpha` } }),
+      JSON.stringify({ type: "user", timestamp: "2026-11-02T10:00:00Z", message: { content: `${prefix} second-target-token beta` } }),
+      JSON.stringify({ type: "user", timestamp: "2026-11-03T10:00:00Z", message: { content: `${prefix} third-target-token gamma` } }),
+    ]
+    writeFileSync(file, `${lines.join("\n")}\n`)
+    const hits = await scanTranscriptForMatches(file, {
+      sessionId: "s1",
+      title: "Main",
+      query: "target-token",
+      maxMatches: 2,
+    })
+    expect(hits).toHaveLength(2)
+    expect(hits[0]?.snippet).toContain("second-target-token")
+    expect(hits[1]?.snippet).toContain("third-target-token")
+  })
+
+  test("searchPersonalChats orders newest matches first and prunes stale files by daysBack", async () => {
+    const dir = ensurePersonalWorkspace()
+    const proj = projectDir(dir)
+    mkdirSync(proj, { recursive: true })
+    const mainId = personalMainSessionId()
+    const recentId = "22222222-2222-4222-8222-222222222222"
+    const staleId = "33333333-3333-4333-8333-333333333333"
+    const nowIso = new Date().toISOString()
+    const staleDate = new Date(Date.now() - 40 * 86_400_000)
+    const recentPath = join(proj, `${recentId}.jsonl`)
+    const stalePath = join(proj, `${staleId}.jsonl`)
+    writeFileSync(recentPath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: nowIso, message: { content: "Recent Kyoto itinerary" } })}\n`)
+    writeFileSync(stalePath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: staleDate.toISOString(), message: { content: "Old Kyoto itinerary" } })}\n`)
+    utimesSync(stalePath, staleDate, staleDate)
+
+    const recentOnly = await searchPersonalChats(mainId, { query: "Kyoto", daysBack: 7, limit: 5 })
+    expect(recentOnly).toContain("Recent Kyoto itinerary")
+    expect(recentOnly).not.toContain("Old Kyoto itinerary")
+
+    const topOne = await searchPersonalChats(mainId, { query: "Kyoto", limit: 1 })
+    expect(topOne).toContain("Recent Kyoto itinerary")
+    expect(topOne).not.toContain("Old Kyoto itinerary")
   })
 
   test("messages connector defaults off and gates read/send tools cleanly", () => {
