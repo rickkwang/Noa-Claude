@@ -20,24 +20,34 @@ function* walk(dir) {
   }
 }
 
-const RAW_COLOR = /['"`](#[0-9a-fA-F]{3,8}|rgb\(|ansi)/
+const RAW_COLOR_VALUE = /^(?:#[0-9a-fA-F]{3,8}|rgb\(|ansi)/
+const RAW_COLOR_EXPR = /['"`](#[0-9a-fA-F]{3,8}|rgb\(|ansi)/
 const RAW_COLOR_CONST = /(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*['"`](?:#[0-9a-fA-F]{3,8}|rgb\(|ansi)/g
 
 for (const file of walk(resolve(root, 'src'))) {
   if (!/\.tsx?$/.test(file)) continue
   const source = readFileSync(file, 'utf8')
-  // Local names bound to the themed Text export, including `Text as T`.
-  const themedTextNames = [...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"][^'"]*ink(\.js)?['"]/g)]
-    .flatMap(match => match[1].split(','))
-    .map(specifier => specifier.trim().match(/^Text(?:\s+as\s+(\w+))?$/)?.[1] ?? (specifier.trim() === 'Text' ? 'Text' : null))
-    .filter(Boolean)
-  if (!themedTextNames.length) continue
+  // Local names bound to ThemedText: `Text` from ink.ts (including `Text as T`) or default import from ThemedText.
+  const themedTextNames = new Set([
+    ...[...source.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"][^'"]*ink(\.js)?['"]/g)]
+      .flatMap(match => match[1].split(','))
+      .map(specifier => specifier.trim().match(/^Text(?:\s+as\s+(\w+))?$/)?.[1] ?? (specifier.trim() === 'Text' ? 'Text' : null))
+      .filter(Boolean),
+    ...[...source.matchAll(/import\s+(\w+)\s+from\s*['"][^'"]*ThemedText(\.js)?['"]/g)]
+      .map(match => match[1]),
+  ])
+  if (!themedTextNames.size) continue
 
   const rawConstants = new Set([...source.matchAll(RAW_COLOR_CONST)].map(match => match[1]))
   for (const name of themedTextNames) {
-    for (const match of source.matchAll(new RegExp(`<${name}\\b[^>]*?backgroundColor\\s*=\\s*\\{?\\s*([^>}]+)`, 'g'))) {
-      const value = match[1].trim()
-      if (RAW_COLOR.test(value) || rawConstants.has(value.replace(/[{}]/g, '').trim())) {
+    const pattern = new RegExp(`<${name}\\b[^>]*?backgroundColor\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\\{([^}]+)\\})`, 'g')
+    for (const match of source.matchAll(pattern)) {
+      const literal = match[1] ?? match[2]
+      const expr = match[3]
+      const isRaw = literal !== undefined
+        ? RAW_COLOR_VALUE.test(literal.trim())
+        : RAW_COLOR_EXPR.test(expr) || rawConstants.has(expr.trim())
+      if (isRaw) {
         failures.push(`${file.slice(root.length + 1)}: raw background color on ThemedText is dropped — use BaseText or a theme key`)
         break
       }
@@ -47,10 +57,8 @@ for (const file of walk(resolve(root, 'src'))) {
 
 for (const file of walk(root)) {
   if (file.slice(root.length + 1) !== 'bunfig.toml' && !file.endsWith('/bunfig.toml')) continue
-  const bunfig = readFileSync(file, 'utf8')
-  const preloads = [...bunfig.matchAll(/^\s*preload\s*=\s*\[([^\]]*)\]/gm)].flatMap(match =>
-    match[1].split(',').map(entry => entry.trim().replace(/^["']|["']$/g, '')).filter(Boolean),
-  )
+  const parsed = Bun.TOML.parse(readFileSync(file, 'utf8'))
+  const preloads = [parsed.preload, parsed.test?.preload].flat().filter(Boolean)
   for (const preload of preloads) {
     if (resolve(dirname(file), preload) !== PRELOAD) {
       failures.push(`${file.slice(root.length + 1)}: the only test preload is scripts/bun-test-preload.ts (found ${preload})`)
