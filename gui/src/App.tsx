@@ -1,7 +1,10 @@
 import { ElicitationCard } from "./components/ElicitationCard"
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { writeStorage } from "./lib/storage"
+import { ErrorBoundary } from "./components/ErrorBoundary"
 import { useEvent } from "./hooks/useEvent"
+import { startSplitResizeDrag, useElementHeight, useTurnDiffSync } from "./hooks/usePaneHelpers"
 import { useAgent } from "./agent/useAgent"
 import { prefetchSessionHistory } from "./agent/historyCache"
 import { isSubagentTask } from "./agent/reducer"
@@ -52,9 +55,10 @@ import { Sidebar } from "./components/Sidebar"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
-import { SettingsDialog } from "./components/SettingsDialog"
-import { CustomizePage } from "./components/CustomizePage"
-import { SchedulePage } from "./components/SchedulePage"
+const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })))
+const CustomizePage = lazy(() => import("./components/CustomizePage").then((m) => ({ default: m.CustomizePage })))
+const SchedulePage = lazy(() => import("./components/SchedulePage").then((m) => ({ default: m.SchedulePage })))
+const SearchDialog = lazy(() => import("./components/SearchDialog").then((m) => ({ default: m.SearchDialog })))
 import { SessionActions, RewindDialog, type RewindPreview } from "./components/SessionActions"
 import { SessionTitle } from "./components/SessionTitle"
 import { SplitPane } from "./components/SplitPane"
@@ -90,7 +94,6 @@ import {
   type SplitLayout,
   type SplitTask,
 } from "./lib/splitPanes"
-import { SearchDialog } from "./components/SearchDialog"
 import { matchesShortcut } from "./lib/shortcuts"
 import { rateLimitKey } from "./components/RateLimitNotice"
 import type { AppSettings } from "./types"
@@ -400,40 +403,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [session.cwd, state.result, refreshTick])
 
   // A new user turn makes the previous turn's diff stale. If Changes is open,
-  // follow the new turn's live/final diff instead.
-  const lastUserId = state.turns.reduce<string | undefined>(
-    (id, turn) => (turn.role === "user" ? turn.id : id),
-    undefined,
-  )
-  const lastUserIdRef = useRef(lastUserId)
-  useEffect(() => {
-    if (lastUserIdRef.current === lastUserId) return
-    lastUserIdRef.current = lastUserId
-    setTurnDiff(undefined)
-  }, [lastUserId])
-
-  const lastUserIndex = state.turns.reduce((index, turn, i) => (turn.role === "user" ? i : index), -1)
-  let currentTurnDiff: TurnDiff | undefined
-  for (let i = state.turns.length - 1; i > lastUserIndex; i--) {
-    const turn = state.turns[i]
-    if (turn?.role === "assistant" && turn.diff) {
-      currentTurnDiff = turn.diff
-      break
-    }
-  }
-  useEffect(() => {
-    if (!rightOpen || rightTab !== "changes") return
-    const diff = state.liveDiff ?? currentTurnDiff
-    if (!diff) return
-    setTurnDiff((current) => {
-      if (!diff.files.length) return current?.diff.turnIndex === diff.turnIndex ? undefined : current
-      // Keep a turn the user explicitly opened; follow this turn's updates.
-      if (current && current.diff.turnIndex !== undefined && current.diff.turnIndex !== diff.turnIndex) return current
-      // Live updates keep the same key so they don't re-force the Turn scope.
-      const key = current && current.diff.turnIndex === diff.turnIndex ? current.key : Date.now()
-      return { diff, path: current?.path, key }
-    })
-  }, [state.liveDiff, currentTurnDiff, rightOpen, rightTab])
+  // Follow the new turn's live/final diff when Changes is open; reset when a new user prompt starts.
+  useTurnDiffSync({ turns: state.turns, liveDiff: state.liveDiff, rightOpen, rightTab, setTurnDiff, resetOnNewUser: true })
 
   const requestDraftPrefix = `${session.cwd}:${activeId ?? session.runtimeId}:`
   const questionDrafts = useRef(new Map<string, QuestionDraft>())
@@ -448,8 +419,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [requestDraftPrefix, state.connection, state.permissions, state.elicitations])
 
   useEffect(() => {
-    localStorage.setItem("noa-agent.current", JSON.stringify({ cwd: session.cwd, resume: activeId, runtimeId: session.runtimeId }))
+    writeStorage("noa-agent.current", JSON.stringify({ cwd: session.cwd, resume: activeId, runtimeId: session.runtimeId }))
   }, [session.cwd, session.runtimeId, activeId])
+  const appearanceStyleKey = useMemo(() => JSON.stringify(settings.appearance), [settings.appearance])
+  const onPersonalProvider = useCallback((providerId: string) => setProvider(providerId, true), [setProvider])
   const columnToggled = activeProfile ? profileOpen : rightOpen
   const panelToggle = (
     <button
@@ -1450,8 +1423,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     event.preventDefault()
     const host = paneHostRef.current
     if (!host) return
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
     const cols = [...host.querySelectorAll<HTMLElement>(":scope > [data-pane-col]")]
     const left = cols[col - 1]?.getBoundingClientRect()
     const right = cols[col]?.getBoundingClientRect()
@@ -1461,67 +1432,34 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     let liveWeights = weights
     const pair = weights[col - 1]! + weights[col]!
     const span = left.width + right.width
-    splitDraggingRef.current = true
-    handle.dataset.resizing = "true"
-    document.body.dataset.paneDragging = "true"
-    host.setAttribute("data-pane-resizing", "")
-    const move = (e: PointerEvent) => {
+    startSplitResizeDrag(event, host, splitDraggingRef, "true", (e) => {
       const leftWidth = Math.min(span - 240, Math.max(240, left.width + e.clientX - startX))
       const next = weights.slice()
       next[col - 1] = pair * leftWidth / span
       next[col] = pair - next[col - 1]!
       liveWeights = next
       host.style.setProperty("--noa-col-tracks", next.map((w) => `minmax(0, ${w}fr)`).join(" "))
-    }
-    const end = () => {
-      handle.removeEventListener("pointermove", move)
-      handle.removeEventListener("pointerup", end)
-      handle.removeEventListener("pointercancel", end)
-      delete handle.dataset.resizing
-      delete document.body.dataset.paneDragging
-      splitDraggingRef.current = false
-      host.removeAttribute("data-pane-resizing")
+    }, () => {
       setSplit((layout) => ({ ...layout, weights: liveWeights }))
       if (primaryPaneRef.current) setPrimaryPaneWidth(primaryPaneRef.current.offsetWidth)
-    }
-    handle.addEventListener("pointermove", move)
-    handle.addEventListener("pointerup", end)
-    handle.addEventListener("pointercancel", end)
+    })
   }
   // Dragging the rule between stacked panes updates the CSS row variable directly and commits on release.
   function resizeRows(event: React.PointerEvent<HTMLElement>) {
     if (event.button !== 0) return
     event.preventDefault()
     const host = paneHostRef.current
-    if (!host) return
-    const handle = event.currentTarget
-    const column = handle.closest<HTMLElement>("[data-pane-col]")?.getBoundingClientRect()
-    if (!column) return
-    handle.setPointerCapture(event.pointerId)
+    const column = event.currentTarget.closest<HTMLElement>("[data-pane-col]")?.getBoundingClientRect()
+    if (!host || !column) return
     let liveRow = splitRow
-    splitDraggingRef.current = true
-    handle.dataset.resizing = "true"
-    document.body.dataset.paneDragging = "row"
-    host.setAttribute("data-pane-resizing", "")
-    const move = (e: PointerEvent) => {
+    startSplitResizeDrag(event, host, splitDraggingRef, "row", (e) => {
       const nextRow = Math.min(ROW_SPLIT.max, Math.max(ROW_SPLIT.min, rowSplitFor((e.clientY - column.top) / column.height, column.height)))
       liveRow = nextRow
       host.style.setProperty("--noa-pane-row", String(nextRow))
       host.style.setProperty("--noa-pane-row-tracks", `minmax(0, ${nextRow * 100}%) minmax(0, 1fr)`)
-    }
-    const end = () => {
-      handle.removeEventListener("pointermove", move)
-      handle.removeEventListener("pointerup", end)
-      handle.removeEventListener("pointercancel", end)
-      delete handle.dataset.resizing
-      delete document.body.dataset.paneDragging
-      splitDraggingRef.current = false
-      host.removeAttribute("data-pane-resizing")
+    }, () => {
       setSplit((layout) => ({ ...layout, rowSplit: liveRow }))
-    }
-    handle.addEventListener("pointermove", move)
-    handle.addEventListener("pointerup", end)
-    handle.addEventListener("pointercancel", end)
+    })
   }
   // Dragging the intersection between a column divider and a row divider updates both CSS variables directly.
   function resizeCorner(event: React.PointerEvent<HTMLElement>, col: number) {
@@ -1529,8 +1467,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     event.preventDefault()
     const host = paneHostRef.current
     if (!host) return
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
     const cols = [...host.querySelectorAll<HTMLElement>(":scope > [data-pane-col]")]
     const left = cols[col]?.getBoundingClientRect()
     const right = cols[col + 1]?.getBoundingClientRect()
@@ -1541,11 +1477,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     let liveRow = splitRow
     const pair = weights[col]! + weights[col + 1]!
     const span = left.width + right.width
-    splitDraggingRef.current = true
-    handle.dataset.resizing = "true"
-    document.body.dataset.paneDragging = "corner"
-    host.setAttribute("data-pane-resizing", "")
-    const move = (e: PointerEvent) => {
+    startSplitResizeDrag(event, host, splitDraggingRef, "corner", (e) => {
       const leftWidth = Math.min(span - 240, Math.max(240, left.width + e.clientX - startX))
       const next = weights.slice()
       next[col] = pair * leftWidth / span
@@ -1556,32 +1488,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       host.style.setProperty("--noa-col-tracks", next.map((w) => `minmax(0, ${w}fr)`).join(" "))
       host.style.setProperty("--noa-pane-row", String(nextRow))
       host.style.setProperty("--noa-pane-row-tracks", `minmax(0, ${nextRow * 100}%) minmax(0, 1fr)`)
-    }
-    const end = () => {
-      handle.removeEventListener("pointermove", move)
-      handle.removeEventListener("pointerup", end)
-      handle.removeEventListener("pointercancel", end)
-      delete handle.dataset.resizing
-      delete document.body.dataset.paneDragging
-      splitDraggingRef.current = false
-      host.removeAttribute("data-pane-resizing")
+    }, () => {
       setSplit((layout) => ({ ...layout, weights: liveWeights, rowSplit: liveRow }))
       if (primaryPaneRef.current) setPrimaryPaneWidth(primaryPaneRef.current.offsetWidth)
-    }
-    handle.addEventListener("pointermove", move)
-    handle.addEventListener("pointerup", end)
-    handle.addEventListener("pointercancel", end)
+    })
   }
 
   const footerRef = useRef<HTMLDivElement>(null)
-  const [footerHeight, setFooterHeight] = useState(0)
-  useEffect(() => {
-    const el = footerRef.current
-    if (!el) return
-    const observer = new ResizeObserver(() => setFooterHeight(el.offsetHeight))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
+  const footerHeight = useElementHeight(footerRef)
 
   // Stable Sidebar callbacks, so the memoized Sidebar skips renders while streamed output updates the workspace.
   const sidebarActive = useMemo(() => ({ cwd: session.cwd, id: customizeOpen ? undefined : activeId }), [session.cwd, customizeOpen, activeId])
@@ -2097,7 +2011,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             {/* With a conversation the composer floats over the list:
                 messages scroll beneath it and a gradient fades them out above the card. */}
             <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
-              <div data-wave-obstacle="18" className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ maxWidth: readingWidth }}>
+              <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ maxWidth: readingWidth }}>
                 {state.external && (
                   <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">
                     {state.external.status === "busy" ? "Working in a terminal" : "Open in a terminal"} (pid {state.external.pid}). Updates appear here; close it there to continue in this window.
@@ -2222,7 +2136,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onModel={setModel}
                   providers={appMode === "personal" ? state.providers : undefined}
                   providerPending={appMode === "personal" ? state.providerPending : undefined}
-                  onProvider={appMode === "personal" ? (providerId) => setProvider(providerId, true) : undefined}
+                  onProvider={appMode === "personal" ? onPersonalProvider : undefined}
                   onMode={setPermissionMode}
                 />
               </div>
@@ -2255,7 +2169,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               open={terminalOpen}
               height={terminalHeight}
               available={chatHeight}
-              styleKey={JSON.stringify(settings.appearance)}
+              styleKey={appearanceStyleKey}
               focusKey={terminalFocus}
               onHeight={setTerminalHeight}
               onHide={() => setTerminalOpen(false)}
@@ -2477,7 +2391,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         finishRewind(mode, rewindMessage.text, rewindMessage.images)
         setRewindMessage(undefined)
       }} />}
-      {searchOpen && <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />}
+      {searchOpen && (
+        <ErrorBoundary title="Search couldn't render" resetKey={searchOpen} overlay onClose={() => setSearchOpen(false)}>
+          <Suspense fallback={null}>
+            <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
       {confirmDialog}
       {editingProject && (
         <AddProjectDialog
@@ -2507,26 +2427,32 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         >
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
             <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
-              {page === "schedule" ? (
-                <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
-              ) : (
-              <CustomizePage
-                skills={state.commands.filter((command) => command.type === "prompt")}
-                mcpServers={state.mcpServers}
-                mcpAction={state.mcpAction}
-                mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
-                onChangeMcp={changeMcp}
-                onReloadCommands={() => reloadCommands(true)}
-                onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
-                onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
-              />
-              )}
+              <ErrorBoundary title="This page couldn't render" resetKey={page}>
+                <Suspense fallback={null}>
+                  {page === "schedule" ? (
+                    <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
+                  ) : (
+                  <CustomizePage
+                    skills={state.commands.filter((command) => command.type === "prompt")}
+                    mcpServers={state.mcpServers}
+                    mcpAction={state.mcpAction}
+                    mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
+                    onChangeMcp={changeMcp}
+                    onReloadCommands={() => reloadCommands(true)}
+                    onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
+                    onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
+                  />
+                  )}
+                </Suspense>
+              </ErrorBoundary>
             </div>
           </div>
         </div>
       )}
       {settingsOpen && (
-        <SettingsDialog
+        <ErrorBoundary title="Settings couldn't render" resetKey={settingsOpen} overlay onClose={() => { setSettingsOpen(false); setSettingsSignIn(false); setSettingsPage(undefined) }}>
+          <Suspense fallback={null}>
+            <SettingsDialog
           navWidth={sidebarTarget}
           navResizeHandle={
             <ResizeHandle
@@ -2548,14 +2474,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               headers: { "content-type": "application/json" },
               body: JSON.stringify({ runtimeId: session.runtimeId, sessionId: activeId }),
             })
-            if (!response.ok) throw new Error((await response.json()).error ?? "Could not reconnect this chat.")
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? "Could not reconnect this chat.")
             setSession(current => ({ ...current, resume: activeId, runtimeId: crypto.randomUUID(), key: current.key + 1 }))
           }}
           onRefreshSettings={refreshSettings}
           onRefreshMcp={refreshMcp}
           onChangeMcp={changeMcp}
           onModel={setModel}
-          onProvider={appMode === "personal" ? (providerId) => setProvider(providerId, true) : setProvider}
+          onProvider={appMode === "personal" ? onPersonalProvider : setProvider}
           onSaveProvider={saveProvider}
           onFetchProviderModels={fetchProviderModels}
           onDeleteProvider={deleteProvider}
@@ -2579,6 +2505,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             }
           }}
         />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   )

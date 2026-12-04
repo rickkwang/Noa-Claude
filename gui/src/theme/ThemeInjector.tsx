@@ -1,9 +1,9 @@
-import { useLayoutEffect } from 'react';
+import { memo, useLayoutEffect } from 'react';
 import { useIsDark } from '../hooks/useIsDark';
 import { SYSTEM_DEFAULT_FONT, CONTENT_SAME_AS_UI, MONO_FONT_STACK, SERIF_FONT_STACK, resolveFontFamily } from '../lib/fontFamily';
 import { faceFamilyName, faceFontFaceRule, quoteFamily } from '../lib/localFonts';
 import { resolveCodeTheme } from '../lib/codeThemes';
-import { CONTRAST_DEFAULTS, activeContrast, effectiveContrast, inkAlpha, mixRgb } from '../lib/contrast';
+import { activeContrast, effectiveContrast, inkAlpha, mixRgb } from '../lib/contrast';
 import { activeTranslucency, supportsSidebarTranslucency } from '../lib/translucency';
 import {
   deriveSurfaces,
@@ -19,7 +19,7 @@ interface ThemeInjectorProps {
   settings: AppSettings;
 }
 
-export default function ThemeInjector({ settings }: ThemeInjectorProps) {
+function ThemeInjector({ settings }: ThemeInjectorProps) {
   const isDark = useIsDark(settings.appearance.theme);
 
   useLayoutEffect(() => {
@@ -61,54 +61,33 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
     const darkCard = resolved.presetId === 'claude' ? '#1F1F1F' : surfaces.surfaceUnder;
     root.style.setProperty('--bg-card', isDark ? darkCard : surfaces.card);
 
-    if (isDark) {
-      root.setAttribute('data-theme', 'dark');
-      root.style.setProperty('--sidebar-material-tint', '70%');
-      // Four stacked layers approximate light falloff; a single shadow reads as a band with a visible edge on dark.
-      root.style.setProperty('--sidebar-preview-shadow', '0 0 0 1px rgba(0,0,0,0.07), 3px 0 6px -2px rgba(0,0,0,0.09), 10px 0 22px -6px rgba(0,0,0,0.11), 26px 0 54px -16px rgba(0,0,0,0.12)');
-      root.style.setProperty('--text-primary', resolved.ink);
-      root.style.setProperty('--text-secondary', textSecondary);
-      root.style.setProperty('--text-tertiary', textTertiary);
-      root.style.setProperty('--sidebar-text', alpha(0.85));
-      root.style.setProperty('--sidebar-text-muted', textSecondary);
-      root.style.setProperty('--icon-ink', textSecondary);
-      root.style.setProperty('--divider-subtle', border);
-      root.style.setProperty('--border-default', border);
-      root.style.setProperty('--border-light', divider);
-      root.style.setProperty('--border-strong', borderStrong);
-      root.style.setProperty('--border-primary', 'var(--border-default)');
-      root.style.setProperty('--panel-divider', 'var(--divider-subtle)');
-      root.style.setProperty('--control-shadow-ink', '#000000');
-      // Model/effort popover (dark).
-      root.style.setProperty('--effort-menu', surfaces.card);
-      root.style.setProperty('--effort-chip', alpha(0.052));
-      root.style.setProperty('--effort-track', alpha(0.084));
-      root.style.setProperty('--effort-dot', alpha(0.71));
-      root.style.setProperty('--effort-thumb', resolved.ink);
-    } else {
-      root.removeAttribute('data-theme');
-      root.style.setProperty('--sidebar-material-tint', '70%');
-      // Light counterpart of the dark stack, at lower weight since light floors don't band.
-      root.style.setProperty('--sidebar-preview-shadow', `0 0 0 1px rgba(${ink},0.03), 3px 0 6px -2px rgba(${ink},0.035), 10px 0 22px -6px rgba(${ink},0.04), 26px 0 54px -16px rgba(${ink},0.05)`);
-      root.style.setProperty('--text-primary', resolved.ink);
-      root.style.setProperty('--text-secondary', textSecondary);
-      root.style.setProperty('--text-tertiary', textTertiary);
-      root.style.setProperty('--sidebar-text', alpha(0.85));
-      root.style.setProperty('--sidebar-text-muted', textSecondary);
-      root.style.setProperty('--icon-ink', textSecondary);
-      root.style.setProperty('--divider-subtle', border);
-      root.style.setProperty('--border-default', border);
-      root.style.setProperty('--border-light', divider);
-      root.style.setProperty('--border-strong', borderStrong);
-      root.style.setProperty('--border-primary', 'var(--border-default)');
-      root.style.setProperty('--panel-divider', 'var(--divider-subtle)');
-      root.style.setProperty('--control-shadow-ink', '#000000');
-      root.style.setProperty('--effort-menu', `rgb(${mixRgb(surfaceRgb, '255,255,255', 0.45)})`);
-      root.style.setProperty('--effort-chip', alpha(0.049));
-      root.style.setProperty('--effort-track', alpha(0.078));
-      root.style.setProperty('--effort-dot', alpha(0.695));
-      root.style.setProperty('--effort-thumb', surfaces.card);
-    }
+    if (isDark) root.setAttribute('data-theme', 'dark');
+    else root.removeAttribute('data-theme');
+    root.style.setProperty('--sidebar-material-tint', '70%');
+    root.style.setProperty(
+      '--sidebar-preview-shadow',
+      isDark
+        ? '0 0 0 1px rgba(0,0,0,0.07), 3px 0 6px -2px rgba(0,0,0,0.09), 10px 0 22px -6px rgba(0,0,0,0.11), 26px 0 54px -16px rgba(0,0,0,0.12)'
+        : `0 0 0 1px rgba(${ink},0.03), 3px 0 6px -2px rgba(${ink},0.035), 10px 0 22px -6px rgba(${ink},0.04), 26px 0 54px -16px rgba(${ink},0.05)`,
+    );
+    root.style.setProperty('--text-primary', resolved.ink);
+    root.style.setProperty('--text-secondary', textSecondary);
+    root.style.setProperty('--text-tertiary', textTertiary);
+    root.style.setProperty('--sidebar-text', alpha(0.85));
+    root.style.setProperty('--sidebar-text-muted', textSecondary);
+    root.style.setProperty('--icon-ink', textSecondary);
+    root.style.setProperty('--divider-subtle', border);
+    root.style.setProperty('--border-default', border);
+    root.style.setProperty('--border-light', divider);
+    root.style.setProperty('--border-strong', borderStrong);
+    root.style.setProperty('--border-primary', 'var(--border-default)');
+    root.style.setProperty('--panel-divider', 'var(--divider-subtle)');
+    root.style.setProperty('--control-shadow-ink', '#000000');
+    root.style.setProperty('--effort-menu', isDark ? surfaces.card : `rgb(${mixRgb(surfaceRgb, '255,255,255', 0.45)})`);
+    root.style.setProperty('--effort-chip', alpha(isDark ? 0.052 : 0.049));
+    root.style.setProperty('--effort-track', alpha(isDark ? 0.084 : 0.078));
+    root.style.setProperty('--effort-dot', alpha(isDark ? 0.71 : 0.695));
+    root.style.setProperty('--effort-thumb', isDark ? resolved.ink : surfaces.card);
 
     root.style.setProperty('--accent-color', resolved.accent);
     const semanticColors = resolveSemanticColors(settings.appearance, isDark);
@@ -180,7 +159,10 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
     ? 'var(--font-content)'
     : resolveFontFamily(responseFamily);
   const codeFontFamilyStyle = withFace(codeFace, resolveFontFamily(codeFamily, MONO_FONT_STACK));
-  const uiFontSize = settings.appearance.uiFontSize;
+  const rawUiSize = Number(settings.appearance.uiFontSize);
+  const uiFontSize = Number.isFinite(rawUiSize) ? Math.min(24, Math.max(10, rawUiSize)) : 14;
+  const rawCodeSize = Number(settings.appearance.codeFontSize);
+  const codeFontSize = Number.isFinite(rawCodeSize) ? Math.min(24, Math.max(10, rawCodeSize)) : 13;
   const textScale = uiFontSize / 14;
   const transcriptOffset = ({ small: -1, medium: 0, large: 2 } as Record<string, number>)[settings.appearance.transcriptTextSize] ?? 0;
   const transcriptTextSize = Math.min(18, Math.max(11, uiFontSize + transcriptOffset));
@@ -249,7 +231,7 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
         --text-micro: ${Math.round(11 * textScale)}px;
         --text-title: ${Math.round(26 * textScale)}px;
         --text-heading-sm: ${Math.round(18 * textScale)}px;
-        --code-font-size: ${settings.appearance.codeFontSize}px;
+        --code-font-size: ${codeFontSize}px;
         --font-mono: ${codeFontFamilyStyle};
         --font-serif: ${resolveFontFamily(settings.appearance.serifFont ?? SYSTEM_DEFAULT_FONT, SERIF_FONT_STACK)};
         --font-response: ${responseFontFamilyStyle};
@@ -297,3 +279,10 @@ export default function ThemeInjector({ settings }: ThemeInjectorProps) {
     `}</style>
   );
 }
+
+export default memo(
+  ThemeInjector,
+  (prev, next) =>
+    prev.settings.appearance === next.settings.appearance &&
+    prev.settings.personal === next.settings.personal,
+);

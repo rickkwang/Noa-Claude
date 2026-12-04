@@ -401,7 +401,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   // Between sending and the first token, and between model messages, nothing on screen
   // is live; keep a Thinking row so the turn never looks stalled.
   const awaitingModel = !personalMode && busy && (!tail ? !!activePromptId : tail.role === "user" || !hasLiveBlock(tail.blocks))
-  const timeDividers = personalMode ? personalTimeDividers(segments, !!historyBefore, pendingPersonalReplies) : undefined
+  const timeDividers = useMemo(
+    () => personalMode ? personalTimeDividers(segments, !!historyBefore, pendingPersonalReplies) : undefined,
+    [personalMode, segments, historyBefore, pendingPersonalReplies],
+  )
   // A trailing tool group shows the wait in its own row instead (see ActivityGroup's pending).
   const awaitingInGroup = awaitingModel && tail?.role === "assistant" && endsInToolGroup(tail.blocks)
   useLayoutEffect(() => {
@@ -417,6 +420,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const seenUserId = useRef(sentUser?.id)
   const pendingSend = useRef<{ id: string; scrollTop: number; origin: DOMRect; held: HTMLElement[]; timer: number }>(undefined)
   useLayoutEffect(() => {
+    if (!personalMode) return
     const el = scrollRef.current
     if (!el) return
     if (sentUser && sentUser.id !== seenUserId.current) {
@@ -477,6 +481,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
   }, [])
   useLayoutEffect(() => {
+    if (!personalMode) return
     for (const id of inFlightPersonalReplies) wasPendingReplies.current.add(id)
     const el = scrollRef.current
     if (!el) return
@@ -545,48 +550,54 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
-  const railItems: MessageRailItem[] = []
-  for (let index = 0; index < segments.length; index++) {
-    const segment = segments[index]!
-    if (segment.role !== "user") continue
-    const reply = segments[index + 1]
-    let preview = ""
-    if (reply?.role === "assistant" && !pendingPersonalReplies.has(reply.id)) {
-      const blocks = personalMode ? personalReplyContent(reply, reply.interrupted).blocks : reply.blocks
-      for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex--) {
-        const block = blocks[blockIndex]!
-        if (block.kind !== "text") continue
-        // The card clamps to three lines; copying only the head keeps streaming cheap.
-        const start = block.text.search(/\S/)
-        if (start === -1) continue
-        preview = block.text.slice(start, start + 800).trimEnd()
-        break
+  const railItems = useMemo<MessageRailItem[]>(() => {
+    const items: MessageRailItem[] = []
+    for (let index = 0; index < segments.length; index++) {
+      const segment = segments[index]!
+      if (segment.role !== "user") continue
+      const reply = segments[index + 1]
+      let preview = ""
+      if (reply?.role === "assistant" && !pendingPersonalReplies.has(reply.id)) {
+        const blocks = personalMode ? personalReplyContent(reply, reply.interrupted).blocks : reply.blocks
+        for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex--) {
+          const block = blocks[blockIndex]!
+          if (block.kind !== "text") continue
+          // The card clamps to three lines; copying only the head keeps streaming cheap.
+          const start = block.text.search(/\S/)
+          if (start === -1) continue
+          preview = block.text.slice(start, start + 800).trimEnd()
+          break
+        }
       }
+      const relay = relayed(segment.text)
+      items.push({
+        id: segment.id,
+        label: firstLine(relay ? relay.kind === "activity" ? relay.lines.map((line) => `${line.title ?? ""}${line.text}`).join(" · ") : relay.text : segment.text) || "(No content)",
+        preview,
+      })
     }
-    const relay = relayed(segment.text)
-    railItems.push({
-      id: segment.id,
-      label: firstLine(relay ? relay.kind === "activity" ? relay.lines.map((line) => `${line.title ?? ""}${line.text}`).join(" · ") : relay.text : segment.text) || "(No content)",
-      preview,
-    })
-  }
+    return items
+  }, [segments, personalMode, pendingPersonalReplies])
   // Every user message crossing the viewport is active, marking the whole
   // visible range; when none is visible, the prompt the reader has passed stays lit.
-  const railTop = viewport.top
-  const railBottom = viewport.top + (viewport.height || 800)
-  const activeRailIds: string[] = []
-  for (const row of layout) {
-    if (row.segment.role !== "user") continue
-    const top = row.top + layoutOffset
-    if (top < railBottom && top + row.height > railTop + 16) activeRailIds.push(row.segment.id)
-  }
-  if (!activeRailIds.length) {
-    let passed = railItems[0]?.id
+  const activeRailIds = useMemo<string[]>(() => {
+    const railTop = viewport.top
+    const railBottom = viewport.top + (viewport.height || 800)
+    const ids: string[] = []
     for (const row of layout) {
-      if (row.segment.role === "user" && row.top + layoutOffset <= railTop + 16) passed = row.segment.id
+      if (row.segment.role !== "user") continue
+      const top = row.top + layoutOffset
+      if (top < railBottom && top + row.height > railTop + 16) ids.push(row.segment.id)
     }
-    if (passed) activeRailIds.push(passed)
-  }
+    if (!ids.length) {
+      let passed = railItems[0]?.id
+      for (const row of layout) {
+        if (row.segment.role === "user" && row.top + layoutOffset <= railTop + 16) passed = row.segment.id
+      }
+      if (passed) ids.push(passed)
+    }
+    return ids
+  }, [layout, layoutOffset, viewport.top, viewport.height, railItems])
 
   function scrollToSegment(id: string, behavior: ScrollBehavior) {
     const scroller = scrollRef.current
@@ -643,6 +654,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     requestAnimationFrame(flash)
   }
 
+  const keyNavRef = useRef({ railItems, activeRailIds, historyBefore, onLoadEarlier, scrollToSegment })
+  keyNavRef.current = { railItems, activeRailIds, historyBefore, onLoadEarlier, scrollToSegment }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented || !["ArrowUp", "ArrowDown"].includes(event.key)) return
@@ -651,19 +664,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (target?.closest("[role=dialog], [role=menu], .noa-code-view") || document.querySelector("dialog[open]")) return
       if (!composer && target?.closest("input, textarea, select, [contenteditable]")) return
       if (target && target !== document.body && !composer && !target.closest(".noa-agent-scroll, .noa-message-rail")) return
-      const current = railItems.findIndex(item => item.id === activeRailIds[0])
+      const { railItems: items, activeRailIds: activeIds, historyBefore: before, onLoadEarlier: loadEarlier, scrollToSegment: scrollTo } = keyNavRef.current
+      const current = items.findIndex(item => item.id === activeIds[0])
       const next = current + (event.key === "ArrowUp" ? -1 : 1)
-      if (next < 0 && historyBefore && onLoadEarlier) {
-        event.preventDefault(); pendingPrevious.current = railItems[0]?.id; onLoadEarlier(); return
+      if (next < 0 && before && loadEarlier) {
+        event.preventDefault(); pendingPrevious.current = items[0]?.id; loadEarlier(); return
       }
-      const item = railItems[next]
+      const item = items[next]
       if (!item) return
       event.preventDefault()
-      scrollToSegment(item.id, "auto")
+      scrollTo(item.id, "auto")
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [railItems, activeRailIds, historyBefore, onLoadEarlier])
+  }, [])
 
   useLayoutEffect(() => {
     const id = pendingPrevious.current

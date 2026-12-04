@@ -5,6 +5,7 @@ import { parseAutoModeDenial, type AutoModeDenialInfo } from "../agent/autoModeD
 import { formatElapsed, partialInput, shellStepLabel, toolActivityLabel, toolDiffStats, toolElapsedMs, toolRowSteps, toolShellSteps, type ShellStep } from "../agent/toolActivity"
 import { BookOpen, Check, ChevronRight, ChevronUp, Copy, Edit2, FileText, Globe, List, Photo, Search, Stop, Terminal, Tool, Users, X } from "../lib/icons"
 import { diffLines } from "diff"
+import { useDialogFocus } from "../hooks/useDialogFocus"
 import { Collapsible } from "./Collapsible"
 import { Lightbox, type LightboxItem } from "./Lightbox"
 import { CodeBlock, Markdown, OutputContext } from "./Markdown"
@@ -57,11 +58,12 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
   useEffect(() => {
     if (!userToggled.current) setOpen(defaultOpen)
   }, [defaultOpen])
+  const trackElapsed = live && block.name === "Bash" && !step
   useEffect(() => {
-    if (!live) return
+    if (!trackElapsed) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [live])
+  }, [trackElapsed])
 
   if (block.name === "ShowWidget") {
     const done = typeof block.input.widget_code === "string"
@@ -366,40 +368,7 @@ function RawOutputDialog({ title, language, code, onClose }: {
 }) {
   const dialogRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    restoreFocus.current = document.activeElement as HTMLElement | null
-    closeRef.current?.focus()
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = "hidden"
-    return () => {
-      document.body.style.overflow = overflow
-      restoreFocus.current?.focus?.()
-    }
-  }, [])
-
-  function onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault()
-      onClose()
-      return
-    }
-    if (event.key !== "Tab") return
-    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    if (!focusable?.length) return
-    const first = focusable[0]!
-    const last = focusable[focusable.length - 1]!
-    if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    } else if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault()
-      last.focus()
-    }
-  }
+  const onKeyDown = useDialogFocus(dialogRef, onClose, closeRef)
 
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/35 p-6 backdrop-blur-[2px]" role="presentation" onMouseDown={onClose}>

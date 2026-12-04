@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { query } from "../api"
+import { useWorkspaceChanges } from "../lib/workspaceChanges"
 import { isSubagentTask, type AgentState, type AgentTask } from "../agent/reducer"
 import { ChevronRight, Folder, GitBranch, Plug, PlusMinus, Terminal } from "../lib/icons"
 import { ContextUsageCard } from "./ContextUsageCard"
@@ -47,23 +47,9 @@ function RailCard({ id, title, summary, children, chrome }: { id: string; title:
   </section>
 }
 
-interface ChangeSummary { isGit: boolean; branch: string; additions: number; deletions: number; files: unknown[] }
-
-// Working-tree totals and branch; polled while the tab is visible, like the Changes tab.
+// Working-tree totals and branch; shared with WorkspaceFiles so `/api/changes` is never polled twice.
 function useChangeSummary(cwd: string, active: boolean, refreshKey: number) {
-  const [summary, setSummary] = useState<ChangeSummary>()
-  useEffect(() => {
-    if (!active) return
-    const controller = new AbortController()
-    const load = () => fetch(`/api/changes${query(cwd)}&scope=all`, { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : undefined)
-      .then((value) => { if (value && !controller.signal.aborted) setSummary(value) })
-      .catch(() => {})
-    void load()
-    const timer = setInterval(() => { if (document.visibilityState === "visible") void load() }, 3000)
-    return () => { controller.abort(); clearInterval(timer) }
-  }, [cwd, active, refreshKey])
-  return summary
+  return useWorkspaceChanges(cwd, "all", active, refreshKey).data
 }
 
 const CONNECTORS_SHOWN = 3
@@ -324,8 +310,8 @@ export function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset,
   </div>)
   return <div className={docked ? "noa-overview-dock" : "noa-overview-layer"} style={{ insetInlineEnd: endInset, ...(docked ? {} : { bottom: bottomInset }) }}>
     {docked
-      ? <aside ref={panelRef} aria-label="Overview" data-wave-no-drop className="flex flex-col gap-2 p-px font-ui">{cardEls}</aside>
-      : <aside ref={panelRef} aria-label="Overview" data-wave-no-drop className="noa-overview font-ui">{cardEls}</aside>}
+      ? <aside ref={panelRef} aria-label="Overview" className="flex flex-col gap-2 p-px font-ui">{cardEls}</aside>
+      : <aside ref={panelRef} aria-label="Overview" className="noa-overview font-ui">{cardEls}</aside>}
     {menu && <div role="menu" aria-label="Overview cards" style={{ position: "fixed", left: menu.x, top: menu.y }} onPointerDown={(event) => event.stopPropagation()} className="noa-floating-panel pointer-events-auto z-50 min-w-40 rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 font-ui text-body shadow-[var(--menu-shadow)]">
       <div className={`px-2 py-1 ${MUTED}`}>Show</div>
       {CARDS.map((card) => <button key={card.id} type="button" role="menuitemcheckbox" aria-checked={!layout.hidden.includes(card.id)} onClick={() => update({ ...layout, hidden: layout.hidden.includes(card.id) ? layout.hidden.filter((id) => id !== card.id) : [...layout.hidden, card.id] })} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-[var(--fill-hover)]">

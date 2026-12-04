@@ -2,6 +2,7 @@ import { Children, Fragment, cloneElement, isValidElement, createContext, memo, 
 import { type Token, type Tokens } from "marked"
 import { MAX_INLINE_LINE, parseBlocks, parseInline, parseStreaming, type MarkdownPrefix } from "./markdownGrammar"
 import { Diagram, MarkdownTable, MathText, PreviewDialog, WidgetFrame } from "./RichContent"
+import { codeLanguageName, resolveHighlightLanguage } from "../lib/codeLanguages"
 export { parseBlocks } from "./markdownGrammar"
 import { Lightbox, type LightboxItem } from "./Lightbox"
 import hljs from "highlight.js/lib/common"
@@ -339,25 +340,6 @@ function setCodeWrap(value: boolean) {
   codeWrapListeners.forEach(listener => listener())
 }
 
-// Header names for fenced languages; an alias shares its language's name, an unknown tag shows as written, and no tag reads as plain text.
-const CODE_LANGUAGE_NAMES: Record<string, string> = {
-  arduino: "Arduino", bash: "Bash", c: "C", cpp: "C++", csharp: "C#", css: "CSS", diff: "Diff", go: "Go", graphql: "GraphQL",
-  ini: "INI", java: "Java", javascript: "JavaScript", json: "JSON", kotlin: "Kotlin", latex: "LaTeX", less: "Less", lua: "Lua",
-  makefile: "Makefile", markdown: "Markdown", mermaid: "Mermaid", objectivec: "Objective-C", perl: "Perl", php: "PHP",
-  "php-template": "PHP template", plaintext: "Plain text", python: "Python", "python-repl": "Python REPL", r: "R", ruby: "Ruby",
-  rust: "Rust", scss: "SCSS", shell: "Shell", sql: "SQL", swift: "Swift", typescript: "TypeScript", vbnet: "Visual Basic .NET",
-  wasm: "WebAssembly", xml: "XML", yaml: "YAML",
-}
-const CODE_LANGUAGE_ALIASES: Record<string, string> = {
-  "c#": "csharp", "c++": "cpp", cs: "csharp", gql: "graphql", html: "xml", js: "javascript", jsx: "javascript", math: "latex",
-  md: "markdown", objc: "objectivec", patch: "diff", py: "python", rb: "ruby", rs: "rust", sh: "bash", tex: "latex", text: "plaintext",
-  ts: "typescript", tsx: "typescript", vb: "vbnet", yml: "yaml", zsh: "bash",
-}
-function codeLanguageName(lang: string): string {
-  const key = lang.trim().toLowerCase() || "plaintext"
-  return CODE_LANGUAGE_NAMES[CODE_LANGUAGE_ALIASES[key] ?? key] ?? lang.trim()
-}
-
 export function CodeBlock({ lang, code, complete = true, title }: { lang: string; code: string; complete?: boolean; title?: string }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
@@ -365,14 +347,7 @@ export function CodeBlock({ lang, code, complete = true, title }: { lang: string
   const [preview, setPreview] = useState(false)
   const heading = title ?? codeLanguageName(lang)
   const highlighted = useMemo(() => {
-    const name = ({
-      ts: "typescript",
-      tsx: "typescript",
-      js: "javascript",
-      jsx: "javascript",
-      sh: "bash",
-      yml: "yaml",
-    } as Record<string, string>)[lang.toLowerCase()] ?? lang.toLowerCase()
+    const name = resolveHighlightLanguage(lang)
     // An open fence grows every frame; highlight once it closes.
     if (complete && name && hljs.getLanguage(name) && code.length <= MAX_HIGHLIGHT_SIZE && !code.split("\n").some(line => line.length > MAX_HIGHLIGHT_LINE)) return hljs.highlight(code, { language: name, ignoreIllegals: true }).value
     return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")

@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode } from "react"
+import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   fetchPersonalConnectors,
   updatePersonalConnectors,
@@ -400,31 +400,48 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   const [mcpCommand, setMcpCommand] = useState("")
   const [mcpArgs, setMcpArgs] = useState("")
   const { confirm, dialog } = useConfirm()
+  const mutatingRef = useRef(false)
+  const mutationSeqRef = useRef(0)
+  const committedVaultRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (!open) return
     let stale = false
-    const load = () => {
+    const load = (isInitial: boolean) => {
+      if (!isInitial && mutatingRef.current) return
+      const seq = mutationSeqRef.current
       void fetchPersonalConnectors().then(
         (next) => {
-          if (stale) return
+          if (stale || seq !== mutationSeqRef.current) return
+          const prevVault = committedVaultRef.current
+          const nextVault = next.mac.obsidian.vaultPath
+          committedVaultRef.current = nextVault
           setState(next)
-          setVaultDraft(next.mac.obsidian.vaultPath)
+          if (isInitial || prevVault === undefined) {
+            setVaultDraft(nextVault)
+          } else {
+            // Preserve unsaved edits in the Obsidian vault input on window focus reload.
+            setVaultDraft((draft) => draft === prevVault ? nextVault : draft)
+          }
           setError("")
         },
         (e: Error) => { if (!stale) setError(e.message) },
       )
     }
-    load()
-    window.addEventListener("focus", load)
-    return () => { stale = true; window.removeEventListener("focus", load) }
+    load(true)
+    const onFocus = () => load(false)
+    window.addEventListener("focus", onFocus)
+    return () => { stale = true; window.removeEventListener("focus", onFocus) }
   }, [open])
 
   const mutate = async (request: PersonalConnectorsRequest) => {
+    mutatingRef.current = true
+    mutationSeqRef.current++
     setBusy(true)
     setError("")
     try {
       const next = await updatePersonalConnectors(request)
+      committedVaultRef.current = next.mac.obsidian.vaultPath
       setState(next)
       setVaultDraft(next.mac.obsidian.vaultPath)
       return true
@@ -432,6 +449,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       setError((e as Error).message)
       return false
     } finally {
+      mutatingRef.current = false
       setBusy(false)
     }
   }

@@ -1,5 +1,26 @@
 // HTTP endpoints served by the bridge (server/main.ts).
 
+async function apiFetch<T>(url: string, init?: RequestInit, fallbackError?: string): Promise<T> {
+  const response = await fetch(url, init)
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    const msg = typeof (body as { error?: unknown })?.error === "string" ? (body as { error: string }).error : undefined
+    throw new Error(msg ?? (fallbackError ? `${fallbackError} (HTTP ${response.status})` : `HTTP ${response.status}`))
+  }
+  if (response.status === 204) return undefined as T
+  const text = await response.text()
+  if (!text) return undefined as T
+  return JSON.parse(text) as T
+}
+
+function jsonInit(body: unknown, method: "POST" | "PATCH" = "POST"): RequestInit {
+  return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }
+}
+
+export function query(cwd: string | undefined): string {
+  return cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""
+}
+
 export interface SessionSummary {
   id: string
   title: string
@@ -35,10 +56,8 @@ export interface ProjectInfo {
   kind?: "personal" | "project"
 }
 
-export async function fetchSessions(cwd: string | undefined, signal?: AbortSignal): Promise<SessionSummary[]> {
-  const response = await fetch(`/api/sessions${query(cwd)}`, { signal })
-  if (!response.ok) throw new Error(`Could not list tasks (HTTP ${response.status})`)
-  return (await response.json()) as SessionSummary[]
+export function fetchSessions(cwd: string | undefined, signal?: AbortSignal): Promise<SessionSummary[]> {
+  return apiFetch<SessionSummary[]>(`/api/sessions${query(cwd)}`, { signal }, "Could not list tasks")
 }
 
 export interface AvatarState {
@@ -55,11 +74,9 @@ export interface AvatarState {
 export const AVATAR_CHANGED = "noa:avatar-changed"
 
 export async function avatarRequest(method?: "POST" | "DELETE"): Promise<AvatarState> {
-  const response = await fetch("/api/avatar", { method })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+  const body = await apiFetch<AvatarState>("/api/avatar", { method })
   if (method) window.dispatchEvent(new Event(AVATAR_CHANGED))
-  return body as AvatarState
+  return body
 }
 
 export interface MemoryTopicSummary {
@@ -82,67 +99,35 @@ export interface MemoryFile {
   topics?: MemoryTopicSummary[]
 }
 
-async function memoryResponse<T>(response: Response): Promise<T> {
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as T
+export const fetchMemory = (cwd: string) => apiFetch<MemoryFile[]>(`/api/memory${query(cwd)}`)
+export const fetchMemoryTopic = (cwd: string, name: string) => apiFetch<MemoryFile>(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`)
+export const saveMemory = (cwd: string, { key, name }: MemoryFile, edit: { content: string; revision: string }) =>
+  apiFetch<MemoryFile>(`/api/memory${query(cwd)}`, jsonInit({ key, name, ...edit }))
+export const searchMemory = (cwd: string, q: string) => apiFetch<{ name?: string; matches: string[] }[]>(`/api/memory${query(cwd)}&q=${encodeURIComponent(q)}`)
+export const forgetMemory = async (cwd: string, name: string): Promise<void> => {
+  await apiFetch(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`, { method: "DELETE" })
 }
-
-export async function fetchMemory(cwd: string): Promise<MemoryFile[]> {
-  return memoryResponse(await fetch(`/api/memory${query(cwd)}`))
-}
-
-export async function fetchMemoryTopic(cwd: string, name: string): Promise<MemoryFile> {
-  return memoryResponse(await fetch(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`))
-}
-
-export async function saveMemory(cwd: string, { key, name }: MemoryFile, edit: { content: string; revision: string }): Promise<MemoryFile> {
-  return memoryResponse(await fetch(`/api/memory${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, name, ...edit }) }))
-}
-
-export async function searchMemory(cwd: string, q: string): Promise<{ name?: string; matches: string[] }[]> {
-  return memoryResponse(await fetch(`/api/memory${query(cwd)}&q=${encodeURIComponent(q)}`))
-}
-
-export async function forgetMemory(cwd: string, name: string): Promise<void> {
-  await memoryResponse(await fetch(`/api/memory${query(cwd)}&file=${encodeURIComponent(name)}`, { method: "DELETE" }))
-}
-
-export async function resetMemory(cwd: string): Promise<void> {
-  await memoryResponse(await fetch(`/api/memory${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reset" }) }))
+export const resetMemory = async (cwd: string): Promise<void> => {
+  await apiFetch(`/api/memory${query(cwd)}`, jsonInit({ action: "reset" }))
 }
 
 export async function fetchProjects(): Promise<ProjectInfo[]> {
-  const response = await fetch("/api/projects")
-  return response.ok ? ((await response.json()) as ProjectInfo[]) : []
+  try {
+    return await apiFetch<ProjectInfo[]>("/api/projects")
+  } catch {
+    return []
+  }
 }
 
 // Resolves to the updated project list, or throws with the bridge's message.
-export async function addProject(paths: string[], name?: string): Promise<ProjectInfo[]> {
-  const response = await fetch("/api/projects", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path: paths[0], sources: paths, name }),
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as ProjectInfo[]
-}
+export const addProject = (paths: string[], name?: string) =>
+  apiFetch<ProjectInfo[]>("/api/projects", jsonInit({ path: paths[0], sources: paths, name }))
 
-export async function removeProject(path: string): Promise<ProjectInfo[]> {
-  const response = await fetch(`/api/projects?path=${encodeURIComponent(path)}`, { method: "DELETE" })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as ProjectInfo[]
-}
+export const removeProject = (path: string) =>
+  apiFetch<ProjectInfo[]>(`/api/projects?path=${encodeURIComponent(path)}`, { method: "DELETE" })
 
-export async function revealProject(path: string): Promise<void> {
-  const response = await fetch("/api/projects/reveal", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ path }),
-  })
-  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? `HTTP ${response.status}`)
+export const revealProject = async (path: string): Promise<void> => {
+  await apiFetch("/api/projects/reveal", jsonInit({ path }))
 }
 
 interface MarketplaceInfo {
@@ -179,26 +164,13 @@ export interface PluginCatalog {
   available: MarketplacePlugin[]
 }
 
-export async function fetchPlugins(): Promise<PluginCatalog> {
-  const response = await fetch("/api/plugins")
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    throw new Error(body.error ?? `Could not load plugins (HTTP ${response.status})`)
-  }
-  return (await response.json()) as PluginCatalog
-}
+export const fetchPlugins = () => apiFetch<PluginCatalog>("/api/plugins", undefined, "Could not load plugins")
 
 export type PluginAction = "marketplace-add" | "marketplace-remove" | "marketplace-update" | "install" | "uninstall" | "enable" | "disable"
 
 // Throws with the CLI's message when the command fails.
-export async function runPluginAction(action: PluginAction, target?: string, sparse?: string, scope?: string): Promise<void> {
-  const response = await fetch("/api/plugins", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, target, sparse, scope }),
-  })
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
+export const runPluginAction = async (action: PluginAction, target?: string, sparse?: string, scope?: string): Promise<void> => {
+  await apiFetch("/api/plugins", jsonInit({ action, target, sparse, scope }))
 }
 
 export interface SkillsState {
@@ -208,69 +180,40 @@ export interface SkillsState {
   userSkills: { name: string; description: string }[]
 }
 
-export async function fetchSkillsState(): Promise<SkillsState> {
-  const response = await fetch("/api/skills")
-  if (!response.ok) throw new Error(`Could not load skills (HTTP ${response.status})`)
-  return (await response.json()) as SkillsState
-}
+export const fetchSkillsState = () => apiFetch<SkillsState>("/api/skills", undefined, "Could not load skills")
 
 // Resolves with the response body, or throws with the bridge's message.
-export async function runSkillAction(action: "mode" | "read" | "reveal" | "uninstall", name: string, mode?: "on" | "off"): Promise<{ content?: string }> {
-  const response = await fetch("/api/skills", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, name, mode }),
-  })
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body
-}
-
-export function query(cwd: string | undefined): string {
-  return cwd ? `?cwd=${encodeURIComponent(cwd)}` : ""
-}
+export const runSkillAction = (action: "mode" | "read" | "reveal" | "uninstall", name: string, mode?: "on" | "off") =>
+  apiFetch<{ content?: string }>("/api/skills", jsonInit({ action, name, mode }))
 
 // The project's coordinator chat, named on first use.
 export async function openCoordinator(cwd: string): Promise<string> {
-  const response = await fetch(`/api/coordinator${query(cwd)}`, { method: "POST" })
-  const body = (await response.json()) as { sessionId?: string; error?: string }
-  if (!response.ok || !body.sessionId) throw new Error(body.error ?? "Could not open the coordinator")
+  const body = await apiFetch<{ sessionId?: string }>(`/api/coordinator${query(cwd)}`, { method: "POST" }, "Could not open the coordinator")
+  if (!body.sessionId) throw new Error("Could not open the coordinator")
   return body.sessionId
 }
 
-export async function setThreadReminder(cwd: string, sessionId: string, at: number | null): Promise<void> {
-  const response = await fetch(`/api/coordinator/reminder${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, at }) })
-  if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error ?? "Could not set the reminder")
+export const setThreadReminder = async (cwd: string, sessionId: string, at: number | null): Promise<void> => {
+  await apiFetch(`/api/coordinator/reminder${query(cwd)}`, jsonInit({ sessionId, at }), "Could not set the reminder")
 }
 
-export async function setThreadResolved(cwd: string, sessionId: string, resolved: boolean): Promise<void> {
-  const response = await fetch(`/api/coordinator/resolve${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sessionId, resolved }) })
-  if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error ?? "Could not update the thread")
+export const setThreadResolved = async (cwd: string, sessionId: string, resolved: boolean): Promise<void> => {
+  await apiFetch(`/api/coordinator/resolve${query(cwd)}`, jsonInit({ sessionId, resolved }), "Could not update the thread")
 }
 
 // Sends the user's message to the project chat from another view; returns the coordinator's session id.
 export async function messageCoordinator(cwd: string, text: string): Promise<string> {
-  const response = await fetch(`/api/coordinator/message${query(cwd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })
-  const body = (await response.json()) as { sessionId?: string; error?: string }
-  if (!response.ok || !body.sessionId) throw new Error(body.error ?? "Could not message the coordinator")
+  const body = await apiFetch<{ sessionId?: string }>(`/api/coordinator/message${query(cwd)}`, jsonInit({ text }), "Could not message the coordinator")
+  if (!body.sessionId) throw new Error("Could not message the coordinator")
   return body.sessionId
 }
 
-export async function deleteSession(cwd: string, id: string): Promise<void> {
-  const response = await fetch(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, { method: "DELETE" })
-  if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error ?? "Could not delete task")
+export const deleteSession = async (cwd: string, id: string): Promise<void> => {
+  await apiFetch(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, { method: "DELETE" }, "Could not delete task")
 }
 
-export async function renameSession(cwd: string, id: string, title: string): Promise<SessionSummary[]> {
-  const response = await fetch(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, {
-    method: "PATCH",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ title }),
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? "Could not rename task")
-  return body as SessionSummary[]
-}
+export const renameSession = (cwd: string, id: string, title: string) =>
+  apiFetch<SessionSummary[]>(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, jsonInit({ title }, "PATCH"), "Could not rename task")
 
 export type StatsRange = "7d" | "30d" | "all"
 
@@ -301,11 +244,7 @@ export interface ModelUsage {
   cacheWrite: number
 }
 
-export async function fetchStats(range: StatsRange): Promise<StatsSummary> {
-  const response = await fetch(`/api/stats?range=${range}`)
-  if (!response.ok) throw new Error(`Could not load stats (HTTP ${response.status})`)
-  return (await response.json()) as StatsSummary
-}
+export const fetchStats = (range: StatsRange) => apiFetch<StatsSummary>(`/api/stats?range=${range}`, undefined, "Could not load stats")
 
 export type ScheduleFrequency =
   | { kind: "manual" }
@@ -361,34 +300,16 @@ export interface PersonalActivity {
   outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent"
 }
 
-export async function fetchPersonalActivity(): Promise<PersonalActivity[]> {
-  const response = await fetch("/api/personal/activity")
-  if (!response.ok) throw new Error(`Could not load activity (HTTP ${response.status})`)
-  return (await response.json()) as PersonalActivity[]
-}
-
-export async function fetchSchedules(): Promise<ScheduledTask[]> {
-  const response = await fetch("/api/schedule")
-  if (!response.ok) throw new Error(`Could not load scheduled tasks (HTTP ${response.status})`)
-  return (await response.json()) as ScheduledTask[]
-}
+export const fetchPersonalActivity = () => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity")
+export const fetchSchedules = () => apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks")
 
 // Resolves to the updated list, or throws with the bridge's message.
-export async function scheduleAction(request: ScheduleRequest): Promise<ScheduledTask[]> {
-  const response = await fetch("/api/schedule", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as ScheduledTask[]
-}
+export const scheduleAction = (request: ScheduleRequest) => apiFetch<ScheduledTask[]>("/api/schedule", jsonInit(request))
 
 // Starts a task: a run of a scheduled task now, or a chat in which Claude sets one up from the request.
 // Resolves to the new task's folder and id.
-export async function startScheduleTask(request: { action: "run"; id: string } | { action: "compose"; cwd: string; request: string }): Promise<{ cwd: string; sessionId: string }> {
-  const response = await fetch("/api/schedule", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body
-}
+export const startScheduleTask = (request: { action: "run"; id: string } | { action: "compose"; cwd: string; request: string }) =>
+  apiFetch<{ cwd: string; sessionId: string }>("/api/schedule", jsonInit(request))
 
 export type ConnectorAccess = "allow" | "ask" | "off"
 
@@ -433,36 +354,7 @@ export type PersonalConnectorsRequest =
   | { action: "remove-schedule-action"; name: string }
   | { action: "set-tool-action"; name: string; access: "allow" | "ask" | "deny" }
 
-export async function fetchPersonalConnectors(): Promise<PersonalConnectorsState> {
-  const response = await fetch("/api/personal/connectors")
-  if (!response.ok) throw new Error(`Could not load connectors (HTTP ${response.status})`)
-  return (await response.json()) as PersonalConnectorsState
-}
-
-export async function updatePersonalConnectors(request: PersonalConnectorsRequest): Promise<PersonalConnectorsState> {
-  const response = await fetch("/api/personal/connectors", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(request),
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as PersonalConnectorsState
-}
-
-export async function fetchPersonalMainSession(): Promise<{ cwd: string; sessionId: string }> {
-  const response = await fetch("/api/personal/main-session")
-  if (!response.ok) throw new Error(`Could not load main chat (HTTP ${response.status})`)
-  return (await response.json()) as { cwd: string; sessionId: string }
-}
-
-export async function resetPersonalMainSession(): Promise<{ cwd: string; sessionId: string }> {
-  const response = await fetch("/api/personal/main-session", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "reset" }),
-  })
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
-  return body as { cwd: string; sessionId: string }
-}
+export const fetchPersonalConnectors = () => apiFetch<PersonalConnectorsState>("/api/personal/connectors", undefined, "Could not load connectors")
+export const updatePersonalConnectors = (request: PersonalConnectorsRequest) => apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request))
+export const fetchPersonalMainSession = () => apiFetch<{ cwd: string; sessionId: string }>("/api/personal/main-session", undefined, "Could not load main chat")
+export const resetPersonalMainSession = () => apiFetch<{ cwd: string; sessionId: string }>("/api/personal/main-session", jsonInit({ action: "reset" }))

@@ -20,12 +20,9 @@ import { TerminalView } from "./TerminalView"
 import { SideChat } from "./SideChat"
 import { ThreadPane } from "./ThreadPane"
 import { clearSideChat, type SideChatRequest } from "../lib/sideChat"
+import { DEFAULT_RIGHT_TABS, type PanelTab, type RightTab } from "../lib/panePrefs"
 
-// Tools that open at most once; terminals open as many tabs as wanted.
-export type PanelTab = "files" | "changes" | "subagents" | "threads" | "sidechat" | "thread"
-// The shown pane: a tool, the New tab page, or the panel's active terminal/browser.
-export type RightTab = PanelTab | "new" | "terminal" | "browser"
-export const DEFAULT_RIGHT_TABS: PanelTab[] = ["files", "changes"]
+export { DEFAULT_RIGHT_TABS, type PanelTab, type RightTab }
 
 // The panel sits in a no-drag column; its tab row drags the window again, except on the tabs themselves.
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
@@ -87,6 +84,10 @@ interface RightPanelProps {
   compactHeader?: boolean
 }
 
+function safeUrlHost(raw: string): string {
+  try { return new URL(raw).host || raw } catch { return raw }
+}
+
 // Right column: one pane under a tab strip.
 export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
@@ -94,7 +95,10 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   const browser = projectBrowser(cwd)
   const supportsBrowser = typeof window !== 'undefined' && !!window.noaDesktop?.preview
   const activeBrowser = browser.tabs.find(page => page.id === browser.active) ?? browser.tabs[0]
-  const replyUrls = useMemo(() => localWebUrls(state.turns.flatMap(turn => turn.role === 'assistant' && !turn.streaming ? turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []) : []).join('\n')), [state.turns])
+  const replyUrls = useMemo(() => {
+    if (!open) return []
+    return localWebUrls(state.turns.flatMap(turn => turn.role === 'assistant' && !turn.streaming ? turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []) : []).join('\n'))
+  }, [open, state.turns])
   const suggested = [...new Set([...browser.suggested, ...replyUrls])].filter(url => !browser.dismissed.has(url))
   const terminals = snapshotTerminals(cwd, "right")
   const activeTerminal = terminals.find((terminal) => terminal.id === terminalTabs(cwd, "right").active) ?? terminals[0]
@@ -113,7 +117,8 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   const shown: RightTab = !shownKey || shownKey === "new" ? "new" : shownKey.startsWith(TERMINAL_KEY) ? "terminal" : shownKey.startsWith(BROWSER_KEY) ? "browser" : (shownKey as PanelTab)
   useEffect(() => {
     if (shownKey && shownKey !== activeKey) select(shownKey)
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey, activeKey])
   function select(key: string) {
     if (key.startsWith(TERMINAL_KEY)) {
       selectTerminal(cwd, key.slice(TERMINAL_KEY.length))
@@ -205,17 +210,20 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   // Until a target is picked, a read-only comparison of HEAD with itself shows no differences rather than the working tree.
   const scope = source === "turn" ? "all" : source === "branch" ? `branch:${branchTarget ?? "HEAD"}` : source === "commit" ? (commitSha ? `commit:${commitSha}` : "branch:HEAD") : source
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle")
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(copyTimerRef.current), [])
   const copyApply = async (close: () => void) => {
     close()
     try {
       const response = await fetch(`/api/patch${query(cwd)}&${new URLSearchParams({ scope })}`)
-      const value = await response.json()
+      const value = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(value.error)
       if (!value.patch) throw new Error("empty")
       await navigator.clipboard.writeText(`git apply <<'NOA_PATCH'\n${value.patch.replace(/\n?$/, "\n")}NOA_PATCH\n`)
       setCopied("done")
     } catch { setCopied("failed") }
-    setTimeout(() => setCopied("idle"), 2000)
+    clearTimeout(copyTimerRef.current)
+    copyTimerRef.current = setTimeout(() => setCopied("idle"), 2000)
   }
   const [revealFile, setRevealFile] = useState<{ path: string; at: number }>()
   const [foldAll, setFoldAll] = useState<{ collapsed: boolean; seq: number }>()
@@ -247,7 +255,7 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
           if (key.startsWith(TERMINAL_KEY)) return { key, title: terminals.find((terminal) => TERMINAL_KEY + terminal.id === key)?.title ?? "Terminal", icon: PaneTerminal }
           if (key.startsWith(BROWSER_KEY)) {
             const page = browser.tabs.find(page => BROWSER_KEY + page.id === key)
-            return { key, title: page?.title || (page?.url ? new URL(page.url).host : "Browser"), icon: PaneBrowser }
+            return { key, title: page?.title || (page?.url ? safeUrlHost(page.url) : "Browser"), icon: PaneBrowser }
           }
           return { key, ...TOOLS[key as PanelTab], ...(key === "thread" && thread && { title: thread.title }) }
         })}

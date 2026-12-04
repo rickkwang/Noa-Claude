@@ -146,10 +146,19 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
 
   const refresh = useCallback(() => fetchSchedules().then(setTasks, (e: Error) => setError(e.message)), [])
   useEffect(() => {
-    refresh()
-    const timer = setInterval(refresh, 5_000)
-    return () => clearInterval(timer)
-  }, [refresh])
+    let cancelled = false
+    const poll = () => {
+      void fetchSchedules().then(
+        (list) => { if (!cancelled) setTasks(list) },
+        (e: Error) => { if (!cancelled) setError(e.message) },
+      )
+    }
+    poll()
+    const onVisible = () => { if (document.visibilityState === "visible") poll() }
+    const timer = setInterval(onVisible, 5_000)
+    document.addEventListener("visibilitychange", onVisible)
+    return () => { cancelled = true; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible) }
+  }, [])
 
   const mutate = async (work: Promise<ScheduledTask[]>) => {
     setError(undefined)
@@ -260,7 +269,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           </div>
           <label className="flex flex-col gap-2">
             <span className={fieldLabel}>Model <span className="font-normal text-[var(--sidebar-text-muted)]">(optional)</span></span>
-            <input value={draft.model} onChange={(e) => set({ model: e.target.value })} placeholder="Default model (e.g. claude-haiku-5-5)" spellCheck={false} className={`${fieldInput} h-8 max-w-[320px] font-mono`} />
+            <input value={draft.model} onChange={(e) => set({ model: e.target.value })} placeholder="Default model (e.g. claude-haiku-4-5)" spellCheck={false} className={`${fieldInput} h-8 max-w-[320px] font-mono`} />
             <span className={fieldHint}>Use a lighter model for routine briefings or checks. Pauses automatically after 3 unread runs.</span>
           </label>
         </div>

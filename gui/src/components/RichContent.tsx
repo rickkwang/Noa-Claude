@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import katex from "katex"
 import "katex/dist/katex.min.css"
 import { ArrowUpRight, Check, ChevronDown, Copy, Expand, X } from "../lib/icons"
@@ -48,14 +48,32 @@ export function MathText({ text, display, pending = false }: { text: string; dis
   return <Tag className={display ? "my-4 overflow-x-auto" : undefined} dangerouslySetInnerHTML={markup} />
 }
 
+const darkThemeListeners = new Set<() => void>()
+let darkThemeObserver: MutationObserver | undefined
+
+function subscribeDarkTheme(listener: () => void) {
+  darkThemeListeners.add(listener)
+  if (!darkThemeObserver && typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+    darkThemeObserver = new MutationObserver(() => {
+      for (const fn of darkThemeListeners) fn()
+    })
+    darkThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+  }
+  return () => {
+    darkThemeListeners.delete(listener)
+    if (darkThemeListeners.size === 0 && darkThemeObserver) {
+      darkThemeObserver.disconnect()
+      darkThemeObserver = undefined
+    }
+  }
+}
+
+function getDarkThemeSnapshot() {
+  return typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
+}
+
 function useDarkTheme() {
-  const [dark, setDark] = useState(() => typeof document !== "undefined" && document.documentElement.dataset.theme === "dark")
-  useEffect(() => {
-    const observer = new MutationObserver(() => setDark(document.documentElement.dataset.theme === "dark"))
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
-    return () => observer.disconnect()
-  }, [])
-  return dark
+  return useSyncExternalStore(subscribeDarkTheme, getDarkThemeSnapshot, () => false)
 }
 
 export function Diagram({ code }: { code: string }) {
@@ -93,9 +111,17 @@ const WIDGET_SERIES = {
   dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"],
 }
 
-// Last measured height of each finished visual at a frame width, so a frame that mounts again (a reopened task, a
-// row scrolled back into view) starts at its size instead of growing in from zero.
+// Last measured height of each finished visual at a frame width (bounded LRU), so a remounted frame starts at its size.
+const MAX_WIDGET_HEIGHTS = 200
 const widgetHeights = new Map<string, number>()
+function rememberWidgetHeight(key: string, height: number) {
+  widgetHeights.delete(key)
+  widgetHeights.set(key, height)
+  if (widgetHeights.size > MAX_WIDGET_HEIGHTS) {
+    const oldest = widgetHeights.keys().next().value
+    if (oldest !== undefined) widgetHeights.delete(oldest)
+  }
+}
 
 // Sandboxed HTML/SVG that follows the app theme and grows with its content; while `done` is false it re-renders
 // each longer prefix without running scripts. The frame loads a file, not srcdoc: srcdoc inherits the app's CSP,
@@ -120,7 +146,7 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
       if (typeof url === "string" && /^https?:\/\//i.test(url) && navigator.userActivation?.isActive) window.open(url, "_blank", "noopener,noreferrer")
       if (typeof event.data?.noaWidgetHeight !== "number") return
       setHeight(event.data.noaWidgetHeight)
-      if (done && !fill) widgetHeights.set(`${ref.current.offsetWidth}:${code}`, event.data.noaWidgetHeight)
+      if (done && !fill) rememberWidgetHeight(`${ref.current.offsetWidth}:${code}`, event.data.noaWidgetHeight)
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)

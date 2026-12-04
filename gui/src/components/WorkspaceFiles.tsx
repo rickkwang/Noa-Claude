@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { query } from "../api"
 import { useFlash } from "../hooks/useActionFeedback"
+import { removeStorage } from "../lib/storage"
 import { useConfirm } from "./ConfirmDialog"
+import { useWorkspaceChanges } from "../lib/workspaceChanges"
 import { FileMenu, loadEditors, openPath, revealLabel, type Editor, type FileMenuTarget } from "./FileMenu"
 import { useDiffPref } from "../lib/diffPrefs"
 import { rememberFile } from "../lib/recentFiles"
@@ -219,12 +221,21 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     return () => clearInterval(timer)
   }, [active, editing])
   useEffect(() => { try { localStorage.setItem("noa-file-wrap", String(codeWrap)) } catch { /* Storage unavailable. */ } }, [codeWrap])
+  const sharedChanges = useWorkspaceChanges(cwd, scope, active, tick + refreshKey)
+  const lastChangesSeq = useRef(0)
   useEffect(() => {
-    if (!active) return
-    const controller = new AbortController()
-    load<Changes>("changes", cwd, { scope }, controller.signal).then((value) => { if (!controller.signal.aborted) { setStatus({ ...value, scope }); setStatusError(undefined); settleRefresh(tick, true, true) } }).catch((e) => { if (!controller.signal.aborted) { setStatusError(e.message); settleRefresh(tick, true, false) } })
-    return () => controller.abort()
-  }, [cwd, scope, tick, refreshKey, active, changes])
+    if (!active || sharedChanges.seq === 0 || sharedChanges.seq === lastChangesSeq.current) return
+    lastChangesSeq.current = sharedChanges.seq
+    if (sharedChanges.data) setStatus({ ...sharedChanges.data, scope })
+    if (sharedChanges.error) {
+      setStatusError(sharedChanges.error)
+      settleRefresh(tick, true, false)
+    } else if (sharedChanges.data) {
+      setStatusError(undefined)
+      settleRefresh(tick, true, true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, sharedChanges, scope])
   useEffect(() => {
     // Coming back from the editor or a hidden tab starts over, dropping errors raised meanwhile.
     if (!active || editing) { requested.current = ""; return }
@@ -317,7 +328,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   useEffect(() => {
     const path = pendingReveal.current
     if (!path || selected) return
-    const row = document.querySelector<HTMLElement>(`#panel-files [data-tree-path="${CSS.escape(path)}"]`)
+    const row = rootRef.current?.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(path)}"]`)
     if (!row) return
     pendingReveal.current = undefined
     row.scrollIntoView({ block: "center" })
@@ -357,13 +368,17 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     setDiskNotice(undefined)
     if (!editing || !selected || !active) return
     const baseline = current?.revision
+    let controller: AbortController | undefined
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return
-      load<Preview>("file", cwd, { path: selected })
-        .then((body) => setDiskNotice(body.revision && body.revision !== baseline ? "This file changed on disk since you started editing." : undefined))
-        .catch((e: Error) => setDiskNotice(/ENOENT|no such file/i.test(e.message) ? "This file was deleted on disk since you started editing." : undefined))
+      controller?.abort()
+      controller = new AbortController()
+      const signal = controller.signal
+      load<Preview>("file", cwd, { path: selected }, signal)
+        .then((body) => { if (!signal.aborted) setDiskNotice(body.revision && body.revision !== baseline ? "This file changed on disk since you started editing." : undefined) })
+        .catch((e: Error) => { if (!signal.aborted) setDiskNotice(/ENOENT|no such file/i.test(e.message) ? "This file was deleted on disk since you started editing." : undefined) })
     }, 3000)
-    return () => clearInterval(timer)
+    return () => { clearInterval(timer); controller?.abort() }
   }, [editing, selected, active, cwd]) // eslint-disable-line react-hooks/exhaustive-deps
   const openMatch = (path: string, line?: number) => {
     if (line) setJump({ path, line, at: Date.now() })
@@ -396,7 +411,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     setAction("save"); setError(undefined)
     try {
       const body = await load<Preview>("file", cwd, { path: selected! }, undefined, { content: draft, revision: current?.revision })
-      sessionStorage.removeItem(draftKey)
+      removeStorage(draftKey, sessionStorage)
       setPreview({ ...body, path: selected!, scope, view }); setEditing(false); setTick((n) => n + 1); onUpdated?.()
     } catch (e) { setError((e as Error).message) } finally { setAction("") }
   }
@@ -412,7 +427,20 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   }
   const count = (file: Change) => <span className="noa-change-count">{file.binary ? "Binary" : <><span className="is-added">+{file.additions}</span><span className="is-removed">−{file.deletions}</span></>}</span>
   const toggleClosed = (key: string) => setClosed((previous) => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next })
-  const dirty_ = (prefix: string) => status?.files.some((f) => f.path.startsWith(prefix + "/"))
+  const { changeByPath, dirtyDirs } = useMemo(() => {
+    const byPath = new Map<string, Change>()
+    const dirs = new Set<string>()
+    for (const f of status?.files ?? []) {
+      byPath.set(f.path, f)
+      let slash = f.path.indexOf("/")
+      while (slash !== -1) {
+        dirs.add(f.path.slice(0, slash))
+        slash = f.path.indexOf("/", slash + 1)
+      }
+    }
+    return { changeByPath: byPath, dirtyDirs: dirs }
+  }, [status?.files])
+  const dirty_ = (prefix: string) => dirtyDirs.has(prefix)
   const onTreeKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const item = (event.target as HTMLElement).closest<HTMLButtonElement>('[role="treeitem"]')
     if (!item || !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return
@@ -457,7 +485,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const section = (key: string, label: string) => row(key, label, 0, { directory: true, opened: !closed.has(key), onClick: () => toggleClosed(key) })
   const treeRows = (directory: string, depth = rootDepth): React.ReactNode => (search ? matches : tree[directory] ?? []).map((entry) => {
     const opened = expanded.has(entry.path)
-    return <div key={entry.path} role="none">{row(entry.path, search ? entry.path : entry.name, search ? 0 : depth, { menuPath: entry.path, treePath: search ? undefined : entry.path, directory: entry.directory && !search, opened, marked: entry.directory && dirty_(entry.path), change: status?.files.find((f) => f.path === entry.path), onClick: () => {
+    return <div key={entry.path} role="none">{row(entry.path, search ? entry.path : entry.name, search ? 0 : depth, { menuPath: entry.path, treePath: search ? undefined : entry.path, directory: entry.directory && !search, opened, marked: entry.directory && dirty_(entry.path), change: changeByPath.get(entry.path), onClick: () => {
       if (!entry.directory) select(entry.path, "file")
       else setExpanded((previous) => { const next = new Set(previous); if (next.has(entry.path)) { for (const p of next) if (p === entry.path || p.startsWith(entry.path + "/")) next.delete(p) } else next.add(entry.path); return next })
     } })}{entry.directory && opened && <div role="group">{treeRows(entry.path, depth + 1)}</div>}</div>
@@ -514,18 +542,26 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const showTree = split && treeOpen
   const shownTreeWidth = Math.min(Math.max(treeWidth, TREE_MIN), Math.max(TREE_MIN, Math.min(paneWidth * 0.6, paneWidth - PREVIEW_MIN)))
   const toggleTree = () => setTreeOpen((open) => { try { localStorage.setItem(TREE_OPEN_KEY, String(!open)) } catch { /* Ignore unavailable storage. */ } return !open })
+  const dragCleanupRef = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => dragCleanupRef.current?.(), [])
   // Dragging the tree's left edge resizes it; dragging well below the minimum hides it.
   const startTreeResize = (event: React.PointerEvent) => {
     if (event.button !== 0) return
     event.preventDefault()
+    dragCleanupRef.current?.()
     const startX = event.clientX, startWidth = shownTreeWidth
     let next = startWidth
     const move = (e: PointerEvent) => { next = startWidth + startX - e.clientX; setTreeWidth(Math.max(TREE_MIN, next)) }
-    const up = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up)
+      dragCleanupRef.current = undefined
+    }
+    const up = () => {
+      cleanup()
       if (next < TREE_MIN * 0.75) { setTreeWidth(startWidth); toggleTree(); return }
       try { localStorage.setItem(TREE_WIDTH_KEY, String(Math.round(Math.max(TREE_MIN, next)))) } catch { /* Ignore unavailable storage. */ }
     }
+    dragCleanupRef.current = cleanup
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up)
   }
   // Up/Down move between the open menu's items, wrapping at either end.
@@ -544,7 +580,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {selected && !showTree && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size={14} /></button>}
       <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected ?? cwd}>{selected ? <MiddlePath path={selected} crumbs /> : (changes ? <span className="noa-branch">{status?.isGit && <GitBranch size={14} />}{status?.branch || "Changes"}</span> : "Project files")}</span>
       {selected && changes && view === "diff" && selectedChange && count(selectedChange)}
-      {selected && editing && <><button type="button" className={`${button} is-text`} disabled={!!action} onClick={async () => { if (!dirty || (await confirm({ title: "Discard unsaved edits?", description: `Changes to ${selected} have not been saved.`, confirmLabel: "Discard", danger: true }))) { sessionStorage.removeItem(draftKey); setEditing(false) } }}>Cancel</button><button type="button" className={`${button} is-text is-primary`} disabled={!dirty || !!action} onClick={save}>{action === "save" ? "Saving…" : "Save"}</button></>}
+      {selected && editing && <><button type="button" className={`${button} is-text`} disabled={!!action} onClick={async () => { if (!dirty || (await confirm({ title: "Discard unsaved edits?", description: `Changes to ${selected} have not been saved.`, confirmLabel: "Discard", danger: true }))) { removeStorage(draftKey, sessionStorage); setEditing(false) } }}>Cancel</button><button type="button" className={`${button} is-text is-primary`} disabled={!dirty || !!action} onClick={save}>{action === "save" ? "Saving…" : "Save"}</button></>}
       {selected && !editing && view === "file" && current?.kind === "text" && <button type="button" className={button} aria-label="Edit file" title="Edit" onClick={() => { setDraft(current.content ?? ""); setEditing(true) }}><SquarePen size={14} /></button>}
       {/* Claude Code's diff file header: Open file (or back to the diff), then More actions. */}
       {selected && changes && !editing && <button type="button" className={button} aria-label={view === "diff" ? "Open file" : "Show diff"} title={view === "diff" ? "Open file" : "Show diff"} onClick={() => select(selected, view === "diff" ? "file" : "diff")}>{view === "diff" ? <ArrowUpRight size={14} /> : <PlusMinus size={14} />}</button>}
@@ -616,10 +652,12 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     {loading && !current && selected && <p className="noa-panel-empty" role="status">Loading…</p>}
   </>
   const previewBody = current && (editing ? <textarea aria-label="Edit file content" className="noa-file-editor" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} /> : current.kind === "image" ? <div className="noa-image-preview"><img src={current.dataUrl} alt={selected} /></div> : current.kind === "binary" ? <p className="noa-panel-empty">Binary file cannot be previewed</p> : current.truncated ? <p className="noa-panel-empty">Diff too large to display. Open the file in your editor to review it.</p> : <Suspense fallback={<p className="noa-panel-empty">Loading code viewer…</p>}><CodeView focusRequest={lineTarget?.at} focusLine={lineTarget?.line} focusEndLine={lineTarget && "endLine" in lineTarget ? lineTarget.endLine : undefined} gotoRequest={gotoRequest} path={selected!} content={current.content ?? ""} diff={view === "diff"} split={sideBySide && canSplit} wrap={view === "diff" ? wordWrap : codeWrap} wordDiff={wordDiff} hideWhitespace={hideWhitespace} hunkScope={scope !== "all" && !readOnly && !selectedChange?.oldPath && !action ? scope : undefined} onHunkAction={gitAction} fullContent={fullDiff?.key === `${cwd}\0${scope}\0${selected}` ? fullDiff.content : undefined} onNeedFull={view === "diff" && !context ? () => setWantFull(true) : undefined} findRequest={findRequest} onCloseFind={() => setFindRequest(0)} /></Suspense>)
-  const listBody = changes ? !currentStatus ? !statusError && <p className="noa-panel-empty" role="status">Loading changes…</p> : currentStatus.isGit === false ? <div className="noa-panel-empty"><p>This folder is not a Git repository</p><button type="button" className={button} disabled={!!action} onClick={() => gitAction("init")}>Create Git repository</button></div> : <div ref={changeList} role="tree" aria-label="Changed files" className={`noa-file-tree${bareNames ? " is-bare-names" : ""}`} onKeyDown={onTreeKey}>{changeFiles.length ? fileTree ? changedRows(changeTree(changeFiles), "", 0) : [...changeFiles].sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, 0, <MiddlePath path={file.path} />)) : <div className="noa-panel-empty">{!filter && <CheckCircle2 size={20} />}<p>{filter ? "No matching files" : scope === "staged" ? "No staged changes" : scope === "unstaged" ? "No unstaged changes" : readOnly ? "No differences" : "Working tree clean"}</p></div>}</div>
+  const changeFilesTree = useMemo(() => changeTree(changeFiles), [changeFiles])
+  const statusFilesTree = useMemo(() => changeTree(status?.files ?? []), [status?.files])
+  const listBody = changes ? !currentStatus ? !statusError && <p className="noa-panel-empty" role="status">Loading changes…</p> : currentStatus.isGit === false ? <div className="noa-panel-empty"><p>This folder is not a Git repository</p><button type="button" className={button} disabled={!!action} onClick={() => gitAction("init")}>Create Git repository</button></div> : <div ref={changeList} role="tree" aria-label="Changed files" className={`noa-file-tree${bareNames ? " is-bare-names" : ""}`} onKeyDown={onTreeKey}>{changeFiles.length ? fileTree ? changedRows(changeFilesTree, "", 0) : [...changeFiles].sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, 0, <MiddlePath path={file.path} />)) : <div className="noa-panel-empty">{!filter && <CheckCircle2 size={20} />}<p>{filter ? "No matching files" : scope === "staged" ? "No staged changes" : scope === "unstaged" ? "No unstaged changes" : readOnly ? "No differences" : "Working tree clean"}</p></div>}</div>
         : contentMode ? <div role="tree" aria-label="File content matches" className="noa-file-tree" onKeyDown={onTreeKey}>{contentResults}</div>
         : <div role="tree" aria-label="Project files" className="noa-file-tree" onKeyDown={onTreeKey}>{!search && onOpenChanges && status?.isGit && <button type="button" role="treeitem" className="noa-file-row" onClick={() => onOpenChanges()}><span className="noa-file-icon"><ListDetails size={15} /></span><span className="noa-file-name">All changes</span></button>}
-          {sectioned && <>{section("@changed", "Changed files")}{!closed.has("@changed") && <div role="group">{changedRows(changeTree(status!.files))}</div>}
+          {sectioned && <>{section("@changed", "Changed files")}{!closed.has("@changed") && <div role="group">{changedRows(statusFilesTree)}</div>}
           <div className="noa-file-divider" role="none" />{section("@all", "All files")}</>}
           {(search || !closed.has("@all")) && (sectioned ? <div role="group">{treeRows("")}</div> : treeRows(""))}{loading && !tree[""] && <p className="noa-panel-empty" role="status">{search ? "Searching files…" : "Loading directory entries…"}</p>}{!loading && !error && (search ? !matches.length : !tree[""]?.length) && <p className="noa-panel-empty">{search ? "No matching files" : "No files in this folder"}</p>}</div>
   return <div ref={rootRef} className={`noa-workspace-panel${changes ? " is-review" : ""}`}>

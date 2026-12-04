@@ -32,8 +32,11 @@ const RECONNECT_DELAYS = [250, 1000, 2000, 4000]
 const STALL_MS = 5000
 
 // The WebGL renderer draws block and box characters to fill their cells, so pixel art and borders join up;
-// it loads off the startup path, and a terminal without it keeps the DOM renderer.
-const webgl = import("@xterm/addon-webgl").then((module) => module.WebglAddon).catch(() => null)
+// loaded lazily on the first terminal mount rather than on app startup.
+let webglPromise: Promise<typeof import("@xterm/addon-webgl").WebglAddon | null> | undefined
+function loadWebgl() {
+  return (webglPromise ??= import("@xterm/addon-webgl").then((module) => module.WebglAddon).catch(() => null))
+}
 
 // Colours a program picks for another background (or theme) are lifted to a readable contrast.
 const MORE_CONTRAST = typeof matchMedia === "undefined" ? undefined : matchMedia("(prefers-contrast: more)")
@@ -236,6 +239,7 @@ class TerminalSession {
     const socket = new WebSocket(new URL(`/terminal?${params}`, window.location.href).toString().replace(/^http/, "ws"))
     this.socket = socket
     socket.onmessage = (event) => {
+      if (this.closing || this.socket !== socket) return
       let message: { type?: string; data?: string; buffer?: string; shell?: string; code?: number; message?: string }
       try { message = JSON.parse(String(event.data)) } catch { return }
       if (message.type === "attached") {
@@ -266,9 +270,16 @@ class TerminalSession {
     }
   }
 
+  private previewTimer?: ReturnType<typeof setTimeout>
+
   private write(data: string) {
     this.previewOutput = (this.previewOutput + data).slice(-4096)
-    suggestWebUrls(this.cwd, this.previewOutput)
+    if (!this.previewTimer) {
+      this.previewTimer = setTimeout(() => {
+        this.previewTimer = undefined
+        if (!this.closing) suggestWebUrls(this.cwd, this.previewOutput)
+      }, 250)
+    }
     this.pending++
     this.term.write(data, () => {
       this.pending--
@@ -323,7 +334,7 @@ class TerminalSession {
   private async useWebgl() {
     if (this.renderer !== "deferred" || !this.opened || this.host.clientWidth === 0) return
     this.renderer = "webgl"
-    const Addon = await webgl
+    const Addon = await loadWebgl()
     if (this.closing) return
     if (!Addon) {
       this.renderer = "dom"
@@ -350,10 +361,10 @@ class TerminalSession {
     alignCanvas(this.webglCanvas)
   }
 
-  restyle() {
-    this.term.options.theme = terminalTheme()
-    this.term.options.minimumContrastRatio = contrastRatio()
-    Object.assign(this.term.options, terminalFont())
+  restyle(theme = terminalTheme(), font = terminalFont(), contrast = contrastRatio()) {
+    this.term.options.theme = theme
+    this.term.options.minimumContrastRatio = contrast
+    Object.assign(this.term.options, font)
     this.resize()
   }
 
@@ -365,8 +376,15 @@ class TerminalSession {
     this.closing = true
     clearTimeout(this.retry)
     clearTimeout(this.watchdog)
+    clearTimeout(this.previewTimer)
+    this.previewTimer = undefined
     this.send({ type: "close" })
-    this.socket?.close()
+    if (this.socket) {
+      this.socket.onmessage = null
+      this.socket.onclose = null
+      this.socket.close()
+      this.socket = undefined
+    }
     this.term.dispose()
     this.host.remove()
   }
@@ -489,7 +507,13 @@ let restyleFrame = 0
 // Theme and font settings are root CSS variables; every open terminal follows them.
 export function restyleTerminals() {
   cancelAnimationFrame(restyleFrame)
-  restyleFrame = requestAnimationFrame(() => { for (const session of sessions.values()) session.restyle() })
+  restyleFrame = requestAnimationFrame(() => {
+    if (!sessions.size) return
+    const theme = terminalTheme()
+    const font = terminalFont()
+    const contrast = contrastRatio()
+    for (const session of sessions.values()) session.restyle(theme, font, contrast)
+  })
 }
 
 // Colours are written to the root element's style; a system light/dark switch only flips data-theme.

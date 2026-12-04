@@ -220,6 +220,31 @@ export const initialState: AgentState = {
 
 const MAX_LOGS = 50
 
+// Short-circuiting structural equality for history snapshots; avoids allocating megabytes via JSON.stringify.
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const recA = a as Record<string, unknown>
+  const recB = b as Record<string, unknown>
+  const keysA = Object.keys(recA)
+  const keysB = Object.keys(recB)
+  let countA = 0
+  for (const k of keysA) {
+    if (recA[k] === undefined) continue
+    countA++
+    if (!deepEqual(recA[k], recB[k])) return false
+  }
+  let countB = 0
+  for (const k of keysB) if (recB[k] !== undefined) countB++
+  return countA === countB
+}
+
 export function reducer(state: AgentState, action: Action): AgentState {
   switch (action.type) {
     case "context-request": return { ...state, contextLoading: true, contextError: undefined }
@@ -249,8 +274,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
         if (
           turns.length === state.turns.length &&
           tasks.length === state.tasks.length &&
-          JSON.stringify(turns) === JSON.stringify(state.turns) &&
-          JSON.stringify(tasks) === JSON.stringify(state.tasks)
+          deepEqual(turns, state.turns) &&
+          deepEqual(tasks, state.tasks)
         ) {
           return state.historyLoading ? { ...state, historyLoading: false } : state
         }

@@ -110,8 +110,9 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   const socketRef = useRef<WebSocket | null>(null)
   const modeRef = useRef<PermissionMode | undefined>(undefined)
   const pendingRef = useRef(new Map<string, ResponseKind>())
-  const requestsRef = useRef(new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>())
+  const requestsRef = useRef(new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout>; cleanup?: () => void }>())
   const mcpTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mcpClearTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const mcpActionRef = useRef<McpAction | undefined>(undefined)
   // Records how the MCP action ended; a success note fades after a few seconds, an error stays until the next action.
   const finishMcpAction = useCallback((error?: string) => {
@@ -120,7 +121,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     if (!started) return dispatch({ type: "mcp-pending", pending: false })
     const action: McpAction = { ...started, done: true, error }
     dispatch({ type: "mcp-result", action })
-    if (!error) setTimeout(() => dispatch({ type: "mcp-result-clear", action }), 4000)
+    if (mcpClearTimerRef.current) clearTimeout(mcpClearTimerRef.current)
+    if (!error) mcpClearTimerRef.current = setTimeout(() => { mcpClearTimerRef.current = undefined; dispatch({ type: "mcp-result-clear", action }) }, 4000)
   }, [])
   const contextTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const contextRefreshAfterRef = useRef<"summary" | "full" | undefined>(undefined)
@@ -175,20 +177,30 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   // With `expects`, the response is also applied to the state as a `control` call with that kind would be.
   const request = useCallback((request: ControlRequest, { timeoutMs = 60000, signal, expects }: { timeoutMs?: number; signal?: AbortSignal; expects?: ResponseKind } = {}): Promise<any> => new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID()
+    const onAbort = () => cancel(new DOMException("Cancelled", "AbortError"))
+    const cleanup = () => signal?.removeEventListener("abort", onAbort)
     const cancel = (error: Error) => {
       if (!requestsRef.current.has(requestId)) return
       clearTimeout(timer)
+      cleanup()
       requestsRef.current.delete(requestId)
       pendingRef.current.delete(requestId)
       write({ type: "control_cancel_request", request_id: requestId })
       reject(error)
     }
     const timer = setTimeout(() => cancel(new Error("Request timed out. Reconnect before trying again.")), timeoutMs)
-    requestsRef.current.set(requestId, { resolve, reject, timer })
+    requestsRef.current.set(requestId, {
+      resolve: (value) => { cleanup(); resolve(value) },
+      reject: (error) => { cleanup(); reject(error) },
+      timer,
+      cleanup,
+    })
     if (expects) pendingRef.current.set(requestId, expects)
-    signal?.addEventListener("abort", () => cancel(new DOMException("Cancelled", "AbortError")), { once: true })
+    if (signal?.aborted) { cancel(new DOMException("Cancelled", "AbortError")); return }
+    signal?.addEventListener("abort", onAbort, { once: true })
     if (!write({ type: "control_request", request_id: requestId, request })) {
       clearTimeout(timer)
+      cleanup()
       requestsRef.current.delete(requestId)
       pendingRef.current.delete(requestId)
       reject(new Error("Noa is disconnected."))
@@ -256,7 +268,12 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
 
     socket.onmessage = (event) => {
       if (!isCurrent()) return
-      const envelope = JSON.parse(String(event.data)) as Envelope
+      let envelope: Envelope
+      try {
+        envelope = JSON.parse(String(event.data)) as Envelope
+      } catch {
+        return
+      }
       if (envelope.kind === "agent" && envelope.message.type === "stream_event" && envelope.message.event.type === "content_block_delta") {
         const message = envelope.message
         const previous = pendingDeltas[pendingDeltas.length - 1]
@@ -536,6 +553,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       contextTimerRef.current = undefined
       clearTimeout(mcpTimerRef.current)
       mcpTimerRef.current = undefined
+      clearTimeout(mcpClearTimerRef.current)
+      mcpClearTimerRef.current = undefined
       failSends()
       socketRef.current = null
       socket.close()

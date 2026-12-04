@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { deleteImageDraft } from "../agent/imageDrafts"
 import type { AgentState } from "../agent/reducer"
 import { fetchSessions, type ProjectInfo, type SessionSummary } from "../api"
+import { removeStorage } from "../lib/storage"
 
 const SESSION_LIST_LIMIT = 200
 const SESSION_REQUEST_TIMEOUT = 8000
@@ -27,9 +28,10 @@ function sessionUpdateKey(cwd: string, id: string): string {
 
 export function removeSessionBrowserState(cwd: string, id: string): void {
   const draftKey = `noa-agent.draft:${cwd}:${id}`
-  localStorage.removeItem(draftKey)
-  localStorage.removeItem(`${draftKey}:references`)
-  localStorage.removeItem(`noa-agent.bookmarks.v2.${id}`)
+  removeStorage(draftKey)
+  removeStorage(`${draftKey}:references`)
+  removeStorage(`${draftKey}:files`)
+  removeStorage(`noa-agent.bookmarks.v2.${id}`)
   void deleteImageDraft(draftKey).catch(() => {})
 }
 
@@ -64,6 +66,7 @@ export function useSessionSync({
   const connectionRef = useRef(state.connection)
   connectionRef.current = state.connection
   const runsRef = useRef<SessionRun[]>([])
+  const refreshNowRef = useRef<(() => void) | undefined>(undefined)
   const seenSessionUpdatesRef = useRef(new Map<string, number>())
   const pendingSessionReloadRef = useRef<string | undefined>(undefined)
   const localBusySessionRef = useRef<string | undefined>(undefined)
@@ -89,13 +92,19 @@ export function useSessionSync({
     const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT)])
 
     const updateList = (path: string, prev: SidebarSession[], base: SidebarSession[], runs: SessionRun[]) => {
+      const runByKey = new Map<string, SessionRun>()
+      for (const r of runs) if (r.sessionId) runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
+      const visibleIds = new Set<string>()
       const visible = base.filter((session) => !session[RUN_ONLY]).map((session): SidebarSession => {
-        const run = runs.find((r) => r.cwd === (session.cwd ?? path) && r.sessionId === session.id)
+        visibleIds.add(session.id)
+        const run = runByKey.get(sessionUpdateKey(session.cwd ?? path, session.id))
         return { ...session, status: run?.waiting ? "waiting" : run?.busy ? "running" : run?.queued ? "queued" : undefined, waitingFor: run?.waiting ? run.waitingFor : undefined }
       })
+      const prevById = new Map(prev.map((s) => [s.id, s]))
       for (const run of runs) {
-        if (run.cwd !== path || !run.sessionId || visible.some((s) => s.id === run.sessionId)) continue
-        const existing = prev.find((s) => s.id === run.sessionId)
+        if (run.cwd !== path || !run.sessionId || visibleIds.has(run.sessionId)) continue
+        visibleIds.add(run.sessionId)
+        const existing = prevById.get(run.sessionId)
         const now = Date.now()
         visible.unshift({
           [RUN_ONLY]: true,
@@ -204,17 +213,23 @@ export function useSessionSync({
       setSession((current) => current.runtimeId === active.runtimeId ? { cwd: current.cwd, runtimeId: crypto.randomUUID(), key: current.key + 1 } : current)
     }
     const refreshVisible = () => { if (document.visibilityState === "visible") void refresh() }
+    refreshNowRef.current = () => { void refresh() }
     void refresh()
     const timer = setInterval(refreshVisible, 2000)
     window.addEventListener("focus", refreshVisible)
     document.addEventListener("visibilitychange", refreshVisible)
     return () => {
+      refreshNowRef.current = undefined
       controller.abort()
       clearInterval(timer)
       window.removeEventListener("focus", refreshVisible)
       document.removeEventListener("visibilitychange", refreshVisible)
     }
-  }, [projects, refreshTick])
+  }, [projects])
+
+  useEffect(() => {
+    if (refreshTick > 0) refreshNowRef.current?.()
+  }, [refreshTick])
 
   // A finished turn may have created or renamed the current session.
   useEffect(() => {

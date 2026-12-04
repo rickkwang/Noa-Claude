@@ -125,19 +125,45 @@ export const parseInline = (text: string) => createLexer().inlineTokens(text)
 
 export interface MarkdownPrefix { text: string; tokens: Token[] }
 
+const REF_DEF_LINE = /^ {0,3}\[[^\]\n]+\]:/m
+const SAFE_FOLLOWERS = new Set(["heading", "hr", "table", "code", "paragraph", "mathBlock", "detailsBlock"])
+
 // Retain the final two tokens: a paragraph can still become a table or setext heading.
-// Reference-style links can be defined later, so those messages always use the full lexer.
+// Freeze completed prefix tokens even in messages with lists, code, math, or brackets,
+// invalidating only if a reference-link definition appears later or the tail is still open.
 export function parseStreaming(text: string, cache: MarkdownPrefix): Token[] {
-  if (text.split("\n").some(line => line.length > MAX_INLINE_LINE)) return parseBlocks(text)
-  if (/^(?: {0,3}(?:[-+*]|\d+[.)])\s| {0,3}>| {4}|\t)/m.test(text) || /<details\b/i.test(text) || text.includes("\r") || text.includes("$$") || text.includes("\\[") || /\[[^\]\n]+\](?!\()/.test(text)) return parseBlocks(text)
-  if (!text.startsWith(cache.text)) { cache.text = ""; cache.tokens = [] }
+  if (text.includes("\r") || text.split("\n").some(line => line.length > MAX_INLINE_LINE)) return parseBlocks(text)
+  if (!text.startsWith(cache.text) || (cache.text.length > 0 && REF_DEF_LINE.test(text.slice(cache.text.length)))) {
+    cache.text = ""
+    cache.tokens = []
+  }
+  if (REF_DEF_LINE.test(text)) return parseBlocks(text)
   const tail = text.slice(cache.text.length)
   const tokens = parseBlocks(tail)
+  // Catch multiline or escaped reference definitions that the fast single-line regex skips.
+  if (tokens.some(token => token.type === "def")) {
+    cache.text = ""
+    cache.tokens = []
+    return parseBlocks(text)
+  }
   const combined = [...cache.tokens, ...tokens]
-  if (tokens.length > 2) {
-    const stable = tokens.slice(0, -2)
+  // Find the furthest safe cut point at least 2 tokens before the end where the next token cannot extend the previous one.
+  let freezeCount = tokens.length - 2
+  while (freezeCount > 0) {
+    const prev = tokens[freezeCount - 1]!
+    const next = tokens[freezeCount]!
+    const prevOpen = prev.type === "list" || prev.type === "blockquote" || prev.type === "space" || prev.type === "html"
+    if (!prevOpen || SAFE_FOLLOWERS.has(next.type)) break
+    freezeCount--
+  }
+  // Never freeze across an unclosed fenced/math/details block at the tail.
+  if (freezeCount > 0) {
+    const stable = tokens.slice(0, freezeCount)
     const raw = stable.map(token => token.raw).join("")
-    if (tail.startsWith(raw)) { cache.text += raw; cache.tokens.push(...stable) }
+    if (tail.startsWith(raw) && !/<details\b(?![\s\S]*<\/details>)/i.test(raw)) {
+      cache.text += raw
+      cache.tokens.push(...stable)
+    }
   }
   return combined
 }

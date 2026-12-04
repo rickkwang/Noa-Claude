@@ -24,13 +24,10 @@ export function BrowserPanel({ cwd, tab, visible }: { cwd: string; tab: BrowserT
     // A hidden tab, an error or an empty address shows no native view, so it needs no per-frame tracking.
     if (!visible || tab.error || !tab.url) { void preview.command({ action: 'bounds', id: tab.id, rect: null }); return }
     let frame = 0, last = '', modalBlocked = false, popovers: Element[] = [], dirty = true
+    let activeTransitions = 0
     const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
-    // Native views sit above the DOM. Hide them while modal dialogs are open or when a floating menu/popover
-    // actually overlaps the browser bounds. Scanning the whole document every frame costs ~1ms on a long
-    // conversation, so rescan only after the DOM changes.
-    const observer = new MutationObserver(() => { dirty = true })
-    observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'role', 'class', 'style', 'hidden', 'data-settings-open'] })
     const sync = () => {
+      frame = 0
       if (dirty) {
         dirty = false
         modalBlocked = document.documentElement.dataset.settingsOpen === 'true' ||
@@ -44,10 +41,47 @@ export function BrowserPanel({ cwd, tab, visible }: { cwd: string; tab: BrowserT
       const viewport = [window.innerWidth, window.innerHeight]
       const key = JSON.stringify([rect, viewport, window.devicePixelRatio])
       if (key !== last) { last = key; void preview.command({ action: 'bounds', id: tab.id, rect, viewport }) }
-      frame = requestAnimationFrame(sync)
+      // Keep tracking per-frame only while a CSS transition is actively moving/fading layout columns.
+      if (activeTransitions > 0) frame = requestAnimationFrame(sync)
     }
+    const schedule = (markDirty = false) => {
+      if (markDirty) dirty = true
+      if (!frame) frame = requestAnimationFrame(sync)
+    }
+    // Native views sit above the DOM. Re-sync only when layout, viewport, CSS transitions, DPR, or overlays change.
+    const observer = new MutationObserver(() => schedule(true))
+    observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'role', 'class', 'style', 'hidden', 'data-settings-open'] })
+    const resizeObserver = new ResizeObserver(() => schedule(false))
+    resizeObserver.observe(element)
+    const onViewportChange = () => schedule(false)
+    const onTransitionRun = () => { activeTransitions++; schedule(false) }
+    const onTransitionEnd = () => { activeTransitions = Math.max(0, activeTransitions - 1); schedule(true) }
+    let dprQuery: MediaQueryList | undefined
+    const watchDpr = () => {
+      dprQuery?.removeEventListener('change', onDprChange)
+      dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+      dprQuery.addEventListener('change', onDprChange)
+    }
+    const onDprChange = () => { watchDpr(); schedule(false) }
+    watchDpr()
+    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('scroll', onViewportChange, true)
+    document.addEventListener('transitionrun', onTransitionRun, true)
+    document.addEventListener('transitionend', onTransitionEnd, true)
+    document.addEventListener('transitioncancel', onTransitionEnd, true)
     sync()
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); void preview.command({ action: 'bounds', id: tab.id, rect: null }) }
+    return () => {
+      observer.disconnect()
+      resizeObserver.disconnect()
+      dprQuery?.removeEventListener('change', onDprChange)
+      window.removeEventListener('resize', onViewportChange)
+      window.removeEventListener('scroll', onViewportChange, true)
+      document.removeEventListener('transitionrun', onTransitionRun, true)
+      document.removeEventListener('transitionend', onTransitionEnd, true)
+      document.removeEventListener('transitioncancel', onTransitionEnd, true)
+      if (frame) cancelAnimationFrame(frame)
+      void preview.command({ action: 'bounds', id: tab.id, rect: null })
+    }
   }, [tab.id, tab.error, tab.url, visible])
 
   return (

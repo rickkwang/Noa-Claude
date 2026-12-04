@@ -4,19 +4,23 @@ import { parsePatch, diffWordsWithSpace } from "diff"
 import { hideWhitespaceChanges } from "../lib/diffWhitespace"
 import { ChevronDown, ChevronUp, ChevronsUpDown } from "../lib/icons"
 
-const languages: Record<string, string> = { ts: "typescript", tsx: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", py: "python", sh: "bash", zsh: "bash", json: "json", css: "css", html: "xml", svg: "xml", xml: "xml", md: "markdown", yml: "yaml", yaml: "yaml", rs: "rust", go: "go", java: "java", c: "c", h: "c", cpp: "cpp", sql: "sql", swift: "swift" }
+import { highlightLanguageForPath } from "../lib/codeLanguages"
 
 // A fresh innerHTML object makes React re-parse the line on every render; memo skips unchanged lines.
 const CodeHtml = memo(function CodeHtml({ html }: { html: string }) {
   return <code dangerouslySetInnerHTML={{ __html: html }} />
 })
 
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
 // Keep multiline token spans balanced when each source line becomes its own grid row.
 function highlightedLines(content: string, path: string): string[] {
-  const language = languages[path.split(".").pop()?.toLowerCase() ?? ""]
+  const language = highlightLanguageForPath(path)
   const html = language && hljs.getLanguage(language)
     ? hljs.highlight(content, { language, ignoreIllegals: true }).value
-    : content.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    : escapeHtml(content)
   const stack: string[] = [], lines = [""]
   for (const token of html.split(/(<\/?span[^>]*>|\n)/)) {
     if (token === "\n") { lines[lines.length - 1] += "</span>".repeat(stack.length); lines.push(stack.join("")) }
@@ -94,7 +98,7 @@ function toLines(displayed: string[], oldStart: number, newStart: number, path: 
     if (line[0] === "-") return { kind: "remove", text, old: old++, html: before[a++] ?? "" }
     if (line[0] === "+") return { kind: "add", text, next: next++, html: after[b++] ?? "" }
     if (line[0] === " ") { a++; return { kind: "context", text, old: old++, next: next++, html: after[b++] ?? "" } }
-    return { kind: "meta", text, html: text }
+    return { kind: "meta", text, html: escapeHtml(text) }
   })
 }
 
@@ -142,7 +146,8 @@ export default function CodeView({ path, content, diff = false, split = false, w
     if (!diff || !fullContent) return undefined
     try { return parsePatch(fullContent)[0]?.hunks[0] } catch { return undefined }
   }, [diff, fullContent])
-  const fullLines = useMemo(() => fullHunk && Object.keys(reveal).length ? toLines(fullHunk.lines, fullHunk.oldStart, fullHunk.newStart, path) : undefined, [fullHunk, reveal, path])
+  const hasReveal = Object.keys(reveal).length > 0
+  const fullLines = useMemo(() => fullHunk && hasReveal ? toLines(fullHunk.lines, fullHunk.oldStart, fullHunk.newStart, path) : undefined, [fullHunk, hasReveal, path])
   // Separators show what is still hidden; revealed lines join the hunk above (down) or below (up) the gap.
   const hunks = useMemo(() => patchHunks.map((hunk, at) => {
     const size = Math.max(0, hunk.gap.end - hunk.gap.start + 1)
@@ -176,8 +181,17 @@ export default function CodeView({ path, content, diff = false, split = false, w
       return { ...all, [hunk.index]: direction === "down" || hunk.index === TAIL ? { ...state, down: state.down + step } : { ...state, up: state.up + step } }
     })
   }
-  const source = useMemo(() => diff ? [] : highlightedLines(content.split("\n").slice(0, 3000).join("\n"), path), [content, path, diff])
-  const gutter = Math.max(4, ...hunks.flatMap((hunk) => hunk.lines.map((line) => String(Math.max(line.old ?? 0, line.next ?? 0)).length))) + 3
+  const { source, isLargeFile } = useMemo(() => {
+    const splitLines = content.split("\n")
+    return {
+      isLargeFile: splitLines.length > 3000,
+      source: diff ? [] : highlightedLines(splitLines.slice(0, 3000).join("\n"), path),
+    }
+  }, [content, path, diff])
+  const gutter = useMemo(
+    () => Math.max(4, ...hunks.flatMap((hunk) => hunk.lines.map((line) => String(Math.max(line.old ?? 0, line.next ?? 0)).length))) + 3,
+    [hunks],
+  )
   const root = useRef<HTMLDivElement>(null)
   // A "Go to line" jump outranks the last external focus until the next one arrives.
   const [jump, setJump] = useState<{ line: number; at: number }>()
@@ -210,9 +224,18 @@ export default function CodeView({ path, content, diff = false, split = false, w
   useEffect(() => { if (findRequest) openFind() }, [findRequest]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const find = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "f" && root.current?.offsetParent) {
+      const el = root.current
+      if (!el?.offsetParent) return
+      // In split view, only the pane containing the active element (or the only visible CodeView) handles Cmd+F / Ctrl+G.
+      const active = document.activeElement
+      const pane = el.closest("[data-pane]")
+      if (pane && active && !pane.contains(active)) {
+        const visibleViews = [...document.querySelectorAll<HTMLElement>(".noa-code-view")].filter((node) => node.offsetParent)
+        if (visibleViews.length > 1) return
+      }
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === "f") {
         event.preventDefault(); openFind()
-      } else if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code === "KeyG" && root.current?.offsetParent && !diff) {
+      } else if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.code === "KeyG" && !diff) {
         event.preventDefault(); openGoto()
       }
     }
@@ -220,15 +243,23 @@ export default function CodeView({ path, content, diff = false, split = false, w
     return () => document.removeEventListener("keydown", find)
   }, [diff]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (finding) input.current?.focus() }, [finding])
+  const foundRowsRef = useRef<HTMLElement[]>([])
   useEffect(() => {
     const rows = [...(root.current?.querySelectorAll<HTMLElement>(".noa-code-line, .noa-source-line") ?? [])]
-    const found = rows.filter((row) => query && row.querySelector("code")?.textContent?.toLowerCase().includes(query.toLowerCase()))
+    const needle = query.toLowerCase()
+    const found = needle ? rows.filter((row) => row.querySelector("code")?.textContent?.toLowerCase().includes(needle)) : []
     for (const row of rows) { row.removeAttribute("data-search-match"); row.removeAttribute("data-search-current") }
     for (const row of found) row.setAttribute("data-search-match", "true")
-    const current = found[(match % (found.length || 1) + found.length) % (found.length || 1)]
-    if (current) { current.setAttribute("data-search-current", "true"); current.scrollIntoView({ block: "nearest", inline: "nearest" }) }
+    foundRowsRef.current = found
     setMatches(found.length)
-  }, [query, match, finding, source, hunks, split, wrap])
+  }, [query, finding, source, hunks, split, wrap])
+  useEffect(() => {
+    const found = foundRowsRef.current
+    for (const row of found) row.removeAttribute("data-search-current")
+    if (!found.length) return
+    const current = found[(match % found.length + found.length) % found.length]
+    if (current) { current.setAttribute("data-search-current", "true"); current.scrollIntoView({ block: "nearest", inline: "nearest" }) }
+  }, [match, matches, query, finding, source, hunks, split, wrap])
   const cell = (line: Line | undefined, side?: "old" | "next") => (
     <div className={`noa-code-line ${line ? `is-${line.kind}` : "is-empty"}`}>
       <span className="noa-code-number">{side === "old" || !side && line?.kind === "remove" ? line?.old : line?.next}</span>
@@ -252,7 +283,7 @@ export default function CodeView({ path, content, diff = false, split = false, w
         <span aria-live="polite">{gotoInvalid ? `Type a line number from 1 to ${source.length}` : `Line ${referenceLine ?? 1} of ${source.length}`}</span>
         <button type="button" className="noa-panel-button" aria-label="Close go to line bar" onMouseDown={(event) => event.preventDefault()} onClick={closeGoto}>×</button>
       </div>}
-      {content.split("\n").length > 3000 && <p className="noa-panel-notice">Large file: showing up to 3,000 lines. Open the file in your editor to read the remaining lines.</p>}
+      {isLargeFile && <p className="noa-panel-notice">Large file: showing up to 3,000 lines. Open the file in your editor to read the remaining lines.</p>}
       {!diff ? source.map((html, i) => <div className="noa-source-line" data-reference-line={referenceLine && i + 1 >= referenceLine && i + 1 <= (referenceEnd ?? referenceLine) ? "true" : undefined} key={i}><span className="noa-code-number">{i + 1}</span><CodeHtml html={html || " "} /></div>)
         : hunks.length ? <>{hunks.map((hunk) => <section key={hunk.index} className="noa-diff-hunk">{(hunk.hidden > 0 || (hunkScope && hunk.complete)) && <div className="noa-diff-hunk-header">{hunk.hidden > 0 && <span className="noa-hunk-expand">{!hunk.hasAbove || hunk.hidden <= SMALL_GAP ? <button type="button" aria-label="Show unmodified lines" title="Show unmodified lines" onClick={() => expand(hunk, hunk.hidden <= SMALL_GAP ? "all" : "up")}><ChevronsUpDown size={16} /></button> : <><button type="button" aria-label="Show more lines below" title="Show more lines below" onClick={() => expand(hunk, "down")}><ChevronDown size={14} /></button><button type="button" aria-label="Show more lines above" title="Show more lines above" onClick={() => expand(hunk, "up")}><ChevronUp size={14} /></button></>}</span>}<span className="noa-hunk-label">{hunk.hidden > 0 ? `${hunk.hidden} unmodified line${hunk.hidden === 1 ? "" : "s"}` : ""}</span>{hunkScope && hunk.complete && <span className="noa-hunk-actions"><button type="button" className="noa-panel-button" aria-label={`${hunkScope === "staged" ? "Unstage" : "Stage"} hunk ${hunk.index + 1}`} onClick={() => onHunkAction?.(hunkScope === "staged" ? "unstage-hunk" : "stage-hunk", hunk.index)}>{hunkScope === "staged" ? "Unstage hunk" : "Stage hunk"}</button><button type="button" className="noa-panel-button" aria-label={`Revert hunk ${hunk.index + 1}`} onClick={() => onHunkAction?.("revert-hunk", hunk.index)}>Revert hunk</button></span>}</div>}{split && !wrap ? <div className="noa-diff-sides">{(["old", "next"] as const).map((side) => <div className="noa-diff-side" key={side}><div>{hunk.pairs.map((pair, j) => <div key={j}>{cell(pair[side === "old" ? 0 : 1], side)}</div>)}</div></div>)}</div> : split ? hunk.pairs.map(([old, next], j) => <div className="noa-diff-pair" key={j}>{cell(old, "old")}{cell(next, "next")}</div>) : hunk.lines.map((line, j) => <div key={j}>{cell(line)}</div>)}</section>)}{tail && tail.hidden > 0 && <section className="noa-diff-hunk"><div className="noa-diff-hunk-header"><span className="noa-hunk-expand"><button type="button" aria-label="Show more lines below" title="Show more lines below" onClick={() => expand({ index: TAIL, hidden: tail.hidden }, tail.hidden <= SMALL_GAP ? "all" : "down")}>{tail.hidden <= SMALL_GAP ? <ChevronsUpDown size={16} /> : <ChevronDown size={14} />}</button></span><span className="noa-hunk-label">{tail.hidden} unmodified line{tail.hidden === 1 ? "" : "s"}</span></div></section>}</>
         : <p className="noa-panel-empty">{whitespaceOnly ? "Whitespace only" : content.includes("Binary") ? "Binary file changed" : content ? "File mode, rename or other metadata change. No text hunks." : "No changes in this view"}</p>}

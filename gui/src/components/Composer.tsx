@@ -138,11 +138,11 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 // outside the component because the composer remounts when the conversation reloads or the task changes.
 const rewoundDrafts = new Map<string, { key: number; text: string; images: Set<string> }>()
 
+import { readStorage, removeStorage, writeStorage } from "../lib/storage"
+
 function persistDraft({ key, text }: { key: string; text: string }) {
-  try {
-    if (text) localStorage.setItem(key, text)
-    else localStorage.removeItem(key)
-  } catch { /* storage unavailable */ }
+  if (text) writeStorage(key, text)
+  else removeStorage(key)
 }
 
 export const Composer = memo(function Composer({
@@ -344,12 +344,12 @@ export const Composer = memo(function Composer({
     return () => { window.removeEventListener("pagehide", flush); flush() }
   }, [])
   useEffect(() => {
-    if (references.length) localStorage.setItem(`${draftKey}:references`, JSON.stringify(references))
-    else localStorage.removeItem(`${draftKey}:references`)
+    if (references.length) writeStorage(`${draftKey}:references`, JSON.stringify(references))
+    else removeStorage(`${draftKey}:references`)
   }, [references, draftKey])
   useEffect(() => {
-    if (files.length) localStorage.setItem(`${draftKey}:files`, JSON.stringify(files))
-    else localStorage.removeItem(`${draftKey}:files`)
+    if (files.length) writeStorage(`${draftKey}:files`, JSON.stringify(files))
+    else removeStorage(`${draftKey}:files`)
   }, [files, draftKey])
 
   useEffect(() => {
@@ -557,26 +557,31 @@ export const Composer = memo(function Composer({
 
   // Grow the textarea with its content, up to the CSS max-height. Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
+  const syncHeightRef = useRef<() => void>(() => {})
+  syncHeightRef.current = () => {
+    const el = textareaRef.current
+    if (!el) return
+    if (!text) {
+      el.style.height = ""
+      setMultiline(false)
+      return
+    }
+    el.style.height = "auto"
+    const h = el.scrollHeight
+    el.style.height = `${h}px`
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20
+    setMultiline(h > lineHeight * 1.6 + 20)
+  }
+  useEffect(() => {
+    syncHeightRef.current()
+  }, [text])
   useEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    const syncHeight = () => {
-      if (!text) {
-        el.style.height = ""
-        setMultiline(false)
-        return
-      }
-      el.style.height = "auto"
-      const h = el.scrollHeight
-      el.style.height = `${h}px`
-      const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20
-      setMultiline(h > lineHeight * 1.6 + 20)
-    }
-    syncHeight()
-    const observer = new ResizeObserver(syncHeight)
+    const observer = new ResizeObserver(() => syncHeightRef.current())
     observer.observe(el)
     return () => observer.disconnect()
-  }, [text])
+  }, [])
 
   // Typing never waits for the CLI to start; a send made while it is still connecting
   // is held and goes out as soon as the connection is ready.
@@ -601,11 +606,11 @@ export const Composer = memo(function Composer({
   function replaceAcknowledgedText(next: string) {
     const latest = latestDraft.current
     if (!mounted.current || latest.text !== text) {
-      if ((!mounted.current || latest.key !== draftKey) && localStorage.getItem(draftKey) === text) persistDraft({ key: draftKey, text: "" })
+      if ((!mounted.current || latest.key !== draftKey) && readStorage(draftKey) === text) persistDraft({ key: draftKey, text: "" })
       if (pendingDraft.current?.key === draftKey && pendingDraft.current.text === text) pendingDraft.current = null
       return
     }
-    if (latest.key !== draftKey && localStorage.getItem(draftKey) === text) persistDraft({ key: draftKey, text: "" })
+    if (latest.key !== draftKey && readStorage(draftKey) === text) persistDraft({ key: draftKey, text: "" })
     const updated = { key: latest.key, text: next }
     persistDraft(updated)
     pendingDraft.current = updated

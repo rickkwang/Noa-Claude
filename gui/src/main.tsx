@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
+import { ErrorBoundary } from "./components/ErrorBoundary"
 import "./styles/noa.css"
 import { trackScrollActivity } from "./scrollActivity"
 
@@ -11,6 +12,8 @@ trackScrollActivity()
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary title="Noa ran into an unexpected error" fullScreen>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 )

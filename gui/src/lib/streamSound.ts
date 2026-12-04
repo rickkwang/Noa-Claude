@@ -93,10 +93,34 @@ function playNote(ctx: AudioContext, input: GainNode, p: Preset, gap: number) {
   osc.onended = () => { voices--; osc.disconnect(); env.disconnect() }
 }
 
+let idleSuspendTimer: ReturnType<typeof setTimeout> | undefined
+const previewTimers = new Set<ReturnType<typeof setTimeout>>()
+
+function clearPreviewTimers() {
+  for (const timer of previewTimers) clearTimeout(timer)
+  previewTimers.clear()
+}
+
+function scheduleIdleSuspend(current: NonNullable<typeof audio>) {
+  clearTimeout(idleSuspendTimer)
+  idleSuspendTimer = setTimeout(() => {
+    idleSuspendTimer = undefined
+    if (audio === current && current.ctx.state === "running" && voices === 0) {
+      void current.ctx.suspend().catch(() => undefined)
+    }
+  }, 3000)
+}
+
 export function configureStreamSound(next: Settings) {
   settings = next
   // Turning the sound off releases the audio device; switching presets rebuilds the chain.
-  if (audio && (!next.enabled || audio.name !== next.preset)) { void audio.ctx.close(); audio = undefined }
+  if (audio && (!next.enabled || audio.name !== next.preset)) {
+    clearPreviewTimers()
+    clearTimeout(idleSuspendTimer)
+    idleSuspendTimer = undefined
+    void audio.ctx.close()
+    audio = undefined
+  }
   if (audio) audio.input.gain.value = VOLUME * next.volume / 100
 }
 
@@ -104,9 +128,18 @@ function play(gap: number) {
   if (audio === undefined) audio = setup()
   if (!audio) return
   const current = audio
-  // A new context starts suspended; play once it is running rather than dropping the note.
-  if (current.ctx.state === "running") playNote(current.ctx, current.input, current.preset, gap)
-  else current.ctx.resume().then(() => { if (audio === current) playNote(current.ctx, current.input, current.preset, gap) }, () => undefined)
+  // A new or suspended context resumes on demand; suspend again once idle so LFOs don't hold audio hardware.
+  if (current.ctx.state === "running") {
+    playNote(current.ctx, current.input, current.preset, gap)
+    scheduleIdleSuspend(current)
+  } else {
+    current.ctx.resume().then(() => {
+      if (audio === current) {
+        playNote(current.ctx, current.input, current.preset, gap)
+        scheduleIdleSuspend(current)
+      }
+    }, () => undefined)
+  }
 }
 
 // Called on each frame that reveals text, with the current reveal speed.
@@ -116,6 +149,13 @@ export function streamSound(charsPerSecond: number) {
 
 // Five notes 120ms apart with the current preset and volume.
 export function previewStreamSound() {
+  clearPreviewTimers()
   play(0)
-  for (let i = 1; i < 5; i++) setTimeout(() => play(0), i * PREVIEW_GAP_SECONDS * 1000)
+  for (let i = 1; i < 5; i++) {
+    const timer = setTimeout(() => {
+      previewTimers.delete(timer)
+      if (settings.enabled) play(0)
+    }, i * PREVIEW_GAP_SECONDS * 1000)
+    previewTimers.add(timer)
+  }
 }

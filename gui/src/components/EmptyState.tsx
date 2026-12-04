@@ -66,7 +66,7 @@ export function EmptyState({
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
         <div className="flex flex-col items-center gap-1.5">
-          <h1 data-wave-obstacle="14" className="noa-serif relative m-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
+          <h1 className="noa-serif relative m-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
             {personalGreeting()}
           </h1>
           <p className="m-0 text-body text-[var(--text-secondary,#60605E)]">
@@ -115,7 +115,7 @@ export function EmptyState({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto px-6 py-4 text-center font-ui">
-      <h1 data-wave-obstacle="14" className="noa-serif relative mx-0 mb-0 mt-auto shrink-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
+      <h1 className="noa-serif relative mx-0 mb-0 mt-auto shrink-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
         What should we build in{" "}
         <button
           onClick={() => setPickerOpen(true)}

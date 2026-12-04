@@ -1,9 +1,10 @@
-import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import { useAgent } from "../agent/useAgent"
 import { isSubagentTask } from "../agent/reducer"
 import type { TurnDiff, UserContent } from "../agent/protocol"
 import type { ProjectInfo, SessionSummary } from "../api"
 import { useEvent } from "../hooks/useEvent"
+import { useTurnDiffSync } from "../hooks/usePaneHelpers"
 import { openBrowser, projectBrowser } from "../lib/browserTabs"
 import { ListDetails, SidebarClosed, SidebarOpen, X } from "../lib/icons"
 import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, loadPaneSideState, paneRightWidth, savePaneSideState } from "../lib/panePrefs"
@@ -104,6 +105,7 @@ function SplitPaneView({
   const [focusFile, setFocusFile] = useState<{ path: string; at: number; line?: number; endLine?: number }>()
   const [focusTask, setFocusTask] = useState<{ id?: string; key: number }>()
   const [turnDiff, setTurnDiff] = useState<{ diff: TurnDiff; path?: string; key: number }>()
+  const appearanceStyleKey = useMemo(() => JSON.stringify(settings.appearance), [settings.appearance])
   const [reference, setReference] = useState<{ path: string; key: number }>()
   const [quote, setQuote] = useState<{ text: string; key: number }>()
 
@@ -231,26 +233,7 @@ function SplitPaneView({
   useEffect(() => () => abandonSideChat(id), [id])
 
   // Follow live/current turn diff when Changes tab is open.
-  const lastUserIndex = state.turns.reduce((index, turn, i) => (turn.role === "user" ? i : index), -1)
-  let currentTurnDiff: TurnDiff | undefined
-  for (let i = state.turns.length - 1; i > lastUserIndex; i--) {
-    const turn = state.turns[i]
-    if (turn?.role === "assistant" && turn.diff) {
-      currentTurnDiff = turn.diff
-      break
-    }
-  }
-  useEffect(() => {
-    if (!sideState.open || sideState.tab !== "changes") return
-    const diff = state.liveDiff ?? currentTurnDiff
-    if (!diff) return
-    setTurnDiff((current) => {
-      if (!diff.files.length) return current?.diff.turnIndex === diff.turnIndex ? undefined : current
-      if (current && current.diff.turnIndex !== undefined && current.diff.turnIndex !== diff.turnIndex) return current
-      const key = current && current.diff.turnIndex === diff.turnIndex ? current.key : Date.now()
-      return { diff, path: current?.path, key }
-    })
-  }, [state.liveDiff, currentTurnDiff, sideState.open, sideState.tab])
+  useTurnDiffSync({ turns: state.turns, liveDiff: state.liveDiff, rightOpen: sideState.open, rightTab: sideState.tab, setTurnDiff })
 
   // Handle pane-scoped keyboard shortcuts when this pane is focused.
   useEffect(() => {
@@ -562,7 +545,7 @@ function SplitPaneView({
           open={terminalOpen}
           height={terminalHeight}
           available={chatHeight || window.innerHeight}
-          styleKey={JSON.stringify(settings.appearance)}
+          styleKey={appearanceStyleKey}
           focusKey={terminalFocus}
           onHeight={setTerminalHeight}
           onHide={() => setTerminalOpen(false)}
