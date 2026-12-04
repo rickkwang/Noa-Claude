@@ -54,7 +54,7 @@ const server = createServer(async (req, res) => {
     // Main loop: first turn calls WebSearch, second (after its result) ends.
     const toolResultSent = JSON.stringify(body.messages ?? body.input ?? []).includes('Web search results for query');
     const callSearch = !toolResultSent;
-    const searchInput = { query: 'noa fixture', blocked_domains: ['blocked.example'] };
+    const searchInput = { query: 'noa fixture', blocked_domains: ['blocked.example'], recency: 'day', topic: 'news' };
 
     if (url.pathname.endsWith('/responses')) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -182,6 +182,8 @@ try {
         assert.equal(search.length, 1, 'SearXNG was not queried exactly once');
         const q = new URL(search[0].path, 'http://local').searchParams;
         assert.equal(q.get('format'), 'json');
+        assert.equal(q.get('time_range'), 'day');
+        assert.equal(q.get('categories'), 'news');
         assert.ok(q.get('q').includes('noa fixture') && q.get('q').includes('-site:blocked.example'), `query lost the blocked-domain operator: ${q.get('q')}`);
         assert.ok(output.includes('https://docs.allowed.example/page') && output.includes('SNIPPET_ALLOWED_42'), 'hit or snippet missing from the result');
         assert.ok(!active.requests.some(r => r.path.endsWith('/messages')), 'search fell back to the Anthropic transport');
@@ -192,6 +194,7 @@ try {
         // Model discovery GETs (/v1/models, /api/tags) carry no body.
         assert.ok(active.requests.filter(r => r.body.model).every(r => r.path.endsWith('/v1/responses')), 'a model request left the Responses transport');
         assert.ok(JSON.stringify(sub[0].body.input).includes('Do not use sources from: blocked.example'), 'blocked domains not passed as an instruction');
+        assert.ok(JSON.stringify(sub[0].body.input).includes('Focus on news coverage from the past 24 hours.'), 'recency/topic hint not passed to hosted search');
         assert.ok(output.includes('CHATGPT_ANSWER_42'), 'answer text missing');
         assert.ok(output.includes('https://docs.allowed.example/page') && output.includes('Cited Allowed'), 'citation missing');
         const toolResult = readFileSync(join(active.dir, 'stdout.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).find(e => e.tool_use_result?.query);
@@ -202,6 +205,7 @@ try {
         assert.equal(gen[0].path, `${GEMINI_PREFIX}/models/gemini-4-argon:generateContent`);
         assert.equal(gen[0].headers['x-goog-api-key'], 'e2e-gemini-key', 'Gemini credential not sent');
         assert.deepEqual(gen[0].body.tools, [{ google_search: {} }]);
+        assert.ok(JSON.stringify(gen[0].body.contents).includes('Focus on news coverage from the past 24 hours.'), 'recency/topic hint not passed to Gemini search');
         assert.ok(output.includes('GEMINI_ANSWER_42') && output.includes('grounding-api-redirect/ok'), 'grounded answer or source missing');
       }
       assert.equal(active.transportError, undefined);

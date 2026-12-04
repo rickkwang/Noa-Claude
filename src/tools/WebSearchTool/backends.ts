@@ -9,6 +9,50 @@ import {
 
 export type SearchHit = { title: string; url: string; snippet?: string }
 
+export type SearchRecency = 'day' | 'week' | 'month'
+export type SearchTopic = 'general' | 'news'
+
+export type SearchInput = {
+  query: string
+  allowed_domains?: string[]
+  blocked_domains?: string[]
+  recency?: SearchRecency
+  topic?: SearchTopic
+}
+
+const RECENCY_PHRASE: Record<SearchRecency, string> = {
+  day: 'the past 24 hours',
+  week: 'the past week',
+  month: 'the past month',
+}
+
+const BRAVE_FRESHNESS: Record<SearchRecency, string> = {
+  day: 'pd',
+  week: 'pw',
+  month: 'pm',
+}
+
+/**
+ * Natural-language fallback for hosted search routes that do not expose
+ * structured time-range or news-vertical parameters.
+ */
+export function buildSearchScopeHint(input: {
+  recency?: SearchRecency
+  topic?: SearchTopic
+}): string {
+  const { recency, topic } = input
+  if (topic === 'news' && recency) {
+    return `\nFocus on news coverage from ${RECENCY_PHRASE[recency]}.`
+  }
+  if (topic === 'news') {
+    return '\nFocus on recent news coverage.'
+  }
+  if (recency) {
+    return `\nFocus on results from ${RECENCY_PHRASE[recency]}.`
+  }
+  return ''
+}
+
 export type SearchBackendConfig =
   | { backend: 'searxng'; url: string }
   | { backend: 'brave' | 'tavily'; apiKey: string }
@@ -101,10 +145,16 @@ async function fetchJson(
 
 export async function searchWithBackend(
   config: SearchBackendConfig,
-  input: { query: string; allowed_domains?: string[]; blocked_domains?: string[] },
+  input: SearchInput,
   signal: AbortSignal,
 ): Promise<SearchHit[]> {
-  const { query, allowed_domains: allowed, blocked_domains: blocked } = input
+  const {
+    query,
+    allowed_domains: allowed,
+    blocked_domains: blocked,
+    recency,
+    topic,
+  } = input
   let hits: SearchHit[]
   switch (config.backend) {
     case 'searxng': {
@@ -113,6 +163,8 @@ export async function searchWithBackend(
       const url = new URL(root + '/search')
       url.searchParams.set('q', withSiteOperators(query, allowed, blocked))
       url.searchParams.set('format', 'json')
+      if (recency) url.searchParams.set('time_range', recency)
+      if (topic === 'news') url.searchParams.set('categories', 'news')
       const data = await fetchJson(url.toString(), {}, signal, 'SearXNG')
       hits = (data?.results ?? []).map((r: any) => ({
         title: r.title ?? r.url,
@@ -125,6 +177,8 @@ export async function searchWithBackend(
       const url = new URL(BRAVE_URL)
       url.searchParams.set('q', withSiteOperators(query, allowed, blocked))
       url.searchParams.set('count', String(MAX_HITS))
+      if (recency) url.searchParams.set('freshness', BRAVE_FRESHNESS[recency])
+      if (topic === 'news') url.searchParams.set('result_filter', 'news')
       const data = await fetchJson(
         url.toString(),
         {
@@ -136,7 +190,11 @@ export async function searchWithBackend(
         signal,
         'Brave',
       )
-      hits = (data?.web?.results ?? []).map((r: any) => ({
+      const rawResults =
+        topic === 'news' && Array.isArray(data?.news?.results)
+          ? data.news.results
+          : (data?.web?.results ?? [])
+      hits = rawResults.map((r: any) => ({
         title: r.title ?? r.url,
         url: r.url,
         snippet: r.description,
@@ -155,6 +213,8 @@ export async function searchWithBackend(
           body: JSON.stringify({
             query,
             max_results: MAX_HITS,
+            ...(topic && { topic }),
+            ...(recency && { time_range: recency }),
             ...(allowed?.length && { include_domains: allowed }),
             ...(blocked?.length && { exclude_domains: blocked }),
           }),
@@ -187,7 +247,7 @@ function geminiNativeBaseUrl(openaiBaseUrl: string): string {
  * answer text and the web sources it cites.
  */
 export async function searchWithGemini(
-  input: { query: string; allowed_domains?: string[]; blocked_domains?: string[] },
+  input: SearchInput,
   model: string,
   signal: AbortSignal,
 ): Promise<{ text: string; hits: SearchHit[] }> {
@@ -199,6 +259,7 @@ export async function searchWithGemini(
     throw new Error(getGeminiAuthMissingCredentialHint())
   }
   const { query, allowed_domains: allowed, blocked_domains: blocked } = input
+  const scopeHint = buildSearchScopeHint(input)
   const base = geminiNativeBaseUrl(
     process.env.OPENAI_BASE_URL ||
       'https://generativelanguage.googleapis.com/v1beta/openai',
@@ -220,7 +281,7 @@ export async function searchWithGemini(
             role: 'user',
             parts: [
               {
-                text: `Search the web for: ${withSiteOperators(query, allowed, blocked)}`,
+                text: `Search the web for: ${withSiteOperators(query, allowed, blocked)}${scopeHint}`,
               },
             ],
           },

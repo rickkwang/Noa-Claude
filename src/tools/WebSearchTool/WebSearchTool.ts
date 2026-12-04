@@ -30,6 +30,7 @@ import {
   incrementWebSearchCalls,
 } from '../../utils/task/sessionBudget.js'
 import {
+  buildSearchScopeHint,
   filterHitsByDomain,
   getConfiguredSearchBackend,
   searchWithBackend,
@@ -54,6 +55,14 @@ const inputSchema = lazySchema(() =>
       .array(z.string())
       .optional()
       .describe('Never include search results from these domains'),
+    recency: z
+      .enum(['day', 'week', 'month'])
+      .optional()
+      .describe('Restrict results to a recent time window (day, week, or month)'),
+    topic: z
+      .enum(['general', 'news'])
+      .optional()
+      .describe('Use "news" for current events and news coverage, or "general" for standard web search'),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
@@ -386,8 +395,10 @@ export const WebSearchTool = buildTool({
         : input.blocked_domains?.length
           ? `\nDo not use sources from: ${input.blocked_domains.join(', ')}`
           : ''
+    const scopeHint = buildSearchScopeHint(input)
     const userMessage = createUserMessage({
-      content: 'Perform a web search for the query: ' + query + domainHint,
+      content:
+        'Perform a web search for the query: ' + query + domainHint + scopeHint,
     })
     const useHaiku = (false)
 

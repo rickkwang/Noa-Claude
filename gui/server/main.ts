@@ -20,6 +20,7 @@ import { initPersonalCoding } from "./personalCoding"
 import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent } from "./personalAgent"
+import { initPersonalFeeds } from "./personalFeeds"
 import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, personalMainSessionId, resetPersonalMainSession } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
@@ -28,6 +29,7 @@ initPersonalBrowser()
 initPersonalMac()
 initPersonalCoding(REPO_ROOT)
 initPersonalAgent(REPO_ROOT)
+initPersonalFeeds()
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
 

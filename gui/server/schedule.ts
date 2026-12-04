@@ -450,10 +450,12 @@ const TOOLS = [
 
 const PERSONAL_SCHEDULE_PROMPT = `# Personal Scheduled Tasks
 
-You can manage the user's persistent Personal scheduled tasks via the \`noa_schedule\` MCP tools (\`list_scheduled_tasks\`, \`create_scheduled_task\`, \`update_scheduled_task\`, \`delete_scheduled_task\`).
+You can manage the user's persistent Personal scheduled tasks via the \`noa_schedule\` MCP tools (\`list_scheduled_tasks\`, \`get_schedule_runs\`, \`create_scheduled_task\`, \`update_scheduled_task\`, \`delete_scheduled_task\`).
 - Use these tools when the user asks to create, inspect, pause, edit, or delete a recurring or scheduled Personal task.
 - Never use \`CronCreate\`, \`CronList\`, or \`CronDelete\`: those are ephemeral 7-day session timers that do not persist across restarts and do not appear in Noa's Schedule panel.
+- When the user asks whether a scheduled task ran, succeeded, failed, or paused, check \`get_schedule_runs\` before answering.
 - Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt. A run also sees the previous run's final reply, so it can report only what changed.
+- For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a concise summary (3–5 key items) via \`send_to_user\`.
 - For a follow-up you promised ("I'll check on this Friday"), propose a \`once\` task at that time whose prompt says what to check and to tell the user with \`send_to_user\` if anything needs them.
 - A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
 - Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal.`
@@ -498,6 +500,18 @@ const PERSONAL_TOOLS = [
       },
     },
   },
+  {
+    name: "get_schedule_runs",
+    description: "Inspect recent runs of a Personal scheduled task by id or name (state, trigger, timestamps, errors, and auto-pause status).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Task ID (from list_scheduled_tasks)" },
+        name: { type: "string", description: "Task name (if id is omitted)" },
+        limit: { type: "number", description: "Maximum recent runs to return (default 5, max 20)" },
+      },
+    },
+  },
 ]
 
 function findPersonalTask(args: any): ScheduleView {
@@ -529,6 +543,29 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
   if (name === "list_scheduled_tasks") {
     const tasks = listSchedules().filter((t) => isPersonalCwd(t.cwd) === personal)
     return tasks.length ? tasks.map((t) => `- [${t.id}] ${t.name} (${t.summary}${t.enabled ? "" : ", off"})${personal ? "" : ` in ${t.cwd}`}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
+  }
+  if (personal && name === "get_schedule_runs") {
+    const task = findPersonalTask(args)
+    const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit) || 5)))
+    const statusParts = [
+      task.enabled ? "enabled" : task.autoPaused ? "auto-paused" : "disabled",
+      task.summary,
+      ...(task.nextRunAt ? [`next: ${new Date(task.nextRunAt).toISOString()}`] : []),
+      ...(task.unreadRuns ? [`unread: ${task.unreadRuns}`] : []),
+    ]
+    const header = [
+      `${task.name} [${task.id}] (${statusParts.join(" · ")})`,
+      ...(task.lastError ? [`Last error: ${task.lastError}`] : []),
+    ]
+    const runs = (task.runs ?? []).slice(0, limit)
+    if (!runs.length) return [...header, "No runs recorded yet."].join("\n")
+    const lines = runs.map((run) => {
+      const started = new Date(run.startedAt).toISOString()
+      const duration = run.finishedAt ? ` (${Math.max(0, Math.round((run.finishedAt - run.startedAt) / 1000))}s)` : ""
+      const err = run.error ? ` — ${run.error}` : ""
+      return `- ${started} [${run.trigger}] ${run.state}${duration}${err}`
+    })
+    return [...header, ...lines].join("\n")
   }
   if (name === "create_scheduled_task") {
     if (approve) await approveChange(approve, name, "Create this scheduled task?", { name: args.name, content: args.prompt, frequency: describeFrequency(args.frequency), ...(!personal && args.mode !== undefined ? { mode: args.mode } : {}) })
