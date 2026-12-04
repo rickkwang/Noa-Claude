@@ -13,6 +13,7 @@ import {
 import {
   buildResponsesBody,
   collectAnthropicMessage,
+  prefixDigest,
   responsesStreamToAnthropic,
 } from './openaiResponses.js'
 
@@ -748,23 +749,21 @@ class OpenAIShimMessages {
         const isWebSearch = (t: { type?: string }) =>
           typeof t.type === 'string' && t.type.startsWith('web_search_')
         const functionTools = params.tools?.filter(t => !isWebSearch(t))
-        const response = await this._post(
-          '/responses',
-          buildResponsesBody({
-            model: params.model,
-            instructions: convertSystemPrompt(params.system),
-            messages: params.messages,
-            tools: functionTools?.length ? convertTools(functionTools, false) : undefined,
-            webSearch: params.tools?.some(isWebSearch),
-            toolChoice:
-              params.tool_choice !== undefined
-                ? convertToolChoice(params.tool_choice)
-                : undefined,
-            effort: (params.output_config as { effort?: unknown } | undefined)?.effort,
-            promptCacheKey: getSessionId(),
-          }),
-          options,
-        )
+        const body = buildResponsesBody({
+          model: params.model,
+          instructions: convertSystemPrompt(params.system),
+          messages: params.messages,
+          tools: functionTools?.length ? convertTools(functionTools, false) : undefined,
+          webSearch: params.tools?.some(isWebSearch),
+          toolChoice:
+            params.tool_choice !== undefined
+              ? convertToolChoice(params.tool_choice)
+              : undefined,
+          effort: (params.output_config as { effort?: unknown } | undefined)?.effort,
+          promptCacheKey: getSessionId(),
+        })
+        logForDebugging(`[openaiShim] /responses prefix ${prefixDigest(body)}`)
+        const response = await this._post('/responses', body, options)
         // The route only streams; non-streaming callers get the drained stream.
         const stream = new OpenAIShimStream(
           response,

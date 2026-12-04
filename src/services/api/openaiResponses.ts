@@ -2,6 +2,7 @@
 // ChatGPT (plan usage reaches only /v1/responses). That route rejects
 // max_output_tokens, temperature, top_p, metadata and previous_response_id,
 // and requires store:false + stream:true, so none of those are sent.
+import { createHash } from 'crypto'
 
 // Reasoning items are replayed verbatim on later turns so the model keeps its
 // chain of thought across tool calls. They ride in the thinking block's
@@ -126,6 +127,21 @@ export function buildResponsesBody(options: {
       : {}),
     ...(options.promptCacheKey ? { prompt_cache_key: options.promptCacheKey } : {}),
   }
+}
+
+// Fingerprint of the parts of a request that decide whether the provider's
+// prefix cache can hit. Hashed, never spelled out, so a full-context re-bill
+// can be traced to a changed system prompt or tool list without writing
+// conversation text to the debug log.
+export function prefixDigest(body: Record<string, unknown>): string {
+  const hash = (value: unknown): string =>
+    createHash('sha256')
+      .update(JSON.stringify(value) ?? 'undefined')
+      .digest('hex')
+      .slice(0, 12)
+  const tools = Array.isArray(body.tools) ? body.tools : []
+  const input = Array.isArray(body.input) ? body.input : []
+  return `instructions=${hash(body.instructions)}:${JSON.stringify(body.instructions ?? '').length} tools=${tools.length}:${hash(tools)} inputItems=${input.length}`
 }
 
 function convertUsage(usage: Record<string, any> | undefined) {
