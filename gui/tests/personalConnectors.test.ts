@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "../server/personal"
+import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMcpConfigPath, recordPersonalActivity } from "../server/personal"
 import { buildPersonalSystemPrompt, clearPersonalPromptCache, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
@@ -397,7 +397,7 @@ describe("personalConnectors & personalMac", () => {
     const proj = projectDir(dir)
     mkdirSync(proj, { recursive: true })
     const sideId = "11111111-1111-4111-8111-111111111111"
-    const mainId = personalMainSessionId()
+    const currentId = crypto.randomUUID()
     writeFileSync(
       join(proj, `${sideId}.jsonl`),
       [
@@ -405,7 +405,7 @@ describe("personalConnectors & personalMac", () => {
         JSON.stringify({ cwd: dir, type: "assistant", uuid: "a1", parentUuid: "u1", timestamp: "2026-12-01T12:01:00Z", message: { content: [{ type: "text", text: "Let's hike Mount Tam on Saturday morning." }] } }),
       ].join("\n") + "\n",
     )
-    const listing = await searchPersonalChats(mainId, {})
+    const listing = await searchPersonalChats(currentId, {})
     expect(listing).toContain("Plan weekend hike")
     expect(listing).toContain("Mount Tam")
   })
@@ -452,7 +452,7 @@ describe("personalConnectors & personalMac", () => {
     const dir = ensurePersonalWorkspace()
     const proj = projectDir(dir)
     mkdirSync(proj, { recursive: true })
-    const mainId = personalMainSessionId()
+    const currentId = crypto.randomUUID()
     const recentId = "22222222-2222-4222-8222-222222222222"
     const staleId = "33333333-3333-4333-8333-333333333333"
     const nowIso = new Date().toISOString()
@@ -466,11 +466,11 @@ describe("personalConnectors & personalMac", () => {
     writeFileSync(stalePath, `${JSON.stringify({ cwd: dir, type: "user", timestamp: futureIso, message: { content: "Stale-mtime Kyoto itinerary" } })}\n`)
     utimesSync(stalePath, staleDate, staleDate)
 
-    const recentOnly = await searchPersonalChats(mainId, { query: "Kyoto", daysBack: 7, limit: 5 })
+    const recentOnly = await searchPersonalChats(currentId, { query: "Kyoto", daysBack: 7, limit: 5 })
     expect(recentOnly).toContain("Recent Kyoto itinerary")
     expect(recentOnly).not.toContain("Stale-mtime Kyoto itinerary")
 
-    const topOne = await searchPersonalChats(mainId, { query: "Kyoto", limit: 1 })
+    const topOne = await searchPersonalChats(currentId, { query: "Kyoto", limit: 1 })
     expect(topOne).toContain("Recent Kyoto itinerary")
     expect(topOne).not.toContain("Stale-mtime Kyoto itinerary")
   })

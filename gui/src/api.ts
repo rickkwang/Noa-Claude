@@ -38,8 +38,6 @@ export interface SessionSummary {
   cwd?: string
   // The project's coordinator chat, which runs the other sessions as threads.
   coordinator?: boolean
-  // The Personal workspace's canonical main chat.
-  main?: boolean
   // When the coordinator brings this thread back up (epoch ms).
   remindAt?: number
   // When the thread was marked resolved; unset once it runs again.

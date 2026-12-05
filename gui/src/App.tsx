@@ -178,17 +178,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [personalUpdates, setPersonalUpdates] = useState<PersonalUpdate[]>([])
   const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
-  const [personalUpdatesLoaded, setPersonalUpdatesLoaded] = useState(false)
   const startupAlignedRef = useRef(false)
   const refreshPersonalUpdates = useEvent(() => {
     void fetchPersonalUpdates().then((data) => {
       setPersonalUpdates(data.updates)
       setPersonalUpdatesSeenAt(data.lastSeenAt)
       setPersonalUnreadCount(data.unreadCount)
-      setPersonalUpdatesLoaded(true)
-    }, () => {
-      setPersonalUpdatesLoaded(true)
-    })
+    }, () => {})
   })
   useEffect(() => {
     refreshPersonalUpdates()
@@ -374,7 +370,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const { sessionsByProject, setSessionsByProject, loadedProjects, activeSessionRef, seedSessionUpdate, resetSessionTracking, markActiveSessionBusy, expectSessionUpdate } =
     useSessionSync({ projects, refreshTick, setRefreshTick, session, setSession, activeId, state })
 
-  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and smart Personal landing) with the saved appMode.
+  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and the latest Personal chat) with the saved appMode.
   useEffect(() => {
     if (startupAlignedRef.current || !personalProject) return
     if (session.resume) {
@@ -388,8 +384,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }
       return
     }
-    if (!personalUpdatesLoaded || !loadedProjects.has(personalProject.path)) return
+    if (!loadedProjects.has(personalProject.path)) return
     startupAlignedRef.current = true
+    // Unread briefings only badge the sidebar; startup lands on the latest chat rather than pulling the user into Briefings.
     const personalSessions = sessionsByProject[personalProject.path] ?? []
     const recentChat = personalSessions.find((item) => !isRunOnlySession(item))
     if (recentChat) {
@@ -397,10 +394,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     } else {
       setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
     }
-    if (personalUnreadCount > 0 || !recentChat) {
-      setPage("briefings")
-    }
-  }, [personalProject, personalUpdatesLoaded, personalUnreadCount, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
+  }, [personalProject, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -1781,12 +1775,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             const recentChat = (sessionsByProject[targetCwd] ?? []).find(
               (item) => !isRunOnlySession(item),
             )
-            if (personalUnreadCount > 0) {
-              if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
-              else if (recentChat) selectSession(targetCwd, recentChat.id)
-              else newSession(targetCwd)
-              setPage("briefings")
-            } else if (saved && saved.cwd === targetCwd && saved.id) {
+            if (saved && saved.cwd === targetCwd && saved.id) {
               selectSession(saved.cwd, saved.id)
             } else if (recentChat) {
               selectSession(targetCwd, recentChat.id)

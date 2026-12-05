@@ -75,7 +75,7 @@ function retryLater() {
 }
 
 // Compact digest of recent Briefings entries attached to a new Personal chat's first turn so fresh chats keep continuity without mutating the cached system prefix.
-export function formatRecentUpdatesForSideChat(updates: PersonalUpdate[]): string {
+export function formatRecentBriefings(updates: PersonalUpdate[]): string {
   const n = crypto.randomUUID().replaceAll("-", "")
   const lines = updates.map((update) => {
     const when = new Date(update.at).toISOString().slice(0, 16).replace("T", " ")

@@ -12,11 +12,10 @@ import {
   registerSessionToolProvider,
   releaseSessionRuns,
   sendToSession,
-  setPersonalIdleReclaimMsForTest,
   type ScheduledRunEvent,
 } from "../server/agents"
 import { captureTree, createChangeCollector } from "../server/turnDiff"
-import { ensurePersonalWorkspace, personalMainSessionId } from "../server/personal"
+import { ensurePersonalWorkspace } from "../server/personal"
 
 test("queue moves use visible indexes while a message is starting", async () => {
   const run: any = { queue: ["a", "b", "c"].map(id => ({ id, content: id })), startingMessageId: "a", historyReady: Promise.resolve(), clients: new Set(), journal: [] }
@@ -329,120 +328,6 @@ test("idle session transparently respawns with updated tools on next message wit
     detachAgent(ws)
   } finally {
     await releaseSessionRuns(cwd, sessionId)
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test("detached Personal Main chat stays warm during idle grace period and reclaims after expiry", async () => {
-  const prevHome = process.env.CLAUDE_CONFIG_DIR
-  const tmpHome = await mkdtemp(join(tmpdir(), "noa-pa-grace-"))
-  process.env.CLAUDE_CONFIG_DIR = tmpHome
-  setPersonalIdleReclaimMsForTest(40)
-  try {
-    const mainId = personalMainSessionId()
-    let mainKilled = 0
-    const mainSocket: any = { data: {}, send: () => {} }
-    const mainRun: any = {
-      id: "pa-main-fixture",
-      sessionId: mainId,
-      personal: true,
-      clients: new Set([mainSocket]),
-      journal: [],
-      queue: [],
-      waiting: new Map(),
-      activeTasks: new Set(),
-      initializeWaiters: new Map(),
-      busy: false,
-      exited: false,
-      proc: { kill: () => { mainKilled++ } },
-    }
-    mainSocket.data.run = mainRun
-    detachAgent(mainSocket)
-    // Not killed immediately on tab switch.
-    expect(mainKilled).toBe(0)
-    expect(mainRun.idleReclaimTimer).toBeDefined()
-    // Reclaims once the grace window expires with no client attached.
-    await waitFor(() => mainKilled === 1, 1_000)
-    expect(mainRun.idleReclaimTimer).toBeUndefined()
-
-    // A non-Main Personal side chat still reclaims immediately when detached.
-    let sideKilled = 0
-    const sideSocket: any = { data: {}, send: () => {} }
-    const sideRun: any = {
-      id: "pa-side-fixture",
-      sessionId: crypto.randomUUID(),
-      personal: true,
-      clients: new Set([sideSocket]),
-      journal: [],
-      queue: [],
-      waiting: new Map(),
-      activeTasks: new Set(),
-      initializeWaiters: new Map(),
-      busy: false,
-      exited: false,
-      proc: { kill: () => { sideKilled++ } },
-    }
-    sideSocket.data.run = sideRun
-    detachAgent(sideSocket)
-    expect(sideKilled).toBe(1)
-  } finally {
-    setPersonalIdleReclaimMsForTest(undefined)
-    if (prevHome === undefined) delete process.env.CLAUDE_CONFIG_DIR
-    else process.env.CLAUDE_CONFIG_DIR = prevHome
-    await rm(tmpHome, { recursive: true, force: true })
-  }
-})
-
-test("aborted reconnect before historyReady does not leak an idle Personal Main run", async () => {
-  const prevHome = process.env.CLAUDE_CONFIG_DIR
-  const tmpHome = await mkdtemp(join(tmpdir(), "noa-pa-abort-"))
-  const root = await mkdtemp(join(tmpdir(), "noa-pa-root-"))
-  process.env.CLAUDE_CONFIG_DIR = tmpHome
-  setPersonalIdleReclaimMsForTest(40)
-  await writeFile(join(root, "run-noa.js"), `
-    const readline = require("node:readline");
-    const rl = readline.createInterface({ input: process.stdin });
-    rl.on("line", (line) => {
-      const msg = JSON.parse(line);
-      if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
-        console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: msg.request_id, response: {} } }));
-      }
-    });
-  `)
-  const cwd = ensurePersonalWorkspace()
-  const mainId = personalMainSessionId()
-  const received: any[] = []
-  const ws1: any = {
-    readyState: 1,
-    data: { cwd, runtimeId: crypto.randomUUID(), resume: mainId },
-    send: (raw: string) => received.push(JSON.parse(raw)),
-    close: () => {},
-  }
-  try {
-    attachAgent(ws1, root)
-    await waitFor(() => received.some((entry) => entry.kind === "attached"))
-    const run = ws1.data.run
-    detachAgent(ws1)
-    expect(run.exited).toBe(false)
-    expect(run.idleReclaimTimer).toBeDefined()
-
-    // Simulate a second client whose socket is already closed before historyReady resolves.
-    const ws2: any = {
-      readyState: 3,
-      data: { cwd, runtimeId: crypto.randomUUID(), resume: mainId },
-      send: () => {},
-      close: () => {},
-    }
-    attachAgent(ws2, root)
-    expect(ws2.data.run).toBe(run)
-    // Timer stays armed and reaps the idle run after the grace window.
-    await waitFor(() => run.exited === true, 1_500)
-  } finally {
-    setPersonalIdleReclaimMsForTest(undefined)
-    await releaseSessionRuns(cwd, mainId)
-    if (prevHome === undefined) delete process.env.CLAUDE_CONFIG_DIR
-    else process.env.CLAUDE_CONFIG_DIR = prevHome
-    await rm(tmpHome, { recursive: true, force: true })
     await rm(root, { recursive: true, force: true })
   }
 })

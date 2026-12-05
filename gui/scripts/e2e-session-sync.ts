@@ -13,7 +13,7 @@ const temporary = mkdtempSync(join(tmpdir(), "noa-session-sync-e2e-"))
 const cwd = join(temporary, "workspace")
 const otherCwd = join(temporary, "other-workspace")
 const personalCwd = join(temporary, "personal")
-const personalMain = crypto.randomUUID()
+const personalChat = crypto.randomUUID()
 const missingCwd = join(temporary, "missing-workspace")
 const originalConfig = process.env.CLAUDE_CONFIG_DIR
 process.env.CLAUDE_CONFIG_DIR = join(temporary, "config")
@@ -48,13 +48,14 @@ const server = Bun.serve({
       return new Response("ok")
     }
     if (url.pathname === "/api/info") return Response.json({ cwd })
+    // An unread briefing must badge the sidebar without pulling Personal mode into Briefings.
+    if (url.pathname === "/api/personal/updates") return Response.json({ updates: [{ id: "u1", sessionId: personalChat, title: "Latest Personal chat", message: "Unread briefing", at: Date.now() }], lastSeenAt: 0, unreadCount: 1 })
     if (url.pathname === "/api/projects") return Response.json([
       { path: cwd, name: "Sync fixture", sources: [cwd], missing: false },
       { path: otherCwd, name: "Other fixture", sources: [otherCwd], missing: false },
       { path: missingCwd, name: "Missing fixture", sources: [missingCwd], missing: true },
       { path: personalCwd, name: "Personal", kind: "personal", sources: [personalCwd], missing: false },
     ])
-    if (url.pathname === "/api/personal/main-session") return Response.json({ cwd: personalCwd, sessionId: personalMain })
     if (url.pathname === "/fixture/start-unsaved") {
       runningUnsaved = true
       holdHistory = true
@@ -81,7 +82,7 @@ const server = Bun.serve({
         return Response.json({ error: "cwd is not a directory" }, { status: 400 })
       }
       if (url.searchParams.get("cwd") === otherCwd) return Response.json(listSessions(otherCwd))
-      if (url.searchParams.get("cwd") === personalCwd) return Response.json([])
+      if (url.searchParams.get("cwd") === personalCwd) return Response.json([{ id: personalChat, title: "Latest Personal chat", createdAt: 1, updatedAt: 1 }])
       if (holdHistory) await heldHistory.promise
       return unavailable ? Response.json({ error: "Temporarily unavailable" }, { status: 503 }) : Response.json(listSessions(cwd))
     }
@@ -284,18 +285,18 @@ app.whenReady().then(async()=>{
    const mode=label=>document.querySelector('[aria-label="'+label+' Agent"]');
    const pressed=label=>mode(label)?.getAttribute('aria-pressed')==='true';
    mode('Personal').click();
-   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Personal mode opens Main chat');
+   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)}&&document.querySelector('[data-personal-unread-badge]')&&!document.querySelector('[data-personal-briefings-page]'),'Personal mode opens the latest Personal chat, not Briefings, while a briefing is unread');
    document.querySelector('[aria-label="Back"]').click();
    await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back restores Coding mode and session');
    document.querySelector('[aria-label="Forward"]').click();
-   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Forward restores Personal mode and Main chat');
-   const mainRuntime=selection().runtimeId;
+   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)},'Forward restores Personal mode and its chat');
+   const personalRuntime=selection().runtimeId;
    window.verifyFreshPersonalChat=async()=>{
-    await wait(()=>selection()?.cwd===${JSON.stringify(personalCwd)}&&!selection().resume&&selection().runtimeId!==mainRuntime,'Tray opens a new Personal chat');
+    await wait(()=>selection()?.cwd===${JSON.stringify(personalCwd)}&&!selection().resume&&selection().runtimeId!==personalRuntime,'Tray opens a new Personal chat');
     document.querySelector('[aria-label="Back"]').click();
-    await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalMain)},'Back from the new chat restores Main chat');
+    await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)},'Back from the new chat restores the earlier Personal chat');
     document.querySelector('[aria-label="Back"]').click();
-    await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back from Main chat restores Coding');
+    await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back from the Personal chat restores Coding');
    };
    window.readSidebarColors=()=>{
     const sidebar=document.querySelector('.noa-sidebar-surface');
@@ -394,7 +395,7 @@ app.whenReady().then(async()=>{
   assert.ok(checks.fontSmoothing.every((sample: { elements: number }) => sample.elements >= 100))
   delete checks.fontSmoothing
   assert.deepEqual(checks, {
-    created: true, renamed: true, historyReloaded: true, temporaryFailureRetainedList: true, otherProjectUpdated: true, runStatusUpdated: true, deleted: true, browserStateCleared: true, deletionNavigation: true,
+    created: true, renamed: true, historyReloaded: true, temporaryFailureRetainedList: true, otherProjectUpdated: true, runStatusUpdated: true, deleted: true, browserStateCleared: true, deletionNavigation: true, personalHistory: true, trayNewChat: true,
     sidebarColors: {
       light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.85)', actionIcon: 'rgba(45, 45, 43, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.85)', projectIcon: 'rgba(45, 45, 43, 0.85)', heading: 'rgba(45, 45, 43, 0.643)', iconInk: 'rgba(45, 45, 43, 0.796)' },
       dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.85)', actionIcon: 'rgba(249, 249, 247, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.85)', projectIcon: 'rgba(249, 249, 247, 0.85)', heading: 'rgba(249, 249, 247, 0.647)', iconInk: 'rgba(249, 249, 247, 0.81)' },

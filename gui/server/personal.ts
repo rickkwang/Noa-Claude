@@ -55,12 +55,9 @@ function personalStatePath(): string {
   return join(personalDir(), "state.json")
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 // state.json: the provider Personal chats run on, their default model per provider,
 // per-session model overrides, and the read cursor for the persistent Briefings feed.
 type PersonalState = {
-  mainSessionId?: unknown
   models?: Record<string, string>
   sessionModels?: Record<string, string>
   provider?: string
@@ -84,15 +81,6 @@ function writeFileAtomic(path: string, content: string): void {
 
 function writePersonalState(state: PersonalState): void {
   writeFileAtomic(personalStatePath(), JSON.stringify(state, null, 2) + "\n")
-}
-
-export function personalMainSessionId(): string {
-  ensurePersonalWorkspace()
-  const state = readPersonalState()
-  if (typeof state.mainSessionId === "string" && UUID_RE.test(state.mainSessionId)) return state.mainSessionId
-  const id = crypto.randomUUID()
-  writePersonalState({ ...state, mainSessionId: id })
-  return id
 }
 
 // The CLI's id for the Anthropic account in provider lists.
@@ -136,7 +124,7 @@ function activeProviderId(): string {
 }
 
 // Personal chats keep their own model so a switch in a coding chat, which changes the global default,
-// does not move the long Main chat to another model and rebuild its whole prompt cache. Kept per provider,
+// does not move a long Personal chat to another model and rebuild its whole prompt cache. Kept per provider,
 // because a model name only means something on the provider it was picked on.
 export function personalModel(): string | undefined {
   return readPersonalState().models?.[activeProviderId()]
@@ -342,7 +330,7 @@ export function listPersonalActivity(limit = 200): PersonalActivity[] {
   })
 }
 
-// Persistent Updates feed for Personal Main chat (stored independently from LLM transcripts so resetting Main never loses reports).
+// Persistent Briefings feed, stored apart from LLM transcripts so deleting a chat never loses its reports.
 export interface PersonalUpdate {
   id: string
   sessionId: string

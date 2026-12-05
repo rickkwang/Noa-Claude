@@ -393,7 +393,7 @@ try {
     await new Promise(() => {})
   }
   const base = `http://127.0.0.1:${port}`
-  const personal = await (await fetch(`${base}/api/personal/main-session`)).json() as { cwd: string }
+  const personal = { cwd: ((await (await fetch(`${base}/api/projects`)).json()) as { path: string; kind?: string }[]).find((project) => project.kind === "personal")!.path }
   personalCwd = personal.cwd
   const scheduleAction = async (request: object) => {
     const response = await fetch(`${base}/api/schedule`, {

@@ -21,7 +21,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalMainSessionId, personalUpdatesState, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalUpdatesState, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -402,10 +402,6 @@ Bun.serve<BridgeSocketData>({
       markPersonalUpdatesSeen(typeof body.at === "number" && Number.isFinite(body.at) ? body.at : Date.now())
       markPersonalSchedulesSeen()
       return json(briefingsState())
-    }
-    if (url.pathname === "/api/personal/main-session") {
-      if (req.method !== "GET") return json({ error: "Method not allowed" }, 405)
-      return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })
     }
     if (url.pathname === "/ws/host-bridge") {
       if (server.upgrade(req, { data: { kind: "host-bridge" } as HostBridgeSocketData })) return undefined
