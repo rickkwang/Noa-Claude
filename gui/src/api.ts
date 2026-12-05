@@ -354,7 +354,23 @@ export type PersonalConnectorsRequest =
   | { action: "remove-schedule-action"; name: string }
   | { action: "set-tool-action"; name: string; access: "allow" | "ask" | "deny" }
 
+export interface PersonalUpdate {
+  id: string
+  sessionId: string
+  title: string
+  message: string
+  at: number
+}
+
+export interface PersonalUpdatesState {
+  updates: PersonalUpdate[]
+  lastSeenAt: number
+  unreadCount: number
+}
+
 export const fetchPersonalConnectors = () => apiFetch<PersonalConnectorsState>("/api/personal/connectors", undefined, "Could not load connectors")
 export const updatePersonalConnectors = (request: PersonalConnectorsRequest) => apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request))
 export const fetchPersonalMainSession = () => apiFetch<{ cwd: string; sessionId: string }>("/api/personal/main-session", undefined, "Could not load main chat")
 export const resetPersonalMainSession = () => apiFetch<{ cwd: string; sessionId: string }>("/api/personal/main-session", jsonInit({ action: "reset" }))
+export const fetchPersonalUpdates = (limit = 200) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
+export const markPersonalUpdatesSeen = (at?: number) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "mark-seen", ...(at !== undefined && { at }) }))

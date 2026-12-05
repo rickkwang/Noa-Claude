@@ -3,7 +3,26 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
-import { ensurePersonalWorkspace, isPersonalCwd, personalCliSettings, personalMainSessionId, personalMcpConfigPath, personalModel, personalModelFor, personalProvider, recordPersonalActivity, setPersonalModel, setPersonalProvider, type PersonalActivity } from "./personal"
+import {
+  ensurePersonalWorkspace,
+  isPersonalCwd,
+  markPersonalUpdatesConsumed,
+  personalCliSettings,
+  personalMainSessionId,
+  personalMcpConfigPath,
+  personalModel,
+  personalModelFor,
+  personalProvider,
+  personalSessionModel,
+  recentPersonalUpdates,
+  recordPersonalActivity,
+  setPersonalModel,
+  setPersonalProvider,
+  setPersonalSessionModel,
+  unconsumedPersonalUpdates,
+  type PersonalActivity,
+} from "./personal"
+import { formatPendingUpdatesForMain, formatRecentUpdatesForSideChat } from "./personalAgent"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -57,6 +76,8 @@ interface AgentRun {
   cwd: string
   cliRoot?: string
   model?: string
+  // Side-chat model picked before the CLI emitted its session_id, persisted once system:init arrives.
+  pendingPersonalModel?: string
   // The set_provider/provider_delete request in flight, whose success updates the Personal provider/model or drops a coding model override.
   providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; clearPersonalProvider?: boolean }
   outputStyle?: string
@@ -143,7 +164,7 @@ function isRunIdle(run: AgentRun): boolean {
   return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited
 }
 
-function shouldDeferIdleReclaim(run: AgentRun): boolean {
+function isMainPersonalRun(run: AgentRun): boolean {
   return Boolean(run.personal && !run.scheduledRun && run.sessionId && run.sessionId === personalMainSessionId())
 }
 
@@ -193,7 +214,7 @@ function reclaimIfIdle(run: AgentRun): void {
     clearIdleReclaim(run)
     return
   }
-  const delayMs = shouldDeferIdleReclaim(run) ? personalIdleReclaimDelayMs : 0
+  const delayMs = isMainPersonalRun(run) ? personalIdleReclaimDelayMs : 0
   if (delayMs > 0) {
     if (run.idleReclaimTimer) return
     run.idleReclaimTimer = setTimeout(() => {
@@ -494,6 +515,11 @@ async function refreshStaleRun(run: AgentRun): Promise<void> {
   }
 }
 
+function prependPersonalContext(content: QueuedMessage["content"], context: string): QueuedMessage["content"] {
+  if (typeof content === "string") return `${context}\n\n${content}`
+  return [{ type: "text", text: context }, ...content]
+}
+
 async function startNextSerialized(run: AgentRun) {
   if (run.requireInitialization && !run.initialization) return
   if (run.busy || run.scheduledBackgroundPending || run.waiting.size || run.exited || run.restarting || !run.queue.length) return
@@ -534,7 +560,23 @@ async function startNextSerialized(run: AgentRun) {
   run.pendingTimeline = []
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
-  if (!write(run, { type: "user", message: { role: "user", content: next.content }, parent_tool_use_id: null, uuid: next.id, ...(next.synthetic && { isSynthetic: true }) })) {
+  let cliContent = next.content
+  let consumedUpdateAt: number | undefined
+  if (run.personal && !run.scheduledRun && !next.synthetic) {
+    if (isMainPersonalRun(run)) {
+      const pending = unconsumedPersonalUpdates()
+      if (pending.length > 0) {
+        cliContent = prependPersonalContext(next.content, formatPendingUpdatesForMain(pending))
+        consumedUpdateAt = pending[pending.length - 1]!.at
+      }
+    } else if (index === 1 && !(run.history && run.history.length > 0)) {
+      const recent = recentPersonalUpdates()
+      if (recent.length > 0) {
+        cliContent = prependPersonalContext(next.content, formatRecentUpdatesForSideChat(recent))
+      }
+    }
+  }
+  if (!write(run, { type: "user", message: { role: "user", content: cliContent }, parent_tool_use_id: null, uuid: next.id, ...(next.synthetic && { isSynthetic: true }) })) {
     run.queue.unshift(next)
     run.busy = false
     run.turnCounter--
@@ -543,6 +585,7 @@ async function startNextSerialized(run: AgentRun) {
     emit(run, queueEnvelope(run))
     return
   }
+  if (consumedUpdateAt !== undefined) markPersonalUpdatesConsumed(consumedUpdateAt)
   run.scheduledRun?.({ state: "running" })
   emit(run, queueEnvelope(run))
   emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now(), ...(next.synthetic && { synthetic: true }) })
@@ -887,8 +930,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
   const startMode = personalWorkspace ? "acceptEdits" : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
-  // A Personal chat starts on the Personal model, not the global default a coding chat may have changed.
-  const model = opts.model ?? (personalWorkspace ? personalModel() : undefined)
+  // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
+  const model = opts.model ?? (personalWorkspace ? personalSessionModel(targetSessionId) : undefined)
   if (model) args.push("--model", model)
   const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
@@ -1169,7 +1212,13 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )
     }
-    if (message.type === "system" && message.subtype === "init") current.sessionId = message.session_id
+    if (message.type === "system" && message.subtype === "init") {
+      current.sessionId = message.session_id
+      if (current.personal && !isMainPersonalRun(current) && current.pendingPersonalModel && current.sessionId) {
+        setPersonalSessionModel(current.sessionId, current.pendingPersonalModel)
+        current.pendingPersonalModel = undefined
+      }
+    }
     if (message.type === "control_request") setRunWaiting(current, message.request_id, { kind: waitKind(message.request), text: waitText(message.request) })
     if (message.type === "control_cancel_request") {
       setRunWaiting(current, message.request_id, undefined)
@@ -1456,8 +1505,15 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.type === "control_request" && message.request.subtype === "set_model" && typeof (message.request as { model?: unknown }).model === "string") {
       const model = (message.request as { model: string }).model
       if (run.personal) {
-        // Applied to this CLI only: set_model would also save it as the global default coding chats start on.
-        setPersonalModel(model)
+        // Side chats keep per-session model overrides so switching models never invalidates other Personal sessions' caches.
+        // Changing the model in Main chat updates the Personal default model.
+        if (isMainPersonalRun(run)) {
+          setPersonalModel(model)
+        } else if (run.sessionId) {
+          setPersonalSessionModel(run.sessionId, model)
+        } else {
+          run.pendingPersonalModel = model
+        }
         run.model = model === "default" ? undefined : model
         write(run, { type: "control_request", request_id: message.request_id, request: { subtype: "apply_flag_settings", settings: { model: run.model ?? null } } })
         return

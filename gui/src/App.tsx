@@ -23,8 +23,11 @@ import {
   messageCoordinator,
   fetchPersonalMainSession,
   resetPersonalMainSession,
+  fetchPersonalUpdates,
+  markPersonalUpdatesSeen,
   setThreadReminder,
   setThreadResolved,
+  type PersonalUpdate,
   type ProjectInfo,
   type SessionSummary,
 } from "./api"
@@ -38,6 +41,7 @@ import { Composer } from "./components/Composer"
 import { EmptyState } from "./components/EmptyState"
 import { FileDropOverlay } from "./components/FileDropOverlay"
 import { MessageList } from "./components/MessageList"
+import { PersonalUpdatesFeed } from "./components/PersonalUpdatesFeed"
 import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
 import { QueuedMessages } from "./components/QueuedMessages"
@@ -174,13 +178,35 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
   const appMode = personalProject ? (session.cwd === personalProject.path ? "personal" : "coding") : startupMode
   const [personalMainSessionId, setPersonalMainSessionId] = useState<string>()
+  const [personalUpdates, setPersonalUpdates] = useState<PersonalUpdate[]>([])
+  const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
+  const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
+  const [personalUpdatesLoaded, setPersonalUpdatesLoaded] = useState(false)
   const startupAlignedRef = useRef(false)
+  const refreshPersonalUpdates = useEvent(() => {
+    void fetchPersonalUpdates().then((data) => {
+      setPersonalUpdates(data.updates)
+      setPersonalUpdatesSeenAt(data.lastSeenAt)
+      setPersonalUnreadCount(data.unreadCount)
+      setPersonalUpdatesLoaded(true)
+    }, () => {
+      setPersonalUpdatesLoaded(true)
+    })
+  })
   useEffect(() => {
     let stale = false
     void fetchPersonalMainSession().then((info) => {
       if (!stale) setPersonalMainSessionId(info.sessionId)
     }, () => {})
-    return () => { stale = true }
+    refreshPersonalUpdates()
+    const timer = setInterval(refreshPersonalUpdates, 15_000)
+    const onFocus = () => refreshPersonalUpdates()
+    window.addEventListener("focus", onFocus)
+    return () => {
+      stale = true
+      clearInterval(timer)
+      window.removeEventListener("focus", onFocus)
+    }
   }, [])
   useEffect(() => {
     const offBrowser = window.noaDesktop?.preview?.onAgentOpen?.(({ id, cwd: tabCwd, url }) => {
@@ -191,24 +217,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     })
     return () => { offBrowser?.(); offPersonal?.() }
   }, [])
-  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and Personal Main chat) with the saved appMode.
-  useEffect(() => {
-    if (startupAlignedRef.current || !personalProject) return
-    if (session.resume) {
-      startupAlignedRef.current = true
-      return
-    }
-    if (startupMode === "coding") {
-      startupAlignedRef.current = true
-      if (session.cwd === personalProject.path && regularProjects[0]) {
-        setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
-      }
-      return
-    }
-    if (!personalMainSessionId) return
-    startupAlignedRef.current = true
-    setSession({ cwd: personalProject.path, resume: personalMainSessionId, runtimeId: crypto.randomUUID(), key: Date.now() })
-  }, [personalProject, personalMainSessionId, startupMode, session.cwd, session.resume, regularProjects])
   useEffect(() => {
     if (!startupAlignedRef.current) return
     try { localStorage.setItem("noa-agent.appMode", appMode) } catch {}
@@ -373,6 +381,31 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   const { sessionsByProject, setSessionsByProject, loadedProjects, activeSessionRef, seedSessionUpdate, resetSessionTracking, markActiveSessionBusy, expectSessionUpdate } =
     useSessionSync({ projects, refreshTick, setRefreshTick, session, setSession, activeId, state })
+
+  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and smart Personal landing) with the saved appMode.
+  useEffect(() => {
+    if (startupAlignedRef.current || !personalProject) return
+    if (session.resume) {
+      startupAlignedRef.current = true
+      return
+    }
+    if (startupMode === "coding") {
+      startupAlignedRef.current = true
+      if (session.cwd === personalProject.path && regularProjects[0]) {
+        setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
+      }
+      return
+    }
+    if (!personalMainSessionId || !personalUpdatesLoaded || !loadedProjects.has(personalProject.path)) return
+    startupAlignedRef.current = true
+    const personalSessions = sessionsByProject[personalProject.path] ?? []
+    const recentSideChat = personalSessions.find((item) => !isRunOnlySession(item) && !item.main && item.id !== personalMainSessionId)
+    if (personalUnreadCount > 0 || !recentSideChat) {
+      setSession({ cwd: personalProject.path, resume: personalMainSessionId, runtimeId: crypto.randomUUID(), key: Date.now() })
+    } else {
+      setSession({ cwd: personalProject.path, resume: recentSideChat.id, runtimeId: crypto.randomUUID(), key: Date.now() })
+    }
+  }, [personalProject, personalMainSessionId, personalUpdatesLoaded, personalUnreadCount, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -1004,6 +1037,21 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
     selectSession(session.cwd, id)
   })
+  const followUpPersonalUpdate = useEvent((update: PersonalUpdate) => {
+    if (!personalProject) return
+    setPage(undefined)
+    newSession(personalProject.path)
+    const quoted = update.message.split("\n").map((line) => `> ${line}`).join("\n")
+    setPrefill({ text: `Following up on "${update.title}":\n${quoted}\n\n`, key: Date.now() })
+  })
+  const inPersonalMain = appMode === "personal" && !!personalMainSessionId && activeId === personalMainSessionId
+  useEffect(() => {
+    if (!inPersonalMain || personalUnreadCount <= 0) return
+    void markPersonalUpdatesSeen().then((data) => {
+      setPersonalUpdates(data.updates)
+      setPersonalUnreadCount(data.unreadCount)
+    }, () => {})
+  }, [inPersonalMain, personalUnreadCount])
   const activeThread = coordinatorId && !inCoordinator ? sessionsByProject[projectCwd]?.find((item) => item.id === activeId) : undefined
   // Keyed by the titles themselves, so a session list refresh that changes no title keeps the transcript's context stable.
   const threadTitlesKey = inCoordinator ? JSON.stringify((sessionsByProject[projectCwd] ?? []).map((item) => [item.id, item.title])) : ""
@@ -1528,7 +1576,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (!personalProject) return
     void confirm({
       title: "Start a fresh main chat?",
-      description: "Your current main chat will be kept in Side chats so you can still refer back to it.",
+      description: "This clears the Main chat conversation context. Your Updates feed stays intact, and the earlier chat stays in Side chats.",
       confirmLabel: "Start fresh",
       cancelLabel: "Cancel",
     }).then((ok) => {
@@ -1601,6 +1649,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onRevealProject={sidebarRevealProject}
               onOpenCoordinator={sidebarOpenCoordinator}
               personalMainSessionId={personalMainSessionId}
+              personalUnreadCount={personalUnreadCount}
               onOpenMainChat={sidebarOpenMainChat}
               onResetMainChat={sidebarResetMainChat}
               onDeleteSession={sidebarDeleteSession}
@@ -1744,7 +1793,12 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           const saved = lastModeSessionRef.current[next]
           if (next === "personal") {
             const targetCwd = personalProject.path
+            const recentSideChat = (sessionsByProject[targetCwd] ?? []).find(
+              (item) => !isRunOnlySession(item) && !item.main && item.id !== personalMainSessionId,
+            )
             if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
+            else if (personalUnreadCount > 0 && personalMainSessionId) selectSession(targetCwd, personalMainSessionId)
+            else if (recentSideChat) selectSession(targetCwd, recentSideChat.id)
             else if (personalMainSessionId) selectSession(targetCwd, personalMainSessionId)
             else newSession(targetCwd)
           } else {
@@ -1950,6 +2004,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as React.CSSProperties}
           >
             {draggingFiles && <FileDropOverlay />}
+            {inPersonalMain && personalUpdates.length > 0 && hasTurns && (
+              <PersonalUpdatesFeed
+                updates={personalUpdates}
+                lastSeenAt={personalUpdatesSeenAt}
+                readingWidth={readingWidth}
+                compact
+                onOpenThread={openPersonalRelayedThread}
+                onFollowUp={followUpPersonalUpdate}
+              />
+            )}
             {hasTurns ? (
               <HoldWhileResizing held={moving}>
                 <MessageList
@@ -1995,6 +2059,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   transcriptView={transcriptView}
                 />
               </HoldWhileResizing>
+            ) : inPersonalMain && personalUpdates.length > 0 ? (
+              <PersonalUpdatesFeed
+                updates={personalUpdates}
+                lastSeenAt={personalUpdatesSeenAt}
+                readingWidth={readingWidth}
+                onOpenThread={openPersonalRelayedThread}
+                onFollowUp={followUpPersonalUpdate}
+              />
             ) : resumingEmpty ? (
               <div className="flex-1" />
             ) : (

@@ -57,8 +57,16 @@ function personalStatePath(): string {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// state.json: the Main chat's session id, the provider Personal chats run on, and their model per provider.
-type PersonalState = { mainSessionId?: unknown; models?: Record<string, string>; provider?: string }
+// state.json: the Main chat's session id, the provider Personal chats run on, their default model per provider,
+// per-session model overrides for side chats, and read/consumed cursors for the persistent Updates feed.
+type PersonalState = {
+  mainSessionId?: unknown
+  models?: Record<string, string>
+  sessionModels?: Record<string, string>
+  provider?: string
+  lastSeenUpdatesAt?: number
+  lastConsumedUpdateAt?: number
+}
 
 function readPersonalState(): PersonalState {
   try {
@@ -157,6 +165,42 @@ export function setPersonalModel(model: string): void {
   writePersonalState({ ...state, models })
 }
 
+const SESSION_MODEL_KEEP = 200
+
+function sessionModelKey(sessionId: string): string {
+  return `${activeProviderId()}:${sessionId}`
+}
+
+// Per-session, per-provider model override so switching models in a side chat does not invalidate other Personal sessions' caches
+// or leak a model name across providers.
+export function personalSessionModel(sessionId?: string): string | undefined {
+  if (sessionId) {
+    const override = readPersonalState().sessionModels?.[sessionModelKey(sessionId)]
+    if (typeof override === "string" && override.trim()) return override
+  }
+  return personalModel()
+}
+
+export function setPersonalSessionModel(sessionId: string, model: string): void {
+  if (!sessionId) return
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const key = sessionModelKey(sessionId)
+  const next: Record<string, string> = { ...state.sessionModels }
+  if (model === "default") {
+    delete next[key]
+  } else {
+    // Re-insert at the end so eviction trims the oldest overrides first.
+    delete next[key]
+    next[key] = model
+    const keys = Object.keys(next)
+    if (keys.length > SESSION_MODEL_KEEP) {
+      for (const old of keys.slice(0, keys.length - SESSION_MODEL_KEEP)) delete next[old]
+    }
+  }
+  writePersonalState({ ...state, sessionModels: next })
+}
+
 function ensurePersonalMemorySetting(dir: string, memDir: string): void {
   const settingsDir = join(dir, ".noa")
   const settingsPath = join(settingsDir, "settings.local.json")
@@ -227,6 +271,7 @@ export function personalCliSettings(): Record<string, unknown> {
     `/${join(personalDir(), "connectors.json")}`,
     `/${join(personalDir(), "mcp.json")}`,
     `/${join(personalDir(), "activity.jsonl")}`,
+    `/${join(personalDir(), "updates.jsonl")}`,
     `/${join(configHome(), "gui-schedules.json")}`,
   ]
   // Commands do not reach the bridge or anything else served on this machine.
@@ -304,4 +349,79 @@ export function listPersonalActivity(limit = 200): PersonalActivity[] {
   return lines.slice(-limit).reverse().flatMap((line) => {
     try { return [JSON.parse(line) as PersonalActivity] } catch { return [] }
   })
+}
+
+// Persistent Updates feed for Personal Main chat (stored independently from LLM transcripts so resetting Main never loses reports).
+export interface PersonalUpdate {
+  id: string
+  sessionId: string
+  title: string
+  message: string
+  at: number
+}
+
+const UPDATES_KEEP = 500
+const UPDATES_TRIM_INTERVAL = 50
+let updatesWritesSinceTrim = 0
+
+function updatesPath(): string {
+  return join(personalDir(), "updates.jsonl")
+}
+
+export function appendPersonalUpdate(entry: PersonalUpdate): void {
+  try {
+    ensurePersonalWorkspace()
+    const file = updatesPath()
+    appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 })
+    if (++updatesWritesSinceTrim >= UPDATES_TRIM_INTERVAL) {
+      updatesWritesSinceTrim = 0
+      const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
+      if (lines.length > UPDATES_KEEP * 2) writeFileAtomic(file, `${lines.slice(-UPDATES_KEEP).join("\n")}\n`)
+    }
+  } catch (error) {
+    console.error(`Could not record Personal update: ${String(error)}`)
+  }
+}
+
+export function listPersonalUpdates(limit = 200): PersonalUpdate[] {
+  let lines: string[]
+  try { lines = readFileSync(updatesPath(), "utf8").split("\n").filter(Boolean) } catch { return [] }
+  return lines.slice(-limit).flatMap((line) => {
+    try { return [JSON.parse(line) as PersonalUpdate] } catch { return [] }
+  })
+}
+
+export function personalUpdatesState(limit = 200): { updates: PersonalUpdate[]; lastSeenAt: number; unreadCount: number } {
+  const updates = listPersonalUpdates(limit)
+  const rawSeen = readPersonalState().lastSeenUpdatesAt
+  const lastSeenAt = typeof rawSeen === "number" && Number.isFinite(rawSeen) ? rawSeen : 0
+  const unreadCount = updates.filter((item) => item.at > lastSeenAt).length
+  return { updates, lastSeenAt, unreadCount }
+}
+
+export function markPersonalUpdatesSeen(at = Date.now()): void {
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const prev = typeof state.lastSeenUpdatesAt === "number" && Number.isFinite(state.lastSeenUpdatesAt) ? state.lastSeenUpdatesAt : 0
+  if (at <= prev) return
+  writePersonalState({ ...state, lastSeenUpdatesAt: at })
+}
+
+export function unconsumedPersonalUpdates(): PersonalUpdate[] {
+  const rawConsumed = readPersonalState().lastConsumedUpdateAt
+  const lastConsumed = typeof rawConsumed === "number" && Number.isFinite(rawConsumed) ? rawConsumed : 0
+  return listPersonalUpdates(200).filter((item) => item.at > lastConsumed)
+}
+
+export function markPersonalUpdatesConsumed(at: number): void {
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const prev = typeof state.lastConsumedUpdateAt === "number" && Number.isFinite(state.lastConsumedUpdateAt) ? state.lastConsumedUpdateAt : 0
+  if (at <= prev) return
+  writePersonalState({ ...state, lastConsumedUpdateAt: at })
+}
+
+export function recentPersonalUpdates(withinMs = 24 * 3_600_000, limit = 5): PersonalUpdate[] {
+  const cutoff = Date.now() - withinMs
+  return listPersonalUpdates(100).filter((item) => item.at >= cutoff).slice(-limit)
 }

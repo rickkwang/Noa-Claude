@@ -128,6 +128,7 @@ interface SidebarProps {
   onRevealProject: (path: string) => void
   onOpenCoordinator: (path: string) => void
   personalMainSessionId?: string
+  personalUnreadCount?: number
   onOpenMainChat?: () => void
   onResetMainChat?: () => void
   onDeleteSession: (cwd: string, id: string, title: string) => void
@@ -169,6 +170,7 @@ function SidebarView({
   onRevealProject,
   onOpenCoordinator,
   personalMainSessionId,
+  personalUnreadCount = 0,
   onOpenMainChat,
   onResetMainChat,
   onDeleteSession,
@@ -576,21 +578,34 @@ function SidebarView({
                 <MessageCircle size={14} className="shrink-0" />
                 <span className="truncate">Main chat</span>
               </button>
-              {onResetMainChat && (
-                <button
-                  type="button"
-                  title="Main chat options"
-                  aria-label="Main chat options"
-                  aria-haspopup="menu"
-                  aria-expanded={!!mainChatMenu}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    setMainChatMenu((current) => current ? undefined : { anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })
-                  }}
-                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--sidebar-text-muted)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/main:opacity-100 aria-expanded:opacity-100"
-                >
-                  <MoreHorizontal size={14} />
-                </button>
+              {(personalUnreadCount > 0 || onResetMainChat) && (
+                <div className="relative flex h-6 min-w-6 shrink-0 items-center justify-end">
+                  {personalUnreadCount > 0 && !mainChatMenu && (
+                    <span
+                      data-personal-unread-badge=""
+                      className="pointer-events-none rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-px text-[11px] font-medium leading-4 text-[var(--text-secondary)] transition-opacity group-hover/main:opacity-0 group-focus-within/main:opacity-0"
+                    >
+                      {personalUnreadCount > 99 ? "99+" : personalUnreadCount}
+                    </span>
+                  )}
+                  {onResetMainChat && (
+                    <button
+                      type="button"
+                      title="Main chat options"
+                      aria-label="Main chat options"
+                      aria-haspopup="menu"
+                      aria-expanded={!!mainChatMenu}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        const trigger = event.currentTarget
+                        setMainChatMenu((current) => current ? undefined : { anchor: anchorBelow(trigger), trigger })
+                      }}
+                      className="absolute right-0 top-0 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--sidebar-text-muted)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/main:opacity-100 aria-expanded:opacity-100"
+                    >
+                      <MoreHorizontal size={14} />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             {mainChatMenu && onResetMainChat && (

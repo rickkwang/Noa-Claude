@@ -171,7 +171,7 @@ const provider = Bun.serve({
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? vaultWrite ?? personalBash ?? personalWrite ?? signIn ?? (mcp
+    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -662,7 +662,8 @@ try {
   vaultChat.socket.close()
   console.log("PASS Personal has no permission modes; its commands follow Always allow, Ask or Always deny, are logged with the command, and cannot script Mac apps")
 
-  // A side chat reaches the user through the Main chat, where a saved Always allow still applies.
+  // A side chat delivers its update directly to the persistent Main Updates feed (without waking Main's LLM);
+  // when the user later messages Main, pending updates ride along on demand and a saved Always allow still applies.
   const mainSession = (await (await fetch(`${base}/api/personal/main-session`)).json() as { sessionId: string }).sessionId
   const sideChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await sideChat.initialize()
@@ -671,14 +672,29 @@ try {
   await wait(() => sideChat.results().length > sideBefore, "the side chat sends its update")
   const activityLog = async () => await (await fetch(`${base}/api/personal/activity`)).json() as any[]
   assert.equal((await activityLog())[0]?.outcome, "sent")
-  const mainChat = () => connect(crypto.randomUUID(), mainSession, personal.cwd)
-  await wait(() => noteText() === "RELAYED", "the relayed turn's saved write runs without asking", 40000)
-  const main = mainChat()
-  await wait(() => main.events.some(e => (e.kind === "user" || e.kind === "history") && JSON.stringify(e).includes("Routine news")), "the Main chat shows the relayed update")
+  const updatesState = await (await fetch(`${base}/api/personal/updates`)).json() as { updates: { message: string }[]; unreadCount: number }
+  assert.ok(updatesState.updates.some((u) => u.message.includes("Routine news GUI_VAULT_WRITE_RELAYED")), "the update is persisted in the Updates feed")
+  assert.ok(updatesState.unreadCount >= 1, "the Updates feed tracks unread count")
+  const runsBeforeMain = await (await fetch(`${base}/api/runs`)).json() as { sessionId?: string }[]
+  assert.equal(runsBeforeMain.some((r) => r.sessionId === mainSession), false, "delivering an update does not wake the Main chat LLM")
+  const main = connect(crypto.randomUUID(), mainSession, personal.cwd)
+  await main.initialize()
+  const mainBefore = main.results().length
+  main.send({ type: "user", message: { role: "user", content: "Summarize updates" }, parent_tool_use_id: null })
+  await wait(() => noteText() === "RELAYED", "pending updates attach on demand to Main and saved Always allow runs without asking", 40000)
+  await wait(() => main.results().length > mainBefore, "Main finishes replying")
   assert.equal((await activityLog())[0]?.outcome, "auto")
+  const lastUserText = (body: any) => JSON.stringify(body.messages.findLast((m: any) => m.role === "user" && JSON.stringify(m.content).includes("Main question")))
+  const mainSecondBefore = main.results().length
+  const requestsBeforeSecond = personalRequests.length
+  main.send({ type: "user", message: { role: "user", content: "Second Main question" }, parent_tool_use_id: null })
+  await wait(() => main.results().length > mainSecondBefore, "Main answers a second message")
+  const secondTurn = personalRequests.slice(requestsBeforeSecond).find((body) => JSON.stringify(body.messages).includes("Second Main question"))
+  assert.ok(secondTurn, "the second Main message reaches the provider")
+  assert.ok(!lastUserText(secondTurn).includes("personal-updates-context"), "already-attached updates are not attached again")
   main.socket.close()
   sideChat.socket.close()
-  console.log("PASS send_to_user relays into the Main chat, and a saved Always allow still runs there and is logged")
+  console.log("PASS send_to_user persists to the Main Updates feed without waking Main, attaches on demand, and saved Always allow still runs")
 
   const searchChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await searchChat.initialize()
@@ -1617,10 +1633,22 @@ try {
   assert.equal((await fetch(heldUrl, { method: "DELETE" })).status, 200)
   console.log("PASS deleting a task another live Noa process holds is refused until it lets go")
 
-  // Personal chats keep their own model: switching it leaves the global default alone, and a respawned chat keeps it.
+  // Personal Main chat updates the Personal default model (isolated from Coding's global default),
+  // while switching models inside a Side chat stays scoped to that side chat so other sessions keep their caches.
   const globalModel = () => JSON.parse(readFileSync(join(config, "settings.json"), "utf8")).model
   const appliedModel = async (chat: ReturnType<typeof connect>) => (await chat.request({ subtype: "get_settings" })).applied.model
-  const picking = connect(crypto.randomUUID(), undefined, personal.cwd)
+  const sideIsolated = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await sideIsolated.initialize()
+  await sideIsolated.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
+  assert.equal(await appliedModel(sideIsolated), "claude-sonnet-5-5")
+  assert.equal(globalModel(), "claude-haiku-5-5")
+  sideIsolated.socket.close()
+  const unaffectedSide = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await unaffectedSide.initialize()
+  assert.equal(await appliedModel(unaffectedSide), "claude-haiku-5-5")
+  unaffectedSide.socket.close()
+
+  const picking = connect(crypto.randomUUID(), mainSession, personal.cwd)
   await picking.initialize()
   await picking.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
   assert.equal(await appliedModel(picking), "claude-sonnet-5-5")
@@ -1633,18 +1661,21 @@ try {
   pinned.send({ type: "user", message: { role: "user", content: "GUI_PERSONAL_MODEL" }, parent_tool_use_id: null })
   await wait(() => pinned.results().length === 1, "the Personal turn on its own model")
   assert.deepEqual([...new Set(personalRequests.slice(pinnedBefore).map((body) => body.model))], ["claude-sonnet-5-5"])
-  await pinned.request({ subtype: "set_model", model: "default" })
-  assert.equal(await appliedModel(pinned), "claude-haiku-5-5")
-  assert.equal(globalModel(), "claude-haiku-5-5")
   pinned.socket.close()
+  const resetMainModel = connect(crypto.randomUUID(), mainSession, personal.cwd)
+  await resetMainModel.initialize()
+  await resetMainModel.request({ subtype: "set_model", model: "default" })
+  assert.equal(await appliedModel(resetMainModel), "claude-haiku-5-5")
+  assert.equal(globalModel(), "claude-haiku-5-5")
+  resetMainModel.socket.close()
   const following = connect(crypto.randomUUID(), undefined, personal.cwd)
   await following.initialize()
   assert.equal(await appliedModel(following), "claude-haiku-5-5")
   following.socket.close()
-  console.log("PASS a Personal model switch stays out of the global default, survives a respawn, and Default follows the global model again")
+  console.log("PASS side-chat model switches stay per-session, while Main updates the Personal default without touching Coding's global model")
 
-  // Switching provider in a Personal chat brings back the model it last picked on that provider.
-  const switching = connect(crypto.randomUUID(), undefined, personal.cwd)
+  // Switching provider in Personal Main brings back the model it last picked on that provider.
+  const switching = connect(crypto.randomUUID(), mainSession, personal.cwd)
   await switching.initialize()
   const saveProfile = async (name: string) => (await switching.request({ subtype: "provider_save", type: "kimi", name, baseUrl: `http://127.0.0.1:${provider.port}`, apiKey: "fixture", model: `${name}-default` })).providers.find((p: any) => p.name === name).id as string
   const profileA = await saveProfile("fixture-a")

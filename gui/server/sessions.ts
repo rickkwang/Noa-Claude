@@ -241,7 +241,7 @@ function commandLine(text: string): string | undefined {
 function userText(entry: Entry): string | null {
   if (entry.type !== "user" || entry.isMeta || entry.isCompactSummary || entry.isSidechain) return null
   const content = entry.message?.content
-  const text =
+  const raw =
     typeof content === "string"
       ? content
       : Array.isArray(content)
@@ -250,6 +250,7 @@ function userText(entry: Entry): string | null {
             .map((b) => b.text as string)
             .join("\n")
         : ""
+  const text = raw.replace(/^<personal-updates-context nonce="([0-9a-f]+)">[\s\S]*?<\/personal-updates-context nonce="\1">\s*/, "")
   if (!text.trim()) return Array.isArray(content) && content.some((b: any) => b?.type === "image") ? "[Image]" : null
   const command = commandLine(text)
   if (command) return isGuiCommand(command.slice(1).split(/\s/, 1)[0]!) ? null : command

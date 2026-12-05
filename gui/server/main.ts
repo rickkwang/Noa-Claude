@@ -21,14 +21,14 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, personalMainSessionId, resetPersonalMainSession } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalMainSessionId, personalUpdatesState, resetPersonalMainSession } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
 initPersonalBrowser()
 initPersonalMac()
 initPersonalCoding(REPO_ROOT)
-initPersonalAgent(REPO_ROOT)
+initPersonalAgent()
 initPersonalFeeds()
 const DIST_DIR = resolve(import.meta.dir, "../dist")
 const PORT = Number(process.env.NOA_GUI_PORT ?? 8787)
@@ -387,6 +387,17 @@ Bun.serve<BridgeSocketData>({
       return json(result.body, result.status)
     }
     if (url.pathname === "/api/personal/activity") return json(listPersonalActivity())
+    if (url.pathname === "/api/personal/updates") {
+      if (req.method === "GET") {
+        const limit = Number(url.searchParams.get("limit")) || 200
+        return json(personalUpdatesState(Math.min(500, Math.max(1, limit))))
+      }
+      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
+      const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown } | null
+      if (body?.action !== "mark-seen") return json({ error: "Expected action: mark-seen" }, 400)
+      markPersonalUpdatesSeen(typeof body.at === "number" && Number.isFinite(body.at) ? body.at : Date.now())
+      return json(personalUpdatesState())
+    }
     if (url.pathname === "/api/personal/main-session") {
       if (req.method === "GET") {
         return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })
