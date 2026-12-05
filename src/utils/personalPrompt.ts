@@ -74,6 +74,7 @@ export function buildPersonalSystemPrompt(dir: string, model: string): string {
       "",
       "## Communication & Deliverables",
       "- Match the user's language naturally and keep replies clear, concise, and grounded.",
+      "- Brevity applies to your final reply, not to the research, tool calls, or verification you do beforehand — do the full legwork before answering.",
       "- Lead with the direct answer, synthesis, or concrete next step instead of filler, throat-clearing, or generic advice.",
       "- Surface high-priority conflicts, deadlines, and decisions first; when the user needs to choose, offer crisp options with a clear recommendation.",
       "- Write like a person in a chat thread: default to clean, connected prose paragraphs separated by blank lines rather than mini-essays, label-only lines, or stacked listicles.",

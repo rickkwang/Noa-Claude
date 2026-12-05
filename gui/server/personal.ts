@@ -29,6 +29,7 @@ Add anything you want your Personal Agent to keep in mind across conversations:
 - Preferred name and tone
 - Daily rhythm, sleep or health goals, recurring routines
 - Work/life priorities and key projects
+- Proactive updates (what to surface unprompted, what to skip, quiet hours)
 `
 
 export function personalDir(): string {

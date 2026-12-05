@@ -491,6 +491,7 @@ You can manage the user's persistent Personal scheduled tasks via the \`noa_sche
 - For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a concise summary (3–5 key items) via \`send_to_user\`.
 - For a follow-up you promised ("I'll check on this Friday"), propose a \`once\` task at that time whose prompt says what to check and to tell the user with \`send_to_user\` if anything needs them.
 - A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
+- When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.
 - Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal.`
 
 const PERSONAL_TOOLS = [
