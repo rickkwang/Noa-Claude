@@ -45,7 +45,7 @@ Citation guidance:
 
 Usage notes:
   - Domain filtering is supported to include or block specific websites
-  - Pass \`recency\` (\`day\`, \`week\`, or \`month\`) and \`topic: "news"\` when searching for breaking news, daily digests, or recent developments, and avoid putting an exact calendar date in \`query\` when \`recency\` is set so past-24h results are not filtered out
+  - Pass \`recency\` (\`day\`, \`week\`, or \`month\`) and \`topic: "news"\` for breaking news, daily digests, or recent developments, and avoid putting an exact calendar date in \`query\` when \`recency\` is set so past-24h results are not filtered out
 
 Query guidance:
   - The current month is ${currentMonthYear}. Use current-date terms when the user is asking about recent information, current events, release status, or other time-sensitive topics
