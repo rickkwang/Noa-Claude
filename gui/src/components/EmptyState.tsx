@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"
-import { fetchSchedules, type ProjectInfo, type ScheduledTask } from "../api"
-import { ChevronRight, Clock } from "../lib/icons"
+import { useState } from "react"
+import type { PersonalUpdate, ProjectInfo } from "../api"
+import { ChevronRight } from "../lib/icons"
 import type { AppMode } from "./TopBar"
 import { ProjectPicker } from "./ProjectPicker"
 import { StatsPanel } from "./StatsPanel"
@@ -12,11 +12,20 @@ const PERSONAL_PROMPTS = [
   { label: "Weekly reflection", text: "Help me do a quick weekly reflection and set next week's focus." },
 ]
 
-function personalGreeting(): string {
-  const hour = new Date().getHours()
-  if (hour < 12) return "Good morning"
-  if (hour < 18) return "Good afternoon"
-  return "Good evening"
+// A few greetings per part of the day; the pick changes daily, not on every render.
+function personalGreeting(now = new Date()): string {
+  const hour = now.getHours()
+  const weekday = now.toLocaleDateString("en-US", { weekday: "long" })
+  const weekend = now.getDay() === 0 || now.getDay() === 6
+  const options =
+    hour < 5 ? ["Still up?", "Burning the midnight oil", "Late night thoughts?"]
+    : hour < 8 ? ["Early start", "Good morning", "Up with the sun"]
+    : hour < 12 ? (weekend ? ["Good morning", `Happy ${weekday}`, "Slow morning?"] : ["Good morning", "Morning", `Happy ${weekday}`])
+    : hour < 18 ? (weekend ? ["Good afternoon", `Happy ${weekday}`, "Afternoon, at your pace"] : ["Good afternoon", "Afternoon", "How's the day going?"])
+    : hour < 22 ? ["Good evening", "Evening", "How was today?"]
+    : ["Winding down?", "Good evening", "Late evening"]
+  const day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000)
+  return options[day % options.length]!
 }
 
 function relativeTime(ms: number): string {
@@ -27,6 +36,11 @@ function relativeTime(ms: number): string {
   return `${Math.round(mins / 1440)}d ago`
 }
 
+// One-line preview of a briefing: markdown markers dropped, line breaks folded.
+function plainPreview(message: string): string {
+  return message.replace(/[*_`#>]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim()
+}
+
 export function EmptyState({
   cwd,
   projects,
@@ -34,7 +48,10 @@ export function EmptyState({
   onSelectProject,
   onAddProject,
   onQuickPrompt,
-  onOpenSession,
+  briefings = [],
+  briefingsSeenAt = 0,
+  onOpenBriefing,
+  onViewBriefings,
 }: {
   cwd: string
   projects: ProjectInfo[]
@@ -42,26 +59,17 @@ export function EmptyState({
   onSelectProject: (path: string) => void
   onAddProject: () => void
   onQuickPrompt?: (text: string) => void
-  onOpenSession?: (cwd: string, id: string) => void
+  briefings?: PersonalUpdate[]
+  briefingsSeenAt?: number
+  onOpenBriefing?: (sessionId: string) => void
+  onViewBriefings?: () => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [briefings, setBriefings] = useState<ScheduledTask[]>([])
   const project = projects.find((item) => item.path === cwd)
   const isPersonal = appMode === "personal" || project?.kind === "personal"
   const name = project?.name ?? (cwd.split("/").filter(Boolean).pop() ?? cwd)
-  useEffect(() => {
-    if (!isPersonal) return
-    let stale = false
-    void fetchSchedules().then((all) => {
-      if (stale) return
-      const recent = all
-        .filter((task) => task.cwd === cwd && task.lastRunAt && task.lastSessionId)
-        .sort((a, b) => (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0))
-        .slice(0, 3)
-      setBriefings(recent)
-    }, () => {})
-    return () => { stale = true }
-  }, [isPersonal, cwd])
+  const recent = briefings.slice(-3).reverse()
+  const newCount = briefings.filter((update) => update.at > briefingsSeenAt && !update.resolved).length
   if (isPersonal) {
     return (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
@@ -73,41 +81,63 @@ export function EmptyState({
             Your personal space for notes, research, and daily routines.
           </p>
         </div>
-        {onQuickPrompt && (
-          <div className="flex max-w-[520px] flex-wrap items-center justify-center gap-2">
-            {PERSONAL_PROMPTS.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={() => onQuickPrompt(item.text)}
-                className="cursor-pointer rounded-full border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-chat-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong,var(--border-default))] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {briefings.length > 0 && onOpenSession && (
-          <div className="mt-1 flex w-full max-w-[440px] flex-col text-left">
-            <span className="pb-1.5 pl-[13px] text-caption font-medium text-[var(--sidebar-text-muted)]">Recent briefings</span>
-            <div className="flex flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)] p-1">
-              {briefings.map((task, i) => (
-                <div key={task.id} className="flex flex-col">
-                  {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
+        {/* The quick prompts set the column width; the briefings card stretches to it without widening it. */}
+        {(onQuickPrompt || recent.length > 0) && (
+          <div className={`flex ${onQuickPrompt ? "w-fit" : "w-full"} max-w-[520px] flex-col items-stretch gap-5`}>
+            {onQuickPrompt && (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {PERSONAL_PROMPTS.map((item) => (
                   <button
+                    key={item.label}
                     type="button"
-                    onClick={() => onOpenSession(task.cwd, task.lastSessionId!)}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)]"
+                    onClick={() => onQuickPrompt(item.text)}
+                    className="cursor-pointer rounded-full border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-chat-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong,var(--border-default))] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
                   >
-                    <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
-                    <span className="min-w-0 flex-1 truncate text-chat-sm font-medium text-[var(--text-primary)]">{task.name}</span>
-                    {(task.unreadRuns ?? 0) > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
-                    <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(task.lastRunAt!)}</span>
-                    <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                    {item.label}
                   </button>
+                ))}
+              </div>
+            )}
+            {recent.length > 0 && onOpenBriefing && (
+              <div data-empty-briefings="" className="mt-1 flex w-0 min-w-full flex-col text-left">
+                <div className="flex items-baseline justify-between pb-1.5 pl-3 pr-1">
+                  <span className="text-caption font-medium text-[var(--sidebar-text-muted)]">
+                    Briefings{newCount > 0 && <span className="font-normal"> · {newCount} new</span>}
+                  </span>
+                  {onViewBriefings && (
+                    <button
+                      type="button"
+                      onClick={onViewBriefings}
+                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-0.5 text-caption text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      View all
+                      <ChevronRight size={12} className="shrink-0" />
+                    </button>
+                  )}
                 </div>
-              ))}
-            </div>
+                <div className="flex flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)] p-1">
+                  {recent.map((update, i) => {
+                    const unread = update.at > briefingsSeenAt && !update.resolved
+                    return (
+                      <div key={update.id} className="flex flex-col">
+                        {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
+                        <button
+                          type="button"
+                          onClick={() => onOpenBriefing(update.sessionId)}
+                          title={update.message}
+                          className={`relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-2 text-left transition-colors hover:bg-[var(--fill-hover)] ${update.resolved ? "opacity-55" : ""}`}
+                        >
+                          {unread && <span aria-label="Unread" className="absolute left-0.5 size-1.5 rounded-full bg-[var(--accent-color)]" />}
+                          <span className="max-w-[40%] shrink-0 truncate text-chat-sm font-medium text-[var(--text-primary)]">{update.title}</span>
+                          <span className="min-w-0 flex-1 truncate text-chat-sm text-[var(--text-secondary)]">{plainPreview(update.message)}</span>
+                          <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(update.at)}</span>
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

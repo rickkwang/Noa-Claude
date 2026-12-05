@@ -1023,22 +1023,35 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   })
   // Briefings entries link back to the Personal chat, scheduled run, or dispatched Coding thread that sent them.
   const openPersonalRelayedThread = useEvent((id: string) => {
-    setPage(undefined)
     for (const [projCwd, list] of Object.entries(sessionsByProject)) {
       const found = list.find((item) => item.id === id)
       if (found) {
+        setPage(undefined)
         selectSession(found.cwd ?? projCwd, id)
         return
       }
     }
-    selectSession(session.cwd, id)
+    // Guessing a folder for an unknown id opens a task that cannot start, so say why it cannot open instead.
+    const loading = projects.some((project) => !loadedProjects.has(project.path))
+    void confirm(loading
+      ? { title: "Still loading your chats", description: "Try again in a moment.", confirmLabel: "OK", cancelLabel: "Close" }
+      : { title: "This chat is no longer available", description: "The chat, scheduled run or Coding thread that sent this was deleted.", confirmLabel: "OK", cancelLabel: "Close" })
   })
+  // Follow-ups continue in the chat, scheduled run or Coding thread that sent the briefing, where its context lives;
+  // a new Personal chat is only the fallback once that source is gone.
   const followUpPersonalUpdate = useEvent((update: PersonalUpdate) => {
     if (!personalProject) return
     setPage(undefined)
-    newSession(personalProject.path)
     const quoted = update.message.split("\n").map((line) => `> ${line}`).join("\n")
-    setPrefill({ text: `Following up on "${update.title}":\n${quoted}\n\n`, key: Date.now() })
+    const sourceDir = Object.entries(sessionsByProject)
+      .flatMap(([dir, list]) => list.filter((item) => item.id === update.sessionId).map((item) => item.cwd ?? dir))[0]
+    if (sourceDir) {
+      selectSession(sourceDir, update.sessionId)
+      setPrefill({ text: `About this briefing:\n${quoted}\n\n`, key: Date.now() })
+    } else {
+      newSession(personalProject.path)
+      setPrefill({ text: `Following up on "${update.title}":\n${quoted}\n\n`, key: Date.now() })
+    }
   })
   const summarizePersonalUpdates = useEvent((items: PersonalUpdate[]) => {
     if (!personalProject || !items.length) return
@@ -2054,7 +2067,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onSelectProject={(path) => newSession(path)}
                 onAddProject={() => setAddingProject(true)}
                 onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
-                onOpenSession={(dir, id) => selectSession(dir, id)}
+                briefings={personalUpdates}
+                briefingsSeenAt={personalUpdatesSeenAt}
+                onOpenBriefing={openPersonalRelayedThread}
+                onViewBriefings={sidebarOpenBriefings}
               />
             )}
             {/* With a conversation the composer floats over the list:

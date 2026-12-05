@@ -147,6 +147,7 @@ export function BriefingsPage({
                         <button
                           type="button"
                           onClick={() => onFollowUp(update)}
+                          title="Reply in the chat that sent this"
                           className="shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-caption text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
                         >
                           Follow up
