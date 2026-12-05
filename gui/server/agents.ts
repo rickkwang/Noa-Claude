@@ -6,23 +6,20 @@ import { projectAdditionalDirectories } from "./projects"
 import {
   ensurePersonalWorkspace,
   isPersonalCwd,
-  markPersonalUpdatesConsumed,
   personalCliSettings,
   personalMainSessionId,
   personalMcpConfigPath,
   personalModel,
-  personalModelFor,
   personalProvider,
   personalSessionModel,
+  personalSessionModelFor,
   recentPersonalUpdates,
   recordPersonalActivity,
-  setPersonalModel,
   setPersonalProvider,
   setPersonalSessionModel,
-  unconsumedPersonalUpdates,
   type PersonalActivity,
 } from "./personal"
-import { formatPendingUpdatesForMain, formatRecentUpdatesForSideChat } from "./personalAgent"
+import { formatRecentUpdatesForSideChat } from "./personalAgent"
 import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
@@ -561,19 +558,10 @@ async function startNextSerialized(run: AgentRun) {
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
   let cliContent = next.content
-  let consumedUpdateAt: number | undefined
-  if (run.personal && !run.scheduledRun && !next.synthetic) {
-    if (isMainPersonalRun(run)) {
-      const pending = unconsumedPersonalUpdates()
-      if (pending.length > 0) {
-        cliContent = prependPersonalContext(next.content, formatPendingUpdatesForMain(pending))
-        consumedUpdateAt = pending[pending.length - 1]!.at
-      }
-    } else if (index === 1 && !(run.history && run.history.length > 0)) {
-      const recent = recentPersonalUpdates()
-      if (recent.length > 0) {
-        cliContent = prependPersonalContext(next.content, formatRecentUpdatesForSideChat(recent))
-      }
+  if (run.personal && !run.scheduledRun && !next.synthetic && index === 1 && !(run.history && run.history.length > 0)) {
+    const recent = recentPersonalUpdates()
+    if (recent.length > 0) {
+      cliContent = prependPersonalContext(next.content, formatRecentUpdatesForSideChat(recent))
     }
   }
   if (!write(run, { type: "user", message: { role: "user", content: cliContent }, parent_tool_use_id: null, uuid: next.id, ...(next.synthetic && { isSynthetic: true }) })) {
@@ -585,7 +573,6 @@ async function startNextSerialized(run: AgentRun) {
     emit(run, queueEnvelope(run))
     return
   }
-  if (consumedUpdateAt !== undefined) markPersonalUpdatesConsumed(consumedUpdateAt)
   run.scheduledRun?.({ state: "running" })
   emit(run, queueEnvelope(run))
   emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now(), ...(next.synthetic && { synthetic: true }) })
@@ -1214,7 +1201,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     if (message.type === "system" && message.subtype === "init") {
       current.sessionId = message.session_id
-      if (current.personal && !isMainPersonalRun(current) && current.pendingPersonalModel && current.sessionId) {
+      if (current.personal && current.pendingPersonalModel && current.sessionId) {
         setPersonalSessionModel(current.sessionId, current.pendingPersonalModel)
         current.pendingPersonalModel = undefined
       }
@@ -1505,11 +1492,8 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.type === "control_request" && message.request.subtype === "set_model" && typeof (message.request as { model?: unknown }).model === "string") {
       const model = (message.request as { model: string }).model
       if (run.personal) {
-        // Side chats keep per-session model overrides so switching models never invalidates other Personal sessions' caches.
-        // Changing the model in Main chat updates the Personal default model.
-        if (isMainPersonalRun(run)) {
-          setPersonalModel(model)
-        } else if (run.sessionId) {
+        // Every Personal chat keeps its own per-session, per-provider model override so switching models never invalidates other chats' caches.
+        if (run.sessionId) {
           setPersonalSessionModel(run.sessionId, model)
         } else {
           run.pendingPersonalModel = model
@@ -1523,7 +1507,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.type === "control_request" && message.request.subtype === "set_provider") {
       if (run.personal) {
         const providerId = message.request.providerId
-        const nextModel = personalModelFor(providerId)
+        const nextModel = personalSessionModelFor(providerId, run.sessionId)
         run.providerSwitch = { requestId: message.request_id, personalProviderId: providerId, personalModel: nextModel }
         // Switch in-process inside the Personal CLI (no respawn): pin this process only and apply its saved model.
         write(run, {

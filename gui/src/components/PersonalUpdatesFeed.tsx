@@ -1,125 +1,165 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { PersonalUpdate } from "../api"
+import { Markdown } from "./Markdown"
 
-interface PersonalUpdatesFeedProps {
+interface BriefingsPageProps {
   updates: PersonalUpdate[]
   lastSeenAt: number
   readingWidth?: number
-  compact?: boolean
   onOpenThread: (sessionId: string) => void
   onFollowUp: (update: PersonalUpdate) => void
+  onNewChat: () => void
 }
 
-function formatUpdateTime(at: number): string {
+function dayKey(at: number): string {
+  const d = new Date(at)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+function formatDayHeading(at: number): string {
   const date = new Date(at)
   const now = new Date()
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  const hh = String(date.getHours()).padStart(2, "0")
-  const mm = String(date.getMinutes()).padStart(2, "0")
-  if (sameDay) return `${hh}:${mm}`
-  return `${date.getMonth() + 1}/${date.getDate()} ${hh}:${mm}`
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const diffDays = Math.round((today - target) / 86_400_000)
+  if (diffDays === 0) return "Today"
+  if (diffDays === 1) return "Yesterday"
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
-const DEFAULT_VISIBLE = 8
+function formatClock(at: number): string {
+  const d = new Date(at)
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
+}
 
-export function PersonalUpdatesFeed({
+const DEFAULT_VISIBLE = 30
+
+export function BriefingsPage({
   updates,
   lastSeenAt,
   readingWidth,
-  compact = false,
   onOpenThread,
   onFollowUp,
-}: PersonalUpdatesFeedProps) {
-  const [expanded, setExpanded] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  onNewChat,
+}: BriefingsPageProps) {
+  const [showAll, setShowAll] = useState(false)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  // Follow new briefings only while the reader is already at the bottom, so a background refresh never yanks them away from older entries.
+  const stuckRef = useRef(true)
 
-  if (!updates.length) return null
+  const visible = showAll || updates.length <= DEFAULT_VISIBLE ? updates : updates.slice(-DEFAULT_VISIBLE)
+  const hiddenCount = updates.length - visible.length
 
-  const ordered = [...updates].reverse()
-  const visible = expanded ? ordered : ordered.slice(0, DEFAULT_VISIBLE)
-  const hiddenCount = ordered.length - visible.length
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (scroller && stuckRef.current) scroller.scrollTop = scroller.scrollHeight
+  }, [updates.length])
 
   return (
-    <section
-      data-personal-updates-feed=""
-      aria-label="Updates feed"
-      className={compact ? "w-full shrink-0 px-4 pt-3 pb-1" : "flex-1 overflow-y-auto px-4 pt-6 pb-[calc(var(--composer-overlay,8rem)+1.5rem)]"}
+    <div
+      data-personal-briefings-page=""
+      data-personal-chat=""
+      aria-label="Briefings"
+      className="flex h-full flex-col font-ui"
     >
-      <div className="noa-conversation-column mx-auto flex flex-col gap-2" style={readingWidth ? { maxWidth: readingWidth } : undefined}>
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2 text-caption text-[var(--text-tertiary)]">
-            <span className="font-medium text-[var(--text-secondary)]">Updates</span>
-            <span>{updates.length}</span>
-          </div>
-          {compact && (
-            <button
-              type="button"
-              onClick={() => setCollapsed((v) => !v)}
-              className="cursor-pointer rounded px-1.5 py-0.5 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-            >
-              {collapsed ? "Show" : "Hide"}
-            </button>
-          )}
-        </div>
+      {/* Clears the title bar, which shows the page title and its action. */}
+      <div className="h-11 shrink-0" />
 
-        {!collapsed && (
-          <div className={`flex flex-col divide-y divide-[var(--border-subtle,var(--border-default))] rounded-xl border border-[var(--border-default)] bg-[var(--bg-elevated,var(--surface-elevated,transparent))]${compact ? " max-h-[min(40vh,320px)] overflow-y-auto" : ""}`}>
-            {visible.map((update) => {
-              const unread = update.at > lastSeenAt
-              return (
-                <article
-                  key={update.id}
-                  data-personal-update-id={update.id}
-                  className="group flex items-start gap-3 px-3.5 py-2.5 text-[length:var(--font-text-sm-size,13px)] leading-5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      {unread && (
-                        <span
-                          aria-label="Unread"
-                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--text-primary)]"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onOpenThread(update.sessionId)}
-                        className="cursor-pointer truncate font-medium text-[var(--text-primary)] hover:underline"
-                      >
-                        {update.title}
-                      </button>
-                      <span className="text-caption text-[var(--text-tertiary)]">
-                        {formatUpdateTime(update.at)}
-                      </span>
-                    </div>
-                    <p className={`m-0 mt-0.5 whitespace-pre-wrap break-words text-[var(--text-secondary)]${compact ? " line-clamp-3" : ""}`}>
-                      {update.message}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onFollowUp(update)}
-                    className="shrink-0 cursor-pointer rounded-md border border-[var(--border-default)] px-2 py-0.5 text-caption text-[var(--text-secondary)] opacity-80 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100"
-                  >
-                    Follow up
-                  </button>
-                </article>
-              )
-            })}
-            {hiddenCount > 0 && (
+      <div
+        ref={scrollerRef}
+        onScroll={(event) => {
+          const scroller = event.currentTarget
+          stuckRef.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
+        }}
+        className="flex-1 overflow-y-auto px-6 pt-4 pb-6 [scrollbar-gutter:stable_both-edges]"
+      >
+        <div
+          className="noa-conversation-column mx-auto flex flex-col"
+          style={readingWidth ? { maxWidth: readingWidth } : undefined}
+        >
+          {updates.length === 0 ? (
+            <div className="flex min-h-[50vh] flex-col items-center justify-center pt-10 text-center">
+              <p className="m-0 text-[length:var(--font-text-md-size,15px)] font-medium text-[var(--text-primary)]">
+                All quiet so far.
+              </p>
+              <p className="m-0 mt-1.5 max-w-sm text-body text-[var(--text-tertiary)]">
+                Updates from scheduled tasks and background runs will land here as messages.
+              </p>
               <button
                 type="button"
-                onClick={() => setExpanded(true)}
-                className="w-full cursor-pointer px-3.5 py-2 text-left text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                onClick={onNewChat}
+                className="noa-press mt-5 cursor-pointer rounded-full border border-[var(--border-default)] bg-transparent px-4 py-1.5 text-body text-[var(--text-primary)] hover:bg-[var(--fill-hover)]"
               >
-                Show {hiddenCount} earlier {hiddenCount === 1 ? "update" : "updates"}
+                New chat
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4 pb-6">
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll(true)}
+                  className="mx-auto cursor-pointer rounded-full px-3 py-1 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                >
+                  Show {hiddenCount} earlier {hiddenCount === 1 ? "message" : "messages"}
+                </button>
+              )}
+
+              {visible.map((update, index) => {
+                const prev = index > 0 ? visible[index - 1] : undefined
+                const showDay = !prev || dayKey(prev.at) !== dayKey(update.at)
+                const unread = update.at > lastSeenAt && !update.resolved
+                return (
+                  <div key={update.id} className="flex flex-col">
+                    {showDay && (
+                      <div className={`${index === 0 ? "mb-2 mt-1" : "mb-2 mt-4"} text-center text-caption text-[var(--text-tertiary)]`}>
+                        {formatDayHeading(update.at)}
+                      </div>
+                    )}
+                    <article
+                      data-personal-update-id={update.id}
+                      data-resolved={update.resolved ? "" : undefined}
+                      className={`group flex flex-col gap-1 ${update.resolved ? "opacity-55" : ""}`}
+                    >
+                      <div className="relative flex items-center gap-2 pl-[15px] text-caption text-[var(--text-tertiary)]">
+                        {unread && (
+                          <span
+                            aria-label="Unread"
+                            className="absolute left-1 inline-block h-1.5 w-1.5 rounded-full bg-[var(--accent-color,var(--text-secondary))] opacity-70"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onOpenThread(update.sessionId)}
+                          title="Open the chat that sent this"
+                          className="cursor-pointer truncate font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"
+                        >
+                          {update.title}
+                        </button>
+                        <span className="shrink-0 tabular-nums">{formatClock(update.at)}</span>
+                        {update.resolved && <span className="shrink-0">· Handled</span>}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="noa-personal-received noa-selectable max-w-[min(85%,calc(100%-84px))] text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)] text-[var(--text-primary)] [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0.5">
+                          <Markdown text={update.message} />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onFollowUp(update)}
+                          className="shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-caption text-[var(--text-tertiary)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
+                        >
+                          Follow up
+                        </button>
+                      </div>
+                    </article>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
-    </section>
+    </div>
   )
 }

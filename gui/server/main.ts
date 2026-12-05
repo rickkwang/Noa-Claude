@@ -10,7 +10,7 @@ import { memoryRequest } from "./memory"
 import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
-import { initSchedule, listSchedules, scheduleAction } from "./schedule"
+import { initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
 import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
@@ -21,7 +21,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalMainSessionId, personalUpdatesState, resetPersonalMainSession } from "./personal"
+import { ensurePersonalWorkspace, isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalMainSessionId, personalUpdatesState, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -163,21 +163,28 @@ cwdRoutes["/terminal"] = {
   },
 }
 
+// A waiting briefing is resolved once its run no longer waits or the same run has posted since; resolved ones never count as unread.
+function briefingsState(limit?: number) {
+  const state = personalUpdatesState(limit)
+  const waiting = new Set(listAgentRuns().filter((run) => run.waiting && run.sessionId).map((run) => run.sessionId))
+  const latest = new Map(state.updates.map((update) => [update.sessionId, update.id]))
+  const updates = state.updates.map((update): PersonalUpdate & { resolved?: boolean } =>
+    update.waiting ? { ...update, resolved: !waiting.has(update.sessionId) || latest.get(update.sessionId) !== update.id } : update)
+  return { ...state, updates, unreadCount: updates.filter((update) => update.at > state.lastSeenAt && !update.resolved).length }
+}
+
 cwdRoutes["/api/sessions"] = {
   methods: ["GET"],
   async handler({ cwd }) {
     // Sessions started in the project's worktrees are listed with it, tagged with the folder they run in.
     const worktrees = await projectWorktrees(cwd)
     const coordinator = coordinatorSession(cwd)
-    const mainPersonal = isPersonalCwd(cwd) ? personalMainSessionId() : undefined
     const remindAt = reminders(cwd)
     const sessions = [
       ...listSessions(cwd).map((session) =>
         session.id === coordinator
           ? { ...session, title: "Coordinator", coordinator: true }
-          : session.id === mainPersonal
-            ? { ...session, title: "Main chat", main: true }
-            : session,
+          : session,
       ),
       ...worktrees.flatMap((path) => listSessions(path).map((session) => ({ ...session, cwd: path }))),
     ]
@@ -275,9 +282,6 @@ async function sessionRequest(req: Request, cwd: string, id: string): Promise<Re
     }
   }
   if (req.method === "DELETE") {
-    if (isPersonalCwd(cwd) && id === personalMainSessionId()) {
-      return json({ error: "Cannot delete the active main chat. Start a fresh main chat first." }, 409)
-    }
     if (externalHolder(id)) return json({ error: "This task is open in another Noa process. Close it there before deleting it." }, 409)
     if (!await releaseSessionRuns(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
     try {
@@ -390,27 +394,18 @@ Bun.serve<BridgeSocketData>({
     if (url.pathname === "/api/personal/updates") {
       if (req.method === "GET") {
         const limit = Number(url.searchParams.get("limit")) || 200
-        return json(personalUpdatesState(Math.min(500, Math.max(1, limit))))
+        return json(briefingsState(Math.min(500, Math.max(1, limit))))
       }
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
       const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown } | null
       if (body?.action !== "mark-seen") return json({ error: "Expected action: mark-seen" }, 400)
       markPersonalUpdatesSeen(typeof body.at === "number" && Number.isFinite(body.at) ? body.at : Date.now())
-      return json(personalUpdatesState())
+      markPersonalSchedulesSeen()
+      return json(briefingsState())
     }
     if (url.pathname === "/api/personal/main-session") {
-      if (req.method === "GET") {
-        return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })
-      }
-      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
-      const body = await req.json().catch(() => null) as { action?: unknown } | null
-      if (body?.action !== "reset") return json({ error: "Expected action: reset" }, 400)
-      const cwd = ensurePersonalWorkspace()
-      const currentMain = personalMainSessionId()
-      if (!await releaseSessionRuns(cwd, currentMain)) {
-        return json({ error: "Stop the current main chat before starting a fresh one." }, 409)
-      }
-      return json({ cwd, sessionId: resetPersonalMainSession() })
+      if (req.method !== "GET") return json({ error: "Method not allowed" }, 405)
+      return json({ cwd: ensurePersonalWorkspace(), sessionId: personalMainSessionId() })
     }
     if (url.pathname === "/ws/host-bridge") {
       if (server.upgrade(req, { data: { kind: "host-bridge" } as HostBridgeSocketData })) return undefined

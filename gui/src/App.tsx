@@ -21,8 +21,6 @@ import {
   deleteSession,
   openCoordinator,
   messageCoordinator,
-  fetchPersonalMainSession,
-  resetPersonalMainSession,
   fetchPersonalUpdates,
   markPersonalUpdatesSeen,
   setThreadReminder,
@@ -41,7 +39,7 @@ import { Composer } from "./components/Composer"
 import { EmptyState } from "./components/EmptyState"
 import { FileDropOverlay } from "./components/FileDropOverlay"
 import { MessageList } from "./components/MessageList"
-import { PersonalUpdatesFeed } from "./components/PersonalUpdatesFeed"
+import { BriefingsPage } from "./components/PersonalUpdatesFeed"
 import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
 import { QueuedMessages } from "./components/QueuedMessages"
@@ -147,7 +145,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>({})
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance" | "personal">()
-  const [page, setPage] = useState<"customize" | "schedule">()
+  const [page, setPage] = useState<"customize" | "schedule" | "briefings">()
   // Either full-window page.
   const customizeOpen = page !== undefined
   const [settingsSignIn, setSettingsSignIn] = useState(false)
@@ -177,7 +175,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const personalProject = useMemo(() => projects.find((project) => project.kind === "personal"), [projects])
   const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
   const appMode = personalProject ? (session.cwd === personalProject.path ? "personal" : "coding") : startupMode
-  const [personalMainSessionId, setPersonalMainSessionId] = useState<string>()
   const [personalUpdates, setPersonalUpdates] = useState<PersonalUpdate[]>([])
   const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
@@ -194,16 +191,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     })
   })
   useEffect(() => {
-    let stale = false
-    void fetchPersonalMainSession().then((info) => {
-      if (!stale) setPersonalMainSessionId(info.sessionId)
-    }, () => {})
     refreshPersonalUpdates()
     const timer = setInterval(refreshPersonalUpdates, 15_000)
     const onFocus = () => refreshPersonalUpdates()
     window.addEventListener("focus", onFocus)
     return () => {
-      stale = true
       clearInterval(timer)
       window.removeEventListener("focus", onFocus)
     }
@@ -396,16 +388,19 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }
       return
     }
-    if (!personalMainSessionId || !personalUpdatesLoaded || !loadedProjects.has(personalProject.path)) return
+    if (!personalUpdatesLoaded || !loadedProjects.has(personalProject.path)) return
     startupAlignedRef.current = true
     const personalSessions = sessionsByProject[personalProject.path] ?? []
-    const recentSideChat = personalSessions.find((item) => !isRunOnlySession(item) && !item.main && item.id !== personalMainSessionId)
-    if (personalUnreadCount > 0 || !recentSideChat) {
-      setSession({ cwd: personalProject.path, resume: personalMainSessionId, runtimeId: crypto.randomUUID(), key: Date.now() })
+    const recentChat = personalSessions.find((item) => !isRunOnlySession(item))
+    if (recentChat) {
+      setSession({ cwd: personalProject.path, resume: recentChat.id, runtimeId: crypto.randomUUID(), key: Date.now() })
     } else {
-      setSession({ cwd: personalProject.path, resume: recentSideChat.id, runtimeId: crypto.randomUUID(), key: Date.now() })
+      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
     }
-  }, [personalProject, personalMainSessionId, personalUpdatesLoaded, personalUnreadCount, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
+    if (personalUnreadCount > 0 || !recentChat) {
+      setPage("briefings")
+    }
+  }, [personalProject, personalUpdatesLoaded, personalUnreadCount, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -1026,8 +1021,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setRightNewTab(false)
     setRightTab("thread")
   })
-  // Personal Main chat relays updates from both Personal side chats/schedules and dispatched Coding threads.
+  // Briefings entries link back to the Personal chat, scheduled run, or dispatched Coding thread that sent them.
   const openPersonalRelayedThread = useEvent((id: string) => {
+    setPage(undefined)
     for (const [projCwd, list] of Object.entries(sessionsByProject)) {
       const found = list.find((item) => item.id === id)
       if (found) {
@@ -1044,14 +1040,21 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const quoted = update.message.split("\n").map((line) => `> ${line}`).join("\n")
     setPrefill({ text: `Following up on "${update.title}":\n${quoted}\n\n`, key: Date.now() })
   })
-  const inPersonalMain = appMode === "personal" && !!personalMainSessionId && activeId === personalMainSessionId
+  const summarizePersonalUpdates = useEvent((items: PersonalUpdate[]) => {
+    if (!personalProject || !items.length) return
+    setPage(undefined)
+    newSession(personalProject.path)
+    const lines = items.map((item) => `- **${item.title}**: ${item.message.replace(/\s*\n\s*/g, " · ")}`).join("\n")
+    setPrefill({ text: `Please summarize these briefings and highlight anything that needs my attention:\n\n${lines}`, key: Date.now() })
+  })
+  const briefingsOpen = page === "briefings"
   useEffect(() => {
-    if (!inPersonalMain || personalUnreadCount <= 0) return
+    if (!briefingsOpen || personalUnreadCount <= 0) return
     void markPersonalUpdatesSeen().then((data) => {
       setPersonalUpdates(data.updates)
       setPersonalUnreadCount(data.unreadCount)
     }, () => {})
-  }, [inPersonalMain, personalUnreadCount])
+  }, [briefingsOpen, personalUnreadCount])
   const activeThread = coordinatorId && !inCoordinator ? sessionsByProject[projectCwd]?.find((item) => item.id === activeId) : undefined
   // Keyed by the titles themselves, so a session list refresh that changes no title keeps the transcript's context stable.
   const threadTitlesKey = inCoordinator ? JSON.stringify((sessionsByProject[projectCwd] ?? []).map((item) => [item.id, item.title])) : ""
@@ -1208,14 +1211,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     return true
   }
   const hasTurns = state.turns.length > 0 || state.busy
-  // Personal Main chat is pre-named before its first message; treat it as a fresh chat until its transcript exists.
-  const isFreshPersonalMain = appMode === "personal"
-    && !!personalMainSessionId
-    && session.resume === personalMainSessionId
-    && loadedProjects.has(session.cwd)
-    && !(sessionsByProject[session.cwd] ?? []).some((item) => !isRunOnlySession(item) && item.id === personalMainSessionId)
   // A resumed session is never a new task; keep the conversation layout until history arrives.
-  const resumingEmpty = !!session.resume && !hasTurns && !isFreshPersonalMain
+  const resumingEmpty = !!session.resume && !hasTurns
   const isNewTask = !hasTurns && !resumingEmpty
   // Settled once sessions have loaded, so the mascot does not greet from an empty history.
   const sessionsLoaded = loadedProjects.size > 0
@@ -1557,37 +1554,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const sidebarRevealProject = useEvent((path: string) => revealProject(path).catch((error: Error) =>
     confirm({ title: "Could not reveal the project", description: error.message, confirmLabel: "OK", cancelLabel: "Close" })))
   const sidebarOpenCoordinator = useEvent((path: string) => { setPage(undefined); openCoordinator(path).then((id) => selectSession(path, id), (error) => confirm({ title: "Could not open the coordinator", description: (error as Error).message, confirmLabel: "OK", cancelLabel: "Close" })) })
-  const sidebarOpenMainChat = useEvent(() => {
+  const sidebarOpenBriefings = useEvent(() => {
     if (!personalProject) return
-    setPage(undefined)
-    if (personalMainSessionId) {
-      selectSession(personalProject.path, personalMainSessionId)
-    } else {
-      void fetchPersonalMainSession().then((info) => {
-        setPersonalMainSessionId(info.sessionId)
-        selectSession(info.cwd, info.sessionId)
-      }, (error: Error) => confirm({ title: "Could not open main chat", description: error.message, confirmLabel: "OK", cancelLabel: "Close" }))
-    }
+    setPage("briefings")
+    refreshPersonalUpdates()
   })
   const trayNewPersonalChat = useEvent(() => {
     if (personalProject) sidebarNewSession(personalProject.path)
-  })
-  const sidebarResetMainChat = useEvent(() => {
-    if (!personalProject) return
-    void confirm({
-      title: "Start a fresh main chat?",
-      description: "This clears the Main chat conversation context. Your Updates feed stays intact, and the earlier chat stays in Side chats.",
-      confirmLabel: "Start fresh",
-      cancelLabel: "Cancel",
-    }).then((ok) => {
-      if (!ok) return
-      void resetPersonalMainSession().then((info) => {
-        setPersonalMainSessionId(info.sessionId)
-        setPage(undefined)
-        selectSession(info.cwd, info.sessionId)
-        setRefreshTick((t) => t + 1)
-      }, (error: Error) => confirm({ title: "Could not reset main chat", description: error.message, confirmLabel: "OK", cancelLabel: "Close" }))
-    })
   })
   const sidebarDeleteSession = useEvent(removeSession)
   const sidebarRenameSession = useEvent(renameTask)
@@ -1648,10 +1621,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onRemoveProject={sidebarRemoveProject}
               onRevealProject={sidebarRevealProject}
               onOpenCoordinator={sidebarOpenCoordinator}
-              personalMainSessionId={personalMainSessionId}
+              briefingsOpen={briefingsOpen}
               personalUnreadCount={personalUnreadCount}
-              onOpenMainChat={sidebarOpenMainChat}
-              onResetMainChat={sidebarResetMainChat}
+              onOpenBriefings={sidebarOpenBriefings}
               onDeleteSession={sidebarDeleteSession}
               onRenameSession={sidebarRenameSession}
               onForkSession={sidebarForkSession}
@@ -1793,14 +1765,21 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           const saved = lastModeSessionRef.current[next]
           if (next === "personal") {
             const targetCwd = personalProject.path
-            const recentSideChat = (sessionsByProject[targetCwd] ?? []).find(
-              (item) => !isRunOnlySession(item) && !item.main && item.id !== personalMainSessionId,
+            const recentChat = (sessionsByProject[targetCwd] ?? []).find(
+              (item) => !isRunOnlySession(item),
             )
-            if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
-            else if (personalUnreadCount > 0 && personalMainSessionId) selectSession(targetCwd, personalMainSessionId)
-            else if (recentSideChat) selectSession(targetCwd, recentSideChat.id)
-            else if (personalMainSessionId) selectSession(targetCwd, personalMainSessionId)
-            else newSession(targetCwd)
+            if (personalUnreadCount > 0) {
+              if (saved && saved.cwd === targetCwd && saved.id) selectSession(saved.cwd, saved.id)
+              else if (recentChat) selectSession(targetCwd, recentChat.id)
+              else newSession(targetCwd)
+              setPage("briefings")
+            } else if (saved && saved.cwd === targetCwd && saved.id) {
+              selectSession(saved.cwd, saved.id)
+            } else if (recentChat) {
+              selectSession(targetCwd, recentChat.id)
+            } else {
+              newSession(targetCwd)
+            }
           } else {
             const fallbackCwd = regularProjects[0]?.path ?? (cwd !== personalProject.path ? cwd : undefined)
             if (saved && saved.cwd !== personalProject.path) {
@@ -1811,18 +1790,34 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             }
           }
         }}
-        center={customizeOpen || splitActive ? undefined : (
+        center={briefingsOpen && !splitActive ? (
+          <SessionTitle
+            title="Briefings"
+            actions={personalUpdates.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const unread = personalUpdates.filter((item) => item.at > personalUpdatesSeenAt && !item.resolved)
+                  summarizePersonalUpdates((unread.length > 0 ? unread : personalUpdates).slice(-10))
+                }}
+                className="inline-flex h-7 items-center rounded-md px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+              >
+                {personalUpdates.some((item) => item.at > personalUpdatesSeenAt && !item.resolved) ? "Summarize new" : "Summarize recent"}
+              </button>
+            )}
+          />
+        ) : customizeOpen || splitActive ? undefined : (
           <SessionTitle
             key={activeId ?? session.key}
-            title={title ?? (isFreshPersonalMain ? "Main chat" : appMode === "personal" ? "New chat" : undefined)}
-            actions={activeId && !isFreshPersonalMain && <SessionActions
+            title={title ?? (appMode === "personal" ? "New chat" : undefined)}
+            actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
               onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
               onFork={forkSession}
               resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
             onRename={
-              activeId && !isFreshPersonalMain && !state.busy
+              activeId && !state.busy
                 ? async (name) => {
                     expectSessionUpdate(session.cwd, activeId)
                     const updated = await renameSession(session.cwd, activeId, name)
@@ -2004,23 +1999,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as React.CSSProperties}
           >
             {draggingFiles && <FileDropOverlay />}
-            {inPersonalMain && personalUpdates.length > 0 && hasTurns && (
-              <PersonalUpdatesFeed
-                updates={personalUpdates}
-                lastSeenAt={personalUpdatesSeenAt}
-                readingWidth={readingWidth}
-                compact
-                onOpenThread={openPersonalRelayedThread}
-                onFollowUp={followUpPersonalUpdate}
-              />
-            )}
             {hasTurns ? (
               <HoldWhileResizing held={moving}>
                 <MessageList
                   key={session.key}
                   dockMotion={dockMotion}
                   threadTitles={threadTitles}
-                  onOpenThread={inCoordinator ? openThread : activeId && activeId === personalMainSessionId ? openPersonalRelayedThread : undefined}
+                  onOpenThread={inCoordinator ? openThread : appMode === "personal" ? openPersonalRelayedThread : undefined}
                   cwd={session.cwd}
                   sessionId={activeId}
                   historyBefore={state.historyBefore}
@@ -2059,14 +2044,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   transcriptView={transcriptView}
                 />
               </HoldWhileResizing>
-            ) : inPersonalMain && personalUpdates.length > 0 ? (
-              <PersonalUpdatesFeed
-                updates={personalUpdates}
-                lastSeenAt={personalUpdatesSeenAt}
-                readingWidth={readingWidth}
-                onOpenThread={openPersonalRelayedThread}
-                onFollowUp={followUpPersonalUpdate}
-              />
             ) : resumingEmpty ? (
               <div className="flex-1" />
             ) : (
@@ -2497,6 +2474,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             borderRadius: sidebarOpen ? "var(--noa-surface-radius) 0 0 var(--noa-surface-radius)" : 0,
           }}
         >
+          {page === "briefings" ? (
+            <ErrorBoundary title="This page couldn't render" resetKey={page}>
+              <BriefingsPage
+                updates={personalUpdates}
+                lastSeenAt={personalUpdatesSeenAt}
+                readingWidth={readingWidth}
+                onOpenThread={openPersonalRelayedThread}
+                onFollowUp={followUpPersonalUpdate}
+                onNewChat={() => { if (personalProject) { setPage(undefined); newSession(personalProject.path) } }}
+              />
+            </ErrorBoundary>
+          ) : (
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
             <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
               <ErrorBoundary title="This page couldn't render" resetKey={page}>
@@ -2519,6 +2508,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               </ErrorBoundary>
             </div>
           </div>
+          )}
         </div>
       )}
       {settingsOpen && (

@@ -148,8 +148,10 @@ const provider = Bun.serve({
     const vaultWrite = !hasResult && vaultNote
       ? { type: "tool_use", id: `vault_${calls}`, name: "mcp__personal_mac__obsidian_write", input: { path: "fixture.md", content: vaultNote, mode: "overwrite" } }
       : undefined
-    const personalTool = !hasResult && JSON.stringify(last).includes("GUI_SEND_TO_USER")
-      ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: "Routine news GUI_VAULT_WRITE_RELAYED" } }
+    // GUI_SEND_TWICE keeps calling send_to_user until it has two results, to probe the one-message-per-run cap.
+    const sendTwice = JSON.stringify(body.messages).includes("GUI_SEND_TWICE") && JSON.stringify(body.messages).split('"tool_use_id":"send_').length - 1 < 2
+    const personalTool = (!hasResult && JSON.stringify(last).includes("GUI_SEND_TO_USER")) || sendTwice
+      ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: sendTwice ? "Twice briefing" : "Routine news GUI_VAULT_WRITE_RELAYED" } }
       : !hasResult && JSON.stringify(last).includes("GUI_SEARCH_CHATS")
         ? { type: "tool_use", id: `search_${calls}`, name: "mcp__personal_agent__search_chats", input: { query: "gui_vault_write_one" } }
         : undefined
@@ -482,15 +484,24 @@ try {
   await scheduleAction({ action: "delete", id: readOnlyRun.task.id })
   const touchRun = await runInBackground("GUI_PERSONAL_BASH_BACKGROUND", "Background touch")
   assert.equal(await touchRun.state(), "waiting", "A command that changes files still asks in the background")
+  const briefingFor = async (sessionId: string) => ((await (await fetch(`${base}/api/personal/updates`)).json()) as { updates: any[] }).updates.filter((u) => u.sessionId === sessionId)
+  await wait(async () => (await briefingFor(touchRun.started.sessionId)).some((u) => u.waiting && u.resolved === false), "the waiting run posts an open Briefings notice")
   const touchChat = connect(crypto.randomUUID(), touchRun.started.sessionId, touchRun.started.cwd)
   const touchCard = () => touchChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Run a command?") as any
   await wait(() => !!touchCard(), "the background command shows its card")
   touchChat.send({ type: "control_response", response: { subtype: "success", request_id: touchCard().message.request_id, response: { behavior: "deny", message: "No" } } })
   await wait(async () => (await touchRun.state()) !== "waiting", "the denied background command finishes")
+  await wait(async () => (await briefingFor(touchRun.started.sessionId)).every((u) => !u.waiting || u.resolved === true), "the Briefings notice resolves once the run stops waiting")
   touchChat.socket.close()
   await scheduleAction({ action: "delete", id: touchRun.task.id })
   assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false)
   await setCommands("ask")
+  const twiceRun = await runInBackground("GUI_SEND_TWICE", "Twice")
+  await wait(async () => (await twiceRun.state()) === "succeeded", "the double-send run finishes")
+  assert.deepEqual((await briefingFor(twiceRun.started.sessionId)).map((u) => u.message), ["Twice briefing"], "a scheduled run posts at most one Briefings message")
+  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("already posted to Briefings")), "the second send is refused back to the model")
+  await scheduleAction({ action: "delete", id: twiceRun.task.id })
+  console.log("PASS waiting Briefings notices resolve when the run stops waiting, and a scheduled run posts at most one message")
 
   // A stand-in desktop shell answers the Personal browser's host calls.
   const opened: string[] = [], signedIn: string[] = []
@@ -662,39 +673,38 @@ try {
   vaultChat.socket.close()
   console.log("PASS Personal has no permission modes; its commands follow Always allow, Ask or Always deny, are logged with the command, and cannot script Mac apps")
 
-  // A side chat delivers its update directly to the persistent Main Updates feed (without waking Main's LLM);
-  // when the user later messages Main, pending updates ride along on demand and a saved Always allow still applies.
-  const mainSession = (await (await fetch(`${base}/api/personal/main-session`)).json() as { sessionId: string }).sessionId
+  // A Personal chat delivers its update directly to the persistent Briefings feed without waking any LLM;
+  // a fresh Personal chat receives the 24h digest on turn 1 (not repeated on turn 2), and saved Always allow still runs.
   const sideChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await sideChat.initialize()
   const sideBefore = sideChat.results().length
   sideChat.send({ type: "user", message: { role: "user", content: "GUI_SEND_TO_USER" }, parent_tool_use_id: null })
-  await wait(() => sideChat.results().length > sideBefore, "the side chat sends its update")
+  await wait(() => sideChat.results().length > sideBefore, "the chat sends its briefing update")
   const activityLog = async () => await (await fetch(`${base}/api/personal/activity`)).json() as any[]
   assert.equal((await activityLog())[0]?.outcome, "sent")
   const updatesState = await (await fetch(`${base}/api/personal/updates`)).json() as { updates: { message: string }[]; unreadCount: number }
-  assert.ok(updatesState.updates.some((u) => u.message.includes("Routine news GUI_VAULT_WRITE_RELAYED")), "the update is persisted in the Updates feed")
-  assert.ok(updatesState.unreadCount >= 1, "the Updates feed tracks unread count")
-  const runsBeforeMain = await (await fetch(`${base}/api/runs`)).json() as { sessionId?: string }[]
-  assert.equal(runsBeforeMain.some((r) => r.sessionId === mainSession), false, "delivering an update does not wake the Main chat LLM")
-  const main = connect(crypto.randomUUID(), mainSession, personal.cwd)
-  await main.initialize()
-  const mainBefore = main.results().length
-  main.send({ type: "user", message: { role: "user", content: "Summarize updates" }, parent_tool_use_id: null })
-  await wait(() => noteText() === "RELAYED", "pending updates attach on demand to Main and saved Always allow runs without asking", 40000)
-  await wait(() => main.results().length > mainBefore, "Main finishes replying")
+  assert.ok(updatesState.updates.some((u) => u.message.includes("Routine news GUI_VAULT_WRITE_RELAYED")), "the update is persisted in Briefings")
+  assert.ok(updatesState.unreadCount >= 1, "Briefings tracks unread count")
+  const runsBeforeFresh = await (await fetch(`${base}/api/runs`)).json() as { sessionId?: string }[]
+  assert.equal(runsBeforeFresh.length, 1, "delivering to Briefings does not spawn or wake another chat")
+  const freshChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await freshChat.initialize()
+  const freshBefore = freshChat.results().length
+  freshChat.send({ type: "user", message: { role: "user", content: "Summarize briefings" }, parent_tool_use_id: null })
+  await wait(() => noteText() === "RELAYED", "recent Briefings digest attaches on turn 1 and saved Always allow runs without asking", 40000)
+  await wait(() => freshChat.results().length > freshBefore, "the fresh chat finishes replying")
   assert.equal((await activityLog())[0]?.outcome, "auto")
-  const lastUserText = (body: any) => JSON.stringify(body.messages.findLast((m: any) => m.role === "user" && JSON.stringify(m.content).includes("Main question")))
-  const mainSecondBefore = main.results().length
+  const lastUserText = (body: any) => JSON.stringify(body.messages.findLast((m: any) => m.role === "user" && JSON.stringify(m.content).includes("Second question")))
+  const freshSecondBefore = freshChat.results().length
   const requestsBeforeSecond = personalRequests.length
-  main.send({ type: "user", message: { role: "user", content: "Second Main question" }, parent_tool_use_id: null })
-  await wait(() => main.results().length > mainSecondBefore, "Main answers a second message")
-  const secondTurn = personalRequests.slice(requestsBeforeSecond).find((body) => JSON.stringify(body.messages).includes("Second Main question"))
-  assert.ok(secondTurn, "the second Main message reaches the provider")
-  assert.ok(!lastUserText(secondTurn).includes("personal-updates-context"), "already-attached updates are not attached again")
-  main.socket.close()
+  freshChat.send({ type: "user", message: { role: "user", content: "Second question" }, parent_tool_use_id: null })
+  await wait(() => freshChat.results().length > freshSecondBefore, "the chat answers a second message")
+  const secondTurn = personalRequests.slice(requestsBeforeSecond).find((body) => JSON.stringify(body.messages).includes("Second question"))
+  assert.ok(secondTurn, "the second message reaches the provider")
+  assert.ok(!lastUserText(secondTurn).includes("personal-updates-context"), "Briefings digest is not repeated on turn 2")
+  freshChat.socket.close()
   sideChat.socket.close()
-  console.log("PASS send_to_user persists to the Main Updates feed without waking Main, attaches on demand, and saved Always allow still runs")
+  console.log("PASS send_to_user persists to Briefings without waking an LLM, attaches 24h digest once on new chats, and saved Always allow still runs")
 
   const searchChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await searchChat.initialize()
@@ -1633,50 +1643,30 @@ try {
   assert.equal((await fetch(heldUrl, { method: "DELETE" })).status, 200)
   console.log("PASS deleting a task another live Noa process holds is refused until it lets go")
 
-  // Personal Main chat updates the Personal default model (isolated from Coding's global default),
-  // while switching models inside a Side chat stays scoped to that side chat so other sessions keep their caches.
+  // Every Personal chat keeps its own per-session, per-provider model override without touching other chats or Coding's global default.
   const globalModel = () => JSON.parse(readFileSync(join(config, "settings.json"), "utf8")).model
   const appliedModel = async (chat: ReturnType<typeof connect>) => (await chat.request({ subtype: "get_settings" })).applied.model
-  const sideIsolated = connect(crypto.randomUUID(), undefined, personal.cwd)
-  await sideIsolated.initialize()
-  await sideIsolated.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
-  assert.equal(await appliedModel(sideIsolated), "claude-sonnet-5-5")
+  const chatA = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await chatA.initialize()
+  await chatA.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
+  assert.equal(await appliedModel(chatA), "claude-sonnet-5-5")
   assert.equal(globalModel(), "claude-haiku-5-5")
-  sideIsolated.socket.close()
-  const unaffectedSide = connect(crypto.randomUUID(), undefined, personal.cwd)
-  await unaffectedSide.initialize()
-  assert.equal(await appliedModel(unaffectedSide), "claude-haiku-5-5")
-  unaffectedSide.socket.close()
+  const chatABefore = personalRequests.length
+  chatA.send({ type: "user", message: { role: "user", content: "GUI_PERSONAL_MODEL" }, parent_tool_use_id: null })
+  await wait(() => chatA.results().length === 1, "the Personal chat runs on its chosen model")
+  assert.deepEqual([...new Set(personalRequests.slice(chatABefore).map((body) => body.model))], ["claude-sonnet-5-5"])
+  const chatASessionId = (chatA.events.find((e) => e.kind === "agent" && e.message.type === "system" && e.message.subtype === "init") as any).message.session_id as string
+  chatA.socket.close()
 
-  const picking = connect(crypto.randomUUID(), mainSession, personal.cwd)
-  await picking.initialize()
-  await picking.request({ subtype: "set_model", model: "claude-sonnet-5-5" })
-  assert.equal(await appliedModel(picking), "claude-sonnet-5-5")
-  assert.equal(globalModel(), "claude-haiku-5-5")
-  picking.socket.close()
-  const pinned = connect(crypto.randomUUID(), undefined, personal.cwd)
-  await pinned.initialize()
-  assert.equal(await appliedModel(pinned), "claude-sonnet-5-5")
-  const pinnedBefore = personalRequests.length
-  pinned.send({ type: "user", message: { role: "user", content: "GUI_PERSONAL_MODEL" }, parent_tool_use_id: null })
-  await wait(() => pinned.results().length === 1, "the Personal turn on its own model")
-  assert.deepEqual([...new Set(personalRequests.slice(pinnedBefore).map((body) => body.model))], ["claude-sonnet-5-5"])
-  pinned.socket.close()
-  const resetMainModel = connect(crypto.randomUUID(), mainSession, personal.cwd)
-  await resetMainModel.initialize()
-  await resetMainModel.request({ subtype: "set_model", model: "default" })
-  assert.equal(await appliedModel(resetMainModel), "claude-haiku-5-5")
-  assert.equal(globalModel(), "claude-haiku-5-5")
-  resetMainModel.socket.close()
-  const following = connect(crypto.randomUUID(), undefined, personal.cwd)
-  await following.initialize()
-  assert.equal(await appliedModel(following), "claude-haiku-5-5")
-  following.socket.close()
-  console.log("PASS side-chat model switches stay per-session, while Main updates the Personal default without touching Coding's global model")
+  const chatB = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await chatB.initialize()
+  assert.equal(await appliedModel(chatB), "claude-haiku-5-5")
+  chatB.socket.close()
 
-  // Switching provider in Personal Main brings back the model it last picked on that provider.
-  const switching = connect(crypto.randomUUID(), mainSession, personal.cwd)
+  // Switching provider in a Personal chat brings back the model that chat last picked on that provider.
+  const switching = connect(crypto.randomUUID(), chatASessionId, personal.cwd)
   await switching.initialize()
+  assert.equal(await appliedModel(switching), "claude-sonnet-5-5")
   const saveProfile = async (name: string) => (await switching.request({ subtype: "provider_save", type: "kimi", name, baseUrl: `http://127.0.0.1:${provider.port}`, apiKey: "fixture", model: `${name}-default` })).providers.find((p: any) => p.name === name).id as string
   const profileA = await saveProfile("fixture-a")
   const profileB = await saveProfile("fixture-b")
@@ -1687,11 +1677,11 @@ try {
   await switching.request({ subtype: "set_provider", providerId: profileA, personal: true })
   assert.equal(await appliedModel(switching), "fixture-a-picked")
   switching.socket.close()
-  const reopened = connect(crypto.randomUUID(), undefined, personal.cwd)
+  const reopened = connect(crypto.randomUUID(), chatASessionId, personal.cwd)
   await reopened.initialize()
   assert.equal(await appliedModel(reopened), "fixture-a-picked")
   reopened.socket.close()
-  console.log("PASS a Personal chat keeps a model per provider and returns to it when the provider switches back")
+  console.log("PASS Personal chats keep per-session, per-provider model overrides without affecting other chats or Coding's global model")
 
 
 } finally {

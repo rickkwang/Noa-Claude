@@ -57,15 +57,14 @@ function personalStatePath(): string {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// state.json: the Main chat's session id, the provider Personal chats run on, their default model per provider,
-// per-session model overrides for side chats, and read/consumed cursors for the persistent Updates feed.
+// state.json: the provider Personal chats run on, their default model per provider,
+// per-session model overrides, and the read cursor for the persistent Briefings feed.
 type PersonalState = {
   mainSessionId?: unknown
   models?: Record<string, string>
   sessionModels?: Record<string, string>
   provider?: string
   lastSeenUpdatesAt?: number
-  lastConsumedUpdateAt?: number
 }
 
 function readPersonalState(): PersonalState {
@@ -93,13 +92,6 @@ export function personalMainSessionId(): string {
   if (typeof state.mainSessionId === "string" && UUID_RE.test(state.mainSessionId)) return state.mainSessionId
   const id = crypto.randomUUID()
   writePersonalState({ ...state, mainSessionId: id })
-  return id
-}
-
-export function resetPersonalMainSession(): string {
-  ensurePersonalWorkspace()
-  const id = crypto.randomUUID()
-  writePersonalState({ ...readPersonalState(), mainSessionId: id })
   return id
 }
 
@@ -155,23 +147,14 @@ export function personalModelFor(providerId: string): string | undefined {
   return readPersonalState().models?.[key]
 }
 
-// "default" clears the choice, so Personal chats follow the global default again.
-export function setPersonalModel(model: string): void {
-  ensurePersonalWorkspace()
-  const state = readPersonalState()
-  const models = { ...state.models }
-  if (model === "default") delete models[activeProviderId()]
-  else models[activeProviderId()] = model
-  writePersonalState({ ...state, models })
-}
-
 const SESSION_MODEL_KEEP = 200
 
-function sessionModelKey(sessionId: string): string {
-  return `${activeProviderId()}:${sessionId}`
+function sessionModelKey(sessionId: string, providerId?: string): string {
+  const key = providerId ? (providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId) : activeProviderId()
+  return `${key}:${sessionId}`
 }
 
-// Per-session, per-provider model override so switching models in a side chat does not invalidate other Personal sessions' caches
+// Per-session, per-provider model override so switching models in any Personal chat does not invalidate other chats' caches
 // or leak a model name across providers.
 export function personalSessionModel(sessionId?: string): string | undefined {
   if (sessionId) {
@@ -179,6 +162,14 @@ export function personalSessionModel(sessionId?: string): string | undefined {
     if (typeof override === "string" && override.trim()) return override
   }
   return personalModel()
+}
+
+export function personalSessionModelFor(providerId: string, sessionId?: string): string | undefined {
+  if (sessionId) {
+    const override = readPersonalState().sessionModels?.[sessionModelKey(sessionId, providerId)]
+    if (typeof override === "string" && override.trim()) return override
+  }
+  return personalModelFor(providerId)
 }
 
 export function setPersonalSessionModel(sessionId: string, model: string): void {
@@ -356,6 +347,8 @@ export interface PersonalUpdate {
   id: string
   sessionId: string
   title: string
+  // Posted because the run stopped to wait for the user; stale once it no longer waits.
+  waiting?: boolean
   message: string
   at: number
 }
@@ -407,21 +400,8 @@ export function markPersonalUpdatesSeen(at = Date.now()): void {
   writePersonalState({ ...state, lastSeenUpdatesAt: at })
 }
 
-export function unconsumedPersonalUpdates(): PersonalUpdate[] {
-  const rawConsumed = readPersonalState().lastConsumedUpdateAt
-  const lastConsumed = typeof rawConsumed === "number" && Number.isFinite(rawConsumed) ? rawConsumed : 0
-  return listPersonalUpdates(200).filter((item) => item.at > lastConsumed)
-}
-
-export function markPersonalUpdatesConsumed(at: number): void {
-  ensurePersonalWorkspace()
-  const state = readPersonalState()
-  const prev = typeof state.lastConsumedUpdateAt === "number" && Number.isFinite(state.lastConsumedUpdateAt) ? state.lastConsumedUpdateAt : 0
-  if (at <= prev) return
-  writePersonalState({ ...state, lastConsumedUpdateAt: at })
-}
-
 export function recentPersonalUpdates(withinMs = 24 * 3_600_000, limit = 5): PersonalUpdate[] {
   const cutoff = Date.now() - withinMs
-  return listPersonalUpdates(100).filter((item) => item.at >= cutoff).slice(-limit)
+  // "Waiting for you" notices are status pings that go stale; a new chat gets only the content.
+  return listPersonalUpdates(100).filter((item) => item.at >= cutoff && !item.waiting).slice(-limit)
 }

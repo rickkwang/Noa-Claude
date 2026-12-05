@@ -7,7 +7,7 @@ import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isPersonalCwd, personalMainSessionId } from "./personal"
+import { isPersonalCwd } from "./personal"
 import { personalUpdateHooks, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
@@ -318,6 +318,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         sessionId,
         title: task.name,
         message: `Scheduled task "${task.name}" is waiting for your approval to continue.`,
+        waiting: true,
       })
     }
     if (!manual && event.state === "failed" && isPersonalCwd(task.cwd)) {
@@ -370,19 +371,26 @@ export function markScheduleSeen(sessionId: string): void {
   try {
     const initial = readStore()
     if (!initial.some((task) => (task.unreadRuns ?? 0) > 0)) return
-    // Personal scheduled tasks surface through the Main chat (or stay silent when nothing changed),
-    // so viewing Main chat also counts as seeing them and prevents false auto-pauses.
-    // Only resolve personalMainSessionId when there is an unread Personal task, so Coding-only sessions never touch ~/.noa/personal.
-    const isMain = initial.some((task) => (task.unreadRuns ?? 0) > 0 && isPersonalCwd(task.cwd))
-      && sessionId === personalMainSessionId()
-    const unread = (task: ScheduleTask) =>
-      (task.unreadRuns ?? 0) > 0 && (task.lastSessionId === sessionId || (isMain && isPersonalCwd(task.cwd)))
+    const unread = (task: ScheduleTask) => (task.unreadRuns ?? 0) > 0 && task.lastSessionId === sessionId
     if (!initial.some(unread)) return
     withScheduleLock(() => {
       const tasks = readStore()
       if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))
     })
   } catch (error) { console.error(`Could not mark scheduled run seen: ${String(error)}`) }
+}
+
+// Viewing the Briefings feed counts as seeing Personal scheduled runs so they do not falsely auto-pause.
+export function markPersonalSchedulesSeen(): void {
+  try {
+    const initial = readStore()
+    const unread = (task: ScheduleTask) => (task.unreadRuns ?? 0) > 0 && isPersonalCwd(task.cwd)
+    if (!initial.some(unread)) return
+    withScheduleLock(() => {
+      const tasks = readStore()
+      if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))
+    })
+  } catch (error) { console.error(`Could not mark Personal schedules seen: ${String(error)}`) }
 }
 
 const MAIL_CHECK_MS = 2 * 60_000
@@ -416,6 +424,7 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   allowedFolder = allowed
   runHooks.seen = markScheduleSeen
   personalUpdateHooks.queued = markPersonalRunUnread
+  personalUpdateHooks.isScheduledRun = (sessionId) => readStore().some(task => task.runs?.some(run => run.sessionId === sessionId))
   const tick = () => {
     const now = Date.now()
     let tasks = readStore()

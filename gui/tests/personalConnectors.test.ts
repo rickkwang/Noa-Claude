@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity, resetPersonalMainSession } from "../server/personal"
+import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMainSessionId, personalMcpConfigPath, recordPersonalActivity } from "../server/personal"
 import { buildPersonalSystemPrompt, clearPersonalPromptCache, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
 import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
 import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
-import { listSchedules, markPersonalRunUnread, markScheduleSeen } from "../server/schedule"
+import { listSchedules, markPersonalRunUnread, markPersonalSchedulesSeen, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit, patternWithRoot } from "../../src/utils/permissions/filesystem"
 import { resolvePathPatternForSandbox } from "../../src/utils/sandbox/sandbox-adapter"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -212,7 +212,7 @@ describe("personalConnectors & personalMac", () => {
     expect(latest?.detail).not.toContain("private")
   })
 
-  test("viewing Personal Main chat marks Personal scheduled tasks seen without touching Coding tasks", () => {
+  test("viewing Briefings marks Personal scheduled tasks seen without touching Coding tasks", () => {
     const personal = ensurePersonalWorkspace()
     const coding = join(tempRoot, "repo")
     mkdirSync(coding, { recursive: true })
@@ -223,7 +223,7 @@ describe("personalConnectors & personalMac", () => {
         { id: "c1", name: "Repo check", prompt: "test", cwd: coding, frequency: { kind: "daily", time: "09:00" }, mode: "acceptEdits", enabled: true, createdAt: 1, lastSessionId: "bg-2", unreadRuns: 2 },
       ],
     }))
-    markScheduleSeen(personalMainSessionId())
+    markPersonalSchedulesSeen()
     const after = Object.fromEntries(listSchedules().map((task) => [task.id, task.unreadRuns]))
     expect(after.p1).toBe(0)
     expect(after.c1).toBe(2)
@@ -263,8 +263,8 @@ describe("personalConnectors & personalMac", () => {
     expect(view?.unreadRuns).toBe(1)
     expect("countedUnread" in (view?.runs?.[0] ?? {})).toBe(false)
 
-    // Viewing Personal Main chat clears it back to 0.
-    markScheduleSeen(personalMainSessionId())
+    // Viewing Briefings clears it back to 0.
+    markPersonalSchedulesSeen()
     expect(listSchedules()[0]?.unreadRuns).toBe(0)
   })
 
@@ -313,14 +313,6 @@ describe("personalConnectors & personalMac", () => {
     expect(matchesChatQuery("我订了周三去北京的航班和机票", "北京，机票").matched).toBe(true)
     expect(matchesChatQuery("明天下午三点开会", "去北京的机票").matched).toBe(false)
     expect(matchesChatQuery("周五下午牙医预约改到四点", "牙医预约").matched).toBe(true)
-  })
-
-  test("personalMainSessionId persists across reads and rotates on reset", () => {
-    const first = personalMainSessionId()
-    expect(personalMainSessionId()).toBe(first)
-    const rotated = resetPersonalMainSession()
-    expect(rotated).not.toBe(first)
-    expect(personalMainSessionId()).toBe(rotated)
   })
 
   test("fileContainsText scans chunked transcripts across chunk boundaries", async () => {

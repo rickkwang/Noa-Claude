@@ -92,6 +92,7 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
       sessionId: info.sessionId,
       title: `Coding · ${tracked.project}`,
       message: `Needs your input (${info.waitingKinds.join(", ")}) in "${title}".`,
+      waiting: true,
     })
     return
   }

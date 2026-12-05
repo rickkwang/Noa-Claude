@@ -21,13 +21,13 @@ import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
   ChevronRight,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   MoreHorizontal,
   Clock,
   Magnifier,
-  MessageCircle,
   SlidersHorizontal,
   Settings,
   SquarePen,
@@ -127,10 +127,9 @@ interface SidebarProps {
   onRemoveProject: (path: string) => void
   onRevealProject: (path: string) => void
   onOpenCoordinator: (path: string) => void
-  personalMainSessionId?: string
+  briefingsOpen?: boolean
   personalUnreadCount?: number
-  onOpenMainChat?: () => void
-  onResetMainChat?: () => void
+  onOpenBriefings?: () => void
   onDeleteSession: (cwd: string, id: string, title: string) => void
   onRenameSession: (cwd: string, id: string, title: string) => Promise<void>
   onForkSession: (cwd: string, id: string) => void
@@ -169,10 +168,9 @@ function SidebarView({
   onRemoveProject,
   onRevealProject,
   onOpenCoordinator,
-  personalMainSessionId,
+  briefingsOpen = false,
   personalUnreadCount = 0,
-  onOpenMainChat,
-  onResetMainChat,
+  onOpenBriefings,
   onDeleteSession,
   onRenameSession,
   onForkSession,
@@ -196,7 +194,6 @@ function SidebarView({
   const [recentsPrefs, setRecentsPrefs] = useState<RecentsPrefs>(loadRecentsPrefs)
   const [recentsUnfolded, setRecentsUnfolded] = useState(false)
   const [recentsMenu, setRecentsMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
-  const [mainChatMenu, setMainChatMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
   // A task drag carries its project in `path`; a project drag uses an empty `path` and the project path as `id`.
   const dragRef = useRef<DragStart | undefined>(undefined)
   const suppressClickRef = useRef(false)
@@ -274,24 +271,21 @@ function SidebarView({
   // Drop the global drag cursor if the sidebar unmounts mid-drag.
   useEffect(() => () => document.body.classList.remove("noa-session-dragging"), [])
 
-  const isPersonalMain = (session: SessionSummary) =>
-    Boolean(session.main || (personalMainSessionId && session.id === personalMainSessionId))
-
   const pinnedSessions = useMemo(() => {
     const index = new Map(prefs.pinnedOrder.map((id, position) => [id, position]))
     return modeProjects.flatMap(project => (sessions[project.path] ?? [])
-      .filter(session => prefs.pinned[project.path]?.[session.id] && !(project.kind === "personal" && isPersonalMain(session)))
+      .filter(session => prefs.pinned[project.path]?.[session.id])
       .map(session => ({ project, session })))
       .sort((a, b) => (index.get(a.session.id) ?? index.size) - (index.get(b.session.id) ?? index.size))
-  }, [modeProjects, sessions, prefs, personalMainSessionId])
+  }, [modeProjects, sessions, prefs])
 
   const personalGroup = useMemo(() => {
     if (!personalProject) return undefined
     const all = (sessions[personalProject.path] ?? []).filter(
-      (session) => !prefs.pinned[personalProject.path]?.[session.id] && !isPersonalMain(session),
+      (session) => !prefs.pinned[personalProject.path]?.[session.id],
     )
     return { project: personalProject, families: nestForks(all) }
-  }, [personalProject, sessions, prefs, personalMainSessionId])
+  }, [personalProject, sessions, prefs])
 
   const groups = useMemo(
     () =>
@@ -558,70 +552,26 @@ function SidebarView({
         Search
       </button>
 
-      {appMode === "personal" && onOpenMainChat && (() => {
-        const mainActive = !scheduleOpen && !customizeOpen && !!personalMainSessionId && !!personalProject && isActive(personalProject.path, personalMainSessionId)
-        return (
-          <>
-            <div className={`group/main noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${mainActive ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center rounded-lg pl-[7px] pr-1 text-body`}>
-              <button
-                type="button"
-                data-personal-main-chat
-                aria-current={mainActive ? "page" : undefined}
-                onClick={onOpenMainChat}
-                onContextMenu={(event) => {
-                  if (!onResetMainChat) return
-                  event.preventDefault()
-                  setMainChatMenu({ anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })
-                }}
-                className="flex min-w-0 flex-1 items-center gap-2 text-left"
-              >
-                <MessageCircle size={14} className="shrink-0" />
-                <span className="truncate">Main chat</span>
-              </button>
-              {(personalUnreadCount > 0 || onResetMainChat) && (
-                <div className="relative flex h-6 min-w-6 shrink-0 items-center justify-end">
-                  {personalUnreadCount > 0 && !mainChatMenu && (
-                    <span
-                      data-personal-unread-badge=""
-                      className="pointer-events-none rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-px text-[11px] font-medium leading-4 text-[var(--text-secondary)] transition-opacity group-hover/main:opacity-0 group-focus-within/main:opacity-0"
-                    >
-                      {personalUnreadCount > 99 ? "99+" : personalUnreadCount}
-                    </span>
-                  )}
-                  {onResetMainChat && (
-                    <button
-                      type="button"
-                      title="Main chat options"
-                      aria-label="Main chat options"
-                      aria-haspopup="menu"
-                      aria-expanded={!!mainChatMenu}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        const trigger = event.currentTarget
-                        setMainChatMenu((current) => current ? undefined : { anchor: anchorBelow(trigger), trigger })
-                      }}
-                      className="absolute right-0 top-0 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--sidebar-text-muted)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/main:opacity-100 aria-expanded:opacity-100"
-                    >
-                      <MoreHorizontal size={14} />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            {mainChatMenu && onResetMainChat && (
-              <PopupMenu
-                anchor={mainChatMenu.anchor}
-                trigger={mainChatMenu.trigger}
-                label="Main chat options"
-                onClose={() => setMainChatMenu(undefined)}
-                entries={[
-                  { key: "reset", label: "Start fresh main chat", onSelect: onResetMainChat },
-                ]}
-              />
-            )}
-          </>
-        )
-      })()}
+      {appMode === "personal" && onOpenBriefings && (
+        <button
+          type="button"
+          data-personal-briefings
+          aria-current={briefingsOpen ? "page" : undefined}
+          onClick={onOpenBriefings}
+          className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
+        >
+          <FileText size={14} className="shrink-0" />
+          <span className="truncate">Briefings</span>
+          {personalUnreadCount > 0 && (
+            <span
+              data-personal-unread-badge=""
+              className="ms-auto shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-px text-[11px] font-medium leading-4 text-[var(--text-secondary)]"
+            >
+              {personalUnreadCount > 99 ? "99+" : personalUnreadCount}
+            </span>
+          )}
+        </button>
+      )}
 
       <button
         type="button"
@@ -629,7 +579,7 @@ function SidebarView({
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
         <SquarePen size={14} className="shrink-0" />
-        {appMode === "personal" ? "New side chat" : "New task"}
+        {appMode === "personal" ? "New chat" : "New task"}
       </button>
 
       {appMode === "coding" && (
@@ -705,14 +655,14 @@ function SidebarView({
             const { project, families } = personalGroup
             const forksHidden = prefs.forksHidden[project.path] ?? {}
             return (
-              <section aria-label="Side chats" data-personal-space className="mt-1 font-ui">
+              <section aria-label="Chats" data-personal-space className="mt-1 font-ui">
                 <div className="h-[30px] flex items-center pl-[15px] pr-3">
-                  <span className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Side chats</span>
+                  <span className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Chats</span>
                 </div>
                 <div className="flex flex-col gap-px pb-2 pt-0.5">
                   {families.length === 0 ? (
                     <p className="m-0 px-[15px] py-2 text-caption text-[var(--sidebar-text-muted,#898781)]">
-                      No side chats yet.
+                      No chats yet.
                     </p>
                   ) : (
                     (unfolded.has(project.path) ? families : families.slice(0, RECENTS_PREVIEW)).map(({ session, forks }) => (
