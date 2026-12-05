@@ -1,102 +1,62 @@
 // @ts-nocheck
-// highlight.js's type defs carry `/// <reference lib="dom" />`. SSETransport,
-// mcp/client, ssh, dumpPrompts use DOM types (TextDecodeOptions, RequestInfo)
-// that only typecheck because this file's `typeof import('highlight.js')` pulls
-// lib.dom in. tsconfig has lib: ["ESNext"] only — fixing the actual DOM-type
-// deps is a separate sweep; this ref preserves the status quo.
+// Preserve DOM lib reference relied on by SSETransport, mcp/client, ssh, dumpPrompts.
 /// <reference lib="dom" />
 
-import { useEffect, useSyncExternalStore } from 'react'
 import { extname } from 'path'
 
 export type CliHighlight = {
-  highlight: typeof import('cli-highlight').highlight
-  supportsLanguage: typeof import('cli-highlight').supportsLanguage
+  highlight: (code: string, options?: { language?: string; ignoreIllegals?: boolean }) => string
+  supportsLanguage: (language: string) => boolean
 }
 
-// One promise shared by Fallback.tsx, markdown.ts, events.ts, getLanguageName.
-// The highlight.js import piggybacks: cli-highlight has already pulled it into
-// the module cache, so the second import() is a cache hit — no extra bytes
-// faulted in.
-let cliHighlightPromise: Promise<CliHighlight | null> | undefined
-let cliHighlightValue: CliHighlight | null | undefined
-const cliHighlightListeners = new Set<() => void>()
-
-let loadedGetLanguage: typeof import('highlight.js').getLanguage | undefined
-
-async function loadCliHighlight(): Promise<CliHighlight | null> {
-  try {
-    const cliHighlight = await import('cli-highlight')
-    // cache hit — cli-highlight already loaded highlight.js
-    const highlightJs = await import('highlight.js')
-    loadedGetLanguage = highlightJs.getLanguage
-    return {
-      highlight: cliHighlight.highlight,
-      supportsLanguage: cliHighlight.supportsLanguage,
-    }
-  } catch {
-    return null
-  }
+// cli-highlight is not installed in this build, so this always returns null and
+// markdown code blocks render unhighlighted; file views and diffs are colored by
+// native-ts/color-diff. Kept so the markdown renderers' `highlight` slot stays.
+export function useCliHighlight(_enabled: boolean = true): CliHighlight | null {
+  return null
 }
 
-function emitCliHighlightLoaded(): void {
-  for (const listener of cliHighlightListeners) {
-    listener()
-  }
+const EXT_LANGUAGE_NAMES: Record<string, string> = {
+  ts: 'TypeScript',
+  tsx: 'TypeScript',
+  mts: 'TypeScript',
+  cts: 'TypeScript',
+  js: 'JavaScript',
+  jsx: 'JavaScript',
+  mjs: 'JavaScript',
+  cjs: 'JavaScript',
+  py: 'Python',
+  rs: 'Rust',
+  go: 'Go',
+  java: 'Java',
+  kt: 'Kotlin',
+  c: 'C',
+  h: 'C',
+  cpp: 'C++',
+  cc: 'C++',
+  hpp: 'C++',
+  cs: 'C#',
+  rb: 'Ruby',
+  php: 'PHP',
+  swift: 'Swift',
+  sh: 'Bash',
+  bash: 'Bash',
+  zsh: 'Bash',
+  ps1: 'PowerShell',
+  json: 'JSON',
+  yaml: 'YAML',
+  yml: 'YAML',
+  toml: 'TOML',
+  md: 'Markdown',
+  html: 'HTML',
+  css: 'CSS',
+  scss: 'SCSS',
+  sql: 'SQL',
+  xml: 'XML',
 }
 
-export function getCliHighlightPromise(): Promise<CliHighlight | null> {
-  if (cliHighlightValue !== undefined) {
-    return Promise.resolve(cliHighlightValue)
-  }
-
-  cliHighlightPromise ??= loadCliHighlight()
-    .then(highlight => {
-      cliHighlightValue = highlight
-      return highlight
-    })
-    .finally(() => {
-      emitCliHighlightLoaded()
-    })
-
-  return cliHighlightPromise
-}
-
-function subscribeCliHighlight(listener: () => void): () => void {
-  cliHighlightListeners.add(listener)
-  return () => {
-    cliHighlightListeners.delete(listener)
-  }
-}
-
-function getCliHighlightSnapshot(): CliHighlight | null {
-  return cliHighlightValue ?? null
-}
-
-export function useCliHighlight(enabled: boolean = true): CliHighlight | null {
-  const highlight = useSyncExternalStore(
-    subscribeCliHighlight,
-    getCliHighlightSnapshot,
-    getCliHighlightSnapshot,
-  )
-
-  useEffect(() => {
-    if (!enabled || cliHighlightValue !== undefined) return
-    void getCliHighlightPromise()
-  }, [enabled])
-
-  return enabled ? highlight : null
-}
-
-/**
- * eg. "foo/bar.ts" → "TypeScript". Awaits the shared cli-highlight load,
- * then reads highlight.js's language registry. All callers are telemetry
- * (OTel counter attributes, permission-dialog unary events) — none block
- * on this, they fire-and-forget or the consumer already handles Promise<string>.
- */
 export async function getLanguageName(file_path: string): Promise<string> {
-  await getCliHighlightPromise()
-  const ext = extname(file_path).slice(1)
+  const ext = extname(file_path).slice(1).toLowerCase()
   if (!ext) return 'unknown'
-  return loadedGetLanguage?.(ext)?.name ?? 'unknown'
+  return EXT_LANGUAGE_NAMES[ext] ?? 'unknown'
 }

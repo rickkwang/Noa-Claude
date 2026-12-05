@@ -1,10 +1,7 @@
 // @ts-nocheck
 /**
- * Converts ANSI-escaped terminal text to SVG format
- * Supports basic ANSI color codes (foreground colors)
+ * Parses ANSI-escaped terminal text into styled spans (used by ansiToPng).
  */
-
-import { escapeXml } from './xml.js'
 
 export type AnsiColor = {
   r: number
@@ -187,86 +184,4 @@ function get256Color(index: number): AnsiColor {
   // Grayscale (232-255)
   const gray = (index - 232) * 10 + 8
   return { r: gray, g: gray, b: gray }
-}
-
-export type AnsiToSvgOptions = {
-  fontFamily?: string
-  fontSize?: number
-  lineHeight?: number
-  paddingX?: number
-  paddingY?: number
-  backgroundColor?: string
-  borderRadius?: number
-}
-
-/**
- * Convert ANSI text to SVG
- * Uses <tspan> elements within a single <text> per line so the renderer
- * handles character spacing natively (no manual charWidth calculation)
- */
-export function ansiToSvg(
-  ansiText: string,
-  options: AnsiToSvgOptions = {},
-): string {
-  const {
-    fontFamily = 'Menlo, Monaco, monospace',
-    fontSize = 14,
-    lineHeight = 22,
-    paddingX = 24,
-    paddingY = 24,
-    backgroundColor = `rgb(${DEFAULT_BG.r}, ${DEFAULT_BG.g}, ${DEFAULT_BG.b})`,
-    borderRadius = 8,
-  } = options
-
-  const lines = parseAnsi(ansiText)
-
-  // Trim trailing empty lines
-  while (
-    lines.length > 0 &&
-    lines[lines.length - 1]!.every(span => span.text.trim() === '')
-  ) {
-    lines.pop()
-  }
-
-  // Estimate width based on max line length (for SVG dimensions only)
-  // For monospace fonts, character width is roughly 0.6 * fontSize
-  const charWidthEstimate = fontSize * 0.6
-  const maxLineLength = Math.max(
-    ...lines.map(spans => spans.reduce((acc, s) => acc + s.text.length, 0)),
-  )
-  const width = Math.ceil(maxLineLength * charWidthEstimate + paddingX * 2)
-  const height = lines.length * lineHeight + paddingY * 2
-
-  // Build SVG - use tspan elements so renderer handles character positioning
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">\n`
-  svg += `  <rect width="100%" height="100%" fill="${backgroundColor}" rx="${borderRadius}" ry="${borderRadius}"/>\n`
-  svg += `  <style>\n`
-  svg += `    text { font-family: ${fontFamily}; font-size: ${fontSize}px; white-space: pre; }\n`
-  svg += `    .b { font-weight: bold; }\n`
-  svg += `  </style>\n`
-
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-    const spans = lines[lineIndex]!
-    const y =
-      paddingY + (lineIndex + 1) * lineHeight - (lineHeight - fontSize) / 2
-
-    // Build a single <text> element with <tspan> children for each colored segment
-    // xml:space="preserve" prevents SVG from collapsing whitespace
-    svg += `  <text x="${paddingX}" y="${y}" xml:space="preserve">`
-
-    for (const span of spans) {
-      if (!span.text) continue
-
-      const colorStr = `rgb(${span.color.r}, ${span.color.g}, ${span.color.b})`
-      const boldClass = span.bold ? ' class="b"' : ''
-
-      svg += `<tspan fill="${colorStr}"${boldClass}>${escapeXml(span.text)}</tspan>`
-    }
-
-    svg += `</text>\n`
-  }
-
-  svg += `</svg>`
-
-  return svg
 }

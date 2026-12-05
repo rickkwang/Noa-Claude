@@ -22,25 +22,65 @@ import { diffArrays } from 'diff'
 import type * as hljsNamespace from 'highlight.js'
 import { basename, extname } from 'path'
 
-// Lazy: defers loading highlight.js until first render. The full bundle
-// registers 190+ language grammars at require time (~50MB, 100-200ms on
-// macOS, several× that on Windows). With a top-level import, any caller
-// chunk that reaches this module — including test/preload.ts via
-// StructuredDiff.tsx → colorDiff.ts — pays that cost at module-eval time
-// and carries the heap for the rest of the process. On Windows CI this
-// pushed later tests in the same shard into GC-pause territory and a
-// beforeEach/afterEach hook timeout (officialRegistry.test.ts, PR #24150).
-// Same lazy pattern the NAPI wrapper used for dlopen.
+// Lazy: defers loading highlight.js until first render, and loads only its
+// `common` subset plus the grammars below instead of the full bundle, which
+// registers every grammar at require time (tens of MB of heap, 100ms+ stall).
 type HLJSApi = typeof hljsNamespace
 let cachedHljs: HLJSApi | null = null
 function hljs(): HLJSApi {
   if (cachedHljs) return cachedHljs
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require('highlight.js')
+  const mod = require('highlight.js/lib/common')
   // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
   // in .default; under node CJS the module IS the API. Check at runtime.
-  cachedHljs = 'default' in mod && mod.default ? mod.default : mod
-  return cachedHljs!
+  const api: HLJSApi = 'default' in mod && mod.default ? mod.default : mod
+  const unwrap = (m: { default?: unknown }) => ('default' in m && m.default ? m.default : m)
+  // Static require() strings keep these grammars visible to the bundler.
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const extraLanguages: Array<[string, { default?: unknown }]> = [
+    // DevOps, build, shell & config
+    ['dockerfile', require('highlight.js/lib/languages/dockerfile')],
+    ['cmake', require('highlight.js/lib/languages/cmake')],
+    ['powershell', require('highlight.js/lib/languages/powershell')],
+    ['dos', require('highlight.js/lib/languages/dos')],
+    ['awk', require('highlight.js/lib/languages/awk')],
+    ['nginx', require('highlight.js/lib/languages/nginx')],
+    ['gradle', require('highlight.js/lib/languages/gradle')],
+    ['properties', require('highlight.js/lib/languages/properties')],
+    ['http', require('highlight.js/lib/languages/http')],
+    ['nix', require('highlight.js/lib/languages/nix')],
+    ['vim', require('highlight.js/lib/languages/vim')],
+    // Application, FP & IDL
+    ['elixir', require('highlight.js/lib/languages/elixir')],
+    ['erlang', require('highlight.js/lib/languages/erlang')],
+    ['scala', require('highlight.js/lib/languages/scala')],
+    ['haskell', require('highlight.js/lib/languages/haskell')],
+    ['ocaml', require('highlight.js/lib/languages/ocaml')],
+    ['fsharp', require('highlight.js/lib/languages/fsharp')],
+    ['clojure', require('highlight.js/lib/languages/clojure')],
+    ['lisp', require('highlight.js/lib/languages/lisp')],
+    ['scheme', require('highlight.js/lib/languages/scheme')],
+    ['groovy', require('highlight.js/lib/languages/groovy')],
+    ['dart', require('highlight.js/lib/languages/dart')],
+    ['protobuf', require('highlight.js/lib/languages/protobuf')],
+    // Systems, hardware & graphics
+    ['x86asm', require('highlight.js/lib/languages/x86asm')],
+    ['armasm', require('highlight.js/lib/languages/armasm')],
+    ['llvm', require('highlight.js/lib/languages/llvm')],
+    ['verilog', require('highlight.js/lib/languages/verilog')],
+    ['vhdl', require('highlight.js/lib/languages/vhdl')],
+    ['glsl', require('highlight.js/lib/languages/glsl')],
+    // Scientific & academic
+    ['latex', require('highlight.js/lib/languages/latex')],
+    ['julia', require('highlight.js/lib/languages/julia')],
+    ['fortran', require('highlight.js/lib/languages/fortran')],
+    ['matlab', require('highlight.js/lib/languages/matlab')],
+    ['prolog', require('highlight.js/lib/languages/prolog')],
+  ]
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  for (const [name, m] of extraLanguages) api.registerLanguage(name, unwrap(m) as never)
+  cachedHljs = api
+  return cachedHljs
 }
 
 import { stringWidth } from '../../ink/stringWidth.js'

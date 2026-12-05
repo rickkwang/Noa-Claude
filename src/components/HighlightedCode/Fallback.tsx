@@ -1,11 +1,7 @@
 // @ts-nocheck
-import { extname } from 'path';
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Ansi, Text } from '../../ink.js';
-import { getCliHighlightPromise, type CliHighlight, useCliHighlight } from '../../utils/cliHighlight.js';
-import { logForDebugging } from '../../utils/debug.js';
 import { convertLeadingTabsToSpaces } from '../../utils/file.js';
-import { hashPair } from '../../utils/hash.js';
 type Props = {
   code: string;
   filePath: string;
@@ -13,89 +9,16 @@ type Props = {
   skipColoring?: boolean;
 };
 
-// Module-level highlight cache — hl.highlight() is the hot cost on virtual-
-// scroll remounts. useMemo doesn't survive unmount→remount. Keyed by hash
-// of code+language to avoid retaining full source strings (#24180 RSS fix).
-const HL_CACHE_MAX = 500;
-const hlCache = new Map<string, string>();
-function cachedHighlight(hl: NonNullable<Awaited<ReturnType<typeof getCliHighlightPromise>>>, code: string, language: string): string {
-  const key = hashPair(language, code);
-  const hit = hlCache.get(key);
-  if (hit !== undefined) {
-    hlCache.delete(key);
-    hlCache.set(key, hit);
-    return hit;
-  }
-  const out = hl.highlight(code, {
-    language
-  });
-  if (hlCache.size >= HL_CACHE_MAX) {
-    const first = hlCache.keys().next().value;
-    if (first !== undefined) hlCache.delete(first);
-  }
-  hlCache.set(key, out);
-  return out;
-}
-export function HighlightedCodeFallback(t0) {
+// Plain rendering used when native-ts/color-diff produced no lines.
+export function HighlightedCodeFallback(t0: Props) {
   const {
     code,
-    filePath,
-    dim: t1,
-    skipColoring: t2
+    dim: t1
   } = t0;
   const dim = t1 === undefined ? false : t1;
-  const skipColoring = t2 === undefined ? false : t2;
-  const codeWithSpaces = convertLeadingTabsToSpaces(code);
-  const hl = useCliHighlight();
-  if (skipColoring) {
-    return (
-      <Text dimColor={dim}>
-        <Ansi>{codeWithSpaces}</Ansi>
-      </Text>
-    );
-  }
-  const language = extname(filePath).slice(1);
-  const plain = <Ansi>{codeWithSpaces}</Ansi>;
   return (
     <Text dimColor={dim}>
-      {hl ? (
-        <Highlighted codeWithSpaces={codeWithSpaces} hl={hl} language={language} />
-      ) : (
-        plain
-      )}
+      <Ansi>{convertLeadingTabsToSpaces(code)}</Ansi>
     </Text>
   );
-}
-function Highlighted(t0) {
-  const {
-    codeWithSpaces,
-    hl,
-    language
-  } = t0;
-  const out = useMemo(() => {
-    let highlightLang = 'markdown'
-    if (language) {
-      if (hl.supportsLanguage(language)) {
-        highlightLang = language
-      } else {
-        logForDebugging(
-          `Language not supported while highlighting code, falling back to markdown: ${language}`,
-        )
-      }
-    }
-
-    try {
-      return cachedHighlight(hl, codeWithSpaces, highlightLang)
-    } catch (e) {
-      if (e instanceof Error && e.message.includes('Unknown language')) {
-        logForDebugging(
-          `Language not supported while highlighting code, falling back to markdown: ${e}`,
-        )
-        return cachedHighlight(hl, codeWithSpaces, 'markdown')
-      }
-      return codeWithSpaces
-    }
-  }, [codeWithSpaces, hl, language])
-
-  return <Ansi>{out}</Ansi>;
 }
