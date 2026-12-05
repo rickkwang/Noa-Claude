@@ -21,7 +21,7 @@ export function getWebSearchPrompt(
 
 - The current month is ${currentMonthYear} — use this when searching for recent information.
 - \`allowed_domains\` / \`blocked_domains\` filter results.
-- \`recency\` (\`day\`/\`week\`/\`month\`) and \`topic\` (\`news\`/\`general\`) scope time-sensitive or news searches.
+- \`recency\` (\`day\`/\`week\`/\`month\`) and \`topic\` (\`news\`/\`general\`) scope time-sensitive or news searches; omit exact calendar dates from \`query\` when \`recency\` is set.
 - After answering from results, end with a "Sources:" list of the URLs you used as markdown links.`
   }
   return `
@@ -45,7 +45,7 @@ Citation guidance:
 
 Usage notes:
   - Domain filtering is supported to include or block specific websites
-  - Pass \`recency\` (\`day\`, \`week\`, or \`month\`) and \`topic: "news"\` when searching for breaking news, daily digests, or recent developments
+  - Pass \`recency\` (\`day\`, \`week\`, or \`month\`) and \`topic: "news"\` when searching for breaking news, daily digests, or recent developments, and avoid putting an exact calendar date in \`query\` when \`recency\` is set so past-24h results are not filtered out
 
 Query guidance:
   - The current month is ${currentMonthYear}. Use current-date terms when the user is asking about recent information, current events, release status, or other time-sensitive topics
