@@ -1,14 +1,14 @@
 import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { ensurePersonalWorkspace, listPersonalActivity, personalCliSettings, personalMcpConfigPath, recordPersonalActivity } from "../server/personal"
+import { appendPersonalUpdate, ensurePersonalWorkspace, listPersonalActivity, listPersonalUpdates, personalCliSettings, personalMcpConfigPath, recordPersonalActivity } from "../server/personal"
 import { buildPersonalSystemPrompt, clearPersonalPromptCache, formatLocalTimeContext } from "../../src/utils/personalPrompt"
 import { connectorsConfigPath, getPersonalConnectorsState, personalConnectorsAction, rememberMacApproval } from "../server/personalConnectors"
 import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttributedBody, enabledMacTools, messagesListChats, messagesRead, messagesSearch, obsidianRead, obsidianSearch, obsidianWrite, parseIsoParts, parseIsoToEpochSec, resolveVaultNotePath, validateEmailAddress } from "../server/personalMac"
 import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
-import { matchesChatQuery, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
+import { matchesChatQuery, queuePersonalUpdate, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
 import { listSchedules, markPersonalRunUnread, markPersonalSchedulesSeen, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit, patternWithRoot } from "../../src/utils/permissions/filesystem"
@@ -679,6 +679,28 @@ describe("personalConnectors & personalMac", () => {
     expect(parseIsoToEpochSec("2026-11-30T14:35:00")).toBe(localAfternoon)
     expect(parseIsoToEpochSec("2026-11-01T08:30:00Z")).toBe(Math.floor(Date.UTC(2026, 10, 1, 8, 30, 0) / 1000))
     expect(() => parseIsoToEpochSec("2026-02-31")).toThrow(/invalid iso date/i)
+  })
+
+  test("a briefing the feed refuses stays queued, is not logged as sent, and lands once when the feed works again", async () => {
+    const dir = ensurePersonalWorkspace()
+    const feed = join(dir, "updates.jsonl")
+    mkdirSync(feed) // The feed path cannot be appended to.
+    queuePersonalUpdate({ sessionId: "s1", title: "Scheduled run", message: "QUEUED_BRIEFING" })
+    await Bun.sleep(50)
+    expect(listPersonalUpdates(10)).toEqual([])
+    expect(listPersonalActivity(10).some((entry) => entry.title === "Posted to Briefings")).toBe(false)
+    expect(readFileSync(join(dir, "outbox.json"), "utf8")).toContain("QUEUED_BRIEFING")
+
+    rmSync(feed, { recursive: true, force: true })
+    queuePersonalUpdate({ sessionId: "s2", title: "Scheduled run", message: "SECOND_BRIEFING" })
+    await Bun.sleep(50)
+    expect(listPersonalUpdates(10).map((update) => update.message)).toEqual(["QUEUED_BRIEFING", "SECOND_BRIEFING"])
+    expect(JSON.parse(readFileSync(join(dir, "outbox.json"), "utf8")).updates).toEqual([])
+
+    // A retried batch never duplicates an entry that already reached the feed.
+    const delivered = listPersonalUpdates(10)[0]!
+    expect(appendPersonalUpdate(delivered)).toBe(true)
+    expect(listPersonalUpdates(10).filter((update) => update.id === delivered.id)).toHaveLength(1)
   })
 
   test("native macOS EventKit/Contacts helper compiles for macOS 13+ and speaks structured JSON errors", async () => {

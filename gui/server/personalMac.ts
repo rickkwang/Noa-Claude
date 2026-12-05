@@ -188,7 +188,7 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_mail_list: {
     name: "mac_mail_list",
-    description: "List recent messages from Apple Mail's inbox.",
+    description: "List recent messages from Apple Mail's inbox. Scans only the 200 most recent inbox messages (the 200 most recent unread ones with unreadOnly); query filters within those, so an older message cannot be found with this tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -256,7 +256,7 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_messages_search: {
     name: "mac_messages_search",
-    description: "Search Apple Messages (iMessage/SMS) history by keyword across conversations (including macOS Ventura+ attributedBody text). Use mac_messages_read with aroundId on a returned id to view full surrounding context.",
+    description: "Search Apple Messages (iMessage/SMS) history by keyword across conversations (including macOS Ventura+ attributedBody text). Use mac_messages_read with aroundId on a returned id to view full surrounding context. Scans the most recent 5,000 messages, or 20,000 when chatId or handle narrows it to one conversation; `truncated: true` in the result means older messages were not searched, so say so instead of reporting that nothing older exists.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1558,7 +1558,8 @@ export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMe
       conditions.push(`${NORM_APPLE_DATE_EXPR} <= ?`)
       params.push(endNs)
     }
-    params.push(chatId || handle ? MAX_MESSAGES_SCOPED_SEARCH_SCAN : MAX_MESSAGES_SEARCH_SCAN)
+    const scanLimit = chatId || handle ? MAX_MESSAGES_SCOPED_SEARCH_SCAN : MAX_MESSAGES_SEARCH_SCAN
+    params.push(scanLimit)
 
     const rows = db.query(`
       SELECT
@@ -1603,7 +1604,7 @@ export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMe
       })
       if (matches.length >= limit) break
     }
-    return { count: matches.length, matches }
+    return { count: matches.length, scanned: rows.length, ...(rows.length >= scanLimit ? { truncated: true } : {}), matches }
   } finally {
     db.close()
   }

@@ -350,18 +350,24 @@ function updatesPath(): string {
   return join(personalDir(), "updates.jsonl")
 }
 
-export function appendPersonalUpdate(entry: PersonalUpdate): void {
+// Returns false when the entry could not be written, so the caller keeps it queued instead of losing it.
+// An id already in the feed is a no-op, so retrying a partly delivered batch never duplicates an entry.
+export function appendPersonalUpdate(entry: PersonalUpdate): boolean {
   try {
     ensurePersonalWorkspace()
     const file = updatesPath()
+    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []
+    if (lines.some((line) => { try { return (JSON.parse(line) as PersonalUpdate).id === entry.id } catch { return false } })) return true
     appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 })
     if (++updatesWritesSinceTrim >= UPDATES_TRIM_INTERVAL) {
       updatesWritesSinceTrim = 0
-      const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
-      if (lines.length > UPDATES_KEEP * 2) writeFileAtomic(file, `${lines.slice(-UPDATES_KEEP).join("\n")}\n`)
+      const all = readFileSync(file, "utf8").split("\n").filter(Boolean)
+      if (all.length > UPDATES_KEEP * 2) writeFileAtomic(file, `${all.slice(-UPDATES_KEEP).join("\n")}\n`)
     }
+    return true
   } catch (error) {
     console.error(`Could not record Personal update: ${String(error)}`)
+    return false
   }
 }
 

@@ -87,21 +87,22 @@ export function formatRecentBriefings(updates: PersonalUpdate[]): string {
 }
 
 // Persists queued updates straight into updates.jsonl without spawning or waking an LLM.
+// An entry the feed refused stays queued for the next attempt and is not logged as sent.
 async function deliver() {
   if (delivering) return
   const updates = readOutbox()
   if (!updates.length) return
   delivering = true
   try {
+    const sent = new Set<string>()
     for (const update of updates) {
-      appendPersonalUpdate(update)
+      if (!appendPersonalUpdate(update)) continue
       recordPersonalActivity({ sessionId: update.sessionId, title: "Posted to Briefings", input: { title: update.title }, outcome: "sent" })
+      sent.add(update.id)
     }
-    const sent = new Set(updates.map((update) => update.id))
-    writeOutbox(readOutbox().filter((update) => !sent.has(update.id)))
+    if (sent.size) writeOutbox(readOutbox().filter((update) => !sent.has(update.id)))
   } catch (error) {
     console.error(`Could not deliver Personal updates: ${String(error)}`)
-    retryLater()
   } finally {
     delivering = false
     if (readOutbox().length) retryLater()
@@ -120,14 +121,21 @@ export function queuePersonalUpdate(entry: { sessionId: string; title: string; m
 
 // Scheduled runs that already posted; a run gets one Briefings message.
 const postedRuns = new Set<string>()
+const POSTED_RUNS_KEEP = 200
 
 function sendToUser(sessionId: string, args: Record<string, unknown>): string {
   const message = typeof args.message === "string" ? args.message.trim() : ""
   if (!message) throw new Error("message is required.")
   if (message.length > MAX_MESSAGE_CHARS) throw new Error(`Keep the message under ${MAX_MESSAGE_CHARS} characters.`)
   const scheduled = !!personalUpdateHooks.isScheduledRun?.(sessionId)
-  if (scheduled && postedRuns.has(sessionId)) throw new Error("This run already posted to Briefings. Put anything else in your final reply instead.")
-  if (scheduled) postedRuns.add(sessionId)
+  if (scheduled) {
+    // A run that is no longer scheduled has finished; drop it so a long-lived server does not keep every past run.
+    if (postedRuns.size > POSTED_RUNS_KEEP) {
+      for (const id of postedRuns) if (!personalUpdateHooks.isScheduledRun?.(id)) postedRuns.delete(id)
+    }
+    if (postedRuns.has(sessionId)) throw new Error("This run already posted to Briefings. Put anything else in your final reply instead.")
+    postedRuns.add(sessionId)
+  }
   const cwd = personalDir()
   const title = listSessions(cwd).find((session) => session.id === sessionId)?.title || "Personal chat"
   queuePersonalUpdate({ sessionId, title, message })
