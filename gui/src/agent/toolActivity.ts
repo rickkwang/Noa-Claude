@@ -249,27 +249,44 @@ export type ShellStep =
   | { kind: "search"; query?: string; path?: string }
   | { kind: "list"; path?: string }
 
+const SHELL_STEPS_CACHE_MAX = 500
+const shellStepsCache = new Map<string, ShellStep[] | undefined>()
+const toolShellStepsCache = new WeakMap<object, ShellStep[] | undefined>()
+
 /**
  * The file actions of a shell command that only reads, searches or lists files, one per step, so the command can
  * show as those actions instead of a generic command. Every step of a `;`/`&&` chain must be recognised; anything
  * else (other programs, redirects, substitutions) leaves it a plain command.
  */
 export function shellActivitySteps(command: string): ShellStep[] | undefined {
+  if (shellStepsCache.has(command)) return shellStepsCache.get(command)
   const pipelines = shellSteps(command)
-  if (!pipelines?.length) return undefined
-  const steps: ShellStep[] = []
-  for (const pipeline of pipelines) {
-    const found = pipelineSteps(pipeline)
-    if (found === undefined) return undefined
-    if (found !== "skip") steps.push(...found)
+  let result: ShellStep[] | undefined
+  if (pipelines?.length) {
+    const steps: ShellStep[] = []
+    let valid = true
+    for (const pipeline of pipelines) {
+      const found = pipelineSteps(pipeline)
+      if (found === undefined) { valid = false; break }
+      if (found !== "skip") steps.push(...found)
+    }
+    if (valid && steps.length) result = steps
   }
-  return steps.length ? steps : undefined
+  if (shellStepsCache.size >= SHELL_STEPS_CACHE_MAX) {
+    const oldest = shellStepsCache.keys().next().value
+    if (oldest !== undefined) shellStepsCache.delete(oldest)
+  }
+  shellStepsCache.set(command, result)
+  return result
 }
 
 /** A Bash call's file actions while it runs or once it succeeds; a failed or stopped one stays a command. */
 export function toolShellSteps(block: Pick<ToolBlock, "name" | "input" | "status">): ShellStep[] | undefined {
   if (block.name !== "Bash" || (block.status !== "done" && block.status !== "running")) return undefined
-  return typeof block.input.command === "string" ? shellActivitySteps(block.input.command) : undefined
+  if (toolShellStepsCache.has(block)) return toolShellStepsCache.get(block)
+  const steps = typeof block.input.command === "string" ? shellActivitySteps(block.input.command) : undefined
+  toolShellStepsCache.set(block, steps)
+  return steps
 }
 
 /** The rows a tool call shows: one per file action once a file-action command finishes, otherwise the call itself. */
@@ -543,19 +560,22 @@ export function toolActivitySummary(blocks: Pick<ToolBlock, "name" | "input" | "
   return { label, kind }
 }
 
+const toolDiffStatsCache = new WeakMap<object, ToolDiffStats | undefined>()
+
 export function toolDiffStats(block: Pick<ToolBlock, "name" | "input">): ToolDiffStats | undefined {
+  if (block.name !== "Write" && block.name !== "Edit" && block.name !== "MultiEdit") return undefined
+  if (toolDiffStatsCache.has(block.input)) return toolDiffStatsCache.get(block.input)
+  let result: ToolDiffStats | undefined
   if (block.name === "Write") {
     const content = typeof block.input.content === "string" ? block.input.content : ""
-    return { additions: textLines(content).length, deletions: 0 }
-  }
-  if (block.name === "Edit") {
-    return lineDiffStats(
+    result = { additions: textLines(content).length, deletions: 0 }
+  } else if (block.name === "Edit") {
+    result = lineDiffStats(
       typeof block.input.old_string === "string" ? block.input.old_string : "",
       typeof block.input.new_string === "string" ? block.input.new_string : "",
     )
-  }
-  if (block.name === "MultiEdit" && Array.isArray(block.input.edits)) {
-    return block.input.edits.reduce<ToolDiffStats | undefined>((total, edit) => {
+  } else if (block.name === "MultiEdit" && Array.isArray(block.input.edits)) {
+    result = block.input.edits.reduce<ToolDiffStats | undefined>((total, edit) => {
       if (!total || typeof edit !== "object" || edit === null) return total
       const value = edit as Record<string, unknown>
       const stats = lineDiffStats(
@@ -569,7 +589,8 @@ export function toolDiffStats(block: Pick<ToolBlock, "name" | "input">): ToolDif
       }
     }, { additions: 0, deletions: 0 })
   }
-  return undefined
+  toolDiffStatsCache.set(block.input, result)
+  return result
 }
 
 function textLines(text: string): string[] {
@@ -580,20 +601,44 @@ function textLines(text: string): string[] {
 }
 
 function lineDiffStats(oldText: string, newText: string): ToolDiffStats | undefined {
+  if (oldText === newText) return { additions: 0, deletions: 0 }
   const before = textLines(oldText)
   const after = textLines(newText)
   if (before.length * after.length > MAX_DIFF_CELLS) return undefined
-  let previous = new Uint32Array(after.length + 1)
-  for (let i = 1; i <= before.length; i++) {
-    const next = new Uint32Array(after.length + 1)
-    for (let j = 1; j <= after.length; j++) {
-      next[j] = before[i - 1] === after[j - 1]
-        ? previous[j - 1]! + 1
-        : Math.max(previous[j]!, next[j - 1]!)
-    }
-    previous = next
+  let prefix = 0
+  const minLen = Math.min(before.length, after.length)
+  while (prefix < minLen && before[prefix] === after[prefix]) prefix++
+  let bEnd = before.length - 1
+  let aEnd = after.length - 1
+  let suffix = 0
+  while (bEnd >= prefix && aEnd >= prefix && before[bEnd] === after[aEnd]) {
+    bEnd--
+    aEnd--
+    suffix++
   }
-  const common = previous[after.length]!
+  const bLen = bEnd - prefix + 1
+  const aLen = aEnd - prefix + 1
+  let innerCommon = 0
+  if (bLen > 0 && aLen > 0) {
+    let previous = new Uint32Array(aLen + 1)
+    let next = new Uint32Array(aLen + 1)
+    for (let i = 1; i <= bLen; i++) {
+      const bLine = before[prefix + i - 1]
+      next[0] = 0
+      for (let j = 1; j <= aLen; j++) {
+        const up = previous[j]!
+        const left = next[j - 1]!
+        next[j] = bLine === after[prefix + j - 1]
+          ? previous[j - 1]! + 1
+          : up > left ? up : left
+      }
+      const swap = previous
+      previous = next
+      next = swap
+    }
+    innerCommon = previous[aLen]!
+  }
+  const common = prefix + suffix + innerCommon
   return {
     additions: after.length - common,
     deletions: before.length - common,

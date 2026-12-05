@@ -14,7 +14,7 @@ import { SubagentActivity } from "./SubagentActivity"
 import { ThinkingActivity } from "./ThinkingActivity"
 
 // A tool call as a quiet activity line; body details stay collapsed until requested.
-export function ToolCard({ block, step: stepProp, defaultOpen = false, active = block.status === "running", task, tasks, onStopTask, onOpenTask }: {
+export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultOpen = false, active = block.status === "running", task, tasks, onStopTask, onOpenTask }: {
   block: ToolBlock
   // One file action of a shell command shown as its own row; a single-action command picks its own.
   step?: ShellStep
@@ -103,27 +103,29 @@ export function ToolCard({ block, step: stepProp, defaultOpen = false, active = 
         <ChevronRight size={12} className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/tool:opacity-100 group-focus-visible/tool:opacity-100 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
-        <div className={`mt-1 mb-2 flex flex-col gap-2 [&>.noa-code-block]:my-0 ${block.name === "Bash" && !task ? "" : "ps-1"}`}>
-          {autoModeDenial && <AutoModeDenialNote denial={autoModeDenial} />}
-          {task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} onOpenTask={onOpenTask} />
-            : autoModeDenial && !DENIED_INPUT_TOOLS.has(block.name) ? null
-            : <ToolBody block={autoModeDenial ? { ...block, output: undefined } : block} denied={!!autoModeDenial} active={active} onRaw={() => setRawOpen(true)} onCollapse={() => setOpen(false)} />}
-          {!!block.images?.length && (
-            <ToolImages
-              images={block.images}
-              onOpen={(items, index) => onOpenImages ? onOpenImages(items, index) : setPreview(index)}
-              preview={preview}
-              onPreview={setPreview}
-            />
-          )}
-        </div>
+        {() => (
+          <div className={`mt-1 mb-2 flex flex-col gap-2 [&>.noa-code-block]:my-0 ${block.name === "Bash" && !task ? "" : "ps-1"}`}>
+            {autoModeDenial && <AutoModeDenialNote denial={autoModeDenial} />}
+            {task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} onOpenTask={onOpenTask} />
+              : autoModeDenial && !DENIED_INPUT_TOOLS.has(block.name) ? null
+              : <ToolBody block={autoModeDenial ? { ...block, output: undefined } : block} denied={!!autoModeDenial} active={active} onRaw={() => setRawOpen(true)} onCollapse={() => setOpen(false)} />}
+            {!!block.images?.length && (
+              <ToolImages
+                images={block.images}
+                onOpen={(items, index) => onOpenImages ? onOpenImages(items, index) : setPreview(index)}
+                preview={preview}
+                onPreview={setPreview}
+              />
+            )}
+          </div>
+        )}
       </Collapsible>
       {rawOpen && rawCode && (
         <RawOutputDialog title={block.name.startsWith("mcp__") ? rawMcpTitle(block.name) : label.action} language={block.name.startsWith("mcp__") ? "json" : "output"} code={rawCode} onClose={() => setRawOpen(false)} />
       )}
     </div>
   )
-}
+})
 
 export function TaskDetail({ task, tasks, onStopTask, onOpenTask }: {
   task: AgentTask

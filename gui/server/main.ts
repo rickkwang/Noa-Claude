@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import type { ServerWebSocket } from "bun"
 import { SESSION_ID, deleteSession, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
-import { addProject, listProjects, removeProject } from "./projects"
+import { addProject, isPathInListedProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
 import { avatarFile, avatarRequest } from "./avatar"
 import { memoryRequest } from "./memory"
@@ -83,9 +83,7 @@ function schedulableFolder(cwd: string): boolean {
 
 function inListedProject(cwd: string): boolean {
   // The packaged app's home default is open even before any project is listed.
-  return (!!process.env.NOA_GUI_DEFAULT_CWD && cwd === process.env.NOA_GUI_DEFAULT_CWD) || isManagedWorktree(cwd) || listProjects(REPO_ROOT).some((project) =>
-    project.sources.some((source) => cwd === source || cwd.startsWith(source + sep))
-  )
+  return (!!process.env.NOA_GUI_DEFAULT_CWD && cwd === process.env.NOA_GUI_DEFAULT_CWD) || isManagedWorktree(cwd) || isPathInListedProject(REPO_ROOT, cwd)
 }
 
 // First word of the global git user.name, for the mascot's greeting; read once per bridge run.

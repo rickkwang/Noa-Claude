@@ -491,15 +491,18 @@ export const Composer = memo(function Composer({
   const argumentCommand = slash?.argument !== undefined ? findComposerCommand(allCommands, slash.query) : undefined
   const submenu = browserAction ?? (argumentCommand?.action && ["model", "effort", "permissions"].includes(argumentCommand.action) ? argumentCommand.action : undefined)
   const slashQuery = browserOpen ? browserSearch : submenu ? slash?.argument ?? "" : slash?.argument === undefined ? slash?.query : undefined
-  const choices: ComposerCommand[] = submenu === "model"
-    ? models.map((m) => ({ name: m.displayName, value: m.value, aliases: [m.value], description: m.description, argumentHint: "", action: "model", group: "Models", active: m.value === currentModel?.value, disabled: disabled || busy }))
-    : submenu === "effort"
-      ? [{ name: "Default", value: "default", description: "Use the model default", argumentHint: "", action: "effort", group: "Reasoning effort", active: !effort, disabled }, ...effortLevels.map((level) => ({ name: level, value: level, description: "", argumentHint: "", action: "effort" as const, group: "Reasoning effort", active: level === effort, disabled }))]
-      : submenu === "permissions"
-        ? permissionModes.map((option) => ({ name: option.label, value: option.value, description: modeUnavailable(option.value) ? "Not available for the selected model" : option.description, argumentHint: "", action: "permissions", group: "Permissions", active: option.value === mode, disabled: disabled || modeUnavailable(option.value) }))
-        : allCommands.filter((command) => !browserFilter || command.group === browserFilter)
-  const menuItems = filterComposerCommands(choices, slashQuery ?? "")
   const menuOpen = !menuDismissed && (browserOpen || (!browserAction && inputFocused && slashQuery !== undefined))
+  const menuItems = useMemo(() => {
+    if (!menuOpen && slashQuery === undefined) return []
+    const choices: ComposerCommand[] = submenu === "model"
+      ? models.map((m) => ({ name: m.displayName, value: m.value, aliases: [m.value], description: m.description, argumentHint: "", action: "model", group: "Models", active: m.value === currentModel?.value, disabled: disabled || busy }))
+      : submenu === "effort"
+        ? [{ name: "Default", value: "default", description: "Use the model default", argumentHint: "", action: "effort", group: "Reasoning effort", active: !effort, disabled }, ...effortLevels.map((level) => ({ name: level, value: level, description: "", argumentHint: "", action: "effort" as const, group: "Reasoning effort", active: level === effort, disabled }))]
+        : submenu === "permissions"
+          ? permissionModes.map((option) => ({ name: option.label, value: option.value, description: modeUnavailable(option.value) ? "Not available for the selected model" : option.description, argumentHint: "", action: "permissions", group: "Permissions", active: option.value === mode, disabled: disabled || modeUnavailable(option.value) }))
+          : allCommands.filter((command) => !browserFilter || command.group === browserFilter)
+    return filterComposerCommands(choices, slashQuery ?? "")
+  }, [menuOpen, slashQuery, submenu, models, currentModel?.value, disabled, busy, effort, effortLevels, mode, connection, autoUnsupported, allCommands, browserFilter])
   const menuTitle = submenu === "model" ? "Model" : submenu === "effort" ? "Reasoning effort" : submenu === "permissions" ? "Permissions" : browserFilter
   const mention = inputFocused ? mentionAtCaret(text, caret) : undefined
   const mentionOpen = !!mention && !mentionDismissed && !menuOpen && !disabled

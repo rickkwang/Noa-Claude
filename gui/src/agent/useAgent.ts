@@ -262,7 +262,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     const flushDeltas = () => {
       if (deltaFrame !== undefined) cancelAnimationFrame(deltaFrame)
       deltaFrame = undefined
-      for (const message of pendingDeltas) dispatch({ type: "agent", message })
+      if (pendingDeltas.length === 1) dispatch({ type: "agent", message: pendingDeltas[0]! })
+      else if (pendingDeltas.length > 1) dispatch({ type: "agent-batch", messages: pendingDeltas })
       pendingDeltas = []
     }
 

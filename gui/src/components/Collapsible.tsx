@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 // `duration` sets the closing time, `openDuration` the opening time; `fade` also fades opacity (used by the sidebar sections).
 export function Collapsible({ open, children, duration = 150, openDuration = 300, ease = "cubic-bezier(.19,1,.22,1)", fade = false }: {
   open: boolean
-  children: ReactNode
+  children: ReactNode | (() => ReactNode)
   duration?: number
   openDuration?: number
   ease?: string
@@ -31,7 +31,7 @@ export function Collapsible({ open, children, duration = 150, openDuration = 300
       }}
       inert={!open}
     >
-      <div className="min-h-0 overflow-hidden">{rendered ? children : null}</div>
+      <div className="min-h-0 overflow-hidden">{rendered ? (typeof children === "function" ? children() : children) : null}</div>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import katex from "katex"
 import "katex/dist/katex.min.css"
 import { ArrowUpRight, Check, ChevronDown, Copy, Expand, X } from "../lib/icons"
@@ -38,15 +38,34 @@ export function PreviewDialog({ title, onClose, children }: { title: string; onC
   </dialog>
 }
 
-export function MathText({ text, display, pending = false }: { text: string; display: boolean; pending?: boolean }) {
-  const html = useMemo(() => {
-    try { return katex.renderToString(text, { displayMode: display, throwOnError: pending, trust: false, maxExpand: 1000, maxSize: 20 }) }
-    catch { return "" }
-  }, [text, display, pending])
+const KATEX_CACHE_MAX = 400
+const katexCache = new Map<string, string>()
+
+function renderKatexCached(text: string, display: boolean, pending: boolean): string {
+  const key = `${display ? "1" : "0"}${pending ? "1" : "0"}\0${text}`
+  const cached = katexCache.get(key)
+  if (cached !== undefined) {
+    katexCache.delete(key)
+    katexCache.set(key, cached)
+    return cached
+  }
+  let html: string
+  try { html = katex.renderToString(text, { displayMode: display, throwOnError: pending, trust: false, maxExpand: 1000, maxSize: 20 }) }
+  catch { html = "" }
+  if (katexCache.size >= KATEX_CACHE_MAX) {
+    const oldest = katexCache.keys().next().value
+    if (oldest !== undefined) katexCache.delete(oldest)
+  }
+  katexCache.set(key, html)
+  return html
+}
+
+export const MathText = memo(function MathText({ text, display, pending = false }: { text: string; display: boolean; pending?: boolean }) {
+  const html = useMemo(() => renderKatexCached(text, display, pending), [text, display, pending])
   const markup = useMemo(() => ({ __html: html }), [html])
   const Tag = display ? "div" : "span"
   return <Tag className={display ? "my-4 overflow-x-auto" : undefined} dangerouslySetInnerHTML={markup} />
-}
+})
 
 const darkThemeListeners = new Set<() => void>()
 let darkThemeObserver: MutationObserver | undefined

@@ -107,11 +107,24 @@ const markdown = new Marked({ gfm: true, breaks: true, tokenizer: {
   },
 ] })
 
+function hasLongLine(text: string, maxLen: number, from = 0): boolean {
+  let start = from
+  const len = text.length
+  while (start < len) {
+    const nl = text.indexOf("\n", start)
+    const end = nl === -1 ? len : nl
+    if (end - start > maxLen) return true
+    if (nl === -1) break
+    start = nl + 1
+  }
+  return false
+}
+
 function createLexer(): Lexer {
   const lexer = new Lexer(markdown.defaults)
   const inlineTokens = lexer.inlineTokens.bind(lexer)
   lexer.inlineTokens = (text, tokens = []) => {
-    if (text.split("\n").some(line => line.length > MAX_INLINE_LINE)) {
+    if (hasLongLine(text, MAX_INLINE_LINE)) {
       tokens.push({ type: "text", raw: text, text })
       return tokens
     }
@@ -123,7 +136,14 @@ function createLexer(): Lexer {
 export const parseBlocks = (text: string) => createLexer().lex(text)
 export const parseInline = (text: string) => createLexer().inlineTokens(text)
 
-export interface MarkdownPrefix { text: string; tokens: Token[] }
+// Blockquotes and list items keep their reference definitions in nested tokens.
+export function containsDef(tokens: Token[]): boolean {
+  return tokens.some(token => token.type === "def"
+    || ("tokens" in token && Array.isArray(token.tokens) && containsDef(token.tokens))
+    || ("items" in token && Array.isArray(token.items) && containsDef(token.items)))
+}
+
+export interface MarkdownPrefix { text: string; tokens: Token[]; hasUnsafe?: boolean; checkedLen?: number }
 
 const REF_DEF_LINE = /^ {0,3}\[[^\]\n]+\]:/m
 const SAFE_FOLLOWERS = new Set(["heading", "hr", "table", "code", "paragraph", "mathBlock", "detailsBlock"])
@@ -132,18 +152,35 @@ const SAFE_FOLLOWERS = new Set(["heading", "hr", "table", "code", "paragraph", "
 // Freeze completed prefix tokens even in messages with lists, code, math, or brackets,
 // invalidating only if a reference-link definition appears later or the tail is still open.
 export function parseStreaming(text: string, cache: MarkdownPrefix): Token[] {
-  if (text.includes("\r") || text.split("\n").some(line => line.length > MAX_INLINE_LINE)) return parseBlocks(text)
-  if (!text.startsWith(cache.text) || (cache.text.length > 0 && REF_DEF_LINE.test(text.slice(cache.text.length)))) {
+  const matchesPrefix = cache.text.length > 0 && text.startsWith(cache.text)
+  if (!matchesPrefix) {
     cache.text = ""
     cache.tokens = []
+    cache.hasUnsafe = false
+    cache.checkedLen = 0
   }
-  if (REF_DEF_LINE.test(text)) return parseBlocks(text)
-  const tail = text.slice(cache.text.length)
+  // Only scan the newly appended slice (from the start of the last partial line) for \r, overlong lines, or ref defs.
+  const prevChecked = cache.checkedLen ?? 0
+  const scanFrom = prevChecked > 0 ? Math.max(0, text.lastIndexOf("\n", prevChecked - 1) + 1) : 0
+  if (!cache.hasUnsafe && text.length > prevChecked) {
+    const newSlice = scanFrom === 0 ? text : text.slice(scanFrom)
+    if (newSlice.includes("\r") || hasLongLine(text, MAX_INLINE_LINE, scanFrom) || REF_DEF_LINE.test(newSlice)) {
+      cache.hasUnsafe = true
+    }
+    cache.checkedLen = text.length
+  }
+  if (cache.hasUnsafe) {
+    cache.text = ""
+    cache.tokens = []
+    return parseBlocks(text)
+  }
+  const tail = cache.text.length === 0 ? text : text.slice(cache.text.length)
   const tokens = parseBlocks(tail)
   // Catch multiline or escaped reference definitions that the fast single-line regex skips.
-  if (tokens.some(token => token.type === "def")) {
+  if (containsDef(tokens)) {
     cache.text = ""
     cache.tokens = []
+    cache.hasUnsafe = true
     return parseBlocks(text)
   }
   const combined = [...cache.tokens, ...tokens]

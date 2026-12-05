@@ -125,17 +125,64 @@ async function refChanges(cwd: string, scope: string, only?: string) {
   return { isGit: true, branch: branch.trim() || "Detached HEAD", files, additions: files.reduce((n, f) => n + f.additions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0), range: { base, head } }
 }
 
+const UNTRACKED_LINE_CACHE_MAX = 2000
+const untrackedLineCache = new Map<string, { mtimeMs: number; size: number; lines: number; binary: boolean }>()
+
+async function countUntrackedLines(cwd: string, rel: string): Promise<{ additions: number; binary: boolean } | undefined> {
+  const target = await inside(cwd, rel).catch(() => undefined)
+  if (!target) return undefined
+  const info = await stat(target).catch(() => undefined)
+  if (!info || !info.isFile()) return undefined
+  const cached = untrackedLineCache.get(target)
+  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
+    return { additions: cached.lines, binary: cached.binary }
+  }
+  if (info.size === 0) {
+    untrackedLineCache.set(target, { mtimeMs: info.mtimeMs, size: 0, lines: 0, binary: false })
+    return { additions: 0, binary: false }
+  }
+  if (info.size > MAX_PREVIEW) {
+    // Match textFile()'s binary/large behavior: check prefix for NUL bytes and count newlines via stream or fallback.
+    const file = await textFile(cwd, rel).catch(() => undefined)
+    if (!file) return undefined
+    const lines = file.binary || !file.content ? 0 : file.content.split("\n").length - Number(file.content.endsWith("\n"))
+    if (untrackedLineCache.size >= UNTRACKED_LINE_CACHE_MAX) untrackedLineCache.clear()
+    untrackedLineCache.set(target, { mtimeMs: info.mtimeMs, size: info.size, lines, binary: file.binary })
+    return { additions: lines, binary: file.binary }
+  }
+  const buf = await readFile(target).catch(() => undefined)
+  if (!buf) return undefined
+  const probeLen = Math.min(buf.length, 8192)
+  let binary = false
+  for (let i = 0; i < probeLen; i++) {
+    if (buf[i] === 0) { binary = true; break }
+  }
+  let lines = 0
+  if (!binary && buf.length > 0) {
+    for (let i = 0; i < buf.length; i++) if (buf[i] === 0x0a) lines++
+    if (buf[buf.length - 1] !== 0x0a) lines++
+  }
+  if (untrackedLineCache.size >= UNTRACKED_LINE_CACHE_MAX) untrackedLineCache.clear()
+  untrackedLineCache.set(target, { mtimeMs: info.mtimeMs, size: info.size, lines, binary })
+  return { additions: lines, binary }
+}
+
 async function changes(cwd: string, scope: string, only?: string) {
   if (isRefScope(scope)) return refChanges(cwd, scope, only)
-  if (!(await git(cwd, ["rev-parse", "--is-inside-work-tree"]).catch(() => "" )).trim())
-    return { isGit: false, branch: "", files: [], additions: 0, deletions: 0 }
-  const hasHead = await git(cwd, ["rev-parse", "--verify", "HEAD"]).then(() => true, () => false)
-  const [raw, prefix, branch, stats] = await Promise.all([
-    git(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]),
-    git(cwd, ["rev-parse", "--show-prefix"]),
-    git(cwd, ["branch", "--show-current"]),
-    git(cwd, ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", ...(scope === "staged" ? ["--cached"] : scope === "unstaged" || !hasHead ? [] : ["HEAD"]), "--", "."]),
+  const diffArgs = ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", ...(scope === "staged" ? ["--cached"] : scope === "unstaged" ? [] : ["HEAD"]), "--", "."]
+  const [prefix, hasHead, raw, branch, initialStats] = await Promise.all([
+    git(cwd, ["rev-parse", "--show-prefix"]).catch(() => null),
+    git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]).then(() => true, () => false),
+    git(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."]).catch(() => ""),
+    git(cwd, ["branch", "--show-current"]).catch(() => ""),
+    git(cwd, diffArgs).catch(() => null),
   ])
+  if (prefix === null) return { isGit: false, branch: "", files: [], additions: 0, deletions: 0 }
+  const stats = initialStats !== null
+    ? initialStats
+    : !hasHead && scope !== "staged"
+      ? await git(cwd, ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--", "."]).catch(() => "")
+      : ""
   const rootPrefix = prefix.replace(/\n$/, "")
   const counts = numstat(stats)
   const records = raw.split("\0").filter(Boolean)
@@ -158,8 +205,8 @@ async function changes(cwd: string, scope: string, only?: string) {
   // Untracked files have no numstat; count their lines with bounded concurrency.
   for (let i = 0; i < counted.length; i += 16) {
     await Promise.all(counted.slice(i, i + 16).map(async (entry) => {
-      const file = await textFile(cwd, entry.path).catch(() => undefined)
-      if (file) Object.assign(entry, { additions: file.binary || !file.content ? 0 : file.content.split("\n").length - Number(file.content.endsWith("\n")), deletions: 0, binary: file.binary })
+      const countedEntry = await countUntrackedLines(cwd, entry.path).catch(() => undefined)
+      if (countedEntry) Object.assign(entry, { additions: countedEntry.additions, deletions: 0, binary: countedEntry.binary })
     }))
   }
   return { isGit: true, branch: branch.trim() || "Detached HEAD", files, additions: files.reduce((n, f) => n + f.additions, 0), deletions: files.reduce((n, f) => n + f.deletions, 0) }
@@ -244,10 +291,26 @@ async function worktreeOrigin(cwd: string) {
   return common ? dirname(common) : null
 }
 
+const WORKTREES_TTL_MS = 3_000
+const worktreesCache = new Map<string, { value: string[]; expiresAt: number }>()
+const worktreesInFlight = new Map<string, Promise<string[]>>()
+
 // Managed worktrees linked to a project checkout, for listing the sessions started in them.
 export async function projectWorktrees(cwd: string) {
-  const raw = await git(cwd, ["worktree", "list", "--porcelain"]).catch(() => "")
-  return raw.split("\n").flatMap((line) => line.startsWith("worktree ") && isManagedWorktree(line.slice(9)) ? [line.slice(9)] : [])
+  const now = Date.now()
+  const cached = worktreesCache.get(cwd)
+  if (cached && now < cached.expiresAt) return cached.value
+  const pending = worktreesInFlight.get(cwd)
+  if (pending) return pending
+  const promise = git(cwd, ["worktree", "list", "--porcelain"]).catch(() => "").then((raw) => {
+    const value = raw.split("\n").flatMap((line) => line.startsWith("worktree ") && isManagedWorktree(line.slice(9)) ? [line.slice(9)] : [])
+    worktreesCache.set(cwd, { value, expiresAt: Date.now() + WORKTREES_TTL_MS })
+    return value
+  }).finally(() => {
+    worktreesInFlight.delete(cwd)
+  })
+  worktreesInFlight.set(cwd, promise)
+  return promise
 }
 
 export async function worktreeRequest(cwd: string, body?: { action?: unknown; base?: unknown }) {
@@ -260,6 +323,7 @@ export async function worktreeRequest(cwd: string, body?: { action?: unknown; ba
     if (base !== "HEAD" && !state.branches.includes(base)) throw new Error("That branch no longer exists")
     const path = join(WORKTREES_ROOT, randomUUID().slice(0, 8), basename(cwd))
     await git(cwd, ["worktree", "add", "--detach", path, base])
+    worktreesCache.delete(cwd)
     return { path }
   }
   if (body.action === "remove") {
@@ -267,6 +331,7 @@ export async function worktreeRequest(cwd: string, body?: { action?: unknown; ba
     if (!origin) throw new Error("Not a Noa worktree")
     await git(origin, ["worktree", "remove", "--force", cwd])
     await rmdir(dirname(cwd)).catch(() => undefined)
+    worktreesCache.delete(origin)
     return { ok: true }
   }
   throw new Error("Invalid worktree action")
@@ -471,10 +536,59 @@ async function patch(cwd: string, scope: string) {
   return { patch: text }
 }
 
+const FILE_INDEX_TTL_MS = 3_000
+interface IndexedFile { path: string; lower: string; name: string }
+const fileIndexCache = new Map<string, { items: IndexedFile[]; expiresAt: number }>()
+const fileIndexInFlight = new Map<string, Promise<IndexedFile[]>>()
+
+async function getIndexedFiles(cwd: string): Promise<IndexedFile[]> {
+  const now = Date.now()
+  const cached = fileIndexCache.get(cwd)
+  if (cached && now < cached.expiresAt) return cached.items
+  const pending = fileIndexInFlight.get(cwd)
+  if (pending) return pending
+  const promise = (async () => {
+    let names: string[]
+    try {
+      const [listed, deleted] = await Promise.all([
+        git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]),
+        git(cwd, ["ls-files", "--deleted", "-z", "--", "."]),
+      ])
+      const gone = new Set(deleted.split("\0"))
+      names = [...new Set(listed.split("\0").filter((p) => p && !gone.has(p)))]
+    } catch {
+      names = []
+      const visit = async (dir: string) => {
+        if (names.length >= 10000) return
+        for (const entry of await readdir(await inside(cwd, dir), { withFileTypes: true })) {
+          if (names.length >= 10000) break
+          if (entry.name === ".git" || entry.isSymbolicLink()) continue
+          const child = dir ? `${dir}/${entry.name}` : entry.name
+          if (entry.isDirectory()) await visit(child); else names.push(child)
+        }
+      }
+      await visit("")
+    }
+    const items: IndexedFile[] = names.map((p) => {
+      const slash = p.lastIndexOf("/")
+      return { path: p, lower: p.toLowerCase(), name: slash === -1 ? p : p.slice(slash + 1) }
+    })
+    fileIndexCache.set(cwd, { items, expiresAt: Date.now() + FILE_INDEX_TTL_MS })
+    return items
+  })().finally(() => {
+    fileIndexInFlight.delete(cwd)
+  })
+  fileIndexInFlight.set(cwd, promise)
+  return promise
+}
+
 const pendingChanges = new Map<string, Promise<unknown>>()
 
 export async function workspaceRequest(url: URL, cwd: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
-  if (body !== undefined) pendingChanges.clear()
+  if (body !== undefined) {
+    pendingChanges.clear()
+    fileIndexCache.delete(cwd)
+  }
   const path = url.searchParams.get("path") ?? ""
   if (url.pathname === "/api/editors") return { editors: await installedEditors() }
   if (url.pathname === "/api/grep") return grep(cwd, url.searchParams.get("q") ?? "", Math.min(1000, Math.max(1, Number(url.searchParams.get("max")) || 241)), signal)
@@ -569,30 +683,16 @@ export async function workspaceRequest(url: URL, cwd: string, body?: unknown, si
   const search = url.searchParams.get("search")
   if (search !== null) {
     const needle = search.toLowerCase()
-    let names: string[]
-    try {
-      // ls-files already prints paths relative to cwd; hide tracked files deleted from disk.
-      const [listed, deleted] = await Promise.all([
-        git(cwd, ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "."]),
-        git(cwd, ["ls-files", "--deleted", "-z", "--", "."]),
-      ])
-      const gone = new Set(deleted.split("\0"))
-      names = [...new Set(listed.split("\0").filter((p) => p && !gone.has(p)))]
-    } catch {
-      names = []
-      const visit = async (dir: string) => {
-        if (names.length >= 10000) return
-        for (const entry of await readdir(await inside(cwd, dir), { withFileTypes: true })) {
-          if (names.length >= 10000) break
-          if (entry.name === ".git" || entry.isSymbolicLink()) continue
-          const child = dir ? `${dir}/${entry.name}` : entry.name
-          if (entry.isDirectory()) await visit(child); else names.push(child)
-        }
-      }
-      await visit("")
+    const indexed = await getIndexedFiles(cwd)
+    const entries: { name: string; path: string; directory: false }[] = []
+    let truncated = false
+    for (let i = 0; i < indexed.length; i++) {
+      const item = indexed[i]!
+      if (needle && !item.lower.includes(needle)) continue
+      if (entries.length >= 500) { truncated = true; break }
+      entries.push({ name: item.name, path: item.path, directory: false })
     }
-    const matches = names.filter((p) => p.toLowerCase().includes(needle))
-    return { entries: matches.slice(0, 500).map((p) => ({ name: p.split("/").pop(), path: p, directory: false })), truncated: matches.length > 500 }
+    return { entries, truncated }
   }
   const target = await inside(cwd, path)
   const entries = (await readdir(target, { withFileTypes: true })).filter((e) => e.name !== ".git" && !e.isSymbolicLink()).sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))

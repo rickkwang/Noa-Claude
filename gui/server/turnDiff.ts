@@ -1,9 +1,9 @@
 // Per-turn diffs come from a disposable git index + object directory. The user's
 // real index and object database are never touched: `git add` writes blobs into a
 // temp object dir, and the diff reads the repo objects through an alternate.
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { delimiter, join, relative } from "node:path"
+import { delimiter, join, relative, resolve } from "node:path"
 import { createTwoFilesPatch, diffLines } from "diff"
 import type { TurnDiff, TurnDiffActionResult, TurnDiffFile } from "../src/agent/protocol"
 
@@ -34,18 +34,50 @@ async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = ENV, ac
 }
 
 /** Capture the working tree under `cwd` as a tree object, or null outside git. */
-export async function captureTree(cwd: string): Promise<TreeSnapshot | null> {
-  const inside = await git(cwd, ["rev-parse", "--is-inside-work-tree"]).catch(() => "")
-  if (inside.trim() !== "true") return null
-
-  const [repoObjects, root] = await Promise.all([
-    git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]),
-    git(cwd, ["rev-parse", "--show-toplevel"]),
-  ])
-  const repo = repoObjects.trim()
+export async function captureTree(cwd: string, forcePaths?: string[]): Promise<TreeSnapshot | null> {
+  const meta = await git(cwd, ["rev-parse", "--is-inside-work-tree", "--path-format=absolute", "--git-path", "objects", "--show-toplevel"]).catch(() => "")
+  const metaLines = meta.trim().split("\n")
+  if (metaLines.length < 3 || metaLines[0]?.trim() !== "true") return null
+  const repo = metaLines[1]!.trim()
   // Snapshot the whole worktree, as patch batches can cover cwds other
   // than the one the turn started in. Paths are narrowed to `cwd` for display.
-  const top = root.trim()
+  const top = metaLines[2]!.trim()
+
+  const [headTreeRaw, statusRaw] = await Promise.all([
+    git(top, ["rev-parse", "--verify", "-q", "HEAD^{tree}"]).catch(() => ""),
+    git(top, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).catch(() => null),
+  ])
+  const headTree = headTreeRaw.trim()
+
+  // Collect dirty/untracked paths from status plus any explicitly forced paths inside the repo.
+  const dirtyPaths = new Set<string>()
+  if (statusRaw !== null) {
+    const records = statusRaw.split("\0")
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i]
+      if (!record || record.length < 4) continue
+      const status = record.slice(0, 2)
+      const path = record.slice(3)
+      if (path) dirtyPaths.add(path)
+      if ((status[0] === "R" || status[0] === "C" || status[1] === "R" || status[1] === "C") && records[i + 1]) {
+        dirtyPaths.add(records[++i]!)
+      }
+    }
+  }
+  if (forcePaths?.length) {
+    // git reports the resolved toplevel; resolve cwd too so a symlinked cwd (/var → /private/var) still maps inside it.
+    const realCwd = await realpath(cwd).catch(() => cwd)
+    for (const p of forcePaths) {
+      const rel = relative(top, join(realCwd, relative(cwd, resolve(cwd, p))))
+      if (rel && !rel.startsWith("..") && rel !== ".") dirtyPaths.add(rel)
+    }
+  }
+
+  // Fast path: clean working tree with a HEAD commit needs no temp index or blob hashing.
+  if (headTree && statusRaw !== null && dirtyPaths.size === 0) {
+    return { tree: headTree, objects: repo, repoObjects: repo, temp: "" }
+  }
+
   const temp = await mkdtemp(join(tmpdir(), "noa-turn-"))
   const index = join(temp, "index")
   const objects = join(temp, "objects")
@@ -57,10 +89,22 @@ export async function captureTree(cwd: string): Promise<TreeSnapshot | null> {
     GIT_ALTERNATE_OBJECT_DIRECTORIES: repo,
   }
   try {
-    // A copied index can preserve stale stat entries when a file is rewritten to
-    // the same size immediately, making `git add` reuse the old blob. Start from
-    // an empty index so every snapshot hashes the actual worktree contents.
-    await git(top, ["add", "-A"], env)
+    if (headTree && statusRaw !== null && dirtyPaths.size > 0 && dirtyPaths.size <= 200) {
+      // Seed the temp index from HEAD so clean tracked files aren't re-hashed, then
+      // explicitly hash/remove only dirty, untracked, and force-checked paths.
+      try {
+        await git(top, ["read-tree", headTree], env)
+        await git(top, ["add", "-A", "--", ...dirtyPaths], env)
+      } catch {
+        // An ignored or since-deleted forced path fails the scoped add; hash everything instead.
+        await rm(index, { force: true })
+        await git(top, ["add", "-A"], env)
+      }
+    } else {
+      // Unborn HEAD or large dirty set: start from an empty index so every snapshot
+      // hashes the actual worktree contents.
+      await git(top, ["add", "-A"], env)
+    }
     const tree = (await git(top, ["write-tree"], env)).trim()
     if (!tree) throw new Error("git write-tree returned nothing")
     return { tree, objects, repoObjects: repo, temp }
@@ -257,7 +301,7 @@ export function diffForView(diff: TurnDiff): { diff: TurnDiff; fullPatch?: strin
 }
 
 export async function disposeSnapshot(snapshot: TreeSnapshot | null | undefined) {
-  if (snapshot) await rm(snapshot.temp, { recursive: true, force: true }).catch(() => undefined)
+  if (snapshot?.temp) await rm(snapshot.temp, { recursive: true, force: true }).catch(() => undefined)
 }
 
 /** Size of a transcript before a turn, used to find the turn's user message later. */

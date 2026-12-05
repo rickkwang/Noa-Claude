@@ -20,14 +20,27 @@ interface CliStats {
 
 // Loaded by path at runtime so the GUI typecheck does not pull in the CLI's mostly unchecked sources.
 // No extension: a source checkout resolves the .ts files, a packaged app the bundled .js ones.
-async function cli() {
-  const [stats, format, model] = await Promise.all([import(`${SRC}/stats`), import(`${SRC}/format`), import(`${SRC}/model/model`)])
-  return {
+let cliPromise: Promise<{
+  aggregate: (range: StatsDateRange) => Promise<CliStats>
+  formatNumber: (n: number) => string
+  renderModelName: (name: string) => string
+}> | undefined
+
+function cli() {
+  return (cliPromise ??= Promise.all([
+    import(`${SRC}/stats`),
+    import(`${SRC}/format`),
+    import(`${SRC}/model/model`),
+  ]).then(([stats, format, model]) => ({
     aggregate: stats.aggregateClaudeCodeStatsForRange as (range: StatsDateRange) => Promise<CliStats>,
     formatNumber: format.formatNumber as (n: number) => string,
     renderModelName: model.renderModelName as (name: string) => string,
-  }
+  })))
 }
+
+const STATS_TTL_MS = 30_000
+const statsCache = new Map<StatsDateRange, { value: StatsSummary; expiresAt: number }>()
+const statsInFlight = new Map<StatsDateRange, Promise<StatsSummary>>()
 
 export interface StatsSummary {
   range: StatsDateRange
@@ -84,6 +97,22 @@ function addUsage(into: ModelUsage, usage: Usage) {
 
 export async function statsSummary(raw: string | null): Promise<StatsSummary> {
   const range = RANGES.includes(raw as StatsDateRange) ? (raw as StatsDateRange) : "all"
+  const now = Date.now()
+  const cached = statsCache.get(range)
+  if (cached && now < cached.expiresAt) return cached.value
+  const pending = statsInFlight.get(range)
+  if (pending) return pending
+  const promise = computeStatsSummary(range).then((value) => {
+    statsCache.set(range, { value, expiresAt: Date.now() + STATS_TTL_MS })
+    return value
+  }).finally(() => {
+    statsInFlight.delete(range)
+  })
+  statsInFlight.set(range, promise)
+  return promise
+}
+
+async function computeStatsSummary(range: StatsDateRange): Promise<StatsSummary> {
   const { aggregate, formatNumber, renderModelName } = await cli()
   // The title summary and current streak are always all-time, matching the CLI.
   const [stats, allTime] = await Promise.all([

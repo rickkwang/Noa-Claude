@@ -178,14 +178,18 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!restoredRef.current && savedScroll && !savedScroll.pinned) el.scrollTop = savedScroll.top
     restoredRef.current = true
     if (pinnedRef.current) el.scrollTop = el.scrollHeight
-    setViewport({ top: el.scrollTop, height: el.clientHeight })
+    const nextTop = el.scrollTop
+    const nextHeight = el.clientHeight
+    setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
   }, [turns])
 
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
     const observer = new ResizeObserver(() => {
-      setViewport({ top: el.scrollTop, height: el.clientHeight })
+      const nextTop = el.scrollTop
+      const nextHeight = el.clientHeight
+      setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
     })
     observer.observe(el)
     return () => {
@@ -211,7 +215,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const row = el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(anchor.id)}"]`)
       if (row) el.scrollTop += row.getBoundingClientRect().top - anchor.top + el.scrollTop - anchor.scrollTop
     }
-    setViewport({ top: el.scrollTop, height: el.clientHeight })
+    const nextTop = el.scrollTop
+    const nextHeight = el.clientHeight
+    setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
   }, [measured])
 
   useLayoutEffect(() => {
@@ -1403,7 +1409,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
 
 // One collapsible summary per run of reasoning and tool calls, an
 // agent-activity group. The body stays folded unless the user opens it.
-function ActivityGroup({ blocks, pending, tasks, onStopTask, onOpenTask, verbose = false, showThinking = verbose }: {
+const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onStopTask, onOpenTask, verbose = false, showThinking = verbose }: {
   blocks: (ToolBlock | ThinkingBlockData)[]
   // The turn is waiting on the model after this group; the row keeps the wait instead of a new line below it.
   pending?: boolean
@@ -1474,30 +1480,32 @@ function ActivityGroup({ blocks, pending, tasks, onStopTask, onOpenTask, verbose
         <ChevronRight size={14} className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
-        <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-1 overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
-          {blocks.flatMap((block, i) => {
-            if (block.kind === "thinking") return [<ThinkingActivity key={`thinking-${i}`} block={block} expanded={showThinking} />]
-            // A command that only reads, searches or lists shows one row per action once it finishes;
-            // while it runs, the group heading names the action instead.
-            if (block.status === "running" && toolShellSteps(block)) return []
-            return toolRowSteps(block).map((step, s) => (
-              <ToolCard
-                key={`tool-${block.id}-${i}-${s}`}
-                block={block}
-                step={step}
-                tasks={tasks}
-                task={tasks?.find((candidate) => candidate.id === block.id || candidate.toolUseId === block.id)}
-                defaultOpen={false}
-                onStopTask={onStopTask}
-                onOpenTask={onOpenTask}
-              />
-            ))
-          })}
-        </div>
+        {() => (
+          <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-1 overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
+            {blocks.flatMap((block, i) => {
+              if (block.kind === "thinking") return [<ThinkingActivity key={`thinking-${i}`} block={block} expanded={showThinking} />]
+              // A command that only reads, searches or lists shows one row per action once it finishes;
+              // while it runs, the group heading names the action instead.
+              if (block.status === "running" && toolShellSteps(block)) return []
+              return toolRowSteps(block).map((step, s) => (
+                <ToolCard
+                  key={`tool-${block.id}-${i}-${s}`}
+                  block={block}
+                  step={step}
+                  tasks={tasks}
+                  task={tasks?.find((candidate) => candidate.id === block.id || candidate.toolUseId === block.id)}
+                  defaultOpen={false}
+                  onStopTask={onStopTask}
+                  onOpenTask={onOpenTask}
+                />
+              ))
+            })}
+          </div>
+        )}
       </Collapsible>
     </div>
   )
-}
+})
 
 // What is visibly moving; a message that has started but shown nothing yet still counts as waiting.
 function hasLiveBlock(blocks: Block[]): boolean {

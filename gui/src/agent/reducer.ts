@@ -185,6 +185,7 @@ type Action =
   | { type: "turn-diff-action"; turnIndex: number; action: "undo" | "reapply"; result: TurnDiffActionResult }
   | { type: "diff-action-clear" }
   | { type: "agent"; message: AgentMessage; at?: number }
+  | { type: "agent-batch"; messages: AgentMessage[] }
   | { type: "control"; payload: ControlPayload }
   | { type: "model-set"; model: string }
   | { type: "provider-pending"; pending: boolean }
@@ -253,15 +254,122 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "history-loading": return { ...state, historyLoading: true }
     case "history": {
       let restored = initialState
+      let draftTurns: Turn[] = []
+      const toolIndex = new Map<string, { turnIdx: number; blockIdx: number }>()
+      const msgTurns = new Map<string, number[]>()
+      const indexAssistantTurn = (turnIdx: number) => {
+        const t = draftTurns[turnIdx]
+        if (!t || t.role !== "assistant") return
+        if (t.messageId) {
+          let list = msgTurns.get(t.messageId)
+          if (!list) {
+            list = []
+            msgTurns.set(t.messageId, list)
+          }
+          list.push(turnIdx)
+        }
+        for (let b = 0; b < t.blocks.length; b++) {
+          const blk = t.blocks[b]!
+          if (blk.kind === "tool") toolIndex.set(blk.id, { turnIdx, blockIdx: b })
+        }
+      }
+      const flushDraft = () => {
+        restored = { ...restored, turns: draftTurns }
+      }
+      const syncFromRestored = (prevLen: number) => {
+        draftTurns = restored.turns.slice()
+        for (let i = prevLen; i < draftTurns.length; i++) indexAssistantTurn(i)
+      }
       for (const item of action.items) {
-        if (item.kind === "user") restored = reducer(restored, { type: "history-user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt })
-        else if (item.kind === "turn-duration") restored = reducer(restored, { ...item, type: "turn-duration" })
+        if (item.kind === "user") {
+          draftTurns.push({ role: "user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt })
+          continue
+        }
+        if (item.kind === "rewind") {
+          draftTurns.push({ role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "rewind", filesRestored: item.filesRestored, at: item.at }] })
+          continue
+        }
+        if (item.kind === "agent" && !("parent_tool_use_id" in item.message && item.message.parent_tool_use_id)) {
+          const m = item.message
+          if (m.type === "assistant") {
+            const content = m.message.content.filter(block => block.type === "text" || block.type === "thinking" || block.type === "tool_use")
+            if (content.length === 0) continue
+            const msgId = m.message.id
+            if (msgId) {
+              const priorIdxs = msgTurns.get(msgId)
+              if (priorIdxs && content.every(block => priorIdxs.some(ti => {
+                const pt = draftTurns[ti]
+                return pt?.role === "assistant" && pt.blocks.some(prior =>
+                  block.type === "tool_use" ? prior.kind === "tool" && prior.id === block.id
+                    : block.type === "text" ? prior.kind === "text" && prior.text === block.text
+                      : block.type === "thinking" ? prior.kind === "thinking" && prior.text === block.thinking
+                        : false)
+              }))) continue
+            }
+            const blocks: Block[] = []
+            for (const block of content) {
+              if (block.type === "text") blocks.push({ kind: "text", text: block.text, done: true, sentAt: item.at })
+              else if (block.type === "thinking") blocks.push({ kind: "thinking", text: block.thinking, done: true })
+              else if (block.type === "tool_use") {
+                const loc = toolIndex.get(block.id)
+                const existing = loc ? (draftTurns[loc.turnIdx] as Extract<Turn, { role: "assistant" }>)?.blocks[loc.blockIdx] as ToolBlock | undefined : undefined
+                blocks.push({
+                  kind: "tool",
+                  id: block.id,
+                  name: block.name,
+                  input: block.input,
+                  partialJson: "",
+                  streamIndex: existing?.streamIndex,
+                  status: existing?.status ?? "running",
+                  output: existing?.output,
+                  rawResult: existing?.rawResult,
+                  images: existing?.images,
+                  exitCode: existing?.exitCode,
+                  interrupted: existing?.interrupted,
+                  startedAt: existing?.startedAt,
+                  endedAt: existing?.endedAt,
+                  sentAt: existing?.sentAt ?? item.at,
+                })
+              }
+            }
+            const turnIdx = draftTurns.length
+            draftTurns.push({ role: "assistant", id: crypto.randomUUID(), messageId: msgId, blocks, streaming: false })
+            indexAssistantTurn(turnIdx)
+            continue
+          }
+          if (m.type === "user" && typeof m.message.content !== "string") {
+            for (const block of m.message.content) {
+              if (block.type !== "tool_result") continue
+              const loc = toolIndex.get(block.tool_use_id)
+              if (!loc) continue
+              const turn = draftTurns[loc.turnIdx] as Extract<Turn, { role: "assistant" }>
+              const b = turn.blocks[loc.blockIdx]
+              if (!b || b.kind !== "tool") continue
+              const content = splitToolContent(block.content, block.tool_use_result ?? m.tool_use_result)
+              turn.blocks[loc.blockIdx] = {
+                ...b,
+                status: content.interrupted ? "stopped" : block.is_error ? "error" : "done",
+                output: content.output,
+                rawResult: block.tool_use_result ?? m.tool_use_result,
+                images: content.images,
+                exitCode: content.exitCode,
+                interrupted: content.interrupted,
+                endedAt: Date.now(),
+                sentAt: item.at ?? b.sentAt,
+              }
+            }
+            continue
+          }
+        }
+        flushDraft()
+        const prevLen = restored.turns.length
+        if (item.kind === "turn-duration") restored = reducer(restored, { ...item, type: "turn-duration" })
         else if (item.kind === "compaction") restored = reducer(restored, { type: "compaction", trigger: item.trigger })
-        // A rewind marker stands on its own after the reply it follows, outside that reply's activity group.
-        else if (item.kind === "rewind") restored = { ...restored, turns: [...restored.turns, { role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "rewind", filesRestored: item.filesRestored, at: item.at }] }] }
         else if (item.kind === "turn-diff") restored = reducer(restored, { type: "turn-diff", diff: item.diff })
         else restored = reducer(restored, { type: "agent", message: item.message, at: item.at })
+        syncFromRestored(prevLen)
       }
+      flushDraft()
       let turns = settlePending(restored.turns, "unknown").map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
       const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown") }))
       // Reuse existing turn IDs when hydrating over a cached snapshot of the same page so React keeps mounted rows and scroll heights stable.
@@ -469,6 +577,11 @@ export function reducer(state: AgentState, action: Action): AgentState {
         }
       }
       return { ...state, contextUsage: action.payload.usage, contextLoading: false, contextError: undefined, contextUpdatedAt: Date.now() }
+    case "agent-batch": {
+      let next = state
+      for (const message of action.messages) next = reducer(next, { type: "agent", message })
+      return next
+    }
     case "agent":
       return applyAgentMessage(state, action.message, action.at)
   }
@@ -544,8 +657,24 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): Age
     case "rate_limit_event":
       return { ...state, rateLimit: m.rate_limit_info.status === "allowed" ? undefined : m.rate_limit_info }
 
-    case "tool_progress":
-      return { ...state, turns: state.turns.map(turn => turn.role !== "assistant" ? turn : { ...turn, blocks: turn.blocks.map(block => block.kind === "tool" && block.id === m.tool_use_id && block.status === "running" && block.startedAt === undefined ? { ...block, startedAt: Date.now() - m.elapsed_time_seconds * 1000 } : block) }) }
+    case "tool_progress": {
+      for (let t = state.turns.length - 1; t >= 0; t--) {
+        const turn = state.turns[t]!
+        if (turn.role !== "assistant") continue
+        for (let b = turn.blocks.length - 1; b >= 0; b--) {
+          const block = turn.blocks[b]!
+          if (block.kind === "tool" && block.id === m.tool_use_id) {
+            if (block.status !== "running" || block.startedAt !== undefined) return state
+            const nextBlocks = turn.blocks.slice()
+            nextBlocks[b] = { ...block, startedAt: Date.now() - m.elapsed_time_seconds * 1000 }
+            const nextTurns = state.turns.slice()
+            nextTurns[t] = { ...turn, blocks: nextBlocks }
+            return { ...state, turns: nextTurns }
+          }
+        }
+      }
+      return state
+    }
 
     case "stream_event": {
       let turns = applyStreamEvent(settleRetry(state.turns), m.event)
@@ -674,36 +803,53 @@ function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
 
   if (event.type === "content_block_delta") {
     const delta = event.delta
-    return withAssistant(next, index, (blocks) => {
-      let lastIndex = event.index === undefined ? blocks.length - 1 : blocks.findIndex(block => isStreamBlock(block) && "streamIndex" in block && block.streamIndex === event.index)
-      if (event.index === undefined) while (lastIndex >= 0 && !isStreamBlock(blocks[lastIndex]!)) lastIndex--
-      const last = blocks[lastIndex]
-      if (!last) return blocks
-      if (delta.type === "text_delta" && last.kind === "text") {
-        return blocks.map((b, i) => i === lastIndex ? { ...last, text: last.text + delta.text } : b)
+    const currentTurn = next[index] as Extract<Turn, { role: "assistant" }>
+    const blocks = currentTurn.blocks
+    let lastIndex = blocks.length - 1
+    if (event.index === undefined) {
+      while (lastIndex >= 0 && !isStreamBlock(blocks[lastIndex]!)) lastIndex--
+    } else {
+      while (lastIndex >= 0) {
+        const blk = blocks[lastIndex]!
+        if (isStreamBlock(blk) && "streamIndex" in blk && blk.streamIndex === event.index) break
+        lastIndex--
       }
-      if (delta.type === "thinking_delta" && last.kind === "thinking") {
-        return blocks.map((b, i) => i === lastIndex ? { ...last, text: last.text + delta.thinking } : b)
-      }
-      if (delta.type === "input_json_delta" && last.kind === "tool") {
-        return blocks.map((b, i) => i === lastIndex ? { ...last, partialJson: last.partialJson + delta.partial_json } : b)
-      }
-      return blocks
-    })
+    }
+    const last = blocks[lastIndex]
+    if (!last) return next
+    let updated: Block | undefined
+    if (delta.type === "text_delta" && last.kind === "text") updated = { ...last, text: last.text + delta.text }
+    else if (delta.type === "thinking_delta" && last.kind === "thinking") updated = { ...last, text: last.text + delta.thinking }
+    else if (delta.type === "input_json_delta" && last.kind === "tool") updated = { ...last, partialJson: last.partialJson + delta.partial_json }
+    if (!updated) return next
+    const nextBlocks = blocks.slice()
+    nextBlocks[lastIndex] = updated
+    const nextTurns = next.slice()
+    nextTurns[index] = { ...currentTurn, blocks: nextBlocks }
+    return nextTurns
   }
 
   if (event.type === "content_block_stop") {
-    if (event.index !== undefined && !(next[index] as Extract<Turn, { role: "assistant" }>).blocks.some(block => isStreamBlock(block) && "streamIndex" in block && block.streamIndex === event.index)) return turns
-    const stopped = withAssistant(next, index, (blocks) => {
-      let lastIndex = event.index === undefined ? blocks.length - 1 : blocks.findIndex(block => isStreamBlock(block) && "streamIndex" in block && block.streamIndex === event.index)
-      if (event.index === undefined) while (lastIndex >= 0 && !isStreamBlock(blocks[lastIndex]!)) lastIndex--
-      const last = blocks[lastIndex]
-      if (last?.kind !== "thinking" && last?.kind !== "text") return blocks
-      return blocks.map((b, i) => i === lastIndex ? { ...last, done: true } : b)
-    })
-    const current = stopped[index] as Extract<Turn, { role: "assistant" }>
-    stopped[index] = { ...current, stoppedStreamIndex: event.index }
-    return stopped
+    const currentTurn = next[index] as Extract<Turn, { role: "assistant" }>
+    const blocks = currentTurn.blocks
+    let lastIndex = blocks.length - 1
+    if (event.index === undefined) {
+      while (lastIndex >= 0 && !isStreamBlock(blocks[lastIndex]!)) lastIndex--
+    } else {
+      while (lastIndex >= 0) {
+        const blk = blocks[lastIndex]!
+        if (isStreamBlock(blk) && "streamIndex" in blk && blk.streamIndex === event.index) break
+        lastIndex--
+      }
+      if (lastIndex === -1) return turns
+    }
+    const last = blocks[lastIndex]
+    const nextBlocks = last && (last.kind === "thinking" || last.kind === "text")
+      ? (() => { const copy = blocks.slice(); copy[lastIndex] = { ...last, done: true }; return copy })()
+      : blocks
+    const nextTurns = next.slice()
+    nextTurns[index] = { ...currentTurn, blocks: nextBlocks, stoppedStreamIndex: event.index }
+    return nextTurns
   }
 
   return turns
@@ -886,8 +1032,14 @@ function closeStreaming(turns: Turn[]): Turn[] {
 
 function stampTurn(turns: Turn[], durationMs?: number, interrupted = false, error?: string): Turn[] {
   const closed = closeStreaming(turns)
-  const lastAssistant = closed.map((turn) => turn.role).lastIndexOf("assistant")
-  const lastUser = closed.map((turn) => turn.role).lastIndexOf("user")
+  let lastAssistant = -1
+  let lastUser = -1
+  for (let i = closed.length - 1; i >= 0; i--) {
+    const role = closed[i]!.role
+    if (lastAssistant === -1 && role === "assistant") lastAssistant = i
+    if (lastUser === -1 && role === "user") lastUser = i
+    if (lastAssistant !== -1 && lastUser !== -1) break
+  }
   if (lastAssistant === -1 || lastAssistant < lastUser) {
     if (!closed.length) return closed
     return [
@@ -920,10 +1072,13 @@ function stampTurn(turns: Turn[], durationMs?: number, interrupted = false, erro
 }
 
 function findTool(turns: Turn[], id: string): ToolBlock | undefined {
-  for (const turn of turns) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const turn = turns[i]!
     if (turn.role !== "assistant") continue
-    const found = turn.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === id)
-    if (found) return found
+    for (let b = turn.blocks.length - 1; b >= 0; b--) {
+      const blk = turn.blocks[b]!
+      if (blk.kind === "tool" && blk.id === id) return blk
+    }
   }
   return undefined
 }

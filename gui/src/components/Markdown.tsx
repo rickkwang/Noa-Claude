@@ -1,6 +1,6 @@
 import { Children, Fragment, cloneElement, isValidElement, createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type ReactNode } from "react"
 import { type Token, type Tokens } from "marked"
-import { MAX_INLINE_LINE, parseBlocks, parseInline, parseStreaming, type MarkdownPrefix } from "./markdownGrammar"
+import { MAX_INLINE_LINE, containsDef, parseBlocks, parseInline, parseStreaming, type MarkdownPrefix } from "./markdownGrammar"
 import { Diagram, MarkdownTable, MathText, PreviewDialog, WidgetFrame } from "./RichContent"
 import { codeLanguageName, resolveHighlightLanguage } from "../lib/codeLanguages"
 export { parseBlocks } from "./markdownGrammar"
@@ -247,27 +247,28 @@ function streamInline(nodes: ReactNode[], key: string, counter: { node: number }
   })
 }
 
-export function Markdown({ text, tone = "default", streaming = false, streamKey, className, preserveUserText = false }: { text: string; tone?: "default" | "muted"; streaming?: boolean; streamKey?: string; className?: string; preserveUserText?: boolean }) {
+export const Markdown = memo(function Markdown({ text, tone = "default", streaming = false, streamKey, className, preserveUserText = false }: { text: string; tone?: "default" | "muted"; streaming?: boolean; streamKey?: string; className?: string; preserveUserText?: boolean }) {
   const prefix = useRef<MarkdownPrefix>({ text: "", tokens: [] })
   const blocks = useMemo(() => streaming ? parseStreaming(text, prefix.current) : parseBlocks(text), [text, streaming])
+  const hasDefs = useMemo(() => containsDef(blocks), [blocks])
   const color = tone === "muted" ? "text-[var(--sidebar-text-muted,#898781)]" : "text-[var(--text-primary,#2D2D2B)]"
   return (
     <div className={`noa-output-markdown noa-selectable prose prose-neutral max-w-none ${color}${className ? ` ${className}` : ""}`}>
       {blocks.map((block, i) => (
-        <BlockView key={i} block={block} streaming={streaming} streamKey={streamKey ? `${streamKey}:b${i}` : undefined} preserveUserText={preserveUserText} />
+        <BlockView key={i} block={block} hasDefs={hasDefs} streaming={streaming} streamKey={streamKey ? `${streamKey}:b${i}` : undefined} preserveUserText={preserveUserText} />
       ))}
     </div>
   )
-}
+})
 
 // A block whose source text is unchanged renders the same; the lexer hands back fresh
 // objects each parse, so compare by source rather than identity.
-const REFERENCE_LINK = /\[[^\]\n]+\](?!\()/
 const BlockView = memo(BlockViewImpl, (a, b) =>
-  // A reference definition that streams in later changes how an unchanged block renders.
-  a.block.raw.length <= MAX_INLINE_LINE && !REFERENCE_LINK.test(a.block.raw) && a.block.type === b.block.type && a.block.raw === b.block.raw && a.streaming === b.streaming && a.streamKey === b.streamKey && a.preserveUserText === b.preserveUserText)
-function BlockViewImpl({ block, streaming, streamKey, preserveUserText }: { block: Token; streaming?: boolean; streamKey?: string; preserveUserText?: boolean }) {
-  const children = (tokens: Token[] = []) => tokens.map((child, i) => <BlockView key={i} block={child} streaming={streaming} streamKey={streamKey ? `${streamKey}:${i}` : undefined} preserveUserText={preserveUserText} />)
+  // A reference definition that streams in later changes how an unchanged block renders,
+  // so only bypass memo when definitions exist in the document (or appeared/disappeared).
+  a.hasDefs === b.hasDefs && !a.hasDefs && a.block.raw.length <= MAX_INLINE_LINE && a.block.type === b.block.type && a.block.raw === b.block.raw && a.streaming === b.streaming && a.streamKey === b.streamKey && a.preserveUserText === b.preserveUserText)
+function BlockViewImpl({ block, hasDefs, streaming, streamKey, preserveUserText }: { block: Token; hasDefs?: boolean; streaming?: boolean; streamKey?: string; preserveUserText?: boolean }) {
+  const children = (tokens: Token[] = []) => tokens.map((child, i) => <BlockView key={i} block={child} hasDefs={hasDefs} streaming={streaming} streamKey={streamKey ? `${streamKey}:${i}` : undefined} preserveUserText={preserveUserText} />)
   const inline = (tokens: Token[] = []) => {
     const nodes = inlineTokens(tokens)
     return streaming ? streamInline(nodes, streamKey ?? "inline", { node: 0 }) : nodes
@@ -340,18 +341,50 @@ function setCodeWrap(value: boolean) {
   codeWrapListeners.forEach(listener => listener())
 }
 
-export function CodeBlock({ lang, code, complete = true, title }: { lang: string; code: string; complete?: boolean; title?: string }) {
+const HIGHLIGHT_CACHE_MAX = 400
+const highlightCache = new Map<string, string>()
+
+function hasOverlongCodeLine(code: string, maxLen: number): boolean {
+  let start = 0
+  const len = code.length
+  while (start < len) {
+    const nl = code.indexOf("\n", start)
+    const end = nl === -1 ? len : nl
+    if (end - start > maxLen) return true
+    if (nl === -1) break
+    start = nl + 1
+  }
+  return false
+}
+
+function highlightCodeCached(code: string, lang: string, complete: boolean): string {
+  const name = resolveHighlightLanguage(lang)
+  if (complete && name && hljs.getLanguage(name) && code.length <= MAX_HIGHLIGHT_SIZE && !hasOverlongCodeLine(code, MAX_HIGHLIGHT_LINE)) {
+    const key = `${name}\0${code}`
+    const cached = highlightCache.get(key)
+    if (cached !== undefined) {
+      highlightCache.delete(key)
+      highlightCache.set(key, cached)
+      return cached
+    }
+    const html = hljs.highlight(code, { language: name, ignoreIllegals: true }).value
+    if (highlightCache.size >= HIGHLIGHT_CACHE_MAX) {
+      const oldest = highlightCache.keys().next().value
+      if (oldest !== undefined) highlightCache.delete(oldest)
+    }
+    highlightCache.set(key, html)
+    return html
+  }
+  return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+export const CodeBlock = memo(function CodeBlock({ lang, code, complete = true, title }: { lang: string; code: string; complete?: boolean; title?: string }) {
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   const wrap = useSyncExternalStore(subscribeCodeWrap, () => codeWrap, () => false)
   const [preview, setPreview] = useState(false)
   const heading = title ?? codeLanguageName(lang)
-  const highlighted = useMemo(() => {
-    const name = resolveHighlightLanguage(lang)
-    // An open fence grows every frame; highlight once it closes.
-    if (complete && name && hljs.getLanguage(name) && code.length <= MAX_HIGHLIGHT_SIZE && !code.split("\n").some(line => line.length > MAX_HIGHLIGHT_LINE)) return hljs.highlight(code, { language: name, ignoreIllegals: true }).value
-    return code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-  }, [code, lang, complete])
+  const highlighted = useMemo(() => highlightCodeCached(code, lang, complete), [code, lang, complete])
   // A fresh object each render makes React re-parse the block and drop any selection inside it.
   const html = useMemo(() => ({ __html: highlighted }), [highlighted])
 
@@ -382,4 +415,4 @@ export function CodeBlock({ lang, code, complete = true, title }: { lang: string
       {preview && <PreviewDialog title="Code preview" onClose={() => setPreview(false)}><WidgetFrame code={code} done fill title="Code preview" /></PreviewDialog>}
     </div>
   )
-}
+})

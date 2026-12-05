@@ -1,6 +1,6 @@
 // A project's coordinator: one chat per project that starts and steers parallel tasks ("threads")
 // through session tools, and hears back from them so it can post status updates.
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { configHome, canonicalCwd, lastReply, listSessions, transcriptPath, type SessionSummary } from "./sessions"
 import { interruptSession, listAgentRuns, runHooks, sendToSession, sessionMode, type RunInfo } from "./agents"
@@ -16,15 +16,37 @@ interface Thread { id: string; cwd: string; remindAt?: number; remindNote?: stri
 interface CoordinatorRecord { sessionId: string; threads: Thread[] }
 
 const storePath = () => join(configHome(), "gui-coordinators.json")
+let coordinatorStoreCache: { path: string; mtimeMs: number; size: number; data: Record<string, CoordinatorRecord> } | null = null
+function readStoreCached(): Record<string, CoordinatorRecord> {
+  const path = storePath()
+  const stat = statSync(path, { throwIfNoEntry: false })
+  if (!stat) {
+    coordinatorStoreCache = null
+    return {}
+  }
+  if (coordinatorStoreCache && coordinatorStoreCache.path === path && coordinatorStoreCache.mtimeMs === stat.mtimeMs && coordinatorStoreCache.size === stat.size) {
+    return coordinatorStoreCache.data
+  }
+  try {
+    const data = JSON.parse(readFileSync(path, "utf8")) as Record<string, CoordinatorRecord>
+    coordinatorStoreCache = { path, mtimeMs: stat.mtimeMs, size: stat.size, data }
+    return data
+  } catch {
+    return {}
+  }
+}
 function readStore(): Record<string, CoordinatorRecord> {
-  try { return JSON.parse(readFileSync(storePath(), "utf8")) } catch { return {} }
+  return structuredClone(readStoreCached())
 }
 function writeStore(store: Record<string, CoordinatorRecord>) {
-  writeFileSync(storePath(), JSON.stringify(store, null, 2))
+  const path = storePath()
+  writeFileSync(path, JSON.stringify(store, null, 2))
+  const stat = statSync(path, { throwIfNoEntry: false })
+  coordinatorStoreCache = stat ? { path, mtimeMs: stat.mtimeMs, size: stat.size, data: structuredClone(store) } : null
 }
 
 export function coordinatorSession(project: string): string | undefined {
-  return readStore()[canonicalCwd(project)]?.sessionId
+  return readStoreCached()[canonicalCwd(project)]?.sessionId
 }
 
 // Names the project's coordinator; its CLI starts under this id when the chat first opens.
@@ -72,7 +94,7 @@ export function setResolved(project: string, thread: { id: string; cwd: string }
 
 // The time each still-resolved thread was resolved; a thread updated since then has reopened.
 export function resolutions(project: string, sessions: { id: string; updatedAt: number }[]): Map<string, number> {
-  const resolvedAt = new Map((readStore()[canonicalCwd(project)]?.threads ?? []).flatMap((t) => t.resolvedAt ? [[t.id, t.resolvedAt] as const] : []))
+  const resolvedAt = new Map((readStoreCached()[canonicalCwd(project)]?.threads ?? []).flatMap((t) => t.resolvedAt ? [[t.id, t.resolvedAt] as const] : []))
   return new Map(sessions.flatMap((session) => {
     const at = resolvedAt.get(session.id)
     return at && session.updatedAt <= at ? [[session.id, at] as const] : []
@@ -86,7 +108,7 @@ export async function setThreadResolved(project: string, id: string, resolved: b
 }
 
 export function reminders(project: string): Map<string, number> {
-  return new Map((readStore()[canonicalCwd(project)]?.threads ?? []).flatMap((t) => t.remindAt ? [[t.id, t.remindAt] as const] : []))
+  return new Map((readStoreCached()[canonicalCwd(project)]?.threads ?? []).flatMap((t) => t.remindAt ? [[t.id, t.remindAt] as const] : []))
 }
 
 export async function setThreadReminder(project: string, id: string, at: number | undefined) {

@@ -88,6 +88,21 @@ function safeUrlHost(raw: string): string {
   try { return new URL(raw).host || raw } catch { return raw }
 }
 
+const turnWebUrlsCache = new WeakMap<object, string[]>()
+
+function extractTurnWebUrls(turn: { role: string; streaming?: boolean; blocks?: { kind: string; text?: string }[] }): string[] {
+  if (turn.role !== "assistant" || turn.streaming || !turn.blocks) return []
+  const cached = turnWebUrlsCache.get(turn)
+  if (cached) return cached
+  const texts: string[] = []
+  for (const block of turn.blocks) {
+    if (block.kind === "text" && block.text) texts.push(block.text)
+  }
+  const urls = texts.length ? localWebUrls(texts.join("\n")) : []
+  turnWebUrlsCache.set(turn, urls)
+  return urls
+}
+
 // Right column: one pane under a tab strip.
 export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
@@ -97,7 +112,12 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
   const activeBrowser = browser.tabs.find(page => page.id === browser.active) ?? browser.tabs[0]
   const replyUrls = useMemo(() => {
     if (!open) return []
-    return localWebUrls(state.turns.flatMap(turn => turn.role === 'assistant' && !turn.streaming ? turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []) : []).join('\n'))
+    const out: string[] = []
+    for (const turn of state.turns) {
+      const urls = extractTurnWebUrls(turn)
+      for (const u of urls) out.push(u)
+    }
+    return out
   }, [open, state.turns])
   const suggested = [...new Set([...browser.suggested, ...replyUrls])].filter(url => !browser.dismissed.has(url))
   const terminals = snapshotTerminals(cwd, "right")

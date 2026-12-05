@@ -1,6 +1,6 @@
 // Project folders shown in the sidebar, kept in <config>/gui-projects.json.
 // The first run seeds the list from the working directories recorded in existing transcripts.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs"
 import { basename, isAbsolute, join, resolve, sep } from "node:path"
 import { configHome } from "./sessions"
 import { personalDir, personalProjectInfo } from "./personal"
@@ -29,6 +29,17 @@ function isDirectory(path: string): boolean {
 
 const TEMP_DIR = /^\/(private\/)?(tmp|var\/folders)(\/|$)|\/scratchpad(\/|$)/
 
+function readHeadText(filePath: string, maxBytes = 16_384): string {
+  const fd = openSync(filePath, "r")
+  try {
+    const buf = Buffer.allocUnsafe(maxBytes)
+    const bytesRead = readSync(fd, buf, 0, maxBytes, 0)
+    return buf.subarray(0, bytesRead).toString("utf8")
+  } finally {
+    closeSync(fd)
+  }
+}
+
 // Each transcript directory holds the cwd of its sessions in its user entries.
 function transcriptCwds(): string[] {
   const root = join(configHome(), "projects")
@@ -37,7 +48,9 @@ function transcriptCwds(): string[] {
   for (const dir of readdirSync(root)) {
     const sub = join(root, dir)
     for (const file of readdirSync(sub).filter((f) => f.endsWith(".jsonl"))) {
-      for (const line of readFileSync(join(sub, file), "utf8").split("\n")) {
+      let head = ""
+      try { head = readHeadText(join(sub, file)) } catch { continue }
+      for (const line of head.split("\n")) {
         if (!line.includes('"cwd"')) continue
         try {
           const cwd = JSON.parse(line).cwd
@@ -107,6 +120,20 @@ function writeStore(projects: ProjectRecord[]) {
 
 function sourcesFor(project: ProjectRecord): string[] {
   return [...new Set([project.path, ...(project.sources ?? [])])]
+}
+
+export function isPathInListedProject(defaultCwd: string, cwd: string): boolean {
+  const personal = personalDir()
+  if (cwd === personal || cwd.startsWith(personal + sep)) return true
+  for (const project of readStore(defaultCwd)) {
+    if (cwd === project.path || cwd.startsWith(project.path + sep)) return true
+    if (project.sources) {
+      for (const source of project.sources) {
+        if (cwd === source || cwd.startsWith(source + sep)) return true
+      }
+    }
+  }
+  return false
 }
 
 export function listProjects(defaultCwd: string): ProjectInfo[] {

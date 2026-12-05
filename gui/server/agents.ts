@@ -266,10 +266,15 @@ export function emit(run: AgentRun, envelope: Envelope) {
     }
   }
   const raw = JSON.stringify(envelope)
-  if (envelope.kind !== "turn-diff-action") run.journal.push(boundedForReplay(envelope, raw))
+  if (envelope.kind !== "turn-diff-action") {
+    const stored = boundedForReplay(envelope, raw)
+    if (stored === envelope) journalRawCache.set(stored, raw)
+    run.journal.push(stored)
+  }
   for (const client of run.clients) client.send(raw)
   if (finishedTask) reclaimIfIdle(run)
 }
+const journalRawCache = new WeakMap<Envelope, string>()
 function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
   for (const entry of [...(run.approvals?.values() ?? [])]) {
     if (!mcpRequestId || entry.mcpRequestId === mcpRequestId) entry.answer(false, false, "cancelled")
@@ -411,11 +416,13 @@ async function lines(stream: ReadableStream<Uint8Array>, onLine: (line: string) 
     const { done, value } = await reader.read()
     if (done) break
     buffer += decoder.decode(value, { stream: true })
+    let start = 0
     let at: number
-    while ((at = buffer.indexOf("\n")) !== -1) {
-      await onLine(buffer.slice(0, at))
-      buffer = buffer.slice(at + 1)
+    while ((at = buffer.indexOf("\n", start)) !== -1) {
+      await onLine(buffer.slice(start, at))
+      start = at + 1
     }
+    if (start > 0) buffer = buffer.slice(start)
   }
   if (buffer) await onLine(buffer)
 }
@@ -629,15 +636,16 @@ export function finalizeTurnDiff(run: AgentRun): Promise<void> {
   }
   turn.finalizing = afterWorkspaceOperation(run.cwd, async () => {
     try {
-      const after = await captureTree(run.cwd).catch(() => null)
+      // Only files this turn's edit tools touched: other sessions and agents
+      // may be changing the same worktree concurrently.
+      const touchedAbs = [...turn.changes.files.keys()]
+      const paths = touchedAbs.map((path) => relative(run.cwd, path))
+      const after = paths.length ? await captureTree(run.cwd, touchedAbs).catch(() => null) : null
       try {
-        // Only files this turn's edit tools touched: other sessions and agents
-        // may be changing the same worktree concurrently.
-        const paths = [...turn.changes.files.keys()].map((path) => relative(run.cwd, path))
         // Keep the full patch for Undo; only the client view is capped.
         const scoped = turn.before && after
           ? paths.length ? await diffTrees(run.cwd, turn.before, after, Number.POSITIVE_INFINITY, paths).catch(() => undefined) : null
-          : undefined
+          : turn.before && paths.length === 0 ? null : undefined
         let diff = scoped ?? null
         const fallback = run.additionalDirectories.length
           ? await collectDiff(run.cwd, turn.changes).catch(() => null)
@@ -1283,7 +1291,14 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
     }
     current.clients.add(ws)
     ws.send(JSON.stringify({ kind: "attached", runtimeId: current.id, mode: current.mode }))
-    for (const envelope of current.journal) ws.send(JSON.stringify(envelope))
+    for (const envelope of current.journal) {
+      let cached = journalRawCache.get(envelope)
+      if (cached === undefined) {
+        cached = JSON.stringify(envelope)
+        journalRawCache.set(envelope, cached)
+      }
+      ws.send(cached)
+    }
   })
 }
 export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string | Buffer) {

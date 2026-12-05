@@ -304,55 +304,88 @@ export function countUserTurns(cwd: string, id: string): number {
   return count
 }
 
+const turnErrorCache = new Map<string, { size: number; mtimeMs: number; promptId: string | undefined; result: { error?: string } }>()
+
 export function listSessions(cwd: string): SessionSummary[] {
   const dir = projectDir(cwd)
   if (!existsSync(dir)) return []
   const currentOwner = canonicalCwd(cwd)
   const cache = sessionSummaryCaches.get(dir) ?? new Map<string, SessionSummaryCacheEntry>()
   sessionSummaryCaches.set(dir, cache)
-  const seen = new Set<string>()
 
-  const files = readdirSync(dir).flatMap((file) => {
-    const id = file.endsWith(".jsonl") ? file.slice(0, -".jsonl".length) : ""
-    if (!SESSION_ID.test(id)) return []
+  const dirNames = readdirSync(dir)
+  const turnResultFiles = new Set<string>()
+  const existingPaths = new Set<string>()
+  const files: { id: string; path: string; size: number; updatedAt: number; birthtimeMs: number }[] = []
+  for (const file of dirNames) {
+    if (file.endsWith(".turn-results.jsonl")) {
+      turnResultFiles.add(file)
+      continue
+    }
+    if (!file.endsWith(".jsonl")) continue
+    const id = file.slice(0, -".jsonl".length)
+    if (!SESSION_ID.test(id)) continue
     const path = join(dir, file)
+    existingPaths.add(path)
     const info = statSync(path)
-    return [{ id, path, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs }]
-  }).sort((a, b) => b.updatedAt - a.updatedAt)
+    files.push({ id, path, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs })
+  }
+  files.sort((a, b) => b.updatedAt - a.updatedAt)
 
   const sessions: SessionSummary[] = []
   for (const file of files) {
-    seen.add(file.path)
+    if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
     if (!cached || cached.size !== file.size || cached.mtimeMs !== file.updatedAt) {
       const entries = readEntries(file.path)
-      const owner = entries.find((entry) => typeof entry.cwd === "string")?.cwd
-      // A command-only prompt (/model haiku) names nothing; the terminal resume picker skips it too.
-      const first = entries.filter((entry) => !isCommandEntry(entry)).map(userText).find((t): t is string => t !== null)
-      // The first timestamped entry is when the task started; the file's birth time is the fallback.
-      const started = entries.map((entry) => Date.parse(String(entry.timestamp))).find((time) => Number.isFinite(time))
+      let owner: string | undefined
+      let first: string | null = null
+      let started: number | undefined
+      let forkedFrom: string | undefined
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]!
+        if (owner === undefined && typeof entry.cwd === "string") owner = entry.cwd
+        if (first === null && !isCommandEntry(entry)) first = userText(entry)
+        if (started === undefined && entry.timestamp !== undefined) {
+          const t = Date.parse(String(entry.timestamp))
+          if (Number.isFinite(t)) started = t
+        }
+        if (forkedFrom === undefined && entry.forkedFrom?.sessionId) forkedFrom = entry.forkedFrom.sessionId
+        if (owner !== undefined && first !== null && started !== undefined && forkedFrom !== undefined) break
+      }
+      let customTitle: string | undefined
+      let aiTitle: string | undefined
+      let lastPrompt: string | undefined
+      let lastPromptId: string | undefined
+      let foundLastPromptId = false
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i]!
+        if (customTitle === undefined && entry.type === "custom-title") customTitle = entry.customTitle?.trim() || ""
+        if (aiTitle === undefined && entry.type === "ai-title") aiTitle = entry.aiTitle?.trim() || ""
+        if (lastPrompt === undefined && entry.type === "last-prompt") lastPrompt = entry.lastPrompt
+        if (!foundLastPromptId && userText(entry) !== null) {
+          lastPromptId = entry.uuid
+          foundLastPromptId = true
+        }
+        if (customTitle !== undefined && aiTitle !== undefined && lastPrompt !== undefined && foundLastPromptId) break
+      }
       cached = {
         size: file.size,
         mtimeMs: file.updatedAt,
         createdAt: started ?? file.birthtimeMs,
         owner: owner ? canonicalCwd(owner) : undefined,
-        title:
-          [...entries]
-            .reverse()
-            .find((entry) => entry.type === "custom-title")
-            ?.customTitle?.trim() || [...entries].reverse().find((entry) => entry.type === "ai-title")
-            ?.aiTitle?.trim() || ([...entries].reverse().find((entry) => entry.type === "last-prompt")?.lastPrompt
-            ?? first)?.replace(/\s+/g, " ").trim().slice(0, 80),
+        title: customTitle || aiTitle || (lastPrompt ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
         summary: summaryLine(entries),
         progress: currentStep(entries),
-        lastPromptId: entries.findLast((entry) => userText(entry) !== null)?.uuid,
+        lastPromptId,
         pr: pullRequest(entries),
-        forkedFrom: entries.find((entry) => entry.forkedFrom?.sessionId)?.forkedFrom?.sessionId,
+        forkedFrom,
       }
       cache.set(file.path, cached)
     }
     if (cached.owner && cached.owner !== currentOwner) continue
     if (!cached.title) continue
+    const turnResultName = `${file.id}.turn-results.jsonl`
     sessions.push({
       id: file.id,
       title: cached.title,
@@ -360,26 +393,40 @@ export function listSessions(cwd: string): SessionSummary[] {
       createdAt: cached.createdAt,
       ...(cached.summary && { summary: cached.summary }),
       ...(cached.progress && { progress: cached.progress }),
-      ...turnError(dir, file.id, cached.lastPromptId),
+      ...(turnResultFiles.has(turnResultName) ? turnError(dir, file.id, cached.lastPromptId) : {}),
       ...(cached.pr && { pr: { ...cached.pr, state: pullRequestState(cached.pr.url) } }),
       ...(cached.forkedFrom && { forkedFrom: cached.forkedFrom }),
     })
   }
-  for (const path of cache.keys()) if (!seen.has(path)) cache.delete(path)
-  return sessions.slice(0, MAX_SESSION_SUMMARIES)
+  for (const path of cache.keys()) if (!existingPaths.has(path)) cache.delete(path)
+  return sessions
 }
 
 // The bridge records a failed turn against its prompt; only a failure of the latest prompt counts.
 function turnError(dir: string, id: string, promptId: string | undefined): { error?: string } {
+  if (!promptId) return {}
   const file = join(dir, `${id}.turn-results.jsonl`)
-  if (!promptId || !existsSync(file)) return {}
-  for (const line of readFileSync(file, "utf8").split("\n").reverse()) {
+  const info = statSync(file, { throwIfNoEntry: false })
+  if (!info) return {}
+  const cached = turnErrorCache.get(file)
+  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs && cached.promptId === promptId) {
+    return cached.result
+  }
+  let result: { error?: string } = {}
+  const lines = readFileSync(file, "utf8").split("\n")
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!
+    if (!line) continue
     try {
       const record = JSON.parse(line) as TurnResultRecord
-      if (record.error && record.userMessageId === promptId) return { error: record.error.split("\n")[0]!.slice(0, 160) }
+      if (record.error && record.userMessageId === promptId) {
+        result = { error: record.error.split("\n")[0]!.slice(0, 160) }
+        break
+      }
     } catch { /* A live final line may be incomplete. */ }
   }
-  return {}
+  turnErrorCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, promptId, result })
+  return result
 }
 
 // The latest turn's last reply, unless a later rewind discarded it. A turn still under way has none until it
@@ -690,9 +737,9 @@ export async function fileContainsText(file: string, needle: string, chunkSize =
 async function loadHistoryUncached(cwd: string, id: string, file: string): Promise<HistoryItem[] | null> {
   // Personal chats run indefinitely, so their view spans every compaction instead of stopping at the latest one.
   const entries = await conversationChain(file, false, isPersonalCwd(cwd))
-  // A rewind that was later undone left no cut; only rescan the file if any rewindUndoMetadata marker exists.
+  // A rewind that was later undone left no cut; only rescan the file if any rewind entry exists.
   const undoneRewinds = new Set<string>()
-  if (await fileContainsText(file, "rewindUndoMetadata")) {
+  if (entries.some((e) => e.type === "system" && e.rewindMetadata) && await fileContainsText(file, "rewindUndoMetadata")) {
     for (const entry of scanEntries(file)) for (const uuid of entry.rewindUndoMetadata?.rewindUuids ?? []) undoneRewinds.add(uuid)
   }
   const owner = entries.find((entry) => typeof entry.cwd === "string")?.cwd
@@ -700,6 +747,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
 
   const guiCommandIds = new Set(entries.flatMap(entry => entry.uuid && isGuiCommandEntry(entry) ? [entry.uuid] : []))
   const items: HistoryItem[] = []
+  const toolUseById = new Map<string, Extract<ContentBlock, { type: "tool_use" }>>()
   const restoredAgents = new Set<string>()
   const byUser = new Map<string, TurnDiff>()
   const byIndex = new Map<number, TurnDiff>()
@@ -827,6 +875,9 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       )
       const messageId = entry.message?.id
       const last = items[items.length - 1]
+      for (const block of blocks) {
+        if (block?.type === "tool_use" && typeof block.id === "string") toolUseById.set(block.id, block)
+      }
       // The transcript stores one entry per content block; merge them back into one message.
       if (last?.kind === "agent" && last.message.type === "assistant" && messageId && last.messageId === messageId) {
         const content = last.message.message.content
@@ -878,9 +929,8 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       const result = entry.toolUseResult as Record<string, any> | undefined
       if (result && typeof result.agentId === "string" && /^[a-zA-Z0-9_-]+$/.test(result.agentId)) {
         const toolResult = content.find((block: any) => block.type === "tool_result")
-        const tool = items.flatMap(item => item.kind === "agent" && item.message.type === "assistant" ? item.message.message.content : [])
-          .find(block => block.type === "tool_use" && block.id === toolResult?.tool_use_id)
-        if (tool?.type === "tool_use" && (tool.name === "Agent" || tool.name === "Task")) {
+        const tool = toolResult?.tool_use_id ? toolUseById.get(toolResult.tool_use_id) : undefined
+        if (tool && (tool.name === "Agent" || tool.name === "Task")) {
           await restoreAgentHistory(items, cwd, id, tool, result, toolResult.is_error === true, restoredAgents)
         }
       }
