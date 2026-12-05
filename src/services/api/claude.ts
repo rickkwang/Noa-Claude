@@ -296,71 +296,94 @@ const API_HEADER_ONLY_KEYS = new Set(['betas', 'user_profile_id', 'workspace_id'
 function stringifyCachedObject(obj: object): string {
   let cached = apiJsonBlockCache.get(obj)
   if (cached === undefined) {
-    cached = JSON.stringify(obj)
+    cached = JSON.stringify(obj) ?? 'null'
     apiJsonBlockCache.set(obj, cached)
   }
   return cached
 }
 
-function serializeMessageParam(msg: Record<string, unknown>): string {
+function pushMessageParamChunks(
+  chunks: string[],
+  msg: Record<string, unknown>,
+): void {
   const keys = Object.keys(msg)
   if (
     keys.length === 2 &&
     typeof msg.role === 'string' &&
     Array.isArray(msg.content)
   ) {
+    chunks.push(`{"role":${JSON.stringify(msg.role)},"content":[`)
     const content = msg.content
-    const parts = new Array<string>(content.length)
     for (let i = 0; i < content.length; i++) {
+      if (i > 0) chunks.push(',')
       const b = content[i]
-      parts[i] =
+      chunks.push(
         b !== null && typeof b === 'object'
           ? stringifyCachedObject(b as object)
-          : JSON.stringify(b)
+          : (JSON.stringify(b) ?? 'null'),
+      )
     }
-    return `{"role":${JSON.stringify(msg.role)},"content":[${parts.join(',')}]}`
+    chunks.push(']}')
+    return
   }
-  return JSON.stringify(msg)
+  chunks.push(JSON.stringify(msg) ?? 'null')
 }
 
 function serializeAnthropicRequestBody(
   params: Record<string, unknown>,
-): string | undefined {
+  asBlob: boolean,
+): Blob | string | undefined {
   // Let the SDK handle deprecated output_format -> output_config.format transforms
   if ('output_format' in params && params.output_format !== undefined) {
     return undefined
   }
-  const fields: string[] = []
+  // Assemble into small cached chunks. When sending via native fetch (asBlob),
+  // wrap in a Blob to avoid concatenating a multi-megabyte intermediate UTF-16
+  // string per turn; when a custom fetchOverride is present, return a string
+  // for compatibility with callers that inspect init.body as string.
+  const chunks: string[] = ['{']
+  let firstField = true
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || API_HEADER_ONLY_KEYS.has(key)) continue
     if (key === 'messages' && Array.isArray(value)) {
-      const msgParts = new Array<string>(value.length)
+      if (!firstField) chunks.push(',')
+      firstField = false
+      chunks.push('"messages":[')
       for (let i = 0; i < value.length; i++) {
+        if (i > 0) chunks.push(',')
         const m = value[i]
-        msgParts[i] =
-          m !== null && typeof m === 'object'
-            ? serializeMessageParam(m as Record<string, unknown>)
-            : JSON.stringify(m)
+        if (m !== null && typeof m === 'object') {
+          pushMessageParamChunks(chunks, m as Record<string, unknown>)
+        } else {
+          chunks.push(JSON.stringify(m) ?? 'null')
+        }
       }
-      fields.push(`"messages":[${msgParts.join(',')}]`)
+      chunks.push(']')
     } else if ((key === 'tools' || key === 'system') && Array.isArray(value)) {
-      const itemParts = new Array<string>(value.length)
+      if (!firstField) chunks.push(',')
+      firstField = false
+      chunks.push(`${JSON.stringify(key)}:[`)
       for (let i = 0; i < value.length; i++) {
+        if (i > 0) chunks.push(',')
         const item = value[i]
-        itemParts[i] =
+        chunks.push(
           item !== null && typeof item === 'object'
             ? stringifyCachedObject(item as object)
-            : JSON.stringify(item)
+            : (JSON.stringify(item) ?? 'null'),
+        )
       }
-      fields.push(`${JSON.stringify(key)}:[${itemParts.join(',')}]`)
+      chunks.push(']')
     } else {
       const serialized = JSON.stringify(value)
       if (serialized !== undefined) {
-        fields.push(`${JSON.stringify(key)}:${serialized}`)
+        if (!firstField) chunks.push(',')
+        firstField = false
+        chunks.push(`${JSON.stringify(key)}:${serialized}`)
       }
     }
   }
-  return `{${fields.join(',')}}`
+  chunks.push('}')
+  return asBlob ? new Blob(chunks, { type: 'application/json' }) : chunks.join('')
 }
 
 function stripExtraBodyEffort(params: JsonObject): JsonObject {
@@ -1994,6 +2017,7 @@ async function* queryModelAttempt(
               getAPIProvider() === 'firstParty'
                 ? serializeAnthropicRequestBody(
                     createParams as unknown as Record<string, unknown>,
+                    !options.fetchOverride,
                   )
                 : undefined
             result = await anthropic.beta.messages

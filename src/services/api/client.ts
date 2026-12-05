@@ -473,27 +473,61 @@ export async function getAnthropicClient({
     !isClaudeAISubscriber() &&
     !!resolvedAuthToken
 
+  const resolvedKey =
+    isClaudeAISubscriber() || useThirdPartyAuthToken ? null : resolvedApiKey
+  const resolvedToken = isClaudeAISubscriber()
+    ? getClaudeAIOAuthTokens()?.accessToken
+    : useThirdPartyAuthToken
+      ? resolvedAuthToken
+      : undefined
+  const resolvedBaseURL = process.env.ANTHROPIC_BASE_URL || undefined
+  const debugStderr = isDebugToStdErr()
+
   const clientConfig: ConstructorParameters<typeof Anthropic>[0] = {
-    apiKey:
-      isClaudeAISubscriber() || useThirdPartyAuthToken
-        ? null
-        : resolvedApiKey,
-    authToken: isClaudeAISubscriber()
-      ? getClaudeAIOAuthTokens()?.accessToken
-      : useThirdPartyAuthToken
-        ? resolvedAuthToken
-        : undefined,
-    // Set baseURL from OAuth config when using staging OAuth
-    ...({}),
-    ...(process.env.ANTHROPIC_BASE_URL
-      ? { baseURL: process.env.ANTHROPIC_BASE_URL }
-      : {}),
+    apiKey: resolvedKey,
+    authToken: resolvedToken,
+    ...(resolvedBaseURL ? { baseURL: resolvedBaseURL } : {}),
     ...ARGS,
-    ...(isDebugToStdErr() && { logger: createStderrLogger() }),
+    ...(debugStderr && { logger: createStderrLogger() }),
+  }
+
+  // Reuse the first-party NoaAnthropic client across turns when config is
+  // unchanged (no custom fetchOverride and no proxy/mTLS fetchOptions), avoiding
+  // per-turn SDK client allocation and native RSS churn.
+  if (!fetchOverride && Object.keys(ARGS.fetchOptions ?? {}).length === 0) {
+    const cacheKey = JSON.stringify([
+      resolvedKey,
+      resolvedToken,
+      resolvedBaseURL,
+      ARGS.maxRetries,
+      ARGS.timeout,
+      ARGS.defaultHeaders,
+      debugStderr,
+      source ?? '',
+      isFirstPartyAnthropicBaseUrl(),
+    ])
+    if (
+      cachedFirstPartyClient &&
+      cachedFirstPartyClient.key === cacheKey &&
+      cachedFirstPartyClient.globalFetch === globalThis.fetch
+    ) {
+      return cachedFirstPartyClient.client
+    }
+    const client = new NoaAnthropic(clientConfig)
+    cachedFirstPartyClient = {
+      key: cacheKey,
+      globalFetch: globalThis.fetch,
+      client,
+    }
+    return client
   }
 
   return new NoaAnthropic(clientConfig)
 }
+
+let cachedFirstPartyClient:
+  | { key: string; globalFetch: typeof globalThis.fetch; client: Anthropic }
+  | undefined
 
 async function configureApiKeyHeaders(
   headers: Record<string, string>,
