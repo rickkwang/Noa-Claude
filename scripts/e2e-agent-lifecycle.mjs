@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const entry = resolve(option('--entry') || join(repo, 'dist/cli'));
 const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'noa-agent-lifecycle-')));
-const cases = ['team-empty', 'team-shutdown', 'resume-depth', 'resume-legacy'].filter(name => !option('--case') || name === option('--case'));
+const cases = ['team-empty', 'team-shutdown', 'team-compact', 'resume-depth', 'resume-legacy'].filter(name => !option('--case') || name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 mkdirSync(artifacts, { recursive: true });
 const entryRepo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(entry), encoding: 'utf8' }).trim();
@@ -30,6 +30,7 @@ for (const scenario of cases) {
   mkdirSync(dir, { recursive: true });
   const config = join(dir, 'config');
   const requests = [], counts = {};
+  const workers = scenario === 'team-compact' ? ['A'] : ['A', 'B'];
   let serverError, editedLegacy = false;
   const server = createServer(async (req, res) => {
     try {
@@ -39,27 +40,35 @@ for (const scenario of cases) {
       }
       const body = JSON.parse(raw);
       const first = text(body.messages?.find(m => m.role === 'user')?.content);
-      const role = [...first.matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B)\b/g)].at(-1)?.[1] || 'SIDE';
-      const row = { role, body }; requests.push(row);
-      const n = counts[role] = (counts[role] || 0) + 1;
+      const summary = text(body.messages?.at(-1)?.content).includes('CRITICAL: Respond with TEXT ONLY.');
+      // A summary request opens on the oldest message it keeps, so look at all of them.
+      const role = [...(summary ? JSON.stringify(body.messages) : first).matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B)\b/g)].at(-1)?.[1] || 'SIDE';
+      const row = { role, body, summary }; requests.push(row);
+      const n = summary ? 0 : counts[role] = (counts[role] || 0) + 1;
+      let usage = { input_tokens: 10, output_tokens: 5 };
       const all = JSON.stringify(body.messages || []);
       const agent = body.tools?.find(t => ['Agent', 'Task'].includes(t.name))?.name || 'Agent';
       const launch = (id, role, extra = {}) => tool(id, agent, { prompt: `LIFECYCLE_${role} Complete the fixture.`, description: `Lifecycle ${role}`, subagent_type: 'general-purpose', run_in_background: false, ...extra });
       let blocks;
-      if (!body.tools?.length || role === 'SIDE') blocks = say('SIDE_DONE');
+      if (summary) blocks = say(`<summary>LIFECYCLE_${role} summary</summary>`);
+      else if (!body.tools?.length || role === 'SIDE') blocks = say('SIDE_DONE');
       else if (scenario.startsWith('team-')) {
         if (role === 'MAIN') {
           if (n === 1) blocks = [tool('create_team', 'TeamCreate', { team_name: 'lifecycle-team', description: 'Lifecycle regression fixture' })];
           else if (scenario === 'team-empty') blocks = say('AUDIT_OK');
-          else if (!all.includes('"tool_use_id":"spawn_A"')) blocks = ['A', 'B'].map(r => launch(`spawn_${r}`, r, { name: `worker${r}`, team_name: 'lifecycle-team', model: 'haiku', effort: r === 'A' ? 'low' : 'high' }));
-          else if (!all.includes('REPORT_A') || !all.includes('REPORT_B')) blocks = say('WAIT_FOR_REPORTS');
-          else if (!all.includes('"tool_use_id":"shutdown_A"')) blocks = ['A', 'B'].map(r => tool(`shutdown_${r}`, 'SendMessage', { to: `worker${r}`, message: { type: 'shutdown_request', reason: 'Fixture complete' } }));
+          else if (!all.includes('"tool_use_id":"spawn_A"')) blocks = workers.map(r => launch(`spawn_${r}`, r, { name: `worker${r}`, team_name: 'lifecycle-team', model: scenario === 'team-compact' ? 'sonnet' : 'haiku', effort: r === 'A' ? 'low' : 'high' }));
+          else if (!workers.every(r => all.includes(`REPORT_${r}`))) blocks = say('WAIT_FOR_REPORTS');
+          else if (!all.includes('"tool_use_id":"shutdown_A"')) blocks = workers.map(r => tool(`shutdown_${r}`, 'SendMessage', { to: `worker${r}`, message: { type: 'shutdown_request', reason: 'Fixture complete' } }));
           else blocks = say('AUDIT_OK');
         } else {
           const shutdown = text(body.messages?.at(-1)?.content).match(/"requestId":"([^"]+)"/);
           if (shutdown) blocks = [tool(`approve_${role}`, 'SendMessage', { to: 'team-lead', message: { type: 'shutdown_response', request_id: shutdown[1], approve: true } })];
           else if (n === 1) blocks = [tool(`report_${role}`, 'SendMessage', { to: 'team-lead', message: `REPORT_${role}`, summary: 'Lifecycle fixture report' })];
-          else blocks = say(`${role}_IDLE`);
+          else {
+            blocks = say(`${role}_IDLE`);
+            // A full context at the end of the first prompt: the next one compacts first.
+            if (scenario === 'team-compact' && n === 2) usage = { input_tokens: 199_000, output_tokens: 5 };
+          }
         }
       } else if (role === 'MAIN') {
         if (n === 1) blocks = [launch('spawn_parent', 'PARENT', { effort: 'low' })];
@@ -90,11 +99,11 @@ for (const scenario of cases) {
         else blocks = say(resumed ? 'RESUMED_LEAF_LIMIT' : 'LEAF_LIMIT');
       } else blocks = say('GRAND_SHOULD_NOT_START');
       row.response = blocks;
-      const message = { id: `msg_${requests.length}`, type: 'message', role: 'assistant', model: body.model, content: blocks, stop_reason: blocks.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
+      const message = { id: `msg_${requests.length}`, type: 'message', role: 'assistant', model: body.model, content: blocks, stop_reason: blocks.some(b => b.type === 'tool_use') ? 'tool_use' : 'end_turn', stop_sequence: null, usage };
       if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(message)); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-      ev('message_start', { message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
+      ev('message_start', { message: { ...message, content: [], stop_reason: null, usage: { ...usage, output_tokens: 0 } } });
       blocks.forEach((block, index) => {
         ev('content_block_start', { index, content_block: block.type === 'text' ? { type: 'text', text: '' } : { ...block, input: {} } });
         ev('content_block_delta', { index, delta: block.type === 'text' ? { type: 'text_delta', text: block.text } : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } });
@@ -106,8 +115,8 @@ for (const scenario of cases) {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LANG'].includes(k)));
-  Object.assign(env, { CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1', CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '2', CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1' });
-  const cliArgs = ['--print', '--verbose', '--output-format', 'stream-json', '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', 'Agent,SendMessage,TeamCreate', '--allowedTools', 'SendMessage,TeamCreate', '--teammate-mode', 'in-process', '--debug', '--debug-file', join(dir, 'debug.log'), '--max-turns', '20', '--', 'LIFECYCLE_MAIN Complete the lifecycle fixture.'];
+  Object.assign(env, { CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1', CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '2', CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1', ...(scenario === 'team-compact' && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' }) });
+  const cliArgs = ['--print', '--verbose', '--output-format', 'stream-json', '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', 'Agent,SendMessage,TeamCreate', '--allowedTools', 'SendMessage,TeamCreate', '--teammate-mode', 'in-process', ...(scenario === 'team-compact' ? ['--effort', 'high'] : []), '--debug', '--debug-file', join(dir, 'debug.log'), '--max-turns', '20', '--', 'LIFECYCLE_MAIN Complete the lifecycle fixture.'];
   const command = entry.endsWith('.js') ? ['bun', entry, ...cliArgs] : [entry, ...cliArgs];
   const start = performance.now();
   const child = spawn(command[0], command.slice(1), { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -134,6 +143,16 @@ for (const scenario of cases) {
         assert.ok(main.some(r => r.body.messages.some(m => text(m.content).includes('"type":"shutdown_approved"') && text(m.content).includes(`"from":"worker${role}"`))), `${role} approval never reached leader`);
       }
       assert.ok(!existsSync(join(config, 'teams/lifecycle-team')), 'team directory not cleaned up on exit');
+    }
+    if (scenario === 'team-compact') {
+      // The teammate compacts on its own model and effort, not the leader's.
+      const teammate = requests.find(r => r.role === 'A' && !r.summary)?.body;
+      const compaction = requests.find(r => r.role === 'A' && r.summary)?.body;
+      assert.ok(compaction, 'teammate never compacted between prompts');
+      assert.equal(main[0].body.output_config?.effort, 'high', 'leader effort fixture not applied');
+      assert.equal(compaction.model, teammate.model, `teammate compacted on ${compaction.model}, not its ${teammate.model}`);
+      assert.equal(compaction.output_config?.effort, 'low', `teammate compacted at ${compaction.output_config?.effort} effort, not its low`);
+      assert.ok(requests.some(r => r.role === 'A' && r.response?.some(b => b.input?.message?.type === 'shutdown_response' && b.input.message.approve)), 'teammate never approved shutdown after compacting');
     }
     if (scenario === 'resume-depth') {
       assert.ok(counts.LEAF >= 6, 'nested agents or depth-2 resume never ran');

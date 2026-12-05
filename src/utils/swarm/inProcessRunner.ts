@@ -42,7 +42,7 @@ import {
   updateProgressFromMessage,
 } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { CustomAgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
-import { runAgent } from '../../tools/AgentTool/runAgent.js'
+import { inheritedAgentEffort, runAgent } from '../../tools/AgentTool/runAgent.js'
 import { awaitClassifierAutoApproval } from '../../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../../tools/SendMessageTool/constants.js'
@@ -71,6 +71,7 @@ import {
   SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX,
 } from '../messages.js'
 import type { ModelAlias } from '../model/aliases.js'
+import { getAgentModel } from '../model/agent.js'
 import {
   applyPermissionUpdates,
   persistPermissionUpdates,
@@ -1060,24 +1061,49 @@ export async function runInProcessTeammate(
       const userMessage = createUserMessage({ content: currentPrompt })
       const promptMessages: Message[] = [userMessage]
 
-      // Check if compaction is needed before building context
+      // Check if compaction is needed before building context. It runs on
+      // this teammate's model and effort, resolved as runAgent does, not the
+      // leader's.
       let contextMessages = allMessages
       const tokenCount = tokenCountWithEstimation(allMessages)
+      const leaderState = toolUseContext.getAppState()
+      const leaderMode = leaderState.toolPermissionContext.mode
+      const teammateModel = getAgentModel(
+        resolvedAgentDefinition.model,
+        toolUseContext.options.mainLoopModel,
+        model as ModelAlias | undefined,
+        leaderMode,
+      )
       if (
         tokenCount >
         getAutoCompactThreshold(
-          toolUseContext.options.mainLoopModel,
+          teammateModel,
           toolUseContext.options.autoCompactWindow,
         )
       ) {
         logForDebugging(
           `[inProcessRunner] ${identity.agentId} compacting history (${tokenCount} tokens)`,
         )
+        const effortValue =
+          resolvedAgentDefinition.effort !== undefined
+            ? resolvedAgentDefinition.effort
+            : inheritedAgentEffort(
+                teammateModel,
+                leaderMode,
+                toolUseContext.options.mainLoopModel,
+                leaderState.effortValue,
+              )
         // Create an isolated copy of toolUseContext so that compaction
         // does not clear the main session's readFileState cache or
         // trigger the main session's UI callbacks.
         const isolatedContext: ToolUseContext = {
           ...toolUseContext,
+          options: { ...toolUseContext.options, mainLoopModel: teammateModel },
+          getAppState: () => ({ ...toolUseContext.getAppState(), effortValue }),
+          // The teammate's own lifetime, not the leader's turn, which may
+          // already be over. Escape is left alone: aborting here would fail
+          // the teammate instead of returning it to idle.
+          abortController,
           readFileState: cloneFileStateCache(toolUseContext.readFileState),
           onCompactProgress: undefined,
           setStreamMode: undefined,
@@ -1090,7 +1116,9 @@ export async function runInProcessTeammate(
             userContext: {},
             systemContext: {},
             toolUseContext: isolatedContext,
-            forkContextMessages: [],
+            // The summary request is sent after these: without them the
+            // teammate's history is summarized as empty.
+            forkContextMessages: allMessages,
           },
           true, // suppressFollowUpQuestions
           undefined, // customInstructions

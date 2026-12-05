@@ -63,6 +63,7 @@ import { createUserMessage } from '../../utils/messages.js'
 import { type EffortValue, getEffortModelKey } from '../../utils/effort.js'
 import { getAgentModel } from '../../utils/model/agent.js'
 import { getRuntimeMainLoopModel } from '../../utils/model/model.js'
+import type { PermissionMode } from '../../utils/permissions/PermissionMode.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
 import {
   clearAgentTranscriptSubdir,
@@ -531,16 +532,12 @@ export async function* runAgent({
           ? agentDefinition.effort
           : override?.effort !== undefined
             ? override.effort
-            : getEffortModelKey(resolvedAgentModel) ===
-                getEffortModelKey(
-                  // The model the main loop runs now (opusplan → Opus in plan mode).
-                  getRuntimeMainLoopModel({
-                    permissionMode,
-                    mainLoopModel: toolUseContext.options.mainLoopModel,
-                  }),
-                )
-              ? state.effortValue
-              : undefined
+            : inheritedAgentEffort(
+                resolvedAgentModel,
+                permissionMode,
+                toolUseContext.options.mainLoopModel,
+                state.effortValue,
+              )
 
       if (
         toolPermissionContext === state.toolPermissionContext &&
@@ -970,6 +967,19 @@ export async function* runAgent({
     // the agent as a PPID=1 zombie once the main session eventually exits.
     killShellTasksForAgent(agentId, toolUseContext.getAppState, rootSetAppState)
   }
+}
+
+/** The session's effort, if the agent runs the model the main loop runs now (opusplan → Opus in plan mode). */
+export function inheritedAgentEffort(
+  agentModel: string,
+  permissionMode: PermissionMode,
+  mainLoopModel: string,
+  sessionEffort: EffortValue | undefined,
+): EffortValue | undefined {
+  return getEffortModelKey(agentModel) ===
+    getEffortModelKey(getRuntimeMainLoopModel({ permissionMode, mainLoopModel }))
+    ? sessionEffort
+    : undefined
 }
 
 /**
