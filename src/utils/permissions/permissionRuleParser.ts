@@ -99,7 +99,7 @@ export function permissionRuleValueFromString(
     return cached
   }
 
-  const parsed = parsePermissionRuleValueUncached(ruleString)
+  const parsed = Object.freeze(parsePermissionRuleValueUncached(ruleString))
   if (ruleParseCache.size >= RULE_PARSE_CACHE_MAX) {
     ruleParseCache.clear()
   }

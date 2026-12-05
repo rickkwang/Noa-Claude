@@ -286,6 +286,83 @@ function hasAssistantOutputContent(
   })
 }
 
+// Per-block WeakMap cache for incremental Anthropic API request serialization.
+// Historical message content blocks, system blocks, and tool schemas are
+// immutable across turns, so caching their JSON strings avoids O(N^2)
+// JSON.stringify over the entire conversation on every API turn.
+const apiJsonBlockCache = new WeakMap<object, string>()
+const API_HEADER_ONLY_KEYS = new Set(['betas', 'user_profile_id', 'workspace_id'])
+
+function stringifyCachedObject(obj: object): string {
+  let cached = apiJsonBlockCache.get(obj)
+  if (cached === undefined) {
+    cached = JSON.stringify(obj)
+    apiJsonBlockCache.set(obj, cached)
+  }
+  return cached
+}
+
+function serializeMessageParam(msg: Record<string, unknown>): string {
+  const keys = Object.keys(msg)
+  if (
+    keys.length === 2 &&
+    typeof msg.role === 'string' &&
+    Array.isArray(msg.content)
+  ) {
+    const content = msg.content
+    const parts = new Array<string>(content.length)
+    for (let i = 0; i < content.length; i++) {
+      const b = content[i]
+      parts[i] =
+        b !== null && typeof b === 'object'
+          ? stringifyCachedObject(b as object)
+          : JSON.stringify(b)
+    }
+    return `{"role":${JSON.stringify(msg.role)},"content":[${parts.join(',')}]}`
+  }
+  return JSON.stringify(msg)
+}
+
+function serializeAnthropicRequestBody(
+  params: Record<string, unknown>,
+): string | undefined {
+  // Let the SDK handle deprecated output_format -> output_config.format transforms
+  if ('output_format' in params && params.output_format !== undefined) {
+    return undefined
+  }
+  const fields: string[] = []
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || API_HEADER_ONLY_KEYS.has(key)) continue
+    if (key === 'messages' && Array.isArray(value)) {
+      const msgParts = new Array<string>(value.length)
+      for (let i = 0; i < value.length; i++) {
+        const m = value[i]
+        msgParts[i] =
+          m !== null && typeof m === 'object'
+            ? serializeMessageParam(m as Record<string, unknown>)
+            : JSON.stringify(m)
+      }
+      fields.push(`"messages":[${msgParts.join(',')}]`)
+    } else if ((key === 'tools' || key === 'system') && Array.isArray(value)) {
+      const itemParts = new Array<string>(value.length)
+      for (let i = 0; i < value.length; i++) {
+        const item = value[i]
+        itemParts[i] =
+          item !== null && typeof item === 'object'
+            ? stringifyCachedObject(item as object)
+            : JSON.stringify(item)
+      }
+      fields.push(`${JSON.stringify(key)}:[${itemParts.join(',')}]`)
+    } else {
+      const serialized = JSON.stringify(value)
+      if (serialized !== undefined) {
+        fields.push(`${JSON.stringify(key)}:${serialized}`)
+      }
+    }
+  }
+  return `{${fields.join(',')}}`
+}
+
 function stripExtraBodyEffort(params: JsonObject): JsonObject {
   if ('effort' in params) {
     delete params.effort
@@ -1805,15 +1882,18 @@ async function* queryModelAttempt(
   // captures only primitives instead of paramsFromContext's full closure scope
   // (messagesForAPI, system, allTools, betas — the entire request-building
   // context), which would otherwise be pinned until the promise resolves.
-  {
-    const queryParams = paramsFromContext({
+  // Also retain initialQueryParams to avoid running paramsFromContext twice
+  // on attempt 1 when the retry context matches.
+  let initialQueryParams: ReturnType<typeof paramsFromContext> | undefined =
+    paramsFromContext({
       model: options.model,
       thinkingConfig,
     })
-    const logMessagesLength = queryParams.messages.length
-    const logBetas = queryParams.betas ?? []
-    const logThinkingType = queryParams.thinking?.type ?? 'disabled'
-    const logEffortValue = queryParams.output_config?.effort
+  {
+    const logMessagesLength = initialQueryParams.messages.length
+    const logBetas = initialQueryParams.betas ?? []
+    const logThinkingType = initialQueryParams.thinking?.type ?? 'disabled'
+    const logEffortValue = initialQueryParams.output_config?.effort
     void options.getToolPermissionContext().then(permissionContext => {
       logAPIQuery({
         model: options.model,
@@ -1867,7 +1947,16 @@ async function* queryModelAttempt(
         // client_creation_start is meaningful on attempt 1.
         queryCheckpoint('query_client_creation_end')
 
-        const params = paramsFromContext(context)
+        const params =
+          initialQueryParams !== undefined &&
+          attempt === 1 &&
+          context.model === options.model &&
+          context.thinkingConfig === thinkingConfig &&
+          !context.fastMode &&
+          !context.maxTokensOverride
+            ? initialQueryParams
+            : paramsFromContext(context)
+        initialQueryParams = undefined
 
         maxOutputTokens = params.max_tokens
 
@@ -1900,13 +1989,30 @@ async function* queryModelAttempt(
           const requestParams = messageThreadRequest.prepare(params, threadEnvironment)
           captureAPIRequest(requestParams, options.querySource)
           try {
+            const createParams = { ...requestParams, stream: true }
+            const preSerializedBody =
+              getAPIProvider() === 'firstParty'
+                ? serializeAnthropicRequestBody(
+                    createParams as unknown as Record<string, unknown>,
+                  )
+                : undefined
             result = await anthropic.beta.messages
               .create(
-                { ...requestParams, stream: true },
+                createParams,
                 {
                   signal,
-                  ...(clientRequestId && {
-                    headers: { [CLIENT_REQUEST_ID_HEADER]: clientRequestId },
+                  ...(preSerializedBody !== undefined && {
+                    body: preSerializedBody as unknown as Record<string, unknown>,
+                  }),
+                  ...((clientRequestId || preSerializedBody !== undefined) && {
+                    headers: {
+                      ...(preSerializedBody !== undefined && {
+                        'content-type': 'application/json',
+                      }),
+                      ...(clientRequestId && {
+                        [CLIENT_REQUEST_ID_HEADER]: clientRequestId,
+                      }),
+                    },
                   }),
                 },
               )

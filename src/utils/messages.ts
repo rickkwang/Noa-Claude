@@ -2414,52 +2414,78 @@ export function normalizeMessagesForAPI(
           // Normalize tool inputs for API (strip fields like plan from ExitPlanModeV2)
           // When tool search is NOT enabled, we must strip tool_search-specific fields
           // like 'caller' from tool_use blocks, as these are only valid with the
-          // tool search beta header
-          const normalizedMessage: AssistantMessage = {
-            ...message,
-            message: {
-              ...message.message,
-              content: message.message.content.map(block => {
-                if (block.type === 'tool_use') {
-                  const { originalInput, ...apiBlock } = block as BetaToolUseBlock & {
-                    originalInput?: BetaToolUseBlock['input']
-                  }
-                  const tool = toolByName.get(block.name)
-                  // New responses retain the SDK input; legacy transcripts still
-                  // need to strip fields injected by local normalization.
-                  const normalizedInput = 'originalInput' in block
-                    ? originalInput
-                    : tool
-                      ? normalizeToolInputForAPI(
-                          tool,
-                          block.input as Record<string, unknown>,
-                        )
-                      : block.input
-                  const canonicalName = tool?.name ?? block.name
+          // tool search beta header. Preserve block & array references when unchanged
+          // so downstream caches (token estimation, incremental JSON) stay hot.
+          const origContent = message.message.content
+          let contentChanged = false
+          const mappedContent = new Array(origContent.length)
+          for (let bi = 0; bi < origContent.length; bi++) {
+            const block = origContent[bi]!
+            if (block.type === 'tool_use') {
+              const hasOriginalInput = 'originalInput' in block
+              const { originalInput, ...apiBlock } = block as BetaToolUseBlock & {
+                originalInput?: BetaToolUseBlock['input']
+              }
+              const tool = toolByName.get(block.name)
+              const normalizedInput = hasOriginalInput
+                ? originalInput
+                : tool
+                  ? normalizeToolInputForAPI(
+                      tool,
+                      block.input as Record<string, unknown>,
+                    )
+                  : block.input
+              const canonicalName = tool?.name ?? block.name
 
-                  // When tool search is enabled, preserve all fields including 'caller'
-                  if (toolSearchEnabled) {
-                    return {
-                      ...apiBlock,
-                      name: canonicalName,
-                      input: normalizedInput,
-                    }
+              if (toolSearchEnabled) {
+                if (
+                  !hasOriginalInput &&
+                  canonicalName === block.name &&
+                  normalizedInput === block.input
+                ) {
+                  mappedContent[bi] = block
+                } else {
+                  contentChanged = true
+                  mappedContent[bi] = {
+                    ...apiBlock,
+                    name: canonicalName,
+                    input: normalizedInput,
                   }
-
-                  // When tool search is NOT enabled, explicitly construct tool_use
-                  // block with only standard API fields to avoid sending fields like
-                  // 'caller' that may be stored in sessions from tool search runs
-                  return {
+                }
+              } else {
+                // Fast-path: preserve block reference when it already has only
+                // standard API fields (type, id, name, input) and nothing changed.
+                const keys = Object.keys(block)
+                if (
+                  keys.length === 4 &&
+                  !hasOriginalInput &&
+                  canonicalName === block.name &&
+                  normalizedInput === block.input
+                ) {
+                  mappedContent[bi] = block
+                } else {
+                  contentChanged = true
+                  mappedContent[bi] = {
                     type: 'tool_use' as const,
                     id: block.id,
                     name: canonicalName,
                     input: normalizedInput,
                   }
                 }
-                return block
-              }),
-            },
+              }
+            } else {
+              mappedContent[bi] = block
+            }
           }
+          const normalizedMessage: AssistantMessage = contentChanged
+            ? {
+                ...message,
+                message: {
+                  ...message.message,
+                  content: mappedContent,
+                },
+              }
+            : message
 
           // Merge with a previous assistant message sharing the same message ID
           // since the last non-assistant, non-tool-result barrier (O(1) via map).
