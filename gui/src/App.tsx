@@ -1808,14 +1808,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               </button>
             )}
           />
-        ) : customizeOpen || splitActive ? undefined : (
+        ) : customizeOpen || splitActive || appMode === "personal" ? undefined : (
           <SessionTitle
             key={activeId ?? session.key}
-            title={title ?? (appMode === "personal" ? "New chat" : undefined)}
+            title={title}
             actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
-              onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
+              onTranscriptViewChange={(view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view }))}
               onFork={forkSession}
               resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
             onRename={
