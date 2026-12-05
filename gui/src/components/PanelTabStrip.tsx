@@ -111,13 +111,23 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
     const row = rowRef.current
     const list = listRef.current
     if (!row || !list) return
-    const fit = () => {
+    let cachedLeast: number[] | undefined
+    const computeLeast = () => {
+      if (cachedLeast) return cachedLeast
       const title = list.querySelector<HTMLElement>(".noa-tab-title")
       const context = measureCanvas.getContext("2d")
-      if (!title || !context || row.clientWidth === 0) return
+      if (!title || !context) return undefined
       context.font = getComputedStyle(title).font
       // A tab's floor: its whole width when that is under 7rem, else 7rem; each includes the 3px gap after it.
-      const least = tabs.map((tab) => Math.min(Math.ceil(Math.min(context.measureText(tab.title).width, TITLE_MAX)) + TAB_CHROME, TAB_FLOOR))
+      cachedLeast = tabs.map((tab) => Math.min(Math.ceil(Math.min(context.measureText(tab.title).width, TITLE_MAX)) + TAB_CHROME, TAB_FLOOR))
+      return cachedLeast
+    }
+    let raf = 0
+    const fit = () => {
+      raf = 0
+      if (row.clientWidth === 0) return
+      const least = computeLeast()
+      if (!least) return
       const room = row.clientWidth - ROW_INSET - CONTROL_WIDTH
       const total = least.reduce((sum, width) => sum + width, 0)
       let next: string[] = []
@@ -140,9 +150,9 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
       setHidden((current) => current.join("\n") === next.join("\n") ? current : next)
     }
     fit()
-    const observer = new ResizeObserver(fit)
+    const observer = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(fit) })
     observer.observe(row)
-    return () => observer.disconnect()
+    return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [activeKey, tabs.map((tab) => `${tab.key}\t${tab.title}`).join("\n")])
   // A title cut off by its maximum width or by a shrunken tab fades out at the end.
   useLayoutEffect(() => {

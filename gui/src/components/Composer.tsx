@@ -560,30 +560,42 @@ export const Composer = memo(function Composer({
 
   // Grow the textarea with its content, up to the CSS max-height. Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
-  const syncHeightRef = useRef<() => void>(() => {})
-  syncHeightRef.current = () => {
+  const lineHeightRef = useRef<number | undefined>(undefined)
+  const lastTextareaWidthRef = useRef<number>(0)
+  const syncHeightRef = useRef<(fromResize?: boolean) => void>(() => {})
+  syncHeightRef.current = (fromResize = false) => {
     const el = textareaRef.current
     if (!el) return
     if (!text) {
-      el.style.height = ""
-      setMultiline(false)
+      if (el.style.height !== "") el.style.height = ""
+      setMultiline((prev) => (prev ? false : prev))
       return
+    }
+    if (fromResize) {
+      const nextWidth = el.clientWidth
+      if (nextWidth === lastTextareaWidthRef.current) return
+      lastTextareaWidthRef.current = nextWidth
     }
     el.style.height = "auto"
     const h = el.scrollHeight
     el.style.height = `${h}px`
-    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20
-    setMultiline(h > lineHeight * 1.6 + 20)
+    const lineHeight = (lineHeightRef.current ??= parseFloat(getComputedStyle(el).lineHeight) || 20)
+    const nextMultiline = h > lineHeight * 1.6 + 20
+    setMultiline((prev) => (prev === nextMultiline ? prev : nextMultiline))
   }
   useEffect(() => {
-    syncHeightRef.current()
+    syncHeightRef.current(false)
   }, [text])
   useEffect(() => {
     const el = textareaRef.current
     if (!el) return
-    const observer = new ResizeObserver(() => syncHeightRef.current())
+    lastTextareaWidthRef.current = el.clientWidth
+    let raf = 0
+    const observer = new ResizeObserver(() => {
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; syncHeightRef.current(true) })
+    })
     observer.observe(el)
-    return () => observer.disconnect()
+    return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [])
 
   // Typing never waits for the CLI to start; a send made while it is still connecting

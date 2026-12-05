@@ -40,9 +40,16 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
   function place(page, x, y, w, h, width, height) {
     x = Math.max(0, Math.min(width, x)); y = Math.max(0, Math.min(height, y))
     w = Math.max(0, Math.min(width - x, w)); h = Math.max(0, Math.min(height - y, h))
+    const prev = page.layout
+    const visible = w > 0 && h > 0 && page.painted
     page.layout = { x, y, w, h, width, height }
-    page.view.setBounds({ x, y, width: w, height: h })
-    page.view.setVisible(w > 0 && h > 0 && page.painted)
+    if (!prev || prev.x !== x || prev.y !== y || prev.w !== w || prev.h !== h) {
+      page.view.setBounds({ x, y, width: w, height: h })
+    }
+    if (page.visible !== visible) {
+      page.visible = visible
+      page.view.setVisible(visible)
+    }
   }
   // The renderer reports exact bounds a frame or more after the window resizes; until then each view
   // keeps its distance from the window's right and bottom edges, as the right column does.
@@ -60,7 +67,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
         place(page, width - right - layout.w, layout.y, layout.w, height - bottom - layout.y, width, height)
       }
     }
-    win.on('resize', () => { relayout(); setImmediate(relayout) })
+    win.on('resize', relayout)
   }
   function send(page) {
     const win = getWindow(), contents = page.view.webContents
@@ -128,7 +135,10 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
       if (current.painted) return
       current.painted = true
       const layout = current.layout
-      if (layout) current.view.setVisible(layout.w > 0 && layout.h > 0)
+      if (!layout) return
+      // place() skips setVisible when this matches, so keep it in step with every direct call.
+      current.visible = layout.w > 0 && layout.h > 0
+      current.view.setVisible(current.visible)
     }
     contents.on('dom-ready', reveal)
     contents.on('did-fail-load', (_event, _code, _description, _url, mainFrame) => { if (mainFrame) reveal() })
@@ -195,7 +205,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
       }
       case 'bounds': {
         const rect = message.rect
-        if (!rect || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(rect[key]))) { page.layout = undefined; page.view.setVisible(false); return }
+        if (!rect || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(rect[key]))) { page.layout = undefined; page.visible = false; page.view.setVisible(false); return }
         const scale = win.webContents.getZoomFactor(), [width, height] = win.getContentSize()
         let x = Math.round(rect.x * scale), y = Math.round(rect.y * scale), w = Math.round(rect.width * scale), h = Math.round(rect.height * scale)
         // During a live resize the renderer measures for a window size that has already changed. Its rect

@@ -136,9 +136,21 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   useLayoutEffect(() => {
     const element = rootRef.current
     if (!element) return
-    const observer = new ResizeObserver(() => { if (element.offsetWidth > 0) setPaneWidth(element.offsetWidth) })
+    if (element.offsetWidth > 0) setPaneWidth(element.offsetWidth)
+    let raf = 0
+    const observer = new ResizeObserver((entries) => {
+      const width = Math.round(entries[0]?.contentRect.width ?? element.offsetWidth)
+      if (width <= 0) return
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0
+          const w = element.offsetWidth
+          if (w > 0) setPaneWidth((prev) => (prev === w ? prev : w))
+        })
+      }
+    })
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [])
   const [view, setView] = useState(changes ? "diff" : "file")
   const [ownScope, setScope] = useState("all")

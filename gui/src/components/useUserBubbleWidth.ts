@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react"
+import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
 
 // Tighten the natural layout only when every text fragment keeps its wrapping.
 export function useUserBubbleWidth(
@@ -68,15 +69,43 @@ export function useUserBubbleWidth(
       }
       if (high >= naturalWidth - .5 || !valid(high)) element.style.maxWidth = original
     }
+    let lastParentWidth = element.parentElement?.clientWidth ?? 0
+    let deferredForResize = false
     const schedule = () => {
-      if (!disposed && !frame) frame = requestAnimationFrame(fit)
+      if (disposed) return
+      if (isWindowResizing()) {
+        deferredForResize = true
+        return
+      }
+      if (!frame) frame = requestAnimationFrame(fit)
+    }
+    const onResizeEvent = (entries: ResizeObserverEntry[]) => {
+      if (disposed) return
+      // The font probe resizes when the font family or size changes; refit even at the same parent width.
+      if (entries.some((entry) => entry.target === font)) return schedule()
+      if (isWindowResizing()) {
+        deferredForResize = true
+        return
+      }
+      const nextParentWidth = element.parentElement?.clientWidth ?? 0
+      if (nextParentWidth === lastParentWidth) return
+      lastParentWidth = nextParentWidth
+      if (!frame) frame = requestAnimationFrame(fit)
     }
     fit()
-    const resize = new ResizeObserver(schedule)
+    const resize = new ResizeObserver(onResizeEvent)
     resize.observe(element)
     if (element.parentElement) resize.observe(element.parentElement)
     // Intrinsic probe width follows both font family and size, including loaded fonts.
     resize.observe(font)
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (disposed || !deferredForResize) return
+      deferredForResize = false
+      const nextParentWidth = element.parentElement?.clientWidth ?? 0
+      if (nextParentWidth === lastParentWidth) return
+      lastParentWidth = nextParentWidth
+      if (!frame) frame = requestAnimationFrame(fit)
+    })
     const mutations = new MutationObserver(schedule)
     mutations.observe(content, { subtree: true, childList: true, characterData: true })
     document.fonts.addEventListener("loadingdone", schedule)
@@ -84,6 +113,7 @@ export function useUserBubbleWidth(
     return () => {
       disposed = true
       cancelAnimationFrame(frame)
+      unsubSettle()
       resize.disconnect()
       mutations.disconnect()
       document.fonts.removeEventListener("loadingdone", schedule)

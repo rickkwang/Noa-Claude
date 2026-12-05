@@ -1308,14 +1308,22 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [windowResizing, setWindowResizing] = useState(false)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
+    let raf = 0
     const resize = () => {
-      setWindowResizing(true)
-      setWindowSize({ width: window.innerWidth, height: window.innerHeight })
+      setWindowResizing((prev) => (prev ? prev : true))
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0
+          const w = window.innerWidth
+          const h = window.innerHeight
+          setWindowSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }))
+        })
+      }
       clearTimeout(timer)
       timer = setTimeout(() => setWindowResizing(false), 150)
     }
-    window.addEventListener("resize", resize)
-    return () => { window.removeEventListener("resize", resize); clearTimeout(timer) }
+    window.addEventListener("resize", resize, { passive: true })
+    return () => { window.removeEventListener("resize", resize); cancelAnimationFrame(raf); clearTimeout(timer) }
   }, [])
   const outerRightOpen = activeProfile ? profileOpen : rightOpen && !splitActive
   // Which of the two the column shows; it keeps showing that one while it slides shut.
@@ -1416,21 +1424,33 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // Measure the chat column itself: window-size state lags a live resize and the sidebar animates, so a
   // computed width can dock the overview while the real column is too narrow to hold it.
   const chatColumnRef = useRef<HTMLDivElement>(null)
+  const terminalOpenRef = useRef(terminalOpen)
+  terminalOpenRef.current = terminalOpen
   // Only the docking threshold is kept, so a live resize that stays on one side of it does not re-render the app.
   const [measuredChatWide, setMeasuredChatWide] = useState<boolean>()
   const [chatHeight, setChatHeight] = useState(window.innerHeight)
+  // Sync chatHeight once when the terminal opens after being closed during resizes.
+  useEffect(() => {
+    if (terminalOpen && chatColumnRef.current) setChatHeight(chatColumnRef.current.offsetHeight)
+  }, [terminalOpen])
   // While a side panel slides, the docking decision waits for it to settle instead of flipping mid-slide.
   useEffect(() => {
     const el = chatColumnRef.current
     if (!el) return
     // The overview docks beside the main task, so in split view it measures that pane rather than the whole column.
     const cell = primaryCellRef.current
-    const measure = () => { if (!dockMotion) setMeasuredChatWide((cell ?? el).offsetWidth >= 611); setChatHeight(el.offsetHeight) }
+    let raf = 0
+    const measure = () => {
+      raf = 0
+      if (!dockMotion) setMeasuredChatWide((cell ?? el).offsetWidth >= 611)
+      if (terminalOpenRef.current) setChatHeight(el.offsetHeight)
+    }
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure) }
     measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(schedule)
     observer.observe(el)
     if (cell) observer.observe(cell)
-    return () => observer.disconnect()
+    return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [dockMotion])
   // The right panel opening does not undock it by itself: the docked column rides the chat edge while the panel slides
   // and turns into the popover in place only if the settled chat column is too narrow.

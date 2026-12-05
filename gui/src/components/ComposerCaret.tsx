@@ -117,9 +117,14 @@ export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: R
     const motion = matchMedia("(prefers-reduced-motion: reduce)")
     s.reduced = motion.matches
     const onMotion = () => { s.reduced = motion.matches }
+    let resizeRaf = 0
     const resync = () => { syncMirrorStyle(textarea); schedule() }
+    const onResize = () => {
+      if (document.activeElement !== textarea) return
+      if (!resizeRaf) resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; resync() })
+    }
     const onSelection = () => { if (document.activeElement === textarea) schedule() }
-    const observer = new ResizeObserver(resync)
+    const observer = new ResizeObserver(onResize)
     observer.observe(textarea)
     motion.addEventListener("change", onMotion)
     document.addEventListener("selectionchange", onSelection)
@@ -130,6 +135,7 @@ export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: R
     textarea.addEventListener("blur", schedule)
     textarea.addEventListener("compositionupdate", schedule)
     return () => {
+      cancelAnimationFrame(resizeRaf)
       observer.disconnect()
       motion.removeEventListener("change", onMotion)
       document.removeEventListener("selectionchange", onSelection)

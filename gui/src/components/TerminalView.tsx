@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import "@xterm/xterm/css/xterm.css"
 import { restartTerminal, terminalSession, type TerminalSnapshot } from "../lib/terminalSessions"
+import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
 
 const STATUS: Record<string, string> = {
   connecting: "Opening terminal…",
@@ -17,9 +18,30 @@ export function TerminalView({ cwd, terminal, visible, focusKey }: { cwd: string
     if (!visible || !body) return
     const session = terminalSession(cwd, id)
     session.mount(body)
-    const observer = new ResizeObserver(() => session.resize())
+    let raf = 0
+    let deferred = false
+    const runResize = () => {
+      raf = 0
+      session.resize()
+    }
+    const observer = new ResizeObserver(() => {
+      if (isWindowResizing()) {
+        deferred = true
+        return
+      }
+      if (!raf) raf = requestAnimationFrame(runResize)
+    })
     observer.observe(body)
-    return () => observer.disconnect()
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (!deferred) return
+      deferred = false
+      if (!raf) raf = requestAnimationFrame(runResize)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      unsubSettle()
+      observer.disconnect()
+    }
   }, [visible, cwd, id])
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
+import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
 import { flushSync } from "react-dom"
 import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
@@ -146,18 +147,37 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const scroll = scrollRef.current
     const content = contentRef.current
     if (!scroll || !content) return
+    let raf = 0
+    let deferred = false
     const update = () => {
+      raf = 0
       const bounds = scroll.getBoundingClientRect()
       const scale = scroll.offsetWidth > 0 ? bounds.width / scroll.offsetWidth : 1
       const fits = (content.getBoundingClientRect().left - bounds.left) / (scale > 0 ? scale : 1) >= 48
       // Mid-slide the rail may leave at once (it would overlap the text) but only appears once the slide settles.
       setShowRail((shown) => dockMotion ? shown && fits : fits)
     }
+    const schedule = () => {
+      if (isWindowResizing()) {
+        deferred = true
+        return
+      }
+      if (!raf) raf = requestAnimationFrame(update)
+    }
     update()
-    const observer = new ResizeObserver(update)
+    const observer = new ResizeObserver(schedule)
     observer.observe(scroll)
     observer.observe(content)
-    return () => observer.disconnect()
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (!deferred) return
+      deferred = false
+      if (!raf) raf = requestAnimationFrame(update)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      unsubSettle()
+      observer.disconnect()
+    }
   }, [dockMotion])
 
   useLayoutEffect(() => {
@@ -186,13 +206,19 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
+    let viewportFrame = 0
     const observer = new ResizeObserver(() => {
-      const nextTop = el.scrollTop
-      const nextHeight = el.clientHeight
-      setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
+      if (viewportFrame) return
+      viewportFrame = requestAnimationFrame(() => {
+        viewportFrame = 0
+        const nextTop = el.scrollTop
+        const nextHeight = el.clientHeight
+        setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
+      })
     })
     observer.observe(el)
     return () => {
+      cancelAnimationFrame(viewportFrame)
       observer.disconnect()
       if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
       if (measureFrame.current !== undefined) cancelAnimationFrame(measureFrame.current)
@@ -385,7 +411,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     measureObserver.current ??= new ResizeObserver((entries) => {
       for (const entry of entries) queue(entry.target as HTMLElement)
       // While following the bottom, apply growth before paint so the tail never trails the viewport.
-      if (pinnedRef.current && measureFrame.current !== undefined) {
+      // During active OS window resize, coalesce in rAF instead of forcing synchronous flushSync per pixel.
+      if (pinnedRef.current && !isWindowResizing() && measureFrame.current !== undefined) {
         cancelAnimationFrame(measureFrame.current)
         flushSync(commit)
       }
