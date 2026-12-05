@@ -1,5 +1,28 @@
 # Release Notes
 
+## 1.30.0
+
+- New: WebSearch accepts `recency` (`day`/`week`/`month`) and `topic` (`general`/`news`), mapped to SearXNG time_range/categories, Brave freshness/result_filter, Tavily time_range/topic and a scope hint for hosted search routes; the tool prompt steers recency-scoped queries away from exact calendar dates so past-24h results are not filtered out.
+- Fixed: Glob runs ripgrep in the search folder, so a slashed pattern with a `path` other than the session cwd finds files, root-anchored Read deny rules hide files there, and a missing folder reports itself instead of "ripgrep not found"; a pattern that repeats the last folders of `path` drops them, and a relative pattern starting with literal folders walks only that folder.
+- Fixed: WebFetch fails after a 300s overall deadline (`NOA_CLAUDE_WEBFETCH_DEADLINE_MS`, 0 disables) and aborts after 30s without data (`NOA_CLAUDE_WEBFETCH_SILENCE_MS`), instead of hanging on a stalled body; timer settings are capped at the 32-bit limit.
+- Changed: Edit/Write diffs collapse past ~4000 rendered rows with a "… +N lines" row and click-to-expand in fullscreen; results over 1000 hunk lines show only the counts, with ctrl+o for the diff.
+- Fixed: diff syntax highlighting reads the hljs emitter again, so highlighted diffs render.
+
+### Desktop app (gui-v1.30.0)
+
+- New: Personal briefings land on a dedicated Briefings page instead of a pinned Main chat — every Personal chat is a regular chat with its own per-session model, and a new chat's first turn gets a digest of the last 24h of briefings.
+- New: each briefing links back to the chat, scheduled run or Coding thread that sent it, and Follow up opens that source with a quoted prefill; the Personal empty state lists the latest three briefings with source and unread state.
+- New: a personal_feeds MCP server with `fetch_feed` (RSS/Atom/JSON Feed, public-host guard, 2 MB cap, per-origin approval) and `search_hn`; WebSearch recency/topic is available to Personal news tasks.
+- New: Personal can inspect scheduled runs with read-only `get_schedule_runs` (ran, failed or auto-paused), and digest tasks save full notes and send a short summary.
+- Changed: web-read approvals are coalesced per origin — approving one card resolves concurrent pending cards for the same origin, with new "Allow all web reads for this task" and per-schedule "Allow for this scheduled task" grants.
+- Changed: Calendar, Reminders and Contacts reads go through a native EventKit/Contacts helper, so Personal no longer launches the Mac apps.
+- New: dedicated Personal settings with chat bubble color presets, refined chat actions, and richer chat Markdown with restyled code blocks and composer copy.
+- Changed: subagent avatars are expressive character icons; "Waiting for you" notices resolve once the run stops waiting, dim, and never count as unread; a scheduled run posts at most one briefing.
+- Fixed: the Personal prompt cache stays stable across persona edits and brief tab switches, so turns stop re-billing the prompt prefix.
+- Fixed: chat search bounds its scan and aligns snippet offsets; the outbox drains before the activity log and delivery is logged after send.
+- Fixed: the top bar hides the session title and fork menu in Personal chats, and the mac native helper cache dir resolves via the config home.
+- Improved: hardened gui/src security, hot-path performance and shared primitives.
+
 ## 1.29.0
 
 - Changed: native-1M models left on auto now auto-compact near 367k instead of 967k. The lower window applies from a conversation's first main-thread request; a resumed conversation already past it keeps 1M until a compaction brings it under 200k. Env, numeric settings, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `/autocompact 1m` opt out, and `/autocompact`, `/context` and the SDK report the source as `auto (400k tokens)`.
