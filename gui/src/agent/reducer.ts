@@ -354,7 +354,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
                 images: content.images,
                 exitCode: content.exitCode,
                 interrupted: content.interrupted,
-                endedAt: Date.now(),
+                endedAt: item.at,
                 sentAt: item.at ?? b.sentAt,
               }
             }
@@ -370,8 +370,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
         syncFromRestored(prevLen)
       }
       flushDraft()
-      let turns = settlePending(restored.turns, "unknown").map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
-      const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown") }))
+      let turns = settlePending(restored.turns, "unknown", false).map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
+      const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown", false) }))
       // Reuse existing turn IDs when hydrating over a cached snapshot of the same page so React keeps mounted rows and scroll heights stable.
       if (!action.prepend && state.turns.length > 0 && action.before === state.historyBefore) {
         turns = turns.map((turn, i) => {
@@ -1003,10 +1003,10 @@ function settleRetry(turns: Turn[]): Turn[] {
   return turns
 }
 
-function settlePending(turns: Turn[], status: "unknown" | "stopped"): Turn[] {
+function settlePending(turns: Turn[], status: "unknown" | "stopped", stampEndedAt = true): Turn[] {
   return turns.map(t => t.role === "assistant" ? { ...t, streaming: false, pendingAssistant: undefined, stoppedStreamIndex: undefined, blocks: t.blocks.map(b => {
     if (b.kind === "thinking" || b.kind === "text") return { ...b, done: true }
-    if (b.kind === "tool" && (b.status === "running" || b.status === "unknown")) return { ...b, status, endedAt: Date.now() }
+    if (b.kind === "tool" && (b.status === "running" || b.status === "unknown")) return stampEndedAt ? { ...b, status, endedAt: Date.now() } : { ...b, status }
     if (b.kind === "compaction" && (b.status === "running" || b.status === "unknown")) return { ...b, status }
     if (b.kind === "retry") return { ...b, done: true }
     return b

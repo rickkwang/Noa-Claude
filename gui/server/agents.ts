@@ -899,14 +899,6 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   }
   const pinnedProvider = personalWorkspace ? personalProvider() : undefined
   const retainedQueue = previous?.queue ?? []
-  // A resumed session continues from its transcript turn count, not from the
-  // last stored diff, so skipped-diff turns do not shift later indexes.
-  const priorTurn = opts.resume
-    ? Math.max(
-        personalWorkspace ? 0 : readTurnDiffs(opts.cwd, opts.resume).reduce((max, record) => Math.max(max, record.index), 0),
-        countUserTurns(opts.cwd, opts.resume),
-      )
-    : 0
   const proc = Bun.spawn(args, {
     cwd: opts.cwd,
     env: {
@@ -949,7 +941,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     queue: retainedQueue,
     queuePaused: retainedQueue.length > 0,
     busy: false,
-    turnCounter: priorTurn,
+    turnCounter: 0,
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
     ...(opts.scheduledAllowedSites?.length && { scheduledAllowedSites: new Set(opts.scheduledAllowedSites) }),
@@ -962,30 +954,37 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     exited: false,
     titlePending: !opts.resume && !coordinator,
   }
-  // Session tools and their prompts ride on the initialize request; clients that attach share its answer.
+  // Proactively initialize every spawned CLI so its startup handshake overlaps with
+  // transcript history loading and WebSocket attachment; clients share the cached answer.
   const initPrompts = [
     ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
     ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
   ]
-  if (mcpServerNames.length > 0 || opts.headless || personalWorkspace) {
-    run.initializationRequest = crypto.randomUUID()
-    write(run, {
-      type: "control_request",
-      request_id: run.initializationRequest,
-      request: {
-        subtype: "initialize",
-        ...(personalWorkspace && { personalWorkspace }),
-        ...(mcpServerNames.length > 0 && { sdkMcpServers: mcpServerNames }),
-        ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
-      },
-    })
-  }
+  run.initializationRequest = crypto.randomUUID()
+  write(run, {
+    type: "control_request",
+    request_id: run.initializationRequest,
+    request: {
+      subtype: "initialize",
+      ...(personalWorkspace && { personalWorkspace }),
+      ...(mcpServerNames.length > 0 && { sdkMcpServers: mcpServerNames }),
+      ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
+    },
+  })
   if (opts.resume) {
     const current = run
-    current.historyReady = loadHistory(run.cwd, opts.resume)
+    const resumeId = opts.resume
+    current.historyReady = loadHistory(run.cwd, resumeId)
       .then((items) => {
         if (!items) throw new Error("Task history not found")
         current.history = items
+        // A resumed session continues past both its loaded prompts and its last stored diff,
+        // so skipped-diff turns do not shift later indexes. The loaded history starts at the
+        // latest compaction, so this can be lower than countUserTurns; indexes stay unique.
+        let userTurns = 0
+        for (const item of items) if (item.kind === "user") userTurns++
+        const diffMax = personalWorkspace ? 0 : readTurnDiffs(run.cwd, resumeId).reduce((max, record) => Math.max(max, record.index), 0)
+        current.turnCounter = Math.max(current.turnCounter, diffMax, userTurns)
         current.journal.unshift({ kind: "history", ...historyPage(items) })
       })
       .catch((error) => {
@@ -1312,13 +1311,16 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     return
   }
   if (!run || run.exited || run.restarting || typeof raw !== "string") return
-  await run.historyReady
-  if (run.exited) return
   let message: Outgoing
   try {
     message = JSON.parse(raw)
   } catch {
     return
+  }
+  // Initialize does not depend on disk history; answering it immediately lets the UI become ready in parallel.
+  if (!(message.type === "control_request" && message.request.subtype === "initialize")) {
+    await run.historyReady
+    if (run.exited) return
   }
   if (message.type === "history_before") {
     if (Number.isInteger(message.before) && message.before > 0 && run.history && message.before <= run.history.length) {

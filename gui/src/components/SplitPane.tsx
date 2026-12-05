@@ -90,14 +90,17 @@ function SplitPaneView({
 
   // Per-session right sidebar state (open, width share, tabs, active tab).
   const [sideState, setSideState] = useState(() => loadPaneSideState(id))
-  useEffect(() => savePaneSideState(id, sideState), [id, sideState])
+  const [rightResizing, setRightResizing] = useState(false)
+  // Avoid synchronous localStorage writes on every resize pixel; persist once drag finishes.
+  useEffect(() => {
+    if (!rightResizing) savePaneSideState(id, sideState)
+  }, [id, sideState, rightResizing])
   // Mount the right panel lazily on first open, then keep it mounted so toggling avoids re-fetching and layout jitter.
   const [rightMounted, setRightMounted] = useState(() => sideState.open)
   useEffect(() => {
     if (sideState.open && !rightMounted) setRightMounted(true)
   }, [sideState.open, rightMounted])
   const [rightNewTab, setRightNewTab] = useState(false)
-  const [rightResizing, setRightResizing] = useState(false)
   const [rightTerminalFocus, setRightTerminalFocus] = useState(0)
   const [sideChatFocus, setSideChatFocus] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)

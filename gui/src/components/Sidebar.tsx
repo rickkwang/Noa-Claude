@@ -16,6 +16,7 @@ import { UpdateButton } from "./UpdateButton"
 import { useSessionHoverCard } from "./SessionHoverCard"
 import { Collapsible } from "./Collapsible"
 import { loadEditors, revealLabel, type Editor } from "./FileMenu"
+import { prefetchSessionHistory } from "../agent/historyCache"
 import type { ProjectInfo, SessionSummary } from "../api"
 import type { AppMode } from "./TopBar"
 import {
@@ -437,6 +438,9 @@ function SidebarView({
     return slot ? { kind: start.kind, path: slot.item.dataset.sessionPath!, id: slot.item.dataset.sessionId!, edge: slot.edge } : undefined
   }
 
+  const dragRafRef = useRef<number | undefined>(undefined)
+  const dragPointRef = useRef<{ x: number; y: number } | undefined>(undefined)
+
   function moveDrag(event: PointerEvent<HTMLElement>) {
     const start = dragRef.current
     if (!start) return
@@ -445,20 +449,40 @@ function SidebarView({
       start.moved = true
       document.body.classList.add("noa-session-dragging")
     }
-    // The floating copy keeps the grab point under the pointer.
-    setDragging({
-      kind: start.kind,
-      path: start.path,
-      id: start.id,
-      label: start.label,
-      left: event.clientX - start.offsetX,
-      top: event.clientY - start.offsetY,
+    dragPointRef.current = { x: event.clientX, y: event.clientY }
+    if (dragRafRef.current !== undefined) return
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = undefined
+      const currentStart = dragRef.current
+      const pt = dragPointRef.current
+      if (!currentStart?.moved || !pt) return
+      // The floating copy keeps the grab point under the pointer.
+      setDragging({
+        kind: currentStart.kind,
+        path: currentStart.path,
+        id: currentStart.id,
+        label: currentStart.label,
+        left: pt.x - currentStart.offsetX,
+        top: pt.y - currentStart.offsetY,
+      })
+      const nextTarget = currentStart.kind !== "project" && onTaskDrag?.("move", pt.x, pt.y, { cwd: currentStart.cwd, id: currentStart.id })
+        ? undefined
+        : findDropTarget(currentStart, pt.x, pt.y)
+      setDropTarget((prev) =>
+        prev?.kind === nextTarget?.kind && prev?.path === nextTarget?.path && prev?.id === nextTarget?.id && prev?.edge === nextTarget?.edge
+          ? prev
+          : nextTarget,
+      )
     })
-    if (start.kind !== "project" && onTaskDrag?.("move", event.clientX, event.clientY, { cwd: start.cwd, id: start.id })) setDropTarget(undefined)
-    else setDropTarget(findDropTarget(start, event.clientX, event.clientY))
   }
 
   function endDrag(event: PointerEvent<HTMLElement>) {
+    const pendingMove = dragRafRef.current !== undefined
+    if (pendingMove) {
+      cancelAnimationFrame(dragRafRef.current!)
+      dragRafRef.current = undefined
+    }
+    dragPointRef.current = undefined
     const start = dragRef.current
     dragRef.current = undefined
     document.body.classList.remove("noa-session-dragging")
@@ -471,7 +495,8 @@ function SidebarView({
     // The click that follows this pointerup belongs to the drag, not to row selection.
     suppressClickRef.current = true
     setTimeout(() => { suppressClickRef.current = false }, 0)
-    const target = dropTarget
+    // A move still waiting for its frame has not updated dropTarget; read the release point instead.
+    const target = pendingMove ? findDropTarget(start, event.clientX, event.clientY) : dropTarget
     setDragging(undefined)
     setDropTarget(undefined)
     if (start.kind !== "project" && onTaskDrag?.("end", event.clientX, event.clientY, { cwd: start.cwd, id: start.id })) return
@@ -628,6 +653,7 @@ function SidebarView({
                 <SessionRow
                   key={`${project.path}\0${session.id}`}
                   id={session.id}
+                  cwd={session.cwd}
                   path={project.path}
                   title={session.title}
                   updatedAt={session.updatedAt}
@@ -669,6 +695,7 @@ function SidebarView({
                       <div key={session.id} className="relative flex flex-col gap-px">
                         <SessionRow
                           id={session.id}
+                          cwd={session.cwd}
                           path={project.path}
                           title={session.title}
                           updatedAt={session.updatedAt}
@@ -688,6 +715,7 @@ function SidebarView({
                                 <SessionRow
                                   key={fork.id}
                                   id={fork.id}
+                                  cwd={fork.cwd}
                                   path={project.path}
                                   title={fork.title}
                                   updatedAt={fork.updatedAt}
@@ -788,6 +816,7 @@ function SidebarView({
                         <div key={session.id} className="relative flex flex-col gap-px">
                         <SessionRow
                           id={session.id}
+                          cwd={session.cwd}
                           path={project.path}
                           title={session.title}
                           updatedAt={session.updatedAt}
@@ -810,6 +839,7 @@ function SidebarView({
                                 <SessionRow
                                   key={fork.id}
                                   id={fork.id}
+                                  cwd={fork.cwd}
                                   path={project.path}
                                   title={fork.title}
                                   updatedAt={fork.updatedAt}
@@ -948,6 +978,7 @@ function SidebarView({
                     <SessionRow
                       key={`${project.path}\0${session.id}`}
                       id={session.id}
+                      cwd={session.cwd}
                       path={project.path}
                       title={session.title}
                       updatedAt={session.updatedAt}
@@ -1191,6 +1222,7 @@ function worktreeName(session: SessionSummary, project: ProjectInfo): string | u
 // Same row shell as Noa's FileNode (noa-sidebar-tree-item / noa-sidebar-tree-row).
 function SessionRow({
   id,
+  cwd,
   path,
   title,
   updatedAt,
@@ -1219,6 +1251,8 @@ function SessionRow({
   onPointerCancel,
 }: {
   id: string
+  // The folder the task runs in, when it is not the project folder.
+  cwd?: string
   path: string
   title: string
   updatedAt?: number
@@ -1296,6 +1330,24 @@ function SessionRow({
       className="min-w-0 w-full bg-transparent text-[var(--text-primary,#2D2D2B)] outline-none"
     />
   )
+  const prefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => {
+    if (prefetchTimer.current !== undefined) clearTimeout(prefetchTimer.current)
+  }, [])
+  const schedulePrefetch = () => {
+    if (active || !path || !id) return
+    if (prefetchTimer.current !== undefined) clearTimeout(prefetchTimer.current)
+    prefetchTimer.current = setTimeout(() => {
+      prefetchTimer.current = undefined
+      prefetchSessionHistory(cwd ?? path, id)
+    }, 80)
+  }
+  const cancelPrefetch = () => {
+    if (prefetchTimer.current !== undefined) {
+      clearTimeout(prefetchTimer.current)
+      prefetchTimer.current = undefined
+    }
+  }
   const split = menu ? splitMenu?.() : undefined
   return (
     <div className="font-ui mb-0.5 noa-sidebar-tree-item">
@@ -1312,11 +1364,16 @@ function SessionRow({
           event.preventDefault()
           setMenu({ anchor: { left: event.clientX, top: event.clientY + 4, bottom: event.clientY - 4 } })
         }}
-        onPointerEnter={hoverCard.triggerProps.onPointerEnter}
-        onPointerLeave={hoverCard.triggerProps.onPointerLeave}
+        onPointerEnter={(event) => { schedulePrefetch(); hoverCard.triggerProps.onPointerEnter(event) }}
+        onPointerLeave={() => { cancelPrefetch(); hoverCard.triggerProps.onPointerLeave() }}
         onFocus={hoverCard.triggerProps.onFocus}
         onBlur={hoverCard.triggerProps.onBlur}
-        onPointerDown={(event) => { hoverCard.triggerProps.onPointerDown(); onPointerDown?.(event) }}
+        onPointerDown={(event) => {
+          cancelPrefetch()
+          if (!active && path && id) prefetchSessionHistory(cwd ?? path, id)
+          hoverCard.triggerProps.onPointerDown()
+          onPointerDown?.(event)
+        }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}

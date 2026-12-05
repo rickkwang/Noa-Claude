@@ -1,5 +1,5 @@
 import { matchesShortcut, shortcutHint } from "../lib/shortcuts"
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { createPortal, flushSync } from "react-dom"
 import { query, type ProjectInfo, type SessionSummary } from "../api"
 import { FileText, Folder, MessageCircle, SquarePen } from "../lib/icons"
@@ -78,28 +78,31 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
     return () => { clearTimeout(timer); controller.abort() }
   }, [key, cwd, needle, searchFiles, searchText])
 
-  const groups: { label: string; items: Result[] }[] = []
-  const contains = (value: string) => value.toLowerCase().includes(needle.toLowerCase())
-  if (tab === "All" || tab === "Actions") {
-    const actions: Result[] = [
-      { id: "new", kind: "action", label: "New task", shortcut: shortcutHint(newTaskShortcut) || undefined, select: onNewSession },
-      { id: "folder", kind: "action", label: "Open folder", select: onOpenFolder },
-    ]
-    groups.push({ label: needle ? "Actions" : "Quick actions", items: actions.filter(action => contains(action.label)) })
-  }
-  if (tab === "All" || tab === "Tasks") {
-    const tasks = projects.flatMap(project => (sessions[project.path] ?? []).map(session => ({ project, session })))
-      .filter(({ project, session }) => contains(session.title) || contains(project.name))
-      .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
-      .slice(0, !needle && tab === "All" ? 5 : 30)
-    groups.push({ label: "Tasks", items: tasks.map(({ project, session }) => ({ id: `task:${project.path}:${session.id}`, kind: "task", label: session.title, detail: project.name, select: () => onSelectSession(session.cwd ?? project.path, session.id) })) })
-  }
-  if (tab === "All" || tab === "Files") {
-    const files = needle ? current?.files ?? [] : openedFiles.slice(0, 8)
-    groups.push({ label: needle ? `Files · ${projectName}` : "Opened recently", items: files.map(file => ({ id: `file:${file.path}`, kind: "file", label: file.path.split("/").pop()!, detail: file.path.split("/").slice(0, -1).join("/"), path: file.path, select: () => onOpenFile(file.path) })) })
-  }
-  if (searchText) groups.push({ label: `Text · ${projectName}`, items: (current?.matches ?? []).map(match => ({ id: `text:${match.path}:${match.line}`, kind: "text", label: `${match.path.split("/").pop()}:${match.line}`, detail: match.preview, path: match.path, select: () => onOpenFile(match.path, match.line) })) })
-  const results = groups.flatMap(group => group.items)
+  const { groups, results } = useMemo(() => {
+    const groups: { label: string; items: Result[] }[] = []
+    const lowerNeedle = needle.toLowerCase()
+    const contains = (value: string) => value.toLowerCase().includes(lowerNeedle)
+    if (tab === "All" || tab === "Actions") {
+      const actions: Result[] = [
+        { id: "new", kind: "action", label: "New task", shortcut: shortcutHint(newTaskShortcut) || undefined, select: onNewSession },
+        { id: "folder", kind: "action", label: "Open folder", select: onOpenFolder },
+      ]
+      groups.push({ label: needle ? "Actions" : "Quick actions", items: actions.filter(action => contains(action.label)) })
+    }
+    if (tab === "All" || tab === "Tasks") {
+      const tasks = projects.flatMap(project => (sessions[project.path] ?? []).map(session => ({ project, session })))
+        .filter(({ project, session }) => contains(session.title) || contains(project.name))
+        .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+        .slice(0, !needle && tab === "All" ? 5 : 30)
+      groups.push({ label: "Tasks", items: tasks.map(({ project, session }) => ({ id: `task:${project.path}:${session.id}`, kind: "task", label: session.title, detail: project.name, select: () => onSelectSession(session.cwd ?? project.path, session.id) })) })
+    }
+    if (tab === "All" || tab === "Files") {
+      const files = needle ? current?.files ?? [] : openedFiles.slice(0, 8)
+      groups.push({ label: needle ? `Files · ${projectName}` : "Opened recently", items: files.map(file => ({ id: `file:${file.path}`, kind: "file", label: file.path.split("/").pop()!, detail: file.path.split("/").slice(0, -1).join("/"), path: file.path, select: () => onOpenFile(file.path) })) })
+    }
+    if (searchText) groups.push({ label: `Text · ${projectName}`, items: (current?.matches ?? []).map(match => ({ id: `text:${match.path}:${match.line}`, kind: "text", label: `${match.path.split("/").pop()}:${match.line}`, detail: match.preview, path: match.path, select: () => onOpenFile(match.path, match.line) })) })
+    return { groups, results: groups.flatMap(group => group.items) }
+  }, [tab, needle, newTaskShortcut, onNewSession, onOpenFolder, projects, sessions, onSelectSession, current, openedFiles, projectName, onOpenFile, searchText])
   const active = Math.max(0, results.findIndex(result => result.id === selected))
   const activeId = results.length ? `${listId}-${active}` : undefined
 

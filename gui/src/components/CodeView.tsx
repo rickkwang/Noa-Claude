@@ -15,9 +15,19 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 }
 
+const HIGHLIGHT_LINES_CACHE_MAX = 120
+const highlightedLinesCache = new Map<string, string[]>()
+
 // Keep multiline token spans balanced when each source line becomes its own grid row.
-function highlightedLines(content: string, path: string): string[] {
-  const language = highlightLanguageForPath(path)
+export function highlightedLines(content: string, path: string): string[] {
+  const language = highlightLanguageForPath(path) ?? ""
+  const key = `${language}\0${content}`
+  const cached = highlightedLinesCache.get(key)
+  if (cached) {
+    highlightedLinesCache.delete(key)
+    highlightedLinesCache.set(key, cached)
+    return cached
+  }
   const html = language && hljs.getLanguage(language)
     ? hljs.highlight(content, { language, ignoreIllegals: true }).value
     : escapeHtml(content)
@@ -28,34 +38,50 @@ function highlightedLines(content: string, path: string): string[] {
     else if (token === "</span>") { stack.pop(); lines[lines.length - 1] += token }
     else lines[lines.length - 1] += token
   }
+  if (highlightedLinesCache.size >= HIGHLIGHT_LINES_CACHE_MAX) {
+    const oldest = highlightedLinesCache.keys().next().value
+    if (oldest !== undefined) highlightedLinesCache.delete(oldest)
+  }
+  highlightedLinesCache.set(key, lines)
   return lines
 }
 
 type Line = { kind: "context" | "add" | "remove" | "meta"; text: string; old?: number; next?: number; html: string }
 
+// Pure string-based <mark> wrapper over hljs HTML (avoids DOM createElement/innerHTML/TreeWalker per diff line).
 function emphasis(html: string, ranges: [number, number][]) {
   if (!ranges.length) return html
-  const container = document.createElement("span")
-  container.innerHTML = html
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
-  const nodes: Text[] = []
-  while (walker.nextNode()) nodes.push(walker.currentNode as Text)
-  let offset = 0
-  for (const node of nodes) {
-    const text = node.data, fragment = document.createDocumentFragment()
-    const cuts = [0, text.length, ...ranges.flatMap(([a, b]) => [Math.max(0, Math.min(text.length, a - offset)), Math.max(0, Math.min(text.length, b - offset))])].sort((a, b) => a - b)
-    for (let i = 1; i < cuts.length; i++) {
-      const a = cuts[i - 1]!, b = cuts[i]!
-      if (a === b) continue
-      const part = document.createTextNode(text.slice(a, b))
-      if (ranges.some(([start, end]) => a + offset >= start && a + offset < end)) {
-        const mark = document.createElement("mark"); mark.append(part); fragment.append(mark)
-      } else fragment.append(part)
+  let out = ""
+  let textPos = 0
+  let rIdx = 0
+  let inMark = false
+  let i = 0
+  const len = html.length
+  while (i < len) {
+    const ch = html[i]!
+    if (ch === "<") {
+      const close = html.indexOf(">", i + 1)
+      if (close === -1) { out += html.slice(i); break }
+      if (inMark) { out += "</mark>"; inMark = false }
+      out += html.slice(i, close + 1)
+      i = close + 1
+      continue
     }
-    offset += text.length
-    node.replaceWith(fragment)
+    let unitEnd = i + 1
+    if (ch === "&") {
+      const semi = html.indexOf(";", i + 1)
+      if (semi !== -1 && semi - i <= 10) unitEnd = semi + 1
+    }
+    while (rIdx < ranges.length && ranges[rIdx]![1] <= textPos) rIdx++
+    const active = rIdx < ranges.length && textPos >= ranges[rIdx]![0] && textPos < ranges[rIdx]![1]
+    if (active && !inMark) { out += "<mark>"; inMark = true }
+    else if (!active && inMark) { out += "</mark>"; inMark = false }
+    out += html.slice(i, unitEnd)
+    textPos++
+    i = unitEnd
   }
-  return container.innerHTML
+  if (inMark) out += "</mark>"
+  return out
 }
 
 // Claude Code's diff renderer skips changed-word emphasis on lines over 1,000 characters.
@@ -245,6 +271,7 @@ export default function CodeView({ path, content, diff = false, split = false, w
   useEffect(() => { if (finding) input.current?.focus() }, [finding])
   const foundRowsRef = useRef<HTMLElement[]>([])
   useEffect(() => {
+    if (!finding && foundRowsRef.current.length === 0) return
     const rows = [...(root.current?.querySelectorAll<HTMLElement>(".noa-code-line, .noa-source-line") ?? [])]
     const needle = query.toLowerCase()
     const found = needle ? rows.filter((row) => row.querySelector("code")?.textContent?.toLowerCase().includes(needle)) : []

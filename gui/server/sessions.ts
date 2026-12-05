@@ -58,8 +58,28 @@ export interface SessionSummary {
   forkedFrom?: string
 }
 
+const CANONICAL_CWD_TTL_MS = 30_000
+const CANONICAL_CWD_MAX = 500
+const canonicalCwdCache = new Map<string, { value: string; expiresAt: number }>()
+
 export function canonicalCwd(cwd: string): string {
-  return (existsSync(cwd) ? realpathSync(cwd) : cwd).normalize("NFC")
+  const now = Date.now()
+  const cached = canonicalCwdCache.get(cwd)
+  if (cached && now < cached.expiresAt) return cached.value
+  let resolved = cwd
+  let existed = false
+  try {
+    resolved = realpathSync(cwd)
+    existed = true
+  } catch {
+    resolved = cwd
+  }
+  const normalized = resolved.normalize("NFC")
+  if (existed) {
+    if (canonicalCwdCache.size >= CANONICAL_CWD_MAX) canonicalCwdCache.clear()
+    canonicalCwdCache.set(cwd, { value: normalized, expiresAt: now + CANONICAL_CWD_TTL_MS })
+  }
+  return normalized
 }
 
 // The CLI launcher lets CLAUDE_CODE_PRODUCT_DIR win and exports it as CLAUDE_CONFIG_DIR. Doing the same here
@@ -488,9 +508,13 @@ function currentStep(entries: Entry[]): string | undefined {
 }
 
 function pullRequest(entries: Entry[]): SessionPullRequest | undefined {
-  const link = [...entries].reverse().find((entry) => entry.type === "pr-link")
-  if (!link || typeof link.prNumber !== "number" || !link.prUrl) return undefined
-  return { number: link.prNumber, url: link.prUrl, repository: link.prRepository ?? "" }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const link = entries[i]!
+    if (link.type !== "pr-link") continue
+    if (typeof link.prNumber !== "number" || !link.prUrl) return undefined
+    return { number: link.prNumber, url: link.prUrl, repository: link.prRepository ?? "" }
+  }
+  return undefined
 }
 
 const PULL_REQUEST_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/

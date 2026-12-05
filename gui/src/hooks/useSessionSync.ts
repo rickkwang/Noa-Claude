@@ -91,22 +91,32 @@ export function useSessionSync({
     let round = 0
     const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT)])
 
+    const sameSession = (s: SidebarSession, v: SidebarSession) =>
+      s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt
+
     const updateList = (path: string, prev: SidebarSession[], base: SidebarSession[], runs: SessionRun[]) => {
       const runByKey = new Map<string, SessionRun>()
       for (const r of runs) if (r.sessionId) runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
+      const prevById = new Map(prev.map((s) => [s.id, s]))
       const visibleIds = new Set<string>()
-      const visible = base.filter((session) => !session[RUN_ONLY]).map((session): SidebarSession => {
+      const visible: SidebarSession[] = []
+      for (const session of base) {
+        if (session[RUN_ONLY]) continue
         visibleIds.add(session.id)
         const run = runByKey.get(sessionUpdateKey(session.cwd ?? path, session.id))
-        return { ...session, status: run?.waiting ? "waiting" : run?.busy ? "running" : run?.queued ? "queued" : undefined, waitingFor: run?.waiting ? run.waitingFor : undefined }
-      })
-      const prevById = new Map(prev.map((s) => [s.id, s]))
+        const nextStatus = run?.waiting ? "waiting" as const : run?.busy ? "running" as const : run?.queued ? "queued" as const : undefined
+        const nextWaitingFor = run?.waiting ? run.waitingFor : undefined
+        const candidate: SidebarSession = { ...session, status: nextStatus, waitingFor: nextWaitingFor }
+        const existing = prevById.get(session.id)
+        // Preserve previous object identity when unchanged so memoized Sidebar rows skip re-render.
+        visible.push(existing && sameSession(existing, candidate) ? existing : candidate)
+      }
       for (const run of runs) {
         if (run.cwd !== path || !run.sessionId || visibleIds.has(run.sessionId)) continue
         visibleIds.add(run.sessionId)
         const existing = prevById.get(run.sessionId)
         const now = Date.now()
-        visible.unshift({
+        const candidate: SidebarSession = {
           [RUN_ONLY]: true,
           id: run.sessionId,
           title: run.title ?? "New task",
@@ -115,13 +125,10 @@ export function useSessionSync({
           createdAt: existing?.createdAt ?? now,
           status: run.waiting ? "waiting" : run.busy ? "running" : run.queued ? "queued" : undefined,
           waitingFor: run.waiting ? run.waitingFor : undefined,
-        })
+        }
+        visible.unshift(existing && sameSession(existing, candidate) ? existing : candidate)
       }
-      return prev.length === visible.length && prev.every((s, i) => {
-        const v = visible[i]!
-        // PR state refreshes from GitHub without touching the transcript, so updatedAt alone misses it.
-        return s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt
-      }) ? prev : visible
+      return prev.length === visible.length && prev.every((s, i) => s === visible[i]) ? prev : visible
     }
 
     const refreshRuns = async () => {

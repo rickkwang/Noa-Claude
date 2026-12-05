@@ -8,7 +8,7 @@ export type CachedSessionHistory = {
   tasks: AgentTask[]
 }
 
-const MAX_CACHED_SESSIONS = 24
+const MAX_CACHED_SESSIONS = 64
 const cache = new Map<string, CachedSessionHistory>()
 const inflight = new Map<string, Promise<void>>()
 // Prefetches that cached nothing (failed, empty, or no turns), so a drag doesn't refetch on every pointer move.

@@ -39,10 +39,25 @@ export function ResizeHandle({ label, grow, width, defaultWidth, onResize, onDra
     active.current = true
     onDraggingChange(true)
 
+    let rafId: number | undefined
+    let pendingWidth: number | undefined
+    function flush() {
+      rafId = undefined
+      if (pendingWidth !== undefined) {
+        const next = pendingWidth
+        pendingWidth = undefined
+        onResize(next)
+      }
+    }
     function move(e: globalThis.PointerEvent) {
-      onResize(startWidth + grow * ((rows ? e.clientY : e.clientX) - start))
+      pendingWidth = startWidth + grow * ((rows ? e.clientY : e.clientX) - start)
+      if (rafId === undefined) rafId = requestAnimationFrame(flush)
     }
     function end() {
+      if (rafId !== undefined) {
+        cancelAnimationFrame(rafId)
+        flush()
+      }
       handle.removeEventListener("pointermove", move)
       handle.removeEventListener("pointerup", end)
       handle.removeEventListener("pointercancel", end)
@@ -55,6 +70,11 @@ export function ResizeHandle({ label, grow, width, defaultWidth, onResize, onDra
     function cancel(e: globalThis.KeyboardEvent) {
       if (e.key !== "Escape") return
       e.preventDefault()
+      if (rafId !== undefined) {
+        cancelAnimationFrame(rafId)
+        rafId = undefined
+      }
+      pendingWidth = undefined
       onResize(startWidth)
       end()
     }

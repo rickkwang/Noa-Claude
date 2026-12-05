@@ -738,7 +738,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const hover = phase === "cancel" || customizeOpen || open ? undefined : findSplitTarget(x, y, { ...shownSplit, rowSplit: splitRow }, !!primaryTask)
     if (phase === "move") {
       if (hover) prefetchSessionHistory(task.cwd, task.id)
-      setSplitHover((current) => JSON.stringify(current) === JSON.stringify(hover) ? current : hover)
+      setSplitHover((current) =>
+        current === hover || (
+          current && hover &&
+          current.rect.left === hover.rect.left &&
+          current.rect.top === hover.rect.top &&
+          current.rect.width === hover.rect.width &&
+          current.rect.height === hover.rect.height &&
+          current.target.kind === hover.target.kind
+        ) ? current : hover,
+      )
       return !!hover
     }
     setSplitHover(undefined)
@@ -1380,7 +1389,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     if (appMode !== "personal" && profile) setProfile(undefined)
   }, [appMode, profile])
-  const avatarClip: AvatarClip = state.permissions.length || state.elicitations.length ? "still"
+  const avatarClip: AvatarClip = appMode !== "personal" ? "idle"
+    : state.permissions.length || state.elicitations.length ? "still"
     : !state.busy ? "idle"
     : state.turns.some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "tool" && block.status === "running" && /^(Write|Edit|NotebookEdit)$/.test(block.name))) ? "making_something"
     : "working"

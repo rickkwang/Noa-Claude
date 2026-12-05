@@ -7,6 +7,44 @@ import { VectorIcon } from "./VectorIcon"
 import CodeView from "./CodeView"
 import { OutputContext } from "./Markdown"
 
+const PATCH_INDEX_CACHE_MAX = 32
+const patchIndexCache = new Map<string, Map<string, string>>()
+
+export function extractFilePatch(fullPatch: string, path: string): string {
+  let index = patchIndexCache.get(fullPatch)
+  if (!index) {
+    index = new Map<string, string>()
+    // Fast-path git unified patches: split sections directly without full AST parse/reformat.
+    if (fullPatch.startsWith("diff --git ") || fullPatch.includes("\ndiff --git ")) {
+      const sections = fullPatch.split(/(?=^diff --git )/m)
+      for (const section of sections) {
+        if (!section) continue
+        const mNew = /^\+\+\+ (?:b\/)?([^\n\t]+)/m.exec(section)
+        const mOld = /^--- (?:a\/)?([^\n\t]+)/m.exec(section)
+        if (mNew?.[1] && mNew[1] !== "/dev/null") index.set(mNew[1], section)
+        if (mOld?.[1] && mOld[1] !== "/dev/null" && !index.has(mOld[1])) index.set(mOld[1], section)
+      }
+    }
+    if (index.size === 0) {
+      try {
+        for (const p of parsePatch(fullPatch)) {
+          const formatted = formatPatch(p)
+          const newName = p.newFileName?.replace(/^(a|b)\//, "")
+          const oldName = p.oldFileName?.replace(/^(a|b)\//, "")
+          if (newName && newName !== "/dev/null") index.set(newName, formatted)
+          if (oldName && oldName !== "/dev/null" && !index.has(oldName)) index.set(oldName, formatted)
+        }
+      } catch { /* Malformed patch. */ }
+    }
+    if (patchIndexCache.size >= PATCH_INDEX_CACHE_MAX) {
+      const oldest = patchIndexCache.keys().next().value
+      if (oldest !== undefined) patchIndexCache.delete(oldest)
+    }
+    patchIndexCache.set(fullPatch, index)
+  }
+  return index.get(path) ?? ""
+}
+
 export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
   diff: TurnDiff
   onOpen: (path?: string) => void
@@ -21,11 +59,7 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
   const timer = useRef<number | undefined>(undefined)
   const previewPatch = useMemo(() => {
     if (!previewFile || !diff.patch) return ""
-    const path = previewFile.patchPath ?? previewFile.path
-    try {
-      const patch = parsePatch(diff.patch).find(patch => [patch.newFileName, patch.oldFileName].some(name => name?.replace(/^(a|b)\//, "") === path))
-      return patch ? formatPatch(patch) : ""
-    } catch { return "" }
+    return extractFilePatch(diff.patch, previewFile.patchPath ?? previewFile.path)
   }, [diff.patch, previewFile])
   useEffect(() => () => window.clearTimeout(timer.current), [])
   useLayoutEffect(() => {

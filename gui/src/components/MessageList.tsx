@@ -338,7 +338,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     [waitingForReply, segments, inFlightPersonalReplies],
   )
   const turnGap = personalMode ? personalTurnGap : TURN_GAP
-  const layout = useMemo(() => layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies), [segments, measured, turnGap, pendingPersonalReplies])
+  const { layout, offsets } = useMemo(() => {
+    const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies)
+    const map = new Map<string, number>()
+    for (let i = 0; i < rows.length; i++) map.set(rows[i]!.segment.id, rows[i]!.top)
+    return { layout: rows, offsets: map }
+  }, [segments, measured, turnGap, pendingPersonalReplies])
+  offsetsRef.current = offsets
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
   const visible = visibleTurnRange(
@@ -347,7 +353,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     viewport.height || 800,
     TURN_OVERSCAN,
   )
-  offsetsRef.current = new Map(layout.map((row) => [row.segment.id, row.top]))
   const observeTurn = useCallback((element: HTMLElement) => {
     const commit = () => {
       measureFrame.current = undefined
@@ -357,15 +362,15 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const el = scrollRef.current
       if (el && !pinnedRef.current) {
         const bounds = el.getBoundingClientRect()
-        const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
-          .filter((item) => {
-            const rect = item.getBoundingClientRect()
-            return rect.bottom > bounds.top && rect.top < bounds.bottom
-          })
-          .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-        const row = (prependAnchor.current && rows.find((item) => item.getBoundingClientRect().top >= bounds.top)) || rows[0]
+        const visibleItems: { el: HTMLElement; top: number }[] = []
+        for (const item of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+          const rect = item.getBoundingClientRect()
+          if (rect.bottom > bounds.top && rect.top < bounds.bottom) visibleItems.push({ el: item, top: rect.top })
+        }
+        visibleItems.sort((a, b) => a.top - b.top)
+        const picked = (prependAnchor.current && visibleItems.find((item) => item.top >= bounds.top)) || visibleItems[0]
         prependAnchor.current = false
-        if (row?.dataset.virtualTurnId) pendingAnchor.current = { id: row.dataset.virtualTurnId, top: row.getBoundingClientRect().top, scrollTop: el.scrollTop }
+        if (picked?.el.dataset.virtualTurnId) pendingAnchor.current = { id: picked.el.dataset.virtualTurnId, top: picked.top, scrollTop: el.scrollTop }
       }
       for (const [key, height] of changes) heightsRef.current.set(key, height)
       setMeasured((value) => value + 1)
@@ -1195,9 +1200,24 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
 }) {
   const isVerbose = transcriptView === "verbose"
   const showThinking = transcriptView === "thinking" || transcriptView === "verbose"
-  const units = groupActivityBlocks(segment.blocks)
-  const runs = groupActivityRuns(units)
-  const trackedTaskIds = new Set(segment.blocks.flatMap(block => block.kind === "subagent" ? [block.taskId] : []))
+  const { runs, trackedTaskIds, hasActivity, finalTextIndex, lastActivityIndex } = useMemo(() => {
+    const units = groupActivityBlocks(segment.blocks)
+    const runs = groupActivityRuns(units)
+    const trackedTaskIds = new Set<string>()
+    for (const block of segment.blocks) if (block.kind === "subagent") trackedTaskIds.add(block.taskId)
+    let hasActivity = false
+    let finalTextIndex = -1
+    let lastActivityIndex = -1
+    for (let i = 0; i < runs.length; i++) {
+      const k = runs[i]!.kind
+      if (k === "text") finalTextIndex = i
+      if (k === "activity" || k === "standalone" || k === "agents" || k === "subagents") {
+        hasActivity = true
+        lastActivityIndex = i
+      }
+    }
+    return { runs, trackedTaskIds, hasActivity, finalTextIndex, lastActivityIndex }
+  }, [segment.blocks])
   // The turn stays live between model messages (tool runs, the wait for the next reply), so
   // the working divider follows the turn rather than whichever message is streaming.
   const working = busy || segment.streaming
@@ -1209,9 +1229,6 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [working])
-  const hasActivity = runs.some((run) => run.kind === "activity" || run.kind === "standalone" || run.kind === "agents" || run.kind === "subagents")
-  const finalTextIndex = runs.map((run) => run.kind).lastIndexOf("text")
-  const lastActivityIndex = runs.map((run) => run.kind === "standalone" || run.kind === "agents" || run.kind === "subagents" ? "activity" : run.kind).lastIndexOf("activity")
   const finalRun = finalTextIndex > lastActivityIndex ? runs[finalTextIndex] : undefined
   const finalTextStarted = finalRun?.kind === "text" && finalRun.block.text.trim().length > 0
   const [finalStartedAt, setFinalStartedAt] = useState<number>()
@@ -1227,7 +1244,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
     : undefined
   // Everything that happened before the final answer collapses into one disclosure. Noa's
   // protocol has no final-channel flag, so the last text run is the final answer.
-  const finalIndex = runs.map((run) => run.kind).lastIndexOf("text")
+  const finalIndex = finalTextIndex
   // Without a final-channel marker, fold automatically only after the turn ends.
   // In Thinking mode, keep turns with reasoning expanded while still folding tool-only turns.
   const preFinalRuns = finalIndex > 0 ? runs.slice(0, finalIndex) : []
@@ -1574,20 +1591,24 @@ function WorkedFor({ durationMs, count, interrupted, collapsed, live, onToggle }
   )
 }
 
+const RELAY_CHILD_RE = /<child-session-output nonce="([0-9a-f]{32})" untrusted="true">\n[^\n]*\n([\s\S]*)\n<\/child-session-output nonce="\1">/
+const RELAY_COORD_RE = /<coordinator-context nonce="([0-9a-f]{32})" untrusted="true">\n[^\n]*\n([\s\S]*)\n<\/coordinator-context nonce="\1">/
+const RELAY_THREAD_RE = /^- "(.*?)" \(([0-9a-f-]{36})\)/
+
 // Fold long message content while keeping the toggle inside the bubble.
 // Messages between a project's coordinator and its threads carry framing the user did not write; show what they say.
 function relayed(text: string): { kind: "activity"; lines: { title?: string; id?: string; text: string }[] } | { kind: "coordinator"; text: string } | undefined {
-  const body = (tag: string) => text.match(new RegExp(`<${tag} nonce="([0-9a-f]{32})" untrusted="true">\\n[^\\n]*\\n([\\s\\S]*)\\n</${tag} nonce="\\1">`))?.[2]
+  if (text.charCodeAt(0) !== 60) return undefined // Fast-path: does not start with '<'
   if (text.startsWith("<project-activity>")) {
-    const content = body("child-session-output")
+    const content = text.match(RELAY_CHILD_RE)?.[2]
     return content === undefined ? undefined : { kind: "activity", lines: content.split("\n").map((line) => {
-      const thread = line.match(/^- "(.*?)" \(([0-9a-f-]{36})\)/)
+      const thread = line.match(RELAY_THREAD_RE)
       const rest = (thread ? line.slice(thread[0].length) : line).replace(/ https?:\/\/\S+/g, "")
       return thread ? { title: thread[1]!, id: thread[2]!, text: rest } : { text: rest }
     }).filter((line) => line.title || line.text) }
   }
   if (text.startsWith("<project-session-instructions")) {
-    const content = body("coordinator-context")
+    const content = text.match(RELAY_COORD_RE)?.[2]
     return content === undefined ? undefined : { kind: "coordinator", text: content }
   }
 }
