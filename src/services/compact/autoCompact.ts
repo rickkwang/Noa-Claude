@@ -800,14 +800,31 @@ function upperBoundForMessage(msg: Message): number {
   return 0
 }
 
+// WeakMap cache keyed by the message's content array (or message object for
+// string/attachment messages) so historical messages aren't rescanned
+// character-by-character on every turn. Automatically GC'd when messages drop.
+const upperBoundMessageCache = new WeakMap<object, number>()
+
 function upperBoundMessageTokens(messages: readonly Message[]): number {
   let tokens = 0
   for (const msg of messages) {
     if (!msg) continue
-    tokens += Math.max(
+    const cacheKey =
+      (msg.type === 'user' || msg.type === 'assistant') &&
+      Array.isArray(msg.message?.content)
+        ? msg.message.content
+        : msg
+    const cached = upperBoundMessageCache.get(cacheKey)
+    if (cached !== undefined) {
+      tokens += cached
+      continue
+    }
+    const val = Math.max(
       roughTokenCountEstimationForMessage(msg),
       upperBoundForMessage(msg),
     )
+    upperBoundMessageCache.set(cacheKey, val)
+    tokens += val
   }
   return tokens
 }

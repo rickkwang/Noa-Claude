@@ -130,7 +130,6 @@ import {
   findToolByName,
   type Tool,
   type Tools,
-  toolMatchesName,
 } from '../Tool.js'
 import {
   FileReadTool,
@@ -2161,8 +2160,19 @@ export function normalizeMessagesForAPI(
   messages: Message[],
   tools: Tools = [],
 ): (UserMessage | AssistantMessage)[] {
-  // Build set of available tool names for filtering unavailable tool references
-  const availableToolNames = new Set(tools.map(t => t.name))
+  // Build set of available tool names and O(1) lookup map (including aliases)
+  const availableToolNames = new Set<string>()
+  const toolByName = new Map<string, Tool>()
+  for (const t of tools) {
+    availableToolNames.add(t.name)
+    if (!toolByName.has(t.name)) toolByName.set(t.name, t)
+    if (t.aliases) {
+      for (const alias of t.aliases) {
+        if (!toolByName.has(alias)) toolByName.set(alias, t)
+      }
+    }
+  }
+  const toolSearchEnabled = isToolSearchEnabledOptimistic()
 
   // First, reorder attachments to bubble up until they hit a tool result or assistant message
   // Then strip virtual messages — they're display-only (e.g. REPL inner tool
@@ -2229,27 +2239,32 @@ export function normalizeMessagesForAPI(
   }
 
   const result: (UserMessage | AssistantMessage)[] = []
-  reorderedMessages
-    .filter(
-      (
-        _,
-      ): _ is
-        | UserMessage
-        | AssistantMessage
-        | AttachmentMessage
-        | SystemLocalCommandMessage => {
-        if (
-          _.type === 'progress' ||
-          (_.type === 'system' && !isSystemLocalCommandMessage(_)) ||
-          isSyntheticApiErrorMessage(_)
-        ) {
-          return false
-        }
-        return true
-      },
-    )
-    .forEach(message => {
-      switch (message.type) {
+  // Maps assistant message.id -> index in `result` since the last non-assistant,
+  // non-tool-result barrier, replacing an O(N^2) backward scan across long
+  // tool-use loops with O(1) lookup.
+  const assistantIndexById = new Map<string, number>()
+  // A merge can flip the last user message into or out of being a tool
+  // result, moving the barrier; rebuild from the end of `result` then.
+  const rebuildAssistantIndex = () => {
+    assistantIndexById.clear()
+    for (let i = result.length - 1; i >= 0; i--) {
+      const msg = result[i]!
+      if (msg.type !== 'assistant' && !isToolResultMessage(msg)) break
+      if (msg.type === 'assistant' && !assistantIndexById.has(msg.message.id)) {
+        assistantIndexById.set(msg.message.id, i)
+      }
+    }
+  }
+
+  for (const message of reorderedMessages) {
+    if (
+      message.type === 'progress' ||
+      (message.type === 'system' && !isSystemLocalCommandMessage(message)) ||
+      isSyntheticApiErrorMessage(message)
+    ) {
+      continue
+    }
+    switch (message.type) {
         case 'system': {
           // local_command system messages need to be included as user messages
           // so the model can reference previous command output in later turns
@@ -2260,11 +2275,16 @@ export function normalizeMessagesForAPI(
           })
           const lastMessage = last(result)
           if (lastMessage?.type === 'user') {
-            result[result.length - 1] = mergeUserMessages(lastMessage, userMsg)
-            return
+            const merged = mergeUserMessages(lastMessage, userMsg)
+            result[result.length - 1] = merged
+            if (isToolResultMessage(merged) !== isToolResultMessage(lastMessage)) {
+              rebuildAssistantIndex()
+            }
+            continue
           }
           result.push(userMsg)
-          return
+          if (!isToolResultMessage(userMsg)) assistantIndexById.clear()
+          continue
         }
         case 'user': {
           // Merge consecutive user messages because Bedrock doesn't support
@@ -2276,7 +2296,7 @@ export function normalizeMessagesForAPI(
           // When tool search IS enabled, strip only tool_reference blocks for
           // tools that no longer exist (e.g., MCP server was disconnected).
           let normalizedMessage = message
-          if (!isToolSearchEnabledOptimistic()) {
+          if (!toolSearchEnabled) {
             normalizedMessage = stripToolReferenceBlocksFromUserMessage(message)
           } else {
             normalizedMessage = stripUnavailableToolReferencesFromUserMessage(
@@ -2296,7 +2316,7 @@ export function normalizeMessagesForAPI(
                 ...block, content: kept.length ? kept : '[PDF rejected by API]',
               }
             })
-            if (!content.length && original.length) return
+            if (!content.length && original.length) continue
             if (content.length !== original.length || content.some((b, i) => b !== original[i])) {
               normalizedMessage = { ...normalizedMessage, message: { ...normalizedMessage.message, content } }
             }
@@ -2314,7 +2334,7 @@ export function normalizeMessagesForAPI(
               )
               if (filtered.length === 0) {
                 // All content blocks were stripped; skip this message entirely
-                return
+                continue
               }
               if (filtered.length < content.length) {
                 normalizedMessage = {
@@ -2377,23 +2397,24 @@ export function normalizeMessagesForAPI(
           // If the last message is also a user message, merge them
           const lastMessage = last(result)
           if (lastMessage?.type === 'user') {
-            result[result.length - 1] = mergeUserMessages(
-              lastMessage,
-              normalizedMessage,
-            )
-            return
+            const merged = mergeUserMessages(lastMessage, normalizedMessage)
+            result[result.length - 1] = merged
+            if (isToolResultMessage(merged) !== isToolResultMessage(lastMessage)) {
+              rebuildAssistantIndex()
+            }
+            continue
           }
 
           // Otherwise, add the message normally
           result.push(normalizedMessage)
-          return
+          if (!isToolResultMessage(normalizedMessage)) assistantIndexById.clear()
+          continue
         }
         case 'assistant': {
           // Normalize tool inputs for API (strip fields like plan from ExitPlanModeV2)
           // When tool search is NOT enabled, we must strip tool_search-specific fields
           // like 'caller' from tool_use blocks, as these are only valid with the
           // tool search beta header
-          const toolSearchEnabled = isToolSearchEnabledOptimistic()
           const normalizedMessage: AssistantMessage = {
             ...message,
             message: {
@@ -2403,7 +2424,7 @@ export function normalizeMessagesForAPI(
                   const { originalInput, ...apiBlock } = block as BetaToolUseBlock & {
                     originalInput?: BetaToolUseBlock['input']
                   }
-                  const tool = tools.find(t => toolMatchesName(t, block.name))
+                  const tool = toolByName.get(block.name)
                   // New responses retain the SDK input; legacy transcripts still
                   // need to strip fields injected by local normalization.
                   const normalizedInput = 'originalInput' in block
@@ -2440,28 +2461,20 @@ export function normalizeMessagesForAPI(
             },
           }
 
-          // Find a previous assistant message with the same message ID and merge.
-          // Walk backwards, skipping tool results and different-ID assistants,
-          // since concurrent agents (teammates) can interleave streaming content
-          // blocks from multiple API responses with different message IDs.
-          for (let i = result.length - 1; i >= 0; i--) {
-            const msg = result[i]!
-
-            if (msg.type !== 'assistant' && !isToolResultMessage(msg)) {
-              break
-            }
-
-            if (msg.type === 'assistant') {
-              if (msg.message.id === normalizedMessage.message.id) {
-                result[i] = mergeAssistantMessages(msg, normalizedMessage)
-                return
-              }
-              continue
-            }
+          // Merge with a previous assistant message sharing the same message ID
+          // since the last non-assistant, non-tool-result barrier (O(1) via map).
+          const existingIdx = assistantIndexById.get(normalizedMessage.message.id)
+          if (existingIdx !== undefined) {
+            result[existingIdx] = mergeAssistantMessages(
+              result[existingIdx] as AssistantMessage,
+              normalizedMessage,
+            )
+            continue
           }
 
+          assistantIndexById.set(normalizedMessage.message.id, result.length)
           result.push(normalizedMessage)
-          return
+          continue
         }
         case 'attachment': {
           const rawAttachmentMessage = normalizeAttachmentForAPI(
@@ -2474,18 +2487,25 @@ export function normalizeMessagesForAPI(
           // If the last message is also a user message, merge them
           const lastMessage = last(result)
           if (lastMessage?.type === 'user') {
-            result[result.length - 1] = attachmentMessage.reduce(
+            const merged = attachmentMessage.reduce(
               (p, c) => mergeUserMessagesAndToolResults(p, c),
               lastMessage,
             )
-            return
+            result[result.length - 1] = merged
+            if (isToolResultMessage(merged) !== isToolResultMessage(lastMessage)) {
+              rebuildAssistantIndex()
+            }
+            continue
           }
 
-          result.push(...attachmentMessage)
-          return
+          for (const m of attachmentMessage) {
+            result.push(m)
+            if (!isToolResultMessage(m)) assistantIndexById.clear()
+          }
+          continue
         }
       }
-    })
+  }
 
   // Relocate text siblings off tool_reference messages — prevents the
   // anomalous two-consecutive-human-turns pattern that teaches the model

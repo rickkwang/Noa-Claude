@@ -544,16 +544,29 @@ export function updateSettingsForSource(
       },
     )
 
-    // Mark this as an internal write before writing the file
-    markInternalWrite(filePath)
+    const serialized = jsonStringify(updatedSettings, null, 2) + '\n'
 
-    writeFileSyncAndFlush_DEPRECATED(
-      filePath,
-      jsonStringify(updatedSettings, null, 2) + '\n',
-      // Provider profiles persist API keys into env.* — a fresh settings.json
-      // must not be world-readable (lock files already use 0o600 above).
-      { encoding: 'utf-8', mode: 0o600 },
-    )
+    // Skip the redundant atomic fsync+rename when the resulting settings file
+    // is byte-identical to what is already on disk.
+    let existingRaw: string | null = null
+    try {
+      existingRaw = readFileSync(filePath)
+    } catch {
+      // File does not exist yet or cannot be read — proceed with write
+    }
+
+    if (existingRaw !== serialized) {
+      // Mark this as an internal write before writing the file
+      markInternalWrite(filePath)
+
+      writeFileSyncAndFlush_DEPRECATED(
+        filePath,
+        serialized,
+        // Provider profiles persist API keys into env.* — a fresh settings.json
+        // must not be world-readable (lock files already use 0o600 above).
+        { encoding: 'utf-8', mode: 0o600 },
+      )
+    }
 
     // The mode above only applies at creation (file.ts:393-399). If the file
     // predates it and now holds credential env keys, narrow it — same
@@ -572,7 +585,8 @@ export function updateSettingsForSource(
       }
     }
 
-    // Invalidate the session cache since settings have been updated
+    // Invalidate even when the write was skipped: the session cache may lag
+    // a matching change another process already wrote.
     resetSettingsCache()
 
     if (source === 'localSettings') {

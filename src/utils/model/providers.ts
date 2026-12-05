@@ -21,6 +21,9 @@ export function getAPIProviderForStatsig(): AnalyticsMetadata_I_VERIFIED_THIS_IS
   return getAPIProvider() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 }
 
+let cachedBaseUrl: string | undefined
+let cachedIsFirstParty = true
+
 /**
  * Check if ANTHROPIC_BASE_URL is a first-party Anthropic API URL.
  * Returns true if not set (default API) or points to api.anthropic.com
@@ -31,13 +34,18 @@ export function isFirstPartyAnthropicBaseUrl(): boolean {
   if (!baseUrl) {
     return true
   }
-  try {
-    const host = new URL(baseUrl).host
-    const allowedHosts = ['api.anthropic.com']
-    return allowedHosts.includes(host)
-  } catch {
-    return false
+  if (baseUrl === cachedBaseUrl) {
+    return cachedIsFirstParty
   }
+  let result = false
+  try {
+    result = new URL(baseUrl).host === 'api.anthropic.com'
+  } catch {
+    result = false
+  }
+  cachedBaseUrl = baseUrl
+  cachedIsFirstParty = result
+  return result
 }
 
 /** The OpenAI shim's /chat/completions route, not the ChatGPT /responses route. */

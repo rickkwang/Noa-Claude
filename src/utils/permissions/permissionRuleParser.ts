@@ -76,6 +76,9 @@ export function unescapeRuleContent(content: string): string {
     .replace(/\\\\/g, '\\') // Unescape backslashes last
 }
 
+const RULE_PARSE_CACHE_MAX = 1024
+const ruleParseCache = new Map<string, PermissionRuleValue>()
+
 /**
  * Parses a permission rule string into its components.
  * Handles escaped parentheses in the content portion.
@@ -89,6 +92,22 @@ export function unescapeRuleContent(content: string): string {
  * permissionRuleValueFromString('Bash(python -c "print\\(1\\)")') // => { toolName: 'Bash', ruleContent: 'python -c "print(1)"' }
  */
 export function permissionRuleValueFromString(
+  ruleString: string,
+): PermissionRuleValue {
+  const cached = ruleParseCache.get(ruleString)
+  if (cached !== undefined) {
+    return cached
+  }
+
+  const parsed = parsePermissionRuleValueUncached(ruleString)
+  if (ruleParseCache.size >= RULE_PARSE_CACHE_MAX) {
+    ruleParseCache.clear()
+  }
+  ruleParseCache.set(ruleString, parsed)
+  return parsed
+}
+
+function parsePermissionRuleValueUncached(
   ruleString: string,
 ): PermissionRuleValue {
   // Find the first unescaped opening parenthesis

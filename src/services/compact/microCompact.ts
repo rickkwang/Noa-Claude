@@ -124,6 +124,10 @@ function calculateToolResultTokens(block: ToolResultBlockParam): number {
   }, 0)
 }
 
+// WeakMap cache keyed by message content array so historical messages aren't
+// re-stringified and re-estimated on every turn. Automatically GC'd on compact.
+const microcompactContentTokenCache = new WeakMap<object, number>()
+
 /**
  * Estimate token count for messages by extracting text content
  * Used for rough token estimation when we don't have accurate API counts
@@ -145,24 +149,31 @@ export function estimateMessageTokens(messages: Message[]): number {
       continue
     }
 
+    const cached = microcompactContentTokenCache.get(message.message.content)
+    if (cached !== undefined) {
+      totalTokens += cached
+      continue
+    }
+
+    let msgTokens = 0
     for (const block of message.message.content) {
       if (block.type === 'text') {
-        totalTokens += roughTokenCountEstimation(block.text)
+        msgTokens += roughTokenCountEstimation(block.text)
       } else if (block.type === 'tool_result') {
-        totalTokens += calculateToolResultTokens(block)
+        msgTokens += calculateToolResultTokens(block)
       } else if (block.type === 'image' || block.type === 'document') {
-        totalTokens += IMAGE_MAX_TOKEN_SIZE
+        msgTokens += IMAGE_MAX_TOKEN_SIZE
       } else if (block.type === 'thinking') {
         // Match roughTokenCountEstimationForBlock: count only the thinking
         // text, not the JSON wrapper or signature (signature is metadata,
         // not model-tokenized content).
-        totalTokens += roughTokenCountEstimation(block.thinking)
+        msgTokens += roughTokenCountEstimation(block.thinking)
       } else if (block.type === 'redacted_thinking') {
-        totalTokens += roughTokenCountEstimation(block.data)
+        msgTokens += roughTokenCountEstimation(block.data)
       } else if (block.type === 'tool_use') {
         // Match roughTokenCountEstimationForBlock: count name + input,
         // not the JSON wrapper or id field.
-        totalTokens += roughTokenCountEstimation(
+        msgTokens += roughTokenCountEstimation(
           block.name +
             jsonStringify(
               ('originalInput' in block ? block.originalInput : block.input) ?? {},
@@ -170,9 +181,11 @@ export function estimateMessageTokens(messages: Message[]): number {
         )
       } else {
         // server_tool_use, web_search_tool_result, etc.
-        totalTokens += roughTokenCountEstimation(jsonStringify(block))
+        msgTokens += roughTokenCountEstimation(jsonStringify(block))
       }
     }
+    microcompactContentTokenCache.set(message.message.content, msgTokens)
+    totalTokens += msgTokens
   }
 
   // Pad estimate by 4/3 to be conservative since we're approximating
