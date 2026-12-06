@@ -4,7 +4,6 @@ import {
   createAdminRequest,
   getMyAdminRequests,
 } from '../../services/api/adminRequests.js'
-import { invalidateOverageCreditGrantCache } from '../../services/api/overageCreditGrant.js'
 import { type ExtraUsage, fetchUtilization } from '../../services/api/usage.js'
 import { getSubscriptionType } from '../../utils/auth.js'
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js'
@@ -20,10 +19,6 @@ export async function runExtraUsage(): Promise<ExtraUsageResult> {
   if (!getGlobalConfig().hasVisitedExtraUsage) {
     saveGlobalConfig(prev => ({ ...prev, hasVisitedExtraUsage: true }))
   }
-  // Invalidate only the current org's entry so a follow-up read refetches
-  // the granted state. Separate from the visited flag since users may run
-  // /usage-credits more than once while iterating on the claim flow.
-  invalidateOverageCreditGrantCache()
 
   const subscriptionType = getSubscriptionType()
   const isTeamOrEnterprise =

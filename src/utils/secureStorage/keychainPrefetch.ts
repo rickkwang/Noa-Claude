@@ -23,7 +23,7 @@
  */
 
 import { execFile } from 'child_process'
-import { isBareMode } from '../envUtils.js'
+import { isBareMode, isEnvTruthy } from '../envUtils.js'
 import {
   CREDENTIALS_SERVICE_SUFFIX,
   getMacOsKeychainStorageServiceName,
@@ -100,7 +100,27 @@ function spawnSecurity(serviceName: string): Promise<SpawnResult> {
  * immediately after startMdmRawRead(). Non-darwin is a no-op.
  */
 export function startKeychainPrefetch(): void {
-  if (process.platform !== 'darwin' || prefetchPromise || isBareMode()) return
+  if (
+    process.platform !== 'darwin' ||
+    prefetchPromise ||
+    isBareMode() ||
+    process.env.ANTHROPIC_API_KEY ||
+    process.env.CLAUDE_CODE_OAUTH_TOKEN ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_BEDROCK) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_VERTEX) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_FOUNDRY) ||
+    isEnvTruthy(process.env.CLAUDE_CODE_USE_OPENAI)
+  ) {
+    return
+  }
+  const baseUrl = process.env.ANTHROPIC_BASE_URL
+  if (baseUrl) {
+    try {
+      if (new URL(baseUrl).host !== 'api.anthropic.com') return
+    } catch {
+      return
+    }
+  }
 
   // Captured before spawning so a logout (or any other invalidation) that
   // lands while these are in flight discards the result instead of restoring
