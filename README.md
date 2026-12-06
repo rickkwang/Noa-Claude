@@ -111,7 +111,6 @@ The session-fork workflow (`/fork`) is smoke-checked. Other listed commands are 
 - `/background` (alias `/bg`) — Fork the conversation into a background session and free the terminal; ← on an empty prompt moves it and opens the agents view. `noa agents` opens the view directly (enter or → opens a session, ← returns to the list, ctrl+x stops then deletes, ctrl+r renames, ctrl+t pins, ? lists the keys; a session left finished or waiting for a prompt, and unattached for an hour, is stopped; one never sent a prompt is removed after five minutes; pinned ones are kept); `noa --bg '<task>'` starts one from the shell and `noa attach|logs|stop|kill|respawn|rm <id>` and `noa reply <id> <message>` manage them. `/resume` marks conversations a background session is running (`bg:<id>`) and won't open them twice
 - `/resume` — Resume a previous conversation
 - `/compact` — Summarize long conversations to preserve context
-- `/session` — Show remote session URL and QR code (remote mode only)
 - `/clear` — Clear the current conversation and start fresh
 - `/export` — Export conversation to a file
 - `/rename` — Rename the current session
@@ -124,9 +123,6 @@ The session-fork workflow (`/fork`) is smoke-checked. Other listed commands are 
 - `/model` — Switch model or list available models
 - `/advisor` — Let the model consult a stronger advisor model at key moments (direct Anthropic API only)
 - `/login` / `/logout` — Authenticate with your Anthropic account via OAuth (Anthropic-specific)
-
-**Agent execution**
-- `/agents` — Removed; ask Claude to create or update sub-agents, or edit `.noa/agents/` (project) and `~/.noa/agents/` (user)
 
 **Verification and diagnostics**
 - `/doctor` (alias `/checkup`) — Agentic health check: runs read-only diagnostics

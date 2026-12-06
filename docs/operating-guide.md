@@ -38,7 +38,7 @@ Use `/status` to inspect current runtime state:
 - plugin state
 - search tool state
 - sandbox runtime compatibility
-- running/pending agent visibility (the `/agents` UI has been removed)
+- running/pending agent visibility (the `/agents` command has been removed)
 
 ### `/doctor` vs `noa doctor`
 
@@ -231,7 +231,7 @@ The product should treat worktree context as first-class state:
 
 ## Agents
 
-This product supports local subagents defined as markdown files in `.noa/agents/` (project) and `~/.noa/agents/` (user). `/agents` no longer has a management UI; it only prints this guidance.
+This product supports local subagents defined as markdown files in `.noa/agents/` (project) and `~/.noa/agents/` (user). Ask Claude to create or update subagents, or edit those files directly.
 
 Agents can come from these scopes:
 

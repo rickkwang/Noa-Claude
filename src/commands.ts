@@ -30,7 +30,6 @@ import mcp from './commands/mcp/index.js'
 import releaseNotes from './commands/release-notes/index.js'
 import rename from './commands/rename/index.js'
 import resume from './commands/resume/index.js'
-import session from './commands/session/index.js'
 import skills from './commands/skills/index.js'
 import status from './commands/status/index.js'
 import tasks from './commands/tasks/index.js'
@@ -58,7 +57,6 @@ import fast from './commands/fast/index.js'
 import hooks from './commands/hooks/index.js'
 import files from './commands/files/index.js'
 import branch from './commands/branch/index.js'
-import agents from './commands/agents/index.js'
 import plugin from './commands/plugin/index.js'
 import provider from './commands/provider/index.js'
 import reloadPlugins from './commands/reload-plugins/index.js'
@@ -146,7 +144,6 @@ export { getCommandName, isCommandEnabled } from './types/command.js'
 const COMMANDS = memoize((): Command[] => [
   addDir,
   cd,
-  agents,
   branch,
   background,
   stop,
@@ -184,7 +181,6 @@ const COMMANDS = memoize((): Command[] => [
   pauseMemory,
   rename,
   resume,
-  session,
   skills,
   status,
   statusline,
@@ -514,7 +510,6 @@ export const getSlashCommandToolSkills = memoize(
  * 2. Preserving local-only commands in REPL's handleRemoteInit after CCR filters
  */
 export const REMOTE_SAFE_COMMANDS: Set<Command> = new Set([
-  session, // Shows QR code / URL for remote session
   exit, // Exit the TUI
   clear, // Clear screen
   help, // Show help

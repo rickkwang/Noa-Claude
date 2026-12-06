@@ -342,7 +342,7 @@ const externalTips: Tip[] = [
   {
     id: 'custom-agents',
     content: async () =>
-      'Use /agents to optimize specific tasks. Eg. Software Architect, Code Writer, Code Reviewer',
+      'Add custom subagents in .noa/agents/ to optimize specific tasks. Eg. Software Architect, Code Writer, Code Reviewer',
     cooldownSessions: 15,
     async isRelevant() {
       const config = getGlobalConfig()
