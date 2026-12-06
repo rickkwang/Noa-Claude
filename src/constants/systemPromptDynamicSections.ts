@@ -89,19 +89,6 @@ function getAgentToolSection(steer: SubagentSteer): string {
     : `Use the ${AGENT_TOOL_NAME} tool with specialized agents when the task at hand matches the agent's description. Importantly, avoid duplicating work that subagents are already doing - if you delegate research to a subagent, do not also perform the same searches yourself.`
 }
 
-export function getDiscoverSkillsGuidance(
-  discoverSkillsToolName: string | null,
-): string | null {
-  if (
-    !feature('EXPERIMENTAL_SKILL_SEARCH') ||
-    discoverSkillsToolName === null
-  ) {
-    return null
-  }
-
-  return `Relevant skills are automatically surfaced each turn as "Skills relevant to your task:" reminders. If you're about to do something those don't cover — a mid-task pivot, an unusual workflow, a multi-step plan — call ${discoverSkillsToolName} with a specific description of what you're doing. Skills already visible or loaded are filtered automatically. Skip this if the surfaced skills already cover your next action.`
-}
-
 /**
  * Session-variant guidance that would fragment the cacheScope:'global'
  * prefix if placed before SYSTEM_PROMPT_DYNAMIC_BOUNDARY. Each conditional
@@ -114,7 +101,6 @@ export function getDiscoverSkillsGuidance(
 export function getSessionSpecificGuidanceSection(
   enabledTools: Set<string>,
   skillToolCommands: Command[],
-  discoverSkillsToolName: string | null,
   autoCompactEnabled: boolean,
   lean = false,
   steer: SubagentSteer = 'default',
@@ -166,11 +152,6 @@ export function getSessionSpecificGuidanceSection(
       : null,
     hasSkills && !lean && skillRoutingRules.length > 0
       ? `Skill routing disambiguators (additive — skills not listed below still trigger via their own description; these only clarify the boundaries that are commonly mis-applied): ${skillRoutingRules.join(' ')}`
-      : null,
-    discoverSkillsToolName !== null &&
-    hasSkills &&
-    enabledTools.has(discoverSkillsToolName)
-      ? getDiscoverSkillsGuidance(discoverSkillsToolName)
       : null,
     hasAgentTool &&
     feature('VERIFICATION_AGENT') &&

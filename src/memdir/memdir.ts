@@ -13,7 +13,7 @@ const teamMemPaths = feature('TEAMMEM')
 
 import { getKairosActive, getOriginalCwd } from '../bootstrap/state.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
 import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { logForDebugging } from '../utils/debug.js'

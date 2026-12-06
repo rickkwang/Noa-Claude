@@ -68,7 +68,6 @@ import reloadSkills from './commands/reload-skills/index.js'
 import outputStyle from './commands/output-style/index.js'
 import pauseMemory from './commands/pause-memory/index.js'
 import rewind from './commands/rewind/index.js'
-import version from './commands/version.js'
 import sandboxToggle from './commands/sandbox-toggle/index.js'
 import { logError } from './utils/log.js'
 import { toError } from './utils/errors.js'
@@ -148,7 +147,6 @@ export { getCommandName, isCommandEnabled } from './types/command.js'
 export const INTERNAL_ONLY_COMMANDS = [
   commit,
   commitPushPr,
-  version,
 ]
 
 // Declared as a function so that we don't run this until getCommands is called,

@@ -97,7 +97,7 @@ import {
   extractDiscoveredToolNames,
   isToolSearchEnabled,
 } from '../../utils/toolSearch.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import {
   getMaxOutputTokensForModel,
   queryModelWithStreaming,
@@ -218,28 +218,6 @@ export function stripImagesFromMessages(messages: Message[]): Message[] {
 }
 
 /**
- * Strip attachment types that are re-injected post-compaction anyway.
- * Skill discovery and listings are regenerated from the remaining history.
- * Feeding them to the summarizer wastes tokens on stale discovery hints.
- *
- * No-op when EXPERIMENTAL_SKILL_SEARCH is off (the attachment types
- * don't exist on external builds).
- */
-export function stripReinjectedAttachments(messages: Message[]): Message[] {
-  if (feature('EXPERIMENTAL_SKILL_SEARCH')) {
-    return messages.filter(
-      m =>
-        !(
-          m.type === 'attachment' &&
-          (m.attachment.type === 'skill_discovery' ||
-            m.attachment.type === 'skill_listing')
-        ),
-    )
-  }
-  return messages
-}
-
-/**
  * Build the message array sent to the model for compaction summarization.
  *
  * Strips all thinking blocks before sending. A thinking block's signature is
@@ -261,12 +239,10 @@ export function buildCompactSummaryMessages(
 ): (UserMessage | AssistantMessage)[] {
   return normalizeMessagesForAPI(
     stripSignatureBlocks(
-      stripImagesFromMessages(
-        stripReinjectedAttachments([
-          ...getMessagesAfterCompactBoundary(messages),
-          summaryRequest,
-        ]),
-      ),
+      stripImagesFromMessages([
+        ...getMessagesAfterCompactBoundary(messages),
+        summaryRequest,
+      ]),
       // DeepSeek requires Chat Completions reasoning on replayed tool-call turns.
       getActiveChatReasoningSignature(),
     ),

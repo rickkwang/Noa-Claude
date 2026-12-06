@@ -17,7 +17,6 @@ import {
   getSettingsForSource,
   updateSettingsForSource,
 } from '../settings/settings.js'
-import { buildPluginTelemetryFields } from '../telemetry/pluginTelemetry.js'
 import { clearAllCaches } from './cacheUtils.js'
 import {
   formatDependencyCountSuffix,
@@ -529,12 +528,6 @@ export async function installPluginFromMarketplace({
           }
       }
     }
-
-    // _PROTO_* routes to PII-tagged plugin_name/marketplace_name BQ columns.
-    // plugin_id kept in additional_metadata (redacted to 'third-party' for
-    // non-official) because the analytics model
-    // extracts $.plugin_id for official-marketplace install tracking. Other
-    // plugin lifecycle events drop the blob key — no downstream consumers.
 
     return {
       success: true,

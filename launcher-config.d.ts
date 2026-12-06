@@ -9,8 +9,6 @@ export const DIAGNOSTIC_ERROR_CODES: {
 
 export function formatDiagnosticError(code: string, message: string): string
 
-export const PRODUCT_NAMESPACE: string
-export const PRODUCT_NAME: string
 export const PRODUCT_DIR_BASENAME: string
 export const DEFAULT_PRODUCT_DIR: string
 export const DEFAULT_CONFIG_DIR: string
@@ -20,10 +18,8 @@ export const LAUNCHER_MACRO: {
   VERSION: string
   DISPLAY_VERSION: string
   BUILD_TIME: string
-  FEEDBACK_CHANNEL: string
   ISSUES_EXPLAINER: string
   PACKAGE_URL: string
-  NATIVE_PACKAGE_URL: string | undefined
   DISTRIBUTION: string
 }
 

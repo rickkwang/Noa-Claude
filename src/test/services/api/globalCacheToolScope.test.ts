@@ -1,7 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from '../../../constants/prompts.js'
 import type { Options } from '../../../services/api/claude.js'
 import type { Tools } from '../../../Tool.js'
@@ -48,11 +45,8 @@ describe('global cache request wiring', () => {
     'CLAUDE_CODE_USE_FOUNDRY',
     'CLAUDE_CODE_USE_OPENAI',
     'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS',
-    'CLAUDE_CODE_TEST_FIXTURES_ROOT',
-    'VCR_RECORD',
   ] as const
   const savedEnv = new Map<string, string | undefined>()
-  let fixturesRoot: string
   let savedMacro: unknown
 
   beforeEach(() => {
@@ -67,8 +61,6 @@ describe('global cache request wiring', () => {
       DISPLAY_VERSION: '0.0.0-test',
       BUILD_TIME: new Date().toISOString(),
       PACKAGE_URL: 'test',
-      NATIVE_PACKAGE_URL: undefined,
-      FEEDBACK_CHANNEL: 'github',
       ISSUES_EXPLAINER: '',
       VERSION_CHANGELOG: '',
     }
@@ -78,13 +70,6 @@ describe('global cache request wiring', () => {
     // check no-ops without touching the keychain or the network.
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'test-oauth-token'
     process.env.USER_TYPE = 'external'
-    // NODE_ENV=test (set by bun test) turns on VCR cassette replay. Point it at
-    // a throwaway root in record mode: the cassette always misses, the "live"
-    // call lands on the fake fetch below, and no fixture is written into the
-    // repo. (VCR_RECORD also keeps CI from failing on the missing cassette.)
-    fixturesRoot = mkdtempSync(join(tmpdir(), 'noa-vcr-'))
-    process.env.CLAUDE_CODE_TEST_FIXTURES_ROOT = fixturesRoot
-    process.env.VCR_RECORD = '1'
     delete process.env.ANTHROPIC_BASE_URL
     delete process.env.CLAUDE_CODE_USE_BEDROCK
     delete process.env.CLAUDE_CODE_USE_VERTEX
@@ -103,7 +88,6 @@ describe('global cache request wiring', () => {
     if (savedMacro === undefined)
       delete (globalThis as Record<string, unknown>).MACRO
     else (globalThis as Record<string, unknown>).MACRO = savedMacro
-    rmSync(fixturesRoot, { recursive: true, force: true })
   })
 
   const SSE_RESPONSE = [

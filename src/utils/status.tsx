@@ -16,7 +16,6 @@ import { formatNumber } from './format.js';
 import { getClaudeAiUserDefaultModelDescription, modelDisplayString } from './model/model.js';
 import { getAPIProvider } from './model/providers.js';
 import { getMTLSConfig } from './mtls.js';
-import { checkInstall } from './nativeInstaller/index.js';
 import { getPluginSkills } from './plugins/loadPluginCommands.js';
 import { getProxyUrl } from './proxy.js';
 import { SandboxManager } from './sandbox/sandbox-adapter.js';
@@ -117,10 +116,6 @@ export function buildSettingSourcesProperties(): Property[] {
   }];
 }
 
-export async function buildInstallationDiagnostics(): Promise<Diagnostic[]> {
-  const installWarnings = await checkInstall();
-  return installWarnings.map(warning => warning.message);
-}
 export async function buildInstallationHealthDiagnostics(): Promise<Diagnostic[]> {
   const cwd = getCwd();
   const [diagnostic, agents, skills, pluginSkills] = await Promise.all([
@@ -166,9 +161,6 @@ export async function buildInstallationHealthDiagnostics(): Promise<Diagnostic[]
   diagnostic.warnings.forEach(warning => {
     items.push(warning.issue);
   });
-  if (diagnostic.hasUpdatePermissions === false) {
-    items.push('No write permissions for auto-updates (requires sudo)');
-  }
   if (!diagnostic.ripgrepStatus.working) {
     items.push(
       diagnostic.ripgrepStatus.mode === 'system'

@@ -27,7 +27,7 @@ import {
   shouldInjectIdleClearedNotice,
 } from './services/compact/apiMicrocompact.js'
 import * as reactiveCompact from './services/compact/reactiveCompact.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { ImageSizeError } from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
 import { findToolByName, type ToolUseContext } from './Tool.js'
@@ -48,7 +48,7 @@ import {
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   isPromptTooLongMessage,
 } from './services/api/errors.js'
-import { logAntError, logForDebugging } from './utils/debug.js'
+import { logForDebugging } from './utils/debug.js'
 import {
   createUserMessage,
   createUserInterruptionMessage,
@@ -1204,7 +1204,7 @@ async function* queryLoop(
                     // Only yield a clone when backfill ADDED fields; skip if
                     // it only OVERWROTE existing ones (e.g. file tools
                     // expanding file_path). Overwrites change the serialized
-                    // transcript and break VCR fixture hashes on resume,
+                    // transcript on resume,
                     // while adding nothing the SDK stream needs — hooks get
                     // the expanded path via toolExecution.ts separately.
                     const addedFields = Object.keys(inputCopy).some(
@@ -1448,9 +1448,6 @@ async function* queryLoop(
       yield createAssistantAPIErrorMessage({
         content: errorMessage,
       })
-
-      // To help track down bugs, log loudly for ants
-      logAntError('Query error', error)
       return { reason: 'model_error', error }
     }
 

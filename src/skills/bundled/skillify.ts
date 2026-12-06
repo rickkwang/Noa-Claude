@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { getSessionMemoryContent } from '../../services/SessionMemory/sessionMemoryUtils.js'
 import type { Message } from '../../types/message.js'
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js'
 import { registerBundledSkill } from '../bundledSkills.js'
@@ -176,8 +175,7 @@ export function registerSkillifySkill(): void {
     disableModelInvocation: true,
     argumentHint: '[description of the process you want to capture]',
     async getPromptForCommand(args, context) {
-      const sessionMemory =
-        (await getSessionMemoryContent()) ?? 'No session memory available.'
+      const sessionMemory = 'No session memory available.'
       const userMessages = extractUserMessages(
         getMessagesAfterCompactBoundary(context.messages),
       )

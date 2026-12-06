@@ -15,7 +15,7 @@ test('the disabled-compaction bullet overrides # Context management by name', ()
   // The two sections are rendered into the same prompt. # Context management is
   // a digest-pinned port that states summarization unconditionally, so the
   // bullet has to supersede it explicitly instead of simply contradicting it.
-  const disabled = getSessionSpecificGuidanceSection(new Set(), [], null, false)
+  const disabled = getSessionSpecificGuidanceSection(new Set(), [], false)
 
   expect(disabled).toContain('# Context management')
   expect(disabled).toContain('will not run')
@@ -26,13 +26,11 @@ test('session guidance only adds the disabled compaction exception', () => {
   const enabled = getSessionSpecificGuidanceSection(
     new Set(),
     [],
-    null,
     true,
   )
   const disabled = getSessionSpecificGuidanceSection(
     new Set(),
     [],
-    null,
     false,
   )
 

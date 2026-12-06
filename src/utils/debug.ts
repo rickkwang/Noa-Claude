@@ -238,15 +238,3 @@ const updateLatestDebugLogSymlink = memoize(async (): Promise<void> => {
   }
 })
 
-/**
- * Logs errors for Ants only, always visible in production.
- */
-export function logAntError(context: string, error: unknown): void {
-  return
-
-  if (error instanceof Error && error.stack) {
-    logForDebugging(`[ANT-ONLY] ${context} stack trace:\n${error.stack}`, {
-      level: 'error',
-    })
-  }
-}

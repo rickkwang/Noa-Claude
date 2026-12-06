@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { type StructuredPatchHunk, structuredPatch } from 'diff'
-import { getLocCounter } from '../bootstrap/state.js'
 import { addToTotalLinesChanged } from '../cost-tracker.js'
 import type { FileEdit } from '../tools/FileEditTool/types.js'
 import { count } from './array.js'
@@ -68,10 +67,6 @@ export function countLinesChanged(
   }
 
   addToTotalLinesChanged(numAdditions, numRemovals)
-
-  getLocCounter()?.add(numAdditions, { type: 'added' })
-  getLocCounter()?.add(numRemovals, { type: 'removed' })
-
 }
 
 export function getPatchFromContents({

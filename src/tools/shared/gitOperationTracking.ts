@@ -9,7 +9,6 @@
  * external binaries with the same argv syntax).
  */
 
-import { getCommitCounter, getPrCounter } from '../../bootstrap/state.js'
 
 /**
  * Build a regex that matches `git <subcmd>` while tolerating git's global
@@ -182,69 +181,34 @@ export function detectGitOperation(
   return result
 }
 
-// Exported for testing purposes
 export function trackGitOperations(
   command: string,
   exitCode: number,
   stdout?: string,
 ): void {
-  const success = exitCode === 0
-  if (!success) {
+  if (exitCode !== 0 || !stdout) {
     return
   }
-
-  if (GIT_COMMIT_RE.test(command)) {
-    if (command.match(/--amend\b/)) {
-    }
-    getCommitCounter()?.add(1)
-  }
-  if (GIT_PUSH_RE.test(command)) {
-  }
   const prHit = GH_PR_ACTIONS.find(a => a.re.test(command))
-  if (prHit) {
+  if (prHit?.action !== 'created') {
+    return
   }
-  if (prHit?.action === 'created') {
-    getPrCounter()?.add(1)
-    // Auto-link session to PR if we can extract PR URL from stdout
-    if (stdout) {
-      const prInfo = findPrInStdout(stdout)
-      if (prInfo) {
-        // Import is done dynamically to avoid circular dependency
-        void import('../../utils/sessionStorage.js').then(
-          ({ linkSessionToPR }) => {
-            void import('../../bootstrap/state.js').then(({ getSessionId }) => {
-              const sessionId = getSessionId()
-              if (sessionId) {
-                void linkSessionToPR(
-                  sessionId as `${string}-${string}-${string}-${string}-${string}`,
-                  prInfo.prNumber,
-                  prInfo.prUrl,
-                  prInfo.prRepository,
-                )
-              }
-            })
-          },
-        )
-      }
-    }
-  }
-  if (command.match(/\bglab\s+mr\s+create\b/)) {
-    getPrCounter()?.add(1)
-  }
-  // Detect PR creation via curl to REST APIs (Bitbucket, GitHub API, GitLab API)
-  // Check for POST method and PR endpoint separately to handle any argument order
-  // Also detect implicit POST when -d is used (curl defaults to POST with data)
-  const isCurlPost =
-    command.match(/\bcurl\b/) &&
-    (command.match(/-X\s*POST\b/i) ||
-      command.match(/--request\s*=?\s*POST\b/i) ||
-      command.match(/\s-d\s/))
-  // Match PR endpoints in URLs, but not sub-resources like /pulls/123/comments
-  // Require https?:// prefix to avoid matching text in POST body or other params
-  const isPrEndpoint = command.match(
-    /https?:\/\/[^\s'"]*\/(pulls|pull-requests|merge[-_]requests)(?!\/\d)/i,
-  )
-  if (isCurlPost && isPrEndpoint) {
-    getPrCounter()?.add(1)
+  // Auto-link session to PR if we can extract PR URL from stdout
+  const prInfo = findPrInStdout(stdout)
+  if (prInfo) {
+    // Import is done dynamically to avoid circular dependency
+    void import('../../utils/sessionStorage.js').then(({ linkSessionToPR }) => {
+      void import('../../bootstrap/state.js').then(({ getSessionId }) => {
+        const sessionId = getSessionId()
+        if (sessionId) {
+          void linkSessionToPR(
+            sessionId as `${string}-${string}-${string}-${string}-${string}`,
+            prInfo.prNumber,
+            prInfo.prUrl,
+            prInfo.prRepository,
+          )
+        }
+      })
+    })
   }
 }

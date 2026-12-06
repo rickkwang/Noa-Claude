@@ -9,21 +9,17 @@ function healthyInput(
 ): DoctorReportInput {
   return {
     diagnostic: {
-      installationType: 'native',
+      installationType: 'curl',
       version: '1.10.0',
       installationPath: '/home/u/.local/share/noa',
       invokedBinary: '/home/u/.local/bin/noa',
-      configInstallMethod: 'native',
       autoUpdates: 'enabled',
-      hasUpdatePermissions: true,
-      multipleInstallations: [{ type: 'native', path: '/home/u/.local/bin/noa' }],
       warnings: [],
       ripgrepStatus: { working: true, mode: 'embedded', systemPath: null },
     },
     autoUpdatesChannel: 'latest',
     invalidSettingsFiles: [],
     envVarIssues: [],
-    locks: [],
     agentParseErrors: [],
     pluginErrors: [],
     sandbox: null,
@@ -51,13 +47,8 @@ describe('formatDoctorTextReport', () => {
       healthyInput({
         diagnostic: {
           ...healthyInput().diagnostic,
-          hasUpdatePermissions: false,
           ripgrepStatus: { working: false, mode: 'system', systemPath: '/bin/rg' },
-          multipleInstallations: [
-            { type: 'native', path: '/home/u/.local/bin/noa' },
-            { type: 'npm-global', path: '/usr/local/bin/noa' },
-          ],
-          warnings: [{ issue: 'Leftover npm local installation', fix: 'Remove it' }],
+          warnings: [{ issue: 'Prompt cache 1h is disabled', fix: 'Unset it' }],
         },
         invalidSettingsFiles: ['/home/u/.noa/settings.json'],
         envVarIssues: [{ name: 'BASH_MAX_OUTPUT_LENGTH', message: 'Invalid value' }],
@@ -70,10 +61,10 @@ describe('formatDoctorTextReport', () => {
       }),
     )
 
-    // ripgrep + update permissions + multiple installs + warning + settings + env
-    // + mcp config + agent + plugin + keybinding + sandbox + context
-    expect(issueCount).toBe(12)
-    expect(text).toContain('12 installation issue(s) found.')
+    // ripgrep + warning + settings + env + mcp config + agent + plugin
+    // + keybinding + sandbox + context
+    expect(issueCount).toBe(10)
+    expect(text).toContain('10 installation issue(s) found.')
     expect(text).not.toContain('No installation issues found.')
   })
 
@@ -102,7 +93,7 @@ describe('formatDoctorTextReport', () => {
       healthyInput({
         diagnostic: {
           ...healthyInput().diagnostic,
-          warnings: [{ issue: 'Native install missing from PATH', fix: 'Add it' }],
+          warnings: [{ issue: '~/.local/bin is not in your PATH', fix: 'Add it' }],
         },
       }),
     )
@@ -148,7 +139,6 @@ describe('formatDoctorTextReport', () => {
       'Platform:',
       'Path:',
       'Invoked:',
-      'Config install method:',
       'Search:',
       'Auto-updates:',
       'Auto-update channel:',

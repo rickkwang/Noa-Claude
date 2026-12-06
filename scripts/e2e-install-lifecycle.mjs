@@ -178,6 +178,27 @@ try {
     'launcher runs from another cwd',
     step([bin, '--version'], { cwd: work }).output.includes('Noa Claude'),
   )
+  // An unrelated `claude` on the npm prefix is not a leftover Noa install.
+  const npmShim = join(work, 'npm-shim')
+  const npmPrefix = join(work, 'npm-prefix')
+  mkdirSync(join(npmPrefix, 'bin'), { recursive: true })
+  writeFileSync(join(npmPrefix, 'bin', 'claude'), '#!/bin/sh\nexit 0\n')
+  chmodSync(join(npmPrefix, 'bin', 'claude'), 0o755)
+  mkdirSync(npmShim)
+  writeFileSync(join(npmShim, 'npm'), `#!/bin/sh\necho ${npmPrefix}\n`)
+  chmodSync(join(npmShim, 'npm'), 0o755)
+  const doctor = step([bin, 'doctor'], {
+    cwd: work,
+    env: { PATH: `${npmShim}:${join(home, '.local', 'bin')}:${process.env.PATH}` },
+    note: 'doctor with an unrelated claude on the npm prefix',
+  })
+  check(
+    'doctor reports the curl install without foreign-install warnings',
+    doctor.status === 0 &&
+      doctor.output.includes('Running: curl') &&
+      !doctor.output.includes('npm-prefix'),
+    doctor.output.slice(-600),
+  )
   mkdirSync(configDir, { recursive: true })
   writeFileSync(join(configDir, 'marker-settings.json'), '{"marker":true}\n')
   writeFileSync(join(configDir, 'marker-history.jsonl'), '{"marker":true}\n')

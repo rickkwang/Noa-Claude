@@ -28,7 +28,6 @@ import { modelSupportsAdaptiveThinking } from '../utils/thinking.js'
 import { isToolReferenceBlock } from '../utils/toolSearch.js'
 import { getAPIMetadata, getExtraBodyParams } from './api/claude.js'
 import { getAnthropicClient } from './api/client.js'
-import { withTokenCountVCR } from './vcr.js'
 
 // Minimal values for token counting with thinking enabled
 // API constraint: max_tokens must be greater than thinking.budget_tokens
@@ -176,65 +175,63 @@ export async function countMessagesTokensWithAPI(
   rawTools: Anthropic.Beta.Messages.BetaToolUnion[],
 ): Promise<number | null> {
   const tools = stripCountTokensToolFields(rawTools)
-  return withTokenCountVCR(messages, tools, async () => {
-    try {
-      const model = getMainLoopModel()
-      const betas = getModelBetas(model)
-      const containsThinking = hasThinkingBlocks(messages)
+  try {
+    const model = getMainLoopModel()
+    const betas = getModelBetas(model)
+    const containsThinking = hasThinkingBlocks(messages)
 
-      if (getAPIProvider() === 'bedrock') {
-        // @anthropic-sdk/bedrock-sdk doesn't support countTokens currently
-        return countTokensWithBedrock({
-          model: normalizeModelStringForAPI(model),
-          messages,
-          tools,
-          betas,
-          containsThinking,
-        })
-      }
-
-      const anthropic = await getAnthropicClient({
-        maxRetries: 1,
-        model,
-        source: 'count_tokens',
-      })
-
-      const filteredBetas =
-        getAPIProvider() === 'vertex'
-          ? betas.filter(b => VERTEX_COUNT_TOKENS_ALLOWED_BETAS.has(b))
-          : betas
-
-      const response = await anthropic.beta.messages.countTokens({
+    if (getAPIProvider() === 'bedrock') {
+      // @anthropic-sdk/bedrock-sdk doesn't support countTokens currently
+      return countTokensWithBedrock({
         model: normalizeModelStringForAPI(model),
-        messages:
-          // When we pass tools and no messages, we need to pass a dummy message
-          // to get an accurate tool token count.
-          messages.length > 0 ? messages : [{ role: 'user', content: 'foo' }],
+        messages,
         tools,
-        ...(filteredBetas.length > 0 && { betas: filteredBetas }),
-        // Enable thinking if messages contain thinking blocks
-        ...(containsThinking && {
-          thinking: modelSupportsAdaptiveThinking(model)
-            ? { type: 'adaptive' }
-            : {
-                type: 'enabled',
-                budget_tokens: TOKEN_COUNT_THINKING_BUDGET,
-              },
-        }),
+        betas,
+        containsThinking,
       })
+    }
 
-      if (typeof response.input_tokens !== 'number') {
-        // Vertex client throws
-        // Bedrock client succeeds with { Output: { __type: 'com.amazon.coral.service#UnknownOperationException' }, Version: '1.0' }
-        return null
-      }
+    const anthropic = await getAnthropicClient({
+      maxRetries: 1,
+      model,
+      source: 'count_tokens',
+    })
 
-      return response.input_tokens
-    } catch (error) {
-      logError(error)
+    const filteredBetas =
+      getAPIProvider() === 'vertex'
+        ? betas.filter(b => VERTEX_COUNT_TOKENS_ALLOWED_BETAS.has(b))
+        : betas
+
+    const response = await anthropic.beta.messages.countTokens({
+      model: normalizeModelStringForAPI(model),
+      messages:
+        // When we pass tools and no messages, we need to pass a dummy message
+        // to get an accurate tool token count.
+        messages.length > 0 ? messages : [{ role: 'user', content: 'foo' }],
+      tools,
+      ...(filteredBetas.length > 0 && { betas: filteredBetas }),
+      // Enable thinking if messages contain thinking blocks
+      ...(containsThinking && {
+        thinking: modelSupportsAdaptiveThinking(model)
+          ? { type: 'adaptive' }
+          : {
+              type: 'enabled',
+              budget_tokens: TOKEN_COUNT_THINKING_BUDGET,
+            },
+      }),
+    })
+
+    if (typeof response.input_tokens !== 'number') {
+      // Vertex client throws
+      // Bedrock client succeeds with { Output: { __type: 'com.amazon.coral.service#UnknownOperationException' }, Version: '1.0' }
       return null
     }
-  })
+
+    return response.input_tokens
+  } catch (error) {
+    logError(error)
+    return null
+  }
 }
 
 export function roughTokenCountEstimation(

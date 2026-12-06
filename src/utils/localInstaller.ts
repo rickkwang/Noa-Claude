@@ -1,18 +1,11 @@
 // @ts-nocheck
 /**
- * Utilities for handling local installation
+ * Paths of the legacy local install (still matched when cleaning shell
+ * aliases) and shell detection.
  */
 
-import { access, chmod, writeFile } from 'fs/promises'
 import { join } from 'path'
-import { type ReleaseChannel, saveGlobalConfig } from './config.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
-import { getErrnoCode } from './errors.js'
-import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
-import { getFsImplementation } from './fsOperations.js'
-import { logError } from './log.js'
-import { usesCurlInstallerBuild } from './distribution.js'
-import { jsonStringify } from './slowOperations.js'
 
 // Lazy getters: getClaudeConfigHomeDir() is memoized and reads process.env.
 // Evaluating at module scope would capture the value before entrypoints like
@@ -26,144 +19,6 @@ export function getLocalNoaPath(): string {
 }
 export function getLocalClaudePath(): string {
   return join(getLocalInstallDir(), 'claude')
-}
-
-/**
- * Check if we're running from our managed local installation
- */
-export function isRunningFromLocalInstallation(): boolean {
-  const execPath = (process.argv[1] || '').replace(/\\/g, '/')
-  const localInstallDir = getLocalInstallDir().replace(/\\/g, '/')
-  return execPath.includes(`${localInstallDir}/node_modules/`)
-}
-
-/**
- * Write `content` to `path` only if the file does not already exist.
- * Uses O_EXCL ('wx') for atomic create-if-missing.
- */
-async function writeIfMissing(
-  path: string,
-  content: string,
-  mode?: number,
-): Promise<boolean> {
-  try {
-    await writeFile(path, content, { encoding: 'utf8', flag: 'wx', mode })
-    return true
-  } catch (e) {
-    if (getErrnoCode(e) === 'EEXIST') return false
-    throw e
-  }
-}
-
-/**
- * Ensure the local package environment is set up.
- * Creates the directory, package.json, and command wrappers.
- */
-export async function ensureLocalPackageEnvironment(): Promise<boolean> {
-  try {
-    const localInstallDir = getLocalInstallDir()
-
-    // Create installation directory (recursive, idempotent)
-    await getFsImplementation().mkdir(localInstallDir)
-
-    // Create package.json if it doesn't exist
-    await writeIfMissing(
-      join(localInstallDir, 'package.json'),
-      jsonStringify(
-        { name: 'noa-local', version: '0.0.1', private: true },
-        null,
-        2,
-      ),
-    )
-
-    // Create command wrappers. `claude` stays as a compatibility alias for
-    // users who still have old shell aliases pointing at the local install.
-    for (const wrapperPath of [getLocalNoaPath(), getLocalClaudePath()]) {
-      const created = await writeIfMissing(
-        wrapperPath,
-        `#!/bin/sh\nexec "${localInstallDir}/node_modules/.bin/noa" "$@"`,
-        0o755,
-      )
-      if (created) {
-        // Mode in writeFile is masked by umask; chmod to ensure executable bit.
-        await chmod(wrapperPath, 0o755)
-      }
-    }
-
-    return true
-  } catch (error) {
-    logError(error)
-    return false
-  }
-}
-
-/**
- * Install or update the Noa CLI package in the local directory.
- * @param channel - Release channel to use (latest or stable)
- * @param specificVersion - Optional specific version to install (overrides channel)
- */
-export async function installOrUpdateClaudePackage(
-  channel: ReleaseChannel,
-  specificVersion?: string | null,
-): Promise<'in_progress' | 'success' | 'install_failed' | 'not_applicable'> {
-  if (usesCurlInstallerBuild()) {
-    return 'not_applicable'
-  }
-  try {
-    // First ensure the environment is set up
-    if (!(await ensureLocalPackageEnvironment())) {
-      return 'install_failed'
-    }
-
-    // Use specific version if provided, otherwise use channel tag
-    const versionSpec = specificVersion
-      ? specificVersion
-      : channel === 'stable'
-        ? 'stable'
-        : 'latest'
-    const result = await execFileNoThrowWithCwd(
-      'npm',
-      ['install', `${MACRO.PACKAGE_URL}@${versionSpec}`],
-      { cwd: getLocalInstallDir(), maxBuffer: 1000000 },
-    )
-
-    if (result.code !== 0) {
-      const error = new Error(
-        `Failed to install Claude CLI package: ${result.stderr}`,
-      )
-      logError(error)
-      return result.code === 190 ? 'in_progress' : 'install_failed'
-    }
-
-    // Set installMethod to 'local' to prevent npm permission warnings
-    saveGlobalConfig(current => ({
-      ...current,
-      installMethod: 'local',
-    }))
-
-    return 'success'
-  } catch (error) {
-    logError(error)
-    return 'install_failed'
-  }
-}
-
-/**
- * Check if local installation exists.
- * Pure existence probe — callers use this to choose update path / UI hints.
- */
-export async function localInstallationExists(): Promise<boolean> {
-  try {
-    await access(join(getLocalInstallDir(), 'node_modules', '.bin', 'noa'))
-    return true
-  } catch {
-    try {
-      await access(join(getLocalInstallDir(), 'node_modules', '.bin', 'claude'))
-      return true
-    } catch {
-      return false
-    }
-  }
 }
 
 /**

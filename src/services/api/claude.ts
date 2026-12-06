@@ -216,14 +216,8 @@ import {
   stopSessionActivity,
 } from '../../utils/sessionActivity.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import {
-  isBetaTracingEnabled,
-  type LLMRequestNewContext,
-  startLLMRequestSpan,
-} from '../../utils/telemetry/sessionTracing.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { getInitializationStatus } from '../lsp/manager.js'
-import { withStreamingVCR, withVCR } from '../vcr.js'
 import { CLIENT_REQUEST_ID_HEADER, getAnthropicClient } from './client.js'
 import {
   getStreamIdleTimeoutMs,
@@ -903,16 +897,14 @@ export async function queryModelWithoutStreaming({
   // Store the assistant message but continue consuming the generator to ensure
   // logAPISuccessAndDuration gets called (which happens after all yields)
   let assistantMessage: AssistantMessage | undefined
-  for await (const message of withStreamingVCR(messages, async function* () {
-    yield* queryModel(
-      messages,
-      systemPrompt,
-      thinkingConfig,
-      tools,
-      signal,
-      options,
-    )
-  })) {
+  for await (const message of queryModel(
+    messages,
+    systemPrompt,
+    thinkingConfig,
+    tools,
+    signal,
+    options,
+  )) {
     if (message.type === 'assistant') {
       assistantMessage = message
     }
@@ -946,16 +938,14 @@ export async function* queryModelWithStreaming({
   StreamEvent | AssistantMessage | SystemAPIErrorMessage,
   void
 > {
-  return yield* withStreamingVCR(messages, async function* () {
-    yield* queryModel(
-      messages,
-      systemPrompt,
-      thinkingConfig,
-      tools,
-      signal,
-      options,
-    )
-  })
+  return yield* queryModel(
+    messages,
+    systemPrompt,
+    thinkingConfig,
+    tools,
+    signal,
+    options,
+  )
 }
 
 /**
@@ -1482,9 +1472,6 @@ async function* queryModelAttempt(
   // Prepend system prompt block for easy API identification
   logAPIPrefix(systemPrompt)
 
-  // Build minimal context for detailed tracing (when beta tracing is enabled)
-  // Note: The actual new_context message extraction is done in sessionTracing.ts using
-  // hash-based tracking per querySource (agent) from the messagesForAPI array
   const extraToolSchemas = [...(options.extraToolSchemas ?? [])]
   if (advisorModel) {
     // Server tools must be in the tools array by API contract. Appended after
@@ -1594,27 +1581,9 @@ async function* queryModelAttempt(
     })
   }
 
-  const newContext: LLMRequestNewContext | undefined = isBetaTracingEnabled()
-    ? {
-        systemPrompt: systemPrompt.join('\n\n'),
-        querySource: options.querySource,
-        tools: jsonStringify(allTools),
-      }
-    : undefined
-
-  // Capture the span so we can pass it to endLLMRequestSpan later
-  // This ensures responses are matched to the correct request when multiple requests run in parallel
-  const llmSpan = startLLMRequestSpan(
-    options.model,
-    newContext,
-    messagesForAPI,
-    isFastMode,
-  )
-
   const startIncludingRetries = Date.now()
   let start = Date.now()
   let attemptNumber = 0
-  const attemptStartTimes: number[] = []
   let stream: Stream<BetaRawMessageStreamEvent> | undefined = undefined
   let streamRequestId: string | null | undefined = undefined
   let clientRequestId: string | undefined = undefined
@@ -1963,7 +1932,6 @@ async function* queryModelAttempt(
         attemptNumber = attempt
         isFastModeRequest = context.fastMode ?? false
         start = Date.now()
-        attemptStartTimes.push(start)
         // Client has been created by withRetry's getClient() call. This fires
         // once per attempt; on retries the client is usually cached (withRetry
         // only calls getClient() again after auth errors), so the delta from
@@ -2847,7 +2815,6 @@ async function* queryModelAttempt(
           didFallBackToNonStreaming,
           queryTracking: options.queryTracking,
           querySource: options.querySource,
-          llmSpan,
           fastMode: isFastModeRequest,
           previousRequestId,
         })
@@ -2904,7 +2871,6 @@ async function* queryModelAttempt(
         didFallBackToNonStreaming,
         queryTracking: options.queryTracking,
         querySource: options.querySource,
-        llmSpan,
         fastMode: isFastModeRequest,
         previousRequestId,
       })
@@ -2989,17 +2955,10 @@ async function* queryModelAttempt(
       costUSD,
       queryTracking: options.queryTracking,
       permissionMode: permissionContext.mode,
-      // Pass newMessages for beta tracing - extraction happens in logging.ts
-      // only when beta tracing is enabled
-      newMessages,
-      llmSpan,
       globalCacheStrategy,
-      requestSetupMs: start - startIncludingRetries,
-      attemptStartTimes,
       fastMode: isFastModeRequest,
       previousRequestId,
       betas: lastRequestBetas,
-      effort: sentEffort,
     })
   })
 
@@ -3209,43 +3168,28 @@ export async function queryHaiku({
   signal: AbortSignal
   options: HaikuOptions
 }): Promise<AssistantMessage> {
-  const result = await withVCR(
-    [
-      createUserMessage({
-        content: systemPrompt.map(text => ({ type: 'text', text })),
-      }),
-      createUserMessage({
-        content: userPrompt,
-      }),
-    ],
-    async () => {
-      const messages = [
-        createUserMessage({
-          content: userPrompt,
-        }),
-      ]
+  const messages = [
+    createUserMessage({
+      content: userPrompt,
+    }),
+  ]
 
-      const result = await queryModelWithoutStreaming({
-        messages,
-        systemPrompt,
-        thinkingConfig: { type: 'disabled' },
-        tools: [],
-        signal,
-        options: {
-          ...options,
-          model: getSmallFastModel(),
-          enablePromptCaching: options.enablePromptCaching ?? false,
-          outputFormat,
-          async getToolPermissionContext() {
-            return getEmptyToolPermissionContext()
-          },
-        },
-      })
-      return [result]
+  return queryModelWithoutStreaming({
+    messages,
+    systemPrompt,
+    thinkingConfig: { type: 'disabled' },
+    tools: [],
+    signal,
+    options: {
+      ...options,
+      model: getSmallFastModel(),
+      enablePromptCaching: options.enablePromptCaching ?? false,
+      outputFormat,
+      async getToolPermissionContext() {
+        return getEmptyToolPermissionContext()
+      },
     },
-  )
-  // We don't use streaming for Haiku so this is safe
-  return result[0]! as AssistantMessage
+  })
 }
 
 type QueryWithModelOptions = Omit<Options, 'getToolPermissionContext'>
@@ -3268,41 +3212,27 @@ export async function queryWithModel({
   signal: AbortSignal
   options: QueryWithModelOptions
 }): Promise<AssistantMessage> {
-  const result = await withVCR(
-    [
-      createUserMessage({
-        content: systemPrompt.map(text => ({ type: 'text', text })),
-      }),
-      createUserMessage({
-        content: userPrompt,
-      }),
-    ],
-    async () => {
-      const messages = [
-        createUserMessage({
-          content: userPrompt,
-        }),
-      ]
+  const messages = [
+    createUserMessage({
+      content: userPrompt,
+    }),
+  ]
 
-      const result = await queryModelWithoutStreaming({
-        messages,
-        systemPrompt,
-        thinkingConfig: { type: 'disabled' },
-        tools: [],
-        signal,
-        options: {
-          ...options,
-          enablePromptCaching: options.enablePromptCaching ?? false,
-          outputFormat,
-          async getToolPermissionContext() {
-            return getEmptyToolPermissionContext()
-          },
-        },
-      })
-      return [result]
+  return queryModelWithoutStreaming({
+    messages,
+    systemPrompt,
+    thinkingConfig: { type: 'disabled' },
+    tools: [],
+    signal,
+    options: {
+      ...options,
+      enablePromptCaching: options.enablePromptCaching ?? false,
+      outputFormat,
+      async getToolPermissionContext() {
+        return getEmptyToolPermissionContext()
+      },
     },
-  )
-  return result[0]! as AssistantMessage
+  })
 }
 
 // Non-streaming requests have a 10min max per the docs:

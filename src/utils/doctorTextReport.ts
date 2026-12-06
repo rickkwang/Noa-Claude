@@ -21,11 +21,6 @@ import type { DiagnosticInfo } from './doctorDiagnostic.js'
 import { getDoctorDiagnostic } from './doctorDiagnostic.js'
 import { getSettingsWithAllErrors } from './settings/allErrors.js'
 import { getInitialSettings } from './settings/settings.js'
-import {
-  getAllLockInfo,
-  isPidBasedLockingEnabled,
-  type LockInfo,
-} from './nativeInstaller/pidLock.js'
 import { validateBoundedIntEnvVar } from './envValidation.js'
 import {
   BASH_MAX_OUTPUT_DEFAULT,
@@ -35,9 +30,7 @@ import {
   TASK_MAX_OUTPUT_DEFAULT,
   TASK_MAX_OUTPUT_UPPER_LIMIT,
 } from './task/outputFormatting.js'
-import { getXDGStateHome } from './xdg.js'
 import { getPlatform } from './platform.js'
-import { join } from 'path'
 import { getCwd } from './cwd.js'
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js'
 import { loadAllPlugins } from './plugins/pluginLoader.js'
@@ -54,7 +47,6 @@ export type DoctorReportInput = {
   /** Files whose settings failed to parse/validate, excluding MCP-sourced errors. */
   invalidSettingsFiles: string[]
   envVarIssues: Array<{ name: string; message: string }>
-  locks: LockInfo[]
   /** Agent definition files that carry a `name` but fail to load. */
   agentParseErrors: Array<{ path: string; error: string }>
   pluginErrors: string[]
@@ -97,12 +89,8 @@ export function formatDoctorTextReport(
   lines.push('Noa Claude doctor', '')
   lines.push(`Running: ${diagnostic.installationType} (${diagnostic.version})`)
   lines.push(`Platform: ${getPlatform()}-${process.arch}`)
-  if (diagnostic.packageManager) {
-    lines.push(`Package manager: ${diagnostic.packageManager}`)
-  }
   lines.push(`Path: ${diagnostic.installationPath}`)
   lines.push(`Invoked: ${diagnostic.invokedBinary}`)
-  lines.push(`Config install method: ${diagnostic.configInstallMethod}`)
   // Mirror the interactive screen's mode→label mapping exactly; the two
   // surfaces disagreeing about the same field is its own bug report.
   const searchMode =
@@ -115,14 +103,7 @@ export function formatDoctorTextReport(
     `Search: ${diagnostic.ripgrepStatus.working ? 'OK' : 'Not working'} (${searchMode})`,
   )
 
-  lines.push(
-    `Auto-updates: ${diagnostic.packageManager ? 'Managed by package manager' : diagnostic.autoUpdates}`,
-  )
-  if (diagnostic.hasUpdatePermissions !== null) {
-    lines.push(
-      `Update permissions: ${diagnostic.hasUpdatePermissions ? 'Yes' : 'No (requires sudo)'}`,
-    )
-  }
+  lines.push(`Auto-updates: ${diagnostic.autoUpdates}`)
   lines.push(`Auto-update channel: ${input.autoUpdatesChannel}`)
 
   if (!diagnostic.ripgrepStatus.working) {
@@ -132,21 +113,6 @@ export function formatDoctorTextReport(
         : 'ripgrep fallback is active; file search may be degraded',
     )
   }
-  if (diagnostic.hasUpdatePermissions === false) {
-    issues.push('No write permissions for auto-updates (requires sudo)')
-  }
-
-  if (diagnostic.multipleInstallations.length > 1) {
-    lines.push('')
-    lines.push('Warning: Multiple installations found')
-    for (const install of diagnostic.multipleInstallations) {
-      lines.push(`  ${install.type} at ${install.path}`)
-    }
-    issues.push(
-      `${diagnostic.multipleInstallations.length} installations found`,
-    )
-  }
-
   for (const warning of diagnostic.warnings) {
     lines.push('')
     lines.push(`Warning: ${warning.issue}`)
@@ -169,16 +135,6 @@ export function formatDoctorTextReport(
     for (const issue of input.envVarIssues) {
       lines.push(`  ${issue.name}: ${issue.message}`)
       issues.push(`${issue.name}: ${issue.message}`)
-    }
-  }
-
-  if (input.locks.length > 0) {
-    lines.push('')
-    lines.push('Version Locks')
-    for (const lock of input.locks) {
-      lines.push(
-        `  ${lock.version}: PID ${lock.pid} ${lock.isProcessRunning ? '(running)' : '(stale)'}`,
-      )
     }
   }
 
@@ -302,13 +258,6 @@ export async function renderDoctorTextReport(): Promise<DoctorTextReport> {
     ),
   )
 
-  // Unlike the interactive screen, this path does NOT call cleanupStaleLocks():
-  // a piped or CI invocation should report state, not silently delete the
-  // user's update locks as a side effect of being read.
-  const locks = isPidBasedLockingEnabled()
-    ? getAllLockInfo(join(getXDGStateHome(), 'claude', 'locks'))
-    : []
-
   // Each of these has a plain module entry point, so the report loses nothing
   // by not running inside a React tree. Failures are contained per source: a
   // wedged plugin loader must not take the installation diagnostics down with
@@ -333,7 +282,6 @@ export async function renderDoctorTextReport(): Promise<DoctorTextReport> {
     autoUpdatesChannel: getInitialSettings()?.autoUpdatesChannel ?? 'latest',
     invalidSettingsFiles,
     envVarIssues: collectEnvVarIssues(),
-    locks,
     agentParseErrors: [...(agentInfo?.failedFiles ?? [])],
     pluginErrors: pluginErrors ?? [],
     sandbox: collectSandboxStatus(failedChecks),

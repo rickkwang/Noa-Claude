@@ -50,12 +50,10 @@ const fullExperimentalFeatures = [
   'BUILTIN_EXPLORE_PLAN_AGENTS',
   'COMMIT_ATTRIBUTION',
   'CONNECTOR_TEXT',
-  'EXPERIMENTAL_SKILL_SEARCH',
   'EXTRACT_MEMORIES',
   'FILE_PERSISTENCE',
   'HARD_FAIL',
   'HISTORY_PICKER',
-  'HISTORY_SNIP',
   'IS_LIBC_GLIBC',
   'IS_LIBC_MUSL',
   'KAIROS',
@@ -73,14 +71,12 @@ const fullExperimentalFeatures = [
   'SKILL_IMPROVEMENT',
   'SLOW_OPERATION_LOGGING',
   'TEAMMEM',
-  'TERMINAL_PANEL',
   'TOKEN_BUDGET',
   'TREE_SITTER_BASH',
   'TREE_SITTER_BASH_SHADOW',
   'ULTRATHINK',
   'UNATTENDED_RETRY',
   'VERIFICATION_AGENT',
-  'WEB_BROWSER_TOOL',
 ] as const
 
 async function runCommand(cmd: string[]): Promise<string | null> {
@@ -264,13 +260,10 @@ const defines: Record<string, string> = {
   // Always defined: left unset, the bundler resolves React's NODE_ENV switch to
   // the development build.
   'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
-  'process.env.CCR_FORCE_BUNDLE': JSON.stringify('true'),
   'MACRO.VERSION': JSON.stringify(version),
   'MACRO.DISPLAY_VERSION': JSON.stringify(pkg.version),
   'MACRO.BUILD_TIME': JSON.stringify(buildTime),
   'MACRO.PACKAGE_URL': JSON.stringify(pkg.name),
-  'MACRO.NATIVE_PACKAGE_URL': 'undefined',
-  'MACRO.FEEDBACK_CHANNEL': JSON.stringify('github'),
   'MACRO.ISSUES_EXPLAINER': JSON.stringify(
     'report the issue at https://github.com/rickkwang/Noa-Claude/issues',
   ),

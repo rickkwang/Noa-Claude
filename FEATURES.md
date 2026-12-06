@@ -1,6 +1,6 @@
 # Features Audit
 
-Last updated: 2026-11-16
+Last updated: 2026-12-06
 
 This file is the single availability audit for this repository: build profiles, feature-flag unlock status, and command/runtime availability.
 
@@ -41,7 +41,7 @@ Default `bun run build` profile in this repo is conservative; the expanded unloc
 | Non-interactive (`--print`) | Available | Regular MCP now uses bounded wait + background continue. |
 | Interactive REPL | Available | Mainline usable; some historical complexity remains. |
 | Desktop GUI (`gui/`) | Implemented but Non-Baseline | Development Electron shell; Browser tabs for any HTTP/HTTPS address and Suggested website cards from terminal output/completed replies, with isolated, persisted per-project browser sessions that keep public pages away from private addresses (`bun run --cwd gui test:browser`); new-task usage stats from the CLI `/stats` aggregation (`bun run --cwd gui test:stats`); a Files pane that keeps the tree beside the open file when wide enough (`bun run --cwd gui test:files-split`); searchable files, guarded text editing, unified/split local Git review and per-file and staged/unstaged-hunk stage/unstage/revert, context and tool activity; searchable settings, composer preferences, optional synthesized sound while replies stream (off by default), CLI-backed configuration/Hook/skill/plugin inspection and MCP controls; math/diagrams, scoped media, review comments, structured results and paged conversation history. a Threads panel and a per-project Coordinator chat that starts, steers and relays status from parallel threads (`bun run --cwd gui test:coordinator`). Grouped subagent creation, event-ordered lifecycle rows and a task-specific Active/Done Subagents panel; expandable returned thinking, paged questions and syntax-highlighted Write previews. New-task environment row shows “This computer” as a static label (cloud execution is unavailable, so there is no “Work in” menu). 512 KiB text/image preview / 3,000 rendered-line limits; no full Codex parity claim. Verified with `scripts/e2e-gui-workspace.mjs`; native conversation fixtures: `bun run --cwd gui test:rendering`. |
-| MiniMax Anthropic-compatible backend | Available | Default product path and launcher checks in place. |
+| MiniMax Anthropic-compatible backend | Available | Supported as an Anthropic-compatible provider profile (`/provider`); no MiniMax-specific launcher checks. |
 | Official Claude OAuth fallback on 3P path | Disabled by policy | Missing/invalid 3P token fails clearly; no OAuth fallback. |
 
 The `/skills` picker combines sources in one list with aligned name/details columns. Enter and Space cycle skill modes, `/` searches, `t` sorts by estimated token usage, and Esc saves and closes. Author-disabled model invocation stays locked in the picker.
@@ -129,7 +129,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 - `EXTRACT_MEMORIES` (default-on; after each turn of an interactive or desktop-app session a background agent saves memories the main model missed. `autoMemoryExtractEnabled: false` turns it off; other `--print` runs need `autoMemoryExtractEnabled: true` (the desktop app opts in with `NOA_CLAUDE_HOST_MEMORY_EXTRACT=1`). Auto memory itself must be on. Covered by `scripts/e2e-extract-memories.mjs`)
 - `FILE_PERSISTENCE`
 - `HISTORY_PICKER`
-- `KAIROS`
 - `KAIROS_BRIEF`
 - `LODESTONE`
 - `MCP_RICH_OUTPUT`
@@ -141,7 +140,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 - `SHOT_STATS`
 - `SKILL_IMPROVEMENT`
 - `SLOW_OPERATION_LOGGING`
-- `TEAMMEM`
 - `TOKEN_BUDGET`
 - `TREE_SITTER_BASH`
 - `TREE_SITTER_BASH_SHADOW`
@@ -152,7 +150,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 
 ## Unlocked but Runtime-Caveated
 
-- `KAIROS_CHANNELS` (channel-capable MCP + rollout requirements)
 - `KAIROS_PUSH_NOTIFICATION` (requires notification-capable context)
 - `IS_LIBC_GLIBC` (platform-specific)
 - `IS_LIBC_MUSL` (platform-specific)
@@ -160,37 +157,31 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 
 ## Unlocked but Inert (placeholder implementation)
 
-These flags build and are enabled in `dev-full`, but the implementation behind
-them is a placeholder in this fork, so enabling them adds no working behavior.
-The placeholders exist so the gated call sites resolve; each must keep exporting
-every name those call sites read (see `docs/feature-flags.md`).
+These flags build and are enabled in `dev-full`, but the gate behind each one
+resolves to off in this fork, so enabling them adds no working behavior.
 
-- `EXPERIMENTAL_SKILL_SEARCH` — no skill-search service exists in this fork;
-  `src/tools/DiscoverSkillsTool/prompt.ts` only exports the tool name so the
-  gated call sites resolve at bundle time.
-- `HISTORY_SNIP` — `src/services/compact/snipCompact.ts` never snips
-  (`isSnipRuntimeEnabled()` is `false`); the `Snip` tool is a null shell.
-- `TERMINAL_PANEL` — the `TerminalCapture` tool is a null shell and never
-  registers.
-- `WEB_BROWSER_TOOL` — the tool and its panel are null shells and never
-  register.
-
-`KAIROS` stays under "Runtime-Active" for the parts that exist (e.g. the Brief
-tool), but its `Sleep`, `SendUserFile` and `PushNotification` tools are class
-shells that the tool registry drops, and its session-transcript segment writer
-is a no-op.
+- `KAIROS` — the assistant mode it gates never starts: `kairosEnabled` is
+  hard-coded `false` in `src/main.tsx` and nothing calls `setKairosActive()`.
+  Its session-transcript segment writer is a no-op. The Brief tool is gated
+  separately by `KAIROS_BRIEF`.
+- `KAIROS_CHANNELS` — `isChannelsEnabled()` and
+  `isChannelPermissionRelayEnabled()` (`src/services/mcp/`) return `false`.
+- `TEAMMEM` — `isTeamMemoryEnabled()` (`src/memdir/teamMemPaths.ts`) returns
+  `false`, and no team-memory sync service exists in this fork.
 
 ## Not Unlockable in This Build (by flag-only unlock)
 
-The following flag references modules absent from this repository. Adding it
-to a build profile fails at bundle resolve time (see the omission note above
-`fullExperimentalFeatures` in build.ts):
+These flags cannot be turned into working behavior by a build profile:
+`COORDINATOR_MODE` references a module absent from this repository, so adding
+it fails at bundle resolve time (see the omission note above
+`fullExperimentalFeatures` in build.ts); the others have nothing behind them.
 
 - `COORDINATOR_MODE` (coordinator/workerAgent) — `isCoordinatorMode()` resolves
   false; its branches are deeply woven into resume/session hot paths and are
   retained rather than excised.
-- `BRIDGE_MODE` — its call site in `src/main.tsx` requires a BriefTool upload
-  module this fork does not ship, so enabling it fails at bundle resolve time.
+- `BRIDGE_MODE` — the bundle builds with it enabled, but its only call site
+  (`src/main.tsx`) prints that Remote Control is not available and ignores
+  `--rc`; no bridge runtime exists in this fork.
 - `CCR_AUTO_CONNECT`, `CCR_MIRROR` — no `feature()` call site exists in this
   fork, so enabling them changes nothing.
 

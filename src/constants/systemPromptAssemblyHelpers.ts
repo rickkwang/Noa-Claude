@@ -55,7 +55,6 @@ import {
   getUsingYourToolsSection,
 } from './systemPromptCoreSections.js'
 import {
-  getDiscoverSkillsGuidance,
   getLanguageSection,
   getMcpInstructionsSection,
   getSessionSpecificGuidanceSection,
@@ -72,16 +71,6 @@ import {
 import { getSubagentSteer } from '../utils/subagentSteer.js'
 import { isFocusModePromptOn } from '../utils/focusView.js'
 
-// Dead code elimination: conditional imports for feature-gated modules
-/* eslint-disable @typescript-eslint/no-require-imports */
-const DISCOVER_SKILLS_TOOL_NAME: string | null = feature(
-  'EXPERIMENTAL_SKILL_SEARCH',
-)
-  ? (
-      require('../tools/DiscoverSkillsTool/prompt.js') as typeof import('../tools/DiscoverSkillsTool/prompt.js')
-    ).DISCOVER_SKILLS_TOOL_NAME
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 function getSubagentNotes(): string {
   return `Notes:
@@ -195,7 +184,6 @@ export function buildDynamicSystemPromptSections(params: {
       () => getSessionSpecificGuidanceSection(
         enabledTools,
         skillToolCommands,
-        DISCOVER_SKILLS_TOOL_NAME,
         autoCompactEnabled,
         lean,
         subagentSteer,

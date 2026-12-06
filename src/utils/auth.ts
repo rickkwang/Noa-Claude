@@ -6,7 +6,7 @@ import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
 import stripAnsi from 'strip-ansi'
 import { CLAUDE_AI_PROFILE_SCOPE } from 'src/constants/oauth.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/index.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { getModelStrings } from 'src/utils/model/modelStrings.js'
 import {
   getAPIProvider,
@@ -51,7 +51,7 @@ import {
   getGlobalConfig,
   saveGlobalConfig,
 } from './config.js'
-import { logAntError, logForDebugging } from './debug.js'
+import { logForDebugging } from './debug.js'
 import {
   getClaudeConfigHomeDir,
   isBareMode,
@@ -608,10 +608,6 @@ async function _executeApiKeyHelper(
   if (isApiKeyHelperFromProjectOrLocalSettings()) {
     const hasTrust = checkHasTrustDialogAccepted()
     if (!hasTrust && !isNonInteractiveSession) {
-      const error = new Error(
-        `Security: apiKeyHelper executed before workspace trust is confirmed. If you see this message, post in ${MACRO.FEEDBACK_CHANNEL}.`,
-      )
-      logAntError('apiKeyHelper invoked before trust check', error)
       return null
     }
   }
@@ -682,10 +678,6 @@ async function runAwsAuthRefresh(): Promise<boolean> {
     // Check if trust has been established for this project
     const hasTrust = checkHasTrustDialogAccepted()
     if (!hasTrust && !getIsNonInteractiveSession()) {
-      const error = new Error(
-        `Security: awsAuthRefresh executed before workspace trust is confirmed. If you see this message, post in ${MACRO.FEEDBACK_CHANNEL}.`,
-      )
-      logAntError('awsAuthRefresh invoked before trust check', error)
       return false
     }
   }
@@ -783,10 +775,6 @@ async function getAwsCredsFromCredentialExport(): Promise<{
     // Check if trust has been established for this project
     const hasTrust = checkHasTrustDialogAccepted()
     if (!hasTrust && !getIsNonInteractiveSession()) {
-      const error = new Error(
-        `Security: awsCredentialExport executed before workspace trust is confirmed. If you see this message, post in ${MACRO.FEEDBACK_CHANNEL}.`,
-      )
-      logAntError('awsCredentialExport invoked before trust check', error)
       return null
     }
   }
@@ -948,10 +936,6 @@ async function runGcpAuthRefresh(): Promise<boolean> {
     // Pass true to indicate this is a dangerous feature that requires trust
     const hasTrust = checkHasTrustDialogAccepted()
     if (!hasTrust && !getIsNonInteractiveSession()) {
-      const error = new Error(
-        `Security: gcpAuthRefresh executed before workspace trust is confirmed. If you see this message, post in ${MACRO.FEEDBACK_CHANNEL}.`,
-      )
-      logAntError('gcpAuthRefresh invoked before trust check', error)
       return false
     }
   }

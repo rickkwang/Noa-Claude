@@ -27,7 +27,6 @@ import {
 import {
   fileHistoryTrackEdit,
 } from '../../utils/fileHistory.js'
-import { logFileOperation } from '../../utils/fileOperationAnalytics.js'
 import {
   type LineEndingType,
   classifyNotText,
@@ -583,11 +582,6 @@ export const FileEditTool = buildTool({
     }
     countLinesChanged(patch)
 
-    logFileOperation({
-      operation: 'edit',
-      tool: 'FileEditTool',
-      filePath: absoluteFilePath,
-    })
 
 
     let gitDiff: ToolUseDiff | undefined

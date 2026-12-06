@@ -58,7 +58,6 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
             'cmd+shift+p': 'app:quickOpen' as const,
           }
         : {}),
-      ...(feature('TERMINAL_PANEL') ? { 'meta+j': 'app:toggleTerminal' } : {}),
       // Diff sidebar file-list scrolling. Global rather than DiffPanel-scoped
       // so it works while the prompt still has focus — the panel is a sidebar,
       // not a mode. MessageSelector/MessageActions bind the same chords and

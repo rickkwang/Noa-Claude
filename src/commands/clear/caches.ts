@@ -21,7 +21,6 @@ import { resetPromptCacheBreakDetection } from '../../services/api/promptCacheBr
 import { clearAllSessions } from '../../services/api/sessionIngress.js'
 import { runPostCompactCleanup } from '../../services/compact/postCompactCleanup.js'
 import { resetAllLSPDiagnosticState } from '../../services/lsp/LSPDiagnosticRegistry.js'
-import { clearTrackedMagicDocs } from '../../services/MagicDocs/magicDocs.js'
 import { clearDynamicSkills } from '../../skills/loadSkillsDir.js'
 import { clearCommandPrefixCaches } from '../../utils/bash/commands.js'
 import { resetBtwHistory } from '../../utils/btwHistory.js'
@@ -92,7 +91,6 @@ export function clearSessionCaches(
   clearResolveGitDirCache()
   clearDynamicSkills()
   resetAllLSPDiagnosticState()
-  clearTrackedMagicDocs()
   clearSessionEnvVars()
   // Cached pages can retain up to 50MB.
   void import('../../tools/WebFetchTool/utils.js').then(

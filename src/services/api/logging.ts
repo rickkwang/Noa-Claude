@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { APIError } from '@anthropic-ai/sdk'
 import type {
   BetaStopReason,
@@ -16,24 +15,14 @@ import {
   setLastMainThreadCacheState,
 } from 'src/bootstrap/state.js'
 import type { QueryChainTracking } from 'src/Tool.js'
-import { isConnectorTextBlock } from 'src/types/connectorText.js'
-import type { AssistantMessage } from 'src/types/message.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import type { EffortLevel } from 'src/utils/effort.js'
 import { logError } from 'src/utils/log.js'
 import { getAPIProviderForStatsig } from 'src/utils/model/providers.js'
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js'
-import { jsonStringify } from 'src/utils/slowOperations.js'
-import { logOTelEvent } from 'src/utils/telemetry/events.js'
-import {
-  endLLMRequestSpan,
-  isBetaTracingEnabled,
-  type Span,
-} from 'src/utils/telemetry/sessionTracing.js'
 import type { NonNullableUsage } from '../../entrypoints/sdk/sdkUtilityTypes.js'
 import { consumeInvokingRequestId } from '../../utils/agentContext.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/index.js'
-import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
+import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import { EMPTY_USAGE } from './emptyUsage.js'
 import { classifyAPIError } from './errors.js'
 import { extractConnectionErrorDetails } from './errorUtils.js'
@@ -43,14 +32,6 @@ export { EMPTY_USAGE }
 
 // Strategy used for global prompt caching
 export type GlobalCacheStrategy = 'tool_based' | 'system_prompt' | 'none'
-
-function getErrorMessage(error: unknown): string {
-  if (error instanceof APIError) {
-    const body = error.error as { error?: { message?: string } } | undefined
-    if (body?.error?.message) return body.error.message
-  }
-  return error instanceof Error ? error.message : String(error)
-}
 
 type KnownGateway =
   | 'litellm'
@@ -207,7 +188,6 @@ export function logAPIError({
   headers,
   queryTracking,
   querySource,
-  llmSpan,
   fastMode,
   previousRequestId,
 }: {
@@ -226,8 +206,6 @@ export function logAPIError({
   headers?: globalThis.Headers
   queryTracking?: QueryChainTracking
   querySource?: string
-  /** The span from startLLMRequestSpan - pass this to correctly match responses to requests */
-  llmSpan?: Span
   fastMode?: boolean
   previousRequestId?: string | null
 }): void {
@@ -237,8 +215,6 @@ export function logAPIError({
     baseUrl: process.env.ANTHROPIC_BASE_URL,
   })
 
-  const errStr = getErrorMessage(error)
-  const status = error instanceof APIError ? String(error.status) : undefined
   const errorType = classifyAPIError(error)
 
   // Log detailed connection error info to debug logs (visible via --debug)
@@ -261,24 +237,6 @@ export function logAPIError({
   }
 
   logError(error as Error)
-
-  // Log API error event for OTLP
-  void logOTelEvent('api_error', {
-    model: model,
-    error: errStr,
-    status_code: String(status),
-    duration_ms: String(durationMs),
-    attempt: String(attempt),
-    speed: fastMode ? 'fast' : 'normal',
-  })
-
-  // Pass the span to correctly match responses to requests when beta tracing is enabled
-  endLLMRequestSpan(llmSpan, {
-    success: false,
-    statusCode: status ? parseInt(status) : undefined,
-    error: errStr,
-    attempt,
-  })
 
   // Log first error for teleported sessions (reliability tracking)
   const teleportInfo = getTeleportedSessionInfo()
@@ -306,10 +264,6 @@ function logAPISuccess({
   queryTracking,
   permissionMode,
   globalCacheStrategy,
-  textContentLength,
-  thinkingContentLength,
-  toolUseContentLengths,
-  connectorTextBlockCount,
   fastMode,
   previousRequestId,
   betas,
@@ -332,10 +286,6 @@ function logAPISuccess({
   queryTracking?: QueryChainTracking
   permissionMode?: PermissionMode
   globalCacheStrategy?: GlobalCacheStrategy
-  textContentLength?: number
-  thinkingContentLength?: number
-  toolUseContentLengths?: Record<string, number>
-  connectorTextBlockCount?: number
   fastMode?: boolean
   previousRequestId?: string | null
   betas?: string[]
@@ -384,15 +334,10 @@ export function logAPISuccessAndDuration({
   costUSD,
   queryTracking,
   permissionMode,
-  newMessages,
-  llmSpan,
   globalCacheStrategy,
-  requestSetupMs,
-  attemptStartTimes,
   fastMode,
   previousRequestId,
   betas,
-  effort,
 }: {
   model: string
   preNormalizedModel: string
@@ -411,67 +356,17 @@ export function logAPISuccessAndDuration({
   costUSD: number
   queryTracking?: QueryChainTracking
   permissionMode?: PermissionMode
-  /** Assistant messages from the response - used to extract model_output and thinking_output
-   *  when beta tracing is enabled */
-  newMessages?: AssistantMessage[]
-  /** The span from startLLMRequestSpan - pass this to correctly match responses to requests */
-  llmSpan?: Span
   /** Strategy used for global prompt caching: 'tool_based', 'system_prompt', or 'none' */
   globalCacheStrategy?: GlobalCacheStrategy
-  /** Time spent in pre-request setup before the successful attempt */
-  requestSetupMs?: number
-  /** Timestamps (Date.now()) of each attempt start — used for retry sub-spans in Perfetto */
-  attemptStartTimes?: number[]
   fastMode?: boolean
   /** Request ID from the previous API call in this session */
   previousRequestId?: string | null
   betas?: string[]
-  effort?: EffortLevel
 }): void {
   const gateway = detectGateway({
     headers,
     baseUrl: process.env.ANTHROPIC_BASE_URL,
   })
-
-  let textContentLength: number | undefined
-  let thinkingContentLength: number | undefined
-  let toolUseContentLengths: Record<string, number> | undefined
-  let connectorTextBlockCount: number | undefined
-
-  if (newMessages) {
-    let textLen = 0
-    let thinkingLen = 0
-    let hasToolUse = false
-    const toolLengths: Record<string, number> = {}
-    let connectorCount = 0
-
-    for (const msg of newMessages) {
-      for (const block of msg.message.content) {
-        if (block.type === 'text') {
-          textLen += block.text.length
-        } else if (feature('CONNECTOR_TEXT') && isConnectorTextBlock(block)) {
-          connectorCount++
-        } else if (block.type === 'thinking') {
-          thinkingLen += block.thinking.length
-        } else if (
-          block.type === 'tool_use' ||
-          block.type === 'server_tool_use' ||
-          block.type === 'mcp_tool_use'
-        ) {
-          const inputLen = jsonStringify(block.input).length
-          const sanitizedName = sanitizeToolNameForAnalytics(block.name)
-          toolLengths[sanitizedName] =
-            (toolLengths[sanitizedName] ?? 0) + inputLen
-          hasToolUse = true
-        }
-      }
-    }
-
-    textContentLength = textLen
-    thinkingContentLength = thinkingLen > 0 ? thinkingLen : undefined
-    toolUseContentLengths = hasToolUse ? toolLengths : undefined
-    connectorTextBlockCount = connectorCount > 0 ? connectorCount : undefined
-  }
 
   const durationMs = Date.now() - start
   const durationMsIncludingRetries = Date.now() - startIncludingRetries
@@ -496,66 +391,9 @@ export function logAPISuccessAndDuration({
     queryTracking,
     permissionMode,
     globalCacheStrategy,
-    textContentLength,
-    thinkingContentLength,
-    toolUseContentLengths,
-    connectorTextBlockCount,
     fastMode,
     previousRequestId,
     betas,
-  })
-  // Log API request event for OTLP
-  void logOTelEvent('api_request', {
-    model,
-    input_tokens: String(usage.input_tokens),
-    output_tokens: String(usage.output_tokens),
-    cache_read_tokens: String(usage.cache_read_input_tokens),
-    cache_creation_tokens: String(usage.cache_creation_input_tokens),
-    cost_usd: String(costUSD),
-    duration_ms: String(durationMs),
-    speed: fastMode ? 'fast' : 'normal',
-    effort,
-  })
-
-  // Extract model output, thinking output, and tool call flag when beta tracing is enabled
-  let modelOutput: string | undefined
-  let thinkingOutput: string | undefined
-  let hasToolCall: boolean | undefined
-
-  if (isBetaTracingEnabled() && newMessages) {
-    // Model output - visible to all users
-    modelOutput =
-      newMessages
-        .flatMap(m =>
-          m.message.content
-            .filter(c => c.type === 'text')
-            .map(c => (c as { type: 'text'; text: string }).text),
-        )
-        .join('\n') || undefined
-
-    // Thinking output - Ant-only (build-time gated)
-
-    // Check if any tool_use blocks were in the output
-    hasToolCall = newMessages.some(m =>
-      m.message.content.some(c => c.type === 'tool_use'),
-    )
-  }
-
-  // Pass the span to correctly match responses to requests when beta tracing is enabled
-  endLLMRequestSpan(llmSpan, {
-    success: true,
-    inputTokens: usage.input_tokens,
-    outputTokens: usage.output_tokens,
-    cacheReadTokens: usage.cache_read_input_tokens,
-    cacheCreationTokens: usage.cache_creation_input_tokens,
-    attempt,
-    modelOutput,
-    thinkingOutput,
-    hasToolCall,
-    ttftMs: ttftMs ?? undefined,
-    requestSetupMs,
-    attemptStartTimes,
-    effort,
   })
 
   // Log first successful message for teleported sessions (reliability tracking)

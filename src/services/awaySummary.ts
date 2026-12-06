@@ -10,18 +10,12 @@ import {
 import { getSmallFastModel } from '../utils/model/model.js'
 import { asSystemPrompt } from '../utils/systemPromptType.js'
 import { queryModelWithoutStreaming } from './api/claude.js'
-import { getSessionMemoryContent } from './SessionMemory/sessionMemoryUtils.js'
 
 // Recap only needs recent context — truncate to avoid "prompt too long" on
 // large sessions. 30 messages ≈ ~15 exchanges, plenty for "where we left off."
 const RECENT_MESSAGE_WINDOW = 30
 
-function buildAwaySummaryPrompt(memory: string | null): string {
-  const memoryBlock = memory
-    ? `Session memory (broader context):\n${memory}\n\n`
-    : ''
-  return `${memoryBlock}The user stepped away and is coming back. Recap in 1-2 plain sentences, no markdown. Lead with the overall goal and current task, then the one next action. Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.`
-}
+const AWAY_SUMMARY_PROMPT = `The user stepped away and is coming back. Recap in 1-2 plain sentences, no markdown. Lead with the overall goal and current task, then the one next action. Skip root-cause narrative, fix internals, secondary to-dos, and em-dash tangents.`
 
 /**
  * Generates a short session recap for the "while you were away" card.
@@ -36,9 +30,8 @@ export async function generateAwaySummary(
   }
 
   try {
-    const memory = await getSessionMemoryContent()
     const recent = messages.slice(-RECENT_MESSAGE_WINDOW)
-    recent.push(createUserMessage({ content: buildAwaySummaryPrompt(memory) }))
+    recent.push(createUserMessage({ content: AWAY_SUMMARY_PROMPT }))
     const response = await queryModelWithoutStreaming({
       messages: recent,
       systemPrompt: asSystemPrompt([]),

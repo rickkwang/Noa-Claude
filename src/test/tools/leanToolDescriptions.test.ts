@@ -166,9 +166,9 @@ describe('Agent lean description', () => {
     expect(getSubagentSteer(undefined)).toBe('default')
     expect(getSubagentSteer('claude-opus-5')).toBe('no_nudges')
     expect(getSubagentSteer(FULL_MODEL)).toBe('no_nudges')
-    expect(getSessionSpecificGuidanceSection(new Set([AGENT_TOOL_NAME]), [], null, true, false, 'no_nudges'))
+    expect(getSessionSpecificGuidanceSection(new Set([AGENT_TOOL_NAME]), [], true, false, 'no_nudges'))
       .not.toContain('parallelizing independent queries')
-    expect(getSessionSpecificGuidanceSection(new Set([AGENT_TOOL_NAME]), [], null, true, false, 'default'))
+    expect(getSessionSpecificGuidanceSection(new Set([AGENT_TOOL_NAME]), [], true, false, 'default'))
       .toContain('parallelizing independent queries')
   })
 

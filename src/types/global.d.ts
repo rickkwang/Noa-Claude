@@ -3,10 +3,8 @@ declare global {
   const MACRO: {
     VERSION: string
     BUILD_TIME?: string
-    FEEDBACK_CHANNEL: string
     ISSUES_EXPLAINER: string
     PACKAGE_URL?: string
-    NATIVE_PACKAGE_URL?: string
     VERSION_CHANGELOG?: string
   }
 
@@ -49,7 +47,6 @@ declare global {
       CLAUDE_CODE_ENHANCED_TELEMETRY_BETA?: string
       ENABLE_ENHANCED_TELEMETRY_BETA?: string
       CLAUDE_CODE_ACCOUNT_TAGGED_ID?: string
-      CCR_FORCE_BUNDLE?: string
       CCR_ENABLE_BUNDLE?: string
       CLAUDE_CODE_REMOTE_SESSION_ID?: string
       SESSION_INGRESS_URL?: string

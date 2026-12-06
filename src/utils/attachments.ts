@@ -53,7 +53,6 @@ import { dirname, parse, relative, resolve, sep } from 'path'
 import { getCwd } from 'src/utils/cwd.js'
 import { getViewedTeammateTask } from '../state/selectors.js'
 import { logError } from './log.js'
-import { logAntError } from './debug.js'
 import { isENOENT, toError } from './errors.js'
 import type { DiagnosticFile } from '../services/diagnosticTracking.js'
 import { diagnosticTracker } from '../services/diagnosticTracking.js'
@@ -96,7 +95,6 @@ import {
   getToolResultsDir,
   PREVIEW_SIZE_BYTES,
 } from './toolResultStorage.js'
-type DiscoverySignal = string
 /* eslint-disable @typescript-eslint/no-require-imports */
 const autoModeStateModule = (require('./permissions/autoModeState.js') as typeof import('./permissions/autoModeState.js'))
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -188,7 +186,6 @@ import {
 } from './messages.js'
 import { isHumanTurn } from './messagePredicates.js'
 import { isEnvTruthy, getClaudeConfigHomeDir } from './envUtils.js'
-import { feature } from 'bun:bundle'
 /* eslint-disable @typescript-eslint/no-require-imports */
 const BRIEF_TOOL_NAME: string | null = (
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
@@ -533,12 +530,6 @@ export type Attachment =
       digests?: string[]
     }
   | {
-      type: 'skill_discovery'
-      skills: { name: string; description: string; shortId?: string }[]
-      signal: DiscoverySignal
-      source: 'native' | 'aki' | 'both'
-    }
-  | {
       type: 'queued_command'
       prompt: string | Array<ContentBlockParam>
       source_uuid?: UUID
@@ -703,9 +694,6 @@ export type Attachment =
     }
   | {
       type: 'compaction_reminder'
-    }
-  | {
-      type: 'context_efficiency'
     }
   | {
       type: 'date_change'
@@ -1322,11 +1310,6 @@ export async function getAttachments(
           maybe('skill_listing', () =>
             getSkillListingAttachments(context, messages ?? context.messages),
           ),
-          // Inter-turn skill discovery now runs via startSkillDiscoveryPrefetch
-          // (query.ts, concurrent with the main turn). The blocking call that
-          // previously lived here was the assistant_turn signal — 97% of those
-          // Haiku calls found nothing in prod. Prefetch + await-at-collection
-          // replaces it; see src/services/skillSearch/prefetch.ts.
           maybe('plan_mode', () =>
             getPlanModeAttachments(messages, toolUseContext),
           ),
@@ -1382,8 +1365,6 @@ export async function getAttachments(
                 toolUseContext.options.autoCompactWindow,
               ),
           ),
-          maybe('context_efficiency', () =>
-            Promise.resolve(getContextEfficiencyAttachment(messages ?? []))),
           ),
     ],
   ]
@@ -1452,30 +1433,11 @@ export async function getAttachments(
   ].filter(a => a !== undefined && a !== null)
 }
 
-async function maybe<A>(label: string, f: () => Promise<A[]>): Promise<A[]> {
-  const startTime = Date.now()
+async function maybe<A>(_label: string, f: () => Promise<A[]>): Promise<A[]> {
   try {
-    const result = await f()
-    const duration = Date.now() - startTime
-    // Log only 5% of events to reduce volume
-    if (Math.random() < 0.05) {
-      // jsonStringify(undefined) returns undefined, so .length would throw
-      const attachmentSizeBytes = result
-        .filter(a => a !== undefined && a !== null)
-        .reduce((total, attachment) => {
-          return total + jsonStringify(attachment).length
-        }, 0)
-    }
-    return result
+    return await f()
   } catch (e) {
-    const duration = Date.now() - startTime
-    // Log only 5% of events to reduce volume
-    if (Math.random() < 0.05) {
-    }
     logError(e)
-    // For Ant users, log the full error to help with debugging
-    logAntError(`Attachment error in ${label}`, e)
-
     return []
   }
 }
@@ -3205,10 +3167,6 @@ async function getSkillListingAttachments(
   ]
 }
 
-// getSkillDiscoveryAttachment moved to skillSearch/prefetch.ts as
-// getTurnZeroSkillDiscovery — keeps the 'skill_discovery' string literal inside
-// a feature-gated module so it doesn't leak into external builds.
-
 export function extractAtMentionedFiles(content: string): string[] {
   // Extract filenames mentioned with @ symbol, including line range syntax: @file.txt#L10-20
   // Also supports quoted paths for files with spaces: @"my/file with spaces.txt"
@@ -4310,32 +4268,6 @@ export function getCompactionReminderAttachment(
 
   return [{ type: 'compaction_reminder' }]
 }
-
-/**
- * Context-efficiency nudge. Injected after every N tokens of growth without
- * a snip. Pacing is handled entirely by shouldNudgeForSnips — the 10k
- * interval resets on prior nudges, snip markers, snip boundaries, and
- * compact boundaries.
- */
-export function getContextEfficiencyAttachment(
-  messages: Message[],
-): Attachment[] {
-  // Gate must match SnipTool.isEnabled() — don't nudge toward a tool that
-  // isn't in the tool list. Lazy require keeps this file snip-string-free.
-  const { isSnipRuntimeEnabled, shouldNudgeForSnips } =
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('../services/compact/snipCompact.js') as typeof import('../services/compact/snipCompact.js')
-  if (!isSnipRuntimeEnabled()) {
-    return []
-  }
-
-  if (!shouldNudgeForSnips(messages)) {
-    return []
-  }
-
-  return [{ type: 'context_efficiency' }]
-}
-
 
 /**
  * Attachments are read without a permission prompt, so besides deny rules

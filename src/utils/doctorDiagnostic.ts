@@ -1,36 +1,14 @@
 // @ts-nocheck
-import { execa } from 'execa'
 import { readFile, realpath } from 'fs/promises'
 import { homedir } from 'os'
 import { delimiter, join, posix, win32 } from 'path'
-import { checkGlobalInstallPermissions } from './autoUpdater.js'
-import { isInBundledMode } from './bundledMode.js'
 import {
   formatAutoUpdaterDisabledReason,
   getAutoUpdaterDisabledReason,
-  getGlobalConfig,
-  type InstallMethod,
 } from './config.js'
+import { isInBundledMode } from './bundledMode.js'
 import { getCwd } from './cwd.js'
-import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
-import { execFileNoThrow } from './execFileNoThrow.js'
-import { getFsImplementation } from './fsOperations.js'
-import {
-  getShellType,
-  isRunningFromLocalInstallation,
-  localInstallationExists,
-} from './localInstaller.js'
-import {
-  detectApk,
-  detectAsdf,
-  detectDeb,
-  detectHomebrew,
-  detectMise,
-  detectPacman,
-  detectRpm,
-  detectWinget,
-  getPackageManager,
-} from './nativeInstaller/packageManagers.js'
+import { getOwnInstallRoot } from './distribution.js'
 import { getPlatform } from './platform.js'
 import { getRipgrepStatus } from './ripgrep.js'
 import {
@@ -41,41 +19,24 @@ import {
 import { getManagedFilePath } from './settings/managedPath.js'
 import { CUSTOMIZATION_SURFACES } from './settings/types.js'
 import { getQuerySourceForREPL } from './promptCategory.js'
-import {
-  findClaudeAlias,
-  findValidClaudeAlias,
-  getShellConfigPaths,
-} from './shellConfig.js'
+import { getShellType } from './localInstaller.js'
+import { getShellConfigPaths } from './shellConfig.js'
 import { jsonParse } from './slowOperations.js'
-import { NOA_CURL_INSTALL_COMMAND } from './distribution.js'
-import { which } from './which.js'
 import { getPromptCache1hDiagnostic } from './promptCache1h.js'
 
-export type InstallationType =
-  | 'npm-global'
-  | 'npm-local'
-  | 'native'
-  | 'package-manager'
-  | 'development'
-  | 'unknown'
-
-const PREFERRED_BINARIES = ['noa', 'claude-agent', 'claude'] as const
-
-function getManagedInstallDir(): string {
-  return getClaudeConfigHomeDir().replace(/\\/g, '/') + '/install'
-}
+/**
+ * curl: the copy install.sh placed (getOwnInstallRoot). development: a
+ * NODE_ENV=development run. source: anything else, e.g. a checkout's dist/.
+ */
+export type InstallationType = 'curl' | 'source' | 'development'
 
 export type DiagnosticInfo = {
   installationType: InstallationType
   version: string
   installationPath: string
   invokedBinary: string
-  configInstallMethod: InstallMethod | 'not set'
   autoUpdates: string
-  hasUpdatePermissions: boolean | null
-  multipleInstallations: Array<{ type: string; path: string }>
   warnings: Array<{ issue: string; fix: string }>
-  packageManager?: string
   ripgrepStatus: {
     working: boolean
     mode: 'system' | 'builtin' | 'embedded'
@@ -83,277 +44,49 @@ export type DiagnosticInfo = {
   }
 }
 
-function getNormalizedPaths(): [invokedPath: string, execPath: string] {
-  let invokedPath = process.argv[1] || ''
-  let execPath = process.execPath || process.argv[0] || ''
-
-  // On Windows, convert backslashes to forward slashes for consistent path matching
-  if (getPlatform() === 'windows') {
-    invokedPath = invokedPath.split(win32.sep).join(posix.sep)
-    execPath = execPath.split(win32.sep).join(posix.sep)
-  }
-
-  return [invokedPath, execPath]
-}
-
 export async function getCurrentInstallationType(): Promise<InstallationType> {
   if (process.env.NODE_ENV === 'development') {
     return 'development'
   }
-
-  const [invokedPath] = getNormalizedPaths()
-  const managedInstallDir = getManagedInstallDir()
-
-  // Check if running in bundled mode first
-  if (isInBundledMode()) {
-    // Check if this bundled instance was installed by a package manager
-    if (
-      detectHomebrew() ||
-      detectWinget() ||
-      detectMise() ||
-      detectAsdf() ||
-      (await detectPacman()) ||
-      (await detectDeb()) ||
-      (await detectRpm()) ||
-      (await detectApk())
-    ) {
-      return 'package-manager'
-    }
-    return 'native'
-  }
-
-  // Check if running from local npm installation
-  if (isRunningFromLocalInstallation()) {
-    return 'npm-local'
-  }
-
-  if (invokedPath.includes(`${managedInstallDir}/`)) {
-    return 'native'
-  }
-
-  // Check if we're in a typical npm global location
-  const npmGlobalPaths = [
-    '/usr/local/lib/node_modules',
-    '/usr/lib/node_modules',
-    '/opt/homebrew/lib/node_modules',
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    '/.nvm/versions/node/', // nvm installations
-  ]
-
-  if (npmGlobalPaths.some(path => invokedPath.includes(path))) {
-    return 'npm-global'
-  }
-
-  // Also check for npm/nvm in the path even if not in standard locations
-  if (invokedPath.includes('/npm/') || invokedPath.includes('/nvm/')) {
-    return 'npm-global'
-  }
-
-  const npmConfigResult = await execa('npm config get prefix', {
-    shell: true,
-    reject: false,
-  })
-  const globalPrefix =
-    npmConfigResult.exitCode === 0 ? npmConfigResult.stdout.trim() : null
-
-  if (globalPrefix && invokedPath.startsWith(globalPrefix)) {
-    return 'npm-global'
-  }
-
-  // If we can't determine, return unknown
-  return 'unknown'
+  return getOwnInstallRoot() ? 'curl' : 'source'
 }
 
-async function getInstallationPath(): Promise<string> {
-  if (process.env.NODE_ENV === 'development') {
+async function getInstallationPath(type: InstallationType): Promise<string> {
+  if (type === 'development') {
     return getCwd()
   }
-
-  const [invokedPath] = getNormalizedPaths()
-  if (invokedPath.includes(`${getManagedInstallDir()}/`)) {
-    for (const binary of PREFERRED_BINARIES) {
-      try {
-        const path = await which(binary)
-        if (path) {
-          return path
-        }
-      } catch {
-        // This function doesn't expect errors
-      }
-    }
-    return invokedPath
+  if (type === 'curl') {
+    return getOwnInstallRoot()!
   }
-
-  // For bundled/native builds, show the binary location
-  if (isInBundledMode()) {
-    // Try to find the actual binary that was invoked
-    try {
-      return await realpath(process.execPath)
-    } catch {
-      // This function doesn't expect errors
-    }
-
-    for (const binary of PREFERRED_BINARIES) {
-      try {
-        const path = await which(binary)
-        if (path) {
-          return path
-        }
-      } catch {
-        // This function doesn't expect errors
-      }
-    }
-
-    // If we can't find it, check common locations
-    for (const binary of PREFERRED_BINARIES) {
-      const path = join(homedir(), `.local/bin/${binary}`)
-      try {
-        await getFsImplementation().stat(path)
-        return path
-      } catch {
-        // Not found
-      }
-    }
-    return 'native'
-  }
-
-  // For npm installations, use the path of the executable
+  const invoked = getInvokedBinary()
   try {
-    return process.argv[0] || 'unknown'
+    return await realpath(invoked)
   } catch {
-    return 'unknown'
+    return invoked
   }
 }
 
 export function getInvokedBinary(): string {
-  try {
-    // For bundled/compiled executables, show the actual binary path
-    if (isInBundledMode()) {
-      return process.execPath || 'unknown'
-    }
-
-    // For npm/development, show the script path
-    return process.argv[1] || 'unknown'
-  } catch {
-    return 'unknown'
-  }
+  // A compiled binary's argv[1] is its embedded entry, not a file on disk.
+  return (
+    (isInBundledMode() ? process.execPath : process.argv[1]) || 'unknown'
+  )
 }
 
-async function detectMultipleInstallations(): Promise<
-  Array<{ type: string; path: string }>
-> {
-  const fs = getFsImplementation()
-  const installations: Array<{ type: string; path: string }> = []
-
-  const localPath = join(getClaudeConfigHomeDir(), 'local')
-  if (await localInstallationExists()) {
-    installations.push({ type: 'npm-local', path: localPath })
-  }
-
-  // Check for global npm installation
-  const packagesToCheck = ['@anthropic-ai/claude-code']
-  if (MACRO.PACKAGE_URL && MACRO.PACKAGE_URL !== '@anthropic-ai/claude-code') {
-    packagesToCheck.push(MACRO.PACKAGE_URL)
-  }
-  const npmResult = await execFileNoThrow('npm', [
-    '-g',
-    'config',
-    'get',
-    'prefix',
-  ])
-  if (npmResult.code === 0 && npmResult.stdout) {
-    const npmPrefix = npmResult.stdout.trim()
-    const isWindows = getPlatform() === 'windows'
-
-    // Check active installations via bin/noa (preferred), then legacy compatibility binaries
-    // Linux / macOS have prefix/bin/<binary>, Windows has prefix/<binary>
-    const globalBinPaths = PREFERRED_BINARIES.map(binary =>
-      isWindows ? join(npmPrefix, binary) : join(npmPrefix, 'bin', binary),
+function isUserBinInPath(): boolean {
+  const toPosix = (dir: string) =>
+    getPlatform() === 'windows' ? dir.split(win32.sep).join(posix.sep) : dir
+  const localBinPath = toPosix(join(homedir(), '.local', 'bin'))
+  // Handle unexpanded forms and trailing slashes users may have in PATH.
+  return (process.env.PATH || '').split(delimiter).some(dir => {
+    const trimmedDir = toPosix(dir).replace(/\/+$/, '')
+    const trimmedRawDir = dir.replace(/[/\\]+$/, '')
+    return (
+      trimmedDir === localBinPath ||
+      trimmedRawDir === '~/.local/bin' ||
+      trimmedRawDir === '$HOME/.local/bin'
     )
-
-    let globalBinPath: string | null = null
-    for (const candidate of globalBinPaths) {
-      try {
-        await fs.stat(candidate)
-        globalBinPath = candidate
-        break
-      } catch {
-        // Not found
-      }
-    }
-
-    if (globalBinPath) {
-      // Check if this is actually a Homebrew cask installation, not npm-global
-      // When npm is installed via Homebrew, both can exist at /opt/homebrew/bin/claude
-      // We need to resolve the symlink to see where it actually points
-      let isCurrentHomebrewInstallation = false
-
-      try {
-        // Resolve the symlink to get the actual target
-        const realPath = await realpath(globalBinPath)
-
-        // If the symlink points to a Caskroom directory, it's a Homebrew cask
-        // Only skip it if it's the same Homebrew installation we're currently running from
-        if (realPath.includes('/Caskroom/')) {
-          isCurrentHomebrewInstallation = detectHomebrew()
-        }
-      } catch {
-        // If we can't resolve the symlink, include it anyway
-      }
-
-      if (!isCurrentHomebrewInstallation) {
-        installations.push({ type: 'npm-global', path: globalBinPath })
-      }
-    } else {
-      // If no managed binary exists, check for orphaned packages
-      for (const packageName of packagesToCheck) {
-        const globalPackagePath = isWindows
-          ? join(npmPrefix, 'node_modules', packageName)
-          : join(npmPrefix, 'lib', 'node_modules', packageName)
-
-        try {
-          await fs.stat(globalPackagePath)
-          installations.push({
-            type: 'npm-global-orphan',
-            path: globalPackagePath,
-          })
-        } catch {
-          // Package not found
-        }
-      }
-    }
-  }
-
-  // Check for native installation
-
-  // Check common native installation paths
-  for (const binary of PREFERRED_BINARIES) {
-    const nativeBinPath = join(homedir(), '.local', 'bin', binary)
-    try {
-      await fs.stat(nativeBinPath)
-      installations.push({ type: 'native', path: nativeBinPath })
-      break
-    } catch {
-      // Not found
-    }
-  }
-
-  // Also check if config indicates native installation
-  const config = getGlobalConfig()
-  if (config.installMethod === 'native') {
-    const nativeDataPath = join(homedir(), '.local', 'share', 'claude')
-    try {
-      await fs.stat(nativeDataPath)
-      if (!installations.some(i => i.type === 'native')) {
-        installations.push({ type: 'native', path: nativeDataPath })
-      }
-    } catch {
-      // Not found
-    }
-  }
-
-  return installations
+  })
 }
 
 async function detectConfigurationIssues(
@@ -364,9 +97,8 @@ async function detectConfigurationIssues(
   // Managed-settings forwards-compat: the schema preprocess silently drops
   // unknown strictPluginOnlyCustomization surface names so one future enum
   // value doesn't null out the entire policy file (settings.ts:101). But
-  // admins should KNOW — read the raw file and diff. Runs before the
-  // development-mode early return: this is config correctness, not an
-  // install-path check, and it's useful to see during dev testing.
+  // admins should KNOW — read the raw file and diff. Runs for every
+  // installation type: this is config correctness, not an install-path check.
   try {
     const raw = await readFile(
       join(getManagedFilePath(), 'managed-settings.json'),
@@ -405,124 +137,17 @@ async function detectConfigurationIssues(
     // Parse errors are surfaced by the settings loader itself.
   }
 
-  const config = getGlobalConfig()
-
-  // Skip most warnings for development mode
-  if (type === 'development') {
-    return warnings
-  }
-
-  // Check if ~/.local/bin is in PATH for native installations
-  if (type === 'native') {
-    const path = process.env.PATH || ''
-    const pathDirectories = path.split(delimiter)
-    const homeDir = homedir()
-    const localBinPath = join(homeDir, '.local', 'bin')
-
-    // On Windows, convert backslashes to forward slashes for consistent path matching
-    let normalizedLocalBinPath = localBinPath
-    if (getPlatform() === 'windows') {
-      normalizedLocalBinPath = localBinPath.split(win32.sep).join(posix.sep)
-    }
-
-    // Check if ~/.local/bin is in PATH (handle both expanded and unexpanded forms)
-    // Also handle trailing slashes that users may have in their PATH
-    const localBinInPath = pathDirectories.some(dir => {
-      let normalizedDir = dir
-      if (getPlatform() === 'windows') {
-        normalizedDir = dir.split(win32.sep).join(posix.sep)
-      }
-      // Remove trailing slashes for comparison (handles paths like /home/user/.local/bin/)
-      const trimmedDir = normalizedDir.replace(/\/+$/, '')
-      const trimmedRawDir = dir.replace(/[/\\]+$/, '')
-      return (
-        trimmedDir === normalizedLocalBinPath ||
-        trimmedRawDir === '~/.local/bin' ||
-        trimmedRawDir === '$HOME/.local/bin'
-      )
-    })
-
-    if (!localBinInPath) {
-      const isWindows = getPlatform() === 'windows'
-      if (isWindows) {
-        // Windows-specific PATH instructions
-        const windowsLocalBinPath = localBinPath
-          .split(posix.sep)
-          .join(win32.sep)
-        warnings.push({
-          issue: `Native installation exists but ${windowsLocalBinPath} is not in your PATH`,
-          fix: `Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the path above. Then restart your terminal.`,
-        })
-      } else {
-        // Unix-style PATH instructions
-        const shellType = getShellType()
-        const configPaths = getShellConfigPaths()
-        const configFile = configPaths[shellType as keyof typeof configPaths]
-        const displayPath = configFile
-          ? configFile.replace(homedir(), '~')
-          : 'your shell config file'
-
-        warnings.push({
-          issue:
-            'Native installation exists but ~/.local/bin is not in your PATH',
-          fix: `Run: echo 'export PATH="$HOME/.local/bin:$PATH"' >> ${displayPath} then open a new terminal or run: source ${displayPath}`,
-        })
-      }
-    }
-  }
-
-  // Check for configuration mismatches
-  // Skip these checks if DISABLE_INSTALLATION_CHECKS is set (e.g., in HFI)
-  if (!isEnvTruthy(process.env.DISABLE_INSTALLATION_CHECKS)) {
-    if (type === 'npm-local' && config.installMethod !== 'local') {
-      warnings.push({
-        issue: `Running from local installation but config install method is '${config.installMethod}'`,
-        fix: `Reinstall with: ${NOA_CURL_INSTALL_COMMAND}`,
-      })
-    }
-
-    if (type === 'native' && config.installMethod !== 'native') {
-      warnings.push({
-        issue: `Running native installation but config install method is '${config.installMethod}'`,
-        fix: `Reinstall with: ${NOA_CURL_INSTALL_COMMAND}`,
-      })
-    }
-  }
-
-  if (type === 'npm-global' && (await localInstallationExists())) {
+  // install.sh links ~/.local/bin/noa and only warns when that dir is off PATH.
+  if (type === 'curl' && !isUserBinInPath()) {
+    const configFile =
+      getShellConfigPaths()[getShellType() as keyof ReturnType<typeof getShellConfigPaths>]
+    const displayPath = configFile
+      ? configFile.replace(homedir(), '~')
+      : 'your shell config file'
     warnings.push({
-      issue: 'Local installation exists but not being used',
-      fix: `Reinstall with: ${NOA_CURL_INSTALL_COMMAND}`,
+      issue: 'Noa Claude is installed but ~/.local/bin is not in your PATH',
+      fix: `Run: echo 'export PATH="$HOME/.local/bin:$PATH"' >> ${displayPath} then open a new terminal or run: source ${displayPath}`,
     })
-  }
-
-  const existingAlias = await findClaudeAlias()
-  const validAlias = await findValidClaudeAlias()
-
-  // Check if running local installation but it's not in PATH
-  if (type === 'npm-local') {
-    // Check if the managed command is already accessible via PATH
-    const whichResultNoa = await which('noa')
-    const whichResultAgent = await which('claude-agent')
-    const whichResultLegacy = await which('claude')
-    const claudeInPath = !!whichResultNoa || !!whichResultAgent || !!whichResultLegacy
-
-    // Only show warning if claude is NOT in PATH AND no valid alias exists
-    if (!claudeInPath && !validAlias) {
-      if (existingAlias) {
-        // Alias exists but points to invalid target
-        warnings.push({
-          issue: 'Local installation not accessible',
-          fix: `Alias exists but points to invalid target: ${existingAlias}. Update alias: alias noa="${getClaudeConfigHomeDir()}/local/noa"`,
-        })
-      } else {
-        // No alias exists and not in PATH
-        warnings.push({
-          issue: 'Local installation not accessible',
-          fix: `Create alias: alias noa="${getClaudeConfigHomeDir()}/local/noa"`,
-        })
-      }
-    }
   }
 
   return warnings
@@ -575,12 +200,10 @@ export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
   const installationType = await getCurrentInstallationType()
   const version =
     typeof MACRO !== 'undefined' && MACRO.VERSION ? MACRO.VERSION : 'unknown'
-  const installationPath = await getInstallationPath()
+  const installationPath = await getInstallationPath(installationType)
   const invokedBinary = getInvokedBinary()
-  const multipleInstallations = await detectMultipleInstallations()
   const warnings = await detectConfigurationIssues(installationType)
-  const querySource = getQuerySourceForREPL()
-  const promptCacheDiag = getPromptCache1hDiagnostic(querySource)
+  const promptCacheDiag = getPromptCache1hDiagnostic(getQuerySourceForREPL())
 
   // Note: allowlist-driven warnings are intentionally suppressed here: the
   // 1h-cache allowlist is a feature gate end users can't change, so surfacing
@@ -599,68 +222,6 @@ export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
 
   // Add ambiguous IPv6 spellings in sandbox network domain lists
   warnings.push(...detectAmbiguousDomainWarnings())
-
-  // Add warnings for leftover npm installations when running native
-  if (installationType === 'native') {
-    const npmInstalls = multipleInstallations.filter(
-      i =>
-        i.type === 'npm-global' ||
-        i.type === 'npm-global-orphan' ||
-        i.type === 'npm-local',
-    )
-
-    const isWindows = getPlatform() === 'windows'
-
-    for (const install of npmInstalls) {
-      if (install.type === 'npm-global') {
-        let uninstallCmd = 'npm -g uninstall @anthropic-ai/claude-code'
-        if (
-          MACRO.PACKAGE_URL &&
-          MACRO.PACKAGE_URL !== '@anthropic-ai/claude-code'
-        ) {
-          uninstallCmd += ` && npm -g uninstall ${MACRO.PACKAGE_URL}`
-        }
-        warnings.push({
-          issue: `Leftover npm global installation at ${install.path}`,
-          fix: `Run: ${uninstallCmd}`,
-        })
-      } else if (install.type === 'npm-global-orphan') {
-        warnings.push({
-          issue: `Orphaned npm global package at ${install.path}`,
-          fix: isWindows
-            ? `Run: rmdir /s /q "${install.path}"`
-            : `Run: rm -rf ${install.path}`,
-        })
-      } else if (install.type === 'npm-local') {
-        warnings.push({
-          issue: `Leftover npm local installation at ${install.path}`,
-          fix: isWindows
-            ? `Run: rmdir /s /q "${install.path}"`
-            : `Run: rm -rf ${install.path}`,
-        })
-      }
-    }
-  }
-
-  const config = getGlobalConfig()
-
-  // Get config values for display
-  const configInstallMethod = config.installMethod || 'not set'
-
-  // Check permissions for global installations
-  let hasUpdatePermissions: boolean | null = null
-  if (installationType === 'npm-global') {
-    const permCheck = await checkGlobalInstallPermissions()
-    hasUpdatePermissions = permCheck.hasPermissions
-
-    // Add warning if no permissions
-    if (!hasUpdatePermissions && !getAutoUpdaterDisabledReason()) {
-      warnings.push({
-        issue: 'Insufficient permissions for auto-updates',
-        fix: `Reinstall with: ${NOA_CURL_INSTALL_COMMAND}`,
-      })
-    }
-  }
 
   // Get ripgrep status and configuration
   const ripgrepStatusRaw = getRipgrepStatus()
@@ -682,30 +243,16 @@ export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
     })
   }
 
-  // Get package manager info if running from package manager
-  const packageManager =
-    installationType === 'package-manager'
-      ? await getPackageManager()
-      : undefined
-
-  const diagnostic: DiagnosticInfo = {
+  const reason = getAutoUpdaterDisabledReason()
+  return {
     installationType,
     version,
     installationPath,
     invokedBinary,
-    configInstallMethod,
-    autoUpdates: (() => {
-      const reason = getAutoUpdaterDisabledReason()
-      return reason
-        ? `disabled (${formatAutoUpdaterDisabledReason(reason)})`
-        : 'enabled'
-    })(),
-    hasUpdatePermissions,
-    multipleInstallations,
+    autoUpdates: reason
+      ? `disabled (${formatAutoUpdaterDisabledReason(reason)})`
+      : 'enabled',
     warnings,
-    packageManager,
     ripgrepStatus,
   }
-
-  return diagnostic
 }

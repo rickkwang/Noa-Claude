@@ -1,5 +1,5 @@
 // @ts-nocheck
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/index.js'
+import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { chatReasoningSignature } from '../../services/api/openaiCompatibleHelpers.js'
 

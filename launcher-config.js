@@ -20,12 +20,6 @@ export function formatDiagnosticError(code, message) {
   return `[${code}] ${message}`;
 }
 
-export const PRODUCT_NAMESPACE =
-  process.env.CLAUDE_CODE_PRODUCT_NAMESPACE ?? 'noa';
-
-export const PRODUCT_NAME =
-  process.env.CLAUDE_CODE_PRODUCT_NAME ?? 'Noa Claude';
-
 export const PRODUCT_DIR_BASENAME = '.noa';
 
 export const DEFAULT_PRODUCT_DIR =
@@ -58,10 +52,8 @@ export const LAUNCHER_MACRO = {
   VERSION: pkg.version,
   DISPLAY_VERSION: pkg.version,
   BUILD_TIME: '',
-  FEEDBACK_CHANNEL: 'github',
   ISSUES_EXPLAINER: 'report the issue at https://github.com/rickkwang/Noa-Claude/issues',
   PACKAGE_URL: '@rickkwang/noa-claude',
-  NATIVE_PACKAGE_URL: undefined,
   DISTRIBUTION: 'curl',
 };
 
@@ -253,13 +245,9 @@ export function applyLauncherDefaults(options = {}) {
   ensureDirectory(DEFAULT_CACHE_DIR);
   ensureSettingsFile();
 
-  process.env.CLAUDE_CODE_PRODUCT_NAMESPACE = PRODUCT_NAMESPACE;
-  process.env.CLAUDE_CODE_PRODUCT_NAME = PRODUCT_NAME;
   process.env.CLAUDE_CODE_PRODUCT_DIR = DEFAULT_PRODUCT_DIR;
   process.env.CLAUDE_CONFIG_DIR = DEFAULT_CONFIG_DIR;
   process.env.CLAUDE_CODE_CACHE_DIR = DEFAULT_CACHE_DIR;
-  process.env.CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE ??= '1';
-  process.env.CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE_GCS ??= '1';
 
   const resolved = getResolvedLauncherConfig(options);
   const { apiBaseUrl, apiKey, authToken, model } = resolved;
@@ -307,13 +295,9 @@ export function getLauncherEnvBootstrapCode() {
     );
     process.exit(1);
   }
-  process.env.CLAUDE_CODE_PRODUCT_NAMESPACE ??= ${JSON.stringify(PRODUCT_NAMESPACE)};
-  process.env.CLAUDE_CODE_PRODUCT_NAME ??= ${JSON.stringify(PRODUCT_NAME)};
   process.env.CLAUDE_CODE_PRODUCT_DIR ??= defaultProductDir ?? configDir;
   process.env.CLAUDE_CONFIG_DIR = configDir;
   process.env.CLAUDE_CODE_CACHE_DIR ??= join(process.env.CLAUDE_CODE_PRODUCT_DIR, 'cache');
-  process.env.CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE ??= '1';
-  process.env.CLAUDE_AGENT_ENABLE_OFFICIAL_MARKETPLACE_GCS ??= '1';
 `;
 }
 

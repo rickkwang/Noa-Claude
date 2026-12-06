@@ -12,7 +12,7 @@ import type { ToolUseContext } from '../src/Tool.js'
 
 const artifacts = process.argv.includes('--artifacts') ? resolve(process.argv[process.argv.indexOf('--artifacts') + 1]!) : mkdtempSync(join(tmpdir(), 'noa-goal-e2e-'))
 mkdirSync(artifacts, { recursive: true })
-assert.notEqual(process.env.NODE_ENV, 'test', 'NODE_ENV=test replays VCR; use development for real transport')
+assert.notEqual(process.env.NODE_ENV, 'test', 'NODE_ENV=test switches on test-only code paths; use development')
 for (const name of Object.keys(process.env)) {
   if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_)/.test(name)) delete process.env[name]
 }
