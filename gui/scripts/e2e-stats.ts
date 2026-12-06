@@ -30,7 +30,7 @@ session(60, "claude-sonnet-5-5", 5000, 2)
 const port = 20000 + Math.floor(Math.random() * 20000)
 const bridge = Bun.spawn(["bun", "run", "server/main.ts"], {
   cwd: gui,
-  env: { ...process.env, NOA_GUI_INSECURE: "1", NOA_GUI_TOKEN: "", NOA_GUI_PORT: String(port), CLAUDE_CONFIG_DIR: config },
+  env: { ...process.env, NOA_GUI_INSECURE: "1", NOA_GUI_TOKEN: "", NOA_GUI_PORT: String(port), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config },
   stdout: "ignore",
   stderr: "pipe",
 })

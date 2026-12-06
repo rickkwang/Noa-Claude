@@ -21,7 +21,7 @@ async function startBridge(env: Record<string, string>) {
   const proc = Bun.spawn([process.execPath, "run", "server/main.ts"], {
     cwd: resolve(import.meta.dir, ".."),
     // A plain shell keeps prompts predictable; the bridge must still strip its own token from the child.
-    env: { ...process.env, SHELL: "/bin/sh", PS1: "$ ", NOA_GUI_PORT: String(port), CLAUDE_CONFIG_DIR: config, ...env },
+    env: { ...process.env, SHELL: "/bin/sh", PS1: "$ ", NOA_GUI_PORT: String(port), CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config, ...env },
     stdout: "ignore",
     stderr: "inherit",
   })

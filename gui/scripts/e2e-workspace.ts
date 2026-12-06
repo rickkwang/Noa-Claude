@@ -16,7 +16,7 @@ const port = reservation.port!
 await reservation.stop(true)
 const server = Bun.spawn([process.execPath, "run", "server/main.ts"], {
   cwd: resolve(import.meta.dir, ".."),
-  env: { ...process.env, PATH: `${gitBin}:${process.env.PATH}`, NOA_GUI_PORT: String(port), NOA_GUI_INSECURE: "1", CLAUDE_CONFIG_DIR: config },
+  env: { ...process.env, PATH: `${gitBin}:${process.env.PATH}`, NOA_GUI_PORT: String(port), NOA_GUI_INSECURE: "1", CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config },
   stdout: "ignore",
   stderr: "inherit",
 })
