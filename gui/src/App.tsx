@@ -373,7 +373,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // Once on startup with a fresh (unresumed) session, align the workspace cwd (and the latest Personal chat) with the saved appMode.
   useEffect(() => {
     if (startupAlignedRef.current || !personalProject) return
-    if (session.resume) {
+    if (session.resume || state.turns.length > 0 || state.busy) {
       startupAlignedRef.current = true
       return
     }
@@ -394,7 +394,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     } else {
       setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
     }
-  }, [personalProject, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects])
+  }, [personalProject, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects, state.turns.length, state.busy])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -1215,6 +1215,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   })
   async function sendComposer(content: UserContent) {
+    startupAlignedRef.current = true
     const steer = state.busy && settings.composer.followUpMode === "steer"
     if (queueEditId) {
       if (!await updateQueued(queueEditId, content)) return false

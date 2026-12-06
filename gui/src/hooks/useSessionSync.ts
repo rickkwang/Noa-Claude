@@ -6,6 +6,7 @@ import { removeStorage } from "../lib/storage"
 
 const SESSION_LIST_LIMIT = 200
 const SESSION_REQUEST_TIMEOUT = 8000
+const EXPECTED_UPDATE_TTL_MS = 5000
 const RUN_ONLY = Symbol("run-only session")
 
 type SidebarSession = SessionSummary & { [RUN_ONLY]?: true }
@@ -15,11 +16,55 @@ export function isRunOnlySession(session: SidebarSession): boolean {
 }
 type SessionRun = { cwd: string; sessionId?: string; title?: string; coordinator?: boolean; busy: boolean; waiting: boolean; waitingFor?: string; queued: number }
 
-interface SessionTarget {
+export interface SessionTarget {
   cwd: string
   resume?: string
   runtimeId: string
   key: number
+}
+
+export interface SeenSessionUpdate {
+  updatedAt: number
+  title: string
+  summary?: string
+}
+
+// Reloading a session started as a new chat must carry its assigned sessionId into `resume`;
+// otherwise incrementing `key` reconnects with `resume: undefined` and opens a fresh empty chat.
+export function reloadSessionTarget(
+  current: SessionTarget,
+  active: { id?: string; runtimeId: string },
+): SessionTarget {
+  if (current.runtimeId !== active.runtimeId) return current
+  const resume = current.resume ?? active.id
+  if (!resume) return current
+  return { ...current, resume, key: current.key + 1 }
+}
+
+export function shouldReloadForSessionUpdate({
+  previous,
+  next,
+  expectedUntil,
+  now,
+  locallyBusy,
+}: {
+  previous: SeenSessionUpdate | undefined
+  next: SeenSessionUpdate
+  expectedUntil: number | undefined
+  now: number
+  locallyBusy: boolean
+}): { reload: boolean; clearExpected: boolean } {
+  if (!previous || previous.updatedAt === next.updatedAt) {
+    return { reload: false, clearExpected: expectedUntil !== undefined && now > expectedUntil }
+  }
+  const expected = expectedUntil !== undefined && now <= expectedUntil
+  // Async ai-title generation (or an external rename) only changes the title; the sidebar and topbar
+  // already pick it up from sessionsByProject without tearing down the live WebSocket.
+  const titleOnly = previous.title !== next.title && previous.summary === next.summary
+  return {
+    reload: !expected && !locallyBusy && !titleOnly,
+    clearExpected: true,
+  }
 }
 
 function sessionUpdateKey(cwd: string, id: string): string {
@@ -67,20 +112,25 @@ export function useSessionSync({
   connectionRef.current = state.connection
   const runsRef = useRef<SessionRun[]>([])
   const refreshNowRef = useRef<(() => void) | undefined>(undefined)
-  const seenSessionUpdatesRef = useRef(new Map<string, number>())
+  const seenSessionUpdatesRef = useRef(new Map<string, SeenSessionUpdate>())
   const pendingSessionReloadRef = useRef<string | undefined>(undefined)
   const localBusySessionRef = useRef<string | undefined>(undefined)
-  const expectedSessionUpdatesRef = useRef(new Set(session.resume ? [sessionUpdateKey(session.cwd, session.resume)] : []))
+  const expectedSessionUpdatesRef = useRef(
+    new Map<string, number>(session.resume ? [[sessionUpdateKey(session.cwd, session.resume), Date.now() + EXPECTED_UPDATE_TTL_MS]] : []),
+  )
+  const markExpectedUpdate = (key: string, ttlMs = EXPECTED_UPDATE_TTL_MS) => {
+    expectedSessionUpdatesRef.current.set(key, Number.isFinite(ttlMs) ? Date.now() + ttlMs : Infinity)
+  }
   const seedSessionUpdate = (dir: string, id: string) => {
     const key = sessionUpdateKey(dir, id)
     for (const [path, items] of Object.entries(sessionsByProject)) {
       const summary = items.find((item) => !item[RUN_ONLY] && item.id === id && (item.cwd ?? path) === dir)
       if (!summary) continue
-      seenSessionUpdatesRef.current.set(key, summary.updatedAt)
+      seenSessionUpdatesRef.current.set(key, { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary })
       expectedSessionUpdatesRef.current.delete(key)
       return
     }
-    expectedSessionUpdatesRef.current.add(key)
+    markExpectedUpdate(key)
   }
 
   useEffect(() => {
@@ -176,13 +226,21 @@ export function useSessionSync({
       if (summary) {
         const key = sessionUpdateKey(active.cwd, summary.id)
         const previous = seenSessionUpdatesRef.current.get(key)
-        seenSessionUpdatesRef.current.set(key, summary.updatedAt)
-        const expected = expectedSessionUpdatesRef.current.delete(key)
-        if (previous !== undefined && previous !== summary.updatedAt && !expected && localBusySessionRef.current !== key && !busyRef.current) {
+        const next: SeenSessionUpdate = { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary }
+        seenSessionUpdatesRef.current.set(key, next)
+        const { reload, clearExpected } = shouldReloadForSessionUpdate({
+          previous,
+          next,
+          expectedUntil: expectedSessionUpdatesRef.current.get(key),
+          now: Date.now(),
+          locallyBusy: localBusySessionRef.current === key || busyRef.current,
+        })
+        if (clearExpected) expectedSessionUpdatesRef.current.delete(key)
+        if (reload) {
           if (connectionRef.current === "ready") {
             pendingSessionReloadRef.current = undefined
-            expectedSessionUpdatesRef.current.add(key)
-            setSession((current) => current.runtimeId === active.runtimeId ? { ...current, key: current.key + 1 } : current)
+            markExpectedUpdate(key)
+            setSession((current) => reloadSessionTarget(current, active))
           } else {
             pendingSessionReloadRef.current = key
           }
@@ -245,7 +303,7 @@ export function useSessionSync({
     if (active.id) {
       const key = sessionUpdateKey(active.cwd, active.id)
       localBusySessionRef.current = undefined
-      expectedSessionUpdatesRef.current.add(key)
+      markExpectedUpdate(key)
     }
     setRefreshTick((n) => n + 1)
   }, [state.result])
@@ -258,8 +316,9 @@ export function useSessionSync({
     const key = pendingSessionReloadRef.current
     if (!key || key !== activeSessionKey || state.connection !== "ready" || state.busy) return
     pendingSessionReloadRef.current = undefined
-    expectedSessionUpdatesRef.current.add(key)
-    setSession((current) => ({ ...current, key: current.key + 1 }))
+    markExpectedUpdate(key)
+    const active = activeSessionRef.current
+    setSession((current) => reloadSessionTarget(current, active))
   }, [activeSessionKey, state.busy, state.connection])
 
   return {
@@ -279,7 +338,7 @@ export function useSessionSync({
       if (active.id) localBusySessionRef.current = sessionUpdateKey(active.cwd, active.id)
     },
     expectSessionUpdate: (cwd: string, id: string) => {
-      expectedSessionUpdatesRef.current.add(sessionUpdateKey(cwd, id))
+      markExpectedUpdate(sessionUpdateKey(cwd, id), Infinity)
     },
   }
 }
