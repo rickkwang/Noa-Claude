@@ -286,7 +286,7 @@ async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction):
   }, null, 2)
 }
 
-async function searchHackerNews(args: Record<string, unknown>): Promise<string> {
+async function searchHackerNews(args: Record<string, unknown>, approve: ApproveAction): Promise<string> {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   const kind = args.kind === "recent" || args.kind === "top" || args.kind === "front_page"
     ? args.kind
@@ -296,6 +296,8 @@ async function searchHackerNews(args: Record<string, unknown>): Promise<string> 
 
   const endpoint = kind === "recent" ? "search_by_date" : "search"
   const url = new URL(`https://hn.algolia.com/api/v1/${endpoint}`)
+  // A query can carry private context out, so it asks like any other web read; the bare front page sends nothing of the user's.
+  if (query) await approve("Search Hacker News?", { query }, { readOnly: true, webReadOrigin: url.origin })
   url.searchParams.set("hitsPerPage", String(limit))
   url.searchParams.set("tags", kind === "front_page" ? "front_page" : "story")
   if (query) url.searchParams.set("query", query)
@@ -354,7 +356,7 @@ export function initPersonalFeeds(): void {
             const text = name === "fetch_feed"
               ? await fetchFeed(args, approve)
               : name === "search_hn"
-                ? await searchHackerNews(args)
+                ? await searchHackerNews(args, approve)
                 : (() => { throw new Error(`Unknown feed tool: ${name}`) })()
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }
           } catch (error) {
