@@ -47,10 +47,6 @@ export type SubagentContext = {
   /** Whether this invocation is the initial spawn or a subsequent resume
    *  via SendMessage. Undefined when invokingRequestId is absent. */
   invocationKind?: 'spawn' | 'resume'
-  /** Mutable flag: has this invocation's edge been emitted to telemetry yet?
-   *  Reset to false on each spawn/resume; flipped true by
-   *  consumeInvokingRequestId() on the first terminal API event. */
-  invocationEmitted?: boolean
   /** Spawn depth: 0 = main-thread-equivalent, 1 = started by the main thread,
    *  2 = started by a depth-1 subagent. Undefined means unknown (e.g. legacy
    *  metadata), and nextSubagentDepth() then refuses to nest from it. */
@@ -84,8 +80,6 @@ export type TeammateAgentContext = {
   invokingRequestId?: string
   /** See SubagentContext.invocationKind. */
   invocationKind?: 'spawn' | 'resume'
-  /** Mutable flag: see SubagentContext.invocationEmitted. */
-  invocationEmitted?: boolean
 }
 
 /**
@@ -152,31 +146,4 @@ export function getSubagentLogName():
   return (
     context.isBuiltIn ? context.subagentName : 'user-defined'
   ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-}
-
-/**
- * Get the invoking request_id for the current agent context — once per
- * invocation. Returns the id on the first call after a spawn/resume, then
- * undefined until the next boundary. Also undefined on the main thread or
- * when the spawn path had no request_id.
- *
- * Sparse edge semantics: invokingRequestId appears on exactly one
- * tengu_api_success/error per invocation, so a non-NULL value downstream
- * marks a spawn/resume boundary.
- */
-export function consumeInvokingRequestId():
-  | {
-      invokingRequestId: string
-      invocationKind: 'spawn' | 'resume' | undefined
-    }
-  | undefined {
-  const context = getAgentContext()
-  if (!context?.invokingRequestId || context.invocationEmitted) {
-    return undefined
-  }
-  context.invocationEmitted = true
-  return {
-    invokingRequestId: context.invokingRequestId,
-    invocationKind: context.invocationKind,
-  }
 }

@@ -4,7 +4,6 @@ import {
   getSdkBetas,
   getSessionId,
   isLongContext1mCreditsBlocked,
-  markPostCompaction,
 } from '../../bootstrap/state.js'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { ToolUseContext } from '../../Tool.js'
@@ -1100,7 +1099,6 @@ function compactRouted(
       ).then(
         result => {
           runPostCompactCleanup(querySource)
-          markPostCompaction()
           return { kind: 'compacted' as const, result }
         },
         error => {
@@ -1429,7 +1427,6 @@ export async function autoCompactIfNeeded(
         if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
           notifyCompaction(querySource ?? 'compact', toolUseContext.agentId)
         }
-        markPostCompaction()
         return {
           wasCompacted: true,
           compactionResult,

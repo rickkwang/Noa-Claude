@@ -4,10 +4,6 @@ import type {
   ToolResultBlockParam,
   ToolUseBlock,
 } from '@anthropic-ai/sdk/resources/index.mjs'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-  sanitizeToolNameForAnalytics,
-} from 'src/services/analytics/metadata.js'
 import { addToToolDuration, getStatsStore } from '../../bootstrap/state.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import {
@@ -229,15 +225,6 @@ function getMcpServerBaseUrlFromToolName(
   return getLoggingSafeMcpBaseUrl(serverConnection.config)
 }
 
-function sanitizeUnknownToolNameForAnalytics(
-  toolName: unknown,
-): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS {
-  if (typeof toolName !== 'string') {
-    return 'malformed_tool_name' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-  }
-  return sanitizeToolNameForAnalytics(toolName)
-}
-
 export async function* runToolUse(
   toolUse: ToolUseBlock,
   assistantMessage: AssistantMessage,
@@ -272,7 +259,6 @@ export async function* runToolUse(
 
   // Check if the tool exists
   if (!tool) {
-    const sanitizedToolName = sanitizeUnknownToolNameForAnalytics(toolName)
     const toolNameForMessage = formatToolNameForError(toolName)
     logForDebugging(`Unknown tool ${toolNameForMessage}: ${toolUse.id}`)
     const unknownToolError = formatUnknownToolError(
@@ -819,8 +805,6 @@ async function checkPermissionsAndCallTool(
     processedInput = permissionDecision.updatedInput
   }
 
-  const decisionInfo = toolUseContext.toolDecisions?.get(toolUseID)
-
   const startTime = Date.now()
 
   startSessionActivity('tool_exec')
@@ -1221,9 +1205,5 @@ async function checkPermissionsAndCallTool(
     ]
   } finally {
     stopSessionActivity('tool_exec')
-    // Clean up decision info after logging
-    if (decisionInfo) {
-      toolUseContext.toolDecisions?.delete(toolUseID)
-    }
   }
 }

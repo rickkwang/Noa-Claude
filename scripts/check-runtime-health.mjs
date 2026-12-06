@@ -10,7 +10,6 @@ import {
   _createTurnScopedCanUseToolForTesting,
 } from '../src/QueryEngine.ts';
 import {
-  consumePostCompaction,
   getIsInteractive,
   getSessionId,
   isSessionPersistenceDisabled,
@@ -664,11 +663,6 @@ async function checkCompactUtilities() {
   } finally {
     rmSync(runtimeDir, { recursive: true, force: true });
   }
-
-  assert(
-    consumePostCompaction() === false,
-    'post-compaction flag should not be spuriously set during helper checks',
-  );
 }
 
 function writeSettings(dir, settings) {

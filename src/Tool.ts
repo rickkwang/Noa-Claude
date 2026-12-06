@@ -289,14 +289,6 @@ export type ToolUseContext = {
   globLimits?: {
     maxResults?: number
   }
-  toolDecisions?: Map<
-    string,
-    {
-      source: string
-      decision: 'accept' | 'reject'
-      timestamp: number
-    }
-  >
   queryTracking?: QueryChainTracking
   /** Callback factory for requesting interactive prompts from the user.
    * Returns a prompt callback bound to the given source name.

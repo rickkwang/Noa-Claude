@@ -389,7 +389,6 @@ async function resumeAgentBackgroundInner({
     isBuiltIn: isBuiltInAgent(selectedAgent),
     invokingRequestId,
     invocationKind: 'resume' as const,
-    invocationEmitted: false,
   }
 
   const resumedCwd = resumedWorktreePath ?? getCwd()

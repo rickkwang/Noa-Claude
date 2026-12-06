@@ -10,7 +10,6 @@ const sessionTranscriptModule = feature('KAIROS')
   : null
 
 import { APIUserAbortError } from '@anthropic-ai/sdk'
-import { markPostCompaction } from 'src/bootstrap/state.js'
 import { getInvokedSkillsForAgent } from '../../bootstrap/state.js'
 import { getAgentContext } from '../../utils/agentContext.js'
 import type { QuerySource } from '../../constants/querySource.js'
@@ -97,7 +96,6 @@ import {
   extractDiscoveredToolNames,
   isToolSearchEnabled,
 } from '../../utils/toolSearch.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import {
   getMaxOutputTokensForModel,
   queryModelWithStreaming,
@@ -1152,10 +1150,6 @@ export async function compactConversation(
     // Extract compaction API usage metrics
     const compactionUsage = getTokenUsage(summaryResponse)
 
-    const querySourceForEvent =
-      recompactionInfo?.querySource ?? context.options.querySource ?? 'unknown'
-
-
     // Reset cache read baseline so the post-compact drop isn't flagged as a break
     if (feature('PROMPT_CACHE_BREAK_DETECTION')) {
       notifyCompaction(
@@ -1163,7 +1157,6 @@ export async function compactConversation(
         context.agentId,
       )
     }
-    markPostCompaction()
 
     // Re-append session metadata (custom title, tag) so it stays within
     // the 64KB tail window that readLiteMetadata reads for --resume display.
@@ -1343,13 +1336,6 @@ export async function partialCompactConversation(
     let summaryRequest = buildSummaryRequest()
     let triedSummaryFormatRetry = false
     let headTruncated = false
-
-    const failureMetadata = () => ({
-      preCompactTokenCount,
-      direction:
-        direction as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      messagesSummarized: messagesToSummarize.length,
-    })
 
     // 'up_to' prefix hits cache directly; 'from' sends all (tail wouldn't cache).
     // PTL retry breaks the cache prefix but unblocks the user.
@@ -1567,7 +1553,6 @@ export async function partialCompactConversation(
         context.agentId,
       )
     }
-    markPostCompaction()
 
     // Re-append session metadata (custom title, tag) so it stays within
     // the 64KB tail window that readLiteMetadata reads for --resume display.

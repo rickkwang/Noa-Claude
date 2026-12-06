@@ -46,8 +46,8 @@ Same name, two different surfaces. Pick by whether the model still works.
 
 `noa doctor` (terminal subcommand) prints a plain-text report and exits
 (`src/utils/doctorTextReport.ts`): installation type/path/version, platform,
-invoked binary vs `installMethod`, ripgrep state, invalid settings files, update
-permissions and channel, env-var validation, version locks, MCP config parse
+invoked binary, ripgrep state, auto-update status and channel, invalid settings
+files, env-var validation, MCP config parse
 errors, agent-definition parse errors, plugin load errors, keybinding warnings,
 sandbox dependencies, CLAUDE.md and agent-description context cost, unreachable
 permission rules — then a summary line stating the issue count. No model, no

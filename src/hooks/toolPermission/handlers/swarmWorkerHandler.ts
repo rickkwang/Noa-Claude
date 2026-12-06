@@ -101,7 +101,6 @@ async function handleSwarmWorkerPermission(
               finalInput,
               permissionUpdates,
               feedback,
-              undefined,
               contentBlocks,
             ),
           )
@@ -109,11 +108,6 @@ async function handleSwarmWorkerPermission(
         onReject(feedback?: string, contentBlocks?: ContentBlockParam[]) {
           if (!claim()) return
           clearPendingRequest()
-
-          ctx.logDecision({
-            decision: 'reject',
-            source: { type: 'user_reject', hasFeedback: !!feedback },
-          })
 
           resolveOnce(ctx.cancelAndAbort(feedback, undefined, contentBlocks))
         },
@@ -139,7 +133,6 @@ async function handleSwarmWorkerPermission(
         () => {
           if (!claim()) return
           clearPendingRequest()
-          ctx.logCancelled()
           resolveOnce(ctx.cancelAndAbort(undefined, true))
         },
         { once: true },

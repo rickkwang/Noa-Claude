@@ -510,7 +510,6 @@
     "src/hooks/toolPermission/handlers/coordinatorHandler.ts",
     "src/hooks/toolPermission/handlers/interactiveHandler.ts",
     "src/hooks/toolPermission/handlers/swarmWorkerHandler.ts",
-    "src/hooks/toolPermission/permissionLogging.ts",
     "src/hooks/unifiedSuggestions.ts",
     "src/hooks/useAfterFirstRender.ts",
     "src/hooks/useApiKeyVerification.ts",

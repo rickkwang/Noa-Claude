@@ -5,7 +5,6 @@ import uniqBy from 'lodash-es/uniqBy.js'
 import { dirname } from 'path'
 import { getProjectRoot } from 'src/bootstrap/state.js'
 import {
-  builtInCommandNames,
   findCommand,
   getCommands,
   type PromptCommand,
@@ -29,10 +28,6 @@ import type {
 import { logForDebugging } from 'src/utils/debug.js'
 import type { PermissionDecision } from 'src/utils/permissions/PermissionResult.js'
 import { getRuleByContentsForTool } from 'src/utils/permissions/permissions.js'
-import {
-  isOfficialMarketplaceName,
-  parsePluginIdentifier,
-} from 'src/utils/plugins/pluginIdentifier.js'
 import { z } from 'zod/v4'
 import {
   addInvokedSkill,
@@ -42,7 +37,6 @@ import {
 } from '../../bootstrap/state.js'
 import { COMMAND_MESSAGE_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { getAgentContext } from '../../utils/agentContext.js'
 import { AbortError, errorMessage } from '../../utils/errors.js'
 import {
   extractResultText,
@@ -155,18 +149,6 @@ async function executeForkedSkill(
 ): Promise<ToolResult<Output>> {
   const startTime = Date.now()
   const agentId = createAgentId()
-  const isBuiltIn = builtInCommandNames().has(commandName)
-  const isOfficialSkill = isOfficialMarketplaceSkill(command)
-  const isBundled = command.source === 'bundled'
-  const forkedSanitizedName =
-    isBuiltIn || isBundled || isOfficialSkill ? commandName : 'custom'
-
-  const pluginMarketplace = command.pluginInfo
-    ? parsePluginIdentifier(command.pluginInfo.repository).marketplace
-    : undefined
-  const queryDepth = context.queryTracking?.depth ?? 0
-  const parentAgentId = getAgentContext()?.agentId
-
   const background = shouldRunSkillInBackground(command, context)
   const { forkContext, baseAgent, promptMessages, skillContent } =
     await prepareForkedCommandContext(command, args || '', context, background)
@@ -649,20 +631,6 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
     const model = processedCommand.model
     const effort = command?.type === 'prompt' ? command.effort : undefined
 
-    const isBuiltIn = builtInCommandNames().has(commandName)
-    const isBundled = command?.type === 'prompt' && command.source === 'bundled'
-    const isOfficialSkill =
-      command?.type === 'prompt' && isOfficialMarketplaceSkill(command)
-    const sanitizedCommandName =
-      isBuiltIn || isBundled || isOfficialSkill ? commandName : 'custom'
-
-    const pluginMarketplace =
-      command?.type === 'prompt' && command.pluginInfo
-        ? parsePluginIdentifier(command.pluginInfo.repository).marketplace
-        : undefined
-    const queryDepth = context.queryTracking?.depth ?? 0
-    const parentAgentId = getAgentContext()?.agentId
-
     // Get the tool use ID from the parent message for linking newMessages
     const toolUseID = getToolUseIDFromParentMessage(
       parentMessage,
@@ -870,26 +838,4 @@ function skillHasOnlySafeProperties(command: Command): boolean {
     return false
   }
   return true
-}
-
-function isOfficialMarketplaceSkill(command: PromptCommand): boolean {
-  if (command.source !== 'plugin' || !command.pluginInfo?.repository) {
-    return false
-  }
-  return isOfficialMarketplaceName(
-    parsePluginIdentifier(command.pluginInfo.repository).marketplace,
-  )
-}
-
-/**
- * Extract URL scheme for telemetry. Defaults to 'gs' for unrecognized schemes
- * since the AKI backend is the only production path and the loader throws on
- * unknown schemes before we reach telemetry anyway.
- */
-function extractUrlScheme(url: string): 'gs' | 'http' | 'https' | 's3' {
-  if (url.startsWith('gs://')) return 'gs'
-  if (url.startsWith('https://')) return 'https'
-  if (url.startsWith('http://')) return 'http'
-  if (url.startsWith('s3://')) return 's3'
-  return 'gs'
 }

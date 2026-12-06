@@ -921,7 +921,6 @@ export async function runInProcessTeammate(
     agentType: 'teammate',
     invokingRequestId,
     invocationKind: 'spawn',
-    invocationEmitted: false,
   }
 
   // Build system prompt based on systemPromptMode

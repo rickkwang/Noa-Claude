@@ -289,10 +289,6 @@ type State = {
     querySource: string
     promptTokens: number
   } | null
-  // Set to true after compaction (auto or manual /compact). Consumed by
-  // logAPISuccess to tag the first post-compaction API call so we can
-  // distinguish compaction-induced cache misses from TTL expiry.
-  pendingPostCompaction: boolean
 }
 
 // ALSO HERE - THINK THRICE BEFORE MODIFYING
@@ -439,7 +435,6 @@ function getInitialState(): State {
     lastMainRequestId: undefined,
     lastApiCompletionTimestamp: null,
     lastMainThreadCacheState: null,
-    pendingPostCompaction: false,
   }
 
   return state
@@ -867,20 +862,6 @@ export function setLastMainThreadCacheState(
   cacheState: NonNullable<ReturnType<typeof getLastMainThreadCacheState>>,
 ): void {
   STATE.lastMainThreadCacheState = cacheState
-}
-
-/** Mark that a compaction just occurred. The next API success event will
- *  include isPostCompaction=true, then the flag auto-resets. */
-export function markPostCompaction(): void {
-  STATE.pendingPostCompaction = true
-}
-
-/** Consume the post-compaction flag. Returns true once after compaction,
- *  then returns false until the next compaction. */
-export function consumePostCompaction(): boolean {
-  const was = STATE.pendingPostCompaction
-  STATE.pendingPostCompaction = false
-  return was
 }
 
 export function getLastInteractionTime(): number {

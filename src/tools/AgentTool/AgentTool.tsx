@@ -804,7 +804,6 @@ export const AgentTool = buildTool({
         isBuiltIn: isBuiltInAgent(selectedAgent),
         invokingRequestId: assistantMessage?.requestId,
         invocationKind: 'spawn' as const,
-        invocationEmitted: false,
         depth: spawnDepth
       };
 
@@ -861,7 +860,6 @@ export const AgentTool = buildTool({
         isBuiltIn: isBuiltInAgent(selectedAgent),
         invokingRequestId: assistantMessage?.requestId,
         invocationKind: 'spawn' as const,
-        invocationEmitted: false,
         depth: spawnDepth
       };
 

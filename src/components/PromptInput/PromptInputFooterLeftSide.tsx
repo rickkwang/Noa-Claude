@@ -69,7 +69,6 @@ type Props = {
   showMemoryTypeSelector?: boolean;
   tasksSelected: boolean;
   teamsSelected: boolean;
-  tmuxSelected: boolean;
   teammateFooterIndex?: number;
   isPasting?: boolean;
   isPasteExpandable?: boolean;
@@ -146,7 +145,6 @@ export function PromptInputFooterLeftSide(t0) {
     isLoading,
     tasksSelected,
     teamsSelected,
-    tmuxSelected,
     teammateFooterIndex,
     isPasting,
     isPasteExpandable,
@@ -219,8 +217,8 @@ export function PromptInputFooterLeftSide(t0) {
   }
   const t4 = !suppressHint && !showVim;
   let t5;
-  if ($[29] !== showAgentsHint || $[15] !== isLoading || $[16] !== mode || $[17] !== onOpenTasksDialog || $[18] !== t4 || $[19] !== tasksSelected || $[20] !== teammateFooterIndex || $[21] !== teamsSelected || $[22] !== tmuxSelected || $[23] !== toolPermissionContext) {
-    t5 = <ModeIndicator mode={mode} toolPermissionContext={toolPermissionContext} showHint={t4} showAgentsHint={showAgentsHint} isLoading={isLoading} tasksSelected={tasksSelected} teamsSelected={teamsSelected} teammateFooterIndex={teammateFooterIndex} tmuxSelected={tmuxSelected} onOpenTasksDialog={onOpenTasksDialog} />;
+  if ($[29] !== showAgentsHint || $[15] !== isLoading || $[16] !== mode || $[17] !== onOpenTasksDialog || $[18] !== t4 || $[19] !== tasksSelected || $[20] !== teammateFooterIndex || $[21] !== teamsSelected || $[23] !== toolPermissionContext) {
+    t5 = <ModeIndicator mode={mode} toolPermissionContext={toolPermissionContext} showHint={t4} showAgentsHint={showAgentsHint} isLoading={isLoading} tasksSelected={tasksSelected} teamsSelected={teamsSelected} teammateFooterIndex={teammateFooterIndex} onOpenTasksDialog={onOpenTasksDialog} />;
     $[29] = showAgentsHint;
     $[15] = isLoading;
     $[16] = mode;
@@ -229,7 +227,6 @@ export function PromptInputFooterLeftSide(t0) {
     $[19] = tasksSelected;
     $[20] = teammateFooterIndex;
     $[21] = teamsSelected;
-    $[22] = tmuxSelected;
     $[23] = toolPermissionContext;
     $[24] = t5;
   } else {
@@ -255,7 +252,6 @@ type ModeIndicatorProps = {
   isLoading: boolean;
   tasksSelected: boolean;
   teamsSelected: boolean;
-  tmuxSelected: boolean;
   teammateFooterIndex?: number;
   onOpenTasksDialog?: (taskId?: string) => void;
 };
@@ -267,7 +263,6 @@ function ModeIndicator({
   isLoading,
   tasksSelected,
   teamsSelected,
-  tmuxSelected,
   teammateFooterIndex,
   onOpenTasksDialog
 }: ModeIndicatorProps): React.ReactNode {
@@ -305,7 +300,6 @@ function ModeIndicator({
       };
     });
   }, [prStatus.number, prStatus.url, prStatus.reviewState, setAppState]);
-  const hasTmuxSession = useAppState(s_4 => false);
   const nextTickAt = useSyncExternalStore(proactiveModule?.subscribeToProactiveChanges ?? NO_OP_SUBSCRIBE, proactiveModule?.getNextTickAt ?? NULL, NULL);
   // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const voiceEnabled = feature('VOICE_MODE') ? useVoiceEnabled() : false;

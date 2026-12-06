@@ -344,7 +344,7 @@ export type SubagentContextOverrides = {
  * - abortController: new controller linked to parent (parent abort propagates)
  * - getAppState: wrapped to set shouldAvoidPermissionPrompts
  * - All mutation callbacks (setAppState, etc.): no-op
- * - Fresh collections: nestedMemoryAttachmentTriggers, toolDecisions
+ * - Fresh collections: nestedMemoryAttachmentTriggers
  *
  * Callers can:
  * - Override specific fields via the overrides parameter
@@ -418,7 +418,6 @@ export function createSubagentContext(
     // Per-subagent: tracks skills surfaced by discovery for was_discovered telemetry (SkillTool.ts:116)
     discoveredSkillNames: new Set<string>(),
     forkedSkillChain: parentContext.forkedSkillChain,
-    toolDecisions: undefined,
     // Budget decisions: override > clone of parent > undefined (feature off).
     //
     // Clone by default (not fresh): cache-sharing forks process parent

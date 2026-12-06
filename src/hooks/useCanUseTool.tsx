@@ -4,8 +4,6 @@ import { feature } from 'bun:bundle';
 import { APIUserAbortError } from '@anthropic-ai/sdk';
 import * as React from 'react';
 import { useCallback } from 'react';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js';
-import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js';
 import type { ToolUseConfirm } from '../components/permissions/PermissionRequest.js';
 import { Text } from '../ink.js';
 import type { ToolPermissionContext, Tool as ToolType, ToolUseContext } from '../Tool.js';
@@ -24,7 +22,6 @@ import { handleCoordinatorPermission } from './toolPermission/handlers/coordinat
 import { handleInteractivePermission } from './toolPermission/handlers/interactiveHandler.js';
 import { handleSwarmWorkerPermission } from './toolPermission/handlers/swarmWorkerHandler.js';
 import { createPermissionContext, createPermissionQueueOps } from './toolPermission/PermissionContext.js';
-import { logPermissionDecision } from './toolPermission/permissionLogging.js';
 export type CanUseToolFn<Input extends Record<string, unknown> = Record<string, unknown>> = (tool: ToolType, input: Input, toolUseContext: ToolUseContext, assistantMessage: AssistantMessage, toolUseID: string, forceDecision?: PermissionDecision<Input>) => Promise<PermissionDecision<Input>>;
 function useCanUseTool(setToolUseConfirmQueue, setToolPermissionContext) {
   const $ = _c(3);
@@ -44,10 +41,6 @@ function useCanUseTool(setToolUseConfirmQueue, setToolPermissionContext) {
           if (feature("AUTO_MODE") && result.decisionReason?.type === "classifier" && result.decisionReason.classifier === "auto-mode") {
             setYoloClassifierApproval(toolUseID, result.decisionReason.reason);
           }
-          ctx.logDecision({
-            decision: "accept",
-            source: "config"
-          });
           resolve(ctx.buildAllow(result.updatedInput ?? input, {
             decisionReason: result.decisionReason
           }));
@@ -65,16 +58,6 @@ function useCanUseTool(setToolUseConfirmQueue, setToolPermissionContext) {
         switch (result.behavior) {
           case "deny":
             {
-              logPermissionDecision({
-                tool,
-                input,
-                toolUseContext,
-                messageId: ctx.messageId,
-                toolUseID
-              }, {
-                decision: "reject",
-                source: "config"
-              });
               if (feature("AUTO_MODE") && result.decisionReason?.type === "classifier" && result.decisionReason.classifier === "auto-mode") {
                 recordAutoModeDenial({
                   toolName: tool.name,
@@ -141,12 +124,6 @@ function useCanUseTool(setToolUseConfirmQueue, setToolPermissionContext) {
                     if (matchedRule) {
                       setClassifierApproval(toolUseID, matchedRule);
                     }
-                    ctx.logDecision({
-                      decision: "accept",
-                      source: {
-                        type: "classifier"
-                      }
-                    });
                     resolve(ctx.buildAllow(result.updatedInput ?? input as Record<string, unknown>, {
                       decisionReason: {
                         type: "classifier" as const,
@@ -171,7 +148,6 @@ function useCanUseTool(setToolUseConfirmQueue, setToolPermissionContext) {
       }).catch(error => {
         if (error instanceof AbortError || error instanceof APIUserAbortError) {
           logForDebugging(`Permission check threw ${error.constructor.name} for tool=${tool.name}: ${error.message}`);
-          ctx.logCancelled();
           resolve(ctx.cancelAndAbort(undefined, true));
         } else {
           logError(error);

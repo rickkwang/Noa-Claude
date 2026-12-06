@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
-import { sanitizeToolNameForAnalytics } from 'src/services/analytics/metadata.js'
 import type { ToolUseConfirm } from '../../components/permissions/PermissionRequest.js'
 import type {
   ToolPermissionContext,
@@ -34,20 +33,6 @@ import {
   supportsPersistence,
 } from '../../utils/permissions/PermissionUpdate.js'
 import type { PermissionUpdate } from '../../utils/permissions/PermissionUpdateSchema.js'
-import {
-  logPermissionDecision,
-  type PermissionDecisionArgs,
-} from './permissionLogging.js'
-
-type PermissionApprovalSource =
-  | { type: 'hook'; permanent?: boolean }
-  | { type: 'user'; permanent: boolean }
-  | { type: 'classifier' }
-
-type PermissionRejectionSource =
-  | { type: 'hook' }
-  | { type: 'user_abort' }
-  | { type: 'user_reject'; hasFeedback: boolean }
 
 // Generic interface for permission queue operations, decoupled from React.
 // In the REPL, these are backed by React state.
@@ -99,35 +84,12 @@ function createPermissionContext(
   setToolPermissionContext: (context: ToolPermissionContext) => void,
   queueOps?: PermissionQueueOps,
 ) {
-  const messageId = assistantMessage.message.id
   const ctx = {
     tool,
     input,
     toolUseContext,
     assistantMessage,
-    messageId,
     toolUseID,
-    logDecision(
-      args: PermissionDecisionArgs,
-      opts?: {
-        input?: Record<string, unknown>
-        permissionPromptStartTimeMs?: number
-      },
-    ) {
-      logPermissionDecision(
-        {
-          tool,
-          input: opts?.input ?? input,
-          toolUseContext,
-          messageId,
-          toolUseID,
-        },
-        args,
-        opts?.permissionPromptStartTimeMs,
-      )
-    },
-    logCancelled() {
-    },
     async persistPermissions(updates: PermissionUpdate[]) {
       if (updates.length === 0) return false
       persistPermissionUpdates(updates)
@@ -139,7 +101,6 @@ function createPermissionContext(
     },
     resolveIfAborted(resolve: (decision: PermissionDecision) => void) {
       if (!toolUseContext.abortController.signal.aborted) return false
-      this.logCancelled()
       resolve(this.cancelAndAbort(undefined, true))
       return true
     },
@@ -196,11 +157,6 @@ function createPermissionContext(
                 setClassifierApproval(toolUseID, matchedRule)
               }
             }
-            logPermissionDecision(
-              { tool, input, toolUseContext, messageId, toolUseID },
-              { decision: 'accept', source: { type: 'classifier' } },
-              undefined,
-            )
             return {
               behavior: 'allow' as const,
               updatedInput: updatedInput ?? input,
@@ -214,7 +170,6 @@ function createPermissionContext(
       permissionMode: string | undefined,
       suggestions: PermissionUpdate[] | undefined,
       updatedInput?: Record<string, unknown>,
-      permissionPromptStartTimeMs?: number,
       claimInterrupt?: () => boolean,
     ): Promise<PermissionDecision | null> {
       for await (const hookResult of executePermissionRequestHooks(
@@ -233,13 +188,8 @@ function createPermissionContext(
             return await this.handleHookAllow(
               finalInput,
               decision.updatedPermissions ?? [],
-              permissionPromptStartTimeMs,
             )
           } else if (decision.behavior === 'deny') {
-            this.logDecision(
-              { decision: 'reject', source: { type: 'hook' } },
-              { permissionPromptStartTimeMs },
-            )
             if (decision.interrupt && (!claimInterrupt || claimInterrupt())) {
               logForDebugging(
                 `Hook interrupt: tool=${tool.name} hookMessage=${decision.message}`,
@@ -290,19 +240,10 @@ function createPermissionContext(
       updatedInput: Record<string, unknown>,
       permissionUpdates: PermissionUpdate[],
       feedback?: string,
-      permissionPromptStartTimeMs?: number,
       contentBlocks?: ContentBlockParam[],
       decisionReason?: PermissionDecisionReason,
     ): Promise<PermissionAllowDecision> {
-      const acceptedPermanentUpdates =
-        await this.persistPermissions(permissionUpdates)
-      this.logDecision(
-        {
-          decision: 'accept',
-          source: { type: 'user', permanent: acceptedPermanentUpdates },
-        },
-        { input: updatedInput, permissionPromptStartTimeMs },
-      )
+      await this.persistPermissions(permissionUpdates)
       const userModified = tool.inputsEquivalent
         ? !tool.inputsEquivalent(input, updatedInput)
         : false
@@ -317,17 +258,8 @@ function createPermissionContext(
     async handleHookAllow(
       finalInput: Record<string, unknown>,
       permissionUpdates: PermissionUpdate[],
-      permissionPromptStartTimeMs?: number,
     ): Promise<PermissionAllowDecision> {
-      const acceptedPermanentUpdates =
-        await this.persistPermissions(permissionUpdates)
-      this.logDecision(
-        {
-          decision: 'accept',
-          source: { type: 'hook', permanent: acceptedPermanentUpdates },
-        },
-        { input: finalInput, permissionPromptStartTimeMs },
-      )
+      await this.persistPermissions(permissionUpdates)
       return this.buildAllow(finalInput, {
         decisionReason: { type: 'hook', hookName: 'PermissionRequest' },
       })
@@ -379,8 +311,6 @@ function createPermissionQueueOps(
 export { createPermissionContext, createPermissionQueueOps, createResolveOnce }
 export type {
   PermissionContext,
-  PermissionApprovalSource,
   PermissionQueueOps,
-  PermissionRejectionSource,
   ResolveOnce,
 }

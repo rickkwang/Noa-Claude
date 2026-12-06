@@ -69,6 +69,8 @@ try {
     const evaluatorSizes: number[] = []
     globalThis.fetch = (async (...args:any[]) => {
       evaluations++
+      // Native-fetch requests carry a pre-serialized Blob body; read it as text for the assertions below.
+      if (args[1]?.body instanceof Blob) args[1] = { ...args[1], body: await args[1].body.text() }
       if (scenario==='background-starts-during-evaluation') state.tasks.late={id:'late',type:'local_bash',status:'running',isBackgrounded:true,description:'required late work',startTime:Date.now()}
       if (scenario === 'stale') state.goal = createThreadGoal({ objective: 'UNRELATED_GOAL_B', tokenBudget: 10000, now: goal.createdAt + 1 })
       if (['background','background-budget'].includes(scenario)) assert.ok(args[1]?.body.includes('pending shell'),'evaluator did not receive pending work')

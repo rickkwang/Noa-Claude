@@ -104,7 +104,6 @@ import {
   asSystemPrompt,
   type SystemPrompt,
 } from '../../utils/systemPromptType.js'
-import { tokenCountFromLastAPIResponse } from '../../utils/tokens.js'
 import {
   currentLimits,
   extractQuotaStatusFromError,
@@ -233,7 +232,6 @@ import {
   EMPTY_USAGE,
   type GlobalCacheStrategy,
   logAPIError,
-  logAPIQuery,
   logAPISuccessAndDuration,
   type NonNullableUsage,
 } from './logging.js'
@@ -1073,27 +1071,6 @@ export async function* executeNonStreamingRequest(
   return e.value as BetaMessage
 }
 
-/**
- * Extracts the request ID from the most recent assistant message in the
- * conversation. Used to link consecutive API requests in analytics so we can
- * join them for cache-hit-rate analysis and incremental token tracking.
- *
- * Deriving this from the message array (rather than global state) ensures each
- * query chain (main thread, subagent, teammate) tracks its own request chain
- * independently, and rollback/undo naturally updates the value.
- */
-function getPreviousRequestIdFromMessages(
-  messages: Message[],
-): string | undefined {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i]!
-    if (msg.type === 'assistant' && msg.requestId) {
-      return msg.requestId
-    }
-  }
-  return undefined
-}
-
 function isMedia(
   block: BetaContentBlockParam,
 ): block is BetaImageBlockParam | BetaRequestDocumentBlock {
@@ -1216,12 +1193,6 @@ async function* queryModelAttempt(
     )
     return
   }
-
-  // Derive previous request ID from the last assistant message in this query chain.
-  // This is scoped per message array (main thread, subagent, teammate each have their own),
-  // so concurrent agents don't clobber each other's request chain tracking.
-  // Also naturally handles rollback/undo since removed messages won't be in the array.
-  const previousRequestId = getPreviousRequestIdFromMessages(messages)
 
   const resolvedModel =
     getAPIProvider() === 'bedrock' &&
@@ -1583,7 +1554,6 @@ async function* queryModelAttempt(
 
   const startIncludingRetries = Date.now()
   let start = Date.now()
-  let attemptNumber = 0
   let stream: Stream<BetaRawMessageStreamEvent> | undefined = undefined
   let streamRequestId: string | null | undefined = undefined
   let clientRequestId: string | undefined = undefined
@@ -1603,9 +1573,6 @@ async function* queryModelAttempt(
     }
   }
 
-  // Capture the betas sent in the last API request, including the ones that
-  // were dynamically added, so we can log and send it to telemetry.
-  let lastRequestBetas: string[] | undefined
   let sentEffort: EffortLevel | undefined
   let sentPerTurnEffort: EffortLevel | undefined
   const messageThreadRequest = createMessageThreadRequest(options.querySource, options.agentId, options.model)
@@ -1862,7 +1829,6 @@ async function* queryModelAttempt(
       }),
       ...(speed !== undefined && { speed }),
     }, retryContext.model)
-    lastRequestBetas = params.betas ?? []
     const requestEffort = params.output_config?.effort
     sentEffort = typeof requestEffort === 'string' && isEffortLevel(requestEffort) ? requestEffort : undefined
     sentPerTurnEffort = perTurn?.turnEffort
@@ -1870,52 +1836,25 @@ async function* queryModelAttempt(
     return params
   }
 
-  // Compute log scalars synchronously so the fire-and-forget .then() closure
-  // captures only primitives instead of paramsFromContext's full closure scope
-  // (messagesForAPI, system, allTools, betas — the entire request-building
-  // context), which would otherwise be pinned until the promise resolves.
-  // Also retain initialQueryParams to avoid running paramsFromContext twice
+  // Retain initialQueryParams to avoid running paramsFromContext twice
   // on attempt 1 when the retry context matches.
   let initialQueryParams: ReturnType<typeof paramsFromContext> | undefined =
     paramsFromContext({
       model: options.model,
       thinkingConfig,
     })
-  {
-    const logMessagesLength = initialQueryParams.messages.length
-    const logBetas = initialQueryParams.betas ?? []
-    const logThinkingType = initialQueryParams.thinking?.type ?? 'disabled'
-    const logEffortValue = initialQueryParams.output_config?.effort
-    void options.getToolPermissionContext().then(permissionContext => {
-      logAPIQuery({
-        model: options.model,
-        messagesLength: logMessagesLength,
-        betas: logBetas,
-        permissionMode: permissionContext.mode,
-        querySource: options.querySource,
-        queryTracking: options.queryTracking,
-        thinkingType: logThinkingType,
-        effortValue: logEffortValue,
-        fastMode: isFastMode,
-        previousRequestId,
-      })
-    })
-  }
 
   const newMessages: AssistantMessage[] = []
   let ttftMs = 0
   let partialMessage: BetaMessage | undefined = undefined
   const contentBlocks: (BetaContentBlock | ConnectorTextBlock)[] = []
   let usage: NonNullableUsage = EMPTY_USAGE
-  let costUSD = 0
   let stopReason: BetaStopReason | null = null
   let sawMessageStop = false
   let didFallBackToNonStreaming = false
   let fallbackMessage: AssistantMessage | undefined
   let maxOutputTokens = 0
-  let responseHeaders: globalThis.Headers | undefined = undefined
   let research: unknown = undefined
-  let isFastModeRequest = isFastMode // Keep separate state as it may change if falling back
   let isAdvisorInProgress = false
 
   try {
@@ -1929,8 +1868,6 @@ async function* queryModelAttempt(
           source: options.querySource,
         }),
       async (anthropic, attempt, context) => {
-        attemptNumber = attempt
-        isFastModeRequest = context.fastMode ?? false
         start = Date.now()
         // Client has been created by withRetry's getClient() call. This fires
         // once per attempt; on retries the client is usually cached (withRetry
@@ -2343,7 +2280,7 @@ async function* queryModelAttempt(
             }
 
             const costUSDForPart = calculateUSDCost(resolvedModel, usage)
-            costUSD += addToTotalSessionCost(
+            addToTotalSessionCost(
               costUSDForPart,
               usage,
               apiModel,
@@ -2498,8 +2435,6 @@ async function* queryModelAttempt(
       const resp = streamResponse as unknown as Response | undefined
       if (resp) {
         extractQuotaStatusFromHeaders(resp.headers)
-        // Store headers for gateway detection
-        responseHeaders = resp.headers
       }
     } catch (streamingError) {
       messageThreadRequest.invalidate()
@@ -2627,8 +2562,7 @@ async function* queryModelAttempt(
           querySource: options.querySource,
         },
         paramsFromContext,
-        (attempt, _startTime, tokens) => {
-          attemptNumber = attempt
+        (_attempt, _startTime, tokens) => {
           maxOutputTokens = tokens
         },
         params => captureAPIRequest(params, options.querySource),
@@ -2725,8 +2659,7 @@ async function* queryModelAttempt(
             signal,
           },
           paramsFromContext,
-          (attempt, _startTime, tokens) => {
-            attemptNumber = attempt
+          (_attempt, _startTime, tokens) => {
             maxOutputTokens = tokens
           },
           params => captureAPIRequest(params, options.querySource),
@@ -2795,29 +2728,7 @@ async function* queryModelAttempt(
           extractQuotaStatusFromError(error)
         }
 
-        const requestId =
-          streamRequestId ||
-          (error instanceof APIError ? error.requestID : undefined) ||
-          (error instanceof APIError
-            ? (error.error as { request_id?: string })?.request_id
-            : undefined)
-
-        logAPIError({
-          error,
-          model: errorModel,
-          messageCount: messagesForAPI.length,
-          messageTokens: tokenCountFromLastAPIResponse(messagesForAPI),
-          durationMs: Date.now() - start,
-          durationMsIncludingRetries: Date.now() - startIncludingRetries,
-          attempt: attemptNumber,
-          requestId,
-          clientRequestId,
-          didFallBackToNonStreaming,
-          queryTracking: options.queryTracking,
-          querySource: options.querySource,
-          fastMode: isFastModeRequest,
-          previousRequestId,
-        })
+        logAPIError({ error, clientRequestId })
 
         if (error instanceof APIUserAbortError || signal.aborted) {
           releaseStreamResources()
@@ -2850,30 +2761,7 @@ async function* queryModelAttempt(
         extractQuotaStatusFromError(error)
       }
 
-      // Extract requestId from stream, error header, or error body
-      const requestId =
-        streamRequestId ||
-        (error instanceof APIError ? error.requestID : undefined) ||
-        (error instanceof APIError
-          ? (error.error as { request_id?: string })?.request_id
-          : undefined)
-
-      logAPIError({
-        error,
-        model: errorModel,
-        messageCount: messagesForAPI.length,
-        messageTokens: tokenCountFromLastAPIResponse(messagesForAPI),
-        durationMs: Date.now() - start,
-        durationMsIncludingRetries: Date.now() - startIncludingRetries,
-        attempt: attemptNumber,
-        requestId,
-        clientRequestId,
-        didFallBackToNonStreaming,
-        queryTracking: options.queryTracking,
-        querySource: options.querySource,
-        fastMode: isFastModeRequest,
-        previousRequestId,
-      })
+      logAPIError({ error, clientRequestId })
 
       // Don't yield an assistant error message for user aborts
       // The interruption message is handled in query.ts
@@ -2908,7 +2796,7 @@ async function* queryModelAttempt(
       usage = updateUsage(EMPTY_USAGE, fallbackUsage)
       stopReason = fallbackMessage.message.stop_reason
       const fallbackCost = calculateUSDCost(resolvedModel, fallbackUsage)
-      costUSD += addToTotalSessionCost(
+      addToTotalSessionCost(
         fallbackCost,
         fallbackUsage,
         apiModel,
@@ -2930,36 +2818,11 @@ async function* queryModelAttempt(
     setLastMainRequestId(streamRequestId)
   }
 
-  // Precompute scalars so the fire-and-forget .then() closure doesn't pin the
-  // full messagesForAPI array (the entire conversation up to the context window
-  // limit) until getToolPermissionContext() resolves.
-  const logMessageCount = messagesForAPI.length
-  const logMessageTokens = tokenCountFromLastAPIResponse(messagesForAPI)
-  void options.getToolPermissionContext().then(permissionContext => {
-    logAPISuccessAndDuration({
-      model:
-        newMessages[0]?.message.model ?? partialMessage?.model ?? options.model,
-      preNormalizedModel: options.model,
-      usage,
-      start,
-      startIncludingRetries,
-      attempt: attemptNumber,
-      messageCount: logMessageCount,
-      messageTokens: logMessageTokens,
-      requestId: streamRequestId ?? null,
-      stopReason,
-      ttftMs,
-      didFallBackToNonStreaming,
-      querySource: options.querySource,
-      headers: responseHeaders,
-      costUSD,
-      queryTracking: options.queryTracking,
-      permissionMode: permissionContext.mode,
-      globalCacheStrategy,
-      fastMode: isFastModeRequest,
-      previousRequestId,
-      betas: lastRequestBetas,
-    })
+  logAPISuccessAndDuration({
+    start,
+    startIncludingRetries,
+    usage,
+    querySource: options.querySource,
   })
 
   // Defensive: also release on normal completion (no-op if finally already ran).

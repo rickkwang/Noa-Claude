@@ -138,11 +138,6 @@ function handleInteractivePermission(
     onAbort() {
       if (!claim()) return
       channelUnsubscribe?.()
-      ctx.logCancelled()
-      ctx.logDecision(
-        { decision: 'reject', source: { type: 'user_abort' } },
-        { permissionPromptStartTimeMs },
-      )
       resolveOnce(ctx.cancelAndAbort(undefined, true))
     },
     async onAllow(
@@ -160,7 +155,6 @@ function handleInteractivePermission(
           updatedInput,
           permissionUpdates,
           feedback,
-          permissionPromptStartTimeMs,
           contentBlocks,
           result.decisionReason,
         ),
@@ -171,13 +165,6 @@ function handleInteractivePermission(
 
       channelUnsubscribe?.()
 
-      ctx.logDecision(
-        {
-          decision: 'reject',
-          source: { type: 'user_reject', hasFeedback: !!feedback },
-        },
-        { permissionPromptStartTimeMs },
-      )
       resolveOnce(ctx.cancelAndAbort(feedback, undefined, contentBlocks))
     },
     async recheckPermission() {
@@ -193,7 +180,6 @@ function handleInteractivePermission(
         if (!claim()) return
         channelUnsubscribe?.()
         ctx.removeFromQueue()
-        ctx.logDecision({ decision: 'accept', source: 'config' })
         resolveOnce(ctx.buildAllow(freshResult.updatedInput ?? ctx.input))
       }
     },
@@ -204,7 +190,6 @@ function handleInteractivePermission(
     channelUnsubscribe?.()
     clearClassifierChecking(ctx.toolUseID)
     ctx.removeFromQueue()
-    ctx.logCancelled()
     resolveOnce(ctx.cancelAndAbort(undefined, true))
   }
   if (signal.aborted) {
@@ -286,22 +271,8 @@ function handleInteractivePermission(
           ctx.removeFromQueue()
 
           if (response.behavior === 'allow') {
-            ctx.logDecision(
-              {
-                decision: 'accept',
-                source: { type: 'user', permanent: false },
-              },
-              { permissionPromptStartTimeMs },
-            )
             resolveOnce(ctx.buildAllow(displayInput))
           } else {
-            ctx.logDecision(
-              {
-                decision: 'reject',
-                source: { type: 'user_reject', hasFeedback: false },
-              },
-              { permissionPromptStartTimeMs },
-            )
             resolveOnce(
               ctx.cancelAndAbort(`Denied via channel ${response.fromServer}`),
             )
@@ -331,7 +302,6 @@ function handleInteractivePermission(
         currentAppState.toolPermissionContext.mode,
         result.suggestions,
         result.updatedInput,
-        permissionPromptStartTimeMs,
         () => (hookClaimed = claim()),
       )
       if (!hookDecision || (!hookClaimed && !claim())) return
@@ -394,10 +364,6 @@ function handleInteractivePermission(
             }
           }
 
-          ctx.logDecision(
-            { decision: 'accept', source: { type: 'classifier' } },
-            { permissionPromptStartTimeMs },
-          )
           resolveOnce(ctx.buildAllow(ctx.input, { decisionReason }))
 
           // Keep checkmark visible, then remove dialog.
