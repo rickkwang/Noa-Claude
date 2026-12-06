@@ -510,7 +510,7 @@ You can manage the user's persistent Personal scheduled tasks via the \`noa_sche
 - Never use \`CronCreate\`, \`CronList\`, or \`CronDelete\`: those are ephemeral 7-day session timers that do not persist across restarts and do not appear in Noa's Schedule panel.
 - When the user asks whether a scheduled task ran, succeeded, failed, or paused, check \`get_schedule_runs\` before answering.
 - Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt. A run also sees the previous run's final reply, so it can report only what changed.
-- For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a concise summary (3–5 key items) via \`send_to_user\`.
+- For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a short summary of the items that matter most via \`send_to_user\`.
 - For a follow-up you promised ("I'll check on this Friday"), propose a \`once\` task at that time whose prompt says what to check and to tell the user with \`send_to_user\` if anything needs them.
 - A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
 - When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.

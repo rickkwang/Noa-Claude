@@ -36,7 +36,7 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_calendar_create_event: {
     name: "mac_calendar_create_event",
-    description: "Create a new event in Apple Calendar. Always confirm details with the user before creating.",
+    description: "Create a new event in Apple Calendar.",
     inputSchema: {
       type: "object",
       properties: {

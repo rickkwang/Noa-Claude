@@ -157,7 +157,7 @@ You are the coordinator of this project. The user talks to you in the project ch
 const TOOLS = [
   {
     name: "start_session",
-    description: "Start a new thread in this project that works on the prompt in parallel with other threads. Returns its session id.",
+    description: "Start a new thread in this project that works on the prompt in parallel with other threads. Returns its session id. The prompt cannot start with a slash. With worktree true in a folder that is not a Git repository with commits, the thread runs in the project folder instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -170,21 +170,21 @@ const TOOLS = [
   {
     name: "send_message",
     description: "Send a follow-up message to a thread in this project. A busy thread takes it after its current turn.",
-    inputSchema: { type: "object", properties: { session_id: { type: "string", description: "Thread id from list_sessions or start_session." }, message: { type: "string" } }, required: ["session_id", "message"] },
+    inputSchema: { type: "object", properties: { session_id: { type: "string", description: "Thread id from list_sessions or start_session." }, message: { type: "string", description: "The follow-up. The thread receives it as routing context from the coordinator and weighs it against its own conversation." } }, required: ["session_id", "message"] },
   },
   {
     name: "list_sessions",
-    description: "List this project's threads with their status (working, needs input, failed, ready for review, done, resolved), current step or latest result, and pull request.",
+    description: "List this project's threads, most recently updated first, with their status (working, needs input, failed, ready for review, done, resolved), current step or latest result, and pull request. Returns at most 30 threads; an older thread can still be read with get_session by id.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "get_session",
-    description: "Get one thread's status and its latest reply in full.",
+    description: "Get one thread's status and its latest reply. Replies longer than 4000 characters are cut off at that length.",
     inputSchema: { type: "object", properties: { session_id: { type: "string", description: "Thread id from list_sessions or start_session." } }, required: ["session_id"] },
   },
   {
     name: "remind_thread",
-    description: "Set a reminder on a thread: at that time the app tells you so you can bring the thread up again in the project chat. Give in_minutes for a relative time, or at for a clock time. Pass an empty \"at\" to clear it.",
+    description: "Set a reminder on a thread: at that time the app tells you so you can bring the thread up again in the project chat. Give in_minutes for a relative time, or at for a clock time; if both are given, in_minutes wins. The time must be in the future. Calling it with neither, or with an empty \"at\", clears the reminder.",
     inputSchema: {
       type: "object",
       properties: {
@@ -199,7 +199,7 @@ const TOOLS = [
   {
     name: "resolve_thread",
     description: "Mark a thread resolved (its work is done and needs nothing more), or reopen it with resolved false.",
-    inputSchema: { type: "object", properties: { session_id: { type: "string", description: "Thread id from list_sessions or start_session." }, resolved: { type: "boolean" } }, required: ["session_id"] },
+    inputSchema: { type: "object", properties: { session_id: { type: "string", description: "Thread id from list_sessions or start_session." }, resolved: { type: "boolean", description: "false reopens the thread; omitted or true resolves it." } }, required: ["session_id"] },
   },
   {
     name: "stop_session",
