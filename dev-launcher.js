@@ -22,24 +22,40 @@ if (launcherArgs[0] === 'uninstall' || versionOnly) {
   validateLauncherConfiguration(process.argv, resolvedLauncherConfig);
 }
 
-function getFlagValue(argv, flagNames) {
-  const args = argv.slice(2);
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+function extractRootFlagValue(argv, flagNames) {
+  if (argv[2] === 'agents') {
+    return null;
+  }
+  let resolved = null;
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--') break;
+    let matched = false;
     for (const flagName of flagNames) {
       if (arg === flagName) {
-        const next = args[i + 1];
-        return typeof next === 'string' ? next : null;
+        const next = argv[i + 1];
+        if (typeof next === 'string') {
+          argv.splice(i, 2);
+          resolved = next;
+          i -= 1;
+          matched = true;
+        }
+        break;
       }
       if (arg.startsWith(`${flagName}=`)) {
-        return arg.slice(flagName.length + 1);
+        resolved = arg.slice(flagName.length + 1);
+        argv.splice(i, 1);
+        i -= 1;
+        matched = true;
+        break;
       }
     }
+    if (matched) continue;
   }
-  return null;
+  return resolved;
 }
 
-const cwdOverride = getFlagValue(process.argv, ['--cwd', '-C']);
+const cwdOverride = extractRootFlagValue(process.argv, ['--cwd', '-C']);
 if (cwdOverride) {
   try {
     process.chdir(cwdOverride);

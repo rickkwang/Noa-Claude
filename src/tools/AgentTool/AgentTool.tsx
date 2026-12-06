@@ -8,7 +8,6 @@ import { z } from 'zod/v4';
 import { clearInvokedSkillsForAgent, getSdkAgentProgressSummariesEnabled } from '../../bootstrap/state.js';
 import { createChildAbortController } from '../../utils/abortController.js';
 import { enhanceSystemPromptWithEnvDetails, getSystemPrompt } from '../../constants/prompts.js';
-import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js';
 import { startAgentSummarization } from '../../services/AgentSummary/agentSummary.js';
 import { assertCanStartAgent, createActivityDescriptionResolver, createProgressTracker, finishAgentRun, getAgentRunToken, getProgressUpdate, isLocalAgentTask, killOwnedAgents, registerAgentForeground, registerAsyncAgent, unregisterAgentForeground, updateAgentProgress as updateAsyncAgentProgress, updateProgressFromMessage } from '../../tasks/LocalAgentTask/LocalAgentTask.js';
 import { assembleToolPool } from '../../tools.js';
@@ -264,7 +263,7 @@ export const AgentTool = buildTool({
     schema
   }: AgentToolInput, toolUseContext, canUseTool, assistantMessage, onProgress?) {
     const startTime = Date.now();
-    const model = isCoordinatorMode() ? undefined : modelParam;
+    const model = modelParam;
 
     // Get app state for permission mode and agent filtering
     const appState = toolUseContext.getAppState();

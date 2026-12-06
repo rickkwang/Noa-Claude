@@ -10,7 +10,6 @@ import type {
   Message as MessageType,
 } from '../../types/message.js'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
-import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { createUserMessage } from '../../utils/messages.js'
@@ -33,9 +32,6 @@ import type { BuiltInAgentDefinition } from './loadAgentsDir.js'
  * orchestration role and has its own delegation model.
  */
 export function isForkSubagentEnabled(): boolean {
-  // Coordinator mode owns orchestration, so forks are off there (upstream's
-  // gate checks coordinator mode first, before any override).
-  if (isCoordinatorMode()) return false
   // NOA_CLAUDE_FORK_SUBAGENT / CLAUDE_CODE_FORK_SUBAGENT force it either way;
   // otherwise on for interactive sessions only, matching upstream.
   const override = process.env.NOA_CLAUDE_FORK_SUBAGENT ?? process.env.CLAUDE_CODE_FORK_SUBAGENT

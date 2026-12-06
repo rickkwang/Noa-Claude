@@ -15,7 +15,7 @@ import { healAdvisorRefusal } from '../../utils/advisor.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { logError } from 'src/utils/log.js'
 import { createSystemAPIErrorMessage } from 'src/utils/messages.js'
-import { getAPIProviderForStatsig, isDirectFirstParty } from 'src/utils/model/providers.js'
+import { isDirectFirstParty } from 'src/utils/model/providers.js'
 import {
   clearApiKeyHelperCache,
   clearAwsCredentialsCache,

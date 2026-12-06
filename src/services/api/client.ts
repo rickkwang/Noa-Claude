@@ -15,6 +15,7 @@ import { getNoaUserAgent, getUserAgent } from 'src/utils/http.js'
 import { getSmallFastModel } from 'src/utils/model/model.js'
 import {
   getAPIProvider,
+  isDirectFirstParty,
   isFirstPartyAnthropicBaseUrl,
   isThirdPartyAnthropicCompatibleProvider,
 } from 'src/utils/model/providers.js'
@@ -205,7 +206,7 @@ export async function getAnthropicClient({
   // cannot use and copy an Anthropic Bearer into defaultHeadersForShim, which
   // the shim keeps whenever it has no key of its own (local endpoints).
 
-  if (!thirdPartyAnthropicCompatible && !openAICompatible) {
+  if (isDirectFirstParty()) {
     logForDebugging('[API:auth] OAuth token check starting')
     await checkAndRefreshOAuthTokenIfNeeded()
     logForDebugging('[API:auth] OAuth token check complete')

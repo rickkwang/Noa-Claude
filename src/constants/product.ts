@@ -3,13 +3,6 @@ export const PRODUCT_URL = 'https://github.com/rickkwang/Noa-Claude'
 export const CLAUDE_AI_BASE_URL = 'https://claude.ai'
 export const CLAUDE_AI_LOCAL_BASE_URL = 'http://localhost:4000'
 
-export function isRemoteSessionStaging(
-  _sessionId?: string,
-  _ingressUrl?: string,
-): boolean {
-  return false
-}
-
 export function isRemoteSessionLocal(
   sessionId?: string,
   ingressUrl?: string,

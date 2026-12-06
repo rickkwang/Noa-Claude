@@ -12,9 +12,7 @@ import clear from './commands/clear/index.js'
 import color from './commands/color/index.js'
 import cleanupData from './commands/cleanup-data/index.js'
 import cleanSessions from './commands/clean-sessions/index.js'
-import commit from './commands/commit.js'
 import copy from './commands/copy/index.js'
-import commitPushPr from './commands/commit-push-pr.js'
 import compact from './commands/compact/index.js'
 import config from './commands/config/index.js'
 import { advisor, advisorNonInteractive } from './commands/advisor/index.js'
@@ -142,12 +140,6 @@ export type {
   ResumeEntrypoint,
 } from './types/command.js'
 export { getCommandName, isCommandEnabled } from './types/command.js'
-
-// Commands that get eliminated from the external build
-export const INTERNAL_ONLY_COMMANDS = [
-  commit,
-  commitPushPr,
-]
 
 // Declared as a function so that we don't run this until getCommands is called,
 // since underlying functions read from config, which can't be read at module initialization time

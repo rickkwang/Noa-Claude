@@ -2,7 +2,6 @@
 import { getAutoMemPath, isAutoMemoryEnabled } from '../../memdir/paths.js'
 import { buildConsolidationPrompt } from '../../services/autoDream/consolidationPrompt.js'
 import { getOriginalCwd } from '../../bootstrap/state.js'
-import { isTeamMemoryEnabled } from '../../memdir/teamMemPaths.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
 import { registerBundledSkill } from '../bundledSkills.js'
 
@@ -27,7 +26,7 @@ export function registerDreamSkill(): void {
             getAutoMemPath(),
             getProjectDir(getOriginalCwd()),
             args ?? '',
-            isTeamMemoryEnabled(),
+            false,
           ),
         },
       ]

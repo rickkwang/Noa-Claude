@@ -20,7 +20,10 @@ import {
   gracefulShutdownSync,
   setupGracefulShutdown,
 } from '../utils/gracefulShutdown.js'
-import { applySafeConfigEnvironmentVariables } from '../utils/managedEnv.js'
+import {
+  applySafeConfigEnvironmentVariables,
+  waitForProviderProfileEnv,
+} from '../utils/managedEnv.js'
 import { configureGlobalMTLS } from '../utils/mtls.js'
 import {
   ensureScratchpadDir,
@@ -103,13 +106,11 @@ export const init = memoize(async (): Promise<void> => {
     profileCheckpoint('init_network_configured')
 
     if (!isSimpleBuild) {
-      // Preconnect to the Anthropic API — overlap TCP+TLS handshake
-      // (~100-200ms) with the ~100ms of action-handler work before the API
-      // request. After CA certs + proxy agents are configured so the warmed
-      // connection uses the right transport. Fire-and-forget; skipped for
-      // proxy/mTLS/unix/cloud-provider where the SDK's dispatcher wouldn't
-      // reuse the global pool.
-      preconnectAnthropicApi()
+      // Wait for async provider profile env so non-Anthropic profiles skip
+      // preconnecting to api.anthropic.com and custom gateways warm their own URL.
+      void waitForProviderProfileEnv().then(() => {
+        preconnectAnthropicApi()
+      })
     }
 
     // Set up git-bash if relevant

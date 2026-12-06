@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
 import { TICK_TAG } from './xml.js'
-import { SLEEP_TOOL_NAME } from '../tools/SleepTool/prompt.js'
+const SLEEP_TOOL_NAME = 'Sleep'
 
 // Dead code elimination: conditional imports for feature-gated modules
 /* eslint-disable @typescript-eslint/no-require-imports */

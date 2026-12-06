@@ -9,9 +9,14 @@ import type { OAuthProfileResponse } from 'src/services/oauth/types.js'
 import { getAnthropicApiKey } from 'src/utils/auth.js'
 import { getGlobalConfig } from 'src/utils/config.js'
 import { logError } from 'src/utils/log.js'
+import { isDirectFirstParty } from 'src/utils/model/providers.js'
 export async function getOauthProfileFromApiKey(): Promise<
   OAuthProfileResponse | undefined
 > {
+  // Never send a third-party or custom-gateway API key to api.anthropic.com.
+  if (!isDirectFirstParty()) {
+    return
+  }
   // Assumes interactive session
   const config = getGlobalConfig()
   const accountUuid = config.oauthAccount?.accountUuid

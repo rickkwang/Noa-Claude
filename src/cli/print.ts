@@ -394,8 +394,9 @@ import { isExtractModeActive } from '../memdir/paths.js'
 
 // Dead code elimination: conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
-const coordinatorModeModule = (require('../coordinator/coordinatorMode.js') as typeof import('../coordinator/coordinatorMode.js'))
-const proactiveModule = (require('../proactive/index.js') as typeof import('../proactive/index.js'))
+const proactiveModule = feature('KAIROS')
+  ? (require('../proactive/index.js') as typeof import('../proactive/index.js'))
+  : null
 const cronSchedulerModule = (require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js'))
 const cronJitterConfigModule = (require('../utils/cronJitterConfig.js') as typeof import('../utils/cronJitterConfig.js'))
 const cronGate = (require('../tools/ScheduleCronTool/prompt.js') as typeof import('../tools/ScheduleCronTool/prompt.js'))
@@ -5378,34 +5379,6 @@ async function loadInitialMessages(
         return { messages: [] }
       }
       if (result) {
-        // Match coordinator mode to the resumed session's mode
-        if (feature('COORDINATOR_MODE') && coordinatorModeModule) {
-          const warning = coordinatorModeModule.matchSessionMode(result.mode)
-          if (warning) {
-            process.stderr.write(warning + '\n')
-            // Refresh agent definitions to reflect the mode switch
-            const {
-              getAgentDefinitionsWithOverrides,
-              getActiveAgentsFromList,
-            } =
-              // eslint-disable-next-line @typescript-eslint/no-require-imports
-              require('../tools/AgentTool/loadAgentsDir.js') as typeof import('../tools/AgentTool/loadAgentsDir.js')
-            getAgentDefinitionsWithOverrides.cache.clear?.()
-            const freshAgentDefs = await getAgentDefinitionsWithOverrides(
-              getCwd(),
-            )
-
-            setAppState(prev => ({
-              ...prev,
-              agentDefinitions: {
-                ...freshAgentDefs,
-                allAgents: freshAgentDefs.allAgents,
-                activeAgents: getActiveAgentsFromList(freshAgentDefs.allAgents),
-              },
-            }))
-          }
-        }
-
         // Reuse the resumed session's ID
         if (!options.forkSession) {
           if (result.sessionId) {
@@ -5427,15 +5400,6 @@ async function loadInitialMessages(
             : result,
         )
         if (!options.forkSession) restoreWorktreeForResume(result.worktreeSession)
-
-        // Write mode entry for the resumed session
-        if (feature('COORDINATOR_MODE') && coordinatorModeModule) {
-          saveMode(
-            coordinatorModeModule.isCoordinatorMode()
-              ? 'coordinator'
-              : 'normal',
-          )
-        }
 
         return {
           messages: result.messages,
@@ -5568,31 +5532,6 @@ async function loadInitialMessages(
         result.messages = index >= 0 ? result.messages.slice(0, index + 1) : []
       }
 
-      // Match coordinator mode to the resumed session's mode
-      if (feature('COORDINATOR_MODE') && coordinatorModeModule) {
-        const warning = coordinatorModeModule.matchSessionMode(result.mode)
-        if (warning) {
-          process.stderr.write(warning + '\n')
-          // Refresh agent definitions to reflect the mode switch
-          const { getAgentDefinitionsWithOverrides, getActiveAgentsFromList } =
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            require('../tools/AgentTool/loadAgentsDir.js') as typeof import('../tools/AgentTool/loadAgentsDir.js')
-          getAgentDefinitionsWithOverrides.cache.clear?.()
-          const freshAgentDefs = await getAgentDefinitionsWithOverrides(
-            getCwd(),
-          )
-
-          setAppState(prev => ({
-            ...prev,
-            agentDefinitions: {
-              ...freshAgentDefs,
-              allAgents: freshAgentDefs.allAgents,
-              activeAgents: getActiveAgentsFromList(freshAgentDefs.allAgents),
-            },
-          }))
-        }
-      }
-
       // Reuse the resumed session's ID
       if (!options.forkSession && result.sessionId) {
         switchSession(
@@ -5612,13 +5551,6 @@ async function loadInitialMessages(
           : result,
       )
       if (!options.forkSession) restoreWorktreeForResume(result.worktreeSession)
-
-      // Write mode entry for the resumed session
-      if (feature('COORDINATOR_MODE') && coordinatorModeModule) {
-        saveMode(
-          coordinatorModeModule.isCoordinatorMode() ? 'coordinator' : 'normal',
-        )
-      }
 
       return {
         messages: result.messages,

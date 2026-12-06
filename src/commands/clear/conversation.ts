@@ -102,6 +102,7 @@ export async function clearConversation({
 
   // Clear context-blocked flag so proactive ticks resume after /clear
   if (feature('KAIROS')) {
+  if (feature('KAIROS')) {
     try {
       /* eslint-disable @typescript-eslint/no-require-imports */
       const { setContextBlocked } = require('../../proactive/index.js')
@@ -110,6 +111,7 @@ export async function clearConversation({
     } catch (err) {
       logError(err as Error)
     }
+  }
   }
 
   // Force logo re-render by updating conversationId
@@ -234,19 +236,6 @@ export async function clearConversation({
   // knows what the new post-clear session was in. clearSessionMetadata
   // wiped both from the cache, but the process is still in the same mode
   // and (if applicable) the same worktree directory.
-  if (feature('COORDINATOR_MODE')) {
-    try {
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const { saveMode } = require('../../utils/sessionStorage.js')
-      const {
-        isCoordinatorMode,
-      } = require('../../coordinator/coordinatorMode.js')
-      /* eslint-enable @typescript-eslint/no-require-imports */
-      saveMode(isCoordinatorMode() ? 'coordinator' : 'normal')
-    } catch (err) {
-      logError(err as Error)
-    }
-  }
   const worktreeSession = getCurrentWorktreeSession()
   if (worktreeSession) {
     saveWorktreeState(worktreeSession)

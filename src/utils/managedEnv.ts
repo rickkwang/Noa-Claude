@@ -16,17 +16,23 @@ import {
   getSettingsForSource,
 } from './settings/settings.js'
 
+let pendingProviderProfileEnv: Promise<void> = Promise.resolve()
+
 /**
  * Provider routing is applied off the startup path. A malformed profile makes
  * buildProviderEnv throw, which as a bare `void` became an unhandled rejection.
  */
 function applyProviderProfileEnvInBackground(): void {
-  void applyActiveProviderProfileEnv().catch(error => {
+  pendingProviderProfileEnv = applyActiveProviderProfileEnv().catch(error => {
     logForDebugging(
       `Failed to apply active provider profile env: ${error instanceof Error ? error.message : String(error)}`,
       { level: 'error' },
     )
   })
+}
+
+export function waitForProviderProfileEnv(): Promise<void> {
+  return pendingProviderProfileEnv
 }
 
 /**

@@ -7,7 +7,6 @@ import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
 import { LIST_MCP_RESOURCES_TOOL_NAME } from '../../tools/ListMcpResourcesTool/prompt.js'
 import { LSP_TOOL_NAME } from '../../tools/LSPTool/prompt.js'
-import { SLEEP_TOOL_NAME } from '../../tools/SleepTool/prompt.js'
 import { TASK_CREATE_TOOL_NAME } from '../../tools/TaskCreateTool/constants.js'
 import { TASK_GET_TOOL_NAME } from '../../tools/TaskGetTool/constants.js'
 import { TASK_LIST_TOOL_NAME } from '../../tools/TaskListTool/constants.js'
@@ -52,8 +51,6 @@ const SAFE_YOLO_ALLOWLISTED_TOOLS = new Set([
   TEAM_CREATE_TOOL_NAME,
   // Agent cleanup
   TEAM_DELETE_TOOL_NAME,
-  // Misc safe
-  SLEEP_TOOL_NAME,
   // Internal classifier tool
   YOLO_CLASSIFIER_TOOL_NAME,
 ])

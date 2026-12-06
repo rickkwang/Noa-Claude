@@ -47,15 +47,17 @@ export function isEnvTruthy(envVar: string | boolean | undefined): boolean {
  */
 export function resolveMaxTurns(explicit?: number): number | undefined {
   if (explicit !== undefined) return explicit
+  const envName =
+    process.env.NOA_CLAUDE_MAX_TURNS !== undefined
+      ? 'NOA_CLAUDE_MAX_TURNS'
+      : 'CLAUDE_CODE_MAX_TURNS'
   const raw = (
     process.env.NOA_CLAUDE_MAX_TURNS ?? process.env.CLAUDE_CODE_MAX_TURNS
   )?.trim()
   if (!raw) return undefined
   const parsed = Number(raw)
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    throw new Error(
-      `CLAUDE_CODE_MAX_TURNS must be a positive integer; got "${raw}"`,
-    )
+    throw new Error(`${envName} must be a positive integer; got "${raw}"`)
   }
   return parsed
 }
@@ -184,30 +186,6 @@ export function getDefaultVertexRegion(): string {
  */
 export function shouldMaintainProjectWorkingDir(): boolean {
   return isEnvTruthy(process.env.CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR)
-}
-
-/**
- * Check if running in the ant-internal cloud environment
- */
-export function isRunningOnHomespace(): boolean {
-  return false
-}
-
-/**
- * Conservative check for whether Claude Code is running inside a protected
- * (privileged or ASL3+) COO namespace or cluster.
- *
- * Conservative means: when signals are ambiguous, assume protected. We would
- * rather over-report protected usage than miss it. Unprotected environments
- * are the ant-internal cloud environment, namespaces on the open allowlist, and
- * environments with no Kubernetes signals at all (laptop/local dev).
- *
- * Used for telemetry to measure auto-mode usage in sensitive environments.
- */
-export function isInProtectedNamespace(): boolean {
-  // USER_TYPE is build-time --define'd; in external builds this block is
-  // DCE'd so the require() and namespace allowlist never appear in the bundle.
-  return false
 }
 
 // @[MODEL LAUNCH]: Add a Vertex region override env var for the new model.

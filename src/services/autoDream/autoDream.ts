@@ -42,7 +42,6 @@ import {
   findMemoryWriteBlockRule,
 } from '../extractMemories/extractMemories.js'
 import { ENTRYPOINT_NAME } from '../../memdir/memdir.js'
-import { isTeamMemoryEnabled } from '../../memdir/teamMemPaths.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
@@ -444,7 +443,7 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
         memoryRoot,
         transcriptDir,
         extra,
-        isTeamMemoryEnabled(),
+        false,
       )
 
       const result = await runForkedAgent({

@@ -25,11 +25,12 @@ function getTokenFromFileDescriptor(): string | null {
 
   const fdEnv = process.env.CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR
   if (!fdEnv) {
-    // No FD env var — either we're not in CCR, or we're a subprocess whose
-    // parent stripped the (useless) FD env var. Try the well-known file.
-    const path =
-      process.env.CLAUDE_SESSION_INGRESS_TOKEN_FILE ??
-      CCR_SESSION_INGRESS_TOKEN_PATH
+    const explicitPath = process.env.CLAUDE_SESSION_INGRESS_TOKEN_FILE
+    if (!explicitPath && !process.env.CLAUDE_CODE_REMOTE) {
+      setSessionIngressToken(null)
+      return null
+    }
+    const path = explicitPath ?? CCR_SESSION_INGRESS_TOKEN_PATH
     const fromFile = readTokenFromWellKnownFile(path, 'session ingress token')
     setSessionIngressToken(fromFile)
     return fromFile

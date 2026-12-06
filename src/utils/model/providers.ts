@@ -1,5 +1,4 @@
 // @ts-nocheck
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import { isEnvTruthy } from '../envUtils.js'
 import { chatReasoningSignature } from '../../services/api/openaiCompatibleHelpers.js'
 
@@ -15,10 +14,6 @@ export function getAPIProvider(): APIProvider {
         : isEnvTruthy(process.env.CLAUDE_CODE_USE_OPENAI)
           ? 'openaiCompatible'
           : 'firstParty'
-}
-
-export function getAPIProviderForStatsig(): AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS {
-  return getAPIProvider() as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 }
 
 let cachedBaseUrl: string | undefined

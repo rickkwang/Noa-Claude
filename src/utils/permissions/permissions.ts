@@ -84,7 +84,6 @@ import {
   runClassifierQueued,
   type ClassifierQueueDequeueInfo,
 } from './classifierQueue.js'
-import { isInProtectedNamespace } from '../envUtils.js'
 import { executePermissionRequestHooks } from '../hooks.js'
 import { validateHookUpdatedInput } from '../../services/tools/hookUpdatedInput.js'
 import {

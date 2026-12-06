@@ -2,7 +2,6 @@
 import { promises as fsp } from 'fs'
 import { getOriginalCwd, getSdkAgentProgressSummariesEnabled } from '../../bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
-import { isCoordinatorMode } from '../../coordinator/coordinatorMode.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import type { ToolUseContext } from '../../Tool.js'
 import {
@@ -417,7 +416,6 @@ async function resumeAgentBackgroundInner({
         rootSetAppState,
         agentIdForCleanup: agentId,
         enableSummarization:
-          isCoordinatorMode() ||
           isForkSubagentEnabled() ||
           getSdkAgentProgressSummariesEnabled(),
         getWorktreeResult: async () =>
