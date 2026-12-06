@@ -30,7 +30,6 @@ import {
 } from '../bootstrap/state.js'
 import { builtInCommandNames } from '../commands.js'
 import { COMMAND_NAME_TAG, TICK_TAG } from '../constants/xml.js'
-import * as sessionIngress from '../services/api/sessionIngress.js'
 import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
 import {
   type AgentId,
@@ -1658,7 +1657,7 @@ class Project {
       return
     }
 
-    // v1 Session Ingress path
+    // Cloud session ingress persistence is disabled in Noa.
     if (
       !isEnvTruthy(process.env.ENABLE_SESSION_PERSISTENCE) ||
       !this.remoteIngressUrl
@@ -1666,15 +1665,7 @@ class Project {
       return
     }
 
-    const success = await sessionIngress.appendSessionLog(
-      sessionId,
-      entry,
-      this.remoteIngressUrl,
-    )
-
-    if (!success) {
-      gracefulShutdownSync(1, 'other')
-    }
+    gracefulShutdownSync(1, 'other')
   }
 
   setRemoteIngressUrl(url: string): void {
@@ -1970,8 +1961,7 @@ export async function hydrateRemoteSession(
   const project = getProject()
 
   try {
-    const remoteLogs =
-      (await sessionIngress.getSessionLogs(sessionId, ingressUrl)) || []
+    const remoteLogs: unknown[] = []
 
     // Ensure the project directory and session file exist
     const projectDir = getProjectDir(getOriginalCwd())

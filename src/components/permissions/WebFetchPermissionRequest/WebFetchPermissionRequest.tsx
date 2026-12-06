@@ -9,7 +9,6 @@ import { type UnaryEvent, usePermissionRequestLogging } from '../hooks.js';
 import { PermissionDialog } from '../PermissionDialog.js';
 import type { PermissionRequestProps } from '../PermissionRequest.js';
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js';
-import { logUnaryPermissionEvent } from '../utils.js';
 function inputToPermissionRuleContent(input: {
   [k: string]: unknown;
 }): string {
@@ -122,14 +121,12 @@ export function WebFetchPermissionRequest(t0) {
       bb8: switch (newValue) {
         case "yes":
           {
-            logUnaryPermissionEvent("tool_use_single", toolUseConfirm, "accept");
             toolUseConfirm.onAllow(toolUseConfirm.input, []);
             onDone();
             break bb8;
           }
         case "yes-dont-ask-again-domain":
           {
-            logUnaryPermissionEvent("tool_use_single", toolUseConfirm, "accept");
             const ruleContent = inputToPermissionRuleContent(toolUseConfirm.input);
             const ruleValue = {
               toolName: toolUseConfirm.tool.name,
@@ -146,7 +143,6 @@ export function WebFetchPermissionRequest(t0) {
           }
         case "no":
           {
-            logUnaryPermissionEvent("tool_use_single", toolUseConfirm, "reject");
             toolUseConfirm.onReject();
             onReject();
             onDone();

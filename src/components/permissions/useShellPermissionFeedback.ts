@@ -4,7 +4,6 @@ import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 
 import { sanitizeToolNameForAnalytics } from '../../services/analytics/metadata.js'
 import { useSetAppState } from '../../state/AppState.js'
 import type { ToolUseConfirm } from './PermissionRequest.js'
-import { logUnaryPermissionEvent } from './utils.js'
 
 /**
  * Shared feedback-mode state + handlers for shell permission dialogs (Bash,
@@ -88,13 +87,6 @@ export function useShellPermissionFeedback({
         },
       }))
     }
-
-    logUnaryPermissionEvent(
-      'tool_use_single',
-      toolUseConfirm,
-      'reject',
-      hasFeedback,
-    )
 
     if (trimmedFeedback) {
       toolUseConfirm.onReject(trimmedFeedback)

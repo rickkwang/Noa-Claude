@@ -20,7 +20,3 @@ export function getMockSubscriptionType(): SubscriptionType | null {
 export function shouldUseMockSubscription(): boolean {
   return process.env.NODE_ENV === 'test' && mockSubscriptionType !== null
 }
-
-export function shouldProcessMockLimits(): boolean {
-  return false
-}

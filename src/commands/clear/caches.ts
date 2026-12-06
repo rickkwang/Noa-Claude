@@ -18,7 +18,6 @@ import {
 import { clearFileSuggestionCaches } from '../../hooks/fileSuggestions.js'
 import { clearAllPendingCallbacks } from '../../hooks/useSwarmPermissionPoller.js'
 import { resetPromptCacheBreakDetection } from '../../services/api/promptCacheBreakDetection.js'
-import { clearAllSessions } from '../../services/api/sessionIngress.js'
 import { runPostCompactCleanup } from '../../services/compact/postCompactCleanup.js'
 import { resetAllLSPDiagnosticState } from '../../services/lsp/LSPDiagnosticRegistry.js'
 import { clearDynamicSkills } from '../../skills/loadSkillsDir.js'
@@ -74,8 +73,6 @@ export function clearSessionCaches(
   // /btw history belongs to the conversation it was asked in
   resetBtwHistory()
 
-  // Clear all session ingress caches (lastUuidMap, sequentialAppendBySession)
-  clearAllSessions()
   if (!hasPreserved) clearAllPendingCallbacks()
 
   // Dynamic import preserves dead code elimination for COMMIT_ATTRIBUTION.

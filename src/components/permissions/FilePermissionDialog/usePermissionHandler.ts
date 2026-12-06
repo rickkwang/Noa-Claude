@@ -6,37 +6,14 @@ import {
   PRODUCT_CONFIG_FOLDER_PERMISSION_PATTERN,
   GLOBAL_PRODUCT_CONFIG_FOLDER_PERMISSION_PATTERN,
 } from '../../../tools/FileEditTool/constants.js'
-import { env } from '../../../utils/env.js'
 import { generateSuggestions } from '../../../utils/permissions/filesystem.js'
 import type { PermissionUpdate } from '../../../utils/permissions/PermissionUpdateSchema.js'
-import {
-  type CompletionType,
-  logUnaryEvent,
-} from '../../../utils/unaryLogging.js'
+import type { CompletionType } from '../hooks.js'
 import type { ToolUseConfirm } from '../PermissionRequest.js'
 import type {
   FileOperationType,
   PermissionOption,
 } from './permissionOptions.js'
-
-function logPermissionEvent(
-  event: 'accept' | 'reject',
-  completionType: CompletionType,
-  languageName: string | Promise<string>,
-  messageId: string,
-  hasFeedback?: boolean,
-): void {
-  void logUnaryEvent({
-    completion_type: completionType,
-    event,
-    metadata: {
-      language_name: languageName,
-      message_id: messageId,
-      platform: env.platform,
-      hasFeedback: hasFeedback ?? false,
-    },
-  })
-}
 
 export type PermissionHandlerParams = {
   messageId: string
@@ -64,7 +41,6 @@ function handleAcceptOnce(
   const { messageId, toolUseConfirm, onDone, completionType, languageName } =
     params
 
-  logPermissionEvent('accept', completionType, languageName, messageId)
 
 
   onDone()
@@ -86,7 +62,6 @@ function handleAcceptSession(
     operationType,
   } = params
 
-  logPermissionEvent('accept', completionType, languageName, messageId)
 
   // For config-folder scope, grant session-level access to all .noa/ files
   if (
@@ -136,13 +111,6 @@ function handleReject(
     languageName,
   } = params
 
-  logPermissionEvent(
-    'reject',
-    completionType,
-    languageName,
-    messageId,
-    options?.hasFeedback,
-  )
 
 
   onDone()

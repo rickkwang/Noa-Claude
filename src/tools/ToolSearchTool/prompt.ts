@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
-import { isReplBridgeActive } from '../../bootstrap/state.js'
 import type { Tool } from '../../Tool.js'
 
 // Dead code elimination: Brief tool name only needed when KAIROS or KAIROS_BRIEF is on
@@ -68,17 +67,6 @@ export function isDeferredTool(tool: Tool): boolean {
     (feature('KAIROS') || feature('KAIROS_BRIEF')) &&
     BRIEF_TOOL_NAME &&
     tool.name === BRIEF_TOOL_NAME
-  ) {
-    return false
-  }
-
-  // SendUserFile is a file-delivery communication channel (sibling of Brief).
-  // Must be immediately available without a ToolSearch round-trip.
-  if (
-    feature('KAIROS') &&
-    SEND_USER_FILE_TOOL_NAME &&
-    tool.name === SEND_USER_FILE_TOOL_NAME &&
-    isReplBridgeActive()
   ) {
     return false
   }

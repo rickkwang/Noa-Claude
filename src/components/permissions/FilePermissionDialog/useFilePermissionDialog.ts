@@ -5,7 +5,7 @@ import { useKeybindings } from '../../../keybindings/useKeybinding.js'
 import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../../services/analytics/metadata.js'
 import { sanitizeToolNameForAnalytics } from '../../../services/analytics/metadata.js'
 import type { PermissionUpdate } from '../../../utils/permissions/PermissionUpdateSchema.js'
-import type { CompletionType } from '../../../utils/unaryLogging.js'
+import type { CompletionType } from '../hooks.js'
 import type { ToolUseConfirm } from '../PermissionRequest.js'
 import {
   type FileOperationType,
