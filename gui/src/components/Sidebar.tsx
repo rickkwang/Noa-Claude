@@ -283,7 +283,7 @@ function SidebarView({
   const personalGroup = useMemo(() => {
     if (!personalProject) return undefined
     const all = (sessions[personalProject.path] ?? []).filter(
-      (session) => !prefs.pinned[personalProject.path]?.[session.id],
+      (session) => !prefs.pinned[personalProject.path]?.[session.id] && (!session.scheduled || session.status === "waiting"),
     )
     return { project: personalProject, families: nestForks(all) }
   }, [personalProject, sessions, prefs])

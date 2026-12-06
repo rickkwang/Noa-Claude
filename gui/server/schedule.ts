@@ -294,6 +294,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
   if (!task || !run) return { sessionId, cwd }
   const report = (event: ScheduledRunEvent) => {
     let enteredWaiting = false
+    let enteredFailed = false
     try {
       withScheduleLock(() => {
         const tasks = readStore()
@@ -301,6 +302,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         const previous = current?.runs?.find(item => item.id === run.id)
         if (!current || !previous || !active(previous) || previous.state === event.state) return
         enteredWaiting = event.state === "waiting"
+        enteredFailed = event.state === "failed" || event.state === "interrupted"
         const updated: StoredRun = { ...previous, state: event.state, error: event.error?.slice(0, 500) }
         if (!active(updated)) {
           updated.finishedAt = Date.now()
@@ -321,8 +323,13 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         waiting: true,
       })
     }
-    if (!manual && event.state === "failed" && isPersonalCwd(task.cwd)) {
+    if (!manual && enteredFailed && isPersonalCwd(task.cwd)) {
       markPersonalRunUnread(sessionId)
+      queuePersonalUpdate({
+        sessionId,
+        title: task.name,
+        message: `Scheduled task "${task.name}" failed${event.error ? `: ${event.error.slice(0, 500)}` : "."}`,
+      })
     }
   }
   try {
@@ -391,6 +398,21 @@ export function markPersonalSchedulesSeen(): void {
       if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))
     })
   } catch (error) { console.error(`Could not mark Personal schedules seen: ${String(error)}`) }
+}
+
+// Session ids spawned by Personal scheduled tasks, so unattended runs stay in Briefings instead of cluttering Chats.
+export function personalScheduledSessionIds(): Set<string> {
+  const ids = new Set<string>()
+  try {
+    for (const task of readStore()) {
+      if (!isPersonalCwd(task.cwd)) continue
+      if (task.lastSessionId) ids.add(task.lastSessionId)
+      for (const run of task.runs ?? []) {
+        if (run.sessionId) ids.add(run.sessionId)
+      }
+    }
+  } catch { /* ignore */ }
+  return ids
 }
 
 const MAIL_CHECK_MS = 2 * 60_000

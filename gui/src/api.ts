@@ -38,6 +38,8 @@ export interface SessionSummary {
   cwd?: string
   // The project's coordinator chat, which runs the other sessions as threads.
   coordinator?: boolean
+  // True for unattended Personal scheduled-run sessions with no user replies yet (surfaced in Briefings, hidden from Chats).
+  scheduled?: boolean
   // When the coordinator brings this thread back up (epoch ms).
   remindAt?: number
   // When the thread was marked resolved; unset once it runs again.

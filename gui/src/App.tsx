@@ -388,7 +388,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     startupAlignedRef.current = true
     // Unread briefings only badge the sidebar; startup lands on the latest chat rather than pulling the user into Briefings.
     const personalSessions = sessionsByProject[personalProject.path] ?? []
-    const recentChat = personalSessions.find((item) => !isRunOnlySession(item))
+    const recentChat = personalSessions.find((item) => !isRunOnlySession(item) && !item.scheduled)
     if (recentChat) {
       setSession({ cwd: personalProject.path, resume: recentChat.id, runtimeId: crypto.randomUUID(), key: Date.now() })
     } else {
@@ -1803,7 +1803,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           if (next === "personal") {
             const targetCwd = personalProject.path
             const recentChat = (sessionsByProject[targetCwd] ?? []).find(
-              (item) => !isRunOnlySession(item),
+              (item) => !isRunOnlySession(item) && !item.scheduled,
             )
             if (saved && saved.cwd === targetCwd && saved.id) {
               selectSession(saved.cwd, saved.id)
