@@ -67,3 +67,21 @@ describe('the built-in style roster', () => {
     ])
   })
 })
+
+describe('per-turn reminders', () => {
+  // The E2E harness filters attachments to output_style_instructions, so the
+  // per-turn `output_style` reminder and the waiting swap are asserted nowhere
+  // else. A style without a turnReminder falls back to a generic nudge that
+  // carries none of the style.
+  test('every built-in style carries its own reminder', () => {
+    for (const style of Object.values(OUTPUT_STYLE_CONFIG)) {
+      if (!style) continue
+      expect(style.turnReminder).toBeTruthy()
+    }
+  })
+
+  test('the Concise waiting variant keeps the concise rules', () => {
+    const concise = OUTPUT_STYLE_CONFIG.Concise!
+    expect(concise.waitingTurnReminder).toContain(concise.turnReminder!)
+  })
+})
