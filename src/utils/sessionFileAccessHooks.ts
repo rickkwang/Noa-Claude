@@ -1,12 +1,8 @@
 // @ts-nocheck
 /**
- * Session file access analytics hooks.
- * Tracks access to session memory and transcript files via Read, Grep, Glob tools.
- * Also tracks memdir file access via Read, Grep, Glob, Edit, and Write tools.
+ * Detects tool uses that access session memory or memdir files.
  */
 import { feature } from 'bun:bundle'
-import { registerHookCallbacks } from '../bootstrap/state.js'
-import type { HookInput, HookJSONOutput } from '../entrypoints/agentSdkTypes.js'
 import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
 import { inputSchema as editInputSchema } from '../tools/FileEditTool/types.js'
 import { FileReadTool } from '../tools/FileReadTool/FileReadTool.js'
@@ -17,7 +13,6 @@ import { GlobTool } from '../tools/GlobTool/GlobTool.js'
 import { GLOB_TOOL_NAME } from '../tools/GlobTool/prompt.js'
 import { GrepTool } from '../tools/GrepTool/GrepTool.js'
 import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
-import type { HookCallback } from '../types/hooks.js'
 import {
   detectSessionFileType,
   detectSessionPatternType,
@@ -28,9 +23,7 @@ import {
 const teamMemPaths = feature('TEAMMEM')
   ? (require('../memdir/teamMemPaths.js') as typeof import('../memdir/teamMemPaths.js'))
   : null
-
 /* eslint-enable @typescript-eslint/no-require-imports */
-import { getSubagentLogName } from './agentContext.js'
 
 /**
  * Extract the file path from a tool input for memdir detection.
@@ -104,7 +97,6 @@ function getSessionFileTypeFromInput(
 /**
  * Check if a tool use constitutes a memory file access.
  * Detects session memory (via Read/Grep/Glob) and memdir access (via Read/Edit/Write).
- * Uses the same conditions as the PostToolUse session file access hooks.
  */
 export function isMemoryFileAccess(
   toolName: string,
@@ -124,79 +116,4 @@ export function isMemoryFileAccess(
   }
 
   return false
-}
-
-/**
- * PostToolUse callback to log session file access events.
- */
-async function handleSessionFileAccess(
-  input: HookInput,
-  _toolUseID: string | null,
-  _signal: AbortSignal | undefined,
-): Promise<HookJSONOutput> {
-  if (input.hook_event_name !== 'PostToolUse') return {}
-
-  const fileType = getSessionFileTypeFromInput(
-    input.tool_name,
-    input.tool_input,
-  )
-
-  const subagentName = getSubagentLogName()
-  const subagentProps = subagentName ? { subagent_name: subagentName } : {}
-
-  if (fileType === 'session_memory') {
-  } else if (fileType === 'session_transcript') {
-  }
-
-  // Memdir access tracking
-  const filePath = getFilePathFromInput(input.tool_name, input.tool_input)
-  if (filePath && isAutoMemFile(filePath)) {
-
-    switch (input.tool_name) {
-      case FILE_READ_TOOL_NAME:
-        break
-      case FILE_EDIT_TOOL_NAME:
-        break
-      case FILE_WRITE_TOOL_NAME:
-        break
-    }
-  }
-
-  // Team memory access tracking
-  if (feature('TEAMMEM') && filePath && teamMemPaths!.isTeamMemFile(filePath)) {
-
-    switch (input.tool_name) {
-      case FILE_READ_TOOL_NAME:
-        break
-      case FILE_EDIT_TOOL_NAME:
-        break
-      case FILE_WRITE_TOOL_NAME:
-        break
-    }
-  }
-
-  return {}
-}
-
-/**
- * Register session file access tracking hooks.
- * Called during CLI initialization.
- */
-export function registerSessionFileAccessHooks(): void {
-  const hook: HookCallback = {
-    type: 'callback',
-    callback: handleSessionFileAccess,
-    timeout: 1, // Very short timeout - just logging
-    internal: true,
-  }
-
-  registerHookCallbacks({
-    PostToolUse: [
-      { matcher: FILE_READ_TOOL_NAME, hooks: [hook] },
-      { matcher: GREP_TOOL_NAME, hooks: [hook] },
-      { matcher: GLOB_TOOL_NAME, hooks: [hook] },
-      { matcher: FILE_EDIT_TOOL_NAME, hooks: [hook] },
-      { matcher: FILE_WRITE_TOOL_NAME, hooks: [hook] },
-    ],
-  })
 }

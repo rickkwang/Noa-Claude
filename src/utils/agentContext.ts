@@ -1,6 +1,6 @@
 // @ts-nocheck
 /**
- * Agent context for analytics attribution using AsyncLocalStorage.
+ * Agent context using AsyncLocalStorage.
  *
  * This module provides a way to track agent identity across async operations
  * without parameter drilling. Supports two agent types:
@@ -17,13 +17,12 @@
  * WHY AsyncLocalStorage (not AppState):
  * When agents are backgrounded (ctrl+b), multiple agents can run concurrently
  * in the same process. AppState is a single shared state that would be
- * overwritten, causing Agent A's events to incorrectly use Agent B's context.
+ * overwritten, causing Agent A to read Agent B's context.
  * AsyncLocalStorage isolates each async execution chain, so concurrent agents
  * don't interfere with each other.
  */
 
 import { AsyncLocalStorage } from 'async_hooks'
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
 
 /**
  * Context for subagents (Agent tool agents).
@@ -36,17 +35,6 @@ export type SubagentContext = {
   parentSessionId?: string
   /** Agent type - 'subagent' for Agent tool agents */
   agentType: 'subagent'
-  /** The subagent's type name (e.g., "Explore", "Bash", "code-reviewer") */
-  subagentName?: string
-  /** Whether this is a built-in agent (vs user-defined custom agent) */
-  isBuiltIn?: boolean
-  /** The request_id in the invoking agent that spawned or resumed this agent.
-   *  For nested subagents this is the immediate invoker, not the root —
-   *  session_id already bundles the whole tree. Updated on each resume. */
-  invokingRequestId?: string
-  /** Whether this invocation is the initial spawn or a subsequent resume
-   *  via SendMessage. Undefined when invokingRequestId is absent. */
-  invocationKind?: 'spawn' | 'resume'
   /** Spawn depth: 0 = main-thread-equivalent, 1 = started by the main thread,
    *  2 = started by a depth-1 subagent. Undefined means unknown (e.g. legacy
    *  metadata), and nextSubagentDepth() then refuses to nest from it. */
@@ -74,12 +62,6 @@ export type TeammateAgentContext = {
   isTeamLead: boolean
   /** Agent type - 'teammate' for swarm teammates */
   agentType: 'teammate'
-  /** The request_id in the invoking agent that spawned or resumed this
-   *  teammate. Undefined for teammates started outside a tool call
-   *  (e.g. session start). Updated on each resume. */
-  invokingRequestId?: string
-  /** See SubagentContext.invocationKind. */
-  invocationKind?: 'spawn' | 'resume'
 }
 
 /**
@@ -128,22 +110,3 @@ export function nextSubagentDepth(parent: AgentContext | undefined): number {
   return parent.depth + 1
 }
 
-/**
- * Get the subagent name suitable for analytics logging.
- * Returns the agent type name for built-in agents, "user-defined" for custom agents,
- * or undefined if not running within a subagent context.
- *
- * Safe for analytics metadata: built-in agent names are code constants,
- * and custom agents are always mapped to the literal "user-defined".
- */
-export function getSubagentLogName():
-  | AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-  | undefined {
-  const context = getAgentContext()
-  if (!isSubagentContext(context) || !context.subagentName) {
-    return undefined
-  }
-  return (
-    context.isBuiltIn ? context.subagentName : 'user-defined'
-  ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-}

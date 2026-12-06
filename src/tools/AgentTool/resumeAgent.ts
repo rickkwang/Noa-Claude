@@ -126,14 +126,12 @@ async function resumeAgentBackgroundInner({
   promptMessage,
   toolUseContext,
   canUseTool,
-  invokingRequestId,
 }: {
   agentId: string
   prompt: string
   promptMessage?: Message
   toolUseContext: ToolUseContext
   canUseTool: CanUseToolFn
-  invokingRequestId?: string
 }, wakeSignal: AbortSignal): Promise<ResumeAgentResult> {
   if (isAgentStoppedByUser(asAgentId(agentId))) {
     throw new Error(`Agent "${agentId}" was stopped by the user. Treat its work as cancelled; only start a new agent if the user explicitly asks.`)
@@ -380,15 +378,11 @@ async function resumeAgentBackgroundInner({
     agentId,
     parentSessionId: getParentSessionId(),
     agentType: 'subagent' as const,
-    subagentName: selectedAgent.agentType,
     // Preserve the original depth, regardless of who resumes this agent.
     // Missing/invalid legacy metadata must not reset the agent to depth 1.
     depth: Number.isSafeInteger(settledMeta?.depth) && settledMeta.depth! > 0
       ? settledMeta.depth
       : undefined,
-    isBuiltIn: isBuiltInAgent(selectedAgent),
-    invokingRequestId,
-    invocationKind: 'resume' as const,
   }
 
   const resumedCwd = resumedWorktreePath ?? getCwd()

@@ -326,8 +326,6 @@ export function startBackgroundSession({
   const agentContext: SubagentContext = {
     agentId: taskId,
     agentType: 'subagent',
-    subagentName: 'main-session',
-    isBuiltIn: true,
     // The background session is the main conversation, so its spawns are depth 1.
     depth: 0,
   }

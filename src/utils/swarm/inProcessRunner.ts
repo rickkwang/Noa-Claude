@@ -494,9 +494,6 @@ export type InProcessRunnerConfig = {
   allowPermissionPrompts?: boolean
   /** Short description of the task (used as summary for the initial prompt header) */
   description?: string
-  /** request_id of the API call that spawned this teammate, for lineage
-   *  tracing on tengu_api_* events. */
-  invokingRequestId?: string
 }
 
 /**
@@ -901,7 +898,6 @@ export async function runInProcessTeammate(
     systemPromptMode,
     allowedTools,
     allowPermissionPrompts,
-    invokingRequestId,
   } = config
   const { setAppState } = toolUseContext
 
@@ -909,7 +905,7 @@ export async function runInProcessTeammate(
     `[inProcessRunner] Starting agent loop for ${identity.agentId}`,
   )
 
-  // Create AgentContext for analytics attribution
+  // Create AgentContext for this teammate
   const agentContext: AgentContext = {
     agentId: identity.agentId,
     parentSessionId: identity.parentSessionId,
@@ -919,8 +915,6 @@ export async function runInProcessTeammate(
     planModeRequired: identity.planModeRequired,
     isTeamLead: false,
     agentType: 'teammate',
-    invokingRequestId,
-    invocationKind: 'spawn',
   }
 
   // Build system prompt based on systemPromptMode

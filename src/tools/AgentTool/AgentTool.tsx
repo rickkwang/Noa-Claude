@@ -335,8 +335,7 @@ export const AgentTool = buildTool({
         plan_mode_required: spawnMode === 'plan',
         model: model ?? agentDef?.model,
         effort,
-        agent_type: subagent_type,
-        invokingRequestId: assistantMessage?.requestId
+        agent_type: subagent_type
       }, toolUseContext);
       spawnReservationCommitted = true;
 
@@ -793,17 +792,13 @@ export const AgentTool = buildTool({
 
       registerName();
 
-      // Wrap async agent execution in agent context for analytics attribution
+      // Wrap async agent execution in agent context
       const asyncAgentContext = {
         agentId: asyncAgentId,
         // For subagents from teammates: use team lead's session
         // For subagents from main REPL: undefined (no parent session)
         parentSessionId: getParentSessionId(),
         agentType: 'subagent' as const,
-        subagentName: selectedAgent.agentType,
-        isBuiltIn: isBuiltInAgent(selectedAgent),
-        invokingRequestId: assistantMessage?.requestId,
-        invocationKind: 'spawn' as const,
         depth: spawnDepth
       };
 
@@ -849,21 +844,17 @@ export const AgentTool = buildTool({
       // Create an explicit agentId for sync agents
       const syncAgentId = asAgentId(earlyAgentId);
 
-      // Set up agent context for sync execution (for analytics attribution)
+      // Set up agent context for sync execution
       const syncAgentContext = {
         agentId: syncAgentId,
         // For subagents from teammates: use team lead's session
         // For subagents from main REPL: undefined (no parent session)
         parentSessionId: getParentSessionId(),
         agentType: 'subagent' as const,
-        subagentName: selectedAgent.agentType,
-        isBuiltIn: isBuiltInAgent(selectedAgent),
-        invokingRequestId: assistantMessage?.requestId,
-        invocationKind: 'spawn' as const,
         depth: spawnDepth
       };
 
-      // Wrap entire sync agent execution in context for analytics attribution
+      // Wrap entire sync agent execution in agent context
       // and optionally in a worktree cwd override for filesystem isolation
       let wasBackgrounded = false;
       let detachParentAbort: (() => void) | undefined;

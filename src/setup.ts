@@ -336,9 +336,6 @@ export async function setup(
         )
       })
     }
-    void import('./utils/sessionFileAccessHooks.js').then(m =>
-      m.registerSessionFileAccessHooks(),
-    ) // Register session file access hooks
   }
   initSinks() // Attach error log + analytics sinks and drain queued events
 

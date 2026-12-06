@@ -684,7 +684,7 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
       }
     },
 
-    async call(input, context, canUseTool, assistantMessage) {
+    async call(input, context, canUseTool) {
       // Route to in-process subagent by name or raw agentId before falling
       // through to ambient-team resolution. Stopped agents are auto-resumed.
       if (typeof input.message === 'string' && input.to !== '*') {
@@ -745,7 +745,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
                 promptMessage: incoming,
                 toolUseContext: context,
                 canUseTool,
-                invokingRequestId: assistantMessage?.requestId,
               })
               return {
                 data: {
@@ -773,7 +772,6 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
                 promptMessage: incoming,
                 toolUseContext: context,
                 canUseTool,
-                invokingRequestId: assistantMessage?.requestId,
               })
               return {
                 data: {
