@@ -451,7 +451,7 @@ export function extractQuotaStatusFromHeaders(
   const newLimits = computeNewLimitsFromHeaders(headers)
 
   // Cache extra usage status (persists across sessions)
-  cacheExtraUsageDisabledReason(headersToUse)
+  cacheExtraUsageDisabledReason(headers)
 
   if (!isEqual(currentLimits, newLimits)) {
     emitStatusChange(newLimits)
@@ -473,7 +473,7 @@ export function extractQuotaStatusFromError(error: APIError): void {
       newLimits = computeNewLimitsFromHeaders(error.headers)
 
       // Cache extra usage status (persists across sessions)
-      cacheExtraUsageDisabledReason(headersToUse)
+      cacheExtraUsageDisabledReason(error.headers)
     }
     // For errors, always set status to rejected even if headers are not present.
     newLimits.status = 'rejected'

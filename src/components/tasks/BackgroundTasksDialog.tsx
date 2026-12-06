@@ -601,7 +601,6 @@ function Item({
   const maxActivityWidth = Math.max(30, columns - 26);
   const pointer = isSelected ? `${figures.pointer} ` : '  ';
   const color = isSelected ? 'suggestion' : undefined;
-  const pointerDim = useGreyPointer && isSelected;
 
   let content: ReactNode;
   if (item.type === 'leader') {
@@ -614,7 +613,7 @@ function Item({
   }
 
   return <Box flexDirection="row">
-      <Text dimColor={pointerDim}>{pointer}</Text>
+      <Text>{pointer}</Text>
       <Text color={color}>{content}</Text>
     </Box>;
 }
