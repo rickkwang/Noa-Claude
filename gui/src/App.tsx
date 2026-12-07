@@ -801,6 +801,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     } : h)
   }
   async function removeProjectPath(path: string) {
+    const name = projects.find((project) => project.path === path)?.name ?? path
+    const confirmed = await confirm({
+      title: "Remove this project?",
+      description: `"${name}" will leave the sidebar. Its folder and tasks stay on this computer.`,
+      confirmLabel: "Remove",
+      danger: true,
+    })
+    if (!confirmed) return
     try {
       const remaining = await removeProject(path)
       setProjects(remaining)
