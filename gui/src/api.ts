@@ -31,6 +31,7 @@ export interface SessionSummary {
   waitingFor?: string
   // One line on where the task stands, and the pull request the task opened.
   summary?: string
+  lastPromptId?: string
   progress?: string
   error?: string
   pr?: { number: number; url: string; repository: string; state?: "open" | "draft" | "merged" | "closed" }

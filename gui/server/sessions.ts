@@ -49,6 +49,8 @@ export interface SessionSummary {
   createdAt: number
   // One line on where the task stands: the start of the latest turn's last reply.
   summary?: string
+  // UUID of the latest user prompt entry, used to distinguish title-only writes from new turns.
+  lastPromptId?: string
   // The task-list step in progress (else the next pending one), shown while the task runs.
   progress?: string
   // Why the last turn failed, when it did.
@@ -412,6 +414,7 @@ export function listSessions(cwd: string): SessionSummary[] {
       updatedAt: file.updatedAt,
       createdAt: cached.createdAt,
       ...(cached.summary && { summary: cached.summary }),
+      ...(cached.lastPromptId && { lastPromptId: cached.lastPromptId }),
       ...(cached.progress && { progress: cached.progress }),
       ...(turnResultFiles.has(turnResultName) ? turnError(dir, file.id, cached.lastPromptId) : {}),
       ...(cached.pr && { pr: { ...cached.pr, state: pullRequestState(cached.pr.url) } }),

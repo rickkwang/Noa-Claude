@@ -65,7 +65,7 @@ test("reloadSessionTarget promotes active.id into resume so reloading a new chat
 })
 
 test("shouldReloadForSessionUpdate ignores async ai-title writes and delayed post-turn flushes, while reloading genuine external edits", () => {
-  const base = { updatedAt: 1000, title: "First prompt", summary: "Assistant reply" }
+  const base = { updatedAt: 1000, title: "First prompt", summary: "Assistant reply", lastPromptId: "u-1" }
 
   // Immediate refreshTick poll before disk flush must not consume expectedUntil.
   expect(
@@ -89,16 +89,27 @@ test("shouldReloadForSessionUpdate ignores async ai-title writes and delayed pos
     }),
   ).toEqual({ reload: false, clearExpected: true })
 
-  // Async ai-title landing after expectedUntil expired only changes title, not summary -> no reload.
+  // Async ai-title landing after expectedUntil expired only changes title, not summary or lastPromptId -> no reload.
   expect(
     shouldReloadForSessionUpdate({
       previous: base,
-      next: { updatedAt: 9000, title: "Generated AI Title", summary: "Assistant reply" },
+      next: { updatedAt: 9000, title: "Generated AI Title", summary: "Assistant reply", lastPromptId: "u-1" },
       expectedUntil: undefined,
       now: 9500,
       locallyBusy: false,
     }),
   ).toEqual({ reload: false, clearExpected: true })
+
+  // New external prompt (lastPromptId changed) with unchanged summary still reloads even when title falls back to lastPrompt.
+  expect(
+    shouldReloadForSessionUpdate({
+      previous: base,
+      next: { updatedAt: 10000, title: "Second prompt", summary: "Assistant reply", lastPromptId: "u-2" },
+      expectedUntil: undefined,
+      now: 10500,
+      locallyBusy: false,
+    }),
+  ).toEqual({ reload: true, clearExpected: true })
 
   // Genuine external edit (summary changed or same title with new turn) after idle -> reload.
   expect(

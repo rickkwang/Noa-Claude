@@ -27,6 +27,7 @@ export interface SeenSessionUpdate {
   updatedAt: number
   title: string
   summary?: string
+  lastPromptId?: string
 }
 
 // Reloading a session started as a new chat must carry its assigned sessionId into `resume`;
@@ -60,7 +61,10 @@ export function shouldReloadForSessionUpdate({
   const expected = expectedUntil !== undefined && now <= expectedUntil
   // Async ai-title generation (or an external rename) only changes the title; the sidebar and topbar
   // already pick it up from sessionsByProject without tearing down the live WebSocket.
-  const titleOnly = previous.title !== next.title && previous.summary === next.summary
+  const titleOnly =
+    previous.title !== next.title &&
+    previous.summary === next.summary &&
+    previous.lastPromptId === next.lastPromptId
   return {
     reload: !expected && !locallyBusy && !titleOnly,
     clearExpected: true,
@@ -126,7 +130,7 @@ export function useSessionSync({
     for (const [path, items] of Object.entries(sessionsByProject)) {
       const summary = items.find((item) => !item[RUN_ONLY] && item.id === id && (item.cwd ?? path) === dir)
       if (!summary) continue
-      seenSessionUpdatesRef.current.set(key, { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary })
+      seenSessionUpdatesRef.current.set(key, { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary, lastPromptId: summary.lastPromptId })
       expectedSessionUpdatesRef.current.delete(key)
       return
     }
@@ -226,7 +230,7 @@ export function useSessionSync({
       if (summary) {
         const key = sessionUpdateKey(active.cwd, summary.id)
         const previous = seenSessionUpdatesRef.current.get(key)
-        const next: SeenSessionUpdate = { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary }
+        const next: SeenSessionUpdate = { updatedAt: summary.updatedAt, title: summary.title, summary: summary.summary, lastPromptId: summary.lastPromptId }
         seenSessionUpdatesRef.current.set(key, next)
         const { reload, clearExpected } = shouldReloadForSessionUpdate({
           previous,
