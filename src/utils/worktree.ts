@@ -1188,7 +1188,8 @@ const EPHEMERAL_WORKTREE_PATTERNS = [
  *
  * Safety:
  * - Only touches slugs matching ephemeral patterns (never user-named worktrees)
- * - Skips the current session's worktree
+ * - Skips the current session's worktree, including one it was launched in
+ * - Skips a worktree if anything inside it changed after cutoffDate
  * - Fail-closed: skips if git status fails or shows tracked changes
  *   (-uno: untracked files in a 30-day-old crashed agent worktree are build
  *   artifacts; skipping the untracked scan is 5-10× faster on large repos)
@@ -1224,17 +1225,16 @@ export async function cleanupStaleAgentWorktrees(
       }
 
       const worktreePath = join(dir, slug)
-      if (currentPath === worktreePath) {
+      if (
+        currentPath === worktreePath ||
+        pathInWorkingPath(getCwd(), worktreePath)
+      ) {
         continue
       }
 
-      let mtimeMs: number
-      try {
-        mtimeMs = (await stat(worktreePath)).mtimeMs
-      } catch {
-        continue
-      }
-      if (mtimeMs >= cutoffMs) {
+      // Newest mtime anywhere in the tree: saving a file in a subfolder does
+      // not touch the worktree root's own mtime.
+      if (!(await isTreeOlderThan(worktreePath, cutoffMs))) {
         continue
       }
 
@@ -1281,6 +1281,20 @@ export async function cleanupStaleAgentWorktrees(
     )
   }
   return removed
+}
+
+async function isTreeOlderThan(path: string, cutoffMs: number): Promise<boolean> {
+  try {
+    const info = await lstat(path)
+    if (info.mtimeMs >= cutoffMs) return false
+    if (!info.isDirectory()) return true
+    for (const entry of await readdir(path)) {
+      if (!(await isTreeOlderThan(join(path, entry), cutoffMs))) return false
+    }
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function countWorktreeChanges(

@@ -1,10 +1,11 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { getCwdState, setCwdState } from '../../bootstrap/state.js'
 import { runWithCwdOverride } from '../../utils/cwd.js'
 import {
+  cleanupStaleAgentWorktrees,
   createAgentWorktree,
   getOrCreateWorktree,
   removeAgentWorktree,
@@ -229,6 +230,53 @@ describe('worktree creation', () => {
         'Cannot create a fresh worktree: repository has no remote named "origin".',
       )
     } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('stale agent worktree cleanup', () => {
+  async function age(path: string, when: Date): Promise<void> {
+    for (const entry of await readdir(path, { withFileTypes: true })) {
+      if (entry.isDirectory()) await age(join(path, entry.name), when)
+      else await utimes(join(path, entry.name), when, when)
+    }
+    await utimes(path, when, when)
+  }
+
+  test('keeps a worktree with recent work or the session inside it', async () => {
+    const { root, repo } = await createRepoWithRemote()
+    const savedCwd = getCwdState()
+    const old = new Date('2020-01-01')
+    const cutoff = new Date(Date.now() - 86_400_000)
+
+    try {
+      setCwdState(repo)
+      const { worktreePath } = await runWithCwdOverride(repo, () =>
+        createAgentWorktree('agent-a1234567'),
+      )
+      await mkdir(join(worktreePath, 'sub'))
+      await age(worktreePath, old)
+
+      // A file just saved in a subfolder leaves the root's mtime untouched.
+      await writeFile(join(worktreePath, 'sub', 'new.txt'), 'work\n')
+      await utimes(join(worktreePath, 'sub'), old, old)
+      expect(
+        await runWithCwdOverride(repo, () => cleanupStaleAgentWorktrees(cutoff)),
+      ).toBe(0)
+
+      await age(worktreePath, old)
+      expect(
+        await runWithCwdOverride(join(worktreePath, 'sub'), () =>
+          cleanupStaleAgentWorktrees(cutoff),
+        ),
+      ).toBe(0)
+
+      expect(
+        await runWithCwdOverride(repo, () => cleanupStaleAgentWorktrees(cutoff)),
+      ).toBe(1)
+    } finally {
+      setCwdState(savedCwd)
       await rm(root, { recursive: true, force: true })
     }
   })
