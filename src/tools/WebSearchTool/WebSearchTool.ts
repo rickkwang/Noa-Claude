@@ -20,7 +20,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import { AbortError } from '../../utils/errors.js'
 import { logError } from '../../utils/log.js'
 import { createUserMessage } from '../../utils/messages.js'
-import { getMainLoopModel, getSmallFastModel } from '../../utils/model/model.js'
+import { getMainLoopModel } from '../../utils/model/model.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { modelThinkingCannotBeDisabled } from '../../utils/thinking.js'
@@ -400,11 +400,7 @@ export const WebSearchTool = buildTool({
       content:
         'Perform a web search for the query: ' + query + domainHint + scopeHint,
     })
-    const useHaiku = (false)
-
-    const searchModel = useHaiku
-      ? getSmallFastModel()
-      : context.options.mainLoopModel
+    const searchModel = context.options.mainLoopModel
     const toolSchema = makeToolSchema(input)
 
     const appState = context.getAppState()

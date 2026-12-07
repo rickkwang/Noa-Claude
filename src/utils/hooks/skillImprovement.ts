@@ -1,22 +1,15 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
 import { getInvokedSkillsForAgent } from '../../bootstrap/state.js'
-import { queryModelWithoutStreaming } from '../../services/api/claude.js'
-import { getEmptyToolPermissionContext } from '../../Tool.js'
+
 import type { Message } from '../../types/message.js'
-import { createAbortController } from '../abortController.js'
+
 import { count } from '../array.js'
-import { getCwd } from '../cwd.js'
-import { toError } from '../errors.js'
-import { logError } from '../log.js'
-import {
-  createUserMessage,
-  extractTag,
-  extractTextContent,
-} from '../messages.js'
+
+import { createUserMessage, extractTag } from '../messages.js'
 import { getSmallFastModel } from '../model/model.js'
 import { jsonParse } from '../slowOperations.js'
-import { asSystemPrompt } from '../systemPromptType.js'
+
 import {
   type ApiQueryHookConfig,
   createApiQueryHook,
@@ -165,108 +158,5 @@ export function initSkillImprovement(): void {
     (false)
   ) {
     registerPostSamplingHook(createSkillImprovementHook())
-  }
-}
-
-/**
- * Apply skill improvements by calling a side-channel LLM to rewrite the skill file.
- * Fire-and-forget — does not block the main conversation.
- */
-export async function applySkillImprovement(
-  skillName: string,
-  updates: SkillUpdate[],
-): Promise<void> {
-  if (!skillName) return
-
-  const { dirname, join } = await import('path')
-  const fs = await import('fs/promises')
-  const { getPrimaryProjectSubdir, getProjectSubdirCandidates } = await import(
-    '../productPaths.js'
-  )
-
-  const cwd = getCwd()
-  const targetFilePath = join(
-    getPrimaryProjectSubdir(cwd, 'skills'),
-    skillName,
-    'SKILL.md',
-  )
-  let filePath = targetFilePath
-  for (const dir of getProjectSubdirCandidates(cwd, 'skills')) {
-    const candidate = join(dir, skillName, 'SKILL.md')
-    try {
-      await fs.stat(candidate)
-      filePath = candidate
-      break
-    } catch {
-      continue
-    }
-  }
-
-  let currentContent: string
-  try {
-    currentContent = await fs.readFile(filePath, 'utf-8')
-  } catch {
-    logError(
-      new Error(`Failed to read skill file for improvement: ${filePath}`),
-    )
-    return
-  }
-
-  const updateList = updates.map(u => `- ${u.section}: ${u.change}`).join('\n')
-
-  const response = await queryModelWithoutStreaming({
-    messages: [
-      createUserMessage({
-        content: `You are editing a skill definition file. Apply the following improvements to the skill.
-
-<current_skill_file>
-${currentContent}
-</current_skill_file>
-
-<improvements>
-${updateList}
-</improvements>
-
-Rules:
-- Integrate the improvements naturally into the existing structure
-- Preserve frontmatter (--- block) exactly as-is
-- Preserve the overall format and style
-- Do not remove existing content unless an improvement explicitly replaces it
-- Output the complete updated file inside <updated_file> tags`,
-      }),
-    ],
-    systemPrompt: asSystemPrompt([
-      'You edit skill definition files to incorporate user preferences. Output only the updated file content.',
-    ]),
-    thinkingConfig: { type: 'disabled' as const },
-    tools: [],
-    signal: createAbortController().signal,
-    options: {
-      getToolPermissionContext: async () => getEmptyToolPermissionContext(),
-      model: getSmallFastModel(),
-      toolChoice: undefined,
-      isNonInteractiveSession: false,
-      hasAppendSystemPrompt: false,
-      agents: [],
-      querySource: 'skill_improvement_apply',
-      mcpTools: [],
-    },
-  })
-
-  const responseText = extractTextContent(response.message.content).trim()
-
-  const updatedContent = extractTag(responseText, 'updated_file')
-  if (!updatedContent) {
-    logError(
-      new Error('Skill improvement apply: no updated_file tag in response'),
-    )
-    return
-  }
-
-  try {
-    await fs.mkdir(dirname(targetFilePath), { recursive: true })
-    await fs.writeFile(targetFilePath, updatedContent, 'utf-8')
-  } catch (e) {
-    logError(toError(e))
   }
 }

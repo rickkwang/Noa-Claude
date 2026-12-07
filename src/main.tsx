@@ -122,7 +122,7 @@ import { initializeVersionedPlugins } from './utils/plugins/installedPluginsMana
 import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginFilter.js';
 import { countFilesRoundedRg } from './utils/ripgrep.js';
 import { processSessionStartHooks, processSetupHooks } from './utils/sessionStart.js';
-import { cacheSessionTitle, getSessionIdFromLog, loadTranscriptFromFile, saveAgentSetting, saveMode, searchSessionsByCustomTitle, sessionIdExists } from './utils/sessionStorage.js';
+import { cacheSessionTitle, getSessionIdFromLog, loadTranscriptFromFile, saveAgentSetting, searchSessionsByCustomTitle, sessionIdExists } from './utils/sessionStorage.js';
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js';
 import { getInitialSettings, getManagedSettingsKeysForLogging, getSettingsForSource, getSettingsWithErrors } from './utils/settings/settings.js';
 import { resetSettingsCache } from './utils/settings/settingsCache.js';
@@ -959,13 +959,6 @@ async function run(): Promise<CommanderCommand> {
     }).remote;
     const remote = remoteOption === true ? '' : remoteOption ?? null;
 
-    // Extract --remote-control / --rc flag (enable bridge in interactive session)
-    const remoteControlOption = (options as {
-      remoteControl?: string | true;
-    }).remoteControl ?? (options as {
-      rc?: string | true;
-    }).rc;
-
     // Validate session ID if provided
     if (sessionId) {
       // Check for conflicting flags
@@ -1474,14 +1467,6 @@ async function run(): Promise<CommanderCommand> {
       tools = getTools(toolPermissionContext);
     }
 
-    // Apply coordinator mode tool filtering for headless path
-    // (mirrors useMergedTools.ts filtering for REPL/interactive path)
-    if (feature('COORDINATOR_MODE') && isEnvTruthy(process.env.CLAUDE_CODE_COORDINATOR_MODE)) {
-      const {
-        applyCoordinatorToolFilter
-      } = await import('./utils/toolPool.js');
-      tools = applyCoordinatorToolFilter(tools);
-    }
     logForDebugging('[STARTUP] Tools loaded');
     profileCheckpoint('action_tools_loaded');
     let jsonSchema: ToolInputJSONSchema | undefined;
@@ -1806,10 +1791,6 @@ async function run(): Promise<CommanderCommand> {
       thirdPartyFallbackLines = await import('./utils/model/thirdPartyDefaultFallback.js').then(m => m.checkThirdPartyDefaultModels()).catch(() => []);
       toolPermissionContext = syncProjectGrants(toolPermissionContext, getOriginalCwd());
       logForDebugging(`[STARTUP] showSetupScreens() completed in ${Date.now() - setupScreensStart}ms`);
-
-      if (feature('BRIDGE_MODE') && remoteControlOption !== undefined) {
-        process.stderr.write(chalk.yellow('Remote Control is not available in this build.\n--rc flag ignored.\n'));
-      }
 
       // Check for pending agent memory snapshot updates (only for --agent mode, ant-only)
       if (feature('AGENT_MEMORY_SNAPSHOT') && mainThreadAgentDefinition && isCustomAgent(mainThreadAgentDefinition) && mainThreadAgentDefinition.memory && mainThreadAgentDefinition.pendingSnapshotUpdate) {
@@ -2685,7 +2666,6 @@ async function run(): Promise<CommanderCommand> {
 
     // Shared context for processResumedConversation calls
     const resumeContext = {
-      modeApi: null,
       mainThreadAgentDefinition,
       agentDefinitions,
       currentCwd,

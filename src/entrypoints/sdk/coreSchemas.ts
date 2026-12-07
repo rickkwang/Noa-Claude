@@ -29,25 +29,6 @@ export const ModelUsageSchema = lazySchema(() =>
 // Output Format Types
 // ============================================================================
 
-export const OutputFormatTypeSchema = lazySchema(() => z.literal('json_schema'))
-
-export const BaseOutputFormatSchema = lazySchema(() =>
-  z.object({
-    type: OutputFormatTypeSchema(),
-  }),
-)
-
-export const JsonSchemaOutputFormatSchema = lazySchema(() =>
-  z.object({
-    type: z.literal('json_schema'),
-    schema: z.record(z.string(), z.unknown()),
-  }),
-)
-
-export const OutputFormatSchema = lazySchema(() =>
-  JsonSchemaOutputFormatSchema(),
-)
-
 // ============================================================================
 // Config Types
 // ============================================================================
@@ -58,47 +39,6 @@ export const ApiKeySourceSchema = lazySchema(() =>
 
 export const ConfigScopeSchema = lazySchema(() =>
   z.enum(['local', 'user', 'project']).describe('Config scope for settings.'),
-)
-
-export const SdkBetaSchema = lazySchema(() =>
-  z.literal('context-1m-2025-08-07'),
-)
-
-export const ThinkingAdaptiveSchema = lazySchema(() =>
-  z
-    .object({
-      type: z.literal('adaptive'),
-    })
-    .describe('Claude decides when and how much to think (Opus 4.6+).'),
-)
-
-export const ThinkingEnabledSchema = lazySchema(() =>
-  z
-    .object({
-      type: z.literal('enabled'),
-      budgetTokens: z.number().optional(),
-    })
-    .describe('Fixed thinking token budget (older models)'),
-)
-
-export const ThinkingDisabledSchema = lazySchema(() =>
-  z
-    .object({
-      type: z.literal('disabled'),
-    })
-    .describe('No extended thinking'),
-)
-
-export const ThinkingConfigSchema = lazySchema(() =>
-  z
-    .union([
-      ThinkingAdaptiveSchema(),
-      ThinkingEnabledSchema(),
-      ThinkingDisabledSchema(),
-    ])
-    .describe(
-      "Controls Claude's thinking/reasoning behavior. When set, takes precedence over the deprecated maxThinkingTokens.",
-    ),
 )
 
 // ============================================================================
@@ -215,22 +155,6 @@ export const McpServerStatusSchema = lazySchema(() =>
         ),
     })
     .describe('Status information for an MCP server connection.'),
-)
-
-export const McpSetServersResultSchema = lazySchema(() =>
-  z
-    .object({
-      added: z.array(z.string()).describe('Names of servers that were added'),
-      removed: z
-        .array(z.string())
-        .describe('Names of servers that were removed'),
-      errors: z
-        .record(z.string(), z.string())
-        .describe(
-          'Map of server names to error messages for servers that failed to connect',
-        ),
-    })
-    .describe('Result of a setMcpServers operation.'),
 )
 
 // ============================================================================
@@ -974,42 +898,6 @@ export const HookJSONOutputSchema = lazySchema(() =>
   z.union([AsyncHookJSONOutputSchema(), SyncHookJSONOutputSchema()]),
 )
 
-export const PromptRequestOptionSchema = lazySchema(() =>
-  z.object({
-    key: z
-      .string()
-      .describe('Unique key for this option, returned in the response'),
-    label: z.string().describe('Display text for this option'),
-    description: z
-      .string()
-      .optional()
-      .describe('Optional description shown below the label'),
-  }),
-)
-
-export const PromptRequestSchema = lazySchema(() =>
-  z.object({
-    prompt: z
-      .string()
-      .describe(
-        'Request ID. Presence of this key marks the line as a prompt request.',
-      ),
-    message: z.string().describe('The prompt message to display to the user'),
-    options: z
-      .array(PromptRequestOptionSchema())
-      .describe('Available options for the user to choose from'),
-  }),
-)
-
-export const PromptResponseSchema = lazySchema(() =>
-  z.object({
-    prompt_response: z
-      .string()
-      .describe('The request ID from the corresponding prompt request'),
-    selected: z.string().describe('The key of the selected option'),
-  }),
-)
-
 // ============================================================================
 // Skill/Command Types
 // ============================================================================
@@ -1192,30 +1080,6 @@ export const AgentDefinitionSchema = lazySchema(() =>
 // ============================================================================
 // Settings Types
 // ============================================================================
-
-export const SettingSourceSchema = lazySchema(() =>
-  z
-    .enum(['user', 'project', 'local'])
-    .describe(
-      'Source for loading filesystem-based settings. ' +
-        "'user' - Global user settings (~/.noa/settings.json). " +
-        "'project' - Project settings (.noa/settings.json). " +
-        "'local' - Local settings (.noa/settings.local.json).",
-    ),
-)
-
-export const SdkPluginConfigSchema = lazySchema(() =>
-  z
-    .object({
-      type: z
-        .literal('local')
-        .describe("Plugin type. Currently only 'local' is supported"),
-      path: z
-        .string()
-        .describe('Absolute or relative path to the plugin directory'),
-    })
-    .describe('Configuration for loading a plugin.'),
-)
 
 // ============================================================================
 // Rewind Types
@@ -1871,48 +1735,6 @@ export const SDKPromptSuggestionMessageSchema = lazySchema(() =>
 // ============================================================================
 // Session Listing Types
 // ============================================================================
-
-export const SDKSessionInfoSchema = lazySchema(() =>
-  z
-    .object({
-      sessionId: z.string().describe('Unique session identifier (UUID).'),
-      summary: z
-        .string()
-        .describe(
-          'Display title for the session: custom title, auto-generated summary, or first prompt.',
-        ),
-      lastModified: z
-        .number()
-        .describe('Last modified time in milliseconds since epoch.'),
-      fileSize: z
-        .number()
-        .optional()
-        .describe(
-          'File size in bytes. Only populated for local JSONL storage.',
-        ),
-      customTitle: z
-        .string()
-        .optional()
-        .describe('User-set session title via /rename.'),
-      firstPrompt: z
-        .string()
-        .optional()
-        .describe('First meaningful user prompt in the session.'),
-      gitBranch: z
-        .string()
-        .optional()
-        .describe('Git branch at the end of the session.'),
-      cwd: z.string().optional().describe('Working directory for the session.'),
-      tag: z.string().optional().describe('User-set session tag.'),
-      createdAt: z
-        .number()
-        .optional()
-        .describe(
-          "Creation time in milliseconds since epoch, extracted from the first entry's timestamp.",
-        ),
-    })
-    .describe('Session metadata returned by listSessions and getSessionInfo.'),
-)
 
 export const SDKMessageSchema = lazySchema(() =>
   z.union([

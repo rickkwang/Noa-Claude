@@ -78,18 +78,6 @@ export function isProviderManagedEnvVar(key: string): boolean {
 }
 
 /**
- * Dangerous shell settings that can execute arbitrary shell code
- */
-export const DANGEROUS_SHELL_SETTINGS = [
-  'apiKeyHelper',
-  'awsAuthRefresh',
-  'awsCredentialExport',
-  'gcpAuthRefresh',
-  'otelHeadersHelper',
-  'statusLine',
-] as const
-
-/**
  * Safe environment variables that can be applied before trust dialog.
  * These are Claude Code specific settings that don't pose security risks.
  *

@@ -26,26 +26,6 @@ function resolveOptions(options?: XDGOptions): { env: EnvLike; home: string } {
 }
 
 /**
- * Get XDG state home directory
- * Default: ~/.local/state
- * @param options Optional env and homedir overrides for testing
- */
-export function getXDGStateHome(options?: XDGOptions): string {
-  const { env, home } = resolveOptions(options)
-  return env.XDG_STATE_HOME ?? join(home, '.local', 'state')
-}
-
-/**
- * Get XDG cache home directory
- * Default: ~/.cache
- * @param options Optional env and homedir overrides for testing
- */
-export function getXDGCacheHome(options?: XDGOptions): string {
-  const { env, home } = resolveOptions(options)
-  return env.XDG_CACHE_HOME ?? join(home, '.cache')
-}
-
-/**
  * Get XDG data home directory
  * Default: ~/.local/share
  * @param options Optional env and homedir overrides for testing

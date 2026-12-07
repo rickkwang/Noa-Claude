@@ -23,7 +23,7 @@ import { getSettingsWithAllErrors } from './settings/allErrors.js';
 import { getEnabledSettingSources, getSettingSourceDisplayNameCapitalized } from './settings/constants.js';
 import { getManagedFileSettingsPresence, getPolicySettingsOrigin, getSettingsForSource } from './settings/settings.js';
 import type { ThemeName } from './theme.js';
-import { getCurrentWorktreeSession } from './worktree.js';
+
 export type Property = {
   label?: string;
   value: React.ReactNode | Array<string>;
@@ -353,32 +353,6 @@ export function buildAPIProviderProperties(): Property[] {
   return properties;
 }
 
-export function buildWorktreeProperties(): Property[] {
-  const session = getCurrentWorktreeSession();
-  if (!session) {
-    return [];
-  }
-  const properties: Property[] = [{
-    label: 'Worktree',
-    value: session.worktreeName,
-  }, {
-    label: 'Worktree path',
-    value: session.worktreePath,
-  }];
-  if (session.worktreeBranch) {
-    properties.push({
-      label: 'Worktree branch',
-      value: session.worktreeBranch,
-    });
-  }
-  if (session.originalCwd) {
-    properties.push({
-      label: 'Original cwd',
-      value: session.originalCwd,
-    });
-  }
-  return properties;
-}
 export function getModelDisplayLabel(mainLoopModel: string | null): string {
   let modelLabel = modelDisplayString(mainLoopModel);
   if (mainLoopModel === null && isClaudeAISubscriber()) {

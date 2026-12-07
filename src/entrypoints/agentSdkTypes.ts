@@ -99,24 +99,7 @@ export type SDKSessionInfo = {
   createdAt?: number
 }
 // Import types needed for function signatures
-import type {
-  AnyZodRawShape,
-  ForkSessionOptions,
-  ForkSessionResult,
-  GetSessionInfoOptions,
-  GetSessionMessagesOptions,
-  InferShape,
-  InternalOptions,
-  InternalQuery,
-  ListSessionsOptions,
-  McpSdkServerConfigWithInstance,
-  Options,
-  Query,
-  SDKSession,
-  SDKSessionOptions,
-  SessionMessage,
-  SessionMutationOptions,
-} from './sdk/runtimeTypes.js'
+import type { AnyZodRawShape, ForkSessionOptions, ForkSessionResult, GetSessionInfoOptions, GetSessionMessagesOptions, InferShape, InternalOptions, InternalQuery, ListSessionsOptions, Options, Query, SessionMessage, SessionMutationOptions } from './sdk/runtimeTypes.js'
 
 export type {
   ListSessionsOptions,
@@ -150,18 +133,6 @@ type CreateSdkMcpServerOptions = {
   tools?: Array<SdkMcpToolDefinition<any>>
 }
 
-/**
- * Creates an MCP server instance that can be used with the SDK transport.
- * This allows SDK users to define custom tools that run in the same process.
- *
- * If your SDK MCP calls will run longer than 60s, override CLAUDE_CODE_STREAM_CLOSE_TIMEOUT
- */
-export function createSdkMcpServer(
-  _options: CreateSdkMcpServerOptions,
-): McpSdkServerConfigWithInstance {
-  throw new Error('not implemented')
-}
-
 export class AbortError extends Error {}
 
 /** @internal */
@@ -175,49 +146,6 @@ export function query(_params: {
 }): Query
 export function query(): Query {
   throw new Error('query is not implemented in the SDK')
-}
-
-/**
- * V2 API - UNSTABLE
- * Create a persistent session for multi-turn conversations.
- * @alpha
- */
-export function unstable_v2_createSession(
-  _options: SDKSessionOptions,
-): SDKSession {
-  throw new Error('unstable_v2_createSession is not implemented in the SDK')
-}
-
-/**
- * V2 API - UNSTABLE
- * Resume an existing session by ID.
- * @alpha
- */
-export function unstable_v2_resumeSession(
-  _sessionId: string,
-  _options: SDKSessionOptions,
-): SDKSession {
-  throw new Error('unstable_v2_resumeSession is not implemented in the SDK')
-}
-
-// @[MODEL LAUNCH]: Update the example model ID in this docstring.
-/**
- * V2 API - UNSTABLE
- * One-shot convenience function for single prompts.
- * @alpha
- *
- * @example
- * ```typescript
- * const result = await unstable_v2_prompt("What files are here?", {
- *   model: 'claude-sonnet-5'
- * })
- * ```
- */
-export async function unstable_v2_prompt(
-  _message: string,
-  _options: SDKSessionOptions,
-): Promise<SDKResultMessage> {
-  throw new Error('unstable_v2_prompt is not implemented in the SDK')
 }
 
 /**
@@ -261,22 +189,6 @@ export async function listSessions(
   _options?: ListSessionsOptions,
 ): Promise<SDKSessionInfo[]> {
   throw new Error('listSessions is not implemented in the SDK')
-}
-
-/**
- * Reads metadata for a single session by ID. Unlike `listSessions`, this only
- * reads the single session file rather than every session in the project.
- * Returns undefined if the session file is not found, is a sidechain session,
- * or has no extractable summary.
- *
- * @param sessionId - UUID of the session
- * @param options - `{ dir?: string }` project path; omit to search all project directories
- */
-export async function getSessionInfo(
-  _sessionId: string,
-  _options?: GetSessionInfoOptions,
-): Promise<SDKSessionInfo | undefined> {
-  throw new Error('getSessionInfo is not implemented in the SDK')
 }
 
 /**

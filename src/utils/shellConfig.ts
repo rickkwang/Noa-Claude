@@ -4,7 +4,7 @@
  * Used for managing Noa aliases and PATH entries.
  */
 
-import { open, readFile, stat } from 'fs/promises'
+import { open, readFile } from 'fs/promises'
 import { homedir as osHomedir } from 'os'
 import { join } from 'path'
 import { isFsInaccessible } from './errors.js'
@@ -105,64 +105,4 @@ export async function writeFileLines(
   } finally {
     await fh.close()
   }
-}
-
-/**
- * Check if a managed command alias exists in any shell config file.
- * Returns the alias target if found, null otherwise
- * @param options Optional overrides for testing (env, homedir)
- */
-export async function findClaudeAlias(
-  options?: ShellConfigOptions,
-): Promise<string | null> {
-  const configs = getShellConfigPaths(options)
-
-  for (const configPath of Object.values(configs)) {
-    const lines = await readFileLines(configPath)
-    if (!lines) continue
-
-    for (const line of lines) {
-      if (CLAUDE_ALIAS_REGEX.test(line)) {
-        // Extract the alias target
-        const match = line.match(/alias\s+(?:noa|claude)=["']?([^"'\s]+)/)
-        if (match && match[1]) {
-          return match[1]
-        }
-      }
-    }
-  }
-
-  return null
-}
-
-/**
- * Check if a claude alias exists and points to a valid executable
- * Returns the alias target if valid, null otherwise
- * @param options Optional overrides for testing (env, homedir)
- */
-export async function findValidClaudeAlias(
-  options?: ShellConfigOptions,
-): Promise<string | null> {
-  const aliasTarget = await findClaudeAlias(options)
-  if (!aliasTarget) return null
-
-  const home = options?.homedir ?? osHomedir()
-
-  // Expand ~ to home directory
-  const expandedPath = aliasTarget.startsWith('~')
-    ? aliasTarget.replace('~', home)
-    : aliasTarget
-
-  // Check if the target exists and is executable
-  try {
-    const stats = await stat(expandedPath)
-    // Check if it's a file (could be executable or symlink)
-    if (stats.isFile() || stats.isSymbolicLink()) {
-      return aliasTarget
-    }
-  } catch {
-    // Target doesn't exist or can't be accessed
-  }
-
-  return null
 }

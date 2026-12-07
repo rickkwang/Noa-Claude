@@ -443,15 +443,7 @@ export function provisionContentReplacementState(
   initialMessages?: Message[],
   initialContentReplacements?: ContentReplacementRecord[],
 ): ContentReplacementState | undefined {
-  const enabled = (false)
-  if (!enabled) return undefined
-  if (initialMessages) {
-    return reconstructContentReplacementState(
-      initialMessages,
-      initialContentReplacements ?? [],
-    )
-  }
-  return createContentReplacementState()
+  return undefined
 }
 
 /**

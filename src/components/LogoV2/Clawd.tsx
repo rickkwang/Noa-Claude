@@ -268,10 +268,3 @@ export function Clawd({ pose, paint }: Props = {}) {
     </Box>
   );
 }
-
-// Test-only raw tables so frame/glyph dumps can run without booting config.
-export const NAMED_POSES_FOR_TEST = NAMED_POSES;
-export const ARMS_FOR_TEST = ARMS;
-export const EYES_FOR_TEST = EYES;
-export const FEET_FOR_TEST = FEET;
-export const FACING_SPRITES_FOR_TEST = FACING_SPRITES;

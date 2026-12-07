@@ -117,7 +117,7 @@ describe('Agent lean description', () => {
   // interpolates it into either return, so no real build emits it. The section
   // it does emit is "## When to use".
   test('carries upstream\'s When-to-use section, not the dead one', async () => {
-    const lean = await agentPrompt([], false, undefined, LEAN_MODEL)
+    const lean = await agentPrompt([], undefined, LEAN_MODEL)
 
     expect(lean).toContain('## When to use\n\nA fresh agent costs more than it looks.')
     expect(lean).toContain("When in doubt, don't spawn.")
@@ -134,7 +134,7 @@ describe('Agent lean description', () => {
       options: { tools: [{ name: 'Agent' }], agentDefinitions: { activeAgents: [EXPLORE_AGENT] }, mainLoopModel: FULL_MODEL },
       getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }),
     } as never, [])
-    const full = await agentPrompt([], false, undefined, FULL_MODEL)
+    const full = await agentPrompt([], undefined, FULL_MODEL)
     return {
       note: full.includes('**Do not spawn agents unless the user asks.**'),
       parallelNudge: full.includes('run agents "in parallel", you MUST'),
@@ -174,14 +174,14 @@ describe('Agent lean description', () => {
 
   test('the lean variant drops When-to-use under the note', async () => {
     process.env.CLAUDE_CODE_USE_OPENAI = '1'
-    const lean = await agentPrompt([], false, undefined, LEAN_MODEL)
+    const lean = await agentPrompt([], undefined, LEAN_MODEL)
     expect(lean).toContain('**Do not spawn agents unless the user asks.**')
     expect(lean).not.toContain('## When to use')
   })
 
   test('lists Explore with its lean description only in the lean variant', async () => {
-    const lean = await agentPrompt([EXPLORE_AGENT], false, undefined, LEAN_MODEL)
-    const full = await agentPrompt([EXPLORE_AGENT], false, undefined, FULL_MODEL)
+    const lean = await agentPrompt([EXPLORE_AGENT], undefined, LEAN_MODEL)
+    const full = await agentPrompt([EXPLORE_AGENT], undefined, FULL_MODEL)
     expect(lean).toContain('- Explore: Read-only search agent for broad fan-out searches')
     expect(full).toContain('- Explore: Fast read-only search agent for locating code.')
   })
@@ -200,9 +200,9 @@ describe('Agent lean description', () => {
   })
 
   test('falls back to the full description without a model', async () => {
-    const full = await agentPrompt([], false, undefined, FULL_MODEL)
-    expect(await agentPrompt([], false, undefined, undefined)).toBe(full)
-    expect((await agentPrompt([], false, undefined, LEAN_MODEL)).length)
+    const full = await agentPrompt([], undefined, FULL_MODEL)
+    expect(await agentPrompt([], undefined, undefined)).toBe(full)
+    expect((await agentPrompt([], undefined, LEAN_MODEL)).length)
       .toBeLessThan(full.length)
   })
 })

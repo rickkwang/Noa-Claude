@@ -73,7 +73,6 @@ export function shouldInjectAgentListInMessages(): boolean {
 
 export async function getPrompt(
   agentDefinitions: AgentDefinition[],
-  isCoordinator?: boolean,
   allowedAgentTypes?: string[],
   model?: string,
 ): Promise<string> {
@@ -137,21 +136,6 @@ The agent starts with no context from this conversation, so the prompt briefs it
     ? `Available agent types are listed in <system-reminder> messages in the conversation.`
     : `Available agent types:
 ${effectiveAgents.map(agent => formatAgentLine(agent, lean)).join('\n')}`
-
-  // Shared core prompt used by both coordinator and non-coordinator modes
-  const shared = `Launch a new agent to handle complex, multi-step tasks autonomously.
-
-The ${AGENT_TOOL_NAME} tool launches specialized agents (subprocesses) that autonomously handle complex tasks. Each agent type has specific capabilities and tools available to it.
-
-${agentListSection}
-
-When using the ${AGENT_TOOL_NAME} tool, specify a subagent_type parameter to select which agent type to use. If omitted, the general-purpose agent is used.${forkSubagentSentence()}`
-
-  // Coordinator mode gets the slim prompt -- the coordinator system prompt
-  // already covers usage notes, examples, and when-not-to-use guidance.
-  if (isCoordinator) {
-    return shared
-  }
 
   // Lean variant. Unlike the other tool ports this one is an adaptation, not a
   // verbatim copy — the agent surface itself differs here, so several of
@@ -239,7 +223,7 @@ If the target is already known, use the direct tool: ${FILE_READ_TOOL_NAME} for 
 `
 
   // Verbose head. Each sentence is upstream's wording; the paragraph layout is
-  // not confirmed against the binary. The coordinator keeps the shared text above.
+  // not confirmed against the binary.
   const verboseHead = `Launch a new agent to handle complex, multi-step tasks
 
 Each agent type has specific capabilities and tools available to it.

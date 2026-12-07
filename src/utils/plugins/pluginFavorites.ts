@@ -21,10 +21,6 @@ export function getFavoritePluginSet(): Set<string> {
   return new Set(getFavoritePlugins())
 }
 
-export function isFavoritePlugin(pluginId: string): boolean {
-  return getFavoritePlugins().includes(pluginId)
-}
-
 /**
  * Toggle a plugin's favorite state. Returns the new state, or null when the
  * settings write failed (logged; UI keeps its previous state).

@@ -563,10 +563,5 @@ export async function loadMemoryPrompt(
     ).join('\n')
   }
 
-  // Gate on the GB flag directly, not isTeamMemoryEnabled() — that function
-  // checks isAutoMemoryEnabled() first, which is definitionally false in this
-  // branch. We want "was this user in the team-memory cohort at all."
-  if ((false)) {
-  }
   return null
 }

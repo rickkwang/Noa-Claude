@@ -39,7 +39,3 @@ This is a public repository. Do NOT include any AI or agent attribution in commi
 
 // Compatibility aliases for existing imports
 export const isUndercover = shouldStripAgentAttribution
-export const getUndercoverInstructions = getStripAttributionInstructions
-export function shouldShowUndercoverAutoNotice(): boolean {
-  return false
-}

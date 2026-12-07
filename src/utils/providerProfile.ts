@@ -273,12 +273,6 @@ export async function loadProviderProfiles(): Promise<ProviderProfile[]> {
   return profiles
 }
 
-export async function saveProviderProfiles(
-  profiles: ProviderProfile[],
-): Promise<void> {
-  await mutateProviderProfiles(() => ({ next: profiles, result: undefined }))
-}
-
 async function ensureProviderProfilesFile(): Promise<void> {
   await mkdir(getClaudeConfigHomeDir(), { recursive: true })
   try {

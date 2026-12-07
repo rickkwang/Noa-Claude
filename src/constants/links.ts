@@ -6,8 +6,6 @@ export const PRODUCT_HELP_URL = `${PROJECT_DOCS_BASE_URL}/product-help.md`
 
 export const PRODUCT_RELEASE_NOTES_URL = `${PROJECT_DOCS_BASE_URL}/release-notes.md`
 
-export const CLAUDE_CODE_DOCS_MAP_URL = PRODUCT_HELP_URL
-
 export const PRODUCT_USAGE_URL = PRODUCT_HELP_URL
 
 export const PRODUCT_COSTS_URL = PRODUCT_HELP_URL

@@ -1670,16 +1670,13 @@ async function* queryLoop(
       // exhausts.
       if (isWithheldMaxOutputTokens(lastMessage)) {
         // Escalating retry: if we used the capped 8k default and hit the
-        // limit, retry the SAME request at 64k — no meta message, no
+        // limit, retry the SAME request at a higher cap — no meta message, no
         // multi-turn dance. This fires once per turn (guarded by the
         // override check), then falls through to multi-turn recovery if
-        // 64k also hits the cap.
-        // 3P default: false (not validated on Bedrock/Vertex)
-        const capEnabled = (false)
+        // the escalated request also hits the cap.
         const modelLimits = getModelMaxOutputTokens(currentModel)
-        const escalatedMaxTokens = capEnabled
-          ? ESCALATED_MAX_TOKENS
-          : modelLimits.default <= 32_000 && modelLimits.upperLimit >= 128_000
+        const escalatedMaxTokens =
+          modelLimits.default <= 32_000 && modelLimits.upperLimit >= 128_000
             ? 128_000
             : undefined
         if (

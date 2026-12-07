@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
 import ignore from 'ignore'
 import memoize from 'lodash-es/memoize.js'
@@ -288,14 +287,6 @@ function isSessionPlanFile(absolutePath: string): boolean {
  */
 export function getSessionMemoryDir(): string {
   return join(getProjectDir(getCwd()), getSessionId(), 'session-memory') + sep
-}
-
-/**
- * Returns the session memory file path for the current session.
- * Path format: {projectDir}/{sessionId}/session-memory/summary.md
- */
-export function getSessionMemoryPath(): string {
-  return join(getSessionMemoryDir(), 'summary.md')
 }
 
 // Check if file is within the session memory directory

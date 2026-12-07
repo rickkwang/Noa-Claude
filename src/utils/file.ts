@@ -484,65 +484,6 @@ export function writeFileSyncAndFlush_DEPRECATED(
   }
 }
 
-export function getDesktopPath(): string {
-  const platform = getPlatform()
-  const homeDir = homedir()
-
-  if (platform === 'macos') {
-    return join(homeDir, 'Desktop')
-  }
-
-  if (platform === 'windows') {
-    // For WSL, try to access Windows desktop
-    const windowsHome = process.env.USERPROFILE
-      ? process.env.USERPROFILE.replace(/\\/g, '/')
-      : null
-
-    if (windowsHome) {
-      const wslPath = windowsHome.replace(/^[A-Z]:/, '')
-      const desktopPath = `/mnt/c${wslPath}/Desktop`
-
-      if (getFsImplementation().existsSync(desktopPath)) {
-        return desktopPath
-      }
-    }
-
-    // Fallback: try to find desktop in typical Windows user location
-    try {
-      const usersDir = '/mnt/c/Users'
-      const userDirs = getFsImplementation().readdirSync(usersDir)
-
-      for (const user of userDirs) {
-        if (
-          user.name === 'Public' ||
-          user.name === 'Default' ||
-          user.name === 'Default User' ||
-          user.name === 'All Users'
-        ) {
-          continue
-        }
-
-        const potentialDesktopPath = join(usersDir, user.name, 'Desktop')
-
-        if (getFsImplementation().existsSync(potentialDesktopPath)) {
-          return potentialDesktopPath
-        }
-      }
-    } catch (error) {
-      logError(error)
-    }
-  }
-
-  // Linux/unknown platform fallback
-  const desktopPath = join(homeDir, 'Desktop')
-  if (getFsImplementation().existsSync(desktopPath)) {
-    return desktopPath
-  }
-
-  // If Desktop folder doesn't exist, fallback to home directory
-  return homeDir
-}
-
 /**
  * Validates that a file size is within the specified limit.
  * Returns true if the file is within the limit, false otherwise.

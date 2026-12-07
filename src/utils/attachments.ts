@@ -2288,15 +2288,13 @@ async function getNestedMemoryAttachmentsForFile(
       originalCwd,
     )
 
-    const skipProjectLevel = (false)
-
     // Phase 3: Process nested directories (CWD → target)
     // Each directory gets: CLAUDE.md + unconditional rules + conditional rules
     for (const dir of nestedDirs) {
-      const memoryFiles = (
-        await getMemoryFilesForNestedDirectory(dir, filePath, processedPaths)
-      ).filter(
-        f => !skipProjectLevel || (f.type !== 'Project' && f.type !== 'Local'),
+      const memoryFiles = await getMemoryFilesForNestedDirectory(
+        dir,
+        filePath,
+        processedPaths,
       )
       attachments.push(
         ...memoryFilesToAttachments(
@@ -2311,14 +2309,10 @@ async function getNestedMemoryAttachmentsForFile(
     // Phase 4: Process CWD-level directories (root → CWD)
     // Only conditional rules (unconditional rules are already loaded eagerly)
     for (const dir of cwdLevelDirs) {
-      const conditionalRules = (
-        await getConditionalRulesForCwdLevelDirectory(
-          dir,
-          filePath,
-          processedPaths,
-        )
-      ).filter(
-        f => !skipProjectLevel || (f.type !== 'Project' && f.type !== 'Local'),
+      const conditionalRules = await getConditionalRulesForCwdLevelDirectory(
+        dir,
+        filePath,
+        processedPaths,
       )
       attachments.push(
         ...memoryFilesToAttachments(

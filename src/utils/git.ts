@@ -1,7 +1,7 @@
 // @ts-nocheck
-import { createHash } from 'crypto'
+
 import { readFileSync, realpathSync, statSync } from 'fs'
-import { open, readFile, realpath, stat } from 'fs/promises'
+import { open, readFile, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
 import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
@@ -19,7 +19,7 @@ import {
   isShallowClone as isShallowCloneFs,
   resolveGitDir,
 } from './git/gitFilesystem.js'
-import { logError } from './log.js'
+
 import { memoizeWithLRU } from './memoize.js'
 import { whichSync } from './which.js'
 
@@ -252,24 +252,6 @@ export function getGitDir(cwd: string): Promise<string | null> {
   return resolveGitDir(cwd)
 }
 
-export async function isAtGitRoot(): Promise<boolean> {
-  const cwd = getCwd()
-  const gitRoot = findGitRoot(cwd)
-  if (!gitRoot) {
-    return false
-  }
-  // Resolve symlinks for accurate comparison
-  try {
-    const [resolvedCwd, resolvedGitRoot] = await Promise.all([
-      realpath(cwd),
-      realpath(gitRoot),
-    ])
-    return resolvedCwd === resolvedGitRoot
-  } catch {
-    return cwd === gitRoot
-  }
-}
-
 export const dirIsInGitRepo = async (cwd: string): Promise<boolean> => {
   return findGitRoot(cwd) !== null
 }
@@ -290,87 +272,11 @@ export const getRemoteUrl = async (): Promise<string | null> => {
   return getCachedRemoteUrl()
 }
 
-/**
- * Normalizes a git remote URL to a canonical form for hashing.
- * Converts SSH and HTTPS URLs to the same format: host/owner/repo (lowercase, no .git)
- *
- * Examples:
- * - git@github.com:owner/repo.git -> github.com/owner/repo
- * - https://github.com/owner/repo.git -> github.com/owner/repo
- * - ssh://git@github.com/owner/repo -> github.com/owner/repo
- * - http://local_proxy@127.0.0.1:16583/git/owner/repo -> github.com/owner/repo
- */
-export function normalizeGitRemoteUrl(url: string): string | null {
-  const trimmed = url.trim()
-  if (!trimmed) return null
-
-  // Handle SSH format: git@host:owner/repo.git
-  const sshMatch = trimmed.match(/^git@([^:]+):(.+?)(?:\.git)?$/)
-  if (sshMatch && sshMatch[1] && sshMatch[2]) {
-    return `${sshMatch[1]}/${sshMatch[2]}`.toLowerCase()
-  }
-
-  // Handle HTTPS/SSH URL format: https://host/owner/repo.git or ssh://git@host/owner/repo
-  const urlMatch = trimmed.match(
-    /^(?:https?|ssh):\/\/(?:[^@]+@)?([^/]+)\/(.+?)(?:\.git)?$/,
-  )
-  if (urlMatch && urlMatch[1] && urlMatch[2]) {
-    const host = urlMatch[1]
-    const path = urlMatch[2]
-
-    // CCR git proxy URLs use format:
-    //   Legacy:  http://...@127.0.0.1:PORT/git/owner/repo       (github.com assumed)
-    //   GHE:     http://...@127.0.0.1:PORT/git/ghe.host/owner/repo (host encoded in path)
-    // Strip the /git/ prefix. If the first segment contains a dot, it's a
-    // hostname (GitHub org names cannot contain dots). Otherwise assume github.com.
-    if (isLocalHost(host) && path.startsWith('git/')) {
-      const proxyPath = path.slice(4) // Remove "git/" prefix
-      const segments = proxyPath.split('/')
-      // 3+ segments where first contains a dot → host/owner/repo (GHE format)
-      if (segments.length >= 3 && segments[0]!.includes('.')) {
-        return proxyPath.toLowerCase()
-      }
-      // 2 segments → owner/repo (legacy format, assume github.com)
-      return `github.com/${proxyPath}`.toLowerCase()
-    }
-
-    return `${host}/${path}`.toLowerCase()
-  }
-
-  return null
-}
-
-/**
- * Returns a SHA256 hash (first 16 chars) of the normalized git remote URL.
- * This provides a globally unique identifier for the repository that:
- * - Is the same regardless of SSH vs HTTPS clone
- * - Does not expose the actual repository name in logs
- */
-export async function getRepoRemoteHash(): Promise<string | null> {
-  const remoteUrl = await getRemoteUrl()
-  if (!remoteUrl) return null
-
-  const normalized = normalizeGitRemoteUrl(remoteUrl)
-  if (!normalized) return null
-
-  const hash = createHash('sha256').update(normalized).digest('hex')
-  return hash.substring(0, 16)
-}
-
 export const getIsHeadOnRemote = async (): Promise<boolean> => {
   const { code } = await execFileNoThrow(gitExe(), ['rev-parse', '@{u}'], {
     preserveOutputOnError: false,
   })
   return code === 0
-}
-
-export const hasUnpushedCommits = async (): Promise<boolean> => {
-  const { stdout, code } = await execFileNoThrow(
-    gitExe(),
-    ['rev-list', '--count', '@{u}..HEAD'],
-    { preserveOutputOnError: false },
-  )
-  return code === 0 && parseInt(stdout.trim(), 10) > 0
 }
 
 export const getIsClean = async (options?: {
@@ -406,78 +312,8 @@ export type GitFileStatus = {
   untracked: string[]
 }
 
-export const getFileStatus = async (): Promise<GitFileStatus> => {
-  const { stdout } = await execFileNoThrow(
-    gitExe(),
-    ['--no-optional-locks', 'status', '--porcelain'],
-    {
-      preserveOutputOnError: false,
-    },
-  )
-
-  const tracked: string[] = []
-  const untracked: string[] = []
-
-  stdout
-    .trim()
-    .split('\n')
-    .filter(line => line.length > 0)
-    .forEach(line => {
-      const status = line.substring(0, 2)
-      const filename = line.substring(2).trim()
-
-      if (status === '??') {
-        untracked.push(filename)
-      } else if (filename) {
-        tracked.push(filename)
-      }
-    })
-
-  return { tracked, untracked }
-}
-
 export const getWorktreeCount = async (): Promise<number> => {
   return getWorktreeCountFromFs()
-}
-
-/**
- * Stashes all changes (including untracked files) to return git to a clean porcelain state
- * Important: This function stages untracked files before stashing to prevent data loss
- * @param message - Optional custom message for the stash
- * @returns Promise<boolean> - true if stash was successful, false otherwise
- */
-export const stashToCleanState = async (message?: string): Promise<boolean> => {
-  try {
-    const stashMessage =
-      message || `Noa Claude auto-stash - ${new Date().toISOString()}`
-
-    // First, check if we have untracked files
-    const { untracked } = await getFileStatus()
-
-    // If we have untracked files, add them to the index first
-    // This prevents them from being deleted
-    if (untracked.length > 0) {
-      const { code: addCode } = await execFileNoThrow(
-        gitExe(),
-        ['add', ...untracked],
-        { preserveOutputOnError: false },
-      )
-
-      if (addCode !== 0) {
-        return false
-      }
-    }
-
-    // Now stash everything (staged and unstaged changes)
-    const { code } = await execFileNoThrow(
-      gitExe(),
-      ['stash', 'push', '--message', stashMessage],
-      { preserveOutputOnError: false },
-    )
-    return code === 0
-  } catch (_) {
-    return false
-  }
 }
 
 export type GitRepoState = {
@@ -521,25 +357,6 @@ export async function getGitState(): Promise<GitRepoState | null> {
   }
 }
 
-export async function getGithubRepo(): Promise<string | null> {
-  const { parseGitRemote } = await import('./detectRepository.js')
-  const remoteUrl = await getRemoteUrl()
-  if (!remoteUrl) {
-    logForDebugging('Local GitHub repo: unknown')
-    return null
-  }
-  // Only return results for github.com — callers (e.g. issue submission)
-  // assume the result is a github.com repository.
-  const parsed = parseGitRemote(remoteUrl)
-  if (parsed && parsed.host === 'github.com') {
-    const result = `${parsed.owner}/${parsed.name}`
-    logForDebugging(`Local GitHub repo: ${result}`)
-    return result
-  }
-  logForDebugging('Local GitHub repo: unknown')
-  return null
-}
-
 /**
  * Preserved git state for issue submission.
  * Uses remote base (e.g., origin/main) which is rarely force-pushed,
@@ -574,53 +391,6 @@ const MAX_FILE_COUNT = 20000
 // only its first 8KB for the binary heuristic, so the extra bytes are
 // purely for avoiding a second read when the file turns out to be text.
 const SNIFF_BUFFER_SIZE = 64 * 1024
-
-/**
- * Find the best remote branch to use as a base.
- * Priority: tracking branch > origin/main > origin/staging > origin/master
- */
-export async function findRemoteBase(): Promise<string | null> {
-  // First try: get the tracking branch for the current branch
-  const { stdout: trackingBranch, code: trackingCode } = await execFileNoThrow(
-    gitExe(),
-    ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'],
-    { preserveOutputOnError: false },
-  )
-
-  if (trackingCode === 0 && trackingBranch.trim()) {
-    return trackingBranch.trim()
-  }
-
-  // Second try: check for common default branch names on origin
-  const { stdout: remoteRefs, code: remoteCode } = await execFileNoThrow(
-    gitExe(),
-    ['remote', 'show', 'origin', '--', 'HEAD'],
-    { preserveOutputOnError: false },
-  )
-
-  if (remoteCode === 0) {
-    // Parse the default branch from remote show output
-    const match = remoteRefs.match(/HEAD branch: (\S+)/)
-    if (match && match[1]) {
-      return `origin/${match[1]}`
-    }
-  }
-
-  // Third try: check which common branches exist
-  const candidates = ['origin/main', 'origin/staging', 'origin/master']
-  for (const candidate of candidates) {
-    const { code } = await execFileNoThrow(
-      gitExe(),
-      ['rev-parse', '--verify', candidate],
-      { preserveOutputOnError: false },
-    )
-    if (code === 0) {
-      return candidate
-    }
-  }
-
-  return null
-}
 
 /**
  * Check if we're in a shallow clone by looking for <gitDir>/shallow.
@@ -728,139 +498,6 @@ async function captureUntrackedFiles(): Promise<
   }
 
   return result
-}
-
-/**
- * Preserve git state for issue submission.
- * Uses remote base for more stable replay capability.
- *
- * Edge cases handled:
- * - Detached HEAD: falls back to merge-base with default branch directly
- * - No remote: returns null for remote fields, uses HEAD-only mode
- * - Shallow clone: falls back to HEAD-only mode
- */
-export async function preserveGitStateForIssue(): Promise<PreservedGitState | null> {
-  try {
-    const isGit = await getIsGit()
-    if (!isGit) {
-      return null
-    }
-
-    // Check for shallow clone - fall back to simpler mode
-    if (await isShallowClone()) {
-      logForDebugging('Shallow clone detected, using HEAD-only mode for issue')
-      const [{ stdout: patch }, untrackedFiles] = await Promise.all([
-        execFileNoThrow(gitExe(), ['diff', ...RAW_DIFF_FLAGS, 'HEAD']),
-        captureUntrackedFiles(),
-      ])
-      return {
-        remote_base_sha: null,
-        remote_base: null,
-        patch: patch || '',
-        untracked_files: untrackedFiles,
-        format_patch: null,
-        head_sha: null,
-        branch_name: null,
-      }
-    }
-
-    // Find the best remote base
-    const remoteBase = await findRemoteBase()
-
-    if (!remoteBase) {
-      // No remote found - use HEAD-only mode
-      logForDebugging('No remote found, using HEAD-only mode for issue')
-      const [{ stdout: patch }, untrackedFiles] = await Promise.all([
-        execFileNoThrow(gitExe(), ['diff', ...RAW_DIFF_FLAGS, 'HEAD']),
-        captureUntrackedFiles(),
-      ])
-      return {
-        remote_base_sha: null,
-        remote_base: null,
-        patch: patch || '',
-        untracked_files: untrackedFiles,
-        format_patch: null,
-        head_sha: null,
-        branch_name: null,
-      }
-    }
-
-    // Get the merge-base with remote
-    const { stdout: mergeBase, code: mergeBaseCode } = await execFileNoThrow(
-      gitExe(),
-      ['merge-base', 'HEAD', remoteBase],
-      { preserveOutputOnError: false },
-    )
-
-    if (mergeBaseCode !== 0 || !mergeBase.trim()) {
-      // Merge-base failed - fall back to HEAD-only
-      logForDebugging('Merge-base failed, using HEAD-only mode for issue')
-      const [{ stdout: patch }, untrackedFiles] = await Promise.all([
-        execFileNoThrow(gitExe(), ['diff', ...RAW_DIFF_FLAGS, 'HEAD']),
-        captureUntrackedFiles(),
-      ])
-      return {
-        remote_base_sha: null,
-        remote_base: null,
-        patch: patch || '',
-        untracked_files: untrackedFiles,
-        format_patch: null,
-        head_sha: null,
-        branch_name: null,
-      }
-    }
-
-    const remoteBaseSha = mergeBase.trim()
-
-    // All 5 commands below depend only on remoteBaseSha — run them in parallel.
-    // ~5×90ms serial → ~90ms parallel on Bun native (used by /issue and /share).
-    const [
-      { stdout: patch },
-      untrackedFiles,
-      { stdout: formatPatchOut, code: formatPatchCode },
-      { stdout: headSha },
-      { stdout: branchName },
-    ] = await Promise.all([
-      // Patch from merge-base to current state (including staged changes)
-      execFileNoThrow(gitExe(), ['diff', ...RAW_DIFF_FLAGS, remoteBaseSha]),
-      // Untracked files captured separately
-      captureUntrackedFiles(),
-      // format-patch for committed changes between merge-base and HEAD.
-      // Preserves the actual commit chain (author, date, message) so replay
-      // containers can reconstruct the branch with real commits instead of a
-      // squashed diff. Uses --stdout to emit all patches as a single text stream.
-      execFileNoThrow(gitExe(), [
-        'format-patch',
-        ...RAW_DIFF_FLAGS,
-        `${remoteBaseSha}..HEAD`,
-        '--stdout',
-      ]),
-      // HEAD SHA for replay
-      execFileNoThrow(gitExe(), ['rev-parse', 'HEAD']),
-      // Branch name for replay
-      execFileNoThrow(gitExe(), ['rev-parse', '--abbrev-ref', 'HEAD']),
-    ])
-
-    let formatPatch: string | null = null
-    if (formatPatchCode === 0 && formatPatchOut && formatPatchOut.trim()) {
-      formatPatch = formatPatchOut
-    }
-
-    const trimmedBranch = branchName?.trim()
-    return {
-      remote_base_sha: remoteBaseSha,
-      remote_base: remoteBase,
-      patch: patch || '',
-      untracked_files: untrackedFiles,
-      format_patch: formatPatch,
-      head_sha: headSha?.trim() || null,
-      branch_name:
-        trimmedBranch && trimmedBranch !== 'HEAD' ? trimmedBranch : null,
-    }
-  } catch (err) {
-    logError(err)
-    return null
-  }
 }
 
 function isLocalHost(host: string): boolean {

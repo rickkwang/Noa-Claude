@@ -183,39 +183,3 @@ export type AxiosErrorKind =
   | 'network' // ECONNREFUSED/ENOTFOUND
   | 'http' // other axios error (may have status)
   | 'other' // not an axios error
-
-/**
- * Classify a caught error from an axios request into one of a few buckets.
- * Replaces the ~20-line isAxiosError → 401/403 → ECONNABORTED → ECONNREFUSED
- * chain duplicated across sync-style services (settingsSync, policyLimits,
- * remoteManagedSettings, teamMemorySync).
- *
- * Checks the `.isAxiosError` marker property directly (same as
- * axios.isAxiosError()) to keep this module dependency-free.
- */
-export function classifyAxiosError(e: unknown): {
-  kind: AxiosErrorKind
-  status?: number
-  message: string
-} {
-  const message = errorMessage(e)
-  if (
-    !e ||
-    typeof e !== 'object' ||
-    !('isAxiosError' in e) ||
-    !e.isAxiosError
-  ) {
-    return { kind: 'other', message }
-  }
-  const err = e as {
-    response?: { status?: number }
-    code?: string
-  }
-  const status = err.response?.status
-  if (status === 401 || status === 403) return { kind: 'auth', status, message }
-  if (err.code === 'ECONNABORTED') return { kind: 'timeout', status, message }
-  if (err.code === 'ECONNREFUSED' || err.code === 'ENOTFOUND') {
-    return { kind: 'network', status, message }
-  }
-  return { kind: 'http', status, message }
-}

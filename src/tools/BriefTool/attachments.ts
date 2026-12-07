@@ -2,11 +2,10 @@
 /**
  * Shared attachment validation + resolution for SendUserMessage and
  * SendUserFile. Lives in BriefTool/ so the dynamic `./upload.js` import
- * inside the feature('BRIDGE_MODE') guard stays relative and upload.ts
- * (axios, crypto, auth utils) remains tree-shakeable from non-bridge builds.
+ * stays relative and upload.ts (axios, crypto, auth utils) remains
+ * tree-shakeable from builds that don't load it.
  */
 
-import { feature } from 'bun:bundle'
 import { stat } from 'fs/promises'
 
 import type { ValidationResult } from '../../Tool.js'

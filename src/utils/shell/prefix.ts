@@ -208,24 +208,14 @@ async function getCommandPrefixImpl(
       isNonInteractiveSession,
     )
 
-    const useSystemPromptPolicySpec = (false)
-
     const response = await queryHaiku({
-      systemPrompt: asSystemPrompt(
-        useSystemPromptPolicySpec
-          ? [
-              `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\n${policySpec}`,
-            ]
-          : [
-              `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\nThis policy spec defines how to determine the prefix of a ${toolName} command:`,
-            ],
-      ),
-      userPrompt: useSystemPromptPolicySpec
-        ? `Command: ${command}`
-        : `${policySpec}\n\nCommand: ${command}`,
+      systemPrompt: asSystemPrompt([
+        `Your task is to process ${toolName} commands that an AI coding agent wants to run.\n\nThis policy spec defines how to determine the prefix of a ${toolName} command:`,
+      ]),
+      userPrompt: `${policySpec}\n\nCommand: ${command}`,
       signal: abortSignal,
       options: {
-        enablePromptCaching: useSystemPromptPolicySpec,
+        enablePromptCaching: false,
         querySource,
         agents: [],
         isNonInteractiveSession,

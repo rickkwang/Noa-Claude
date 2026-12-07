@@ -22,9 +22,7 @@ const dev = args.includes('--dev')
 
 // Flags whose gated modules are MISSING from this fork are omitted below —
 // enabling them fails the bundle at resolve time (`bun run build:dev:full`
-// is the canary). COORDINATOR_MODE (coordinator/workerAgent) remains referenced
-// in source and is omitted for that reason; its gates resolve false at runtime
-// and the branches are woven through hot paths and retained rather than excised.
+// is the canary).
 //
 // TRANSCRIPT_CLASSIFIER was the upstream flag for the auto-mode transcript
 // classifier. In this fork that whole subsystem is re-gated under the dedicated
@@ -35,11 +33,12 @@ const dev = args.includes('--dev')
 // local capture and pluggable STT backends (OpenAI-compatible Whisper API or
 // local offline Whisper CLI).
 //
-// The remaining never-buildable flags (BG_SESSIONS, DIRECT_CONNECT,
-// FORK_SUBAGENT, KAIROS_GITHUB_WEBHOOKS, MCP_SKILLS, REVIEW_ARTIFACT,
-// SSH_REMOTE, TEMPLATES, UDS_INBOX, WORKFLOW_SCRIPTS) have had
-// their feature() branches deleted from source entirely — they no longer gate
-// anything and are simply absent below. See FEATURES.md.
+// The remaining never-buildable flags (BG_SESSIONS, BRIDGE_MODE,
+// COORDINATOR_MODE, DIRECT_CONNECT, FORK_SUBAGENT, KAIROS_GITHUB_WEBHOOKS,
+// MCP_SKILLS, REVIEW_ARTIFACT, SSH_REMOTE, TEMPLATES, UDS_INBOX,
+// WORKFLOW_SCRIPTS) have had their feature() branches deleted from source
+// entirely — they no longer gate anything and are simply absent below.
+// See FEATURES.md.
 const fullExperimentalFeatures = [
   'AGENT_MEMORY_SNAPSHOT',
   'AUTO_MODE',

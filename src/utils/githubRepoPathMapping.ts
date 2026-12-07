@@ -3,12 +3,9 @@ import { realpath } from 'fs/promises'
 import { getOriginalCwd } from '../bootstrap/state.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
-import {
-  detectCurrentRepository,
-  parseGitHubRepository,
-} from './detectRepository.js'
+import { detectCurrentRepository } from './detectRepository.js'
 import { pathExists } from './file.js'
-import { getRemoteUrlForDir } from './git/gitFilesystem.js'
+
 import { findGitRoot } from './git.js'
 
 /**
@@ -95,69 +92,4 @@ export function getKnownPathsForRepo(repo: string): string[] {
 export async function filterExistingPaths(paths: string[]): Promise<string[]> {
   const results = await Promise.all(paths.map(pathExists))
   return paths.filter((_, i) => results[i])
-}
-
-/**
- * Validates that a path contains the expected GitHub repository.
- * @param path Absolute path to check
- * @param expectedRepo Expected repository in "owner/repo" format
- * @returns true if the path contains the expected repo, false otherwise
- */
-export async function validateRepoAtPath(
-  path: string,
-  expectedRepo: string,
-): Promise<boolean> {
-  try {
-    const remoteUrl = await getRemoteUrlForDir(path)
-    if (!remoteUrl) {
-      return false
-    }
-
-    const actualRepo = parseGitHubRepository(remoteUrl)
-    if (!actualRepo) {
-      return false
-    }
-
-    // Case-insensitive comparison
-    return actualRepo.toLowerCase() === expectedRepo.toLowerCase()
-  } catch {
-    return false
-  }
-}
-
-/**
- * Removes a path from the tracked paths for a given repository.
- * Used when a path is found to be invalid during selection.
- * @param repo The repository in "owner/repo" format
- * @param pathToRemove The path to remove from tracking
- */
-export function removePathFromRepo(repo: string, pathToRemove: string): void {
-  const config = getGlobalConfig()
-  const repoKey = repo.toLowerCase()
-  const existingPaths = config.githubRepoPaths?.[repoKey] ?? []
-
-  const updatedPaths = existingPaths.filter(path => path !== pathToRemove)
-
-  if (updatedPaths.length === existingPaths.length) {
-    // Path wasn't in the list, nothing to do
-    return
-  }
-
-  const updatedMapping = { ...config.githubRepoPaths }
-
-  if (updatedPaths.length === 0) {
-    // Remove the repo key entirely if no paths remain
-    delete updatedMapping[repoKey]
-  } else {
-    updatedMapping[repoKey] = updatedPaths
-  }
-
-  saveGlobalConfig(current => ({
-    ...current,
-    githubRepoPaths: updatedMapping,
-  }))
-
-  logForDebugging(
-    `Removed ${pathToRemove} from tracked paths for repo ${repoKey}`,
-  )
 }

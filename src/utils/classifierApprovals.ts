@@ -78,10 +78,6 @@ export function clearClassifierChecking(toolUseID: string): void {
 
 export const subscribeClassifierChecking = classifierChecking.subscribe
 
-export function isClassifierChecking(toolUseID: string): boolean {
-  return CLASSIFIER_CHECKING.has(toolUseID)
-}
-
 export function hasAnyClassifierChecking(): boolean {
   return CLASSIFIER_CHECKING.size > 0
 }

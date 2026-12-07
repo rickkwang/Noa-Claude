@@ -6,18 +6,7 @@
  */
 
 import { useSyncExternalStore } from 'react'
-import {
-  getClassifierCheckingVersion,
-  hasAnyClassifierChecking,
-  isClassifierChecking,
-  subscribeClassifierChecking,
-} from './classifierApprovals.js'
-
-export function useIsClassifierChecking(toolUseID: string): boolean {
-  return useSyncExternalStore(subscribeClassifierChecking, () =>
-    isClassifierChecking(toolUseID),
-  )
-}
+import { getClassifierCheckingVersion, hasAnyClassifierChecking, subscribeClassifierChecking } from './classifierApprovals.js'
 
 export function useHasAnyClassifierChecking(): boolean {
   return useSyncExternalStore(subscribeClassifierChecking, () =>

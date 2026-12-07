@@ -171,17 +171,13 @@ resolves to off in this fork, so enabling them adds no working behavior.
 
 ## Not Unlockable in This Build (by flag-only unlock)
 
-These flags cannot be turned into working behavior by a build profile:
-`COORDINATOR_MODE` references a module absent from this repository, so adding
-it fails at bundle resolve time (see the omission note above
-`fullExperimentalFeatures` in build.ts); the others have nothing behind them.
+These flags have no `feature()` call site left in this fork, so enabling them
+changes nothing.
 
-- `COORDINATOR_MODE` (coordinator/workerAgent) — `isCoordinatorMode()` resolves
-  false; its branches are deeply woven into resume/session hot paths and are
-  retained rather than excised.
-- `BRIDGE_MODE` — the bundle builds with it enabled, but its only call site
-  (`src/main.tsx`) prints that Remote Control is not available and ignores
-  `--rc`; no bridge runtime exists in this fork.
+- `COORDINATOR_MODE` (coordinator/workerAgent) — its call sites were removed;
+  the module it referenced is absent from this repository.
+- `BRIDGE_MODE` — its only call site was removed; no bridge runtime exists in
+  this fork and `--rc` stays a no-op.
 - `CCR_AUTO_CONNECT`, `CCR_MIRROR` — no `feature()` call site exists in this
   fork, so enabling them changes nothing.
 

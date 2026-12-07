@@ -427,17 +427,6 @@ export function isEmptyCellAt(screen: Screen, x: number, y: number): boolean {
   return isEmptyCellByIndex(screen, y * screen.width + x)
 }
 
-export function isCellEmpty(screen: Screen, cell: Cell): boolean {
-  // After cellAt mapping, unwritten cells have emptyStyleId, so this returns
-  // true for both unwritten AND cleared cells. Use isEmptyCellAt for the
-  // internal distinction.
-  return (
-    cell.char === ' ' &&
-    cell.styleId === screen.emptyStyleId &&
-    cell.width === CellWidth.Narrow &&
-    !cell.hyperlink
-  )
-}
 // Intern a hyperlink string and return its ID (0 = no hyperlink)
 function internHyperlink(screen: Screen, hyperlink: Hyperlink): number {
   return screen.hyperlinkPool.intern(hyperlink)

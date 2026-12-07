@@ -207,7 +207,6 @@ import {
   findUnresolvedToolUse,
   recordAttributionSnapshot,
   saveAgentSetting,
-  saveMode,
   saveAiGeneratedTitle,
   restoreSessionMetadata,
   recordTranscript,

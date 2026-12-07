@@ -3,7 +3,7 @@
 import { feature } from 'bun:bundle'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
 import { ENTER_PLAN_MODE_TOOL_NAME } from '../tools/EnterPlanModeTool/constants.js'
-import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
+
 import { ASK_USER_QUESTION_TOOL_NAME } from '../tools/AskUserQuestionTool/prompt.js'
 import { TASK_STOP_TOOL_NAME } from '../tools/TaskStopTool/prompt.js'
 import { FILE_READ_TOOL_NAME } from '../tools/FileReadTool/prompt.js'
@@ -101,13 +101,3 @@ export const IN_PROCESS_TEAMMATE_ALLOWED_TOOLS = new Set([
  * - ListMcpResourcesTool: TBD
  * - ReadMcpResourceTool: TBD
  */
-
-/**
- * Tools allowed in coordinator mode - only output and agent management tools for the coordinator
- */
-export const COORDINATOR_MODE_ALLOWED_TOOLS = new Set([
-  AGENT_TOOL_NAME,
-  TASK_STOP_TOOL_NAME,
-  SEND_MESSAGE_TOOL_NAME,
-  SYNTHETIC_OUTPUT_TOOL_NAME,
-])

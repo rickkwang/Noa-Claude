@@ -237,14 +237,6 @@ function getOrCreateOutput(taskId: string): DiskTaskOutput {
 }
 
 /**
- * Append output to a task's disk file asynchronously.
- * Creates the file if it doesn't exist.
- */
-export function appendTaskOutput(taskId: string, content: string): void {
-  getOrCreateOutput(taskId).append(content)
-}
-
-/**
  * Evict a task's DiskTaskOutput from the in-memory map after flushing.
  * Does not delete the output file on disk — only drops the in-memory handle.
  * Call this when a task completes and its output has been consumed.
