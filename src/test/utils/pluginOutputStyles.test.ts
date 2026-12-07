@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -11,11 +11,17 @@ import type { PluginMarketplaceEntry } from '../../utils/plugins/schemas.js'
 // A manifest (plugin.json or marketplace entry) that declares outputStyles
 // takes over style loading completely: the output-styles/ directory is not
 // auto-loaded alongside it. These cases pin that contract at both load sites.
+const pluginDirs: string[] = []
+afterAll(() => {
+  for (const dir of pluginDirs) rmSync(dir, { recursive: true, force: true })
+})
+
 function makePluginDir(opts: {
   withDefaultDir?: boolean
   manifestOutputStyles?: string[]
 }): string {
   const dir = mkdtempSync(join(tmpdir(), 'plugin-output-styles-'))
+  pluginDirs.push(dir)
   if (opts.withDefaultDir) {
     mkdirSync(join(dir, 'output-styles'))
     writeFileSync(join(dir, 'output-styles', 'default-style.md'), 'default')

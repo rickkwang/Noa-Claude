@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep as pathSep } from 'node:path'
 import type { Message } from '../../../types/message.js'
@@ -23,9 +23,11 @@ import { getProjectDir } from '../../../utils/sessionStorage.js'
 // populated getProjectDir's cwd-keyed memo before this file runs, so clear it
 // after changing the env and again after restoring the process environment.
 const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
-process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'noa-mc-test-'))
+const tempConfigDir = mkdtempSync(join(tmpdir(), 'noa-mc-test-'))
+process.env.CLAUDE_CONFIG_DIR = tempConfigDir
 getProjectDir.cache.clear?.()
 afterAll(() => {
+  rmSync(tempConfigDir, { recursive: true, force: true })
   if (originalClaudeConfigDir === undefined) {
     delete process.env.CLAUDE_CONFIG_DIR
   } else {

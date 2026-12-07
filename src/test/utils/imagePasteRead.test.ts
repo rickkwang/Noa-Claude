@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, writeFileSync } from 'fs'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import sharp from 'sharp'
@@ -47,6 +47,7 @@ describe('resizeImageBlockOrPlaceholder', () => {
 
 describe('tryReadImageFromPath', () => {
   const dir = mkdtempSync(join(tmpdir(), 'noa-paste-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
   test('returns null for a file with an image extension but non-image content', async () => {
     const fake = join(dir, 'login-page.png')

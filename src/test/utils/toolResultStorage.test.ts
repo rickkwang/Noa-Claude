@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getProjectDir } from '../../utils/sessionStorage.js'
@@ -8,9 +8,11 @@ import { getProjectDir } from '../../utils/sessionStorage.js'
 // suite never writes into the real ~/.noa, and clear getProjectDir's cwd-keyed
 // memo (another file in the run may already have populated it).
 const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR
-process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'noa-trs-test-'))
+const tempConfigDir = mkdtempSync(join(tmpdir(), 'noa-trs-test-'))
+process.env.CLAUDE_CONFIG_DIR = tempConfigDir
 getProjectDir.cache.clear?.()
 afterAll(() => {
+  rmSync(tempConfigDir, { recursive: true, force: true })
   if (originalClaudeConfigDir === undefined) {
     delete process.env.CLAUDE_CONFIG_DIR
   } else {

@@ -333,6 +333,7 @@ describe('MCP context budgeting', () => {
   test('plan attachments rehome persisted files into the current session tool-results dir', async () => {
     const foreignPath = join(tmpdir(), `foreign-plan-${randomUUID()}.txt`)
     const targetDir = join(tmpdir(), `rehomed-plan-${randomUUID()}`)
+    tempDirs.push(foreignPath, targetDir)
     await writeFile(foreignPath, '# Foreign Plan\n\nBody', 'utf-8')
 
     const persisted = await persistPlanFileReferenceAttachment({
@@ -352,6 +353,7 @@ describe('MCP context budgeting', () => {
   test('MCP attachments rehome persisted files into the current session tool-results dir', async () => {
     const foreignPath = join(tmpdir(), `foreign-mcp-${randomUUID()}.txt`)
     const targetDir = join(tmpdir(), `rehomed-mcp-${randomUUID()}`)
+    tempDirs.push(foreignPath, targetDir)
     await writeFile(foreignPath, 'Full contents of resource:\n\nMCP body', 'utf-8')
 
     const attachment = await persistMcpResourceAttachmentForTesting(
@@ -464,6 +466,7 @@ describe('MCP context budgeting', () => {
 
   test('persisted attachment originalSize reports UTF-8 bytes, not char count', async () => {
     const targetDir = join(tmpdir(), `bytes-${randomUUID()}`)
+    tempDirs.push(targetDir)
     // Multi-byte chars (3 bytes each in UTF-8) above the 12k char budget so
     // the persist path runs AND we can verify size is reported in bytes.
     const planBody = '中'.repeat(12_001)

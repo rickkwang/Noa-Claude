@@ -1,8 +1,9 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import {
   lstatSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { writeTextContent } from '../../utils/file.js'
 // kind. These cases pin the byte accounting.
 describe('writeTextContent', () => {
   const dir = mkdtempSync(join(tmpdir(), 'write-text-content-'))
+  afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
   test.each([
     ['utf8 LF', 'utf8' as const, 'LF' as const, 'hello\nworld\n', 12],
