@@ -389,7 +389,8 @@ function SidebarView({
 
   // 4px of travel before a press becomes a drag, so click-to-open stays reliable.
   function startDrag(event: PointerEvent<HTMLElement>, kind: DragKind, path: string, id: string, label: string, cwd = path) {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("[data-session-action]")) return
+    // A portaled menu bubbles pointer events through React to the row; capturing them would redirect its clicks to the row.
+    if (event.button !== 0 || !event.currentTarget.contains(event.target as Node) || (event.target as HTMLElement).closest("[data-session-action]")) return
     const rect = event.currentTarget.getBoundingClientRect()
     dragRef.current = {
       kind,

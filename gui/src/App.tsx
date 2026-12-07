@@ -802,7 +802,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
   async function removeProjectPath(path: string) {
     try {
-      setProjects(await removeProject(path))
+      const remaining = await removeProject(path)
+      setProjects(remaining)
+      // The open task's folder is no longer in any listed project, so its CLI can no longer start: move to a new task elsewhere.
+      const cwd = activeSessionRef.current.cwd
+      if (!remaining.some((project) => project.sources.some((root) => cwd === root || cwd.startsWith(root + "/")))) {
+        const next = remaining.find((project) => project.kind !== "personal" && !project.missing) ?? remaining[0]
+        if (next) newSession(next.path)
+      }
     } catch (error) {
       await confirm({ title: "Could not remove the project", description: (error as Error).message, confirmLabel: "OK", cancelLabel: "Close" })
     }
