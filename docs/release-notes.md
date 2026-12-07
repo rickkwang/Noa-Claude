@@ -1,5 +1,17 @@
 # Release Notes
 
+## 1.31.0
+
+- Fixed: `noa uninstall` stops the copy's background sessions before removing it (every background session with `--purge`), instead of leaving them running the removed code and writing `~/.noa` back after a purge. Interactive sessions of the copy are named in the plan, the background session running the uninstall is kept and named, and `--purge` refuses while an interactive session or the running session could write the config back.
+- Fixed: a background session whose last turn ended on an API error is idle-reclaimed after an unattached hour like other idle sessions, instead of running indefinitely.
+- Fixed: a background session skips first-run onboarding, any other startup prompt lists it under Needs input until you attach, and `noa --bg` refuses a folder whose trust prompt was never accepted, instead of the session waiting unseen on a prompt and listed as working.
+- Fixed: `noa doctor` no longer reports a fresh curl install as an installation issue and no longer runs `npm config get prefix`; `noa update` only re-runs the curl installer.
+- Fixed: Explanatory, Learning and Concise output styles each get their own per-turn reminder, so a session with a background task running ends its turn instead of polling.
+- Fixed: a fork keeps session-only cron jobs and a pending `/loop` wakeup with the session it came from until that session ends; in-process teammates compact on their own model and effort with their history in the summary request.
+- Changed: removed never-enabled commands and tools, telemetry shells that emitted nothing, and promotional upsells; env or third-party credentials skip the macOS keychain prefetch.
+- Improved: request bodies are serialized incrementally and streamed, token estimates, permission rules and tool lookups are cached on hot paths, and diff highlighting loads a curated grammar set.
+- Uninstall lists Bun's package cache among what it leaves behind.
+
 ## 1.30.0
 
 - New: WebSearch accepts `recency` (`day`/`week`/`month`) and `topic` (`general`/`news`), mapped to SearXNG time_range/categories, Brave freshness/result_filter, Tavily time_range/topic and a scope hint for hosted search routes; the tool prompt steers recency-scoped queries away from exact calendar dates so past-24h results are not filtered out.
