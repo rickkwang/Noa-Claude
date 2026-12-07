@@ -431,16 +431,48 @@ try {
   check('normal uninstall preserves broken config contents',
     readFileSync(settingsFile, 'utf8') === '{invalid' && readFileSync(globalFile, 'utf8') === '{invalid')
 
+  // Background sessions: --bg refuses an untrusted folder, a session skips
+  // onboarding (nobody can answer it), and uninstall stops every session except
+  // the one it runs in. A SessionStart hook runs the uninstall inside a session,
+  // so no model is involved.
+  const dBg = install({}, 'default reinstall for background sessions')
+  check('reinstall for background sessions exits 0', dBg.status === 0, dBg.output.slice(-300))
+  const arm = join(work, 'uninstall-arm')
+  const uninstallOut = join(work, 'uninstall-in-session.out')
+  const hook = join(work, 'session-start-hook.sh')
+  const hookRuns = join(work, 'session-start-hook.runs')
+  writeFileSync(hook, `#!/bin/sh\necho run >> '${hookRuns}'\n[ -f '${arm}' ] || exit 0\nrm '${arm}'\n'${bin}' uninstall --yes > '${uninstallOut}' 2>&1\necho exit=$? >> '${uninstallOut}'\n`)
+  chmodSync(hook, 0o755)
+  writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(settingsBefore), hooks: { SessionStart: [{ hooks: [{ type: 'command', command: hook, timeout: 120 }] }] } }))
+  const { theme: _theme, hasCompletedOnboarding: _onboarded, ...globalRest } = globalBefore === null ? {} : JSON.parse(globalBefore)
+  writeFileSync(globalFile, JSON.stringify(globalRest))
+  const untrusted = step([bin, '--bg', 'hi'], { cwd: work, note: '--bg in an untrusted folder' })
+  check('--bg refuses an untrusted folder', untrusted.status === 1 && untrusted.output.includes('Workspace not trusted'), untrusted.output.slice(-300))
+  writeFileSync(globalFile, JSON.stringify({ ...globalRest, projects: { [realpathSync(work)]: { hasTrustDialogAccepted: true } } }))
+  const sessionRunning = (short) => spawnSync('pgrep', ['-f', `bg-pty-host ${short}`]).status === 0
+  const launch = (note) => {
+    const r = step([bin, '--bg', 'hi'], { cwd: work, note })
+    return r.output.match(/backgrounded · ([0-9a-f]{8})/)?.[1]
+  }
+  const other = launch('background session to be stopped')
+  // Arm the hook only after this session's own hook has run.
+  for (let i = 0; i < 60 && !existsSync(hookRuns); i++) spawnSync('sleep', ['1'])
+  check('background session starts in a trusted folder and runs its hook', !!other && sessionRunning(other) && existsSync(hookRuns))
+  writeFileSync(arm, '')
+  const own = launch('background session whose SessionStart hook runs uninstall')
+  for (let i = 0; i < 60 && !(existsSync(uninstallOut) && readFileSync(uninstallOut, 'utf8').includes('exit=')); i++) {
+    spawnSync('sleep', ['1'])
+  }
+  const inSession = existsSync(uninstallOut) ? readFileSync(uninstallOut, 'utf8') : ''
+  writeFileSync(join(artifacts, 'steps', 'uninstall-in-session.out'), inSession)
+  check('second session also skips onboarding and runs the armed hook', !existsSync(arm), inSession.slice(-300))
+  check('uninstall inside a session finishes', inSession.includes('exit=0') && !existsSync(defaultInstall) && linkTarget() === null, inSession.slice(-400))
+  check('uninstall stops the other session', inSession.includes(`stopped background session ${other}`) && !sessionRunning(other), inSession.slice(-400))
+  check('uninstall keeps the session it runs in', inSession.includes(`keep session    ${own}`) && sessionRunning(own), inSession.slice(-400))
+  spawnSync('pkill', ['-f', `bg-pty-host ${own}`])
+
   const d3 = install({}, 'default reinstall before purge')
   check('reinstall before purge exits 0', d3.status === 0, d3.output.slice(-300))
-  // A background session must not outlive the purge and write the config back.
-  writeFileSync(settingsFile, settingsBefore)
-  if (globalBefore !== null) writeFileSync(globalFile, globalBefore)
-  else rmSync(globalFile, { force: true })
-  const bg = step([bin, '--bg', 'hi'], { cwd: work, note: 'background session before purge' })
-  const bgShort = bg.output.match(/backgrounded · ([0-9a-f]{8})/)?.[1]
-  const bgRunning = () => spawnSync('pgrep', ['-f', defaultInstall]).status === 0
-  check('background session runs before purge', !!bgShort && bgRunning(), bg.output.slice(-300))
   // Installation and uninstall --purge must also recover from broken config.
   writeFileSync(settingsFile, '{invalid')
   writeFileSync(globalFile, '{invalid')
@@ -450,8 +482,6 @@ try {
   })
   check('normal purge exits 0', purge.status === 0, purge.output.slice(-300))
   check('normal purge removed the config directory', !existsSync(configDir))
-  check('purge stopped the background session',
-    purge.output.includes(`stopped background session ${bgShort}`) && !bgRunning(), purge.output.slice(-300))
 
   // 9. Successful update through the real CLI, with NOA_INSTALL_REF pinning the
   //    release so the download path runs. The custom copy must be replaced by the

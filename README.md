@@ -82,7 +82,7 @@ noa uninstall --purge   # ALSO removes ~/.noa (settings, plugins, history); a cu
 noa uninstall --yes     # non-interactive
 ```
 
-If `~/.local/bin` is not on your `PATH`, the installer prints the line to add — `noa uninstall` will not remove it automatically. Uninstall works even with broken settings or missing model credentials. `--purge` removes the default user config directory; shared Keychain credentials, external caches, project `.noa/` files, and editor/terminal settings are preserved.
+If `~/.local/bin` is not on your `PATH`, the installer prints the line to add — `noa uninstall` will not remove it automatically. Uninstall works even with broken settings or missing model credentials. `--purge` removes the default user config directory; shared Keychain credentials, external caches (including Bun's package cache from the install), project `.noa/` files, and editor/terminal settings are preserved.
 
 Keep your config directory outside the installation directory. Install, update, and ordinary uninstall refuse a config directory inside the installation directory; move it outside first to preserve your settings and history.
 
@@ -108,7 +108,7 @@ The session-fork workflow (`/fork`) is smoke-checked. Other listed commands are 
 
 **Sessions**
 - `/fork` — Create a resumable fork of the current conversation
-- `/background` (alias `/bg`) — Fork the conversation into a background session and free the terminal; ← on an empty prompt moves it and opens the agents view. `noa agents` opens the view directly (enter or → opens a session, ← returns to the list, ctrl+x stops then deletes, ctrl+r renames, ctrl+t pins, ? lists the keys; a session left finished, waiting for a prompt or stopped on an API error, and unattached for an hour, is stopped; one never sent a prompt is removed after five minutes; pinned ones are kept); `noa --bg '<task>'` starts one from the shell and `noa attach|logs|stop|kill|respawn|rm <id>` and `noa reply <id> <message>` manage them. `/resume` marks conversations a background session is running (`bg:<id>`) and won't open them twice
+- `/background` (alias `/bg`) — Fork the conversation into a background session and free the terminal; ← on an empty prompt moves it and opens the agents view. `noa agents` opens the view directly (enter or → opens a session, ← returns to the list, ctrl+x stops then deletes, ctrl+r renames, ctrl+t pins, ? lists the keys; a session left finished, waiting for a prompt or stopped on an API error, and unattached for an hour, is stopped; one never sent a prompt is removed after five minutes; pinned ones are kept); `noa --bg '<task>'` starts one from the shell (in a folder whose trust prompt you have accepted; a background session skips first-run onboarding) and `noa attach|logs|stop|kill|respawn|rm <id>` and `noa reply <id> <message>` manage them. `/resume` marks conversations a background session is running (`bg:<id>`) and won't open them twice
 - `/resume` — Resume a previous conversation
 - `/compact` — Summarize long conversations to preserve context
 - `/clear` — Clear the current conversation and start fresh

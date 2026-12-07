@@ -254,6 +254,7 @@ export async function uninstall(
   }
   writeToStdout('  - log caches outside the config directory (custom CLAUDE_CODE_CACHE_DIR or system noa cache)\n')
   writeToStdout('  - editor and terminal keybindings written by /terminal-setup\n')
+  writeToStdout('  - Bun\'s package cache (~/.bun/install/cache), shared with other Bun projects\n')
   writeToStdout(
     'If you added `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, remove it manually.\n',
   )
