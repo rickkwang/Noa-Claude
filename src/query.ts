@@ -1135,8 +1135,16 @@ async function* queryLoop(
             // We won't use the tool_calls from the first attempt
             // We could.. but then we'd have to merge assistant messages
             // with different ids and double up on full the tool_results
-            if (streamingFallbackOccured) {
-              streamingFallbackOccured = false
+            // Decide on the fallback's first real message, not on its retry
+            // notices: one that failed too replaces nothing, so the partial
+            // reply stays; only a real replacement retracts it.
+            const fallbackPending =
+              streamingFallbackOccured && message.type !== 'system'
+            if (fallbackPending) streamingFallbackOccured = false
+            if (
+              fallbackPending &&
+              !(message.type === 'assistant' && message.isApiErrorMessage)
+            ) {
               // Yield tombstones for orphaned messages so they're removed from UI and transcript.
               // These partial messages (especially thinking blocks) have invalid signatures
               // that would cause "thinking blocks cannot be modified" API errors.

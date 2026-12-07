@@ -1,4 +1,5 @@
 import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
+import { APIConnectionError } from '@anthropic-ai/sdk'
 import { describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import type { ToolUseContext } from '../../Tool.js'
@@ -10,6 +11,7 @@ import type { Message } from '../../types/message.js'
 import {
   createAssistantAPIErrorMessage,
   createAssistantMessage,
+  createSystemAPIErrorMessage,
   createUserMessage,
 } from '../../utils/messages.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
@@ -346,6 +348,48 @@ describe('query loop recovery', () => {
       e => (e.type === 'user' || e.type === 'assistant') && !retracted.has(e),
     )
     expect(transcript.slice(0, -1)).toEqual(callMessages[1]!)
+  }, 5000)
+
+  test('streaming fallback that also fails keeps the partial reply', async () => {
+    const partial = createAssistantMessage({ content: 'partial before the drop' })
+    const deps = makeDeps(async function* ({ options }) {
+      yield partial
+      options.onStreamingFallback?.()
+      // The non-streaming fallback's retries announce themselves first.
+      yield createSystemAPIErrorMessage(new APIConnectionError({}), 500, 1, 10)
+      yield createAssistantAPIErrorMessage({ content: 'Connection error.' })
+    })
+
+    const { events, terminal } = await drain({ deps })
+
+    expect(
+      events.some(
+        e =>
+          (e as { type: string }).type === 'tombstone' &&
+          (e as unknown as { message: Message }).message === partial,
+      ),
+    ).toBe(false)
+    expect(terminal.reason).toBe('api_error')
+  }, 5000)
+
+  test('streaming fallback that succeeds retracts the partial reply', async () => {
+    const partial = createAssistantMessage({ content: 'partial before the drop' })
+    const deps = makeDeps(async function* ({ options }) {
+      yield partial
+      options.onStreamingFallback?.()
+      yield createSystemAPIErrorMessage(new APIConnectionError({}), 500, 1, 10)
+      yield createAssistantMessage({ content: 'full reply' })
+    })
+
+    const { events } = await drain({ deps })
+
+    expect(
+      events.some(
+        e =>
+          (e as { type: string }).type === 'tombstone' &&
+          (e as unknown as { message: Message }).message === partial,
+      ),
+    ).toBe(true)
   }, 5000)
 
   test('empty assistant turn: yields a retryable empty_response error instead of silence', async () => {
