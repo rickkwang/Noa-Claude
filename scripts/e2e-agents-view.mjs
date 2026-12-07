@@ -20,13 +20,15 @@
  * the shell side: `noa --continue` refusing a conversation held in the
  * background, `noa logs`, `noa attach` (← detaches to the agents view) and
  * `noa stop`, then `respawn`/`kill`, the /resume tag and refusal, `--bg`, ctrl+r
- * rename in the view and `rm`. Only jobs created by this run are touched; they are removed at
- * the end. Writes a JSON artifact with the command, revision, inputs,
+ * rename in the view and `rm`. Runs against a throwaway config dir (provider
+ * env copied from the user's settings), so the view never lists or attaches to
+ * the user's own sessions; it is removed at the end. Writes a JSON artifact with the command, revision, inputs,
  * observed screens and exit status.
  */
 import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { homedir, tmpdir } from 'os';
+import { createHash } from 'crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { homedir, tmpdir, userInfo } from 'os';
 import { join, resolve } from 'path';
 
 const repoRoot = resolve(import.meta.dir, '..');
@@ -34,17 +36,31 @@ const entryArg = process.argv.indexOf('--entry');
 const entry = entryArg !== -1 ? resolve(process.argv[entryArg + 1]) : join(repoRoot, 'dist/main-dev.js');
 // A compiled binary (dist/cli) runs directly; scripts run under bun.
 const launch = /\.(m?js|tsx?)$/.test(entry) ? `bun ${entry}` : entry;
-const configDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.noa');
+const userConfigDir = process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.noa');
+const configDir = mkdtempSync(join(tmpdir(), 'noa-agents-view-config-'));
+const configRealPath = realpathSync(configDir);
+let userSettings = {};
+try {
+  userSettings = JSON.parse(readFileSync(join(userConfigDir, 'settings.json'), 'utf8'));
+} catch {}
+writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ env: userSettings.env ?? {} }));
+writeFileSync(join(configDir, '.config.json'), JSON.stringify({
+  hasCompletedOnboarding: true,
+  theme: 'dark',
+  projects: { [realpathSync(repoRoot)]: { hasTrustDialogAccepted: true } }
+}));
+// Passed explicitly: Bun children do not see process.env mutations. The tmux
+// server keeps the environment of its first command.
+const env = { ...process.env, CLAUDE_CONFIG_DIR: configDir };
 const jobsDir = join(configDir, 'jobs');
 const socket = `noa-e2e-${process.pid}`;
 const artifactArg = process.argv.indexOf('--artifact');
 const artifactPath = artifactArg !== -1 ? process.argv[artifactArg + 1] : join(tmpdir(), `e2e-agents-view.${process.pid}.json`);
 
 const steps = [];
-const preexisting = new Set(existsSync(jobsDir) ? readdirSync(jobsDir) : []);
 
 function tmux(...args) {
-  return execFileSync('tmux', ['-L', socket, ...args], { encoding: 'utf8' });
+  return execFileSync('tmux', ['-L', socket, ...args], { encoding: 'utf8', env });
 }
 const screen = (target = 'view') => tmux('capture-pane', '-p', '-t', target);
 const keys = (target, ...k) => tmux('send-keys', '-t', target, ...k);
@@ -53,7 +69,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // A shell command (bun + entry, or the binary) as argv.
 const cliArgv = /\.(m?js|tsx?)$/.test(entry) ? ['bun', entry] : [entry];
 function cliIn(cwd, ...args) {
-  const r = spawnSync(cliArgv[0], [...cliArgv.slice(1), ...args], { cwd, encoding: 'utf8', timeout: 30000 });
+  const r = spawnSync(cliArgv[0], [...cliArgv.slice(1), ...args], { cwd, encoding: 'utf8', timeout: 30000, env });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}` };
 }
 const cli = (...args) => cliIn(repoRoot, ...args);
@@ -71,7 +87,7 @@ async function waitFor(what, predicate, timeoutMs = 20000) {
 
 function ourJobs() {
   if (!existsSync(jobsDir)) return [];
-  return readdirSync(jobsDir).filter(d => !preexisting.has(d)).flatMap(d => {
+  return readdirSync(jobsDir).flatMap(d => {
     try {
       return [JSON.parse(readFileSync(join(jobsDir, d, 'state.json'), 'utf8'))];
     } catch {
@@ -112,8 +128,8 @@ function hostAlive(job) {
 // The REPL footer: "← for agents", or "← N agents" once some need input.
 const agentsHint = target => /← (for agents|\d+ agents?)/.test(screen(target));
 // A shell command is running (not just the prompt that asks for one): the
-// progress line under the prompt box.
-const toolRunning = target => /Running \d+ bash command/.test(screen(target).split('╰').slice(1).join(''));
+// progress line under the prompt box, collapsed into a group or the tool's own.
+const toolRunning = target => /Running \d+ bash command|Running…/.test(screen(target).split('╰').slice(1).join(''));
 const inList = (target = 'view') => screen(target).includes('describe a task for a new session');
 
 async function step(name, fn) {
@@ -354,7 +370,7 @@ async function run() {
     keys('esc', 'Enter');
     await sleep(500);
     keys('esc', 'Left');
-    await waitFor('refused for the queue', () => screen('esc').includes('queued command would be lost'), 5000);
+    await waitFor('refused for the queue', () => screen('esc').includes('queued message would be lost'), 5000);
     if (ourJobs().some(j => !before.has(j.short))) throw new Error('moved despite the queued prompt');
     // The reply, not the queued prompt itself (still shown in the input box).
     await waitFor('queued prompt ran here', () => /QUEUE-DONE[\s\S]*• QUEUED\s*$/m.test(screen('esc')), 90000);
@@ -543,6 +559,10 @@ try {
   // first sweep.
   await sleep(2000);
   sweep();
+  rmSync(configDir, { recursive: true, force: true });
+  // Attach sockets of a non-default config dir live in their own /tmp dir.
+  const socketNamespace = createHash('sha256').update(configRealPath).digest('hex').slice(0, 12);
+  rmSync(`/tmp/noa-bg-${userInfo().uid}-${socketNamespace}`, { recursive: true, force: true });
   const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim();
   const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim() !== '';
   writeFileSync(artifactPath, JSON.stringify({

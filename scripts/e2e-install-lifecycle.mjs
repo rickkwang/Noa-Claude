@@ -18,6 +18,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -26,7 +27,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
 const repo = resolve(import.meta.dirname, '..')
@@ -496,6 +497,9 @@ try {
   })
   check('normal purge exits 0', purge.status === 0, purge.output.slice(-300))
   check('normal purge removed the config directory', !existsSync(configDir))
+  // Shared with the default config of this machine's real user: only an empty one must go.
+  const socketDir = `/tmp/noa-bg-${userInfo().uid}`
+  check('normal purge left no empty socket directory', !existsSync(socketDir) || readdirSync(socketDir).length > 0)
 
   // 9. Successful update through the real CLI, with NOA_INSTALL_REF pinning the
   //    release so the download path runs. The custom copy must be replaced by the

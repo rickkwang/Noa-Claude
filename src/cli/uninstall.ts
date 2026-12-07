@@ -1,9 +1,9 @@
 // @ts-nocheck
 import chalk from 'chalk'
-import { lstat, readlink, rm, unlink } from 'node:fs/promises'
+import { lstat, readlink, rm, rmdir, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
-import { listJobs, stopJob } from 'src/utils/background/jobs.js'
+import { dirname, join, resolve, sep } from 'node:path'
+import { getJobSocketPath, listJobs, stopJob } from 'src/utils/background/jobs.js'
 import { readAllSessions } from 'src/utils/background/sessionRegistry.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { canonicalPath, getOwnInstallRoot } from 'src/utils/distribution.js'
@@ -261,6 +261,8 @@ export async function uninstall(
         )
       }
     }
+    // The attach-socket dir under /tmp; left alone while it still holds a socket.
+    await rmdir(dirname(getJobSocketPath('_'))).catch(() => {})
   }
 
   writeToStdout('\n')

@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {spawnSync,execFileSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,readFileSync,readdirSync,existsSync,writeFileSync,realpathSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,readdirSync,existsSync,writeFileSync,realpathSync,rmSync} from 'node:fs';
 import {join,resolve,dirname} from 'node:path';
-import {tmpdir} from 'node:os';
+import {tmpdir,userInfo} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'..');const option=name=>process.argv.includes(name)?process.argv[process.argv.indexOf(name)+1]:undefined;
@@ -96,6 +96,8 @@ try{
  }
  writeFileSync(root+'/jobs-before-cleanup.json',JSON.stringify(beforeCleanup,null,2));
  if(short){try{cli(['stop',short]);}catch{} }try{tmux('kill-server');}catch{}
+ // The attach-socket dir of this config dir under /tmp.
+ rmSync(`/tmp/noa-bg-${userInfo().uid}-${createHash('sha256').update(realpathSync(config)).digest('hex').slice(0,12)}`,{recursive:true,force:true});
  server.closeAllConnections();await new Promise(r=>server.close(r));writeFileSync(root+'/requests.json',JSON.stringify(requests,null,2));writeFileSync(root+'/steps.json',JSON.stringify(steps,null,2));
  let revision;try{revision=execFileSync('git',['rev-parse','HEAD'],{cwd:repo,encoding:'utf8'}).trim()}catch{revision='unavailable'};writeFileSync(root+'/verification.manifest.json',JSON.stringify({command:process.argv,revision,entry,entry_sha256:createHash('sha256').update(readFileSync(entry)).digest('hex'),script_sha256:createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex'),transport:'Local scripted API, real compiled CLI/tmux/Bun.Terminal, isolated config and fixture-only permissions',passed,exit_code:passed?0:1,failure,steps},null,2));
 }

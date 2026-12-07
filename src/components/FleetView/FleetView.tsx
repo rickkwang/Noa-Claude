@@ -170,6 +170,9 @@ export function FleetView({
   const replySendingRef = useRef(false);
   // esc / ctrl+c while a session is still being opened: don't attach.
   const attachCancelledRef = useRef(false);
+  // A session still being started: enter on an empty prompt opens it once it
+  // exists, not whatever row the list showed before it.
+  const startingRef = useRef<Promise<string | undefined> | undefined>(undefined);
   const [exitPending, setExitPending] = useState(false);
   const handleCtrlC = useDoublePress(setExitPending, onExit);
 
@@ -255,14 +258,21 @@ export function FleetView({
   }, [refresh]);
 
   const startJob = useCallback(async (prompt: string) => {
-    try {
-      const short = await dispatchJob({ cwd, prompt, respawnFlags });
-      selectedRef.current = short;
-      setSelected(short);
-      await refresh();
-    } catch (e) {
-      setHint(`Couldn't start a session: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    const starting = (async () => {
+      try {
+        const short = await dispatchJob({ cwd, prompt, respawnFlags });
+        selectedRef.current = short;
+        setSelected(short);
+        await refresh();
+        return short;
+      } catch (e) {
+        setHint(`Couldn't start a session: ${e instanceof Error ? e.message : String(e)}`);
+        return undefined;
+      }
+    })();
+    startingRef.current = starting;
+    await starting;
+    if (startingRef.current === starting) startingRef.current = undefined;
   }, [cwd, respawnFlags, refresh]);
 
   const sendReply = useCallback(async (job: Job, text: string, onSaved: () => void): Promise<void> => {
@@ -431,6 +441,11 @@ export function FleetView({
       } else if (prompt) {
         setInput('');
         void startJob(prompt);
+      } else if (startingRef.current) {
+        void startingRef.current.then(async short => {
+          const job = short ? (await listJobs()).find(j => j.short === short) : undefined;
+          if (job) await openJob(job);
+        });
       } else if (selectedJob) {
         void openJob(selectedJob);
       }

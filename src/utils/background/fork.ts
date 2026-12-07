@@ -12,6 +12,7 @@ import { getCwd } from '../cwd.js'
 import { logForDebugging } from '../debug.js'
 import { getTasksDir, getTaskListId } from '../tasks.js'
 import { getUserMessageText } from '../messages.js'
+import { isPermissionModeFromAutoDefault } from '../permissions/permissionSetup.js'
 import {
   flushSessionStorage,
   getCurrentSessionTitle,
@@ -24,6 +25,9 @@ import { passthroughLaunchFlags } from './launchFlags.js'
 export { passthroughLaunchFlags }
 
 function permissionFlags(mode: string, inherited: boolean): string[] {
+  // Auto that this session got only by default is left to the child to resolve
+  // the same way: as a flag it reads as an explicit request and asks consent.
+  if (mode === 'auto' && isPermissionModeFromAutoDefault()) return []
   if (inherited) return ['--inherit-permission-mode', mode]
   return mode === 'bypassPermissions' ? ['--dangerously-skip-permissions'] : ['--permission-mode', mode]
 }

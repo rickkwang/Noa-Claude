@@ -120,6 +120,8 @@ function runOAuthInstallScenario(
       env: {
         ...process.env,
         NODE_ENV: undefined,
+        // Keep the child on file storage: it would otherwise leave keychain items behind.
+        NOA_CLAUDE_PROVIDER_KEYCHAIN: '0',
         CLAUDE_CONFIG_DIR: configDir,
         CLAUDE_CODE_PRODUCT_DIR: configDir,
         ANTHROPIC_BASE_URL: 'https://api.minimax.test',
