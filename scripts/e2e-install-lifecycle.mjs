@@ -433,6 +433,14 @@ try {
 
   const d3 = install({}, 'default reinstall before purge')
   check('reinstall before purge exits 0', d3.status === 0, d3.output.slice(-300))
+  // A background session must not outlive the purge and write the config back.
+  writeFileSync(settingsFile, settingsBefore)
+  if (globalBefore !== null) writeFileSync(globalFile, globalBefore)
+  else rmSync(globalFile, { force: true })
+  const bg = step([bin, '--bg', 'hi'], { cwd: work, note: 'background session before purge' })
+  const bgShort = bg.output.match(/backgrounded · ([0-9a-f]{8})/)?.[1]
+  const bgRunning = () => spawnSync('pgrep', ['-f', defaultInstall]).status === 0
+  check('background session runs before purge', !!bgShort && bgRunning(), bg.output.slice(-300))
   // Installation and uninstall --purge must also recover from broken config.
   writeFileSync(settingsFile, '{invalid')
   writeFileSync(globalFile, '{invalid')
@@ -442,6 +450,8 @@ try {
   })
   check('normal purge exits 0', purge.status === 0, purge.output.slice(-300))
   check('normal purge removed the config directory', !existsSync(configDir))
+  check('purge stopped the background session',
+    purge.output.includes(`stopped background session ${bgShort}`) && !bgRunning(), purge.output.slice(-300))
 
   // 9. Successful update through the real CLI, with NOA_INSTALL_REF pinning the
   //    release so the download path runs. The custom copy must be replaced by the
@@ -472,6 +482,8 @@ try {
 } finally {
   writeEvidence(fatal)
   // Removing the installed copies' node_modules takes ~15s; CI runners are discarded anyway.
+  // A failed check can leave a background session from the installed copies running.
+  spawnSync('pkill', ['-f', work])
   if (!process.env.CI) rmSync(work, { recursive: true, force: true })
 }
 

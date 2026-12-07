@@ -112,8 +112,9 @@ function toPatch(a: BgActivity, current: JobRecord): Partial<JobRecord> {
     const needs = a.waitingFor ?? 'input needed'
     Object.assign(patch, { state: 'blocked', tempo: 'blocked', needs, detail: needs })
   } else if (a.error) {
+    // `failed` tells idle reclaim the turn is over: nothing waits on an answer.
     Object.assign(patch, {
-      state: 'blocked',
+      state: 'failed',
       tempo: 'blocked',
       needs: a.error,
       detail: a.error,

@@ -3,9 +3,11 @@ import chalk from 'chalk'
 import { lstat, readlink, rm, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { listJobs, stopJob } from 'src/utils/background/jobs.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { canonicalPath, getOwnInstallRoot } from 'src/utils/distribution.js'
 import { getClaudeConfigHomeDir } from 'src/utils/envUtils.js'
+import { getAncestorPidsAsync, isProcessRunning } from 'src/utils/genericProcessUtils.js'
 import { gracefulShutdown } from 'src/utils/gracefulShutdown.js'
 import { cleanupShellAliases } from 'src/utils/nativeInstaller/index.js'
 import { writeToStdout } from 'src/utils/process.js'
@@ -114,7 +116,22 @@ export async function uninstall(
     return
   }
 
+  // Background sessions keep running from the removed copy (and a purge takes
+  // their records away), so they are stopped first. The one this uninstall runs
+  // in (its Bash tool) is left alone: stopping it would kill the uninstall too.
+  const ancestors = new Set(await getAncestorPidsAsync(process.pid))
+  const liveJobs = (await listJobs()).filter(j => j.alive || j.sessionPid)
+  const ownJob = liveJobs.find(j => ancestors.has(j.hostPid) || ancestors.has(j.sessionPid))
+  const runningJobs = liveJobs.filter(j => j !== ownJob)
+
   writeToStdout('\nNoa Claude uninstall plan:\n')
+  for (const job of runningJobs) {
+    writeToStdout(`  stop session    ${job.short}${job.name ? `  ${job.name}` : ''}\n`)
+  }
+  if (ownJob) {
+    const note = options.purge ? `; it may write ${configHome} back` : ''
+    writeToStdout(`  keep session    ${ownJob.short}  (runs this uninstall; exit it afterwards${note})\n`)
+  }
   for (const link of symlinksToRemove) {
     writeToStdout(`  remove symlink  ${link}\n`)
   }
@@ -150,6 +167,21 @@ export async function uninstall(
   }
 
   let failed = false
+  for (const job of runningJobs) {
+    // The host gives its session 5s before a SIGKILL.
+    const pid = job.alive ? job.hostPid : job.sessionPid
+    const requested = await stopJob(job)
+    for (let i = 0; requested && i < 70 && pid && isProcessRunning(pid); i++) {
+      await new Promise(r => setTimeout(r, 100))
+    }
+    if (requested && !(pid && isProcessRunning(pid))) {
+      writeToStdout(`stopped background session ${job.short}\n`)
+    } else {
+      failed = true
+      process.stderr.write(`Failed to stop background session ${job.short}\n`)
+    }
+  }
+
   for (const link of symlinksToRemove) {
     try {
       await unlink(link)

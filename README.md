@@ -74,7 +74,7 @@ noa update          # prompts before re-running the installer
 noa update --yes    # non-interactive
 ```
 
-Uninstall (removes `~/.local/bin/noa` symlink and `~/.noa/install/`, scrubs installer-created shell aliases; config is preserved):
+Uninstall (stops running background sessions, removes `~/.local/bin/noa` symlink and `~/.noa/install/`, scrubs installer-created shell aliases; config is preserved):
 
 ```bash
 noa uninstall
@@ -108,7 +108,7 @@ The session-fork workflow (`/fork`) is smoke-checked. Other listed commands are 
 
 **Sessions**
 - `/fork` — Create a resumable fork of the current conversation
-- `/background` (alias `/bg`) — Fork the conversation into a background session and free the terminal; ← on an empty prompt moves it and opens the agents view. `noa agents` opens the view directly (enter or → opens a session, ← returns to the list, ctrl+x stops then deletes, ctrl+r renames, ctrl+t pins, ? lists the keys; a session left finished or waiting for a prompt, and unattached for an hour, is stopped; one never sent a prompt is removed after five minutes; pinned ones are kept); `noa --bg '<task>'` starts one from the shell and `noa attach|logs|stop|kill|respawn|rm <id>` and `noa reply <id> <message>` manage them. `/resume` marks conversations a background session is running (`bg:<id>`) and won't open them twice
+- `/background` (alias `/bg`) — Fork the conversation into a background session and free the terminal; ← on an empty prompt moves it and opens the agents view. `noa agents` opens the view directly (enter or → opens a session, ← returns to the list, ctrl+x stops then deletes, ctrl+r renames, ctrl+t pins, ? lists the keys; a session left finished, waiting for a prompt or stopped on an API error, and unattached for an hour, is stopped; one never sent a prompt is removed after five minutes; pinned ones are kept); `noa --bg '<task>'` starts one from the shell and `noa attach|logs|stop|kill|respawn|rm <id>` and `noa reply <id> <message>` manage them. `/resume` marks conversations a background session is running (`bg:<id>`) and won't open them twice
 - `/resume` — Resume a previous conversation
 - `/compact` — Summarize long conversations to preserve context
 - `/clear` — Clear the current conversation and start fresh
