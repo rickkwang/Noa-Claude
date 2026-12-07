@@ -4,9 +4,11 @@ import { lstat, readlink, rm, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { listJobs, stopJob } from 'src/utils/background/jobs.js'
+import { readAllSessions } from 'src/utils/background/sessionRegistry.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import { canonicalPath, getOwnInstallRoot } from 'src/utils/distribution.js'
 import { getClaudeConfigHomeDir } from 'src/utils/envUtils.js'
+import { execFileNoThrowWithCwd } from 'src/utils/execFileNoThrow.js'
 import { getAncestorPidsAsync, isProcessRunning } from 'src/utils/genericProcessUtils.js'
 import { gracefulShutdown } from 'src/utils/gracefulShutdown.js'
 import { cleanupShellAliases } from 'src/utils/nativeInstaller/index.js'
@@ -116,21 +118,51 @@ export async function uninstall(
     return
   }
 
-  // Background sessions keep running from the removed copy (and a purge takes
-  // their records away), so they are stopped first. The one this uninstall runs
-  // in (its Bash tool) is left alone: stopping it would kill the uninstall too.
+  // Sessions started from this copy keep running the removed code, and any
+  // session writes its transcript back into a purged config. Background
+  // sessions are stopped first (every one on --purge, else those of this copy);
+  // the one this uninstall runs in (its Bash tool, a hook) is left alone, since
+  // stopping it would kill the uninstall too.
   const ancestors = new Set(await getAncestorPidsAsync(process.pid))
+  // A session started through the `noa` link shows the link in its command line.
+  const runsThisCopy = async (pid?: number): Promise<boolean> => {
+    if (!pid) return false
+    const { stdout } = await execFileNoThrowWithCwd('ps', ['-o', 'command=', '-p', String(pid)], { timeout: 3000 })
+    return [installDir, ...symlinksToRemove].some(p => stdout.includes(p))
+  }
   const liveJobs = (await listJobs()).filter(j => j.alive || j.sessionPid)
   const ownJob = liveJobs.find(j => ancestors.has(j.hostPid) || ancestors.has(j.sessionPid))
-  const runningJobs = liveJobs.filter(j => j !== ownJob)
+  const runningJobs: typeof liveJobs = []
+  for (const job of liveJobs) {
+    if (job !== ownJob && (options.purge || await runsThisCopy(job.alive ? job.hostPid : job.sessionPid))) {
+      runningJobs.push(job)
+    }
+  }
+  // Interactive sessions belong to someone's terminal: they are named, not stopped.
+  const foreground = (await readAllSessions()).filter(s => s.alive && s.kind !== 'bg')
+  const describe = (s: (typeof foreground)[number]) => `pid ${s.pid}${s.cwd ? `  ${s.cwd}` : ''}`
+  if (options.purge && (ownJob || foreground.length > 0)) {
+    writeToStdout(`Refusing to purge ${configHome} while Noa sessions that would write it back are running:\n`)
+    if (ownJob) writeToStdout(`  background session ${ownJob.short}  (this uninstall runs in it)\n`)
+    for (const s of foreground) writeToStdout(`  session ${describe(s)}${ancestors.has(s.pid) ? '  (this uninstall runs in it)' : ''}\n`)
+    writeToStdout('Exit them, then run `noa uninstall --purge` from a plain terminal.\n')
+    await gracefulShutdown(1)
+    return
+  }
+  const foregroundHere: typeof foreground = []
+  for (const s of foreground) {
+    if (await runsThisCopy(s.pid)) foregroundHere.push(s)
+  }
 
   writeToStdout('\nNoa Claude uninstall plan:\n')
   for (const job of runningJobs) {
     writeToStdout(`  stop session    ${job.short}${job.name ? `  ${job.name}` : ''}\n`)
   }
   if (ownJob) {
-    const note = options.purge ? `; it may write ${configHome} back` : ''
-    writeToStdout(`  keep session    ${ownJob.short}  (runs this uninstall; exit it afterwards${note})\n`)
+    writeToStdout(`  keep session    ${ownJob.short}  (runs this uninstall; exit it afterwards)\n`)
+  }
+  for (const s of foregroundHere) {
+    writeToStdout(`  keep session    ${describe(s)}  (runs this copy; exit it afterwards)\n`)
   }
   for (const link of symlinksToRemove) {
     writeToStdout(`  remove symlink  ${link}\n`)

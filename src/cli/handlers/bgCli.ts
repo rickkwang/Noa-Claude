@@ -13,6 +13,7 @@ import { deleteJob, type Job, listJobs, readJob, stopJob } from '../../utils/bac
 import { DETACH_SEQUENCE } from '../../utils/background/ptyProtocol.js'
 import { readAllSessions } from '../../utils/background/sessionRegistry.js'
 import { queueJobReply } from '../../utils/background/replies.js'
+import { checkHasTrustDialogAccepted } from '../../utils/config.js'
 
 function fail(message: string): never {
   process.stderr.write(`${message}\n`)
@@ -163,6 +164,10 @@ export async function rmHandler(id: string): Promise<void> {
 export async function bgFlagHandler(prompt: string | undefined, argv: string[], picked: string[]): Promise<void> {
   const task = prompt?.trim()
   if (!task) fail("--bg needs a task: noa --bg '<task>'")
+  // Its session can't show the trust prompt to anyone, so trust is settled here first.
+  if (!checkHasTrustDialogAccepted()) {
+    fail(`Workspace not trusted. Run \`noa\` in ${process.cwd()} once and accept the trust prompt, then start the background session again.`)
+  }
   const short = await dispatchJob({
     cwd: process.cwd(),
     prompt: task,

@@ -741,11 +741,6 @@ async function run(): Promise<CommanderCommand> {
       const block = getBackgroundBlock();
       if (block === 'disabled') refuse('Background sessions are disabled (disableAgentView / NOA_CLAUDE_DISABLE_AGENT_VIEW).');
       if (block === 'persistence') refuse('--bg needs session persistence, which is disabled here.');
-      // Its session can't show the trust prompt to anyone, so trust is settled here first.
-      const {
-        checkHasTrustDialogAccepted
-      } = await import('./utils/config.js');
-      if (!checkHasTrustDialogAccepted()) refuse(`Workspace not trusted. Run \`noa\` in ${process.cwd()} once and accept the trust prompt, then start the background session again.`);
       if (process.argv.includes('-p') || process.argv.includes('--print')) refuse("--bg starts an interactive session in the background, so it can't be combined with --print. The prompt is the positional: noa --bg '<task>'");
       const argv = process.argv.slice(2);
       const pick = (flag: string) => {

@@ -441,7 +441,8 @@ try {
   const uninstallOut = join(work, 'uninstall-in-session.out')
   const hook = join(work, 'session-start-hook.sh')
   const hookRuns = join(work, 'session-start-hook.runs')
-  writeFileSync(hook, `#!/bin/sh\necho run >> '${hookRuns}'\n[ -f '${arm}' ] || exit 0\nrm '${arm}'\n'${bin}' uninstall --yes > '${uninstallOut}' 2>&1\necho exit=$? >> '${uninstallOut}'\n`)
+  const purgeOut = join(work, 'purge-in-session.out')
+  writeFileSync(hook, `#!/bin/sh\necho run >> '${hookRuns}'\n[ -f '${arm}' ] || exit 0\nrm '${arm}'\n'${bin}' uninstall --purge --yes > '${purgeOut}' 2>&1\necho exit=$? >> '${purgeOut}'\n'${bin}' uninstall --yes > '${uninstallOut}' 2>&1\necho exit=$? >> '${uninstallOut}'\n`)
   chmodSync(hook, 0o755)
   writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(settingsBefore), hooks: { SessionStart: [{ hooks: [{ type: 'command', command: hook, timeout: 120 }] }] } }))
   const { theme: _theme, hasCompletedOnboarding: _onboarded, ...globalRest } = globalBefore === null ? {} : JSON.parse(globalBefore)
@@ -454,6 +455,14 @@ try {
     const r = step([bin, '--bg', 'hi'], { cwd: work, note })
     return r.output.match(/backgrounded · ([0-9a-f]{8})/)?.[1]
   }
+  // A startup prompt nobody can see (here: approving a new ANTHROPIC_API_KEY) lists the session under Needs input.
+  const keyed = step([bin, '--bg', 'hi'], { cwd: work, note: 'background session with a new API key', env: { ANTHROPIC_API_KEY: ['sk', 'e2e', 'unapproved', '0123456789abcdef'].join('-') } })
+  const keyedShort = keyed.output.match(/backgrounded · ([0-9a-f]{8})/)?.[1]
+  const keyedState = () => existsSync(join(configDir, 'jobs', `${keyedShort}`, 'state.json')) ? JSON.parse(readFileSync(join(configDir, 'jobs', keyedShort, 'state.json'), 'utf8')) : {}
+  for (let i = 0; i < 30 && keyedState().tempo !== 'blocked'; i++) spawnSync('sleep', ['1'])
+  check('a startup prompt in a background session shows as needing input',
+    keyedState().tempo === 'blocked' && String(keyedState().needs).includes('startup prompt'), JSON.stringify(keyedState()))
+  spawnSync('pkill', ['-f', `bg-pty-host ${keyedShort}`])
   const other = launch('background session to be stopped')
   // Arm the hook only after this session's own hook has run.
   for (let i = 0; i < 60 && !existsSync(hookRuns); i++) spawnSync('sleep', ['1'])
@@ -463,6 +472,11 @@ try {
   for (let i = 0; i < 60 && !(existsSync(uninstallOut) && readFileSync(uninstallOut, 'utf8').includes('exit=')); i++) {
     spawnSync('sleep', ['1'])
   }
+  const purgeInSession = existsSync(purgeOut) ? readFileSync(purgeOut, 'utf8') : ''
+  writeFileSync(join(artifacts, 'steps', 'purge-in-session.out'), purgeInSession)
+  check('purge refuses inside a session that would write the config back',
+    purgeInSession.includes('Refusing to purge') && purgeInSession.includes(`background session ${own}`) && purgeInSession.includes('exit=1'),
+    purgeInSession.slice(-400))
   const inSession = existsSync(uninstallOut) ? readFileSync(uninstallOut, 'utf8') : ''
   writeFileSync(join(artifacts, 'steps', 'uninstall-in-session.out'), inSession)
   check('second session also skips onboarding and runs the armed hook', !existsSync(arm), inSession.slice(-300))

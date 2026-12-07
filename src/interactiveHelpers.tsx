@@ -17,7 +17,7 @@ import { AppStateProvider } from './state/AppState.js';
 import { onChangeAppState } from './state/onChangeAppState.js';
 import { normalizeApiKeyForConfig } from './utils/authPortable.js';
 import { getExternalClaudeMdIncludes, getMemoryFiles, shouldShowClaudeMdExternalIncludesWarning } from './utils/claudemd.js';
-import { isBgSession } from './utils/background/bgJob.js';
+import { getBgJobShort, isBgSession } from './utils/background/bgJob.js';
 import { checkHasTrustDialogAccepted, getCustomApiKeyStatus, getGlobalConfig, saveGlobalConfig } from './utils/config.js';
 import { updateDeepLinkTerminalPreference } from './utils/deepLink/terminalPreference.js';
 import { isEnvTruthy } from './utils/envUtils.js';
@@ -87,6 +87,18 @@ export async function exitWithMessage(root: Root, message: string, options?: {
 export function showSetupDialog<T = void>(root: Root, renderer: (done: (result: T) => void) => React.ReactNode, options?: {
   onChangeAppState?: typeof onChangeAppState;
 }): Promise<T> {
+  // A background session's startup prompt waits for someone to attach: list it under Needs input.
+  const short = getBgJobShort();
+  if (short) {
+    void import('./utils/background/jobs.js').then(({
+      patchJob
+    }) => patchJob(short, {
+      state: 'blocked',
+      tempo: 'blocked',
+      needs: 'answer a startup prompt (attach to continue)',
+      detail: 'answer a startup prompt (attach to continue)'
+    })).catch(() => {});
+  }
   return showDialog<T>(root, done => {
     const content = <AppStateProvider onChangeAppState={options?.onChangeAppState}>
         <KeybindingSetup>{renderer(done)}</KeybindingSetup>
