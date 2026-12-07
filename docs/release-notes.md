@@ -1,5 +1,21 @@
 # Release Notes
 
+## 1.31.1
+
+- Fixed: moving a conversation to the background (← or `/bg`), or starting a session from the agents view it moved to, no longer stops the background session on the auto mode consent prompt when the conversation was in auto mode only by default; the background session resolves the same default.
+- Fixed: enter on an empty prompt in the agents view right after starting a session opens that session once it exists, instead of an older row or nothing.
+- Fixed: `noa uninstall --purge` also removes the empty attach-socket directory `/tmp/noa-bg-<uid>`.
+
+### Desktop app (gui-v1.31.1)
+
+- Fixed: Personal `search_hn` asks before a query is sent to Hacker News, like other web reads.
+- Fixed: a Briefings entry that fails to be written stays queued instead of being lost, and a retried entry is not duplicated.
+- Changed: unattended Personal scheduled runs stay out of the chat list unless they wait for approval, and a failed or interrupted run posts to Briefings.
+- Changed: Personal replies avoid stock openers, closers and recaps; reply brevity is set separately from research depth, and proactive preferences stay in step with schedules.
+- Fixed: the open task keeps its session after a sync reload, and an external prompt is no longer mistaken for a title-only update.
+- Improved: tasks start sooner, and window resizes, drags, diffs, sidebar refreshes and session listing redo less work.
+- Includes the CLI changes of 1.31.0 and 1.31.1.
+
 ## 1.31.0
 
 - Fixed: `noa uninstall` stops the copy's background sessions before removing it (every background session with `--purge`), instead of leaving them running the removed code and writing `~/.noa` back after a purge. Interactive sessions of the copy are named in the plan, the background session running the uninstall is kept and named, and `--purge` refuses while an interactive session or the running session could write the config back.
