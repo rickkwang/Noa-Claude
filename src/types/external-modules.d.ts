@@ -36,3 +36,26 @@ declare module '@anthropic-ai/sandbox-runtime' {
   export const SandboxRuntimeConfigSchema: unknown
   export const SandboxManager: Record<string, (...args: any[]) => any>
 }
+
+declare module 'picomatch' {
+  type PicomatchOptions = {
+    dot?: boolean
+    nocase?: boolean
+    bash?: boolean
+    contains?: boolean
+    ignore?: string | string[]
+  }
+  type Matcher = (input: string) => boolean
+  function picomatch(
+    glob: string | string[],
+    options?: PicomatchOptions,
+  ): Matcher
+  namespace picomatch {
+    function isMatch(
+      input: string,
+      patterns: string | string[],
+      options?: PicomatchOptions,
+    ): boolean
+  }
+  export default picomatch
+}

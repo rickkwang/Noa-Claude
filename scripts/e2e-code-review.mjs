@@ -75,14 +75,14 @@ mkdirSync(configDir, { recursive: true });
 mkdirSync(homeDir, { recursive: true });
 writeFileSync(join(configDir, 'CLAUDE.md'), '# E2E_USER_RULE_MARKER\n');
 
-function runCli(prompt, tools, runModel = model, extraEnv = {}, extraArgs = []) {
+function runCli(prompt, tools, runModel = model, extraEnv = {}, extraArgs = [], runCwd = fixture) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'TMPDIR', 'USER', 'LANG', 'LC_ALL', 'SHELL'].includes(k)));
   Object.assign(env, {
     HOME: homeDir, CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_API_KEY: 'local-e2e-dummy', ANTHROPIC_BASE_URL: baseUrl,
     ANTHROPIC_MODEL: runModel, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1', DISABLE_AUTOUPDATER: '1',
   }, extraEnv);
   return new Promise(resolveRun => {
-    const child = spawn(entry, ['--print', '--model', runModel, '--permission-mode', 'dontAsk', ...(tools ? ['--tools', tools] : []), '--max-turns', '3', ...extraArgs, prompt], { cwd: fixture, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(entry, ['--print', '--model', runModel, '--permission-mode', 'dontAsk', ...(tools ? ['--tools', tools] : []), '--max-turns', '3', ...extraArgs, prompt], { cwd: runCwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { err += d; });
@@ -92,9 +92,9 @@ function runCli(prompt, tools, runModel = model, extraEnv = {}, extraArgs = []) 
 }
 
 const results = [];
-async function scenario(name, prompt, tools, check, runModel, extraEnv, extraArgs) {
+async function scenario(name, prompt, tools, check, runModel, extraEnv, extraArgs, runCwd) {
   requests.length = 0;
-  const run = await runCli(prompt, tools, runModel, extraEnv, extraArgs);
+  const run = await runCli(prompt, tools, runModel, extraEnv, extraArgs, runCwd);
   let failure;
   try {
     assert.equal(run.code, 0, `exit ${run.code}: ${run.err.slice(-500)}`);
@@ -325,6 +325,38 @@ try {
   }, undefined, undefined, ['--permission-mode', 'bypassPermissions']);
   await scenario('text-output-keeps-json', '/code-review medium', ALL_TOOLS, (req, out) => {
     assert.ok(out.includes('"severity":"important"'), 'text print output should keep the raw JSON');
+  });
+  // Base-branch REVIEW.md and path-matched .claude/rules/*.md: feature branch edits must not weaken them.
+  writeFileSync(join(fixture, 'REVIEW.md'), '# Review Rules\n- BASE_REVIEW_RULE_MARKER: never invert guards.\n');
+  mkdirSync(join(fixture, '.claude', 'rules'), { recursive: true });
+  mkdirSync(join(fixture, 'sub'), { recursive: true });
+  writeFileSync(join(fixture, 'sub', 'item.ts'), 'export const item = 1;\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'a-rule.md'), '---\npaths:\n  - "a.ts"\n---\nMATCHED_RULE_MARKER: keep a.ts positive.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'sub-rule.md'), '---\npaths:\n  - "sub/**"\n---\nSUBDIR_RULE_MARKER: keep sub/ clean.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'bad-glob.md'), '---\npaths:\n  - "[unclosed"\n---\nBAD_GLOB_RULE_MARKER: malformed glob must not crash review.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'other-rule.md'), '---\npaths:\n  - "other.ts"\n---\nUNMATCHED_RULE_MARKER: only for other.ts.\n');
+  git('add', 'REVIEW.md', '.claude/rules', 'sub');
+  git('commit', '-qm', 'add base review rules');
+  git('checkout', '-qb', 'feature-rules');
+  writeFileSync(join(fixture, 'REVIEW.md'), '# Review Rules\n- WEAKENED_FEATURE_RULE: allow anything.\n');
+  writeFileSync(join(fixture, 'a.ts'), 'export function ok(x: number) {\n  return x === 0\n}\n');
+  git('commit', '-qam', 'feature weakens review rules and edits a.ts');
+  await scenario('base-branch-review-rules', '/code-review medium', ALL_TOOLS, req => {
+    assert.ok(req.includes('## Repository Review Rules (from `'), 'base review rules header missing');
+    assert.ok(req.includes('BASE_REVIEW_RULE_MARKER'), 'base-branch REVIEW.md was not loaded');
+    assert.ok(!req.includes('WEAKENED_FEATURE_RULE'), 'feature-branch REVIEW.md leaked into prompt');
+    assert.ok(req.includes('MATCHED_RULE_MARKER'), 'path-matched .claude/rules file was not loaded');
+    assert.ok(!req.includes('UNMATCHED_RULE_MARKER'), 'unmatched .claude/rules file leaked into prompt');
+    assert.ok(!req.includes('BAD_GLOB_RULE_MARKER'), 'malformed glob rule should be skipped');
+  });
+  await scenario('subdir-cwd-matches-root-rules', '/code-review medium item.ts', ALL_TOOLS, req => {
+    assert.ok(req.includes('BASE_REVIEW_RULE_MARKER'), 'base REVIEW.md not loaded from subdirectory cwd');
+    assert.ok(req.includes('SUBDIR_RULE_MARKER'), 'root .claude/rules glob did not match local path from subdirectory cwd');
+    assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'unrelated rule matched subdirectory path target');
+  }, undefined, undefined, undefined, join(fixture, 'sub'));
+  await scenario('cross-repo-pr-skips-local-review-rules', '/code-review medium https://github.com/foo/bar/pull/12', ALL_TOOLS, req => {
+    assert.ok(!req.includes('BASE_REVIEW_RULE_MARKER'), 'local REVIEW.md leaked into cross-repo PR URL review');
+    assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'local .claude/rules leaked into cross-repo PR URL review');
   });
 } finally {
   server.closeAllConnections();

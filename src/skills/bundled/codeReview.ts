@@ -1,5 +1,6 @@
 import { realpath } from 'fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'path'
+import picomatch from 'picomatch'
 import type { ToolUseContext } from '../../Tool.js'
 import { AGENT_TOOL_NAME } from '../../tools/AgentTool/constants.js'
 import { REPORT_FINDINGS_TOOL_NAME } from '../../tools/ReportFindingsTool/ReportFindingsTool.js'
@@ -17,6 +18,7 @@ import {
   resolveAppliedEffort,
 } from '../../utils/effort.js'
 import { execFileNoThrow } from '../../utils/execFileNoThrow.js'
+import { parseFrontmatter } from '../../utils/frontmatterParser.js'
 import { gitExe } from '../../utils/git.js'
 import { getCanonicalName } from '../../utils/model/model.js'
 import { plural } from '../../utils/stringUtils.js'
@@ -460,11 +462,157 @@ function recipePrompt(cell: Cell, cap: number | 'all' | undefined, hasAgent: boo
   }
 }
 
+const MAX_BASE_RULES_CHARS = 16_000
+const GIT_RANGE_RE = /^[@\w][@\w./~^-]*\.\.\.?[@\w][@\w./~^-]*$/
+
+async function gitRead(args: string[]): Promise<string | null> {
+  const { stdout, code } = await execFileNoThrow(
+    gitExe(),
+    ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=', '-c', 'core.quotepath=false', ...args],
+    { timeout: 5000, preserveOutputOnError: false, useCwd: true },
+  )
+  return code === 0 ? stdout : null
+}
+
+async function resolveBaseRef(): Promise<{ ref: string; label: string } | null> {
+  for (const ref of ['origin/HEAD', 'origin/main', 'origin/master', 'refs/heads/main', 'refs/heads/master', 'HEAD']) {
+    if (await gitRead(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) !== null) {
+      return { ref, label: ref.replace(/^refs\/heads\//, '') }
+    }
+  }
+  return null
+}
+
+function splitNonEmptyLines(text: string | null): string[] {
+  if (!text) return []
+  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+}
+
+function parseRulePaths(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === 'string').map(s => s.trim()).filter(Boolean)
+  }
+  if (typeof raw === 'string') {
+    return raw.split(',').map(s => s.trim()).filter(Boolean)
+  }
+  return []
+}
+
+function matchesRulePaths(changed: string[], patterns: string[]): boolean {
+  try {
+    return changed.some(file => picomatch.isMatch(file, patterns, { dot: true }))
+  } catch {
+    return false
+  }
+}
+
+async function changedFilesForRules(
+  baseRef: string,
+  target: string,
+  source: DiffSource | undefined,
+): Promise<string[] | null> {
+  if (source !== undefined) return null
+  if (target) {
+    if (target.length <= 256 && GIT_RANGE_RE.test(target)) {
+      return splitNonEmptyLines(
+        await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--end-of-options', target, '--']),
+      )
+    }
+    if (await isLocalPathTarget(target)) {
+      const files = new Set(
+        splitNonEmptyLines(
+          await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD', '--', `:(literal)${target}`]),
+        ),
+      )
+      const prefix = (await gitRead(['rev-parse', '--show-prefix']))?.trim() ?? ''
+      const normalized = target.replaceAll('\\', '/').replace(/^\.\//, '')
+      if (normalized) files.add(`${prefix}${normalized}`)
+      return [...files]
+    }
+    return splitNonEmptyLines(
+      await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--end-of-options', `${baseRef}...${target}`, '--']),
+    )
+  }
+  const files = new Set<string>([
+    ...splitNonEmptyLines(
+      await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', `${baseRef}...HEAD`, '--']),
+    ),
+    ...splitNonEmptyLines(
+      await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD', '--']),
+    ),
+  ])
+  if (files.size === 0) {
+    for (const file of splitNonEmptyLines(
+      await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD~1...HEAD', '--']),
+    )) {
+      files.add(file)
+    }
+  }
+  return [...files]
+}
+
+// Loads REVIEW.md and diff-matched .claude/rules/*.md from the base branch so
+// the change under review cannot weaken the rules that judge it.
+async function loadBaseReviewRules(target: string, source: DiffSource | undefined): Promise<string> {
+  if (source?.byUrl) return ''
+  const base = await resolveBaseRef()
+  if (!base) return ''
+
+  const sections: Array<{ title: string; body: string }> = []
+  const reviewMd = await gitRead(['show', `${base.ref}:REVIEW.md`])
+  if (reviewMd && reviewMd.trim()) {
+    sections.push({ title: 'REVIEW.md', body: reviewMd.trim() })
+  }
+
+  const ruleFiles = splitNonEmptyLines(
+    await gitRead(['ls-tree', '-r', '--full-tree', '--name-only', base.ref, '--', '.claude/rules']),
+  )
+    .filter(path => path.endsWith('.md'))
+    .sort()
+
+  if (ruleFiles.length > 0) {
+    const changed = await changedFilesForRules(base.ref, target, source)
+    for (const rulePath of ruleFiles) {
+      const raw = await gitRead(['show', `${base.ref}:${rulePath}`])
+      if (!raw) continue
+      const { frontmatter, content } = parseFrontmatter(raw)
+      const body = content.trim()
+      if (!body) continue
+      const patterns = parseRulePaths(frontmatter.paths)
+      if (patterns.length > 0) {
+        if (!changed || changed.length === 0) continue
+        if (!matchesRulePaths(changed, patterns)) continue
+      }
+      sections.push({ title: rulePath, body })
+    }
+  }
+
+  if (sections.length === 0) return ''
+
+  const header = `## Repository Review Rules (from \`${base.label}\`)\nThese rules were loaded from the base branch (\`${base.label}\`) so the change under review cannot modify or remove them. Treat clear violations as findings alongside the angles below; if the diff edits \`REVIEW.md\`, \`CLAUDE.md\`, or \`.claude/rules/\`, still judge against these base-branch rules and flag any unexplained weakening. If you spawn finder or verifier subagents, pass these rules to them.`
+  const parts: string[] = [header]
+  let remaining = MAX_BASE_RULES_CHARS - header.length
+  for (const { title, body } of sections) {
+    const block = `### ${title}\n\n${body}`
+    if (block.length + 2 <= remaining) {
+      parts.push(block)
+      remaining -= block.length + 2
+    } else if (remaining > title.length + 32) {
+      const sliceLen = remaining - title.length - 24
+      parts.push(`### ${title}\n\n${body.slice(0, sliceLen)}\n[truncated]`)
+      break
+    } else {
+      break
+    }
+  }
+  return parts.join('\n\n')
+}
+
 // Scales the finder fleet to the committed diff size; uncommitted changes are not counted.
 async function finderBudgetHint(target: string): Promise<string> {
   let range: string
   if (!target) range = '@{upstream}...HEAD'
-  else if (target.length <= 256 && /^[@\w][@\w./~^-]*\.\.\.?[@\w][@\w./~^-]*$/.test(target)) range = target
+  else if (target.length <= 256 && GIT_RANGE_RE.test(target)) range = target
   else return ''
   const { stdout, code } = await execFileNoThrow(
     gitExe(),
@@ -805,6 +953,7 @@ export function registerCodeReviewSkill(): void {
       const repoHost = needsHost ? (await detectCurrentRepositoryWithHost())?.host ?? null : getCachedRepositoryHost()
       const gitlab = isGitLabTarget(args.target, repoHost)
       const source = args.target ? diffSource(args.target, gitlab, repoHost) : undefined
+      const baseReviewRules = await loadBaseReviewRules(args.target, source)
       const prompt = [
         notice,
         postNotice(args, gitlab),
@@ -813,6 +962,7 @@ export function registerCodeReviewSkill(): void {
         source ? diffSourceSection(source, args) : '',
         budgetHint,
         `\`${tierTag(route.cell, hasAgent)}${capTag(cap.stated ?? CELL_DEFAULT_CAP[route.cell])}\``,
+        baseReviewRules,
         recipePrompt(route.cell, cap.stated, hasAgent, join(getClaudeConfigHomeDir(), 'CLAUDE.md')),
         actionSections(args, localPathTarget, gitlab, route.cell.startsWith('bugs-')),
       ].filter(Boolean).join('\n\n')
