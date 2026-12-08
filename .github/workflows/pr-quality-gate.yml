@@ -162,9 +162,22 @@ jobs:
             build: bun run compile
             run: |
               # cron-wakeup (~100s wall-clock) runs alongside fast cases on the same runner;
-              # its log is buffered and all exit codes are aggregated cleanly without orphans.
+              # its log is buffered and flushed on exit/timeout/cancel without orphans.
               set +e
               rc=0
+              p1=""
+              flush() {
+                if [ -n "$p1" ]; then
+                  kill "$p1" 2>/dev/null || true
+                  wait "$p1" 2>/dev/null || true
+                fi
+                if [ -f "$RUNNER_TEMP/cron-wakeup.log" ]; then
+                  echo "::group::cron-wakeup log"; cat "$RUNNER_TEMP/cron-wakeup.log"; echo "::endgroup::"
+                fi
+              }
+              trap 'exit 143' TERM
+              trap 'exit 130' INT
+              trap flush EXIT
               bun ./scripts/e2e-agent-loop.mjs --case cron-wakeup >"$RUNNER_TEMP/cron-wakeup.log" 2>&1 &
               p1=$!
               bun ./scripts/e2e-agent-loop.mjs --exclude cron,cron-wakeup,cron-resume-missed --shard 1/2 || rc=1
@@ -172,7 +185,7 @@ jobs:
               bun run e2e:bare || rc=1
               bun run e2e:restricted-safe || rc=1
               wait "$p1" || rc=1
-              echo "::group::cron-wakeup log"; cat "$RUNNER_TEMP/cron-wakeup.log"; echo "::endgroup::"
+              p1=""
               exit "$rc"
           - name: compiled loop 2
             build: bun run compile
@@ -181,6 +194,23 @@ jobs:
               # running them concurrently cuts this shard from ~289s to ~135s without mocking clocks.
               set +e
               rc=0
+              p1=""
+              p2=""
+              flush() {
+                [ -n "$p1" ] && kill "$p1" 2>/dev/null || true
+                [ -n "$p2" ] && kill "$p2" 2>/dev/null || true
+                [ -n "$p1" ] && wait "$p1" 2>/dev/null || true
+                [ -n "$p2" ] && wait "$p2" 2>/dev/null || true
+                if [ -f "$RUNNER_TEMP/cron.log" ]; then
+                  echo "::group::cron log"; cat "$RUNNER_TEMP/cron.log"; echo "::endgroup::"
+                fi
+                if [ -f "$RUNNER_TEMP/cron-resume-missed.log" ]; then
+                  echo "::group::cron-resume-missed log"; cat "$RUNNER_TEMP/cron-resume-missed.log"; echo "::endgroup::"
+                fi
+              }
+              trap 'exit 143' TERM
+              trap 'exit 130' INT
+              trap flush EXIT
               bun ./scripts/e2e-agent-loop.mjs --case cron >"$RUNNER_TEMP/cron.log" 2>&1 &
               p1=$!
               bun ./scripts/e2e-agent-loop.mjs --case cron-resume-missed >"$RUNNER_TEMP/cron-resume-missed.log" 2>&1 &
@@ -188,9 +218,9 @@ jobs:
               bun ./scripts/e2e-agent-loop.mjs --exclude cron,cron-wakeup,cron-resume-missed --shard 2/2 || rc=1
               bun ./scripts/e2e-agent-coordination.mjs || rc=1
               wait "$p1" || rc=1
+              p1=""
               wait "$p2" || rc=1
-              echo "::group::cron log"; cat "$RUNNER_TEMP/cron.log"; echo "::endgroup::"
-              echo "::group::cron-resume-missed log"; cat "$RUNNER_TEMP/cron-resume-missed.log"; echo "::endgroup::"
+              p2=""
               exit "$rc"
           - name: compiled tools and startup
             build: bun run compile
@@ -214,18 +244,48 @@ jobs:
             run: |
               set +e
               rc=0
+              p1=""
+              flush() {
+                if [ -n "$p1" ]; then
+                  kill "$p1" 2>/dev/null || true
+                  wait "$p1" 2>/dev/null || true
+                fi
+                if [ -f "$RUNNER_TEMP/cron-wakeup.log" ]; then
+                  echo "::group::cron-wakeup log"; cat "$RUNNER_TEMP/cron-wakeup.log"; echo "::endgroup::"
+                fi
+              }
+              trap 'exit 143' TERM
+              trap 'exit 130' INT
+              trap flush EXIT
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --case cron-wakeup >"$RUNNER_TEMP/cron-wakeup.log" 2>&1 &
               p1=$!
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --exclude cron,cron-wakeup,cron-resume-missed --shard 1/2 || rc=1
               bun ./scripts/e2e-agent-lifecycle.mjs --entry dist/main-dev.js || rc=1
               wait "$p1" || rc=1
-              echo "::group::cron-wakeup log"; cat "$RUNNER_TEMP/cron-wakeup.log"; echo "::endgroup::"
+              p1=""
               exit "$rc"
           - name: full-feature loop 2
             build: bun run build:dev:full
             run: |
               set +e
               rc=0
+              p1=""
+              p2=""
+              flush() {
+                [ -n "$p1" ] && kill "$p1" 2>/dev/null || true
+                [ -n "$p2" ] && kill "$p2" 2>/dev/null || true
+                [ -n "$p1" ] && wait "$p1" 2>/dev/null || true
+                [ -n "$p2" ] && wait "$p2" 2>/dev/null || true
+                if [ -f "$RUNNER_TEMP/cron.log" ]; then
+                  echo "::group::cron log"; cat "$RUNNER_TEMP/cron.log"; echo "::endgroup::"
+                fi
+                if [ -f "$RUNNER_TEMP/cron-resume-missed.log" ]; then
+                  echo "::group::cron-resume-missed log"; cat "$RUNNER_TEMP/cron-resume-missed.log"; echo "::endgroup::"
+                fi
+              }
+              trap 'exit 143' TERM
+              trap 'exit 130' INT
+              trap flush EXIT
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --case cron >"$RUNNER_TEMP/cron.log" 2>&1 &
               p1=$!
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --case cron-resume-missed >"$RUNNER_TEMP/cron-resume-missed.log" 2>&1 &
@@ -233,9 +293,9 @@ jobs:
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --exclude cron,cron-wakeup,cron-resume-missed --shard 2/2 || rc=1
               bun ./scripts/e2e-agent-coordination.mjs --entry dist/main-dev.js || rc=1
               wait "$p1" || rc=1
+              p1=""
               wait "$p2" || rc=1
-              echo "::group::cron log"; cat "$RUNNER_TEMP/cron.log"; echo "::endgroup::"
-              echo "::group::cron-resume-missed log"; cat "$RUNNER_TEMP/cron-resume-missed.log"; echo "::endgroup::"
+              p2=""
               exit "$rc"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

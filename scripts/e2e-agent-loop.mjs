@@ -556,6 +556,12 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
 const results = [];
 const children = new Set();
+const killChildren = () => {
+  for (const child of children) { try { process.kill(-child.pid, 'SIGKILL'); } catch {} }
+};
+for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  process.on(sig, () => { killChildren(); process.exit(code); });
+}
 
 async function run(executable, scenario, extra = [], input = 'Run the local loop fixture.') {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'NOA_CLAUDE_SIMPLE_SYSTEM_PROMPT'].includes(k)));
