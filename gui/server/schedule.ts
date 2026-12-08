@@ -411,21 +411,6 @@ export function markPersonalSchedulesSeen(): void {
   } catch (error) { console.error(`Could not mark Personal schedules seen: ${String(error)}`) }
 }
 
-// Session ids spawned by Personal scheduled tasks, so unattended runs stay in Briefings instead of cluttering Chats.
-export function personalScheduledSessionIds(): Set<string> {
-  const ids = new Set<string>()
-  try {
-    for (const task of readStore()) {
-      if (!isPersonalCwd(task.cwd)) continue
-      if (task.lastSessionId) ids.add(task.lastSessionId)
-      for (const run of task.runs ?? []) {
-        if (run.sessionId) ids.add(run.sessionId)
-      }
-    }
-  } catch { /* ignore */ }
-  return ids
-}
-
 const MAIL_CHECK_MS = 2 * 60_000
 let lastMailCheck = 0
 

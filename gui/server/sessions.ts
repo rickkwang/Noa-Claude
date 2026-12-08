@@ -284,9 +284,10 @@ function userText(entry: Entry): string | null {
 /**
  * Number of user turns in a transcript. Turn diffs use it so a resumed session
  * keeps numbering turns the way the transcript does, instead of restarting
- * from the highest stored diff.
+ * from the highest stored diff. The session list also counts every Personal
+ * session on each poll, so the cache holds them all: an entry is a path and three numbers.
  */
-const TURN_COUNT_CACHE_MAX = 128
+const TURN_COUNT_CACHE_MAX = 4096
 const turnCountCache = new Map<string, { size: number; mtimeMs: number; count: number }>()
 
 export function countUserTurns(cwd: string, id: string): number {

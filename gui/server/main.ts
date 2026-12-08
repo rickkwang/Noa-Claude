@@ -10,7 +10,7 @@ import { memoryRequest } from "./memory"
 import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
-import { initSchedule, listSchedules, markPersonalSchedulesSeen, personalScheduledSessionIds, scheduleAction } from "./schedule"
+import { initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
 import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
@@ -177,13 +177,15 @@ cwdRoutes["/api/sessions"] = {
     // Sessions started in the project's worktrees are listed with it, tagged with the folder they run in.
     const worktrees = await projectWorktrees(cwd)
     const coordinator = coordinatorSession(cwd)
-    const scheduledPersonal = isPersonalCwd(cwd) ? personalScheduledSessionIds() : undefined
+    // A Personal session the user never wrote in is an unattended scheduled run, even after its task is deleted or
+    // the run has aged out of the task's history.
+    const personal = isPersonalCwd(cwd)
     const remindAt = reminders(cwd)
     const sessions = [
       ...listSessions(cwd).map((session) =>
         session.id === coordinator
           ? { ...session, title: "Coordinator", coordinator: true }
-          : scheduledPersonal?.has(session.id) && countUserTurns(cwd, session.id) === 0
+          : personal && countUserTurns(cwd, session.id) === 0
             ? { ...session, scheduled: true }
             : session,
       ),
