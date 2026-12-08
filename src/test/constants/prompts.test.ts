@@ -284,15 +284,13 @@ describe('prompt behavior contracts', () => {
     expect(prompt).not.toContain('likely to matter in future conversations')
   })
 
-  test('verification agent contract prevents substituting implementer confidence', () => {
+  test('verification agent contract is opt-in and keeps verdict rules without booster language', () => {
     expect(VERIFICATION_AGENT.whenToUse).toContain(
-      'Also use it for smaller changes when the work is risky',
+      'Optional independent verifier for non-trivial or risky changes',
     )
-    expect(VERIFICATION_AGENT.whenToUse).toContain(
-      'the implementer should not substitute its own confidence for this verdict',
-    )
-    expect((VERIFICATION_AGENT.getSystemPrompt as () => string)()).toContain(
-      'PARTIAL is for environmental limitations only',
-    )
+    expect(VERIFICATION_AGENT.criticalSystemReminder_EXPERIMENTAL).toBeUndefined()
+    const prompt = (VERIFICATION_AGENT.getSystemPrompt as () => string)()
+    expect(prompt).toContain('PARTIAL is for environmental limitations only')
+    expect(prompt).not.toContain('STRICTLY PROHIBITED')
   })
 })

@@ -338,7 +338,7 @@ function getInitialState(): State {
     permissionPromptToolConfigured: false,
     printOutputFormat: undefined,
     kairosActive: false,
-    localTimeReminder: false,
+    localTimeReminder: true,
     personalSession: false,
     strictToolResultPairing: false,
     sdkAgentProgressSummariesEnabled: false,

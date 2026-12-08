@@ -359,7 +359,9 @@ const outputSchema = lazySchema(() => z.object({
   noOutputExpected: z.boolean().optional().describe('Whether the command is expected to produce no output on success'),
   structuredContent: z.array(z.any()).optional().describe('Structured content blocks'),
   persistedOutputPath: z.string().optional().describe('Path to the persisted full output in tool-results dir (set when output is too large for inline)'),
-  persistedOutputSize: z.number().optional().describe('Total size of the output in bytes (set when output is too large for inline)')
+  persistedOutputSize: z.number().optional().describe('Total size of the output in bytes (set when output is too large for inline)'),
+  elapsedMs: z.number().optional().describe('Wall-clock duration of the command in milliseconds'),
+  timeoutMs: z.number().optional().describe('Effective timeout for the command in milliseconds')
 }));
 type OutputSchema = ReturnType<typeof outputSchema>;
 export type Out = z.infer<OutputSchema>;
@@ -669,7 +671,9 @@ export const BashTool = buildTool({
     assistantAutoBackgrounded,
     structuredContent,
     persistedOutputPath,
-    persistedOutputSize
+    persistedOutputSize,
+    elapsedMs,
+    timeoutMs
   }, toolUseID): ToolResultBlockParam {
     if (structuredContent && structuredContent.length > 0) {
       return {
@@ -729,10 +733,15 @@ export const BashTool = buildTool({
         backgroundInfo = `Command running in background with ID: ${backgroundTaskId}. Output is being written to: ${outputPath}`;
       }
     }
+    const SLOW_COMMAND_NOTICE_MS = 5000;
+    const timingInfo =
+      !backgroundTaskId && elapsedMs !== undefined && elapsedMs >= SLOW_COMMAND_NOTICE_MS
+        ? `(elapsed: ${Math.round(elapsedMs / 1000)}s${timeoutMs ? ` / timeout: ${Math.round(timeoutMs / 1000)}s` : ''})`
+        : '';
     return {
       tool_use_id: toolUseID,
       type: 'tool_result',
-      content: [processedStdout, errorMessage, backgroundInfo].filter(Boolean).join('\n'),
+      content: [processedStdout, errorMessage, backgroundInfo, timingInfo].filter(Boolean).join('\n'),
       is_error: interrupted
     };
   },
@@ -756,6 +765,7 @@ export const BashTool = buildTool({
     let result: ExecResult;
     let persistedOutputPath: string | undefined;
     let persistedOutputSize: number | undefined;
+    const commandStartTime = Date.now();
     const isMainThread = !toolUseContext.agentId;
     const preventCwdChanges = !isMainThread;
     try {
@@ -923,7 +933,9 @@ export const BashTool = buildTool({
       assistantAutoBackgrounded: result.assistantAutoBackgrounded,
       dangerouslyDisableSandbox: 'dangerouslyDisableSandbox' in input ? input.dangerouslyDisableSandbox as boolean | undefined : undefined,
       persistedOutputPath,
-      persistedOutputSize
+      persistedOutputSize,
+      elapsedMs: Date.now() - commandStartTime,
+      timeoutMs: resolveTimeoutMs(input.timeout)
     };
     return {
       data

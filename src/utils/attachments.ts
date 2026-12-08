@@ -185,7 +185,7 @@ import {
   getMessagesAfterCompactBoundary,
 } from './messages.js'
 import { isHumanTurn } from './messagePredicates.js'
-import { isEnvTruthy, getClaudeConfigHomeDir } from './envUtils.js'
+import { isEnvDefinedFalsy, isEnvTruthy, getClaudeConfigHomeDir } from './envUtils.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
 const BRIEF_TOOL_NAME: string | null = (
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
@@ -1350,17 +1350,6 @@ export async function getAttachments(
     maybe('critical_system_reminder', () =>
       Promise.resolve(getCriticalSystemReminderAttachment(toolUseContext)),
     ),
-    [
-          maybe('compaction_reminder', () =>
-            Promise.resolve(
-              getCompactionReminderAttachment(
-                messages ?? [],
-                toolUseContext.options.mainLoopModel,
-                toolUseContext.options.autoCompactWindow,
-              ),
-          ),
-          ),
-    ],
   ]
 
   // Attachments which are semantically only for the main conversation or don't have concurrency-safe implementations
@@ -4175,17 +4164,30 @@ function getTeamContextAttachment(messages: Message[]): Attachment[] {
   ]
 }
 
-function getTokenUsageAttachment(
+const DEFAULT_TOKEN_USAGE_ATTACHMENT_THRESHOLD = 0.3
+
+export function getTokenUsageAttachment(
   messages: Message[],
   model: string,
   autoCompactWindow?: AutoCompactWindowOverride,
 ): Attachment[] {
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT)) {
+  const envVal = process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT
+  if (isEnvDefinedFalsy(envVal)) {
     return []
   }
 
   const contextWindow = getEffectiveContextWindowSize(model, autoCompactWindow)
   const usedTokens = tokenCountFromLastAPIResponse(messages)
+  const forceEnable = isEnvTruthy(envVal)
+
+  if (
+    !forceEnable &&
+    (contextWindow <= 0 ||
+      usedTokens <= 0 ||
+      usedTokens < contextWindow * DEFAULT_TOKEN_USAGE_ATTACHMENT_THRESHOLD)
+  ) {
+    return []
+  }
 
   return [
     {
@@ -4228,33 +4230,6 @@ function getMaxBudgetUsdAttachment(maxBudgetUsd?: number): Attachment[] {
       remaining: remainingBudget,
     },
   ]
-}
-
-export function getCompactionReminderAttachment(
-  messages: Message[],
-  model: string,
-  autoCompactWindow?: AutoCompactWindowOverride,
-): Attachment[] {
-  if (!(false)) {
-    return []
-  }
-
-  if (!isAutoCompactEnabled()) {
-    return []
-  }
-
-  const contextWindow = getContextWindowForModel(model, getSdkBetas())
-  if (contextWindow < 1_000_000) {
-    return []
-  }
-
-  const effectiveWindow = getEffectiveContextWindowSize(model, autoCompactWindow)
-  const usedTokens = tokenCountWithEstimation(messages)
-  if (usedTokens < effectiveWindow * 0.25) {
-    return []
-  }
-
-  return [{ type: 'compaction_reminder' }]
 }
 
 /**

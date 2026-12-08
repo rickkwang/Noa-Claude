@@ -156,7 +156,7 @@ export function getSessionSpecificGuidanceSection(
     hasAgentTool &&
     feature('VERIFICATION_AGENT') &&
     isVerificationAgentEnabled()
-      ? `For implementation work, use the ${AGENT_TOOL_NAME} tool with subagent_type="${VERIFICATION_AGENT_TYPE}" before reporting completion after non-trivial tasks. Non-trivial means: 3+ file edits, backend/API changes, or infrastructure changes. Also use it for smaller changes when the work is risky, cross-cutting, user-visible, or expensive to guess wrong. Pass the original user request, all files changed, the approach taken, and the plan file path if applicable. The verifier runs independently and returns PASS/FAIL/PARTIAL. Use the verifier's verdict rather than substituting your own confidence; you cannot self-assign PASS or PARTIAL. On FAIL: fix the issue and re-run verification until the verifier returns PASS or PARTIAL. On PASS: spot-check a few commands from the report and confirm the evidence matches. On PARTIAL: report what was verified, what could not be verified, and why.`
+      ? `For non-trivial or risky implementation work (3+ file edits, backend/API, or infrastructure changes), you may delegate independent verification to ${AGENT_TOOL_NAME} with subagent_type="${VERIFICATION_AGENT_TYPE}", passing the task description, changed files, approach, and plan path if applicable.`
       : null,
   ].filter(item => item !== null)
 
