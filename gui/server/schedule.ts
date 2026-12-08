@@ -8,7 +8,7 @@ import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isPersonalCwd } from "./personal"
-import { personalUpdateHooks, queuePersonalUpdate } from "./personalAgent"
+import { personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -288,6 +288,16 @@ function allowScheduledTaskSite(id: string, origin: string): void {
   } catch (error) { console.error(`Could not save allowed site for scheduled task: ${String(error)}`) }
 }
 
+// A finished Personal run that did not post to Briefings stayed quiet. Its reason is the reply's "Quiet: <reason>" line,
+// or its last line when the model left that out.
+function runOutcome(cwd: string, sessionId: string): Pick<StoredRun, "outcome" | "note"> {
+  if (postedToBriefings(sessionId)) return { outcome: "notified" }
+  const reply = lastReply(cwd, sessionId) ?? ""
+  const quiet = [...reply.matchAll(/^[\s>*_-]*Quiet[*_]*\s*[:：][*_]*\s*(.+)$/gim)].at(-1)?.[1]?.replace(/[*_]+$/, "")
+  const note = (quiet ?? reply.split("\n").filter((line) => line.trim()).at(-1))?.trim()
+  return { outcome: "quiet", ...(note && { note: note.slice(0, 300) }) }
+}
+
 async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<{ sessionId: string; cwd: string }> {
   const claim = withScheduleLock(() => reserveRun(id, manual, mail))
   const { sessionId, cwd, task, run } = claim
@@ -295,6 +305,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
   const report = (event: ScheduledRunEvent) => {
     let enteredWaiting = false
     let enteredFailed = false
+    const outcome = event.state === "succeeded" && isPersonalCwd(task.cwd) ? runOutcome(task.cwd, sessionId) : undefined
     try {
       withScheduleLock(() => {
         const tasks = readStore()
@@ -303,7 +314,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         if (!current || !previous || !active(previous) || previous.state === event.state) return
         enteredWaiting = event.state === "waiting"
         enteredFailed = event.state === "failed" || event.state === "interrupted"
-        const updated: StoredRun = { ...previous, state: event.state, error: event.error?.slice(0, 500) }
+        const updated: StoredRun = { ...previous, ...outcome, state: event.state, error: event.error?.slice(0, 500) }
         if (!active(updated)) {
           updated.finishedAt = Date.now()
           delete updated.ownerPid
@@ -514,7 +525,9 @@ You can manage the user's persistent Personal scheduled tasks via the \`noa_sche
 - For a follow-up you promised ("I'll check on this Friday"), propose a \`once\` task at that time whose prompt says what to check and to tell the user with \`send_to_user\` if anything needs them.
 - A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
 - When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.
-- Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal.`
+- When the user asks you to keep an eye on something, set it up as a scheduled task. Ask only what is unclear: what to watch, how often, and what change is worth telling them. Write the prompt so each run checks, sends via \`send_to_user\` only when that bar is met, and otherwise stays quiet.
+- When a chat raises something that clearly needs ongoing attention (a deadline, a price, a release, a delivery), you may offer to keep an eye on it.
+- Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal. The one exception: a scheduled run may turn its own task off when what it watches is done or obsolete.`
 
 const PERSONAL_TOOLS = [
   TOOLS[0]!,
@@ -594,7 +607,7 @@ async function approveChange(approve: ApproveAction, action: string, title: stri
   if (remember) allowScheduleAction(action)
 }
 
-async function composerTool(cwd: string, name: string, args: any, approve?: ApproveAction): Promise<string> {
+async function composerTool(cwd: string, name: string, args: any, approve?: ApproveAction, sessionId?: string): Promise<string> {
   const personal = isPersonalCwd(cwd)
   if (name === "list_scheduled_tasks") {
     const tasks = listSchedules().filter((t) => isPersonalCwd(t.cwd) === personal)
@@ -619,7 +632,8 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
       const started = new Date(run.startedAt).toISOString()
       const duration = run.finishedAt ? ` (${Math.max(0, Math.round((run.finishedAt - run.startedAt) / 1000))}s)` : ""
       const err = run.error ? ` — ${run.error}` : ""
-      return `- ${started} [${run.trigger}] ${run.state}${duration}${err}`
+      const outcome = run.outcome ? `, ${run.outcome}${run.note ? `: ${run.note}` : ""}` : ""
+      return `- ${started} [${run.trigger}] ${run.state}${outcome}${duration}${err}`
     })
     return [...header, ...lines].join("\n")
   }
@@ -632,9 +646,11 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
   }
   if (approve && name === "update_scheduled_task") {
     const requested = findPersonalTask(args)
-    await approveChange(approve, name, "Update this scheduled task?", { task: requested.name, id: requested.id, name: args.id ? args.name : undefined, content: args.prompt, frequency: describeFrequency(args.frequency), enabled: args.enabled })
-    const target = findPersonalTask({ id: requested.id })
     const toggleOnly = typeof args.enabled === "boolean" && args.prompt === undefined && args.frequency === undefined && (!args.id || args.name === undefined)
+    // A run may turn its own task off without asking: stopping is reversible, and the run tells the user why.
+    const selfStop = toggleOnly && args.enabled === false && !!requested.runs?.some((run) => run.sessionId === sessionId)
+    if (!selfStop) await approveChange(approve, name, "Update this scheduled task?", { task: requested.name, id: requested.id, name: args.id ? args.name : undefined, content: args.prompt, frequency: describeFrequency(args.frequency), enabled: args.enabled })
+    const target = findPersonalTask({ id: requested.id })
     const payload = toggleOnly
       ? { action: "update", id: target.id, enabled: args.enabled }
       : {
@@ -651,6 +667,8 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
     const result = await scheduleAction(payload, true)
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const updated = (result.body as ScheduleView[]).find((t) => t.id === target.id)
+    // The user hears about a stop they did not approve from the bridge, not from the model's own wording.
+    if (selfStop) queuePersonalUpdate({ sessionId: sessionId!, title: target.name, message: `Turned off "${target.name}": its run found that what it was watching is done or no longer needed. You can turn it back on in Scheduled.` })
     return updated ? `Updated “${updated.name}”: ${updated.summary}${updated.enabled ? "" : " (off)"}.` : "Updated."
   }
   if (approve && name === "delete_scheduled_task") {
@@ -663,7 +681,7 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
   throw new Error(`Unknown tool ${name}`)
 }
 
-function scheduleMcpHandler(cwd: string, tools: readonly { name: string; description: string; inputSchema: Record<string, unknown> }[]) {
+function scheduleMcpHandler(cwd: string, tools: readonly { name: string; description: string; inputSchema: Record<string, unknown> }[], sessionId?: string) {
   return async (message: { id?: string | number; method: string; params?: any }, approve?: ApproveAction) => {
     const id = message.id ?? 0
     if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
@@ -671,7 +689,7 @@ function scheduleMcpHandler(cwd: string, tools: readonly { name: string; descrip
     if (message.method === "tools/list") return { jsonrpc: "2.0", id, result: { tools } }
     if (message.method === "tools/call") {
       try {
-        return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: await composerTool(cwd, String(message.params?.name), message.params?.arguments ?? {}, approve) }] } }
+        return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: await composerTool(cwd, String(message.params?.name), message.params?.arguments ?? {}, approve, sessionId) }] } }
       } catch (error) {
         return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }
       }
@@ -686,7 +704,7 @@ registerSessionToolProvider((cwd, sessionId) => {
   return {
     server: SERVER,
     appendSystemPrompt: composing ? COMPOSE_PROMPT : PERSONAL_SCHEDULE_PROMPT,
-    mcp: scheduleMcpHandler(cwd, composing ? PERSONAL_TOOLS.slice(0, 2) : PERSONAL_TOOLS),
+    mcp: scheduleMcpHandler(cwd, composing ? PERSONAL_TOOLS.slice(0, 2) : PERSONAL_TOOLS, sessionId),
   }
 })
 

@@ -265,6 +265,9 @@ export interface ScheduleRun {
   finishedAt?: number
   state: "starting" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted" | "skipped"
   error?: string
+  // A finished Personal run either posted to Briefings or stayed quiet, with its one-line reason when it gave one.
+  outcome?: "notified" | "quiet"
+  note?: string
 }
 
 export interface ScheduledTask {

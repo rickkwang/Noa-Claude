@@ -251,9 +251,11 @@ export function personalCliSettings(): Record<string, unknown> {
   const paths = [
     ...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`),
     `/${join(personalDir(), "connectors.json")}`,
+    `/${personalStatePath()}`,
     `/${join(personalDir(), "mcp.json")}`,
     `/${join(personalDir(), "activity.jsonl")}`,
     `/${join(personalDir(), "updates.jsonl")}`,
+    `/${join(personalDir(), "outbox.json")}`,
     `/${join(configHome(), "gui-schedules.json")}`,
   ]
   // Commands do not reach the bridge or anything else served on this machine.

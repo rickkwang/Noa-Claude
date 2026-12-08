@@ -88,7 +88,8 @@ export function latestScheduleRun(task: ScheduledTask): ScheduleRun | undefined 
   return task.runs?.find(isScheduleRunActive) ?? task.runs?.[0]
 }
 
-export const scheduleRunLabel = (run: ScheduleRun) => RUN_LABELS[run.state]
+export const scheduleRunLabel = (run: ScheduleRun) =>
+  run.state === "succeeded" && run.outcome ? (run.outcome === "quiet" ? "Checked, nothing to report" : "Sent to Briefings") : RUN_LABELS[run.state]
 
 export const scheduleProject = (projects: ProjectInfo[], cwd: string) => projects.find((project) => project.path === cwd || project.sources.includes(cwd))?.name ?? cwd.split("/").pop() ?? cwd
 
@@ -408,6 +409,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                             <span className="tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
                           </div>
                           {run.error && <span className="mt-0.5 block text-[var(--text-danger)]">{run.error}</span>}
+                          {run.note && <span className="mt-0.5 block">{run.note}</span>}
                         </li>
                       ))}
                     </ul>
