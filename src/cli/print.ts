@@ -302,6 +302,7 @@ import {
   switchToAnthropicAccount,
 } from 'src/utils/providerProfile.js'
 import { clearProviderSwitchCaches } from 'src/utils/providerSwitch.js'
+import { waitForProviderProfileEnv } from 'src/utils/managedEnv.js'
 import { resetAutoModeGateCheck } from 'src/utils/permissions/bypassPermissionsKillswitch.js'
 import { resetUserCache } from 'src/utils/user.js'
 import { getGlobalConfig } from 'src/utils/config.js'
@@ -576,8 +577,9 @@ export async function runHeadless(
     setSDKStatus?: (status: SDKStatus) => void
   },
 ): Promise<void> {
-  // A pinned provider is applied before the first request; startup applies it only in the background.
+  // A pinned provider is applied before the first request; unpinned runs wait for startup's background profile hydration.
   if (getPinnedProviderId()) await applyActiveProviderProfileEnv()
+  else await waitForProviderProfileEnv()
 
   // In headless mode there is no React tree, so the useSettingsChange hook
   // never runs. Subscribe directly so that settings changes (including

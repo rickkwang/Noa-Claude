@@ -233,6 +233,55 @@ describe('launcher provider defaults', () => {
     })
     expect(result.status).toBe(0)
   })
+
+  test('saved provider route in print mode falls back to active profile and rejects unauthenticated __anthropic__', () => {
+    const fallback = runLauncherFixture({
+      name: 'stale-pinned-fallback',
+      globalConfig: { launcherProvider: 'product-default' },
+      script: `
+        const { writeFileSync } = await import('fs')
+        const { join } = await import('path')
+        writeFileSync(join(process.env.CLAUDE_CODE_PRODUCT_DIR, 'provider-profiles.json'), JSON.stringify([
+          { id: 'active-one', active: true },
+        ]))
+        const { applyLauncherDefaults, validateLauncherConfiguration } = await import('./launcher-config.js')
+        const resolved = applyLauncherDefaults()
+        validateLauncherConfiguration(['bun', 'noa', '-p'], resolved)
+      `,
+      env: { NOA_CLAUDE_PROVIDER_PROFILE: 'deleted-profile' },
+    })
+    expect(fallback.status).toBe(0)
+
+    const loggedOutAnthropic = runLauncherFixture({
+      name: 'pinned-anthropic-logged-out',
+      globalConfig: { launcherProvider: 'product-default' },
+      script: `
+        const { applyLauncherDefaults, validateLauncherConfiguration } = await import('./launcher-config.js')
+        const resolved = applyLauncherDefaults()
+        validateLauncherConfiguration(['bun', 'noa', '-p'], resolved)
+      `,
+      env: { NOA_CLAUDE_PROVIDER_PROFILE: '__anthropic__' },
+    })
+    expect(loggedOutAnthropic.status).not.toBe(0)
+    expect(loggedOutAnthropic.stderr).toContain('Missing API credentials')
+
+    const bareReject = runLauncherFixture({
+      name: 'bare-ignores-saved-profile',
+      globalConfig: { launcherProvider: 'product-default' },
+      script: `
+        const { writeFileSync } = await import('fs')
+        const { join } = await import('path')
+        writeFileSync(join(process.env.CLAUDE_CODE_PRODUCT_DIR, 'provider-profiles.json'), JSON.stringify([
+          { id: 'active-one', active: true },
+        ]))
+        const { applyLauncherDefaults, validateLauncherConfiguration } = await import('./launcher-config.js')
+        const resolved = applyLauncherDefaults()
+        validateLauncherConfiguration(['bun', 'noa', '--bare', '-p'], resolved)
+      `,
+    })
+    expect(bareReject.status).not.toBe(0)
+    expect(bareReject.stderr).toContain('Missing API credentials')
+  })
 })
 
 // The bootstrap is emitted into dist/main.js, so nothing in the source tree

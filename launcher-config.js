@@ -92,8 +92,8 @@ function isTruthyEnv(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value ?? '').toLowerCase().trim());
 }
 
-function isBareLaunch() {
-  return process.argv.includes('--bare') || isTruthyEnv(process.env.CLAUDE_CODE_SIMPLE);
+function isBareLaunch(argv = process.argv) {
+  return argv.includes('--bare') || isTruthyEnv(process.env.CLAUDE_CODE_SIMPLE);
 }
 
 export function getResolvedLauncherConfig({ skipGlobalConfig = false } = {}) {
@@ -157,6 +157,22 @@ export function getResolvedLauncherConfig({ skipGlobalConfig = false } = {}) {
     settingsEnv,
     launcherProvider,
   };
+}
+
+function hasSavedProviderRoute(argv = process.argv) {
+  if (isBareLaunch(argv)) return false;
+  const pinned = process.env.NOA_CLAUDE_PROVIDER_PROFILE?.trim();
+  if (pinned === '__anthropic__') return false;
+  let profiles;
+  try {
+    profiles = safeReadJsonFile(join(DEFAULT_CONFIG_DIR, 'provider-profiles.json'), 'provider profiles');
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(profiles)) return false;
+  // Matches src/utils/providerProfile.ts: a valid pinned profile wins, else fall back to the active profile.
+  if (pinned && profiles.some(profile => getSettingString(profile?.id) === pinned)) return true;
+  return profiles.some(profile => getSettingString(profile?.id) && profile.active === true);
 }
 
 export function validateLauncherConfiguration(
@@ -227,12 +243,13 @@ export function validateLauncherConfiguration(
     isNonInteractive &&
     !apiKey &&
     !authToken &&
-    launcherProvider !== 'anthropic'
+    launcherProvider !== 'anthropic' &&
+    !hasSavedProviderRoute(argv)
   ) {
     throw new Error(
       formatDiagnosticError(
         DIAGNOSTIC_ERROR_CODES.AUTH_ERROR,
-        isBareLaunch()
+        isBareLaunch(argv)
           ? 'Missing API credentials. --bare reads ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN from the environment (or apiKeyHelper from --settings), not settings.json'
           : `Missing API credentials. Set env.ANTHROPIC_API_KEY or env.ANTHROPIC_AUTH_TOKEN in ${PRODUCT_SETTINGS_PATH}`,
       ),
