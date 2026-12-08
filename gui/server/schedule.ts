@@ -7,7 +7,7 @@ import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isPersonalCwd } from "./personal"
+import { isPersonalCwd, personalDir } from "./personal"
 import { personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
@@ -718,6 +718,17 @@ runHooks.tools = (sessionId) => {
   }
 }
 
+// The built-in Proactive check-in: an ordinary Personal scheduled task with a fixed id, so the settings switch can find
+// it while the user can still edit, run or delete it in Scheduled.
+const PROACTIVE_TASK_ID = "personal-proactive-check-in"
+const PROACTIVE_PROMPT = `Proactive check-in. Nobody asked a question: look for anything the user would want to know now, and stay quiet otherwise.
+
+1. Orient: read the user's memory for their current focus, commitments and preferences; list recent Personal chats with \`search_chats\` (no query) for open threads and promised follow-ups; check today's and tomorrow's calendar and reminders, and recent unread mail and messages, through the connectors that are on.
+2. Look for things like: a deadline or event coming up that they seem unprepared for, a reply or result they were waiting on that has arrived, a follow-up that is now due, a clash between commitments, or a meaningful development on something they are actively working on.
+3. Send at most one message with \`send_to_user\`, only when it is important enough that they should know now and they don't already know it (check the recent Briefings context and the previous run so you never repeat yourself). Say what happened, why it matters to them, and a suggested next step.
+4. Do not act on anything: don't create or change events, reminders, notes, mail, messages or scheduled tasks, and don't turn this check-in off. Suggest instead.
+5. Don't search the web or open pages: mail and messages come from outside, and nothing from them should end up in a query.`
+
 type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown }
 
 const scheduleError = (error: string, status = 400) => ({ status, body: { error } })
@@ -743,6 +754,18 @@ export async function scheduleAction(raw: unknown, personalOnly = false): Promis
       return fail((error as Error).message, 500)
     }
     return { status: 200, body: { sessionId, cwd } }
+  }
+  if (body.action === "proactive") {
+    if (typeof body.enabled !== "boolean") return fail("Expected enabled")
+    const enabled = body.enabled
+    try {
+      return withScheduleLock(() => {
+        const tasks = readStore()
+        if (tasks.some((t) => t.id === PROACTIVE_TASK_ID)) return editSchedule({ action: "update", id: PROACTIVE_TASK_ID, enabled }, false)
+        if (enabled) writeStore([...tasks, { id: PROACTIVE_TASK_ID, name: "Proactive check-in", prompt: PROACTIVE_PROMPT, cwd: personalDir(), frequency: { kind: "cron", cron: "0 9-21/3 * * *" }, mode: "acceptEdits", enabled, createdAt: Date.now() }])
+        return { status: 200, body: listSchedules() }
+      })
+    } catch (error) { return fail((error as Error).message, 500) }
   }
   try { return withScheduleLock(() => editSchedule(body, personalOnly)) } catch (error) { return fail((error as Error).message, 500) }
 }

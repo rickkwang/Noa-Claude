@@ -295,6 +295,8 @@ export type ScheduleRequest =
   | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string }
   | { action: "update"; id: string; enabled: boolean }
   | { action: "delete" | "duplicate"; id: string }
+  // Turns the built-in Proactive check-in on or off, creating it the first time.
+  | { action: "proactive"; enabled: boolean }
 
 export interface PersonalActivity {
   at: number
@@ -305,6 +307,7 @@ export interface PersonalActivity {
 }
 
 export const fetchPersonalActivity = () => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity")
+export const PROACTIVE_TASK_ID = "personal-proactive-check-in"
 export const fetchSchedules = () => apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks")
 
 // Resolves to the updated list, or throws with the bridge's message.

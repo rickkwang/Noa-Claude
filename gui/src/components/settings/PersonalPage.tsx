@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react"
+import { PROACTIVE_TASK_ID, fetchSchedules, scheduleAction } from "../../api"
 import type { AppSettings } from "../../types"
 import { useIsDark } from "../../hooks/useIsDark"
 import { Check } from "../../lib/icons"
@@ -19,6 +21,20 @@ export function PersonalPage({
   const isDefault =
     activePreset.id === defaultSettings.personal.bubblePreset &&
     personal.bubbleTail === defaultSettings.personal.bubbleTail
+
+  // Unset until the scheduled tasks load; on when the built-in check-in exists and is enabled.
+  const [proactive, setProactive] = useState<boolean>()
+  const [proactiveError, setProactiveError] = useState<string>()
+  useEffect(() => {
+    fetchSchedules().then((tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled), () => setProactive(false))
+  }, [])
+  const toggleProactive = (enabled: boolean) => {
+    setProactiveError(undefined)
+    scheduleAction({ action: "proactive", enabled }).then(
+      (tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled),
+      (error: Error) => setProactiveError(error.message),
+    )
+  }
 
   const update = (patch: Partial<AppSettings["personal"]>) =>
     onChange({ ...settings, personal: { ...personal, ...patch } })
@@ -94,6 +110,15 @@ export function PersonalPage({
             checked={personal.bubbleTail}
             onChange={(bubbleTail) => update({ bubbleTail })}
           />
+        </Row>
+      </Section>
+
+      <Section title="Proactive">
+        <Row
+          label="Proactive check-ins"
+          description={proactiveError ?? "At 9, 12, 15, 18 and 21 while Noa is running, Personal looks over your memory, recent chats and connected apps, and messages you in Briefings only when something needs you. Each check-in is a full agent run that sends what it reads, including mail and messages, to your Personal model; see and edit it in Scheduled."}
+        >
+          {proactive !== undefined && <Toggle label="Proactive check-ins" checked={proactive} onChange={toggleProactive} />}
         </Row>
       </Section>
 
