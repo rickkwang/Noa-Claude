@@ -332,7 +332,9 @@ try {
   mkdirSync(join(fixture, 'sub'), { recursive: true });
   writeFileSync(join(fixture, 'sub', 'item.ts'), 'export const item = 1;\n');
   writeFileSync(join(fixture, '.claude', 'rules', 'a-rule.md'), '---\npaths:\n  - "a.ts"\n---\nMATCHED_RULE_MARKER: keep a.ts positive.\n');
-  writeFileSync(join(fixture, '.claude', 'rules', 'sub-rule.md'), '---\npaths:\n  - "sub/**"\n---\nSUBDIR_RULE_MARKER: keep sub/ clean.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'sub-rule.md'), '---\npaths: "sub/*.{ts,tsx}"\n---\nSUBDIR_RULE_MARKER: keep sub/ clean.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'nested-dir-rule.md'), '---\npaths:\n  - "sub/nested"\n---\nNESTED_DIR_RULE_MARKER: keep sub/nested clean.\n');
+  writeFileSync(join(fixture, '.claude', 'rules', 'neg-rule.md'), '---\npaths:\n  - "other/**"\n  - "!other/gen/**"\n---\nNEGATED_OTHER_RULE_MARKER: only for other/.\n');
   writeFileSync(join(fixture, '.claude', 'rules', 'bad-glob.md'), '---\npaths:\n  - "[unclosed"\n---\nBAD_GLOB_RULE_MARKER: malformed glob must not crash review.\n');
   writeFileSync(join(fixture, '.claude', 'rules', 'other-rule.md'), '---\npaths:\n  - "other.ts"\n---\nUNMATCHED_RULE_MARKER: only for other.ts.\n');
   git('add', 'REVIEW.md', '.claude/rules', 'sub');
@@ -347,13 +349,24 @@ try {
     assert.ok(!req.includes('WEAKENED_FEATURE_RULE'), 'feature-branch REVIEW.md leaked into prompt');
     assert.ok(req.includes('MATCHED_RULE_MARKER'), 'path-matched .claude/rules file was not loaded');
     assert.ok(!req.includes('UNMATCHED_RULE_MARKER'), 'unmatched .claude/rules file leaked into prompt');
+    assert.ok(!req.includes('NEGATED_OTHER_RULE_MARKER'), 'negated rule for other/** matched unrelated a.ts');
     assert.ok(!req.includes('BAD_GLOB_RULE_MARKER'), 'malformed glob rule should be skipped');
   });
   await scenario('subdir-cwd-matches-root-rules', '/code-review medium item.ts', ALL_TOOLS, req => {
     assert.ok(req.includes('BASE_REVIEW_RULE_MARKER'), 'base REVIEW.md not loaded from subdirectory cwd');
-    assert.ok(req.includes('SUBDIR_RULE_MARKER'), 'root .claude/rules glob did not match local path from subdirectory cwd');
+    assert.ok(req.includes('SUBDIR_RULE_MARKER'), 'root .claude/rules brace glob did not match local path from subdirectory cwd');
     assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'unrelated rule matched subdirectory path target');
   }, undefined, undefined, undefined, join(fixture, 'sub'));
+  mkdirSync(join(fixture, 'sub', 'nested'), { recursive: true });
+  writeFileSync(join(fixture, 'sub', 'nested', 'untracked.ts'), 'export const fresh = 1;\n');
+  await scenario('subdir-cwd-untracked-dir-target-matches-root-rules', '/code-review medium nested', ALL_TOOLS, req => {
+    assert.ok(req.includes('NESTED_DIR_RULE_MARKER'), 'untracked file under subdir target did not match repo-root directory-prefix rule');
+    assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'unrelated rule matched nested directory target');
+  }, undefined, undefined, undefined, join(fixture, 'sub'));
+  await scenario('absolute-path-matches-root-rules', `/code-review medium ${join(fixture, 'sub', 'item.ts')}`, ALL_TOOLS, req => {
+    assert.ok(req.includes('SUBDIR_RULE_MARKER'), 'absolute local path inside repo did not match repo-relative rule glob');
+    assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'unrelated rule matched absolute path target');
+  });
   await scenario('cross-repo-pr-skips-local-review-rules', '/code-review medium https://github.com/foo/bar/pull/12', ALL_TOOLS, req => {
     assert.ok(!req.includes('BASE_REVIEW_RULE_MARKER'), 'local REVIEW.md leaked into cross-repo PR URL review');
     assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'local .claude/rules leaked into cross-repo PR URL review');
