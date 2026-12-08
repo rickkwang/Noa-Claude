@@ -54,6 +54,7 @@ import type { REPLHookContext } from '../../utils/hooks/postSamplingHooks.js'
 import {
   createMemorySavedMessage,
   createUserMessage,
+  getLastAssistantMessage,
 } from '../../utils/messages.js'
 import { matchingRuleForInput } from '../../utils/permissions/filesystem.js'
 import {
@@ -519,6 +520,10 @@ export function initExtractMemories(): void {
         // A hard cap prevents verification rabbit-holes from burning turns.
         maxTurns: 5,
       })
+      // query() returns an API error as an assistant message, not a throw.
+      if (getLastAssistantMessage(result.messages)?.isApiErrorMessage) {
+        throw new Error('extraction fork ended with an API error')
+      }
 
       // Advance the cursor only after a successful run. If the agent errors
       // out (caught below), the cursor stays put so those messages are

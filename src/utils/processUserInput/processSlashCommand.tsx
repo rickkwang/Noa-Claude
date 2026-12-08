@@ -31,7 +31,7 @@ import { toArray } from '../generators.js';
 import { registerSkillHooks } from '../hooks/registerSkillHooks.js';
 import { logError } from '../log.js';
 import { enqueuePendingNotification } from '../messageQueueManager.js';
-import { createCommandInputMessage, createSyntheticUserCaveatMessage, createSystemMessage, createUserInterruptionMessage, createUserMessage, formatCommandInputTags, isCompactBoundaryMessage, isSystemLocalCommandMessage, normalizeMessages, prepareUserContent } from '../messages.js';
+import { createCommandInputMessage, createSyntheticUserCaveatMessage, createSystemMessage, createUserInterruptionMessage, createUserMessage, formatCommandInputTags, getLastAssistantMessage, isCompactBoundaryMessage, isSystemLocalCommandMessage, normalizeMessages, prepareUserContent } from '../messages.js';
 import type { ModelAlias } from '../model/aliases.js';
 import { parseToolListFromCLI } from '../permissions/permissionSetup.js';
 import { hasPermissionsToUseTool } from '../permissions/permissions.js';
@@ -258,7 +258,9 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   // throws AbortError inside the for-await loop and propagates past this
   // line (handled by the outer try/catch), so an interrupted /dream leaves
   // the mtime untouched and auto-dream remains free to fire as scheduled.
-  if (command.loadedFrom === 'bundled' && command.name === 'dream') {
+  // An API error does not throw — query() ends the run with an error
+  // message — so it must not stamp either.
+  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !getLastAssistantMessage(agentMessages)?.isApiErrorMessage) {
     await recordConsolidation().catch((e: unknown) =>
       logForDebugging(`[dream] post-skill stamp failed: ${(e as Error).message}`),
     );

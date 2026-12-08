@@ -23,6 +23,8 @@ const cases = [
   { name: 'print-plain', settings: '{}', expect: false },
   { name: 'print-host', settings: '{}', host: true, expect: true },
   { name: 'print-host-off', settings: off, host: true, expect: false },
+  // An API error in the extraction fork must leave the cursor, so the next run covers the failed turns too.
+  { name: 'print-host-api-error', settings: '{}', host: true, expect: true, failFirstExtract: true, turns: 16 },
   { name: 'print-host-deny-edit', settings: JSON.stringify({ permissions: { deny: ['Edit'] } }), host: true, expect: false },
   // The extraction fork first runs a read-only `ls`, which a Bash deny rule must still block.
   { name: 'print-host-deny-bash', settings: JSON.stringify({ permissions: { deny: ['Bash(ls:*)'] } }), host: true, expect: true, bashProbe: true },
@@ -37,6 +39,7 @@ async function run(c) {
   const dir = join(artifacts, c.name), cwd = join(dir, 'workspace'), config = join(dir, 'config');
   for (const d of [cwd, config, join(dir, 'home')]) mkdirSync(d, { recursive: true });
   const requests = [];
+  const windows = [];
   let memFile, probeResult;
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -58,6 +61,13 @@ async function run(c) {
       }
     } else if (all.includes('acting as the memory extraction subagent')) {
       kind = 'extract';
+      if (!all.includes('"tool_use_id":')) windows.push(Number(all.match(/most recent ~(\d+) messages/)?.[1]));
+      if (c.failFirstExtract && windows.length === 1) {
+        requests.push({ kind, response: 'HTTP 400' });
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fixture extraction failure' } }));
+        return;
+      }
       if (c.bashProbe && !all.includes('"tool_use_id":"probe_ls"')) {
         blocks = [{ type: 'tool_use', id: 'probe_ls', name: 'Bash', input: { command: 'ls /' } }];
       } else if (!all.includes('"tool_use_id":"mem_write"')) {
@@ -128,7 +138,8 @@ async function run(c) {
       let sent = 0;
       if (c.host) send(++sent);
       const results = () => output.split('"type":"result"').length - 1;
-      child.stdout.on('data', d => { output += d; if (c.host && sent < 8 && results() >= sent) send(++sent); else if (c.host && results() >= 8) child.stdin.end(); });
+      const turns = c.turns ?? 8;
+      child.stdout.on('data', d => { output += d; if (c.host && sent < turns && results() >= sent) send(++sent); else if (c.host && results() >= turns) child.stdin.end(); });
       if (!c.host) child.stdin.end();
       child.stderr.on('data', d => output += d);
       const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
@@ -148,6 +159,7 @@ async function run(c) {
   } else {
     assert.ok(output.includes('ANSWER_391'), 'main turn did not answer');
   }
+  if (c.failFirstExtract) assert.ok(windows.length >= 2 && windows[1] > windows[0], `extraction windows ${JSON.stringify(windows)}: the failed run's turns were skipped`);
   if (c.bashProbe) assert.match(JSON.stringify(probeResult), /has been denied/, 'a Bash deny rule did not block the extraction fork');
   if (c.expect) {
     assert.ok(written, 'extraction did not write the memory file');
@@ -155,14 +167,14 @@ async function run(c) {
   } else {
     assert.equal(extracts, 0, 'extraction ran while disabled');
   }
-  return { command, extracts, written, exit };
+  return { command, extracts, written, exit, windows };
 }
 
 let failed = false;
 for (const c of cases) {
   try {
     const result = await run(c);
-    console.log(`PASS ${c.name}`, JSON.stringify({ extracts: result.extracts, written: result.written, exit: result.exit }));
+    console.log(`PASS ${c.name}`, JSON.stringify({ extracts: result.extracts, written: result.written, exit: result.exit, ...(c.failFirstExtract ? { windows: result.windows } : {}) }));
   } catch (error) {
     failed = true;
     console.log(`FAIL ${c.name}: ${error.message}`);

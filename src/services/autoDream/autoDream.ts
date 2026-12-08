@@ -22,6 +22,7 @@ import {
   createUserMessage,
   createMemorySavedMessage,
   createSystemMessage,
+  getLastAssistantMessage,
 } from '../../utils/messages.js'
 import { checkRuleBasedPermissions } from '../../utils/permissions/permissions.js'
 import type { Message } from '../../types/message.js'
@@ -477,6 +478,10 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
       if (abortController.signal.aborted) {
         logForDebugging('[autoDream] aborted by user')
         return
+      }
+      // query() returns an API error as an assistant message, not a throw.
+      if (getLastAssistantMessage(result.messages)?.isApiErrorMessage) {
+        throw new Error('dream fork ended with an API error')
       }
       completeDreamTask(taskId, setAppState)
       // Inline completion summary in the main transcript (same surface as
