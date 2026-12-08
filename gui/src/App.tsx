@@ -2242,7 +2242,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               </div>
             </div>
             {appMode === "personal" && (
-              <AgentAvatar {...avatar} visible={!profileOpen} inset={overviewDockInset} onOpen={() => setProfile("open")} />
+              <AgentAvatar {...avatar} visible={!profileOpen && !briefingsOpen} inset={overviewDockInset} onOpen={() => setProfile("open")} />
             )}
             <OverviewPanel
               state={state}
@@ -2531,6 +2531,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 updates={personalUpdates}
                 lastSeenAt={personalUpdatesSeenAt}
                 readingWidth={readingWidth}
+                avatar={<AgentAvatar {...avatar} clip="idle" visible={!profileOpen} onOpen={() => { setPage(undefined); setProfile("open") }} />}
                 onOpenThread={openPersonalRelayedThread}
                 onFollowUp={followUpPersonalUpdate}
                 onNewChat={() => { if (personalProject) { setPage(undefined); newSession(personalProject.path) } }}

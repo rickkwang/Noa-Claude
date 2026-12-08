@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { PersonalUpdate } from "../api"
 import { Markdown } from "./Markdown"
 
@@ -6,6 +6,8 @@ interface BriefingsPageProps {
   updates: PersonalUpdate[]
   lastSeenAt: number
   readingWidth?: number
+  // The agent's floating avatar, shown over the top of the page as in Personal chats.
+  avatar?: ReactNode
   onOpenThread: (sessionId: string) => void
   onFollowUp: (update: PersonalUpdate) => void
   onNewChat: () => void
@@ -38,6 +40,7 @@ export function BriefingsPage({
   updates,
   lastSeenAt,
   readingWidth,
+  avatar,
   onOpenThread,
   onFollowUp,
   onNewChat,
@@ -65,13 +68,15 @@ export function BriefingsPage({
       {/* Clears the title bar, which shows the page title and its action. */}
       <div className="h-11 shrink-0" />
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      {avatar}
       <div
         ref={scrollerRef}
         onScroll={(event) => {
           const scroller = event.currentTarget
           stuckRef.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
         }}
-        className="flex-1 overflow-y-auto px-6 pt-4 pb-6 [scrollbar-gutter:stable_both-edges]"
+        className={`flex-1 overflow-y-auto px-6 pb-6 [scrollbar-gutter:stable_both-edges] ${avatar ? "pt-16" : "pt-4"}`}
       >
         <div
           className="noa-conversation-column mx-auto flex flex-col"
@@ -160,6 +165,7 @@ export function BriefingsPage({
             </div>
           )}
         </div>
+      </div>
       </div>
     </div>
   )
