@@ -2,6 +2,11 @@
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { getDefaultSonnetModel } from '../utils/model/model.js'
+import {
+  getAPIProvider,
+  isThirdPartyAnthropicCompatibleProvider,
+} from '../utils/model/providers.js'
+import { modelSupportsStructuredOutputs } from '../utils/betas.js'
 import { sideQuery } from '../utils/sideQuery.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import {
@@ -17,11 +22,65 @@ export type RelevantMemory = {
 
 const SELECT_MEMORIES_SYSTEM_PROMPT = `You are selecting memories that will be useful to Noa Claude as it processes a user's query. You will be given the user's query and a list of available memory files with their filenames and descriptions.
 
-Return a list of filenames for the memories that will clearly be useful to Noa Claude as it processes the user's query (up to 5). Only include memories that you are certain will be helpful based on their name and description.
+Return a JSON object with a single key "selected_memories" containing a list of filenames for the memories that will clearly be useful to Noa Claude as it processes the user's query (up to 5). Only include memories that you are certain will be helpful based on their name and description.
 - If you are unsure if a memory will be useful in processing the user's query, then do not include it in your list. Be selective and discerning.
-- If there are no memories in the list that would clearly be useful, feel free to return an empty list.
+- If there are no memories in the list that would clearly be useful, feel free to return an empty list: {"selected_memories": []}.
 - If a list of recently-used tools is provided, do not select memories that are usage reference or API documentation for those tools (Noa Claude is already exercising them). DO still select memories containing warnings, gotchas, or known issues about those tools — active use is exactly when those matter.
 `
+
+/**
+ * Parse the selector model's JSON response defensively — handles both strict
+ * structured outputs and plain-text JSON (including optional markdown fences)
+ * from providers without structured-output support.
+ */
+export function parseSelectedMemoriesResponse(
+  rawText: string,
+  validFilenames: ReadonlySet<string>,
+): string[] {
+  const trimmed = rawText.trim()
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  const candidate = fenced ? fenced[1]!.trim() : trimmed
+  const jsonStart = candidate.indexOf('{')
+  const jsonEnd = candidate.lastIndexOf('}')
+  if (jsonStart < 0 || jsonEnd < jsonStart) {
+    return []
+  }
+  let parsed: { selected_memories?: unknown }
+  try {
+    parsed = jsonParse(candidate.slice(jsonStart, jsonEnd + 1)) as {
+      selected_memories?: unknown
+    }
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed?.selected_memories)) {
+    return []
+  }
+  return parsed.selected_memories.filter(
+    (f): f is string => typeof f === 'string' && validFilenames.has(f),
+  )
+}
+
+/**
+ * Pick the model for the memory relevance side-query. First-party Anthropic
+ * uses the default Sonnet model (or an explicit ANTHROPIC_DEFAULT_SONNET_MODEL
+ * override); third-party / non-first-party backends inherit the active session
+ * model so we don't send requests to a non-existent Anthropic model ID.
+ */
+export function resolveMemorySelectorModel(
+  sessionModel?: string,
+): string {
+  if (process.env.ANTHROPIC_DEFAULT_SONNET_MODEL) {
+    return getDefaultSonnetModel()
+  }
+  if (
+    getAPIProvider() === 'firstParty' &&
+    !isThirdPartyAnthropicCompatibleProvider()
+  ) {
+    return getDefaultSonnetModel()
+  }
+  return sessionModel || getDefaultSonnetModel()
+}
 
 /**
  * Find memory files relevant to a query by scanning memory file headers
@@ -42,6 +101,7 @@ export async function findRelevantMemories(
   signal: AbortSignal,
   recentTools: readonly string[] = [],
   alreadySurfaced: ReadonlySet<string> = new Set(),
+  sessionModel?: string,
 ): Promise<RelevantMemory[]> {
   const memories = (await scanMemoryFiles(memoryDir, signal)).filter(
     m => !alreadySurfaced.has(m.filePath),
@@ -55,6 +115,7 @@ export async function findRelevantMemories(
     memories,
     signal,
     recentTools,
+    sessionModel,
   )
   const byFilename = new Map(memories.map(m => [m.filename, m]))
   const selected = selectedFilenames
@@ -69,6 +130,7 @@ async function selectRelevantMemories(
   memories: MemoryHeader[],
   signal: AbortSignal,
   recentTools: readonly string[],
+  sessionModel?: string,
 ): Promise<string[]> {
   const validFilenames = new Set(memories.map(m => m.filename))
 
@@ -85,8 +147,10 @@ async function selectRelevantMemories(
       : ''
 
   try {
+    const model = resolveMemorySelectorModel(sessionModel)
+    const supportsStructuredOutputs = modelSupportsStructuredOutputs(model)
     const result = await sideQuery({
-      model: getDefaultSonnetModel(),
+      model,
       system: SELECT_MEMORIES_SYSTEM_PROMPT,
       skipSystemPromptPrefix: true,
       messages: [
@@ -108,17 +172,19 @@ async function selectRelevantMemories(
         },
       ],
       max_tokens: 256,
-      output_format: {
-        type: 'json_schema',
-        schema: {
-          type: 'object',
-          properties: {
-            selected_memories: { type: 'array', items: { type: 'string' } },
+      ...(supportsStructuredOutputs && {
+        output_format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: {
+              selected_memories: { type: 'array', items: { type: 'string' } },
+            },
+            required: ['selected_memories'],
+            additionalProperties: false,
           },
-          required: ['selected_memories'],
-          additionalProperties: false,
         },
-      },
+      }),
       signal,
       querySource: 'memdir_relevance',
     })
@@ -128,8 +194,7 @@ async function selectRelevantMemories(
       return []
     }
 
-    const parsed: { selected_memories: string[] } = jsonParse(textBlock.text)
-    return parsed.selected_memories.filter(f => validFilenames.has(f))
+    return parseSelectedMemoriesResponse(textBlock.text, validFilenames)
   } catch (e) {
     if (signal.aborted) {
       return []

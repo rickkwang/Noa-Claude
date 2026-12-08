@@ -2657,6 +2657,7 @@ async function getRelevantMemoryAttachments(
   recentTools: readonly string[],
   signal: AbortSignal,
   alreadySurfaced: ReadonlySet<string>,
+  sessionModel?: string,
 ): Promise<Attachment[]> {
   // If an agent is @-mentioned, search only its memory dir (isolation).
   // Otherwise search the auto-memory dir.
@@ -2677,6 +2678,7 @@ async function getRelevantMemoryAttachments(
         signal,
         recentTools,
         alreadySurfaced,
+        sessionModel,
       ).catch(() => []),
     ),
   )
@@ -2809,6 +2811,22 @@ export type MemoryPrefetch = {
   [Symbol.dispose](): void
 }
 
+const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+const MIN_CJK_CHARS_FOR_RECALL = 4
+
+/**
+ * Whether a user prompt has enough signal for relevant memory selection.
+ * Space-delimited scripts need at least two words; CJK scripts have no spaces,
+ * so 4+ CJK characters qualify as multi-word context.
+ */
+export function hasEnoughContextForMemoryRecall(input: string): boolean {
+  const trimmed = input.trim()
+  if (!trimmed) return false
+  if (/\s/.test(trimmed)) return true
+  const cjkMatches = trimmed.match(CJK_RE)
+  return (cjkMatches?.length ?? 0) >= MIN_CJK_CHARS_FOR_RECALL
+}
+
 /**
  * Starts the relevant memory search as an async prefetch.
  * Extracts the last real user prompt from messages (skipping isMeta system
@@ -2819,10 +2837,7 @@ export function startRelevantMemoryPrefetch(
   messages: ReadonlyArray<Message>,
   toolUseContext: ToolUseContext,
 ): MemoryPrefetch | undefined {
-  if (
-    !isAutoMemoryEnabled() ||
-    !(false)
-  ) {
+  if (!isAutoMemoryEnabled()) {
     return undefined
   }
 
@@ -2832,8 +2847,7 @@ export function startRelevantMemoryPrefetch(
   }
 
   const input = getUserMessageText(lastUserMessage)
-  // Single-word prompts lack enough context for meaningful term extraction
-  if (!input || !/\s/.test(input.trim())) {
+  if (!input || !hasEnoughContextForMemoryRecall(input)) {
     return undefined
   }
 
@@ -2853,6 +2867,7 @@ export function startRelevantMemoryPrefetch(
     collectRecentSuccessfulTools(messages, lastUserMessage),
     controller.signal,
     surfaced.paths,
+    toolUseContext.options.mainLoopModel,
   ).catch(e => {
     if (!isAbortError(e)) {
       logError(e)

@@ -6,15 +6,13 @@
 import { getInitialSettings } from '../../utils/settings/settings.js'
 
 /**
- * Whether background memory consolidation should run. User setting
- * (autoDreamEnabled in settings.json) overrides the GrowthBook default
- * when explicitly set; otherwise falls through to tengu_onyx_plover.
+ * Whether background memory consolidation should run. Defaults to enabled;
+ * users can disable it via `autoDreamEnabled: false` in settings.json or `/memory`.
  */
 export function isAutoDreamEnabled(): boolean {
   const setting = getInitialSettings().autoDreamEnabled
   if (setting !== undefined) return setting
-  const gb = (null as { enabled?: unknown } | null)
-  return gb?.enabled === true
+  return true
 }
 
 /**

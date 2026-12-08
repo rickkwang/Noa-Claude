@@ -62,7 +62,8 @@ Look for personal context worth persisting or updating:
 For each durable topic, update an existing topic file or add a concise new one under 4KB with frontmatter (\`name\`, one-line \`description\`, and \`metadata.type\`: \`user\`, \`feedback\`, \`project\`, or \`reference\`).
 
 Focus on:
-- Merging new signal into existing topic files rather than creating near-duplicates
+- Merging new signal into existing topic files rather than creating near-duplicates, keeping each file focused and under 4KB
+- Maintaining \`[[name]]\` wikilinks across topic files: repoint broken links whose target slug changed, clean up or repoint references when deleting/merging a file, and fill in a missing linked page when multiple memories reference it and transcripts support it
 - Staying factual — record only what the user actually shared or confirmed; never store passwords, tokens, one-time codes, or unverified assumptions
 - Converting relative dates ("yesterday", "next Tuesday") to absolute dates anchored to the conversation timestamp
 - Fixing or removing a memory only when newer user statements or transcripts clearly supersede it; if ambiguous, leave it and note it in your summary
@@ -115,7 +116,7 @@ Session transcripts: \`${transcriptDir}\` (large JSONL files — grep narrowly, 
 Look for new information worth persisting. Sources in rough priority order:
 
 1. **Daily logs** (\`logs/YYYY/MM/YYYY-MM-DD.md\`) if present — these are the append-only stream
-2. **Existing memories that drifted or may have been wrong** — facts that contradict the codebase now, or that the transcript they came from does not support
+2. **Existing memories that drifted or may have been wrong** — prioritize high-decay \`project\` memories (deadlines, ongoing work, temporary constraints) before stable \`user\` / \`feedback\` memories; check facts that contradict the codebase now, or that the transcript they came from does not support
 3. **Transcript search** — if you need specific context (e.g., "what was the error message from yesterday's build failure?"), grep the JSONL transcripts for narrow terms:
    \`grep -rn "<narrow term>" ${transcriptDir}/ --include="*.jsonl" | tail -50\`
 
@@ -126,7 +127,8 @@ Don't exhaustively read transcripts. Look only for things you already suspect ma
 For each thing worth remembering, write or update a memory file at the top level of the memory directory. Use the memory file format and type conventions from your system prompt's auto-memory section — it's the source of truth for what to save, how to structure it, and what NOT to save.
 
 Focus on:
-- Merging new signal into existing topic files rather than creating near-duplicates
+- Merging new signal into existing topic files rather than creating near-duplicates, keeping each file focused and under 4KB (avoid bloated summaries that duplicate raw source files)
+- Maintaining \`[[name]]\` wikilinks across topic files: repoint broken \`[[name]]\` links whose target was renamed or merged, clean up references to deleted files, and create a missing linked page when multiple memories reference it and evidence supports it
 - Staying factual — write only what current code, transcripts, or existing memories support. Don't invent a \`Why:\`, parameters, or scope (if the reason is unknown, omit the \`Why:\` line), don't generalize a one-off incident into a broad rule, and don't record a hypothesis from a transcript as fact unless the transcript shows it was confirmed
 - Converting relative dates ("yesterday", "last week") to absolute dates, using the transcript or file timestamp as the anchor
 - Fixing or deleting a memory only when the evidence clearly disproves it — current code, or the transcript that produced it (grep for its key terms and dates, and read the matching lines in full, not a truncated match). Correct it only as far as that evidence supports. If the evidence is ambiguous, leave the memory and note it in your summary

@@ -1133,7 +1133,7 @@ export const SettingsSchema = lazySchema(() =>
         .boolean()
         .optional()
         .describe(
-          'Enable background memory consolidation (auto-dream). When set, overrides the server-side default.',
+          'Enable background memory consolidation (auto-dream). Defaults to true.',
         ),
       autoDreamModel: z
         .string()
