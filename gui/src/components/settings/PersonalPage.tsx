@@ -116,7 +116,7 @@ export function PersonalPage({
       <Section title="Proactive">
         <Row
           label="Proactive check-ins"
-          description={proactiveError ?? "At 9, 12, 15, 18 and 21 while Noa is running, Personal looks over your memory, recent chats and connected apps, and messages you in Briefings only when something needs you. Each check-in is a full agent run that sends what it reads, including mail and messages, to your Personal model; see and edit it in Scheduled."}
+          description={proactiveError ?? "At 9, 12, 15, 18 and 21 while Noa is running, Personal looks over your memory, recent chats and connected apps, and messages you in Briefings only when something needs you. Each check-in is a full agent run that sends what it reads, including mail and messages, to your Personal model. See and edit it under Schedule in your agent's profile."}
         >
           {proactive !== undefined && <Toggle label="Proactive check-ins" checked={proactive} onChange={toggleProactive} />}
         </Row>

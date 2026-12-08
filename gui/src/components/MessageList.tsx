@@ -74,6 +74,8 @@ interface MessageListProps {
   onCompactView?: () => void
   transcriptView?: AppSettings["appearance"]["transcriptView"]
   personalMode?: boolean
+  // A line above the transcript saying what started it, for a run whose prompt is hidden.
+  caption?: string
 }
 
 // Follows the bottom while the user is near it; a scroll away releases the pin.
@@ -93,7 +95,7 @@ const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGe
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
@@ -832,6 +834,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
       <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` }}>
+        {caption && <p className="m-0 self-center text-caption text-[var(--text-tertiary)]">{caption}</p>}
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={onLoadEarlier} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
           {visibleRows.map((row) => {

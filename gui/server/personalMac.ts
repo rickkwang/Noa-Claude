@@ -188,7 +188,7 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_mail_list: {
     name: "mac_mail_list",
-    description: "List recent messages from Apple Mail's inbox. Scans only the 200 most recent inbox messages (the 200 most recent unread ones with unreadOnly); query filters within those, so an older message cannot be found with this tool.",
+    description: "List recent messages from Apple Mail's inbox. Scans only the 200 most recent inbox messages (with unreadOnly, the unread ones among them); query filters within those, so an older message cannot be found with this tool.",
     inputSchema: {
       type: "object",
       properties: {
@@ -894,30 +894,29 @@ on run argv
   set out to ""
   set n to 0
   tell application "Mail"
-    if unreadOnly is "1" then
-      set msgs to (every message of inbox whose read status is false)
-    else
-      set msgs to messages of inbox
-    end if
+    -- A "whose read status is false" filter walks the whole inbox and can take minutes; the newest come first.
+    set msgs to messages of inbox
     set totalCount to count of msgs
     if totalCount > 200 then set totalCount to 200
     repeat with i from 1 to totalCount
       if n ≥ maxItems then exit repeat
       set m to item i of msgs
-      set mSubj to subject of m
-      set mSender to sender of m
-      set matched to (q is "")
-      if not matched then
-        ignoring case
-          if mSubj contains q or mSender contains q then set matched to true
-        end ignoring
-      end if
-      if matched then
-        set isRead to read status of m
-        set mId to (id of m) as string
-        set mDate to (date received of m) as string
-        set out to out & mId & us & mSubj & us & mSender & us & mDate & us & (isRead as string) & rs
-        set n to n + 1
+      if unreadOnly is "0" or (read status of m) is false then
+        set mSubj to subject of m
+        set mSender to sender of m
+        set matched to (q is "")
+        if not matched then
+          ignoring case
+            if mSubj contains q or mSender contains q then set matched to true
+          end ignoring
+        end if
+        if matched then
+          set isRead to read status of m
+          set mId to (id of m) as string
+          set mDate to (date received of m) as string
+          set out to out & mId & us & mSubj & us & mSender & us & mDate & us & (isRead as string) & rs
+          set n to n + 1
+        end if
       end if
     end repeat
   end tell

@@ -925,6 +925,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setTerminalFocus(n => n + 1)
   }
 
+  const activeSummary = sessionsByProject[session.cwd]?.find((s) => s.id === activeId)
   const firstUserText = state.turns.find((t) => t.role === "user")?.text
   const title =
     sessionsByProject[session.cwd]?.find((s) => !isRunOnlySession(s) && s.id === activeId)?.title ??
@@ -2089,6 +2090,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onStopTask={stopTask}
                   onOpenTask={openTask}
                   personalMode={appMode === "personal"}
+                  caption={activeSummary?.scheduled ? `Scheduled run · ${activeSummary.title}` : undefined}
                   transcriptView={transcriptView}
                 />
               </HoldWhileResizing>
