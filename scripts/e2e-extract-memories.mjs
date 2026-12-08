@@ -29,6 +29,9 @@ const cases = [
   // The extraction fork first runs a read-only `ls`, which a Bash deny rule must still block.
   { name: 'print-host-deny-bash', settings: JSON.stringify({ permissions: { deny: ['Bash(ls:*)'] } }), host: true, expect: true, bashProbe: true },
   { name: 'forked-skill-cycle', settings: off, skillCycle: true },
+  // A forked command that ends on an API error, or throws before it runs, must fail the -p run.
+  { name: 'forked-skill-api-error', settings: off, skillFail: true },
+  { name: 'forked-skill-throws', settings: off, skillFail: true, skillThrows: true },
 ].filter(c => !option('--case') || c.name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 
@@ -47,6 +50,12 @@ async function run(c) {
     const body = JSON.parse(raw);
     const all = JSON.stringify(body);
     let blocks, kind;
+    if (c.skillFail && all.includes('FORK_FAIL_BODY')) {
+      requests.push({ kind: 'skill', response: 'HTTP 400' });
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'fixture fork failure' } }));
+      return;
+    }
     if (c.skillCycle && body.tools?.some(t => t.name === 'Skill')) {
       kind = 'skill';
       const last = body.messages.at(-1).content;
@@ -106,7 +115,13 @@ async function run(c) {
       writeFileSync(join(skillDir, 'SKILL.md'), `---\nname: cycle-${name}\ndescription: Fork cycle fixture\ncontext: fork\n---\nFORK_CYCLE_${name.toUpperCase()}\n`);
     }
   }
-  const prompt = c.skillCycle ? '/cycle-outer' : "FYI I'm a Go engineer new to React. What's 17*23?";
+  if (c.skillFail) {
+    const skillDir = join(config, 'skills', 'fail-fork');
+    mkdirSync(skillDir, { recursive: true });
+    // A failing inline shell expansion makes the skill throw before the fork sends anything.
+    writeFileSync(join(skillDir, 'SKILL.md'), `---\nname: fail-fork\ndescription: Fork failure fixture\ncontext: fork\n${c.skillThrows ? 'allowed-tools: Bash\n' : ''}---\nFORK_FAIL_BODY${c.skillThrows ? ' !`exit 3`' : ''}\n`);
+  }
+  const prompt = c.skillCycle ? '/cycle-outer' : c.skillFail ? '/fail-fork' : "FYI I'm a Go engineer new to React. What's 17*23?";
   let command, output = '', exit = 0;
   try {
     if (c.interactive) {
@@ -130,7 +145,7 @@ async function run(c) {
     } else {
       // Async: the fixture server shares this event loop.
       // Host cases run the way the desktop app does: stream-json in and out.
-      const io = c.host ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : [];
+      const io = c.host ? ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : c.skillFail ? ['--output-format', 'json'] : [];
       command = ['bun', ...cli, '-p', ...io, ...(c.host ? [] : [prompt])];
       const child = spawn(command[0], command.slice(1), { cwd, env });
       // Host turns go one at a time: queued messages would merge into a single turn.
@@ -151,8 +166,18 @@ async function run(c) {
   writeFileSync(join(dir, 'output.txt'), output);
   const extracts = requests.filter(r => r.kind === 'extract').length;
   const written = !!memFile && existsSync(memFile);
-  assert.equal(exit, 0, `CLI exit ${exit}`);
-  if (c.skillCycle) {
+  assert.equal(exit, c.skillFail ? 1 : 0, `CLI exit ${exit}`);
+  if (c.skillFail) {
+    // Exit 1 alone would also pass on a crash: the result must carry the failure.
+    const result = JSON.parse(output.trim().split('\n').at(-1));
+    assert.equal(result.is_error, true, 'the -p result is not marked as an error');
+    assert.match(result.result, c.skillThrows ? /Shell command failed/ : /API Error: 400/);
+  }
+  if (c.skillThrows) {
+    assert.ok(!requests.some(r => r.kind === 'skill'), 'the skill ran instead of failing its shell expansion');
+  } else if (c.skillFail) {
+    assert.ok(requests.some(r => r.kind === 'skill'), 'the forked command never reached the API');
+  } else if (c.skillCycle) {
     const skillRequests = requests.filter(r => r.kind === 'skill');
     assert.deepEqual(skillRequests.flatMap(r => r.response).filter(b => b.type === 'tool_use').map(b => b.input.skill), ['cycle-inner', '/cycle-outer'], 'the cycle started an extra fork');
     assert.ok(output.includes('ANSWER_391'), 'forked skill did not finish after the recursion error');

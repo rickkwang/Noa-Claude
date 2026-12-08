@@ -408,6 +408,7 @@ export class QueryEngine {
       allowedTools,
       model: modelFromUserInput,
       resultText,
+      isError: localCommandIsError,
     } = await processUserInput({
       input: prompt,
       mode: 'prompt',
@@ -615,7 +616,7 @@ export class QueryEngine {
       yield {
         type: 'result',
         subtype: 'success',
-        is_error: false,
+        is_error: localCommandIsError === true,
         duration_ms: Date.now() - startTime,
         duration_api_ms: getTotalAPIDuration(),
         num_turns: messages.length - 1,

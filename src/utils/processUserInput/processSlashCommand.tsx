@@ -260,7 +260,8 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   // the mtime untouched and auto-dream remains free to fire as scheduled.
   // An API error does not throw — query() ends the run with an error
   // message — so it must not stamp either.
-  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !getLastAssistantMessage(agentMessages)?.isApiErrorMessage) {
+  const isApiError = getLastAssistantMessage(agentMessages)?.isApiErrorMessage === true;
+  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !isApiError) {
     await recordConsolidation().catch((e: unknown) =>
       logForDebugging(`[dream] post-skill stamp failed: ${(e as Error).message}`),
     );
@@ -288,7 +289,8 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
     messages,
     shouldQuery: false,
     command,
-    resultText
+    resultText,
+    isError: isApiError
   };
 }
 
@@ -405,6 +407,7 @@ export async function processSlashCommand(inputString: string, precedingInputBlo
     model,
     effort,
     resultText,
+    isError,
     nextInput,
     submitNextInput
   } = await getMessagesForSlashCommand(commandName, parsedArgs, setToolJSX, context, precedingInputBlocks, imageContentBlocks, isAlreadyProcessing, canUseTool, uuid);
@@ -440,6 +443,7 @@ export async function processSlashCommand(inputString: string, precedingInputBlo
     model,
     effort,
     resultText,
+    isError,
     nextInput,
     submitNextInput
   };
@@ -686,7 +690,9 @@ async function getMessagesForSlashCommand(commandName: string, args: string, set
                 content: `<local-command-stderr>${String(e)}</local-command-stderr>`
               })],
               shouldQuery: false,
-              command
+              command,
+              resultText: String(e),
+              isError: true
             };
           }
         }

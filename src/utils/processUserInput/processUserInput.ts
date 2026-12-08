@@ -67,6 +67,9 @@ export type ProcessUserInputBaseResult = {
   // Output text for non-interactive mode (e.g., forked commands)
   // When set, this is used as the result in -p mode instead of empty string
   resultText?: string
+  // Marks the headless result as an error (is_error, exit 1), e.g. a forked
+  // command that ended on an API error
+  isError?: boolean
   // When set, prefills or submits the next input after command completes
   // Used by /discover to chain into the selected feature's command
   nextInput?: string
