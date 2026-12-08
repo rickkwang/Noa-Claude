@@ -2247,8 +2247,17 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   border-radius: 9999px;
   background: var(--personal-received-fill);
   user-select: none;
-  animation: noa-typing-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: 0 0;
+  animation: noa-typing-enter 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
+/* The row opens to the bubble's height, so the messages above glide up instead of jumping. Its extra top margin puts the
+   bubble where the reply will land (the gap between speakers), so the reply can grow out of it in place. */
+.noa-personal-typing-row {
+  margin-top: 8px;
+  animation: noa-typing-row-open 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+/* A reply waiting to be measured holds as the empty typing bubble it will grow out of. */
+.noa-personal-received[data-reply-hold] > * { opacity: 0; }
 .noa-personal-typing-glyph {
   display: inline-flex;
   align-items: center;
@@ -2275,8 +2284,12 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-personal-typing-dots > span:nth-child(2) { animation-delay: 0.16s; }
 .noa-personal-typing-dots > span:nth-child(3) { animation-delay: 0.32s; }
 @keyframes noa-typing-enter {
-  from { opacity: 0; transform: translateY(4px) scale(0.94); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes noa-typing-row-open {
+  from { height: 0; margin-top: -8px; }
+  to { height: 36px; margin-top: 8px; }
 }
 @keyframes noa-typing-glyph-in {
   from { opacity: 0; transform: scale(0.84); }
@@ -2291,10 +2304,12 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   28% { opacity: 1; transform: translateY(-2.5px) scale(1.06); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .noa-personal-typing-row,
   .noa-personal-typing,
   .noa-personal-typing-glyph,
   .noa-personal-typing-dots > span { animation: none; }
 }
+[data-reduce-motion="true"] .noa-personal-typing-row,
 [data-reduce-motion="true"] .noa-personal-typing,
 [data-reduce-motion="true"] .noa-personal-typing-glyph,
 [data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }

@@ -13,6 +13,8 @@ const RECEIVE_DURATION_MS = 420
 const RECEIVE_OVERSHOOT_PX = 2
 const RECEIVE_OFFSET_Y = 12
 const RECEIVE_STAGGER_MS = 45
+const MORPH_DURATION_MS = 300
+const MORPH_EASING = "cubic-bezier(.32, .72, 0, 1)"
 
 // Damped spring from 0 to 100, played over the time it takes to settle and sampled into a CSS linear() easing.
 function springEasing(dampingRatio: number, durationMs = DURATION_MS): string {
@@ -105,19 +107,50 @@ export function animatePersonalSend(bubble: HTMLElement, origin: DOMRect, rows: 
   })
 }
 
-// A received Personal reply springs in from the bottom-left while the rows above slide up to make room.
+// The typing bubble becomes the reply: the reply's fill starts clipped to the typing bubble where it sat and opens to
+// its own size, moving with the rows above, while its text fades in.
+function morphFromTyping(bubble: HTMLElement, rect: DOMRect, origin: DOMRect, shift: number): void {
+  const radius = getComputedStyle(bubble).borderTopLeftRadius
+  const right = Math.max(0, rect.width - origin.width)
+  const bottom = Math.max(0, rect.height - origin.height)
+  const dy = origin.top - rect.top
+  const options: KeyframeAnimationOptions = { duration: MORPH_DURATION_MS, easing: MORPH_EASING, fill: "both" }
+  // A reply shorter than the typing bubble is a word or two on one line, so it can narrow from that width without rewrapping.
+  const narrower = origin.width - rect.width >= 1
+  const animations = [
+    narrower
+      ? bubble.animate([{ width: `${origin.width}px`, overflow: "clip" }, { width: `${rect.width}px`, overflow: "clip" }], options)
+      : bubble.animate([{ clipPath: `inset(0px ${right}px ${bottom}px 0px round ${radius})` }, { clipPath: `inset(0px 0px 0px 0px round ${radius})` }], options),
+    ...[...bubble.children].map((child) => child.animate([{ opacity: 0 }, { opacity: 1 }], { ...options, delay: MORPH_DURATION_MS / 3, duration: MORPH_DURATION_MS * 2 / 3 })),
+  ]
+  // The rows above slide by the scroll shift; the bubble starts where the typing bubble was painted and travels with them.
+  if (Math.abs(dy) >= 1) animations.push(bubble.animate([{ translate: `0px ${dy}px` }, { translate: "0px 0px" }], { ...(shift ? MAKE_ROOM : options), fill: "both" }))
+  void animations[0]!.finished.catch(() => {}).finally(() => { for (const animation of animations) animation.cancel() })
+}
+
+// The reply takes the typing bubble's place when it starts at the same left edge, within the scroll shift of where it was.
+export function landsOnTyping(rect: DOMRect, origin: DOMRect, shift: number): boolean {
+  return rect.height > 0 && Math.abs(origin.left - rect.left) <= 12 && Math.abs(origin.top - rect.top - shift) <= 24
+}
+
+// A received Personal reply grows out of the typing bubble when it lands where that bubble was; otherwise it springs in
+// from the bottom-left. Either way the rows above slide up to make room.
 export function animatePersonalReceive(
   bubbles: HTMLElement[],
   rows: { element: HTMLElement; offset: number }[],
-  options: { originTop?: number; sources?: HTMLElement[] } = {},
+  options: { origin?: DOMRect; sources?: HTMLElement[] } = {},
 ): void {
   for (const { element, offset } of rows) {
     if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], MAKE_ROOM)
   }
   if (!bubbles.length) return
   const firstRect = bubbles[0]!.getBoundingClientRect()
-  const workingDelta = options.originTop !== undefined && firstRect.height
-    ? options.originTop - firstRect.top
+  const { origin } = options
+  const shift = rows.find((row) => row.offset)?.offset ?? 0
+  const morph = !!origin && landsOnTyping(firstRect, origin, shift)
+  if (morph) morphFromTyping(bubbles[0]!, firstRect, origin, shift)
+  const workingDelta = origin && firstRect.height
+    ? origin.top - firstRect.top
     : undefined
   const baseOffsetY = workingDelta !== undefined && Math.abs(workingDelta) <= 48
     ? Math.max(4, Math.min(20, workingDelta))
@@ -128,6 +161,7 @@ export function animatePersonalReceive(
   const easing = springEasing(dampingRatio, RECEIVE_DURATION_MS)
   let lastDelay = 0
   bubbles.forEach((bubble, index) => {
+    if (morph && index === 0) return
     const rect = index === 0 ? firstRect : bubble.getBoundingClientRect()
     // Short pills take the full pop; tall replies stay crisp by scaling subtly.
     const tall = Math.min(1, Math.max(0, (rect.height - 56) / 220))

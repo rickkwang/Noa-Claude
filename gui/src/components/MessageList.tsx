@@ -31,7 +31,7 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
-import { animatePersonalReceive, animatePersonalSend } from "./personalSendMotion"
+import { animatePersonalReceive, animatePersonalSend, landsOnTyping } from "./personalSendMotion"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -274,7 +274,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const el = scrollRef.current
     if (!el) return
     if (el.scrollTop < 80 && historyBefore && !historyLoading) onLoadEarlier?.()
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+    const distance = (contentRef.current ? layoutBottom(contentRef.current, el) : el.scrollHeight) - el.scrollTop - el.clientHeight
     if (distance <= PIN_THRESHOLD) pinnedRef.current = true
     else if (userPointerDown.current || performance.now() - userScrollAt.current < USER_SCROLL_WINDOW_MS) pinnedRef.current = false
     setShowJump(distance > JUMP_THRESHOLD)
@@ -338,6 +338,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [segments])
   const tail = segments.at(-1)
   const waitingForReply = personalMode && busy && (!!tail || !!activePromptId)
+  // The reply bubbles visible when the typing bubble was revealed; it shows only while that is still the latest.
+  const [typingRevealedAt, setTypingRevealedAt] = useState<string>()
   const inFlightPersonalReplies = useMemo(() => {
     const active = new Set<string>()
     if (!personalMode) return active
@@ -365,6 +367,24 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
     [waitingForReply, segments, inFlightPersonalReplies],
   )
+  const visibleReply = personalMode
+    ? [...segments].reverse().find((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
+    : undefined
+  const visibleReplyCount = visibleReply
+    ? (() => {
+        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
+        return content.blocks.filter((block) => block.kind === "text").length + (content.receipt ? 1 : 0)
+      })()
+    : 0
+  // A newly published bubble takes the typing bubble's place in the same frame; while the reply goes on, the typing
+  // bubble comes back below it after the delay.
+  const replySignature = `${visibleReply?.id}:${visibleReplyCount}`
+  const typingRevealed = waitingForReply && typingRevealedAt === replySignature
+  useEffect(() => {
+    if (!waitingForReply) return setTypingRevealedAt(undefined)
+    const timer = window.setTimeout(() => setTypingRevealedAt(replySignature), TYPING_REVEAL_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [waitingForReply, replySignature])
   const turnGap = personalMode ? personalTurnGap : TURN_GAP
   const { layout, offsets } = useMemo(() => {
     const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies)
@@ -450,7 +470,21 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && (awaitingModel || waitingForReply) && pinnedRef.current) el.scrollTop = el.scrollHeight
-  }, [awaitingModel, waitingForReply])
+  }, [awaitingModel, waitingForReply, typingRevealed])
+
+  // While following the bottom, growth outside the measured rows (the typing row opening, the composer overlay padding
+  // changing height) keeps the newest message in view. The bottom is the column's layout edge: rows sliding into
+  // place are translated and would stretch scrollHeight for the length of their animation.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const content = contentRef.current
+    if (!el || !content) return
+    const observer = new ResizeObserver(() => {
+      if (pinnedRef.current) el.scrollTop = layoutBottom(content, el) - el.clientHeight
+    })
+    observer.observe(content, { box: "border-box" })
+    return () => observer.disconnect()
+  }, [])
 
   const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" ? index : last, -1)
 
@@ -502,20 +536,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     animatePersonalSend(bubble, pending.origin, others.map((element) => ({ element, offset: shift })))
   })
 
-  // A reply that just finished in a Personal chat springs in from the bottom-left, matching the send flight.
-  const visibleReply = personalMode
-    ? [...segments].reverse().find((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
-    : undefined
-  const visibleReplyCount = visibleReply
-    ? (() => {
-        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
-        return content.blocks.filter((block) => block.kind === "text").length + (content.receipt ? 1 : 0)
-      })()
-    : 0
+  // A reply that just finished in a Personal chat grows out of the typing bubble, or springs in from the bottom-left.
   const seenReply = useRef<{ id?: string; count: number }>({ id: visibleReply?.id, count: visibleReplyCount })
   const wasPendingReplies = useRef(new Set<string>())
-  const workingOriginTop = useRef<number | undefined>(undefined)
-  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; originTop?: number; held: HTMLElement[]; timer: number }>(undefined)
+  // Where the typing bubble rests, in scroll-content coordinates, so a reply can grow out of it. Read only once its
+  // entrance has settled: mid-entrance it is shifted and scaled.
+  const workingOrigin = useRef<{ left: number; top: number; width: number; height: number } | undefined>(undefined)
+  const recordWorkingOrigin = useCallback(() => {
+    const el = scrollRef.current
+    const bubble = el?.querySelector<HTMLElement>("[data-personal-working]")
+    if (!el || !bubble || bubble.parentElement?.getAnimations({ subtree: true }).some((animation) => animation.playState === "running" && !(animation instanceof CSSAnimation && animation.effect?.getTiming().iterations === Infinity))) return
+    const rect = bubble.getBoundingClientRect()
+    workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height }
+  }, [])
+  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; origin?: DOMRect; held: HTMLElement[]; timer: number }>(undefined)
   useEffect(() => () => {
     if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
     if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
@@ -525,8 +559,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (const id of inFlightPersonalReplies) wasPendingReplies.current.add(id)
     const el = scrollRef.current
     if (!el) return
+    // This commit may already have moved the typing bubble; the place it was painted is the one recorded before.
+    const resting = workingOrigin.current
+    const origin = resting && new DOMRect(resting.left, resting.top - scrollBeforeCommit.current, resting.width, resting.height)
     const workingEl = waitingForReply ? el.querySelector<HTMLElement>("[data-personal-working]") : null
-    if (workingEl) workingOriginTop.current = workingEl.getBoundingClientRect().top
+    if (workingEl) recordWorkingOrigin()
     const sameReply = visibleReply?.id === seenReply.current.id
     const hasNewBubbles = !!visibleReply && (
       !sameReply
@@ -539,15 +576,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const wasPending = wasPendingReplies.current.has(visibleReply.id)
       if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
       if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
-      const originTop = workingOriginTop.current
-      workingOriginTop.current = undefined
+      if (!workingEl) workingOrigin.current = undefined
       const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
       if (!reduced && wasPending) {
         if (pendingReceive.current) {
           window.clearTimeout(pendingReceive.current.timer)
           for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
           for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-personal-source]`)) {
-            node.style.removeProperty("visibility")
+            revealHeldReply(node)
           }
         }
         const id = visibleReply.id
@@ -557,10 +593,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           pendingReceive.current = undefined
           for (const row of pending.held) row.style.removeProperty("translate")
           for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(id)}"] [data-personal-source]`)) {
-            node.style.removeProperty("visibility")
+            revealHeldReply(node)
           }
         }, 500)
-        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, originTop, held: [], timer }
+        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, origin, held: [], timer }
       }
     } else if (visibleReply && !sameReply) {
       seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
@@ -577,16 +613,26 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (const item of pending.held) item.style.removeProperty("translate")
     if (!row || !heightsRef.current.has(pending.id)) {
       for (const node of [...bubbles, ...sources]) node.style.visibility = "hidden"
+      // A reply that will grow out of the typing bubble holds as that empty bubble, so the swap shows no blank frame.
+      const first = bubbles[0]
+      const firstRect = first?.getBoundingClientRect()
+      if (first && firstRect && pending.fromIndex === 0 && pending.origin && landsOnTyping(firstRect, pending.origin, shift)) {
+        const radius = getComputedStyle(first).borderTopLeftRadius
+        first.style.removeProperty("visibility")
+        if (firstRect.width < pending.origin.width) Object.assign(first.style, { width: `${pending.origin.width}px`, overflow: "clip" })
+        else first.style.clipPath = `inset(0px calc(100% - ${pending.origin.width}px) calc(100% - ${pending.origin.height}px) 0px round ${radius})`
+        first.dataset.replyHold = ""
+      }
       for (const item of others) item.style.translate = `0px ${shift}px`
       pending.held = others
       return
     }
     pendingReceive.current = undefined
     window.clearTimeout(pending.timer)
-    for (const node of [...bubbles, ...sources]) node.style.removeProperty("visibility")
+    for (const node of [...bubbles, ...sources]) revealHeldReply(node)
     if (!bubbles.length) return
     for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
-    animatePersonalReceive(bubbles, others.map((element) => ({ element, offset: shift })), { originTop: pending.originTop, sources })
+    animatePersonalReceive(bubbles, others.map((element) => ({ element, offset: shift })), { origin: pending.origin, sources })
   })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
@@ -853,7 +899,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
-        {waitingForReply && <Working personalMode activity={personalActivity} />}
+        {typingRevealed && <div className="noa-personal-typing-row" onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
@@ -975,6 +1021,19 @@ function VirtualTurnRow({ id, top, observe, children }: {
       {children}
     </div>
   )
+}
+
+// The bottom of the transcript column in its scroller, ignoring transforms that animations apply to its rows.
+function layoutBottom(content: HTMLElement, scroller: HTMLElement): number {
+  return content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop
+}
+
+function revealHeldReply(node: HTMLElement) {
+  node.style.removeProperty("visibility")
+  node.style.removeProperty("clip-path")
+  node.style.removeProperty("width")
+  node.style.removeProperty("overflow")
+  delete node.dataset.replyHold
 }
 
 // Personal chats keep messages from one side close together and leave more room where the speaker changes.
@@ -1739,6 +1798,8 @@ function personalTypingActivity(segments: Segment[], pending: Set<string>): Pers
 
 const TOOL_GLYPH_DELAY_MS = 150
 const TOOL_GLYPH_MIN_DWELL_MS = 450
+// The typing bubble waits for the sent message to settle, so the reply side reads as a response rather than an echo.
+const TYPING_REVEAL_DELAY_MS = 400
 
 function PersonalTypingBubble({ activity }: { activity?: PersonalTypingActivity }) {
   const target = activity ?? DEFAULT_PERSONAL_ACTIVITY
