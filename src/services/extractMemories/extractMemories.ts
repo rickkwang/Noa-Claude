@@ -63,6 +63,7 @@ import {
   getDenyRuleForTool,
 } from '../../utils/permissions/permissions.js'
 import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
+import { isAutoDreamRunning } from '../autoDream/config.js'
 import {
   buildExtractAutoOnlyPrompt,
   buildExtractCombinedPrompt,
@@ -394,6 +395,16 @@ export function initExtractMemories(): void {
     appendSystemMessage?: AppendSystemMessageFn
     isTrailingRun?: boolean
   }): Promise<void> {
+    // Defer while auto-dream is actively consolidating so the two background
+    // agents never race on MEMORY.md or topic files. Cursor stays unadvanced so
+    // these messages are reconsidered on the next turn after dream finishes.
+    if (isAutoDreamRunning()) {
+      logForDebugging(
+        '[extractMemories] skipping — auto-dream consolidation is currently running',
+      )
+      return
+    }
+
     const { messages } = context
     const memoryDir = getAutoMemPath()
     const newMessageCount = countModelVisibleMessagesSince(

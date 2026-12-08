@@ -29,7 +29,11 @@ import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import type { ToolUseContext } from '../../Tool.js'
 import { isAutoMemoryEnabled, getAutoMemPath } from '../../memdir/paths.js'
-import { isAutoDreamEnabled, getAutoDreamModel } from './config.js'
+import {
+  isAutoDreamEnabled,
+  getAutoDreamModel,
+  setAutoDreamRunning,
+} from './config.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
 import {
@@ -301,6 +305,7 @@ export function initAutoDream(): void {
   if (activeRunnerState) activeRunnerState.stale = true
   const runnerState = { stale: false }
   activeRunnerState = runnerState
+  setAutoDreamRunning(false)
 
   let lastSessionScanAt = 0
   let permissionNoticeShown = false
@@ -424,6 +429,7 @@ export function initAutoDream(): void {
       abortController,
     })
 
+    setAutoDreamRunning(true)
     try {
       const memoryRoot = getAutoMemPath()
       const transcriptDir = getProjectDir(getOriginalCwd())
@@ -512,6 +518,8 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
       failDreamTask(taskId, setAppState)
       // Rewind mtime so time-gate passes again. Scan throttle is the backoff.
       await rollbackConsolidationLock(priorMtime)
+    } finally {
+      setAutoDreamRunning(false)
     }
   }
 }

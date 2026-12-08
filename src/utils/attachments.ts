@@ -275,6 +275,10 @@ export const RELEVANT_MEMORIES_CONFIG = {
   // resets the counter — old attachments are gone from context, so
   // re-surfacing is valid.
   MAX_SESSION_BYTES: 60 * 1024,
+  // Upper bound on waiting for memory recall before the first API call so
+  // tool-free direct answers can still use recalled memories without
+  // unbounded TTFT impact.
+  FIRST_TURN_WAIT_MS: 400,
 } as const
 
 export type FileAttachment = {
@@ -2887,6 +2891,42 @@ export function startRelevantMemoryPrefetch(
     handle.settledAt = Date.now()
   })
   return handle
+}
+
+const PREFETCH_TIMEOUT = Symbol('prefetch_timeout')
+
+/**
+ * Wait up to `timeoutMs` for an in-flight memory prefetch to settle before the
+ * first model call. Returns the attachments if ready in time, or `null` on
+ * timeout (leaving the handle unconsumed so the post-tool loop can still pick
+ * it up if tools run).
+ */
+export async function awaitMemoryPrefetchBounded(
+  prefetch: MemoryPrefetch,
+  timeoutMs = RELEVANT_MEMORIES_CONFIG.FIRST_TURN_WAIT_MS,
+): Promise<Attachment[] | null> {
+  if (prefetch.settledAt !== null) {
+    return prefetch.promise
+  }
+  if (timeoutMs <= 0) {
+    return null
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const result = await Promise.race([
+      prefetch.promise,
+      new Promise<typeof PREFETCH_TIMEOUT>(resolve => {
+        // eslint-disable-next-line no-restricted-syntax -- bounded wait must not block process exit
+        timer = setTimeout(() => resolve(PREFETCH_TIMEOUT), timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+    return result === PREFETCH_TIMEOUT ? null : result
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+    }
+  }
 }
 
 type ToolResultBlock = {

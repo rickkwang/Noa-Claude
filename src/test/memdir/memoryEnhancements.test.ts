@@ -7,9 +7,21 @@ import {
   parseSelectedMemoriesResponse,
   resolveMemorySelectorModel,
 } from '../../memdir/findRelevantMemories.js'
-import { isAutoDreamEnabled } from '../../services/autoDream/config.js'
+import {
+  isAutoDreamEnabled,
+  isAutoDreamRunning,
+  setAutoDreamRunning,
+} from '../../services/autoDream/config.js'
 import { buildConsolidationPrompt } from '../../services/autoDream/consolidationPrompt.js'
-import { hasEnoughContextForMemoryRecall } from '../../utils/attachments.js'
+import {
+  executeExtractMemories,
+  initExtractMemories,
+} from '../../services/extractMemories/extractMemories.js'
+import {
+  awaitMemoryPrefetchBounded,
+  hasEnoughContextForMemoryRecall,
+  type MemoryPrefetch,
+} from '../../utils/attachments.js'
 
 describe('autoDream default configuration', () => {
   test('isAutoDreamEnabled defaults to true when not explicitly configured', () => {
@@ -121,5 +133,68 @@ describe('dream consolidation prompt enhancements', () => {
     expect(prompt).toContain('[[name]]')
     expect(prompt).toContain('under 4KB')
     expect(prompt).toContain('high-decay `project` memories')
+  })
+})
+
+describe('awaitMemoryPrefetchBounded', () => {
+  test('returns attachments immediately when prefetch finishes within budget', async () => {
+    const fakeAttachment = { type: 'relevant_memories' as const, memories: [] }
+    const handle: MemoryPrefetch = {
+      promise: new Promise(resolve => setTimeout(() => resolve([fakeAttachment]), 10)),
+      settledAt: null,
+      consumedOnIteration: -1,
+      [Symbol.dispose]() {},
+    }
+    const result = await awaitMemoryPrefetchBounded(handle, 200)
+    expect(result).toEqual([fakeAttachment])
+  })
+
+  test('returns null on timeout so post-tool loop can still consume later', async () => {
+    let resolveLater!: (v: never[]) => void
+    const handle: MemoryPrefetch = {
+      promise: new Promise(resolve => {
+        resolveLater = resolve
+      }),
+      settledAt: null,
+      consumedOnIteration: -1,
+      [Symbol.dispose]() {},
+    }
+    const result = await awaitMemoryPrefetchBounded(handle, 20)
+    expect(result).toBeNull()
+    expect(handle.consumedOnIteration).toBe(-1)
+    resolveLater([])
+  })
+})
+
+describe('autoDream running state coordination', () => {
+  test('executeExtractMemories defers without touching app state while auto-dream is running', async () => {
+    initExtractMemories()
+    let appStateAccessed = false
+    const fakeContext = {
+      messages: [
+        {
+          type: 'user',
+          uuid: 'u1',
+          message: { role: 'user', content: 'please remember my preference for bun tests' },
+        },
+      ],
+      toolUseContext: {
+        agentId: undefined,
+        getAppState: () => {
+          appStateAccessed = true
+          throw new Error('should not be reached while auto-dream is running')
+        },
+      },
+    } as never
+
+    setAutoDreamRunning(true)
+    try {
+      expect(isAutoDreamRunning()).toBe(true)
+      await executeExtractMemories(fakeContext)
+      expect(appStateAccessed).toBe(false)
+    } finally {
+      setAutoDreamRunning(false)
+    }
+    expect(isAutoDreamRunning()).toBe(false)
   })
 })

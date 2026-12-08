@@ -86,6 +86,7 @@ import { normalizeGoal, recordGoalEvaluatorResult } from './utils/goalState.js'
 import { isAnthropicAuthEnabled, isManagedOAuthContext } from './utils/auth.js'
 import type { ApiFailureCategory } from './types/message.js'
 import {
+  awaitMemoryPrefetchBounded,
   createAttachmentMessage,
   filterDuplicateMemoryAttachments,
   getAgentPendingMessageAttachments,
@@ -870,6 +871,31 @@ async function* queryLoop(
         })
         messagesForQuery = [...messagesForQuery, notice]
         yield notice
+      }
+    }
+
+    // Give the memory prefetch a bounded window before the first API call so
+    // tool-free direct answers can still use recalled memories. On timeout it
+    // stays unconsumed and falls through to the post-tool check below.
+    if (
+      state.transition === undefined &&
+      pendingMemoryPrefetch &&
+      pendingMemoryPrefetch.consumedOnIteration === -1
+    ) {
+      const prefetched = await awaitMemoryPrefetchBounded(pendingMemoryPrefetch)
+      if (prefetched !== null) {
+        const memoryAttachments = filterDuplicateMemoryAttachments(
+          prefetched,
+          toolUseContext.readFileState,
+        )
+        if (memoryAttachments.length > 0) {
+          const memoryMessages = memoryAttachments.map(createAttachmentMessage)
+          messagesForQuery = [...messagesForQuery, ...memoryMessages]
+          for (const msg of memoryMessages) {
+            yield msg
+          }
+        }
+        pendingMemoryPrefetch.consumedOnIteration = 0
       }
     }
 

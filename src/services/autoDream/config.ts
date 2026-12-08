@@ -32,3 +32,15 @@ export function getAutoDreamModel(): string | undefined {
   if (typeof gb?.model === 'string' && gb.model.length > 0) return gb.model
   return undefined
 }
+
+// True while a dream consolidation fork is actively modifying the memory dir.
+// Kept in this leaf module so extractMemories can read it without a cycle.
+let dreamInProgress = false
+
+export function isAutoDreamRunning(): boolean {
+  return dreamInProgress
+}
+
+export function setAutoDreamRunning(running: boolean): void {
+  dreamInProgress = running
+}

@@ -102,21 +102,36 @@ export async function* handleStopHooks(
     if (!isEnvDefinedFalsy(process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION)) {
       void executePromptSuggestion(stopHookContext).catch(logError)
     }
-    if (
+    const extractPromise =
       feature('EXTRACT_MEMORIES') &&
       !toolUseContext.agentId &&
       isExtractModeActive()
-    ) {
-      // Fire-and-forget in both interactive and non-interactive. For -p/SDK,
-      // print.ts drains the in-flight promise after flushing the response
-      // but before gracefulShutdownSync (see drainPendingExtraction).
-      void extractMemoriesModule!.executeExtractMemories(
-        stopHookContext,
-        toolUseContext.appendSystemMessage,
-      ).catch(logError)
-    }
+        ? // Fire-and-forget in both interactive and non-interactive. For -p/SDK,
+          // print.ts drains the in-flight promise after flushing the response
+          // but before gracefulShutdownSync (see drainPendingExtraction).
+          extractMemoriesModule!
+            .executeExtractMemories(
+              stopHookContext,
+              toolUseContext.appendSystemMessage,
+            )
+            .catch(logError)
+        : undefined
     if (!toolUseContext.agentId) {
-      void executeAutoDream(stopHookContext, toolUseContext.appendSystemMessage).catch(logError)
+      // Serialize auto-dream after all in-flight and trailing extractions
+      // settle so both background agents never race on MEMORY.md (even when
+      // this turn coalesced into a prior in-flight extraction).
+      const runDream = () =>
+        executeAutoDream(
+          stopHookContext,
+          toolUseContext.appendSystemMessage,
+        ).catch(logError)
+      if (extractPromise) {
+        void extractPromise
+          .finally(() => extractMemoriesModule!.drainPendingExtraction())
+          .finally(runDream)
+      } else {
+        void runDream()
+      }
     }
   }
 
