@@ -198,16 +198,19 @@ async function processSessionFiles(
       }
 
       const sessionId = basename(sessionFile, '.jsonl')
-      const messages: TranscriptMessage[] = []
+      // A uuid can repeat when a finalized assistant entry is appended after
+      // the unfinalized one; the last copy wins, at the first one's position.
+      const byUuid = new Map<string, TranscriptMessage>()
 
       for (const entry of entries) {
         if (isTranscriptMessage(entry)) {
-          messages.push(entry)
+          byUuid.set(entry.uuid, entry)
         } else if (entry.type === 'speculation-accept') {
           totalSpeculationTimeSavedMs += entry.timeSavedMs
         }
       }
 
+      const messages = [...byUuid.values()]
       if (messages.length === 0) continue
 
       // Subagent transcripts mark all messages as sidechain. We still want

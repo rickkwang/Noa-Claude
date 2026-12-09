@@ -128,7 +128,10 @@ import { StreamingToolExecutor } from './services/tools/StreamingToolExecutor.js
 import { queryCheckpoint } from './utils/queryProfiler.js'
 import { runTools } from './services/tools/toolOrchestration.js'
 import { applyToolResultBudget } from './utils/toolResultStorage.js'
-import { recordContentReplacement } from './utils/sessionStorage.js'
+import {
+  recordContentReplacement,
+  rewriteFinalizedAssistant,
+} from './utils/sessionStorage.js'
 import { buildQueryConfig } from './query/config.js'
 import { productionDeps, type QueryDeps } from './query/deps.js'
 import {
@@ -1158,6 +1161,9 @@ async function* queryLoop(
               }),
             },
           })) {
+            if (message.type === 'stream_event' && message.finalizedAssistant) {
+              rewriteFinalizedAssistant(message.finalizedAssistant)
+            }
             // We won't use the tool_calls from the first attempt
             // We could.. but then we'd have to merge assistant messages
             // with different ids and double up on full the tool_results

@@ -95,4 +95,24 @@ describe('stats token usage', () => {
     const stats = await aggregateClaudeCodeStatsForRange('7d')
     expect(stats.modelUsage['claude-opus-5']!.cacheReadInputTokens).toBe(50_000)
   })
+
+  test('counts an entry re-appended with its finalized usage once', async () => {
+    const now = new Date().toISOString()
+    const user = { type: 'user', uuid: 'u1', timestamp: now, sessionId: 's1', message: { role: 'user', content: 'hi' } }
+    const block = { type: 'tool_use', id: 't1', name: 'Read', input: {} }
+    // Written before message_delta, then appended again once finalized.
+    const unfinalized = assistantEntry('msg_a', block, { input_tokens: 0, output_tokens: 0 }, now)
+    const finalized = assistantEntry('msg_a', block, { input_tokens: 5, output_tokens: 40, cache_read_input_tokens: 9_000 }, now)
+    const projectDir = join(configDir, 'projects', 'p')
+    mkdirSync(projectDir, { recursive: true })
+    writeFileSync(
+      join(projectDir, 's1.jsonl'),
+      [user, unfinalized, finalized].map(e => JSON.stringify(e)).join('\n') + '\n',
+    )
+
+    const stats = await aggregateClaudeCodeStatsForRange('7d')
+    expect(stats.totalMessages).toBe(2)
+    expect(stats.dailyActivity.reduce((n, d) => n + d.toolCallCount, 0)).toBe(1)
+    expect(stats.modelUsage['claude-opus-5']!.cacheReadInputTokens).toBe(9_000)
+  })
 })

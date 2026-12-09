@@ -732,6 +732,9 @@ class Project {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private activeDrain: Promise<void> | null = null
   private failedWritePaths = new Set<string>()
+  // Assistant blocks written before their response's message_delta arrived;
+  // keyed by uuid so the finalized usage/stop_reason can be appended later.
+  private writtenUnfinalized = new Map<string, { filePath: string; entry: Entry }>()
   private FLUSH_INTERVAL_MS = 100
   private readonly MAX_CHUNK_BYTES = 100 * 1024 * 1024
 
@@ -770,6 +773,44 @@ class Project {
     } finally {
       this.decrementPendingWrites()
     }
+  }
+
+  private noteUnfinalized(filePath: string, entry: Entry): void {
+    if (entry.type !== 'assistant' || entry.message.stop_reason !== null || entry.isApiErrorMessage) return
+    // One response streams per file at a time: an earlier one still listed
+    // here was interrupted and will never be finalized.
+    for (const [uuid, noted] of this.writtenUnfinalized) {
+      if (noted.filePath === filePath && noted.entry.type === 'assistant' &&
+        noted.entry.message.id !== entry.message.id) {
+        this.writtenUnfinalized.delete(uuid)
+      }
+    }
+    this.writtenUnfinalized.set(entry.uuid, { filePath, entry })
+  }
+
+  /**
+   * claude.ts sets usage/stop_reason on message_delta in place, which misses
+   * a block the drain already serialized and a still-queued clone (query.ts
+   * tool-input backfill). Patch the queued entry, or append a finalized copy
+   * of the written one; the loader keeps the last entry for a uuid.
+   */
+  rewriteFinalizedAssistant(final: Pick<AssistantMessage, 'uuid' | 'message'>): void {
+    if (final.message.stop_reason === null) return
+    const fields = { usage: final.message.usage, stop_reason: final.message.stop_reason }
+    const patch = (entry: Entry): Entry =>
+      entry.type === 'assistant' ? { ...entry, message: { ...entry.message, ...fields } } : entry
+    for (const queue of this.writeQueues.values()) {
+      for (const item of queue) {
+        if ('uuid' in item.entry && item.entry.uuid === final.uuid) item.entry = patch(item.entry)
+      }
+    }
+    const written = this.writtenUnfinalized.get(final.uuid)
+    for (const [uuid, { entry }] of this.writtenUnfinalized) {
+      if (entry.type === 'assistant' && entry.message.id === final.message.id) {
+        this.writtenUnfinalized.delete(uuid)
+      }
+    }
+    if (written) void this.enqueueWrite(written.filePath, patch(written.entry))
   }
 
   private enqueueWrite(filePath: string, entry: Entry): Promise<void> {
@@ -846,6 +887,7 @@ class Project {
       let committed = 0
       try {
         for (const { entry, resolve } of batch) {
+          this.noteUnfinalized(filePath, entry)
           const line = jsonStringify(entry) + '\n'
           // Mirror drainWriteQueue's 100MB chunk boundary so a giant queued
           // batch doesn't materialize as a single multi-hundred-MB string.
@@ -926,6 +968,7 @@ class Project {
 
       try {
         for (const { entry, resolve } of batch) {
+          this.noteUnfinalized(filePath, entry)
           const line = jsonStringify(entry) + '\n'
 
           if (content.length + line.length >= this.MAX_CHUNK_BYTES) {
@@ -1827,6 +1870,12 @@ export function createSidechainTranscriptRecorder(agentId: string, initialMessag
     },
     [Symbol.asyncDispose]: flush,
   }
+}
+
+export function rewriteFinalizedAssistant(
+  final: Pick<AssistantMessage, 'uuid' | 'message'>,
+): void {
+  getProject().rewriteFinalizedAssistant(final)
 }
 
 export async function recordQueueOperation(queueOp: QueueOperationMessage) {
