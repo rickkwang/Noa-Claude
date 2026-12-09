@@ -6,6 +6,7 @@ import { formatElapsed, partialInput, shellStepLabel, toolActivityLabel, toolDif
 import { BookOpen, Check, ChevronRight, ChevronUp, Copy, Edit2, FileText, Globe, List, Photo, Search, Stop, Terminal, Tool, Users, X } from "../lib/icons"
 import { diffLines } from "diff"
 import { useDialogFocus } from "../hooks/useDialogFocus"
+import { AnimatedToolIcon, toolAnimatedIcon } from "./AnimatedToolIcon"
 import { Collapsible } from "./Collapsible"
 import { Lightbox, type LightboxItem } from "./Lightbox"
 import { CodeBlock, Markdown, OutputContext } from "./Markdown"
@@ -43,6 +44,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
   const rawCode = rawOpen ? (block.rawResult !== undefined ? JSON.stringify(block.rawResult, null, 2) : block.output) : undefined
   const [now, setNow] = useState(Date.now())
   const Icon = toolIcon(block, step ?? steps?.[0])
+  const animatedIcon = toolAnimatedIcon(block, step ?? steps?.[0])
   const autoModeDenial = parseAutoModeDenial(block)
   // A call auto mode stopped never ran, so it has no diff to report.
   const diffStats = autoModeDenial ? undefined : toolDiffStats(block)
@@ -83,7 +85,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
           setOpen((value) => !value)
         }}
         className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-sm px-3 py-1.5 text-left text-[length:var(--text-chat-sm)] leading-5 select-none text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
-        <Icon size={14} className="shrink-0" aria-hidden="true" />
+        <AnimatedToolIcon icon={<Icon size={14} className="shrink-0" aria-hidden="true" />} animated={animatedIcon} active={live} size={14} />
         <span className={`min-w-0 flex-1 truncate ${live ? "noa-shimmer" : ""}`}>
           <span>{label.action}</span>
           {label.detail && <span> {label.detail}</span>}
@@ -211,7 +213,7 @@ function rawMcpTitle(name: string): string {
   return `Raw ${server}.${tool.join("__")} tool call output`
 }
 
-function toolIcon(block: ToolBlock, step?: ShellStep) {
+export function toolIcon(block: Pick<ToolBlock, "name" | "input" | "status">, step?: ShellStep) {
   const file = str(block.input.file_path)
   if (block.status === "stopped" && block.name === "Bash") return Stop
   // Commands that only read, search or list files take the matching tool's icon.

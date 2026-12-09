@@ -26,7 +26,8 @@ import { ErrorBoundary } from "./ErrorBoundary"
 import { copyContent } from "./RichContent"
 import { linkThreads, Markdown, OutputContext } from "./Markdown"
 import { MessageRail, type MessageRailItem } from "./MessageRail"
-import { ToolCard } from "./ToolCard"
+import { AnimatedToolIcon, summaryAnimatedIcon, toolAnimatedIcon } from "./AnimatedToolIcon"
+import { ToolCard, toolIcon } from "./ToolCard"
 import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
@@ -1566,6 +1567,10 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
           : summary?.kind === "reads" ? BookOpen
             : summary?.kind === "web" ? Search
               : Tool
+  const liveTool = liveBlock?.kind === "tool" ? liveBlock : undefined
+  const liveStep = liveTool ? toolShellSteps(liveTool)?.at(-1) : undefined
+  const HeaderIcon = liveTool ? toolIcon(liveTool, liveStep) : SummaryIcon
+  const headerAnimated = liveTool ? toolAnimatedIcon(liveTool, liveStep) : summaryAnimatedIcon(summary?.kind)
 
   if (!tools.length) return <>{blocks.map((block, index) => block.kind === "thinking" ? <ThinkingActivity key={index} block={block} expanded={showThinking} /> : null)}</>
 
@@ -1580,7 +1585,7 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {live && liveLabel === "Thinking"
             ? <WorkingOrb size={16} />
-            : <SummaryIcon size={16} className="shrink-0" aria-hidden="true" />}
+            : <AnimatedToolIcon icon={<HeaderIcon size={16} className="shrink-0" aria-hidden="true" />} animated={headerAnimated} active={live} size={16} />}
           <span className={`min-w-0 truncate ${live ? "noa-shimmer" : ""}`}>{live ? liveLabel : completedLabel}</span>
         </span>
         <ChevronRight size={14} className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
