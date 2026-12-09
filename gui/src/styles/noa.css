@@ -3287,17 +3287,15 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --columns: 120;
   --rows: 1;
   --row-duration: 1.2s;
-  --loop-duration: 1.2s;
 }
 .noa-anim-code-thinking {
   --columns: 100;
   --rows: 1;
   --row-duration: 1.66667s;
-  --loop-duration: 1.66667s;
 }
 .noa-anim-code-thinking .noa-anim-strip {
   animation-name: noa-anim-hold-code-thinking;
-  animation-duration: var(--loop-duration);
+  animation-duration: var(--row-duration);
   animation-timing-function: step-end;
 }
 @keyframes noa-anim-hold-code-thinking {
@@ -3380,11 +3378,10 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --columns: 100;
   --rows: 1;
   --row-duration: 1.66667s;
-  --loop-duration: 1.66667s;
 }
 .noa-anim-image-scanning .noa-anim-strip {
   animation-name: noa-anim-hold-image-scanning;
-  animation-duration: var(--loop-duration);
+  animation-duration: var(--row-duration);
   animation-timing-function: step-end;
 }
 @keyframes noa-anim-hold-image-scanning {
@@ -3424,11 +3421,10 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --columns: 90;
   --rows: 1;
   --row-duration: 1.5s;
-  --loop-duration: 1.5s;
 }
 .noa-anim-navigate .noa-anim-strip {
   animation-name: noa-anim-hold-navigate;
-  animation-duration: var(--loop-duration);
+  animation-duration: var(--row-duration);
   animation-timing-function: step-end;
 }
 @keyframes noa-anim-hold-navigate {
@@ -3443,7 +3439,6 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --columns: 100;
   --rows: 1;
   --row-duration: 1.66667s;
-  --loop-duration: 1.66667s;
 }
 
 @media (prefers-reduced-motion: reduce) {

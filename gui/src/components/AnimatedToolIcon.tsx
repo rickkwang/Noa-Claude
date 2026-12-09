@@ -44,21 +44,6 @@ const SPRITE_ASSETS: Record<SpriteIconName, string> = {
   "web-search": webSearchUrl,
 }
 
-const SPRITE_CLASS: Record<SpriteIconName, string> = {
-  "code-searching": "noa-anim-code-searching",
-  "code-thinking": "noa-anim-code-thinking",
-  computer: "noa-anim-computer",
-  "deep-research": "noa-anim-deep-research",
-  history: "noa-anim-history",
-  "image-generation": "noa-anim-image-generation",
-  "image-scanning": "noa-anim-image-scanning",
-  "internal-knowledge": "noa-anim-internal-knowledge",
-  memory: "noa-anim-memory",
-  navigate: "noa-anim-navigate",
-  reading: "noa-anim-reading",
-  "web-search": "noa-anim-web-search",
-}
-
 // 10-frame 3D-spinning magnifying-glass strip ported from Codex.
 const LENS_RADII = [3.91, 3.83, 3.71, 3.56, 3.37, 3.11, 2.77, 2.32, 1.65, 0.04]
 
@@ -301,7 +286,7 @@ export function AnimatedToolIcon({
       {activeSprite && (
         <span
           ref={spriteRef}
-          className={`noa-anim-icon pointer-events-none col-start-1 row-start-1 ${SPRITE_CLASS[activeSprite]}`}
+          className={`noa-anim-icon pointer-events-none col-start-1 row-start-1 noa-anim-${activeSprite}`}
           aria-hidden="true"
         >
           <span className="noa-anim-viewport">
