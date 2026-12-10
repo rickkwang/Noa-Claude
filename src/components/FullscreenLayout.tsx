@@ -470,7 +470,7 @@ export function FullscreenLayout(t0) {
         columns: columns - 4,
         scrollRef: modalScrollRef ?? null,
         setTopRight: setModalTopRight
-      }}><Box position="absolute" bottom={0} left={0} right={0} maxHeight={terminalRows - MODAL_TRANSCRIPT_PEEK} flexDirection="column" overflow="hidden" opaque={true}><Box flexShrink={0}>{modalTopRight ? <Text color="permission">{"\u2594".repeat(Math.max(0, columns - stringWidth(modalTopRight) - 3))}<Text dimColor={true}>{` ${modalTopRight} `}</Text>{"\u2594"}</Text> : <Text color="permission">{"\u2594".repeat(columns)}</Text>}</Box><Box flexDirection="column" paddingX={2} flexShrink={0} overflow="hidden">{modal}</Box></Box></ModalContext>;
+      }}><Box position="absolute" bottom={0} left={0} right={0} maxHeight={terminalRows - MODAL_TRANSCRIPT_PEEK} flexDirection="column" overflow="hidden" opaque={true}><Box flexShrink={0}>{modalTopRight ? <Text>{"\u2594".repeat(Math.max(0, columns - stringWidth(modalTopRight) - 3))}<Text dimColor={true}>{` ${modalTopRight} `}</Text>{"\u2594"}</Text> : <Text>{"\u2594".repeat(columns)}</Text>}</Box><Box flexDirection="column" paddingX={2} flexShrink={0} overflow="hidden">{modal}</Box></Box></ModalContext>;
       $[33] = columns;
       $[34] = modal;
       $[35] = modalScrollRef;

@@ -20,6 +20,9 @@ import type { Message } from '../../types/message.js';
 import { createAbortController } from '../../utils/abortController.js';
 import { type BtwExchange, getBtwHistory } from '../../utils/btwHistory.js';
 import { saveGlobalConfig } from '../../utils/config.js';
+import { dedupeName, forkToBackground } from '../../utils/background/fork.js';
+import { getBackgroundBlock } from '../../utils/background/gate.js';
+import { listJobs } from '../../utils/background/jobs.js';
 import { errorMessage } from '../../utils/errors.js';
 import { type CacheSafeParams, getLastCacheSafeParams } from '../../utils/forkedAgent.js';
 import { getMessagesAfterCompactBoundary } from '../../utils/messages.js';
@@ -40,10 +43,11 @@ type BtwComponentProps = {
 type RetryState = SideQuestionRetry & {
   retryAt: number;
 };
-const CHROME_ROWS = 5;
+const CHROME_ROWS = 4;
 const OUTER_CHROME_ROWS = 6;
 const SCROLL_LINES = 3;
 const COPIED_NOTICE_MS = 2000;
+const FORK_NAME_MAX = 24;
 function BtwSideQuestion({
   question,
   initialResponse,
@@ -62,6 +66,8 @@ function BtwSideQuestion({
   const browsedRef = useRef<number | null>(null);
   const [browsed, setBrowsed] = useState<number | null>(null);
   const [copyCount, setCopyCount] = useState(0);
+  const [forking, setForking] = useState(false);
+  const forkingRef = useRef(false);
   const dismissedRef = useRef(false);
   const scrollRef = useRef<ScrollBoxHandle>(null);
   const {
@@ -89,8 +95,33 @@ function BtwSideQuestion({
     const next = stepBrowse(previousRef.current.length, browsedRef.current, direction, wrap);
     if (next !== browsedRef.current) showBrowsed(next);
   }
+  // Fork the question into a background session that inherits this
+  // conversation; the panel closes and the transcript names the fork.
+  async function fork() {
+    forkingRef.current = true;
+    setForking(true);
+    let message: string;
+    try {
+      const name = dedupeName(forkName(question), (await listJobs()).flatMap(j => j.name ? [j.name] : []));
+      const short = await forkToBackground({
+        appState: context.getAppState(),
+        prompt: question,
+        name,
+        replyOnResume: false
+      });
+      message = `⑂ forked ${name} (${short})`;
+    } catch (err) {
+      message = `Couldn't fork: ${errorMessage(err)}`;
+    }
+    dismissedRef.current = true;
+    onDone(message);
+  }
   function handleKeyDown(e: KeyboardEvent) {
     const plain = !e.ctrl && !e.meta;
+    if (forkingRef.current) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'escape' || e.key === 'return' || e.key === ' ' || e.ctrl && (e.key === 'c' || e.key === 'd')) {
       e.preventDefault();
       close();
@@ -120,6 +151,11 @@ function BtwSideQuestion({
       previousRef.current = [];
       setPrevious([]);
       showBrowsed(null);
+      return;
+    }
+    if (e.key === 'f' && plain && canFork && browsedRef.current === null) {
+      e.preventDefault();
+      void fork();
       return;
     }
     const shownResponse = browsedRef.current !== null ? previousRef.current[browsedRef.current]?.response : response;
@@ -162,7 +198,7 @@ function BtwSideQuestion({
       } catch (err) {
         if (abortController.signal.aborted) return;
         showBrowsed(null);
-        setError(errorMessage(err) || 'Failed to get response');
+        setError(errorMessage(err) || "Couldn't get a response");
         return;
       }
       if (abortController.signal.aborted || result.aborted) return;
@@ -185,7 +221,8 @@ function BtwSideQuestion({
   const historyRows = listed.length + (hiddenCount > 0 ? 1 : 0);
   const questionWidth = Math.max(20, columns - 7);
   const maxContentHeight = Math.max(5, rows - CHROME_ROWS - OUTER_CHROME_ROWS - historyRows);
-  return <Box flexDirection="column" paddingLeft={2} marginTop={1} tabIndex={0} autoFocus={true} onKeyDown={handleKeyDown}>
+  const canFork = !!response && getBackgroundBlock() === null;
+  return <Box flexDirection="column" tabIndex={0} autoFocus={true} onKeyDown={handleKeyDown}>
       {hiddenCount > 0 && <Text dimColor={true}>(+{hiddenCount} earlier /btw)</Text>}
       {listed.map((exchange, i) => {
       const index = hiddenCount + i;
@@ -194,7 +231,7 @@ function BtwSideQuestion({
           </Text>;
     })}
       <Text>
-        <Text color={browsedExchange ? undefined : 'warning'} bold={!browsedExchange} dimColor={!!browsedExchange}>
+        <Text bold={!browsedExchange} dimColor={!!browsedExchange}>
           /btw{' '}
         </Text>
         <Text dimColor={true}>{oneLine(question, questionWidth)}</Text>
@@ -207,10 +244,11 @@ function BtwSideQuestion({
       <Box marginTop={1}>
         <Text dimColor={true}>
           <Byline>
-            {previous.length > 0 ? <KeyboardShortcutHint shortcut={'⇧←/→'} action="browse" /> : (browsedExchange || response || error) && <KeyboardShortcutHint shortcut={'↑/↓'} action="scroll" />}
+            {previous.length > 0 && <KeyboardShortcutHint shortcut="tab" action="browse" />}
             {(browsedExchange || response) && (copyCount > 0 ? <Text color="success">Copied to clipboard</Text> : <KeyboardShortcutHint shortcut="c" action="copy" />)}
+            {canFork && !browsedExchange && (forking ? <Text>Forking…</Text> : <KeyboardShortcutHint shortcut="f" action="fork" />)}
             {previous.length > 0 && <KeyboardShortcutHint shortcut="x" action="clear history" />}
-            <KeyboardShortcutHint shortcut="Esc" action="close" />
+            <KeyboardShortcutHint shortcut="esc" action="close" />
           </Byline>
         </Text>
       </Box>
@@ -223,24 +261,17 @@ function AnsweringStatus({
   frame: number;
   retry: RetryState | null;
 }) {
-  // Once the backoff elapses the retry is in flight; a "retrying in 0s" line
-  // would read as still stuck.
+  // Once the backoff elapses the retry is in flight; back to "Answering…".
   if (!retry || retry.retryAt <= Date.now()) {
     return <Box>
-        <SpinnerGlyph frame={frame} messageColor="warning" />
-        <Text color="warning">Answering…</Text>
+        <SpinnerGlyph frame={frame} messageColor="text" />
+        <Text>Answering…</Text>
       </Box>;
   }
-  const seconds = Math.max(0, Math.ceil((retry.retryAt - Date.now()) / 1000));
   return <Box>
-      <SpinnerGlyph frame={frame} messageColor="warning" />
-      <Text color="warning">{retryLabel(retry.status)}</Text>
-      <Text dimColor={true}>
-        {' · retrying in '}
-        {seconds}
-        {'s · attempt '}
-        {retry.retryAttempt}/{retry.maxRetries}
-      </Text>
+      <SpinnerGlyph frame={frame} messageColor="text" />
+      <Text>{retryLabel(retry.status)}</Text>
+      <Text dimColor={true}> · retrying…</Text>
     </Box>;
 }
 function retryLabel(status: number | undefined): string {
@@ -255,6 +286,11 @@ function retryLabel(status: number | undefined): string {
     default:
       return 'API error';
   }
+}
+/** "Name one fruit, one word" → "name-one-fruit"; capped, as unspaced (CJK) text is one word. */
+function forkName(question: string): string {
+  const name = question.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 3).join('-') || 'btw';
+  return Array.from(name).slice(0, FORK_NAME_MAX).join('');
 }
 function oneLine(text: string, width: number): string {
   return truncateToWidth(text.replace(/\s+/g, ' ').trim(), width);

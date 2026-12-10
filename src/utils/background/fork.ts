@@ -109,6 +109,8 @@ export function dedupeName(name: string, taken: readonly string[]): string {
 export type ForkOptions = {
   appState: AppState
   prompt?: string
+  /** Exact name for the fork, already unique; defaults to this session's title, deduped. */
+  name?: string
   /** The fork picks the cut-off turn back up (--reply-on-resume). */
   replyOnResume: boolean
   prefill?: HandoffPrefill
@@ -139,9 +141,9 @@ export async function forkToBackground(opts: ForkOptions): Promise<string> {
   await flushSessionStorage()
   const sessionId = getSessionId()
   const title = getCurrentSessionTitle(sessionId)
-  const name = title
+  const name = opts.name ?? (title
     ? dedupeName(title, (await listJobs()).flatMap(j => (j.name ? [j.name] : [])))
-    : undefined
+    : undefined)
   const forkFrom = sessionIdExists(sessionId) ? sessionId : undefined
   return dispatchJob({
     cwd: getCwd(),
