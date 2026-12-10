@@ -82,6 +82,7 @@ import {
   editStillAppliesCleanly,
   findActualString,
   getPatchForEdit,
+  isFirstChangeInTurn,
   preserveQuoteStyle,
 } from './utils.js'
 
@@ -599,7 +600,9 @@ export const FileEditTool = buildTool({
       filePath: file_path,
       oldString: actualOldString,
       newString: new_string,
-      originalFile: originalFileContents,
+      ...(isFirstChangeInTurn(toolUseContext, 'Edit', absoluteFilePath) && {
+        originalFile: originalFileContents,
+      }),
       structuredPatch: patch,
       userModified: userModified ?? false,
       inputModified: Boolean(toolUseContext.inputModified),

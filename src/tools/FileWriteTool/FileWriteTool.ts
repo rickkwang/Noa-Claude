@@ -52,6 +52,7 @@ import {
   FILE_UNEXPECTEDLY_MODIFIED_ERROR,
 } from '../FileEditTool/constants.js'
 import { gitDiffSchema, hunkSchema } from '../FileEditTool/types.js'
+import { isFirstChangeInTurn } from '../FileEditTool/utils.js'
 import { canSkipPreRead, isNotebookPath } from '../shared/preReadGuard.js'
 import { FILE_WRITE_TOOL_NAME, getWriteToolDescription } from './prompt.js'
 import {
@@ -92,8 +93,9 @@ const outputSchema = lazySchema(() =>
     originalFile: z
       .string()
       .nullable()
+      .optional()
       .describe(
-        'The original file content before the write (null for new files)',
+        'The original file content before the write (null for new files; omitted after the first change to the file in a turn)',
       ),
     gitDiff: gitDiffSchema().optional(),
   }),
@@ -440,7 +442,9 @@ export const FileWriteTool = buildTool({
         filePath: file_path,
         content,
         structuredPatch: patch,
-        originalFile: oldContent,
+        ...(isFirstChangeInTurn(toolUseContext, 'Write', fullFilePath) && {
+          originalFile: oldContent,
+        }),
         ...(gitDiff && { gitDiff }),
       }
       // Track lines added and removed for file updates, right before yielding result
@@ -452,6 +456,8 @@ export const FileWriteTool = buildTool({
       }
     }
 
+    // Record the create so later writes in this turn omit originalFile.
+    isFirstChangeInTurn(toolUseContext, 'Write', fullFilePath)
     const data = {
       type: 'create' as const,
       inputModified: Boolean(toolUseContext.userModified || toolUseContext.inputModified),

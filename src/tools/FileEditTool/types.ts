@@ -69,7 +69,10 @@ const outputSchema = lazySchema(() =>
     inputModified: z.boolean().optional(),
     originalFile: z
       .string()
-      .describe('The original file contents before editing'),
+      .optional()
+      .describe(
+        'The original file contents before editing; omitted after the first change to the file in a turn',
+      ),
     structuredPatch: z
       .array(hunkSchema())
       .describe('Diff patch showing the changes'),

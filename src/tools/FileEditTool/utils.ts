@@ -706,3 +706,33 @@ export function areFileEditsInputsEquivalent(
 
   return areFileEditsEquivalent(input1.edits, input2.edits, fileContent)
 }
+
+// Edit and Write results carry the whole pre-change file so a host can diff a
+// turn. Only the first change to a path per query chain, agent and tool needs
+// it: repeating it grows memory and the transcript by the file size on every
+// edit. Tools are tracked apart because hosts may read only one tool's results
+// (the desktop app's fallback reads Write results, which carry `type`).
+// Evicting an old chain only makes a later result include the file again.
+const changedPathsByChain = new Map<string, Set<string>>()
+const MAX_TRACKED_CHAINS = 32
+
+export function isFirstChangeInTurn(
+  toolUseContext: { queryTracking?: { chainId: string }; agentId?: string },
+  toolName: string,
+  path: string,
+): boolean {
+  const chainId = toolUseContext.queryTracking?.chainId
+  if (!chainId) return true
+  const key = `${chainId}:${toolUseContext.agentId ?? ''}:${toolName}`
+  let paths = changedPathsByChain.get(key)
+  if (!paths) {
+    if (changedPathsByChain.size >= MAX_TRACKED_CHAINS) {
+      changedPathsByChain.delete(changedPathsByChain.keys().next().value)
+    }
+    paths = new Set()
+    changedPathsByChain.set(key, paths)
+  }
+  if (paths.has(path)) return false
+  paths.add(path)
+  return true
+}
