@@ -543,6 +543,16 @@ const server = createServer(async (req, res) => {
     // The connection drops after output: no stop reason, no message_stop.
     if (active.case === 'truncated' && n === 1) { res.end(); return; }
     if (active.case === 'agent-custom-fork' && child) await delay(400);
+    if (active.case === 'tombstone-resume' && active.phase === 'seed' && n === 1) {
+      const projects = join(active.dir, 'config', 'projects');
+      for (let i = 0; i < 100 && !active.persistedBeforeDelta; i++) {
+        const paths = existsSync(projects) ? readdirSync(projects, { recursive: true }) : [];
+        active.persistedBeforeDelta = paths.some(path => path.endsWith('.jsonl') &&
+          readFileSync(join(projects, path), 'utf8').split('\n').some(line =>
+            line.includes('Calling a tool now.') && line.includes('"stop_reason":null')));
+        if (!active.persistedBeforeDelta) await delay(20);
+      }
+    }
     emit('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: {output_tokens:msg.usage.output_tokens} });
     emit('message_stop', { type: 'message_stop' });
     res.end();
@@ -710,6 +720,7 @@ try {
           active.phase = 'seed';
           const seed = await run(executable, scenario);
           assert.equal(seed.code, 0); assert.equal(seed.result.result, 'AUDIT_OK');
+          assert.ok(active.persistedBeforeDelta, 'the malformed response did not reach disk before finalization');
           assert.ok(active.requests.some(r => JSON.stringify(r.body.messages).includes('failed to produce a valid tool call')), 'malformed recovery never ran');
           active.phase = 'resume';
           runResult = await run(executable, scenario, ['--resume', seed.result.session_id], 'Continue the prior task.');

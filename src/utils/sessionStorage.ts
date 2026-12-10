@@ -4,7 +4,7 @@ import type { Dirent } from 'fs'
 // Sync fs primitives for transcript reads and cancellation markers — separate from fs/promises
 // imports above. Named (not wildcard) per CLAUDE.md style; no collisions
 // with the async-suffixed names.
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'fs'
+import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import {
   appendFile as fsAppendFile,
   open as fsOpen,
@@ -71,7 +71,6 @@ import { getErrnoCode } from './errors.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import { isFsInaccessible } from './errors.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
-import { formatFileSize } from './format.js'
 import { getFsImplementation } from './fsOperations.js'
 import { getWorktreePaths } from './getWorktreePaths.js'
 import { getBranch } from './git.js'
@@ -155,9 +154,8 @@ type Transcript = (
  * marker. Kept in sync with sessionStoragePortable.ts — generic pattern avoids
  * an ever-growing allowlist that falls behind as new notification types ship.
  */
-// 50MB — prevents OOM in the tombstone slow path which reads + rewrites the
-// entire session file. Session files can grow to multiple GB (inc-3930).
-const MAX_TOMBSTONE_REWRITE_BYTES = 50 * 1024 * 1024
+// Bound allocation when validating a matching JSONL record.
+const MAX_TOMBSTONE_RECORD_BYTES = 50 * 1024 * 1024
 
 const SKIP_FIRST_PROMPT_PATTERN =
   /^(?:\s*<[a-z][\w-]*[\s>]|\[Request interrupted by user[^\]]*\])/
@@ -694,6 +692,54 @@ export function setRemoteIngressUrlForTesting(url: string): void {
 
 const REMOTE_FLUSH_INTERVAL_MS = 10
 
+// Inspect oversized candidates without allocating or parsing their contents.
+function oversizedRecordHasUuid(fd: number, start: number, end: number, uuid: UUID): boolean {
+  const buffer = Buffer.allocUnsafe(LITE_READ_BUF_SIZE)
+  const maxStringBytes = uuid.length * 6 + 2
+  let depth = 0
+  let previous = 0
+  let inString = false
+  let escaped = false
+  let uuidKey = false
+  let capture: 'key' | 'value' | undefined
+  let token = ''
+  for (let offset = start; offset < end;) {
+    const bytes = readSync(fd, buffer, 0, Math.min(buffer.length, end - offset), offset)
+    if (bytes === 0) throw new Error('Transcript changed during tombstone removal')
+    offset += bytes
+    for (let i = 0; i < bytes; i++) {
+      const byte = buffer[i]!
+      if (inString) {
+        if (capture && token.length <= maxStringBytes) token += String.fromCharCode(byte)
+        if (escaped) escaped = false
+        else if (byte === 0x5c) escaped = true
+        else if (byte === 0x22) {
+          inString = false
+          if (capture && token.length <= maxStringBytes) {
+            let value: unknown
+            try { value = jsonParse(token) } catch { /* Preserve malformed records. */ }
+            if (capture === 'value' && value === uuid) return true
+            uuidKey = capture === 'key' && value === 'uuid'
+          }
+          previous = byte
+        }
+        continue
+      }
+      if (byte === 0x20 || byte === 0x09 || byte === 0x0d || byte === 0x0a) continue
+      if (byte === 0x22) {
+        capture = depth === 1 && (previous === 0x7b || previous === 0x2c) ? 'key'
+          : depth === 1 && previous === 0x3a && uuidKey ? 'value' : undefined
+        uuidKey = false
+        token = '"'
+        inString = true
+      } else if (byte === 0x7b || byte === 0x5b) depth++
+      else if (byte === 0x7d || byte === 0x5d) depth--
+      previous = byte
+    }
+  }
+  return false
+}
+
 class Project {
   // Minimal cache for current session only (not all sessions)
   currentSessionTag: string | undefined
@@ -1221,89 +1267,83 @@ class Project {
         // appends cannot land on the old inode during an atomic replacement.
         if (this.activeDrain) await this.activeDrain
         this.syncFlushQueuedWrites(filePath)
-        const fd = openSync(filePath, 'r')
-        let fileSize: number
-        let tailRemoval: { start: number; end: number } | undefined
+        this.writtenUnfinalized.delete(targetUuid)
+        const fd = openSync(filePath, 'r+')
         try {
           const { size } = fstatSync(fd)
-          fileSize = size
-          if (size === 0) return
-          const chunkLen = Math.min(size, LITE_READ_BUF_SIZE)
-          const tailStart = size - chunkLen
-          const buf = Buffer.allocUnsafe(chunkLen)
-          const bytesRead = readSync(fd, buf, 0, chunkLen, tailStart)
-          const tail = buf.subarray(0, bytesRead)
-          const needle = `"uuid":"${targetUuid}"`
-          const matchIdx = tail.lastIndexOf(needle)
-          if (matchIdx >= 0) {
-            const prevNl = tail.lastIndexOf(0x0a, matchIdx)
-            const nextNl = tail.indexOf(0x0a, matchIdx + needle.length)
-            const lineEnd = nextNl >= 0 ? nextNl + 1 : bytesRead
-            if (tailStart + bytesRead === size && (prevNl >= 0 || tailStart === 0) &&
-                jsonParse(tail.toString('utf8', prevNl + 1, lineEnd)).uuid === targetUuid) {
-              tailRemoval = { start: tailStart + prevNl + 1, end: tailStart + lineEnd }
+          const needle = Buffer.from(JSON.stringify(targetUuid))
+          const buffer = Buffer.allocUnsafe(LITE_READ_BUF_SIZE + needle.length - 1)
+          const removals: { start: number; end: number }[] = []
+          let lineStart = 0
+          let lineHasUuid = false
+          let overlap = 0
+          for (let offset = 0; offset < size;) {
+            const bytes = readSync(fd, buffer, overlap, LITE_READ_BUF_SIZE, offset)
+            if (bytes === 0) throw new Error('Transcript changed during tombstone removal')
+            const chunk = buffer.subarray(0, overlap + bytes)
+            const chunkStart = offset - overlap
+            offset += bytes
+            let start = 0
+            while (start < chunk.length) {
+              const newline = chunk.indexOf(0x0a, start)
+              const end = newline < 0 ? chunk.length : newline + 1
+              lineHasUuid ||= chunk.subarray(start, end).includes(needle)
+              if (newline < 0 && offset < size) break
+              if (lineHasUuid) {
+                const lineEnd = chunkStart + end
+                const length = lineEnd - lineStart
+                if (length > MAX_TOMBSTONE_RECORD_BYTES) {
+                  if (oversizedRecordHasUuid(fd, lineStart, lineEnd, targetUuid)) {
+                    throw new Error('Transcript record too large to validate')
+                  }
+                } else {
+                  let line = chunk.subarray(lineStart - chunkStart, end)
+                  if (lineStart < chunkStart) {
+                    line = Buffer.allocUnsafe(length)
+                    for (let read = 0; read < length;) {
+                      const count = readSync(fd, line, read, length - read, lineStart + read)
+                      if (count === 0) throw new Error('Transcript changed during tombstone removal')
+                      read += count
+                    }
+                  }
+                  try {
+                    if (jsonParse(line.toString('utf8'))?.uuid === targetUuid) {
+                      removals.push({ start: lineStart, end: lineEnd })
+                    }
+                  } catch { /* Preserve invalid records. */ }
+                }
+              }
+              lineHasUuid = false
+              lineStart = chunkStart + end
+              start = end
             }
+            overlap = Math.min(needle.length - 1, chunk.length - start)
+            chunk.copy(buffer, 0, chunk.length - overlap)
+          }
+          if (removals.length === 0) return
+          if (removals.length === 1 && removals[0]!.end === size) {
+            ftruncateSync(fd, removals[0]!.start)
+            return
+          }
+          tempPath = `${filePath}.${randomUUID()}.tmp`
+          const tempFd = openSync(tempPath, 'wx', 0o600)
+          try {
+            let offset = 0
+            for (const { start, end } of [...removals, { start: size, end: size }]) {
+              while (offset < start) {
+                const bytes = readSync(fd, buffer, 0, Math.min(buffer.length, start - offset), offset)
+                if (bytes === 0) throw new Error('Transcript changed during tombstone removal')
+                writeFileSync(tempFd, buffer.subarray(0, bytes))
+                offset += bytes
+              }
+              offset = end
+            }
+            fsyncSync(tempFd)
+          } finally {
+            closeSync(tempFd)
           }
         } finally {
           closeSync(fd)
-        }
-        // Removing the last entry needs no writes or replacement allocation.
-        if (tailRemoval?.end === fileSize) {
-          const fd = openSync(filePath, 'r+')
-          try { ftruncateSync(fd, tailRemoval.start) } finally { closeSync(fd) }
-          return
-        }
-        let replacement: string | undefined
-        if (!tailRemoval) {
-          if (fileSize > MAX_TOMBSTONE_REWRITE_BYTES) {
-            logForDebugging(
-              `Skipping tombstone removal: session file too large (${formatFileSize(fileSize)})`,
-              { level: 'warn' },
-            )
-            return
-          }
-          const content = readFileSync(filePath, 'utf8')
-          let found = false
-          const lines = content.split('\n').filter(line => {
-            if (!line.trim()) return true
-            try {
-              if (jsonParse(line).uuid !== targetUuid) return true
-              found = true
-              return false
-            } catch {
-              return true
-            }
-          })
-          if (!found) return
-          replacement = lines.join('\n')
-        }
-        tempPath = `${filePath}.${randomUUID()}.tmp`
-        const tempFd = openSync(tempPath, 'wx', 0o600)
-        try {
-          if (tailRemoval) {
-            // A known tail entry can be removed from arbitrarily large files
-            // with bounded memory. Never truncate the original to splice it.
-            const sourceFd = openSync(filePath, 'r')
-            try {
-              const buffer = Buffer.allocUnsafe(LITE_READ_BUF_SIZE)
-              for (const [start, end] of [[0, tailRemoval.start], [tailRemoval.end, fileSize]] as const) {
-                let offset = start
-                while (offset < end) {
-                  const bytes = readSync(sourceFd, buffer, 0, Math.min(buffer.length, end - offset), offset)
-                  if (bytes === 0) throw new Error('Transcript changed during tombstone removal')
-                  writeFileSync(tempFd, buffer.subarray(0, bytes))
-                  offset += bytes
-                }
-              }
-            } finally {
-              closeSync(sourceFd)
-            }
-          } else {
-            writeFileSync(tempFd, replacement!, 'utf8')
-          }
-          fsyncSync(tempFd)
-        } finally {
-          closeSync(tempFd)
         }
         renameSync(tempPath, filePath)
       } catch (error) {

@@ -39,7 +39,14 @@ export function selfCommand(): string[] {
     !script ||
     script.startsWith('/$bunfs/') ||
     script.includes('~BUN')
-  return compiled ? [process.execPath] : [process.execPath, script]
+  if (compiled) return [process.execPath]
+  const features: string[] = []
+  for (let i = 0; i < process.execArgv.length; i++) {
+    const arg = process.execArgv[i]!
+    if (arg === '--feature') features.push(arg, process.execArgv[++i]!)
+    else if (arg.startsWith('--feature=')) features.push(arg)
+  }
+  return [process.execPath, ...features, script]
 }
 
 async function spawnHost(short: string, cwd: string, sessionArgs: string[]): Promise<void> {
