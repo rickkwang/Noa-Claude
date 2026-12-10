@@ -393,7 +393,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
           deepEqual(turns, state.turns) &&
           deepEqual(tasks, state.tasks)
         ) {
-          return state.historyLoading ? { ...state, historyLoading: false } : state
+          // The server's history confirmed the preview, so a later send must append to it rather than replace it.
+          return state.historyLoading || state.hydratedFromCache ? { ...state, historyLoading: false, hydratedFromCache: false } : state
         }
       }
       let combined = action.prepend ? [...turns, ...state.turns] : turns

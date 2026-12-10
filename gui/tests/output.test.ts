@@ -297,6 +297,19 @@ test("edit diffs keep unchanged lines as context and shell output has no running
   expect(render(createElement(ToolCard, { block: { ...bash, status: "error" as const }, defaultOpen: true }))).toContain("Exit code unknown")
 })
 
+test("sending after history matches the cached preview keeps the earlier turns", () => {
+  const items = [
+    { kind: "user" as const, id: "u1", text: "今天重要的国际新闻有什么", sentAt: 1000 },
+    { kind: "agent" as const, at: 1100, message: { type: "assistant", message: { id: "m1", role: "assistant", content: [{ type: "text", text: "我查一下。" }] } } },
+  ] as any[]
+  const cached = reducer(initialState, { type: "history", items, before: 0 })
+  let s = reducer(initialState, { type: "reset", cachedHistory: { turns: cached.turns, historyBefore: cached.historyBefore, tasks: cached.tasks } })
+  s = reducer(s, { type: "history", items, before: 0 })
+  expect(s.hydratedFromCache).toBe(false)
+  s = reducer(s, { type: "user-sent", id: "u2", content: "科技新闻呢", sentAt: 2000 })
+  expect(s.turns.filter(t => t.role === "user").map(t => t.id)).toEqual(["u1", "u2"])
+})
+
 test("re-attaching to a brand-new running session replaces cached preview without duplicating user prompts", () => {
   const cachedTurns = [
     { role: "user" as const, id: "u1", text: "今天重要的国际新闻有什么", sentAt: 1000 },
