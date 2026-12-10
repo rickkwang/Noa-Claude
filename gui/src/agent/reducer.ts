@@ -249,6 +249,11 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return countA === countB
 }
 
+function stableAssistantId(turns: Turn[], messageId?: string): string {
+  if (!messageId) return crypto.randomUUID()
+  return turns.some((turn) => turn.id === messageId) ? `${messageId}:${turns.length}` : messageId
+}
+
 export function reducer(state: AgentState, action: Action): AgentState {
   switch (action.type) {
     case "context-request": return { ...state, contextLoading: true, contextError: undefined }
@@ -335,7 +340,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
               }
             }
             const turnIdx = draftTurns.length
-            draftTurns.push({ role: "assistant", id: crypto.randomUUID(), messageId: msgId, blocks, streaming: false })
+            draftTurns.push({ role: "assistant", id: stableAssistantId(draftTurns, msgId), messageId: msgId, blocks, streaming: false })
             indexAssistantTurn(turnIdx)
             continue
           }
@@ -439,7 +444,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "exit": {
       const unfinished = state.busy || state.turns.some(t => t.role === "assistant" && (t.streaming || t.blocks.some(b => b.kind === "tool" && (b.status === "running" || b.status === "unknown"))))
       const error = unfinished && !state.stopping ? `Agent exited before completing this turn (code ${action.code ?? "unknown"}).` : undefined
-      return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, activePromptId: undefined, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
+      return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, hydratedFromCache: false, activePromptId: undefined, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
         turns: unfinished ? stampTurn(settlePending(state.turns, "stopped"), undefined, state.stopping, error) : state.turns,
         tasks: state.tasks.map(task => task.status === "running" || task.status === "unknown" ? { ...task, status: "stopped", turns: settlePending(task.turns, "stopped") } : task), error: error ?? state.error }
     }
@@ -455,6 +460,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
         turns,
         tasks: action.status === "closed" ? state.tasks.map(task => task.status === "running" ? { ...task, status: "unknown", turns: settlePending(task.turns, "unknown") } : task) : state.tasks,
         busy: action.status === "closed" ? false : state.busy,
+        hydratedFromCache: action.status === "closed" ? false : state.hydratedFromCache,
         activePromptId: action.status === "closed" ? undefined : state.activePromptId,
         stopping: action.status === "closed" ? false : state.stopping,
         liveDiff: action.status === "closed" ? undefined : state.liveDiff,
@@ -793,7 +799,7 @@ function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
   let index = streamingIndex(turns)
   let next = turns
 
-  if (event.type === "message_start") return [...closeStreaming(turns), { role: "assistant", id: crypto.randomUUID(), messageId: event.message.id, blocks: [], streaming: true, startedAt: Date.now() }]
+  if (event.type === "message_start") return [...closeStreaming(turns), { role: "assistant", id: stableAssistantId(turns, event.message.id), messageId: event.message.id, blocks: [], streaming: true, startedAt: Date.now() }]
   if (event.type === "message_stop") return closeStreaming(turns)
 
   if (event.type === "content_block_start") {
@@ -944,7 +950,7 @@ function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: s
     }
     return next
   }
-  return [...turns, { role: "assistant", id: crypto.randomUUID(), messageId, blocks, streaming: false }]
+  return [...turns, { role: "assistant", id: stableAssistantId(turns, messageId), messageId, blocks, streaming: false }]
 }
 
 function hasDelivered(turns: Turn[], messageId: string, block: ContentBlock): boolean {

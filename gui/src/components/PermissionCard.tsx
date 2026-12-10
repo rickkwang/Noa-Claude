@@ -218,8 +218,8 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         >
           {submitting === "deny" ? (isBrowserTakeover ? "Cancelling…" : "Denying…") : (isBrowserTakeover ? "Cancel" : "Deny")}
         </button>
-        {/* With options, one pill paints, presses and fades for both halves, so no seam opens between them. */}
-        <div className={`flex ${canRemember ? `rounded-full bg-[var(--text-primary)] ${submitting ? "opacity-40" : "noa-press hover:opacity-80"}` : ""}`}>
+        {/* With options, one pill paints and presses for both halves, so no seam opens between them; each half lights on its own. */}
+        <div className={`flex ${canRemember ? `rounded-full bg-[var(--text-primary)] ${submitting ? "opacity-40" : "noa-press"}` : ""}`}>
           <button
             ref={allowRef}
             aria-keyshortcuts={isPersonalApproval ? undefined : "Enter"}
@@ -227,7 +227,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}
-            className={`noa-approval-button border border-transparent text-[var(--surface-page)] flex-1 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : "noa-press bg-[var(--text-primary)] hover:opacity-80 disabled:opacity-40"}`}
+            className={`noa-approval-button border border-transparent text-[var(--surface-page)] flex-1 ${canRemember ? "!rounded-e-none border-e-0 enabled:hover:bg-[color-mix(in_srgb,var(--surface-page)_20%,transparent)]" : "noa-press bg-[var(--text-primary)] hover:opacity-80 disabled:opacity-40"}`}
           >
             {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : primaryAllowLabel}
           </button>
@@ -240,7 +240,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
               aria-expanded={menuOpen}
               disabled={!!submitting}
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="noa-approval-button flex w-6 cursor-pointer items-center justify-center !rounded-s-none border border-transparent border-s-0 !px-0 text-[var(--surface-page)]"
+              className="noa-approval-button relative flex w-7 cursor-pointer items-center justify-center !rounded-s-none border border-transparent border-s-0 !px-0 text-[var(--surface-page)] enabled:hover:bg-[color-mix(in_srgb,var(--surface-page)_20%,transparent)] before:absolute before:start-0 before:inset-y-0 before:w-px before:bg-[color-mix(in_srgb,var(--surface-page)_22%,transparent)] before:content-['']"
             >
               <ChevronDown size={14} className="opacity-50" aria-hidden="true" />
             </button>

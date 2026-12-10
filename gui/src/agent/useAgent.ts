@@ -271,14 +271,12 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       pendingDeltas = []
     }
 
-    socket.onmessage = (event) => {
-      if (!isCurrent()) return
-      let envelope: Envelope
-      try {
-        envelope = JSON.parse(String(event.data)) as Envelope
-      } catch {
-        return
-      }
+    // Coalesce the server's initial `attached` journal replay into one animation frame so switching
+    // back to a running session commits cached-preview replacement + all replayed turns/tools atomically.
+    let replayFrame: number | undefined
+    let replayQueue: Envelope[] | null = null
+
+    const processEnvelope = (envelope: Envelope, batchDeltas: boolean) => {
       if (envelope.kind === "agent" && envelope.message.type === "stream_event" && envelope.message.event.type === "content_block_delta") {
         const message = envelope.message
         const previous = pendingDeltas[pendingDeltas.length - 1]
@@ -289,7 +287,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
           else if (last.delta.type === "thinking_delta" && next.delta.type === "thinking_delta") last.delta.thinking += next.delta.thinking
           else if (last.delta.type === "input_json_delta" && next.delta.type === "input_json_delta") last.delta.partial_json += next.delta.partial_json
         } else pendingDeltas.push(message)
-        deltaFrame ??= requestAnimationFrame(flushDeltas)
+        if (batchDeltas) deltaFrame ??= requestAnimationFrame(flushDeltas)
         return
       }
       flushDeltas()
@@ -397,7 +395,39 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       }
     }
 
+    const flushReplay = () => {
+      if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
+      replayFrame = undefined
+      const queued = replayQueue
+      replayQueue = null
+      if (!queued || !isCurrent()) return
+      for (const item of queued) processEnvelope(item, false)
+      flushDeltas()
+    }
+
+    socket.onmessage = (event) => {
+      if (!isCurrent()) return
+      let envelope: Envelope
+      try {
+        envelope = JSON.parse(String(event.data)) as Envelope
+      } catch {
+        return
+      }
+      if (envelope.kind === "attached") {
+        if (envelope.mode) modeRef.current = envelope.mode
+        replayQueue = []
+        replayFrame ??= requestAnimationFrame(flushReplay)
+        return
+      }
+      if (replayQueue) {
+        replayQueue.push(envelope)
+        return
+      }
+      processEnvelope(envelope, true)
+    }
+
     socket.onclose = (event) => {
+      flushReplay()
       clearInitializationTimer()
       if (isCurrent()) failSends()
       if (isCurrent() && event.code === 4000) {
@@ -551,6 +581,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         pending.reject(new Error("Noa disconnected before the request completed."))
       }
       requestsRef.current.clear()
+      if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
+      replayQueue = null
       if (deltaFrame !== undefined) cancelAnimationFrame(deltaFrame)
       pendingDeltas = []
       clearInitializationTimer()

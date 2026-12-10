@@ -410,10 +410,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     return undefined
   }, [segments])
   const mountedAtRef = useRef(Date.now())
+  const settledTurnIds = useRef(new Set<string>())
+  const justSentLatest = lastUserSegment?.role === "user" && !!lastUserSegment.sentAt && Date.now() - lastUserSegment.sentAt < 3000
+  const isHydratingMount = !justSentLatest && Date.now() - mountedAtRef.current < 800
   const settledReplySignatureRef = useRef<string | undefined>(undefined)
-  if (waitingForReply && Date.now() - mountedAtRef.current < 400) {
-    const justSent = lastUserSegment?.role === "user" && !!lastUserSegment.sentAt && Date.now() - lastUserSegment.sentAt < 3000
-    if (!justSent) settledReplySignatureRef.current = replySignature
+  if (waitingForReply && isHydratingMount) {
+    settledReplySignatureRef.current = replySignature
   }
   const typingSettled = waitingForReply && settledReplySignatureRef.current === replySignature
   const typingRevealed = waitingForReply && (typingSettled || typingRevealedAt === replySignature)
@@ -630,7 +632,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
       if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
       if (!workingEl) workingOrigin.current = undefined
-      if (!isReducedMotion() && wasPending) {
+      if (!isReducedMotion() && wasPending && !isHydratingMount) {
         if (pendingReceive.current) {
           window.clearTimeout(pendingReceive.current.timer)
           for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
@@ -920,7 +922,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <PersonalReply
           segment={segment}
           live={live}
-          paceNew={wasPendingReplies.current.has(segment.id)}
+          paceNew={!isHydratingMount && wasPendingReplies.current.has(segment.id)}
           interrupted={interrupted}
           sources={sources}
           onOpenThread={onOpenThread}
@@ -984,10 +986,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
           {visibleRows.map((row) => {
             const at = timeDividers?.get(row.segment.id)
+            if (isHydratingMount) settledTurnIds.current.add(row.segment.id)
+            const settledTurn = settledTurnIds.current.has(row.segment.id)
             return (
               <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn}>
                 <ErrorBoundary resetKey={row.segment.id}>
-                  <div className="noa-turn-item noa-virtual-turn">
+                  <div className="noa-turn-item noa-virtual-turn" {...(settledTurn ? { "data-settled": "" } : undefined)}>
                     {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-[12px] leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
                     {renderSegment(row.segment, row.index)}
                   </div>
@@ -998,7 +1002,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
-        {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} /></div>}
+        {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
@@ -2129,14 +2133,22 @@ const TOOL_GLYPH_MIN_DWELL_MS = 450
 // The typing bubble waits for the sent message to settle, so the reply side reads as a response rather than an echo.
 const TYPING_REVEAL_DELAY_MS = 400
 
-function PersonalTypingBubble({ activity }: { activity?: PersonalTypingActivity }) {
+function PersonalTypingBubble({ activity, settled = false }: { activity?: PersonalTypingActivity; settled?: boolean }) {
   const target = activity ?? DEFAULT_PERSONAL_ACTIVITY
-  const [shown, setShown] = useState<PersonalTypingActivity>(DEFAULT_PERSONAL_ACTIVITY)
-  const shownAt = useRef(0)
+  const [shown, setShown] = useState<PersonalTypingActivity>(() => (settled ? target : DEFAULT_PERSONAL_ACTIVITY))
+  const shownAt = useRef(settled ? Date.now() : 0)
+  // Only the first activity after a settled (hydrated) mount skips the entry delay; later tool switches pace normally.
+  const skipFirstDelay = useRef(settled)
 
   useEffect(() => {
     if (target.glyph === shown.glyph) {
       if (target.label !== shown.label) setShown(target)
+      return
+    }
+    if (skipFirstDelay.current && shown.glyph === DEFAULT_PERSONAL_ACTIVITY.glyph) {
+      skipFirstDelay.current = false
+      shownAt.current = Date.now()
+      setShown(target)
       return
     }
     const enteringTool = shown.glyph === DEFAULT_PERSONAL_ACTIVITY.glyph && target.glyph !== DEFAULT_PERSONAL_ACTIVITY.glyph
@@ -2171,8 +2183,8 @@ function PersonalTypingBubble({ activity }: { activity?: PersonalTypingActivity 
   </div>
 }
 
-export function Working({ personalMode = false, activity }: { personalMode?: boolean; activity?: PersonalTypingActivity } = {}) {
-  if (personalMode) return <PersonalTypingBubble activity={activity} />
+export function Working({ personalMode = false, activity, settled = false }: { personalMode?: boolean; activity?: PersonalTypingActivity; settled?: boolean } = {}) {
+  if (personalMode) return <PersonalTypingBubble activity={activity} settled={settled} />
   // Sits outside the turn items, so it carries the conversation typeface itself to match the rows above.
   return <div
     className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)]"

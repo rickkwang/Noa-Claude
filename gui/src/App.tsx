@@ -2103,7 +2103,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onCompactView={appMode === "personal" ? compactView : undefined}
                   onOpenFile={openFile}
                   turns={state.turns}
-                  busy={state.busy}
+                  busy={state.busy || (Boolean(state.hydratedFromCache) && (sessionsByProject[session.cwd]?.some((item) => item.id === activeId && item.status === "running") ?? false))}
                   activePromptId={state.activePromptId}
                   result={state.result}
                   readingWidth={readingWidth}
