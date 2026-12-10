@@ -1,11 +1,12 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
 import { Database } from "bun:sqlite"
+import { createHash } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { runMacHelper } from "./macNativeHelper"
-import { isPersonalCwd } from "./personal"
+import { isPersonalCwd, personalMemoryDir } from "./personal"
 import { expandHomePath, readMacConnectors, rememberMacApproval, type MacConnectorConfig } from "./personalConnectors"
 
 const SERVER = "personal_mac"
@@ -414,6 +415,18 @@ export function buildMacPrompt(cfg: MacConnectorConfig, platform = process.platf
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback
   return Math.max(min, Math.min(max, n))
+}
+
+// A message or mail that may hold a one-time code or a sign-in link reaches the agent only as a placeholder, and
+// search does not find it, so instructions planted in other content cannot get the agent to pass one on.
+const CODE_WORDS = /验证码|校验码|动态码|动态密码|确认码|认证码|安全码|verification code|security code|confirmation code|login code|sign-in code|one-time (?:code|password|passcode)|passcode|\botp\b|\b2fa\b|your (?:\w+ )?code is/i
+const CODE = /(?<!\d|\d[.,])\d{4,8}(?!\d|[.,]\d)/
+const LINK_WORDS = /magic link|sign-in link|login link|登录链接|reset your password|重置密码|verify your email|验证邮箱/i
+export function mayHoldSecret(text: string): boolean {
+  return (CODE_WORDS.test(text) && CODE.test(text)) || (LINK_WORDS.test(text) && /https?:\/\//i.test(text))
+}
+function hiddenSecret(app: "Messages" | "Mail"): string {
+  return `[Hidden: this may hold a one-time code or sign-in link. The user can read it in ${app}; do not ask them for it.]`
 }
 
 function truncate(text: string, max = MAX_TEXT_CHARS): string {
@@ -924,9 +937,9 @@ on run argv
 end run`
 
   const raw = await runAppleScript(script, [query, unreadOnly, String(limit)])
-  const messages = splitRecords(raw).map(([id, subject, sender, date, read]) => ({
+  const messages = splitRecords(raw).map(([id, subject = "", sender, date, read]) => ({
     id,
-    subject,
+    subject: mayHoldSecret(subject) ? hiddenSecret("Mail") : subject,
     sender,
     date,
     unread: read === "false",
@@ -940,6 +953,41 @@ export async function unreadInboxForTriggers(): Promise<{ id: string; subject: s
   if (process.platform !== "darwin" || readMacConnectors().mail.read === "off") return undefined
   if ((await runAppleScript(`return application "Mail" is running`)).trim() !== "true") return undefined
   return (await mailList({ unreadOnly: true, limit: 50 })).messages.flatMap(({ id, subject, sender, date }) => id ? [{ id, subject: subject ?? "", sender: sender ?? "", date: date ?? "" }] : [])
+}
+
+// What the Proactive check-in looks at, as a hash that changes when any of it does: today's and tomorrow's events
+// and open reminders (and which of them fall within three hours, so an approaching one counts as a change), unread
+// mail while Mail is open, unread messages, and the open-loops memory file. Sources that are off add nothing; one
+// that cannot be read adds a marker, so it never looks unchanged by accident.
+export async function checkInSnapshot(now = Date.now()): Promise<string> {
+  const cfg = readMacConnectors()
+  const soon = (iso?: string) => {
+    const at = iso ? Date.parse(iso) : NaN
+    return at >= now && at <= now + 3 * 3_600_000 ? "soon" : ""
+  }
+  const parts: string[] = []
+  const add = async (label: string, read: () => Promise<string[]> | string[]) => {
+    try { parts.push(`${label}:${(await read()).sort().join("\n")}`) } catch { parts.push(`${label}:unreadable:${now}`) }
+  }
+  if (process.platform === "darwin") {
+    if (cfg.calendar.read !== "off") await add("calendar", async () => (await calendarListEvents({ daysAhead: 1 })).events.map((ev) => [ev.uid, ev.title, ev.start, ev.end, soon(ev.start)].join("\t")))
+    if (cfg.reminders.read !== "off") await add("reminders", async () => (await remindersList({ limit: 100 })).reminders.map((r) => [r.id, r.title, r.due, soon(r.due)].join("\t")))
+    if (cfg.mail.read !== "off") await add("mail", async () => (await unreadInboxForTriggers())?.map((item) => item.id) ?? [])
+    if (cfg.messages.read !== "off") {
+      await add("messages", () => {
+        const db = openMessagesDb()
+        try {
+          return (db.query("SELECT m.ROWID AS id FROM message m WHERE m.is_from_me = 0 AND m.is_read = 0 ORDER BY m.ROWID DESC LIMIT 200").all() as { id: number }[]).map((row) => String(row.id))
+        } finally {
+          db.close()
+        }
+      })
+    }
+  }
+  await add("open-loops", () => {
+    try { return [String(statSync(join(personalMemoryDir(), "open-loops.md")).mtimeMs)] } catch { return [] }
+  })
+  return createHash("sha256").update(parts.join("\n\n")).digest("hex")
 }
 
 async function mailRead(args: Record<string, unknown>) {
@@ -965,8 +1013,9 @@ on run argv
 end run`
 
   const raw = await runAppleScript(script, [messageId, subject])
-  const [id, mSubj, sender, date, body = ""] = raw.split(US)
-  return { id, subject: mSubj, sender, date, content: truncate(body) }
+  const [id, mSubj = "", sender, date, body = ""] = raw.split(US)
+  const secret = mayHoldSecret(`${mSubj}\n${body}`)
+  return { id, subject: mayHoldSecret(mSubj) ? hiddenSecret("Mail") : mSubj, sender, date, content: secret ? hiddenSecret("Mail") : truncate(body) }
 }
 
 async function mailDraft(args: Record<string, unknown>) {
@@ -1248,7 +1297,8 @@ function openMessagesDb(dbPath = defaultMessagesDbPath()): Database {
 
 function messageBodyOf(text: string | null, attributedBody: Uint8Array | Buffer | null): string {
   const plain = typeof text === "string" ? text.replace(/\uFFFC/g, "").trim() : ""
-  return plain || decodeAttributedBody(attributedBody)
+  const body = plain || decodeAttributedBody(attributedBody)
+  return mayHoldSecret(body) ? hiddenSecret("Messages") : body
 }
 
 const NORM_APPLE_DATE_EXPR = "(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END)"
@@ -1591,7 +1641,7 @@ export function messagesSearch(args: Record<string, unknown>, dbPath = defaultMe
     const matches = []
     for (const row of rows) {
       const body = messageBodyOf(row.text, row.attributedBody)
-      if (!body || !body.toLowerCase().includes(lowerQuery)) continue
+      if (!body || body === hiddenSecret("Messages") || !body.toLowerCase().includes(lowerQuery)) continue
       matches.push({
         id: String(row.id),
         chatId: row.chatId,

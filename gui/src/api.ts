@@ -370,6 +370,10 @@ export interface PersonalUpdate {
   // Set on a run's "waiting for you" notice; resolved once the run stops waiting.
   waiting?: boolean
   resolved?: boolean
+  // Options the user can pick with one click, the one the agent recommends, and the one the user picked.
+  choices?: string[]
+  recommended?: number
+  answer?: string
 }
 
 export interface PersonalUpdatesState {
@@ -390,5 +394,6 @@ export const fetchPersonalConnectors = () => apiFetch<PersonalConnectorsState>("
 export const updatePersonalConnectors = (request: PersonalConnectorsRequest) => apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request))
 export const fetchPersonalUpdates = (limit = 200) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
 export const markPersonalUpdatesSeen = (at?: number) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "mark-seen", ...(at !== undefined && { at }) }))
+export const answerPersonalUpdate = (id: string, choice: string) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "answer", id, choice }), "Could not send your choice")
 export const fetchQuietHours = () => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours")
 export const updateQuietHours = (patch: Partial<Pick<QuietHoursState, "enabled" | "start" | "end">>) => apiFetch<QuietHoursState>("/api/personal/quiet-hours", jsonInit(patch))

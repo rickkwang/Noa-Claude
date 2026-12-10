@@ -81,6 +81,8 @@ type PersonalState = {
   provider?: string
   lastSeenUpdatesAt?: number
   quietHours?: QuietHoursConfig
+  // The option the user picked on a Briefings entry that offered choices, by entry id.
+  briefingAnswers?: Record<string, string>
 }
 
 function readPersonalState(): PersonalState {
@@ -360,6 +362,9 @@ export interface PersonalUpdate {
   waiting?: boolean
   message: string
   at: number
+  // Options the user can pick with one click, and which one the agent recommends.
+  choices?: string[]
+  recommended?: number
 }
 
 const UPDATES_KEEP = 500
@@ -405,6 +410,20 @@ export function personalUpdatesState(limit = 200): { updates: PersonalUpdate[]; 
   const lastSeenAt = typeof rawSeen === "number" && Number.isFinite(rawSeen) ? rawSeen : 0
   const unreadCount = updates.filter((item) => item.at > lastSeenAt).length
   return { updates, lastSeenAt, unreadCount }
+}
+
+const ANSWERS_KEEP = 200
+
+export function personalBriefingAnswers(): Record<string, string> {
+  const answers = readPersonalState().briefingAnswers
+  return answers && typeof answers === "object" && !Array.isArray(answers) ? answers : {}
+}
+
+export function savePersonalBriefingAnswer(id: string, choice: string): void {
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const entries = Object.entries({ ...personalBriefingAnswers(), [id]: choice })
+  writePersonalState({ ...state, briefingAnswers: Object.fromEntries(entries.slice(-ANSWERS_KEEP)) })
 }
 
 export function markPersonalUpdatesSeen(at = Date.now()): void {

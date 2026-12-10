@@ -10,6 +10,8 @@ interface BriefingsPageProps {
   avatar?: ReactNode
   onOpenThread: (sessionId: string) => void
   onFollowUp: (update: PersonalUpdate) => void
+  // Sends the picked option to the chat that posted the entry; rejects with a message to show.
+  onChoose: (update: PersonalUpdate, choice: string) => Promise<void>
   onNewChat: () => void
 }
 
@@ -43,9 +45,20 @@ export function BriefingsPage({
   avatar,
   onOpenThread,
   onFollowUp,
+  onChoose,
   onNewChat,
 }: BriefingsPageProps) {
   const [showAll, setShowAll] = useState(false)
+  const [choosing, setChoosing] = useState<string>()
+  const [choiceErrors, setChoiceErrors] = useState<Record<string, string>>({})
+  const choose = (update: PersonalUpdate, choice: string) => {
+    if (choosing) return
+    setChoosing(update.id)
+    setChoiceErrors(({ [update.id]: _, ...rest }) => rest)
+    onChoose(update, choice)
+      .catch((error: unknown) => setChoiceErrors((errors) => ({ ...errors, [update.id]: error instanceof Error ? error.message : String(error) })))
+      .finally(() => setChoosing(undefined))
+  }
   const scrollerRef = useRef<HTMLDivElement>(null)
   // Follow new briefings only while the reader is already at the bottom, so a background refresh never yanks them away from older entries.
   const stuckRef = useRef(true)
@@ -158,6 +171,28 @@ export function BriefingsPage({
                           Follow up
                         </button>
                       </div>
+
+                      {update.choices && (update.answer !== undefined ? (
+                        <div className="pl-[15px] text-caption text-[var(--text-tertiary)]">You chose: {update.answer}</div>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap gap-2">
+                            {update.choices.map((choice, choiceIndex) => (
+                              <button
+                                key={choice}
+                                type="button"
+                                disabled={!!choosing}
+                                onClick={() => choose(update, choice)}
+                                className="noa-press cursor-pointer rounded-full border border-[var(--border-default)] bg-transparent px-3 py-1 text-left text-body text-[var(--text-primary)] hover:bg-[var(--fill-hover)] disabled:cursor-default disabled:opacity-60"
+                              >
+                                {choice}
+                                {choiceIndex === update.recommended && <span className="ml-1.5 text-caption text-[var(--text-tertiary)]">Recommended</span>}
+                              </button>
+                            ))}
+                          </div>
+                          {choiceErrors[update.id] && <div className="pl-[15px] text-caption text-[var(--text-danger)]">{choiceErrors[update.id]}</div>}
+                        </div>
+                      ))}
                     </article>
                   </div>
                 )

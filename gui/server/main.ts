@@ -11,7 +11,7 @@ import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
 import { initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
-import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
+import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, sendToSession, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
 import { attachHostBridge, detachHostBridge, hostBridgeMessage, type HostBridgeSocketData } from "./hostBridge"
@@ -21,7 +21,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent, flushPersonalUpdates } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalDir, personalQuietHoursState, personalUpdatesState, setPersonalQuietHours, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalDir, personalQuietHoursState, personalUpdatesState, savePersonalBriefingAnswer, setPersonalQuietHours, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -161,13 +161,19 @@ cwdRoutes["/terminal"] = {
   },
 }
 
+// Briefings entries whose picked choice is still being handed to their chat.
+const answeringBriefings = new Set<string>()
+
 // A waiting briefing is resolved once its run no longer waits or the same run has posted since; resolved ones never count as unread.
 function briefingsState(limit?: number) {
   const state = personalUpdatesState(limit)
   const waiting = new Set(listAgentRuns().filter((run) => run.waiting && run.sessionId).map((run) => run.sessionId))
   const latest = new Map(state.updates.map((update) => [update.sessionId, update.id]))
-  const updates = state.updates.map((update): PersonalUpdate & { resolved?: boolean } =>
-    update.waiting ? { ...update, resolved: !waiting.has(update.sessionId) || latest.get(update.sessionId) !== update.id } : update)
+  const answers = personalBriefingAnswers()
+  const updates = state.updates.map((update): PersonalUpdate & { resolved?: boolean; answer?: string } =>
+    update.waiting ? { ...update, resolved: !waiting.has(update.sessionId) || latest.get(update.sessionId) !== update.id }
+      : answers[update.id] !== undefined ? { ...update, answer: answers[update.id], resolved: true }
+        : update)
   return { ...state, updates, unreadCount: updates.filter((update) => update.at > state.lastSeenAt && !update.resolved).length }
 }
 
@@ -422,7 +428,23 @@ Bun.serve<BridgeSocketData>({
         return json(briefingsState(Math.min(500, Math.max(1, limit))))
       }
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
-      const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown } | null
+      const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown; id?: unknown; choice?: unknown } | null
+      // A pick on an entry's choices goes to the chat that posted it, as the user's own message.
+      if (body?.action === "answer") {
+        const update = listPersonalUpdates(500).find((item) => item.id === body.id)
+        if (!update?.choices || typeof body.choice !== "string" || !update.choices.includes(body.choice)) return json({ error: "This choice is no longer available." }, 404)
+        if (personalBriefingAnswers()[update.id] !== undefined || answeringBriefings.has(update.id)) return json({ error: "This was already answered." }, 409)
+        answeringBriefings.add(update.id)
+        try {
+          await sendToSession({ cwd: personalDir(), sessionId: update.sessionId }, body.choice, REPO_ROOT)
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : String(error) }, 500)
+        } finally {
+          answeringBriefings.delete(update.id)
+        }
+        savePersonalBriefingAnswer(update.id, body.choice)
+        return json(briefingsState())
+      }
       if (body?.action !== "mark-seen") return json({ error: "Expected action: mark-seen" }, 400)
       markPersonalUpdatesSeen(typeof body.at === "number" && Number.isFinite(body.at) ? body.at : Date.now())
       markPersonalSchedulesSeen()

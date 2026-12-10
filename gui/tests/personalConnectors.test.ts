@@ -591,6 +591,15 @@ describe("personalConnectors & personalMac", () => {
     expect(searchSentInGroup.count).toBe(1)
     expect(searchSentInGroup.matches[0]).toMatchObject({ fromMe: true, chatId: "iMessage;+;chat99" })
 
+    // A message that may hold a one-time code reaches the agent only as a placeholder, and search does not find it.
+    const dbOtp = new Database(dbPath)
+    dbOtp.query("INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me) VALUES (50, 'm50', '【银行】您的验证码为 482913，5分钟内有效', 2, ?, 0)").run(t3 + 500_000_000)
+    dbOtp.query("INSERT INTO chat_message_join VALUES (2, 50, ?)").run(t3 + 500_000_000)
+    dbOtp.close()
+    expect(messagesRead({ chatId: "iMessage;+;chat99" }, dbPath).messages.find((m) => m.id === "50")?.text).toMatch(/^\[Hidden: /)
+    expect(messagesSearch({ query: "482913" }, dbPath).count).toBe(0)
+    expect(messagesSearch({ query: "hidden" }, dbPath).count).toBe(0)
+
     // System events (item_type != 0) are filtered out; retracted & app-card messages are annotated.
     const db2 = new Database(dbPath)
     db2.query("INSERT INTO message (ROWID, guid, text, attributedBody, handle_id, date, is_from_me, item_type) VALUES (6, 'm6', NULL, NULL, 1, ?, 0, 1)").run(t3 + 2_000_000_000)

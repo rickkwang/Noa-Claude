@@ -24,6 +24,7 @@ import {
   messageCoordinator,
   fetchPersonalUpdates,
   markPersonalUpdatesSeen,
+  answerPersonalUpdate,
   setThreadReminder,
   setThreadResolved,
   type PersonalUpdate,
@@ -1089,6 +1090,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       newSession(personalProject.path)
       setPrefill({ text: `Following up on "${update.title}":\n${quoted}\n\n`, key: Date.now() })
     }
+  })
+  // A picked option goes to the chat that posted the briefing, which then opens so its work and approvals are in view.
+  const choosePersonalUpdate = useEvent(async (update: PersonalUpdate, choice: string) => {
+    const data = await answerPersonalUpdate(update.id, choice)
+    setPersonalUpdates(data.updates)
+    setPersonalUnreadCount(data.unreadCount)
+    openPersonalRelayedThread(update.sessionId)
   })
   const summarizePersonalUpdates = useEvent((items: PersonalUpdate[]) => {
     if (!personalProject || !items.length) return
@@ -2577,6 +2585,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 avatar={<AgentAvatar {...avatar} clip="idle" visible={!profileOpen} onOpen={() => { setPage(undefined); setProfile("open") }} />}
                 onOpenThread={openPersonalRelayedThread}
                 onFollowUp={followUpPersonalUpdate}
+                onChoose={choosePersonalUpdate}
                 onNewChat={() => { if (personalProject) { setPage(undefined); newSession(personalProject.path) } }}
               />
             </ErrorBoundary>

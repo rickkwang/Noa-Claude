@@ -2123,6 +2123,7 @@ function personalTypingActivity(segments: Segment[], pending: Set<string>): Pers
       if (block.kind === "tool" && block.status === "running") {
         return personalActivityForTool(block.name)
       }
+      if (block.kind === "retry" && !block.done) return { glyph: "⏳", label: "Busy, retrying" }
     }
   }
   return DEFAULT_PERSONAL_ACTIVITY

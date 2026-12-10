@@ -10,7 +10,7 @@ import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSe
 import { isInQuietHours, isPersonalCwd, personalDir } from "./personal"
 import { flushPersonalUpdates, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
-import { unreadInboxForTriggers } from "./personalMac"
+import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
 
 export type Frequency =
@@ -53,9 +53,11 @@ interface ScheduleTask {
   mailSeen?: string[]
   // Personal web origins approved for this scheduled task (e.g. "https://apnews.com").
   allowedSites?: string[]
+  // Proactive check-in: the hash of what its last full run looked at (see fireCheckIn).
+  checkInSnapshot?: string
 }
 
-export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "allowedSites"> {
+export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "allowedSites" | "checkInSnapshot"> {
   runs?: ScheduleRun[]
   cron: string
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
@@ -181,7 +183,7 @@ function summaryOf(frequency: Frequency, cron: string): string {
 function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
-  const { mailSeen: _, allowedSites: __, ...shown } = task
+  const { mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
   return { ...shown, runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
@@ -440,6 +442,35 @@ async function checkMail() {
   for (const [id, mail] of fired) void fire(id, false, mail).catch(() => {})
 }
 
+// A due Proactive check-in runs the model only when something it looks at changed since its last full run, or that
+// run did not succeed, or no full run happened yet today; otherwise the firing is recorded as skipped.
+let checkingIn = false
+async function fireCheckIn(id: string) {
+  if (checkingIn) return
+  checkingIn = true
+  try {
+    const snapshot = await checkInSnapshot()
+    const skip = withScheduleLock(() => {
+      const tasks = readStore()
+      const task = tasks.find((t) => t.id === id)
+      const due = task?.enabled && dueAt(task)
+      if (!task || !due || due > Date.now()) return true
+      const last = task.runs?.find((run) => run.state !== "skipped")
+      const now = Date.now()
+      if (task.checkInSnapshot === snapshot && last?.state === "succeeded" && new Date(last.startedAt).toDateString() === new Date(now).toDateString()) {
+        const run: StoredRun = { id: crypto.randomUUID(), trigger: "schedule", startedAt: now, finishedAt: now, state: "skipped", note: "Nothing changed since the last check." }
+        writeStore(tasks.map((t) => t === task ? { ...t, lastFiredAt: now, runs: withRun(t, run) } : t))
+        return true
+      }
+      writeStore(tasks.map((t) => t === task ? { ...t, checkInSnapshot: snapshot } : t))
+      return false
+    })
+    if (!skip) await fire(id, false)
+  } finally {
+    checkingIn = false
+  }
+}
+
 // `allowed` says whether a folder is a listed project that still exists.
 export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   cliRoot = root
@@ -459,7 +490,7 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
       if (!task.enabled) continue
       if (quiet && isPersonalCwd(task.cwd)) continue
       const next = dueAt(task)
-      if (next !== undefined && next <= now) void fire(task.id, false).catch(() => {})
+      if (next !== undefined && next <= now) void (task.id === PROACTIVE_TASK_ID ? fireCheckIn(task.id) : fire(task.id, false)).catch(() => {})
     }
     if (!quiet && now - lastMailCheck >= MAIL_CHECK_MS && tasks.some((task) => task.enabled && task.frequency.kind === "mail")) {
       lastMailCheck = now
@@ -715,7 +746,7 @@ runHooks.tools = (sessionId) => {
 const PROACTIVE_TASK_ID = "personal-proactive-check-in"
 const PROACTIVE_PROMPT = `Proactive check-in. Nobody asked a question: look for anything the user would want to know now, and stay quiet otherwise.
 
-1. Orient: read the user's memory for their current focus, commitments and preferences; list recent Personal chats with \`search_chats\` (no query) for open threads and promised follow-ups; check today's and tomorrow's calendar and reminders, and recent unread mail and messages, through the connectors that are on.
+1. Orient: read the user's memory for their current focus, commitments and preferences, starting with the open loops in \`memory/open-loops.md\`; list recent Personal chats with \`search_chats\` (no query) for open threads and promised follow-ups; check today's and tomorrow's calendar and reminders, and recent unread mail and messages, through the connectors that are on.
 2. Look for things like: a deadline or event coming up that they seem unprepared for, a reply or result they were waiting on that has arrived, a follow-up that is now due, a clash between commitments, or a meaningful development on something they are actively working on.
 3. Send at most one message with \`send_to_user\`, only when it is important enough that they should know now and they don't already know it (check the recent Briefings context and the previous run so you never repeat yourself). Say what happened, why it matters to them, and a suggested next step.
 4. Do not act on anything: don't create or change events, reminders, notes, mail, messages or scheduled tasks, and don't turn this check-in off. Suggest instead.
