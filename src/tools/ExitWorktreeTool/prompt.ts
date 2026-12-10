@@ -13,8 +13,7 @@ If called outside an EnterWorktree session, the tool is a **no-op**: it reports 
 
 ## When to Use
 
-- The user explicitly asks to "exit the worktree", "leave the worktree", "go back", or otherwise end the worktree session
-- Do NOT call this proactively — only when the user asks
+- Only when the user asks to end the worktree session ("exit the worktree", "leave the worktree", "go back")
 
 ## Parameters
 

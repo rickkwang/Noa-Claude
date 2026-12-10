@@ -12,7 +12,7 @@ After every GUI change, restart the Noa Agent desktop app (`gui/`) so the update
 
 Do not use `open_application` with "Electron" to show the Noa GUI window. It can resolve to the default Electron demo app of another project, so the wrong window comes up.
 
-**Why:** `bun run desktop` launches the stock Electron binary from `node_modules`, whose bundle id is the default `com.github.Electron` (the packaged app uses `com.noa.agent`), so name-based lookup is ambiguous. The user had to correct this repeatedly.
+**Why:** `bun run desktop` launches the stock Electron binary from `node_modules`, whose bundle id is the default `com.github.Electron` (the packaged app uses `com.noa.agent`), so name-based lookup is ambiguous.
 
 **How to apply:** Get the PID with `pgrep -f 'gui/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'` (the main process), then run `osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is <PID>) to true'`, then take the screenshot. Don't click or type in windows that aren't Noa's.
 
