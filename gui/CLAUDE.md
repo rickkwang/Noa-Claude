@@ -33,4 +33,4 @@ Do not use `open_application` with "Electron" to show the Noa GUI window. It can
 
 它的风格偏克制：行内状态用 footnote 字号的纯文字，不用强调色。会话出错（启动失败、断连）用一张浅底卡片（`rounded-card bg-alpha-1`）：一句标题、最多一句原因、右侧操作按钮。（2026-11-28 解包核实。）
 
-借鉴时只取视觉度量，见上一节；注释里不写参照来源，见根目录 CLAUDE.md 的 Conventions。
+借鉴时只取视觉度量，见上一节；注释里不写参照来源，见根目录 CLAUDE.md 中关于注释与标识符的那条规则。
