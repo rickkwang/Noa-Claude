@@ -20,7 +20,7 @@ const BLINK_DELAY = 500
  */
 export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: RefObject<HTMLTextAreaElement | null>; value: string; disabled?: boolean }) {
   const caretRef = useRef<HTMLDivElement>(null)
-  const state = useRef<{ mirror?: HTMLDivElement; signature?: string; last?: { x: number; y: number }; frame?: number; blink?: number; trailAt: number; reduced: boolean }>({ trailAt: 0, reduced: false })
+  const state = useRef<{ mirror?: HTMLDivElement; signature?: string; measureKey?: string; last?: { x: number; y: number }; frame?: number; blink?: number; trailAt: number; reduced: boolean }>({ trailAt: 0, reduced: false })
 
   const syncMirrorStyle = (textarea: HTMLTextAreaElement) => {
     const s = state.current
@@ -50,15 +50,21 @@ export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: R
       caret.dataset.blink = "false"
       window.clearTimeout(s.blink)
       s.last = undefined
+      s.measureKey = undefined
     }
     if (!document.hasFocus() || document.activeElement !== textarea || textarea.readOnly || textarea.disabled || textarea.selectionStart !== textarea.selectionEnd) return hide()
+
+    const text = textarea.value
+    const position = textarea.selectionStart
+    // Short-circuit duplicate selectionchange rAF passes when value, cursor, scroll, and width are unchanged.
+    const measureKey = `${position}:${textarea.scrollLeft}:${textarea.scrollTop}:${textarea.clientWidth}:${text}`
+    if (s.measureKey === measureKey) return
+    s.measureKey = measureKey
 
     const mirror = s.mirror ?? syncMirrorStyle(textarea)
     // Measure the character after the caret, which puts the caret at the start of a
     // soft-wrapped line as the native one is. Before a newline or at the end there is no
     // such box (an empty line has none at all), so a zero-width space stands in for it.
-    const text = textarea.value
-    const position = textarea.selectionStart
     const stand = position === text.length || text[position] === "\n"
     mirror.textContent = stand ? `${text.slice(0, position)}​${text.slice(position)}` : text
     const range = document.createRange()
@@ -118,7 +124,7 @@ export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: R
     s.reduced = motion.matches
     const onMotion = () => { s.reduced = motion.matches }
     let resizeRaf = 0
-    const resync = () => { syncMirrorStyle(textarea); schedule() }
+    const resync = () => { s.measureKey = undefined; syncMirrorStyle(textarea); schedule() }
     const onResize = () => {
       if (document.activeElement !== textarea) return
       if (!resizeRaf) resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; resync() })

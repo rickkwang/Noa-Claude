@@ -17,14 +17,25 @@ const MAX_SESSION_SUMMARIES = 200
 const SYSTEM_WRAPPER = /^<(local-command-|command-|system-reminder|task-notification)/
 const INTERRUPT_MARKER = /^\[Request interrupted by user(?:\s+for tool use)?\]$/
 
+interface StepState {
+  steps: Map<string, { subject: string; status: string }>
+  pending: Map<string, any>
+}
+
 interface SessionSummaryCacheEntry {
   size: number
   mtimeMs: number
+  nextOffset: number
   createdAt: number
   owner?: string
+  first?: string
+  customTitle?: string
+  aiTitle?: string
+  lastPrompt?: string
   title?: string
   summary?: string
   progress?: string
+  stepState: StepState
   lastPromptId?: string
   pr?: SessionPullRequest
   forkedFrom?: string
@@ -232,6 +243,42 @@ function* scanEntries(file: string, offset = 0): Generator<Entry> {
 
 function readEntries(file: string): Entry[] { return [...scanEntries(file)] }
 
+// Read complete newline-terminated JSONL entries starting at a byte offset, returning the next byte offset after the last newline.
+// Any trailing non-newline JSON line is returned separately so incremental counters/state never double-apply it.
+function readEntriesSince(file: string, offset = 0): { entries: Entry[]; nextOffset: number; trailing?: Entry } {
+  const fd = openSync(file, "r")
+  const buffer = Buffer.alloc(64 * 1024)
+  let chunks: Buffer[] = []
+  let position = offset
+  let nextOffset = offset
+  const entries: Entry[] = []
+  let trailing: Entry | undefined
+  const parseBuffer = (buf: Buffer): Entry | undefined => {
+    if (!buf.length) return undefined
+    try { return JSON.parse(buf.toString("utf8")) as Entry } catch { return undefined /* Partial or invalid record. */ }
+  }
+  try {
+    let size: number
+    while ((size = readSync(fd, buffer, 0, buffer.length, position)) > 0) {
+      const slice = Buffer.from(buffer.subarray(0, size))
+      let start = 0
+      let nl: number
+      while ((nl = slice.indexOf(0x0a, start)) !== -1) {
+        const part = slice.subarray(start, nl)
+        const parsed = parseBuffer(chunks.length ? Buffer.concat([...chunks, part]) : part)
+        if (parsed) entries.push(parsed)
+        chunks = []
+        nextOffset = position + nl + 1
+        start = nl + 1
+      }
+      if (start < size) chunks.push(slice.subarray(start))
+      position += size
+    }
+    if (chunks.length) trailing = parseBuffer(Buffer.concat(chunks))
+  } finally { closeSync(fd) }
+  return { entries, nextOffset, trailing }
+}
+
 function entryTime(entry: Entry): number | undefined {
   const time = entry.timestamp ? Date.parse(entry.timestamp) : NaN
   return Number.isFinite(time) ? time : undefined
@@ -288,17 +335,11 @@ function userText(entry: Entry): string | null {
  * session on each poll, so the cache holds them all: an entry is a path and three numbers.
  */
 const TURN_COUNT_CACHE_MAX = 4096
-const turnCountCache = new Map<string, { size: number; mtimeMs: number; count: number }>()
+const turnCountCache = new Map<string, { size: number; mtimeMs: number; nextOffset: number; count: number; trailingCount: number }>()
 
-export function countUserTurns(cwd: string, id: string): number {
-  if (!SESSION_ID.test(id)) return 0
-  const file = transcriptPath(cwd, id)
-  if (!existsSync(file)) return 0
-  const info = statSync(file)
-  const cached = turnCountCache.get(file)
-  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.count
+function countUserTurnEntries(entries: Iterable<Entry>): number {
   let count = 0
-  for (const entry of scanEntries(file)) {
+  for (const entry of entries) {
     if (entry.isSidechain) continue
     if (entry.type === "system" && entry.subtype === "local_command" && entry.content?.startsWith("/")) {
       if (!isGuiCommandEntry(entry)) count++
@@ -319,12 +360,26 @@ export function countUserTurns(cwd: string, id: string): number {
     )
       count++
   }
-  turnCountCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, count })
+  return count
+}
+
+export function countUserTurns(cwd: string, id: string): number {
+  if (!SESSION_ID.test(id)) return 0
+  const file = transcriptPath(cwd, id)
+  if (!existsSync(file)) return 0
+  const info = statSync(file)
+  const cached = turnCountCache.get(file)
+  if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.count + cached.trailingCount
+  const incremental = cached && info.size > cached.size && cached.nextOffset <= info.size
+  const { entries, nextOffset, trailing } = readEntriesSince(file, incremental ? cached.nextOffset : 0)
+  const count = (incremental ? cached.count : 0) + countUserTurnEntries(entries)
+  const trailingCount = trailing ? countUserTurnEntries([trailing]) : 0
+  turnCountCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, nextOffset, count, trailingCount })
   if (turnCountCache.size > TURN_COUNT_CACHE_MAX) {
     const oldest = turnCountCache.keys().next().value
     if (oldest !== undefined) turnCountCache.delete(oldest)
   }
-  return count
+  return count + trailingCount
 }
 
 const turnErrorCache = new Map<string, { size: number; mtimeMs: number; promptId: string | undefined; result: { error?: string } }>()
@@ -360,14 +415,15 @@ export function listSessions(cwd: string): SessionSummary[] {
     if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
     if (!cached || cached.size !== file.size || cached.mtimeMs !== file.updatedAt) {
-      const entries = readEntries(file.path)
-      let owner: string | undefined
-      let first: string | null = null
-      let started: number | undefined
-      let forkedFrom: string | undefined
+      const incremental = Boolean(cached && file.size > cached.size && cached.nextOffset <= file.size)
+      const { entries, nextOffset } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0)
+      let owner: string | undefined = incremental ? cached!.owner : undefined
+      let first: string | null = incremental ? (cached!.first ?? null) : null
+      let started: number | undefined = incremental ? cached!.createdAt : undefined
+      let forkedFrom: string | undefined = incremental ? cached!.forkedFrom : undefined
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i]!
-        if (owner === undefined && typeof entry.cwd === "string") owner = entry.cwd
+        if (owner === undefined && typeof entry.cwd === "string") owner = canonicalCwd(entry.cwd)
         if (first === null && !isCommandEntry(entry)) first = userText(entry)
         if (started === undefined && entry.timestamp !== undefined) {
           const t = Date.parse(String(entry.timestamp))
@@ -392,16 +448,32 @@ export function listSessions(cwd: string): SessionSummary[] {
         }
         if (customTitle !== undefined && aiTitle !== undefined && lastPrompt !== undefined && foundLastPromptId) break
       }
+      if (incremental) {
+        if (customTitle === undefined) customTitle = cached!.customTitle
+        if (aiTitle === undefined) aiTitle = cached!.aiTitle
+        if (lastPrompt === undefined) lastPrompt = cached!.lastPrompt
+        if (!foundLastPromptId) lastPromptId = cached!.lastPromptId
+      }
+      const stepState: StepState = incremental ? cached!.stepState : { steps: new Map(), pending: new Map() }
+      const nextSummary = summaryLine(entries) ?? (incremental ? cached!.summary : undefined)
+      const nextProgress = entries.length > 0 ? currentStep(entries, stepState) : (incremental ? cached!.progress : undefined)
+      const nextPr = pullRequest(entries) ?? (incremental ? cached!.pr : undefined)
       cached = {
         size: file.size,
         mtimeMs: file.updatedAt,
+        nextOffset,
         createdAt: started ?? file.birthtimeMs,
-        owner: owner ? canonicalCwd(owner) : undefined,
+        owner,
+        first: first ?? undefined,
+        customTitle,
+        aiTitle,
+        lastPrompt,
         title: customTitle || aiTitle || (lastPrompt ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
-        summary: summaryLine(entries),
-        progress: currentStep(entries),
+        summary: nextSummary,
+        progress: nextProgress,
+        stepState,
         lastPromptId,
-        pr: pullRequest(entries),
+        pr: nextPr,
         forkedFrom,
       }
       cache.set(file.path, cached)
@@ -484,14 +556,15 @@ function summaryLine(entries: Entry[]): string | undefined {
 }
 
 // Replays the main thread's task list: TaskCreate results name each task, TaskUpdate moves it, TodoWrite replaces the list.
-function currentStep(entries: Entry[]): string | undefined {
-  let steps = new Map<string, { subject: string; status: string }>()
-  const pending = new Map<string, any>()
+function currentStep(entries: Entry[], state: StepState = { steps: new Map(), pending: new Map() }): string | undefined {
+  let { steps } = state
+  const { pending } = state
   for (const entry of entries) {
     if (entry.isSidechain || !Array.isArray(entry.message?.content)) continue
     for (const block of entry.message.content as any[]) {
       if (block?.type === "tool_use" && block.name === "TodoWrite" && Array.isArray(block.input?.todos)) {
         steps = new Map(block.input.todos.map((todo: any, index: number) => [String(index), { subject: String(todo.content ?? ""), status: String(todo.status ?? "") }]))
+        state.steps = steps
       } else if (block?.type === "tool_use" && (block.name === "TaskCreate" || block.name === "TaskUpdate")) {
         pending.set(block.id, block)
       } else if (block?.type === "tool_result" && pending.has(block.tool_use_id) && !block.is_error) {

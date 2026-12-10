@@ -389,7 +389,7 @@ body {
   --noa-fade-bottom: 0 !important;
   scroll-padding: 0 !important;
 }
-.noa-sidebar-fade-scope:has(.noa-sidebar-scroll-fade:has(:focus-visible)) .noa-sidebar-toolbar-mask::after {
+.noa-sidebar-fade-scope:has(.noa-sidebar-scroll-fade :focus-visible) .noa-sidebar-toolbar-mask::after {
   --noa-fade-top: 0 !important;
 }
 
@@ -521,17 +521,21 @@ html[data-translucent-sidebar="enabled"] .noa-app-shell::before {
   transition: none;
 }
 /* Docked: the radius matches .noa-content-surface; collapsed it unwinds to flush with the window edge. */
-html[data-translucent-sidebar="enabled"] .noa-app-shell:has([data-sidebar-expanded="true"])::before {
+html[data-translucent-sidebar="enabled"] .noa-app-shell[data-sidebar-expanded="true"]::before {
   border-color: var(--border-default, rgba(45,45,43,0.078));
   border-radius: var(--noa-surface-radius) 0 0 var(--noa-surface-radius);
 }
+[data-sidebar-container]:not([data-sidebar-expanded="true"]) { --decorative-animation-play-state: paused; }
 
 /* Veil animates only on the sidebar's own dock motion (data-sidebar-dock-motion from App.tsx), not for
    preview, resize drag, or settle frames. The flag is off at first paint, so a restart has no entry animation.
    Same duration, curve and layout pass as the column width and chat column margin, so the edges move as one. */
 html[data-translucent-sidebar="enabled"] .noa-app-shell[data-sidebar-dock-motion="true"]::before {
   transition: left 500ms cubic-bezier(0.4, 0, 0.2, 1), border-radius 500ms cubic-bezier(0.4, 0, 0.2, 1), border-color 500ms cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: left, border-radius;
 }
+.noa-app-shell[data-sidebar-dock-motion="true"] [data-sidebar-container] { will-change: width; }
+.noa-app-shell[data-sidebar-dock-motion="true"] [data-content-surface] { will-change: left, border-radius; }
 
 /* The veil above already paints the opaque rounded content plane when translucency is enabled; hiding
    .noa-content-surface prevents a second layout-animated rounded edge from desyncing during dock motion. */
@@ -996,6 +1000,7 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
   width: 16px; height: 16px; flex-shrink: 0; border: 0; border-radius: 0;
   background: transparent url("../assets/claude-thinking.webp") 0 0 / 100% 11000% no-repeat;
   animation: noa-status-thinking 3666.663ms steps(110, jump-none) infinite;
+  animation-play-state: var(--decorative-animation-play-state, running);
 }
 @keyframes noa-status-thinking { to { background-position: 0 100%; } }
 @media (prefers-reduced-motion: reduce) {
@@ -1703,6 +1708,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: noa-shimmer 4s steps(48, end) 0.6s infinite;
+  animation-play-state: var(--decorative-animation-play-state, running);
 }
 [data-theme="dark"] .noa-shimmer { --noa-shimmer-highlight: rgba(0, 0, 0, 0.6); }
 
@@ -3151,7 +3157,10 @@ html[data-translucent-sidebar="enabled"] .noa-split-drop {
 [data-pane-host][data-pane-resizing] .noa-pane-grip { pointer-events: none; }
 
 /* Pause expensive layout transitions and offscreen filter passes during live OS window resize. */
+html[data-window-resizing="true"] { --decorative-animation-play-state: paused; }
 html[data-window-resizing="true"] [data-terminal-panel],
+html[data-window-resizing="true"] [data-sidebar-container],
+html[data-window-resizing="true"] [data-content-surface],
 html[data-window-resizing="true"] [data-pane-host] [data-pane] { transition: none !important; }
 html[data-window-resizing="true"] [data-pane-host][data-split] [data-pane]:not([data-focused]) { filter: none; opacity: 0.78; }
 

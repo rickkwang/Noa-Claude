@@ -291,7 +291,7 @@ async function worktreeOrigin(cwd: string) {
   return common ? dirname(common) : null
 }
 
-const WORKTREES_TTL_MS = 3_000
+const WORKTREES_TTL_MS = 30_000
 const worktreesCache = new Map<string, { value: string[]; expiresAt: number }>()
 const worktreesInFlight = new Map<string, Promise<string[]>>()
 

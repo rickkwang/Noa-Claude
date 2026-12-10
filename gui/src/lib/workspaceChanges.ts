@@ -31,6 +31,7 @@ interface Entry {
   controller?: AbortController
   inFlight: boolean
   queuedRefresh: boolean
+  lastRaw?: string
 }
 
 const POLL_MS = 3000
@@ -58,14 +59,20 @@ function fetchEntry(cwd: string, scope: string, entry: Entry, explicit = false) 
   const sep = cwd ? "&" : "?"
   fetch(`/api/changes${query(cwd)}${sep}${params}`, { signal: controller.signal })
     .then(async (response) => {
-      const body = await response.json().catch(() => ({}))
+      const text = await response.text()
+      let body: unknown = {}
+      try { body = text ? JSON.parse(text) : {} } catch { /* Invalid JSON falls through to error check. */ }
       if (!response.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${response.status}`)
       if (controller.signal.aborted) return
+      if (entry.lastRaw === text && entry.snapshot.error === undefined) return
+      entry.lastRaw = text
       entry.snapshot = { data: body as WorkspaceChangesSnapshot, error: undefined, seq: entry.snapshot.seq + 1 }
       notify(entry)
     })
     .catch((e: Error) => {
       if (controller.signal.aborted) return
+      if (entry.snapshot.error === e.message) return
+      entry.lastRaw = undefined
       entry.snapshot = { data: entry.snapshot.data, error: e.message, seq: entry.snapshot.seq + 1 }
       notify(entry)
     })

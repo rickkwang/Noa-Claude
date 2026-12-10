@@ -3,8 +3,14 @@
 const SETTLE_MS = 140
 const settleListeners = new Set<() => void>()
 let resizing = false
+let dockMotionActive = false
 let settleTimer: ReturnType<typeof setTimeout> | undefined
 let installed = false
+
+function notifyIfSettled() {
+  if (resizing || dockMotionActive) return
+  for (const listener of settleListeners) listener()
+}
 
 function ensureInstalled() {
   if (installed || typeof window === "undefined") return
@@ -25,7 +31,7 @@ function ensureInstalled() {
         if (typeof document !== "undefined") {
           delete document.documentElement.dataset.windowResizing
         }
-        for (const listener of settleListeners) listener()
+        notifyIfSettled()
       }, SETTLE_MS)
     },
     { passive: true },
@@ -34,7 +40,13 @@ function ensureInstalled() {
 
 export function isWindowResizing(): boolean {
   ensureInstalled()
-  return resizing
+  return resizing || dockMotionActive
+}
+
+export function setDockMotionActive(active: boolean): void {
+  if (dockMotionActive === active) return
+  dockMotionActive = active
+  if (!active) notifyIfSettled()
 }
 
 export function onWindowResizeSettled(listener: () => void): () => void {

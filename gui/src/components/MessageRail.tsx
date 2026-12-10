@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
 import { Bookmark, BookmarkFilled } from "../lib/icons"
 import { Markdown } from "./Markdown"
 
@@ -36,7 +36,7 @@ function readBookmarks(storageKey: string | undefined): Set<string> {
   return new Set()
 }
 
-export function MessageRail({ items, activeIds, sessionId, onJump, visible = true }: MessageRailProps) {
+export const MessageRail = memo(function MessageRail({ items, activeIds, sessionId, onJump, visible = true }: MessageRailProps) {
   // User ids are shared by the live bridge and the persisted transcript.
   const storageKey = sessionId ? `noa-agent.bookmarks.v2.${sessionId}` : undefined
   const [bookmarks, setBookmarks] = useState<Set<string>>(() => readBookmarks(storageKey))
@@ -367,4 +367,4 @@ export function MessageRail({ items, activeIds, sessionId, onJump, visible = tru
       ) : null}
     </div>
   )
-}
+})

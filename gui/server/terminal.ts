@@ -101,8 +101,12 @@ function resize(session: TerminalSession, cols: number, rows: number) {
   session.terminal.resize(cols, rows)
 }
 
-function descendants(pid: number): number[] {
-  const out = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid="]).stdout.toString()
+async function descendants(pid: number): Promise<number[]> {
+  let out = ""
+  try {
+    const proc = Bun.spawn(["ps", "-A", "-o", "pid=,ppid="], { stdout: "pipe", stderr: "ignore" })
+    out = await new Response(proc.stdout).text()
+  } catch { return [] }
   const children = new Map<number, number[]>()
   for (const line of out.split("\n")) {
     const [child, parent] = line.trim().split(/\s+/).map(Number)
@@ -120,10 +124,13 @@ function destroy(session: TerminalSession) {
   if (sessions.get(session.id) !== session) return
   sessions.delete(session.id)
   clearTimeout(session.reap)
-  for (const pid of [session.proc.pid, ...descendants(session.proc.pid)].reverse()) {
-    try { process.kill(pid, "SIGKILL") } catch { /* Already gone. */ }
-  }
+  const rootPid = session.proc.pid
   try { session.terminal.close() } catch { /* Already closed. */ }
+  void descendants(rootPid).then((pids) => {
+    for (const pid of [rootPid, ...pids].reverse()) {
+      try { process.kill(pid, "SIGKILL") } catch { /* Already gone. */ }
+    }
+  })
 }
 
 function spawn(data: TerminalSocketData): TerminalSession {

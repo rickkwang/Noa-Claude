@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 import { useWorkspaceChanges } from "../lib/workspaceChanges"
 import { isSubagentTask, type AgentState, type AgentTask } from "../agent/reducer"
 import { ChevronRight, Folder, GitBranch, Plug, PlusMinus, Terminal } from "../lib/icons"
@@ -145,7 +145,7 @@ const DOCK_GAP = 10
 // Floating overview, separate from the right column. The layer, panel, fade-in and dismissal follow
 // Claude's flat session-rail popover; cards sort by pointer drag (6px to start, 200ms shift) or by the
 // grip's arrow keys, and the header's context menu hides cards or resets the layout.
-export function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset, bottomInset, docked, showDiagnostics, onClose, onRefreshContext, onRefreshMcp, onReference, onOpenChanges, onOpenTask, onStopTask }: {
+export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset, bottomInset, docked, showDiagnostics, onClose, onRefreshContext, onRefreshMcp, onReference, onOpenChanges, onOpenTask, onStopTask }: {
   state: AgentState; cwd: string; open: boolean; workspaceRefreshKey: number; endInset: number; bottomInset: number; docked: boolean
   // Shows the Diagnostics card even when the layout hides it (/status, the disconnected banner).
   showDiagnostics?: boolean
@@ -178,6 +178,8 @@ export function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset,
   }
   const visible = layout.order.filter((id) => !layout.hidden.includes(id) || (id === "diagnostics" && showDiagnostics))
 
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   // Outside press or Escape dismisses; the toggle button handles its own press, and the right panel toggle only resizes
   // the chat, which docks or keeps the popover.
   useEffect(() => {
@@ -185,17 +187,17 @@ export function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset,
     const press = (event: PointerEvent) => {
       const target = event.target as Element | null
       if (panelRef.current?.contains(target) || target?.closest("[data-overview-toggle], [data-right-panel-toggle], [role=menu], [role=dialog]")) return
-      onClose()
+      onCloseRef.current()
     }
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element | null)?.closest?.("[role=dialog]")) return
       if (menu) setMenu(undefined)
-      else onClose()
+      else onCloseRef.current()
     }
     window.addEventListener("pointerdown", press, true)
     window.addEventListener("keydown", key, true)
     return () => { window.removeEventListener("pointerdown", press, true); window.removeEventListener("keydown", key, true) }
-  }, [open, docked, menu, onClose])
+  }, [open, docked, menu])
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(undefined)
@@ -321,4 +323,4 @@ export function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset,
       <button type="button" role="menuitem" disabled={layout.hidden.length === 0 && layout.order.every((id, i) => id === DEFAULT_LAYOUT.order[i])} onClick={() => { update(DEFAULT_LAYOUT); setMenu(undefined) }} className="flex w-full items-center rounded-lg px-2 py-1.5 text-start hover:bg-[var(--fill-hover)] disabled:opacity-40">Reset to defaults</button>
     </div>}
   </div>
-}
+}, (prev, next) => !prev.open && !next.open && prev.cwd === next.cwd && prev.docked === next.docked)

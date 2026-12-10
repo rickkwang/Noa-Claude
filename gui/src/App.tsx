@@ -2,6 +2,7 @@ import { ElicitationCard } from "./components/ElicitationCard"
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { writeStorage } from "./lib/storage"
+import { isWindowResizing, onWindowResizeSettled, setDockMotionActive } from "./lib/windowResize"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { useEvent } from "./hooks/useEvent"
 import { startSplitResizeDrag, useElementHeight, useTurnDiffSync } from "./hooks/usePaneHelpers"
@@ -179,8 +180,12 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
   const startupAlignedRef = useRef(false)
+  const personalUpdatesKeyRef = useRef("")
   const refreshPersonalUpdates = useEvent(() => {
     void fetchPersonalUpdates().then((data) => {
+      const key = `${data.lastSeenAt}:${data.unreadCount}:${data.updates.length}:${data.updates[0]?.id ?? ""}:${data.updates.at(-1)?.id ?? ""}`
+      if (key === personalUpdatesKeyRef.current) return
+      personalUpdatesKeyRef.current = key
       setPersonalUpdates(data.updates)
       setPersonalUpdatesSeenAt(data.lastSeenAt)
       setPersonalUnreadCount(data.unreadCount)
@@ -188,7 +193,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   })
   useEffect(() => {
     refreshPersonalUpdates()
-    const timer = setInterval(refreshPersonalUpdates, 15_000)
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refreshPersonalUpdates()
+    }, 15_000)
     const onFocus = () => refreshPersonalUpdates()
     window.addEventListener("focus", onFocus)
     return () => {
@@ -558,9 +565,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [paneHostSize, setPaneHostSize] = useState({ width: 0, height: 0 })
   const [primaryPaneWidth, setPrimaryPaneWidth] = useState(0)
   useEffect(() => {
+    if (dockMotion) return
     const host = paneHostRef.current
     const primary = primaryPaneRef.current
     let frame = 0
+    let deferred = false
     const sync = () => {
       frame = 0
       if (splitDraggingRef.current) return
@@ -575,17 +584,24 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }
     }
     const schedule = () => {
+      if (isWindowResizing()) { deferred = true; return }
       if (!frame) frame = requestAnimationFrame(sync)
     }
     sync()
     const observer = new ResizeObserver(schedule)
     if (host) observer.observe(host)
     if (primary) observer.observe(primary)
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (!deferred) return
+      deferred = false
+      if (!frame) frame = requestAnimationFrame(sync)
+    })
     return () => {
       if (frame) cancelAnimationFrame(frame)
+      unsubSettle()
       observer.disconnect()
     }
-  }, [])
+  }, [dockMotion])
   const primaryTask: SplitTask | undefined = activeId ? { cwd: session.cwd, id: activeId } : undefined
   // Park the columns the window can't fit at their minimum width, and restore them when it widens or a closed
   // column frees room.
@@ -1323,26 +1339,38 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [resizing, setResizing] = useState(false)
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [windowResizing, setWindowResizing] = useState(false)
+  const resizeNeedsLiveWidthRef = useRef(false)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     let raf = 0
+    let wasClamped = window.innerWidth < sidebar.width + 360
+    const syncSize = () => {
+      const w = window.innerWidth
+      const h = window.innerHeight
+      wasClamped = w < sidebar.width + 360
+      setWindowSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }))
+    }
     const resize = () => {
       setWindowResizing((prev) => (prev ? prev : true))
       if (!raf) {
         raf = requestAnimationFrame(() => {
           raf = 0
-          const w = window.innerWidth
-          const h = window.innerHeight
-          setWindowSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }))
+          const nowClamped = window.innerWidth < sidebar.width + 360
+          // Only re-render root Workspace mid-drag when right panel is open or sidebar clamping is entering/exiting.
+          if (resizeNeedsLiveWidthRef.current || nowClamped || wasClamped) syncSize()
         })
       }
       clearTimeout(timer)
-      timer = setTimeout(() => setWindowResizing(false), 150)
+      timer = setTimeout(() => {
+        setWindowResizing(false)
+        syncSize()
+      }, 150)
     }
     window.addEventListener("resize", resize, { passive: true })
     return () => { window.removeEventListener("resize", resize); cancelAnimationFrame(raf); clearTimeout(timer) }
-  }, [])
+  }, [sidebar.width])
   const outerRightOpen = activeProfile ? profileOpen : rightOpen && !splitActive
+  resizeNeedsLiveWidthRef.current = outerRightOpen
   // Which of the two the column shows; it keeps showing that one while it slides shut.
   const [lastColumnProfile, setColumnProfile] = useState(false)
   // In split view the column only ever holds the profile.
@@ -1380,6 +1408,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const timer = setTimeout(() => setDockMotion(false), 520)
     return () => clearTimeout(timer)
   }, [dockMotion, sidebarOpen, rightShown])
+  useLayoutEffect(() => {
+    setDockMotionActive(dockMotion)
+    return () => setDockMotionActive(false)
+  }, [dockMotion])
   const moving = resizing || windowResizing || splitMotionSuppressed
   const animate = moving ? "" : "transition-[width,--noa-edge-fade,border-radius,--noa-right-edge] duration-500 ease-in-out"
   // Closed panes keep their content width while the outer edge slides away.
@@ -1450,24 +1482,34 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     if (terminalOpen && chatColumnRef.current) setChatHeight(chatColumnRef.current.offsetHeight)
   }, [terminalOpen])
-  // While a side panel slides, the docking decision waits for it to settle instead of flipping mid-slide.
+  // While a side panel slides or the window resizes, wait for it to settle instead of flipping mid-motion.
   useEffect(() => {
+    if (dockMotion) return
     const el = chatColumnRef.current
     if (!el) return
     // The overview docks beside the main task, so in split view it measures that pane rather than the whole column.
     const cell = primaryCellRef.current
     let raf = 0
+    let deferred = false
     const measure = () => {
       raf = 0
-      if (!dockMotion) setMeasuredChatWide((cell ?? el).offsetWidth >= 611)
+      setMeasuredChatWide((cell ?? el).offsetWidth >= 611)
       if (terminalOpenRef.current) setChatHeight(el.offsetHeight)
     }
-    const schedule = () => { if (!raf) raf = requestAnimationFrame(measure) }
+    const schedule = () => {
+      if (isWindowResizing()) { deferred = true; return }
+      if (!raf) raf = requestAnimationFrame(measure)
+    }
     measure()
     const observer = new ResizeObserver(schedule)
     observer.observe(el)
     if (cell) observer.observe(cell)
-    return () => { cancelAnimationFrame(raf); observer.disconnect() }
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (!deferred) return
+      deferred = false
+      if (!raf) raf = requestAnimationFrame(measure)
+    })
+    return () => { cancelAnimationFrame(raf); unsubSettle(); observer.disconnect() }
   }, [dockMotion])
   // The right panel opening does not undock it by itself: the docked column rides the chat edge while the panel slides
   // and turns into the popover in place only if the settled chat column is too narrow.
@@ -1635,6 +1677,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   return (
     <div
       data-sidebar-dock-motion={dockMotion ? "true" : undefined}
+      data-sidebar-expanded={sidebarOpen ? "true" : undefined}
       className="noa-app-shell h-screen w-screen flex flex-col isolate bg-[var(--bg-sidebar,#FBFBF9)] text-[var(--text-primary,#2D2D2B)] font-ui overflow-hidden relative selection:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]"
       style={
         {
@@ -1650,14 +1693,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         data-sidebar-column-surface="true"
         data-sidebar-expanded={sidebarOpen ? "true" : undefined}
         inert={!sidebarOpen ? true : undefined}
-        className={`noa-edge-fade-right absolute inset-y-0 left-0 z-10 overflow-hidden bg-[var(--bg-sidebar,#FBFBF9)] ${animate}`}
-        style={{ width: sidebarWidth, "--noa-edge-fade": sidebarOpen ? "0px" : "28px" } as React.CSSProperties}
+        className={`absolute inset-y-0 left-0 z-10 overflow-hidden bg-[var(--bg-sidebar,#FBFBF9)] ${moving ? "" : "transition-[width] duration-500 ease-in-out"}`}
+        style={{ width: sidebarWidth, contain: "strict" }}
       >
         <div
           className="h-full transition-opacity duration-500 ease-in-out"
-          style={{ width: sidebarOpen ? "100%" : sidebarTarget, opacity: sidebarOpen ? 1 : 0 }}
+          style={{ width: sidebarTarget, opacity: sidebarOpen ? 1 : 0, willChange: dockMotion ? "opacity" : undefined }}
         >
-          <HoldWhileResizing held={moving}>
+          <HoldWhileResizing held={moving || dockMotion}>
             <Sidebar
               appMode={appMode}
               projects={projects}

@@ -1,7 +1,6 @@
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
-import { flushSync } from "react-dom"
 import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
 import type { ImageBlock, TurnDiff } from "../agent/protocol"
@@ -144,7 +143,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
   // The scroll position on screen before this commit, read first so effects below that pin the list cannot change it.
   const scrollBeforeCommit = useRef(0)
-  useLayoutEffect(() => { scrollBeforeCommit.current = scrollRef.current?.scrollTop ?? 0 })
+  useLayoutEffect(() => { if (personalMode) scrollBeforeCommit.current = scrollRef.current?.scrollTop ?? 0 })
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current
@@ -203,25 +202,36 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (pinnedRef.current) el.scrollTop = el.scrollHeight
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
-    setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
+    // While pinned to the bottom, visibleTurnRange only depends on viewport.height; skipping top updates avoids a second sync render before paint.
+    setViewport((prev) => pinnedRef.current
+      ? (prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight })
+      : (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
   }, [turns])
 
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
     let viewportFrame = 0
+    let deferred = false
+    const syncViewport = () => {
+      viewportFrame = 0
+      const nextTop = el.scrollTop
+      const nextHeight = el.clientHeight
+      setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
+    }
     const observer = new ResizeObserver(() => {
-      if (viewportFrame) return
-      viewportFrame = requestAnimationFrame(() => {
-        viewportFrame = 0
-        const nextTop = el.scrollTop
-        const nextHeight = el.clientHeight
-        setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
-      })
+      if (isWindowResizing()) { deferred = true; return }
+      if (!viewportFrame) viewportFrame = requestAnimationFrame(syncViewport)
     })
     observer.observe(el)
+    const unsubSettle = onWindowResizeSettled(() => {
+      if (!deferred) return
+      deferred = false
+      if (!viewportFrame) viewportFrame = requestAnimationFrame(syncViewport)
+    })
     return () => {
       cancelAnimationFrame(viewportFrame)
+      unsubSettle()
       observer.disconnect()
       if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
       if (measureFrame.current !== undefined) cancelAnimationFrame(measureFrame.current)
@@ -246,7 +256,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
-    setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
+    setViewport((prev) => pinnedRef.current
+      ? (prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight })
+      : (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
   }, [measured])
 
   useLayoutEffect(() => {
@@ -424,25 +436,33 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       for (const [key, height] of changes) heightsRef.current.set(key, height)
       setMeasured((value) => value + 1)
     }
-    const queue = (row: HTMLElement) => {
+    const queue = (row: HTMLElement, measuredHeight?: number) => {
       const id = row.dataset.virtualTurnId
       if (!id) return
-      pendingHeights.current.set(id, row.offsetHeight)
-      if (measureFrame.current !== undefined) return
+      pendingHeights.current.set(id, measuredHeight ?? row.offsetHeight)
+      if (isWindowResizing() || measureFrame.current !== undefined) return
       measureFrame.current = requestAnimationFrame(commit)
     }
     measureObserver.current ??= new ResizeObserver((entries) => {
-      for (const entry of entries) queue(entry.target as HTMLElement)
-      // While following the bottom, apply growth before paint so the tail never trails the viewport.
-      // During active OS window resize, coalesce in rAF instead of forcing synchronous flushSync per pixel.
-      if (pinnedRef.current && !isWindowResizing() && measureFrame.current !== undefined) {
-        cancelAnimationFrame(measureFrame.current)
-        flushSync(commit)
+      for (const entry of entries) {
+        const blockSize = entry.borderBoxSize?.[0]?.blockSize
+        queue(entry.target as HTMLElement, blockSize !== undefined ? Math.round(blockSize) : undefined)
+      }
+      // Keep the tail pinned immediately while coalescing virtual-list height commits in rAF (never flushSync mid-stream).
+      if (pinnedRef.current && !isWindowResizing()) {
+        const scroller = scrollRef.current
+        if (scroller) scroller.scrollTop = scroller.scrollHeight
+      }
+    })
+    const unsubMeasureSettle = onWindowResizeSettled(() => {
+      if (pendingHeights.current.size && measureFrame.current === undefined) {
+        measureFrame.current = requestAnimationFrame(commit)
       }
     })
     measureObserver.current.observe(element)
     queue(element)
     return () => {
+      unsubMeasureSettle()
       measureObserver.current?.unobserve(element)
       if (element.dataset.virtualTurnId) pendingHeights.current.delete(element.dataset.virtualTurnId)
     }
@@ -831,6 +851,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const live = inFlightPersonalReplies.has(segment.id)
       return <PersonalReply segment={segment} live={live} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
     }
+    const hasTaskRef = Boolean(tasks?.length && segment.blocks.some((b) => b.kind === "subagent" || (b.kind === "tool" && (b.name === "Agent" || b.name === "Task" || tasks.some((t) => t.id === b.id || t.toolUseId === b.id)))))
     return (
       <AssistantSegment
         segment={segment}
@@ -838,7 +859,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         durationMs={segment.durationMs ?? (index === segments.length - 1 && !busy ? result?.durationMs : undefined)}
         interrupted={interrupted}
         liveDiff={index === segments.length - 1 ? liveDiff : undefined}
-        tasks={tasks}
+        tasks={hasTaskRef ? tasks : undefined}
         onStopTask={onStopTask ? stableStopTask : undefined}
         onOpenTask={onOpenTask ? stableOpenTask : undefined}
         onTurnDiff={onTurnDiff ? stableTurnDiff : undefined}

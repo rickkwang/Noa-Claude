@@ -156,6 +156,8 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
     if (cached !== undefined) setHeight(cached)
   }, [])
   const dark = useDarkTheme()
+  const latestRef = useRef({ code, done, fill })
+  latestRef.current = { code, done, fill }
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== ref.current?.contentWindow) return
@@ -165,11 +167,12 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
       if (typeof url === "string" && /^https?:\/\//i.test(url) && navigator.userActivation?.isActive) window.open(url, "_blank", "noopener,noreferrer")
       if (typeof event.data?.noaWidgetHeight !== "number") return
       setHeight(event.data.noaWidgetHeight)
-      if (done && !fill) rememberWidgetHeight(`${ref.current.offsetWidth}:${code}`, event.data.noaWidgetHeight)
+      const { code: latestCode, done: latestDone, fill: latestFill } = latestRef.current
+      if (latestDone && !latestFill) rememberWidgetHeight(`${ref.current.offsetWidth}:${latestCode}`, event.data.noaWidgetHeight)
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [code, done, fill])
+  }, [])
   useEffect(() => {
     if (!loaded) return
     const style = getComputedStyle(document.body)
@@ -231,7 +234,7 @@ export function MarkdownTable({ children }: { children: ReactNode }) {
     observer.observe(scroller)
     if (scroller.firstElementChild) observer.observe(scroller.firstElementChild)
     return () => observer.disconnect()
-  }, [children])
+  }, [])
   return <div className="noa-markdown-table group relative">
     <div data-copy-exclude className="absolute end-0 top-0 z-10 flex gap-3 rounded-md bg-[var(--surface-page)] px-1 py-1.5 text-caption text-[var(--text-secondary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
       <button type="button" aria-label="Copy table" onClick={async () => {

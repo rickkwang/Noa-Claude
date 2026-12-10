@@ -1,5 +1,5 @@
 import { defaultShortcuts, formatBinding, type ShortcutBindings } from "../lib/shortcuts"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
 import { isSubagentTask, type AgentState } from "../agent/reducer"
 import type { TurnDiff } from "../agent/protocol"
 import { Folder, MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom, Plus } from "../lib/icons"
@@ -104,7 +104,7 @@ function extractTurnWebUrls(turn: { role: string; streaming?: boolean; blocks?: 
 }
 
 // Right column: one pane under a tab strip.
-export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
+export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
   useSyncExternalStore(subscribeBrowser, browserVersion, browserVersion)
   const browser = projectBrowser(cwd)
@@ -418,4 +418,4 @@ export function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cw
       )}
     </div>
   )
-}
+}, (prev, next) => !prev.open && !next.open && prev.cwd === next.cwd && prev.tab === next.tab && prev.tabs === next.tabs)
