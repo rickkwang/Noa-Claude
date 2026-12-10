@@ -2491,7 +2491,7 @@ async function scanAllSessions(): Promise<LiteSessionInfo[]> {
 
 export async function generateUsageReport(): Promise<{
   insights: InsightResults
-  htmlPath: string
+  htmlPath: string | null
   data: AggregatedData
   facets: Map<string, SessionFacets>
 }> {
@@ -2615,8 +2615,12 @@ export async function generateUsageReport(): Promise<{
   const substantiveMetas = allMetas.filter(isSubstantiveSession)
 
   // Phase 3: Facet extraction — only for sessions without cached facets
+  const sessionPaths = new Map<string, string>()
+  for (const { sessionId, path } of allScannedSessions) {
+    if (!sessionPaths.has(sessionId)) sessionPaths.set(sessionId, path)
+  }
   const facets = new Map<string, SessionFacets>()
-  const toExtract: Array<{ log: LogOption; sessionId: string }> = []
+  const missingFacets: string[] = []
   const MAX_FACET_EXTRACTIONS = 50
 
   // Load cached facets for all substantive sessions in parallel
@@ -2630,10 +2634,45 @@ export async function generateUsageReport(): Promise<{
     if (cached) {
       facets.set(sessionId, cached)
     } else {
-      const log = logsForFacets.get(sessionId)
-      if (log && toExtract.length < MAX_FACET_EXTRACTIONS) {
-        toExtract.push({ log, sessionId })
-      }
+      missingFacets.push(sessionId)
+    }
+  }
+
+  const toExtract: Array<{ sessionId: string; log: LogOption }> = []
+  for (
+    let i = 0;
+    i < missingFacets.length && toExtract.length < MAX_FACET_EXTRACTIONS;
+  ) {
+    const batchSize = Math.min(
+      LOAD_BATCH_SIZE,
+      MAX_FACET_EXTRACTIONS - toExtract.length,
+    )
+    const batch = missingFacets.slice(i, i + batchSize)
+    i += batch.length
+    const candidates = await Promise.all(
+      batch.map(async sessionId => {
+        const loaded = logsForFacets.get(sessionId)
+        if (loaded) return { sessionId, log: loaded }
+
+        const path = sessionPaths.get(sessionId)
+        if (!path) return null
+        const logs = await loadAllLogsFromSessionFile(path).catch(() => [])
+        const branches = logs
+          .filter(
+            log =>
+              getSessionIdFromLog(log) === sessionId &&
+              hasValidDates(log) &&
+              !isMetaSession(log),
+          )
+          .map(log => ({ log, meta: logToSessionMeta(log) }))
+        const [best] = deduplicateSessionBranches(branches)
+        return best && isSubstantiveSession(best.meta)
+          ? { sessionId, log: best.log }
+          : null
+      }),
+    )
+    for (const candidate of candidates) {
+      if (candidate) toExtract.push(candidate)
     }
   }
 
@@ -2644,26 +2683,17 @@ export async function generateUsageReport(): Promise<{
     )
   }
 
-  // Extract facets for sessions that need them (50 concurrent)
-  const CONCURRENCY = 50
-  for (let i = 0; i < toExtract.length; i += CONCURRENCY) {
-    const batch = toExtract.slice(i, i + CONCURRENCY)
-    const results = await Promise.all(
-      batch.map(async ({ log, sessionId }) => {
-        const newFacets = await extractFacetsFromAPI(log, sessionId)
-        return { sessionId, newFacets }
-      }),
-    )
-    // Collect facets synchronously, save in parallel (independent writes)
-    const facetsToSave: SessionFacets[] = []
-    for (const { sessionId, newFacets } of results) {
-      if (newFacets) {
-        facets.set(sessionId, newFacets)
-        facetsToSave.push(newFacets)
-      }
+  const results = await Promise.all(
+    toExtract.map(({ log, sessionId }) => extractFacetsFromAPI(log, sessionId)),
+  )
+  const facetsToSave: SessionFacets[] = []
+  for (const newFacets of results) {
+    if (newFacets) {
+      facets.set(newFacets.session_id, newFacets)
+      facetsToSave.push(newFacets)
     }
-    await Promise.all(facetsToSave.map(f => saveFacets(f)))
   }
+  await Promise.all(facetsToSave.map(f => saveFacets(f)))
 
   // Filter out warmup/minimal sessions (matching Python's is_minimal)
   // A session is minimal if warmup_minimal is the ONLY goal category
@@ -2688,6 +2718,15 @@ export async function generateUsageReport(): Promise<{
 
   const aggregated = aggregateData(substantiveSessions, substantiveFacets)
   aggregated.total_sessions_scanned = totalSessionsScanned
+
+  if (aggregated.total_sessions === 0) {
+    return {
+      insights: {},
+      htmlPath: null,
+      data: aggregated,
+      facets: substantiveFacets,
+    }
+  }
 
   // Generate parallel insights from Noa Claude (6 sections)
   const insights = await generateParallelInsights(aggregated, facets)
@@ -2738,6 +2777,15 @@ const usageReport: Command = {
   source: 'builtin',
   async getPromptForCommand() {
     const { insights, htmlPath, data } = await generateUsageReport()
+
+    if (htmlPath === null) {
+      return [
+        {
+          type: 'text',
+          text: 'The user just ran /insights, but no session qualified for analysis. Tell the user that no new report was generated and that /insights needs a session with at least two user messages lasting at least one minute.',
+        },
+      ]
+    }
 
     const reportUrl = `file://${htmlPath}`
 
