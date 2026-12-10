@@ -242,11 +242,11 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
       }
       code, pre { font-size: var(--code-font-size); }
 
-      [data-personal-chat] {
+      :is([data-personal-chat], [data-personal-conversation]) {
         --personal-sent-fill: ${personalBubble.light.fill};
         --personal-sent-text: ${personalBubble.light.text};
       }
-      [data-theme="dark"] [data-personal-chat] {
+      [data-theme="dark"] :is([data-personal-chat], [data-personal-conversation]) {
         --personal-sent-fill: ${personalBubble.dark.fill};
         --personal-sent-text: ${personalBubble.dark.text};
       }

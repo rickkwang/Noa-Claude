@@ -4,7 +4,9 @@ import type { ProviderInfo } from "../src/agent/protocol"
 import { composerShortcutRows } from "../src/lib/shortcuts"
 import { buildSettingsSearchIndex, filterSettingsSearch } from "../src/components/settings/searchIndex"
 import { defaultSettings, isDefaultAppearance } from "../src/theme/settings"
-import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset } from "../src/lib/personalBubbles"
+import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset, isEmojiOnlyMessage } from "../src/lib/personalBubbles"
+import { computeBubbleRevealDelays, shouldRefuseSendFlight } from "../src/components/personalSendMotion"
+import { THEME_PRESETS } from "../src/lib/themePalette"
 
 const sampleProviders: ProviderInfo[] = [
   { id: "__anthropic__", name: "Anthropic", type: "anthropic", active: true },
@@ -150,6 +152,9 @@ describe("personal agent settings", () => {
 
     const avatarMatches = filterSettingsSearch(index, "Muse avatar")
     expect(avatarMatches.some((match) => match.page.key === "personal" && match.target === "Muse avatar")).toBe(true)
+
+    const quietMatches = filterSettingsSearch(index, "quiet")
+    expect(quietMatches.some((match) => match.page.key === "personal" && match.target === "Quiet hours")).toBe(true)
   })
 
   test("resolves known bubble presets and falls back to the default preset", () => {
@@ -158,5 +163,49 @@ describe("personal agent settings", () => {
     for (const preset of PERSONAL_BUBBLE_PRESETS) {
       expect(findPersonalBubblePreset(preset.id)).toBe(preset)
     }
+  })
+
+  test("detects 1-3 standalone emoji messages without matching prose or digits", () => {
+    expect(isEmojiOnlyMessage("👍")).toBe(true)
+    expect(isEmojiOnlyMessage("🎉 ✨ 🔥")).toBe(true)
+    expect(isEmojiOnlyMessage("👨‍👩‍👧‍👦")).toBe(true)
+    expect(isEmojiOnlyMessage("🇨🇳")).toBe(true)
+    expect(isEmojiOnlyMessage("1️⃣")).toBe(true)
+    expect(isEmojiOnlyMessage("😀😁😂😃")).toBe(false)
+    expect(isEmojiOnlyMessage("ok 👍")).toBe(false)
+    expect(isEmojiOnlyMessage("123")).toBe(false)
+    expect(isEmojiOnlyMessage("")).toBe(false)
+  })
+
+  test("computes character-paced reveal delays and respects reduced motion", () => {
+    expect(computeBubbleRevealDelays([10])).toEqual([0])
+    const delays = computeBubbleRevealDelays([20, 120, 40])
+    expect(delays[0]).toBe(0)
+    expect(delays[1]).toBeGreaterThanOrEqual(140)
+    expect(delays[2]).toBeGreaterThan(delays[1]!)
+    expect(delays[2]! - delays[1]!).toBeGreaterThan(delays[1]! - delays[0]!)
+    expect(computeBubbleRevealDelays([20, 120, 40], true)).toEqual([0, 0, 0])
+  })
+
+  test("includes Duet and Warm global theme presets", () => {
+    const ids = new Set(THEME_PRESETS.map((preset) => preset.id))
+    expect(ids.has("duet")).toBe(true)
+    expect(ids.has("warm")).toBe(true)
+  })
+
+  test("refuses send flight cleanly on emoji-only, long, folded, RTL, image, or offscreen messages", () => {
+    const base = {
+      text: "Hello there",
+      target: { width: 120, height: 36, top: 200 },
+      origin: { width: 420, height: 40, top: 600 },
+    }
+    expect(shouldRefuseSendFlight(base)).toBeNull()
+    expect(shouldRefuseSendFlight({ ...base, reducedMotion: true })).toBe("reducedMotion")
+    expect(shouldRefuseSendFlight({ ...base, emojiOnly: true })).toBe("emojiAlone")
+    expect(shouldRefuseSendFlight({ ...base, folded: true })).toBe("folded")
+    expect(shouldRefuseSendFlight({ ...base, hasImages: true })).toBe("inPieces")
+    expect(shouldRefuseSendFlight({ ...base, text: "a".repeat(501) })).toBe("tooLong")
+    expect(shouldRefuseSendFlight({ ...base, text: "مرحبا" })).toBe("rightToLeft")
+    expect(shouldRefuseSendFlight({ ...base, origin: { width: 420, height: 40, top: 150 } })).toBe("cutByTheField")
   })
 })

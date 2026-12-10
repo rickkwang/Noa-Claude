@@ -31,7 +31,8 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
-import { animatePersonalReceive, animatePersonalSend, landsOnTyping } from "./personalSendMotion"
+import { animatePersonalReceive, animatePersonalSend, isReducedMotion, landsOnTyping } from "./personalSendMotion"
+import { isEmojiOnlyMessage } from "../lib/personalBubbles"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -61,6 +62,7 @@ interface MessageListProps {
   rewindBlocked?: string
   onUndoRewind?: () => Promise<void>
   onEdit?: (text: string, images?: ImageBlock[]) => void
+  onInlineEdit?: (text: string) => void
   onQuote?: (text: string) => void
   /** Asks the agent to remember a message; offered only where the agent keeps memory. */
   onRemember?: (text: string) => void
@@ -95,8 +97,10 @@ const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGe
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onInlineEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
+  const [inlineEditId, setInlineEditId] = useState<string>()
+  useEffect(() => { setInlineEditId(undefined) }, [sessionId])
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
   const scrollKey = sessionId ? `${cwd}:${sessionId}` : undefined
@@ -520,10 +524,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!el) return
     if (sentUser && sentUser.id !== seenUserId.current) {
       seenUserId.current = sentUser.id
-      const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
       const composer = el.closest("[data-personal-conversation]")?.querySelector(".noa-agent-input")
       // A newly opened chat's last message is not one just sent.
-      if (!reduced && composer && sentUser.role === "user" && sentUser.sentAt && Date.now() - sentUser.sentAt < 3000) {
+      if (!isReducedMotion() && composer && sentUser.role === "user" && sentUser.sentAt && Date.now() - sentUser.sentAt < 3000) {
         const id = sentUser.id
         const timer = window.setTimeout(() => {
           const pending = pendingSend.current
@@ -554,7 +557,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     bubble.style.removeProperty("visibility")
     // The flight replaces the row's fade-in.
     for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
-    animatePersonalSend(bubble, pending.origin, others.map((element) => ({ element, offset: shift })))
+    animatePersonalSend(bubble, pending.origin, others.map((element) => ({ element, offset: shift })), {
+      hasImages: Boolean(row?.querySelector("img")),
+    })
   })
 
   // A reply that just finished in a Personal chat grows out of the typing bubble, or springs in from the bottom-left.
@@ -817,22 +822,42 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     if (segment.role === "user") {
       const { text: prose, paths } = splitReferences(segment.text)
+      const canInlineEdit = personalMode && Boolean(onInlineEdit) && index === lastUserIndex && !segment.images?.length && !paths.length
+      const isEditingInline = canInlineEdit && inlineEditId === segment.id
       return (
         <div className="group/message flex flex-col items-end gap-1">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
-          {prose && <UserBubble text={prose} fold={!personalMode} />}
-          <MessageActions
-            text={prose}
-            kind="user"
-            personalMode={personalMode}
-            // Personal chats date messages with dividers only, and omit coding-style rewind and user-side remember.
-            sentAt={personalMode ? undefined : segment.sentAt}
-            onRewind={!personalMode && onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
-            rewindBlocked={personalMode ? undefined : rewindBlocked}
-            onEdit={onEdit && index === lastUserIndex ? () => onEdit(segment.text, segment.images) : undefined}
-            onRemember={!personalMode && onRemember && !busy ? () => onRemember(prose) : undefined}
-          />
+          {prose && (
+            <UserBubble
+              text={prose}
+              fold={!personalMode}
+              editing={isEditingInline}
+              onSaveInlineEdit={canInlineEdit ? (nextText) => { setInlineEditId(undefined); onInlineEdit?.(nextText) } : undefined}
+              onCancelInlineEdit={isEditingInline ? () => setInlineEditId(undefined) : undefined}
+            />
+          )}
+          {!isEditingInline && (
+            <MessageActions
+              text={prose}
+              kind="user"
+              personalMode={personalMode}
+              // Personal chats date messages with dividers only, and omit coding-style rewind and user-side remember.
+              sentAt={personalMode ? undefined : segment.sentAt}
+              onRewind={!personalMode && onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
+              rewindBlocked={personalMode ? undefined : rewindBlocked}
+              onEdit={
+                index === lastUserIndex
+                  ? canInlineEdit
+                    ? () => setInlineEditId(segment.id)
+                    : onEdit
+                      ? () => onEdit(segment.text, segment.images)
+                      : undefined
+                  : undefined
+              }
+              onRemember={!personalMode && onRemember && !busy ? () => onRemember(prose) : undefined}
+            />
+          )}
         </div>
       )
     }
@@ -849,7 +874,16 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const own = sourcesAt(index)
       const sources = own?.length && segments[index - 2]?.role === "assistant" && key(sourcesAt(index - 2)) === key(own) ? undefined : own
       const live = inFlightPersonalReplies.has(segment.id)
-      return <PersonalReply segment={segment} live={live} interrupted={interrupted} sources={sources} onOpenThread={onOpenThread} onRemember={!busy && onRemember ? stableRemember : undefined} />
+      return (
+        <PersonalReply
+          segment={segment}
+          live={live}
+          interrupted={interrupted}
+          sources={sources}
+          onOpenThread={onOpenThread}
+          onRemember={!busy && onRemember ? stableRemember : undefined}
+        />
+      )
     }
     const hasTaskRef = Boolean(tasks?.length && segment.blocks.some((b) => b.kind === "subagent" || (b.kind === "tool" && (b.name === "Agent" || b.name === "Task" || tasks.some((t) => t.id === b.id || t.toolUseId === b.id)))))
     return (
@@ -1256,11 +1290,19 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
     items.push(
       <div key={items.length} data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
         <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
-          {messages.map((message, index) => (
-            <div key={index} className="noa-personal-received noa-response-text">
-              {contextCardFor(message) ?? <Markdown text={message} />}
-            </div>
-          ))}
+          {messages.map((message, index) => {
+            const card = contextCardFor(message)
+            const emojiOnly = !card && isEmojiOnlyMessage(message)
+            return (
+              <div
+                key={index}
+                {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
+                className="noa-personal-received noa-response-text"
+              >
+                {card ?? <Markdown text={message} />}
+              </div>
+            )
+          })}
           {source}
         </div>
         {!live && <MessageActions text={text} personalMode onRemember={onRemember ? () => onRemember(text) : undefined} />}
@@ -1728,13 +1770,39 @@ function relayed(text: string): { kind: "activity"; lines: { title?: string; id?
   }
 }
 
-export function UserBubble({ text, fold = true }: { text: string; fold?: boolean }) {
+export function UserBubble({
+  text,
+  fold = true,
+  editing = false,
+  onSaveInlineEdit,
+  onCancelInlineEdit,
+}: {
+  text: string
+  fold?: boolean
+  editing?: boolean
+  onSaveInlineEdit?: (nextText: string) => void
+  onCancelInlineEdit?: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const fontRef = useRef<HTMLSpanElement>(null)
+  const editorRef = useRef<HTMLTextAreaElement>(null)
   const [long, setLong] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [draft, setDraft] = useState(text)
   useEffect(() => {
-    if (!fold) { setLong(false); return }
+    if (!editing) return
+    setDraft(text)
+    requestAnimationFrame(() => {
+      const ta = editorRef.current
+      if (!ta) return
+      ta.focus()
+      ta.setSelectionRange(ta.value.length, ta.value.length)
+      ta.style.height = "auto"
+      ta.style.height = `${Math.min(260, ta.scrollHeight)}px`
+    })
+  }, [editing, text])
+  useEffect(() => {
+    if (!fold || editing) { setLong(false); return }
     const el = ref.current?.querySelector<HTMLElement>(".noa-output-markdown")
     if (!el) return
     const measure = () => {
@@ -1745,13 +1813,69 @@ export function UserBubble({ text, fold = true }: { text: string; fold?: boolean
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [expanded, fold, text])
+  }, [expanded, fold, text, editing])
   const folded = fold && long && !expanded
-  useUserBubbleWidth(ref, fontRef, text, !fold || expanded)
+  const emojiOnly = !folded && !editing && isEmojiOnlyMessage(text)
+  useUserBubbleWidth(ref, fontRef, text, (!fold || expanded) && !emojiOnly && !editing)
+  if (editing) {
+    const trimmed = draft.trim()
+    const canSave = Boolean(trimmed && trimmed !== text.trim())
+    const commit = () => { if (canSave) onSaveInlineEdit?.(trimmed) }
+    return (
+      <div
+        ref={ref}
+        data-user-message-bubble=""
+        data-bubble-editing=""
+        className="noa-user-message-bubble noa-bubble-inline-editor relative min-w-[220px] max-w-[85%] rounded-[18px] px-3.5 py-2.5 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
+      >
+        <textarea
+          ref={editorRef}
+          value={draft}
+          rows={1}
+          aria-label="Edit message"
+          onChange={(event) => {
+            setDraft(event.target.value)
+            event.target.style.height = "auto"
+            event.target.style.height = `${Math.min(260, event.target.scrollHeight)}px`
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault()
+              onCancelInlineEdit?.()
+              return
+            }
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              commit()
+            }
+          }}
+          className="block w-full resize-none bg-transparent text-inherit outline-none placeholder:opacity-60"
+        />
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => onCancelInlineEdit?.()}
+            className="cursor-pointer rounded-full px-2.5 py-0.5 text-caption opacity-80 transition-opacity hover:opacity-100"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!canSave}
+            onClick={commit}
+            className="cursor-pointer rounded-full bg-[color-mix(in_srgb,currentColor_16%,transparent)] px-3 py-0.5 text-caption font-medium transition-opacity hover:bg-[color-mix(in_srgb,currentColor_24%,transparent)] disabled:cursor-default disabled:opacity-40"
+          >
+            Send
+          </button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div
       ref={ref}
       data-user-message-bubble=""
+      {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>
@@ -1849,20 +1973,23 @@ function PersonalTypingBubble({ activity }: { activity?: PersonalTypingActivity 
     return () => window.clearTimeout(timer)
   }, [target.glyph, target.label, shown.glyph, shown.label])
 
+  const hasToolNote = shown.glyph !== DEFAULT_PERSONAL_ACTIVITY.glyph
   return <div
     role="status"
     aria-label={shown.label}
     title={shown.label}
     data-personal-working=""
+    {...(hasToolNote ? { "data-working-note": "" } : undefined)}
     className="noa-personal-typing"
   >
     <span key={shown.glyph} className="noa-personal-typing-glyph" aria-hidden="true">{shown.glyph}</span>
+    {hasToolNote && <span key={shown.label} className="noa-personal-typing-label">{shown.label}</span>}
     <span className="noa-personal-typing-dots" aria-hidden="true">
       <span />
       <span />
       <span />
     </span>
-    <span className="sr-only">{shown.label}</span>
+    {!hasToolNote && <span className="sr-only">{shown.label}</span>}
   </div>
 }
 

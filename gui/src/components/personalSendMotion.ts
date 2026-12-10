@@ -12,9 +12,71 @@ const MAKE_ROOM: KeyframeAnimationOptions = { duration: 170, easing: "cubic-bezi
 const RECEIVE_DURATION_MS = 420
 const RECEIVE_OVERSHOOT_PX = 2
 const RECEIVE_OFFSET_Y = 12
-const RECEIVE_STAGGER_MS = 45
+const RECEIVE_GAP_BASE_MS = 140
+const RECEIVE_GAP_PER_CHAR_MS = 2.6
+const RECEIVE_GAP_MAX_MS = 520
+const RECEIVE_TOTAL_DELAY_CAP_MS = 1600
 const MORPH_DURATION_MS = 300
 const MORPH_EASING = "cubic-bezier(.32, .72, 0, 1)"
+
+const SEND_FLIGHT_MAX_CHARS = 500
+const SEND_FLIGHT_MAX_HEIGHT_PX = 220
+const RTL_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/
+
+export type SendFlightRefusal =
+  | "reducedMotion"
+  | "noGeometry"
+  | "tooLong"
+  | "folded"
+  | "emojiAlone"
+  | "inPieces"
+  | "rightToLeft"
+  | "cutByTheField"
+
+export function isReducedMotion(): boolean {
+  return (
+    (typeof document !== "undefined" && document.documentElement.dataset.reduceMotion === "true")
+    || (typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches))
+  )
+}
+
+// Explicit refusal guards (aligned with Duet's AiboSendBubbleRefusal): when any geometry or content
+// condition would make the composer-to-bubble flight look awkward, degrade cleanly to an in-place fade.
+export function shouldRefuseSendFlight(input: {
+  text: string
+  target: { width: number; height: number; top: number }
+  origin: { width: number; height: number; top: number }
+  folded?: boolean
+  emojiOnly?: boolean
+  hasImages?: boolean
+  reducedMotion?: boolean
+}): SendFlightRefusal | null {
+  if (input.reducedMotion) return "reducedMotion"
+  if (!input.target.width || !input.target.height) return "noGeometry"
+  if (!input.origin.width || !input.origin.height || input.origin.top <= input.target.top) return "cutByTheField"
+  if (input.emojiOnly) return "emojiAlone"
+  if (input.folded) return "folded"
+  if (input.hasImages) return "inPieces"
+  if (input.text.length > SEND_FLIGHT_MAX_CHARS || input.target.height > SEND_FLIGHT_MAX_HEIGHT_PX) return "tooLong"
+  if (RTL_RE.test(input.text)) return "rightToLeft"
+  return null
+}
+
+// Natural texting cadence for multi-bubble replies: bubble 0 lands immediately, and each
+// follow-up bubble waits proportionally to the previous bubble's length so the user reads in rhythm.
+export function computeBubbleRevealDelays(charCounts: number[], reducedMotion = false): number[] {
+  if (!charCounts.length) return []
+  if (reducedMotion) return charCounts.map(() => 0)
+  const delays = [0]
+  let elapsed = 0
+  for (let i = 1; i < charCounts.length; i++) {
+    const prevChars = Math.max(0, charCounts[i - 1] ?? 0)
+    const gap = Math.round(Math.min(RECEIVE_GAP_MAX_MS, Math.max(RECEIVE_GAP_BASE_MS, RECEIVE_GAP_BASE_MS + prevChars * RECEIVE_GAP_PER_CHAR_MS)))
+    elapsed = Math.min(RECEIVE_TOTAL_DELAY_CAP_MS, elapsed + gap)
+    delays.push(elapsed)
+  }
+  return delays
+}
 
 // Damped spring from 0 to 100, played over the time it takes to settle and sampled into a CSS linear() easing.
 function springEasing(dampingRatio: number, durationMs = DURATION_MS): string {
@@ -68,12 +130,35 @@ function widenFill(bubble: HTMLElement, text: HTMLElement | null, extra: number)
   return animations
 }
 
-export function animatePersonalSend(bubble: HTMLElement, origin: DOMRect, rows: { element: HTMLElement; offset: number }[]): void {
+export function animatePersonalSend(
+  bubble: HTMLElement,
+  origin: DOMRect,
+  rows: { element: HTMLElement; offset: number }[],
+  options: { hasImages?: boolean } = {},
+): void {
   for (const { element, offset } of rows) {
     if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], MAKE_ROOM)
   }
   const target = bubble.getBoundingClientRect()
-  if (!target.width || !target.height) return
+  const refusal = shouldRefuseSendFlight({
+    text: (bubble.textContent ?? "").trim(),
+    target,
+    origin,
+    folded: Boolean(bubble.querySelector("[aria-expanded='false']")),
+    emojiOnly: bubble.hasAttribute("data-emoji-only"),
+    hasImages: options.hasImages,
+    reducedMotion: isReducedMotion(),
+  })
+  if (refusal) {
+    if (refusal !== "reducedMotion" && refusal !== "noGeometry") {
+      const fade = bubble.animate(
+        [{ opacity: 0, translate: "0px 6px" }, { opacity: 1, translate: "0px 0px" }],
+        { duration: 180, easing: "ease-out", fill: "both" },
+      )
+      void fade.finished.catch(() => {}).finally(() => fade.cancel())
+    }
+    return
+  }
   const text = bubble.querySelector<HTMLElement>(".noa-output-markdown")
   const extra = Math.min(MAX_WIDEN_PX, Math.max(0, origin.width - target.width))
   // Freeze the wrapping so the text does not reflow while the fill changes width.
@@ -159,6 +244,7 @@ export function animatePersonalReceive(
   const decay = -Math.log(overshoot)
   const dampingRatio = decay / Math.hypot(Math.PI, decay)
   const easing = springEasing(dampingRatio, RECEIVE_DURATION_MS)
+  const delays = computeBubbleRevealDelays(bubbles.map((bubble) => (bubble.textContent ?? "").trim().length), isReducedMotion())
   let lastDelay = 0
   bubbles.forEach((bubble, index) => {
     if (morph && index === 0) return
@@ -167,7 +253,7 @@ export function animatePersonalReceive(
     const tall = Math.min(1, Math.max(0, (rect.height - 56) / 220))
     const scale = 0.92 + tall * 0.065
     const offsetY = index === 0 ? baseOffsetY : Math.round(RECEIVE_OFFSET_Y * (1 - tall * 0.25))
-    const delay = Math.min(index * RECEIVE_STAGGER_MS, 180)
+    const delay = delays[index] ?? 0
     lastDelay = delay
     bubble.style.transformOrigin = "0% 100%"
     const pop = bubble.animate(

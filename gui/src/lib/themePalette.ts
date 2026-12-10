@@ -38,6 +38,17 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
     dark: { surface: '#191919', ink: '#EDEDED', accent: '#D97757', codeThemeId: 'claude-dark' },
   },
   {
+    id: 'duet',
+    label: 'Duet',
+    light: { surface: '#F9F9F7', ink: '#262624', accent: '#2370CD' },
+    dark: { surface: '#151515', ink: '#F2F2EE', accent: '#4C93E8' },
+  },
+  {
+    id: 'warm',
+    label: 'Warm',
+    light: { surface: '#F4EFE6', ink: '#2C241E', accent: '#C66B49' },
+  },
+  {
     id: 'codex',
     label: 'Codex',
     light: { surface: '#FFFFFF', ink: '#1A1C1F', accent: '#339CFF' },

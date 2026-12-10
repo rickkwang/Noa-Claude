@@ -1,9 +1,13 @@
 export type PersonalBubblePresetId =
   | "peach"
+  | "clay"
   | "sky"
+  | "mineral"
   | "sage"
   | "lavender"
-  | "butter"
+  | "fig"
+  | "cloud"
+  | "pencil"
   | "ocean"
   | "graphite"
 
@@ -29,10 +33,22 @@ export const PERSONAL_BUBBLE_PRESETS: readonly PersonalBubblePreset[] = [
     dark: { fill: "#59382b", text: "#fcece5" },
   },
   {
+    id: "clay",
+    label: "Clay",
+    light: { fill: "#ebd5c8", text: "#331e14" },
+    dark: { fill: "#52372c", text: "#f7ebe4" },
+  },
+  {
     id: "sky",
     label: "Mist",
     light: { fill: "#d6e6ff", text: "#1c2940" },
     dark: { fill: "#283b59", text: "#e6effc" },
+  },
+  {
+    id: "mineral",
+    label: "Mineral",
+    light: { fill: "#d5e0e6", text: "#1c2b33" },
+    dark: { fill: "#2a3942", text: "#e6eff3" },
   },
   {
     id: "sage",
@@ -47,10 +63,22 @@ export const PERSONAL_BUBBLE_PRESETS: readonly PersonalBubblePreset[] = [
     dark: { fill: "#3d3258", text: "#eee9fb" },
   },
   {
-    id: "butter",
-    label: "Butter",
-    light: { fill: "#f6e8b8", text: "#2e2816" },
-    dark: { fill: "#4d4324", text: "#f7f0d6" },
+    id: "fig",
+    label: "Fig",
+    light: { fill: "#e8d8e6", text: "#301c2d" },
+    dark: { fill: "#4a2e46", text: "#f5eaf3" },
+  },
+  {
+    id: "cloud",
+    label: "Cloud",
+    light: { fill: "#ecece8", text: "#252523" },
+    dark: { fill: "#383836", text: "#f2f2ee" },
+  },
+  {
+    id: "pencil",
+    label: "Pencil",
+    light: { fill: "#dfded8", text: "#232320" },
+    dark: { fill: "#464540", text: "#f0efe9" },
   },
   {
     id: "ocean",
@@ -68,4 +96,23 @@ export const PERSONAL_BUBBLE_PRESETS: readonly PersonalBubblePreset[] = [
 
 export function findPersonalBubblePreset(id?: string): PersonalBubblePreset {
   return PERSONAL_BUBBLE_PRESETS.find((preset) => preset.id === id) ?? PERSONAL_BUBBLE_PRESETS[0]!
+}
+
+const graphemeSegmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  : null
+
+const EMOJI_GRAPHEME_RE = /^(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]{2}|[#*0-9]\uFE0F?\u20E3)(?:\uFE0F|\u200D|\p{Emoji_Modifier}|\p{Extended_Pictographic}|[\u{E0020}-\u{E007F}])*$/u
+
+// True when a message consists solely of 1–3 standalone emoji (no prose, punctuation, or markdown).
+export function isEmojiOnlyMessage(text: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed || trimmed.length > 48) return false
+  const compact = trimmed.replace(/\s+/g, "")
+  if (!compact) return false
+  const graphemes = graphemeSegmenter
+    ? [...graphemeSegmenter.segment(compact)].map((s) => s.segment)
+    : [...compact]
+  if (graphemes.length < 1 || graphemes.length > 3) return false
+  return graphemes.every((g) => EMOJI_GRAPHEME_RE.test(g))
 }

@@ -2071,17 +2071,21 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-user-message-bubble .noa-output-markdown li::marker { font-weight: normal; }
 
 /* Personal chats read at the interface text size, like a messaging app, rather than the transcript size. */
-[data-personal-chat] {
-  --transcript-text-size: var(--font-ui-size, 13px);
+:is([data-personal-chat], [data-personal-conversation]) {
   --personal-sent-fill: #feceba;
   --personal-sent-text: #2c1810;
+}
+[data-personal-chat] {
+  --transcript-text-size: var(--font-ui-size, 13px);
   --personal-received-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --personal-received-text: #1f1f1f;
   --personal-action-text: #727272;
 }
-[data-theme="dark"] [data-personal-chat] {
+[data-theme="dark"] :is([data-personal-chat], [data-personal-conversation]) {
   --personal-sent-fill: #59382b;
   --personal-sent-text: #fcece5;
+}
+[data-theme="dark"] [data-personal-chat] {
   --personal-received-text: #f0f0f0;
   --personal-action-text: #b2b2b2;
 }
@@ -2126,6 +2130,54 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
   --accent-color: var(--personal-received-text);
+}
+/* Consecutive reply bubbles in the same turn flatten their touching left corners into a cohesive group. */
+[data-response-content] > .noa-personal-received:not([data-emoji-only]):has(+ .noa-personal-received:not([data-emoji-only])) {
+  border-bottom-left-radius: 6px;
+}
+[data-response-content] > .noa-personal-received:not([data-emoji-only]) + .noa-personal-received:not([data-emoji-only]) {
+  border-top-left-radius: 6px;
+}
+/* Standalone 1-3 emoji messages render enlarged without a bubble shell or tail. */
+[data-personal-chat] .noa-user-message-bubble[data-emoji-only],
+.noa-personal-received[data-emoji-only] {
+  min-height: 0;
+  padding: 2px 4px;
+  margin-right: 0;
+  border-radius: 0;
+  background: transparent;
+}
+[data-personal-chat] .noa-user-message-bubble[data-emoji-only]::after {
+  display: none;
+}
+[data-personal-chat] .noa-user-message-bubble[data-emoji-only] > .noa-output-markdown,
+.noa-personal-received[data-emoji-only] > .noa-output-markdown {
+  --font-text-md-size: 32px;
+  --font-text-md-line-height: 38px;
+}
+/* Rich structured blocks (tables, code fences) soften outer corners; pure table bubbles lift out of the shell. */
+.noa-personal-received:has(.noa-markdown-table, .noa-code-block) {
+  border-radius: 14px;
+}
+.noa-personal-received:has(> .noa-output-markdown > :only-child.noa-markdown-table) {
+  padding: 0;
+  background: transparent;
+  border-radius: 12px;
+}
+.noa-personal-received:has(> .noa-output-markdown > :only-child.noa-markdown-table) > .noa-output-markdown > :only-child {
+  margin-block: 0;
+}
+/* Personal queued messages render as soft, outgoing-tinted bubbles waiting to send. */
+[data-personal-conversation] .noa-queued-messages {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--personal-sent-text) 18%, transparent);
+  background: color-mix(in srgb, var(--personal-sent-fill) 52%, var(--surface-page));
+  color: var(--personal-sent-text);
+}
+[data-personal-conversation] .noa-queued-messages [data-exiting] {
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 160ms ease, transform 160ms ease;
 }
 .noa-personal-received .noa-output-markdown a,
 .noa-personal-received .noa-output-markdown button.underline {
@@ -2256,15 +2308,22 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-personal-typing {
   display: inline-flex;
   align-items: center;
-  gap: 13px;
+  gap: 10px;
   width: fit-content;
   height: 36px;
-  padding: 0 17px 0 15px;
+  padding: 0 15px 0 14px;
   border-radius: 9999px;
   background: var(--personal-received-fill);
   user-select: none;
   transform-origin: 0 0;
   animation: noa-typing-enter 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.noa-personal-typing-label {
+  font-size: var(--text-chat-sm);
+  line-height: 1;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  animation: noa-typing-glyph-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 /* The row opens to the bubble's height, so the messages above glide up instead of jumping. Its extra top margin puts the
    bubble where the reply will land (the gap between speakers), so the reply can grow out of it in place. */
@@ -2323,11 +2382,13 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   .noa-personal-typing-row,
   .noa-personal-typing,
   .noa-personal-typing-glyph,
+  .noa-personal-typing-label,
   .noa-personal-typing-dots > span { animation: none; }
 }
 [data-reduce-motion="true"] .noa-personal-typing-row,
 [data-reduce-motion="true"] .noa-personal-typing,
 [data-reduce-motion="true"] .noa-personal-typing-glyph,
+[data-reduce-motion="true"] .noa-personal-typing-label,
 [data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
 /* Actions show beside the message on hover instead of taking a row under it. */

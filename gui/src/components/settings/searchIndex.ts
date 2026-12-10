@@ -124,7 +124,7 @@ export function buildSettingsSearchIndex({
       rows: [
         {
           label: "Bubble color",
-          keywords: ["personal", "chat", "bubble", "peach", "mist", "sage", "lavender", "butter", "ocean", "graphite", "color"],
+          keywords: ["personal", "chat", "bubble", "peach", "clay", "mist", "mineral", "sage", "lavender", "fig", "cloud", "pencil", "ocean", "graphite", "color"],
         },
         { label: "Bubble tail", keywords: ["personal", "chat", "bubble", "corner", "tail"] },
         { label: "Proactive check-ins", keywords: ["proactive", "briefings", "background", "check-in", "heartbeat"] },

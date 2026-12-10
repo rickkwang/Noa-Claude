@@ -2121,6 +2121,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   diffActionPending={pendingDiffAction}
                   onRetry={retryLast}
                   onEdit={editMessage}
+                  onInlineEdit={appMode === "personal" ? (text) => void sendComposer(text) : undefined}
                   onRewind={state.external || appMode === "personal" ? undefined : startRewind}
                   rewindBlocked={rewindBlocked}
                   onUndoRewind={state.external || appMode === "personal" ? undefined : undoRewind}

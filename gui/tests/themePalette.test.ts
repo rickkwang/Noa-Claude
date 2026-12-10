@@ -132,8 +132,8 @@ describe('themePalette', () => {
     const lightIds = presetsForVariant('light').map((p) => p.id);
     const darkIds = presetsForVariant('dark').map((p) => p.id);
 
-    expect(lightIds).toEqual(['noa', 'claude', 'codex', 'catppuccin', 'github', 'one', 'rose-pine']);
-    expect(darkIds).toEqual(['noa', 'claude', 'codex', 'catppuccin', 'github', 'nord', 'one', 'rose-pine', 'tokyo-night', 'vercel']);
+    expect(lightIds).toEqual(['noa', 'claude', 'duet', 'warm', 'codex', 'catppuccin', 'github', 'one', 'rose-pine']);
+    expect(darkIds).toEqual(['noa', 'claude', 'duet', 'codex', 'catppuccin', 'github', 'nord', 'one', 'rose-pine', 'tokyo-night', 'vercel']);
 
     expect(getPresetDefaultCodeThemeId('claude', 'light')).toBe('claude-light');
     expect(getPresetDefaultCodeThemeId('claude', 'dark')).toBe('claude-dark');
