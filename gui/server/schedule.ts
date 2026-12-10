@@ -7,8 +7,8 @@ import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isPersonalCwd, personalDir } from "./personal"
-import { personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
+import { isInQuietHours, isPersonalCwd, personalDir } from "./personal"
+import { flushPersonalUpdates, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
 import { unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -445,16 +445,19 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   personalUpdateHooks.isScheduledRun = (sessionId) => readStore().some(task => task.runs?.some(run => run.sessionId === sessionId))
   const tick = () => {
     const now = Date.now()
+    const quiet = isInQuietHours()
+    if (!quiet) flushPersonalUpdates()
     let tasks = readStore()
     try {
       if (tasks.some(task => task.runs?.some(lostOwner))) tasks = withScheduleLock(() => recoverInterruptedRuns(readStore()))
     } catch (error) { console.error(`Could not recover scheduled runs: ${String(error)}`) }
     for (const task of tasks) {
       if (!task.enabled) continue
+      if (quiet && isPersonalCwd(task.cwd)) continue
       const next = dueAt(task)
       if (next !== undefined && next <= now) void fire(task.id, false).catch(() => {})
     }
-    if (now - lastMailCheck >= MAIL_CHECK_MS && tasks.some((task) => task.enabled && task.frequency.kind === "mail")) {
+    if (!quiet && now - lastMailCheck >= MAIL_CHECK_MS && tasks.some((task) => task.enabled && task.frequency.kind === "mail")) {
       lastMailCheck = now
       void checkMail().catch((error) => console.error(`Could not check mail for scheduled tasks: ${String(error)}`))
     }

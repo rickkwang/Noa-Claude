@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { PROACTIVE_TASK_ID, fetchSchedules, scheduleAction } from "../../api"
+import { PROACTIVE_TASK_ID, fetchQuietHours, fetchSchedules, scheduleAction, updateQuietHours, type QuietHoursState } from "../../api"
 import type { AppSettings } from "../../types"
 import { useIsDark } from "../../hooks/useIsDark"
 import { Check } from "../../lib/icons"
@@ -25,8 +25,11 @@ export function PersonalPage({
   // Unset until the scheduled tasks load; on when the built-in check-in exists and is enabled.
   const [proactive, setProactive] = useState<boolean>()
   const [proactiveError, setProactiveError] = useState<string>()
+  const [quietHours, setQuietHours] = useState<QuietHoursState>()
+  const [quietNote, setQuietNote] = useState<string>()
   useEffect(() => {
     fetchSchedules().then((tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled), () => setProactive(false))
+    fetchQuietHours().then(setQuietHours, () => setQuietHours({ enabled: false, start: "22:00", end: "08:00", active: false }))
   }, [])
   const toggleProactive = (enabled: boolean) => {
     setProactiveError(undefined)
@@ -34,6 +37,43 @@ export function PersonalPage({
       (tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled),
       (error: Error) => setProactiveError(error.message),
     )
+  }
+
+  const saveQuietHours = (next: { enabled: boolean; start: string; end: string }, note?: string) => {
+    const previous = quietHours
+    setQuietNote(note)
+    setQuietHours((prev) => (prev ? { ...prev, ...next } : { ...next, active: false }))
+    updateQuietHours(next).then(
+      (saved) => setQuietHours(saved),
+      (error: Error) => {
+        if (previous) setQuietHours(previous)
+        setQuietNote(error.message)
+      },
+    )
+  }
+
+  const changeQuietTime = (field: "start" | "end", value: string) => {
+    if (!quietHours || !/^\d{2}:\d{2}$/.test(value)) return
+    const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+    const toClock = (m: number) => {
+      const norm = ((m % 1440) + 1440) % 1440
+      return `${String(Math.floor(norm / 60)).padStart(2, "0")}:${String(norm % 60).padStart(2, "0")}`
+    }
+    let start = field === "start" ? value : quietHours.start
+    let end = field === "end" ? value : quietHours.end
+    const dur = (toMin(end) - toMin(start) + 1440) % 1440
+    let note: string | undefined
+    if (dur < 60 || dur > 21 * 60) {
+      const clamped = dur < 60 ? 60 : 21 * 60
+      if (field === "start") {
+        end = toClock(toMin(start) + clamped)
+        note = "Quiet hours can be 1 to 21 hours long, so the end time moved too."
+      } else {
+        start = toClock(toMin(end) - clamped)
+        note = "Quiet hours can be 1 to 21 hours long, so the start time moved too."
+      }
+    }
+    saveQuietHours({ enabled: quietHours.enabled, start, end }, note)
   }
 
   const update = (patch: Partial<AppSettings["personal"]>) =>
@@ -120,6 +160,50 @@ export function PersonalPage({
         >
           {proactive !== undefined && <Toggle label="Proactive check-ins" checked={proactive} onChange={toggleProactive} />}
         </Row>
+        <Row
+          label="Quiet hours"
+          description={
+            quietNote ??
+            (quietHours?.active
+              ? `Quiet hours are active until ${quietHours.end}. Scheduled runs and Briefings will arrive after they end.`
+              : "Pause Personal scheduled runs, Briefings delivery, and background notifications during these hours. Anything queued arrives once they end.")
+          }
+        >
+          {quietHours !== undefined && (
+            <Toggle
+              label="Quiet hours"
+              checked={quietHours.enabled}
+              onChange={(enabled) => saveQuietHours({ enabled, start: quietHours.start, end: quietHours.end })}
+            />
+          )}
+        </Row>
+        {quietHours?.enabled && (
+          <div data-settings-label="Quiet hours schedule" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <span className="text-caption text-[var(--sidebar-text-muted)]">Local time window (1–21 hours)</span>
+            <div className="flex items-center gap-2 text-chat-sm">
+              <label className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
+                <span>From</span>
+                <input
+                  type="time"
+                  aria-label="Quiet hours start"
+                  value={quietHours.start}
+                  onChange={(e) => changeQuietTime("start", e.target.value)}
+                  className="h-7 rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-2 text-chat-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-color)]"
+                />
+              </label>
+              <span className="text-[var(--sidebar-text-muted)]">to</span>
+              <label className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
+                <input
+                  type="time"
+                  aria-label="Quiet hours end"
+                  value={quietHours.end}
+                  onChange={(e) => changeQuietTime("end", e.target.value)}
+                  className="h-7 rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-2 text-chat-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-color)]"
+                />
+              </label>
+            </div>
+          </div>
+        )}
       </Section>
 
       <AvatarSection darkTheme={isDark} />

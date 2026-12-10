@@ -60,4 +60,10 @@ describe("desktop notices from run polls", () => {
     const second = diffRuns(first.next, [run({ busy: true, waitingKinds: ["permission"] })])
     expect(second.notices).toEqual([{ kind: "permission", title: "Fix the build" }])
   })
+
+  test("preserves cwd on notices so quiet hours can scope to Personal runs", () => {
+    const first = diffRuns(null, [run({ busy: true, cwd: "/Users/me/.noa/personal" })])
+    const second = diffRuns(first.next, [run({ busy: false, cwd: "/Users/me/.noa/personal" })])
+    expect(second.notices).toEqual([{ kind: "turn", title: "Fix the build", cwd: "/Users/me/.noa/personal" }])
+  })
 })

@@ -128,6 +128,7 @@ export function buildSettingsSearchIndex({
         },
         { label: "Bubble tail", keywords: ["personal", "chat", "bubble", "corner", "tail"] },
         { label: "Proactive check-ins", keywords: ["proactive", "briefings", "background", "check-in", "heartbeat"] },
+        { label: "Quiet hours", keywords: ["quiet", "dnd", "do not disturb", "sleep", "night", "mute", "briefings", "proactive", "personal"] },
         { label: "Muse avatar", keywords: ["avatar", "import", "profile picture", "animation", "personal"] },
         { label: "Reset Personal Agent settings", keywords: ["restore", "default", "personal"] },
       ],

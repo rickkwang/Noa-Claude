@@ -15,7 +15,7 @@ const COPY = {
   elicitation: ['Input requested', 'questions'],
 }
 
-function createNotifier({ listRuns, getWindow }) {
+function createNotifier({ listRuns, getWindow, isQuietHours }) {
   let settings = {
     turnMode: 'unfocused',
     sound: 'default',
@@ -34,6 +34,7 @@ function createNotifier({ listRuns, getWindow }) {
     const [title, setting] = COPY[notice.kind]
     const win = getWindow()
     const focused = !!win && !win.isDestroyed() && win.isFocused()
+    if (!focused && isQuietHours?.(notice)) return
     if (setting === 'turnMode') {
       if (settings.turnMode === 'off' || (settings.turnMode === 'unfocused' && focused)) return
     } else if (!settings[setting]) return

@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('noaDesktop', {
       ipcRenderer.on('noa:new-personal-chat', receive)
       return () => ipcRenderer.removeListener('noa:new-personal-chat', receive)
     },
+    onOpenBriefings: (listener) => {
+      const receive = () => listener()
+      ipcRenderer.on('noa:open-briefings', receive)
+      return () => ipcRenderer.removeListener('noa:open-briefings', receive)
+    },
   },
   appearance: {
     // Keep in step with applySidebarTranslucency() in main.cjs.

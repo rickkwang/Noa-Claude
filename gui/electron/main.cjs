@@ -27,6 +27,8 @@ if (app.isPackaged) process.env.PATH = [path.join(process.resourcesPath, 'rg'), 
 let bridge = null
 let win = null
 let tray = null
+let trayStatus = null
+let trayPollTimer = null
 let hostBridgeWs = null
 let keepInTray = process.platform === 'darwin' && process.env.NOA_DISABLE_TRAY !== '1'
 let windowState = null
@@ -52,6 +54,7 @@ const notifier = createNotifier({
     return response.json()
   },
   getWindow: () => win,
+  isQuietHours: (notice) => Boolean(trayStatus?.quietHours?.active && trayStatus?.personalCwd && notice?.cwd === trayStatus.personalCwd),
 })
 // NOA_GUI_DEV=1 serves the UI from Vite with hot reload instead of the built dist/.
 const DEV = process.env.NOA_GUI_DEV === '1'
@@ -388,7 +391,11 @@ function createWindow(port) {
       void requestQuit()
     }
   })
-  win.on('focus', () => notifier.clearBadge())
+  win.on('focus', () => {
+    notifier.clearBadge()
+    void refreshTrayStatus()
+  })
+  win.on('blur', () => { void refreshTrayStatus() })
   win.on('closed', () => {
     closePreviews()
     win = null
@@ -508,10 +515,89 @@ function showMainWindow() {
   win.focus()
 }
 
+function formatRelativeShort(at) {
+  if (typeof at !== 'number' || !Number.isFinite(at)) return ''
+  const diffSec = Math.max(0, Math.floor((Date.now() - at) / 1000))
+  if (diffSec < 60) return 'just now'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return `${Math.floor(diffHr / 24)}d ago`
+}
+
+async function bridgeJson(pathname, body) {
+  if (!bridgePort) return null
+  const response = await fetch(`http://127.0.0.1:${bridgePort}${pathname}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {
+      authorization: `Bearer ${BRIDGE_TOKEN}`,
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(2000),
+  })
+  if (!response.ok) return null
+  return response.json()
+}
+
+async function refreshTrayStatus() {
+  if (!bridgePort) return
+  try {
+    const next = await bridgeJson('/api/personal/tray-status')
+    if (next && typeof next === 'object') {
+      trayStatus = next
+      if (tray) updateTrayMenu()
+    }
+  } catch {
+    // Bridge restarting or unavailable; retry on next tick.
+  }
+}
+
+function startStatusPolling() {
+  if (trayPollTimer) return
+  void refreshTrayStatus()
+  trayPollTimer = setInterval(() => { void refreshTrayStatus() }, 15_000)
+}
+
 function updateTrayMenu() {
   if (!tray) return
-  tray.setContextMenu(Menu.buildFromTemplate([
+  const unread = trayStatus?.unreadBriefings || 0
+  const waiting = trayStatus?.waitingCount || 0
+  const proactive = Boolean(trayStatus?.proactiveEnabled)
+  const quiet = trayStatus?.quietHours
+  const last = trayStatus?.lastActivity
+  const needsAttention = (unread > 0 || waiting > 0) && !quiet?.active
+  if (process.platform === 'darwin') {
+    tray.setTitle(needsAttention ? '•' : '')
+  }
+  tray.setToolTip(
+    waiting > 0
+      ? `Noa Agent · ${waiting} waiting`
+      : unread > 0
+        ? `Noa Agent · ${unread} unread briefing${unread === 1 ? '' : 's'}`
+        : quiet?.active
+          ? `Noa Agent · Quiet until ${quiet.end}`
+          : 'Noa Agent',
+  )
+
+  const items = [
     { label: 'Show Noa Agent', click: () => showMainWindow() },
+  ]
+  if (waiting > 0) {
+    items.push({
+      label: `Waiting for you (${waiting})`,
+      click: () => showMainWindow(),
+    })
+  }
+  items.push(
+    {
+      label: unread > 0 ? `Briefings (${unread} unread)` : 'Briefings',
+      click: () => {
+        showMainWindow()
+        win?.webContents.send('noa:open-briefings')
+      },
+    },
     {
       label: 'New Personal Chat',
       click: () => {
@@ -519,6 +605,40 @@ function updateTrayMenu() {
         win?.webContents.send('noa:new-personal-chat')
       },
     },
+    { type: 'separator' },
+    {
+      label: 'Proactive check-ins',
+      type: 'checkbox',
+      checked: proactive,
+      click: (item) => {
+        void bridgeJson('/api/schedule', { action: 'proactive', enabled: item.checked })
+          .then(() => refreshTrayStatus())
+          .catch(() => {})
+      },
+    },
+    {
+      label: quiet?.active
+        ? `Quiet hours (active until ${quiet.end})`
+        : quiet?.enabled
+          ? `Quiet hours (${quiet.start}–${quiet.end})`
+          : 'Quiet hours',
+      type: 'checkbox',
+      checked: Boolean(quiet?.enabled),
+      click: (item) => {
+        void bridgeJson('/api/personal/quiet-hours', { enabled: item.checked })
+          .then(() => refreshTrayStatus())
+          .catch(() => {})
+      },
+    },
+  )
+  if (last && typeof last.title === 'string') {
+    const rel = formatRelativeShort(last.at)
+    items.push({
+      label: `Last: ${last.title}${rel ? ` · ${rel}` : ''}`,
+      enabled: false,
+    })
+  }
+  items.push(
     { type: 'separator' },
     {
       label: 'Keep running in menu bar',
@@ -531,7 +651,8 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     { label: 'Quit Noa Agent', click: () => { void requestQuit() } },
-  ]))
+  )
+  tray.setContextMenu(Menu.buildFromTemplate(items))
 }
 
 function setupTray() {
@@ -577,6 +698,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     const port = await startBridge()
     createWindow(port)
     connectHostBridge(port)
+    startStatusPolling()
     notifier.start()
     if (UPDATES_ENABLED) {
       setTimeout(() => checkForUpdates({ manual: false }).catch(() => {}), 5000)
@@ -610,6 +732,8 @@ app.on('will-quit', () => {
   windowState?.flush()
   try { hostBridgeWs?.close() } catch {}
   hostBridgeWs = null
+  clearInterval(trayPollTimer)
+  trayPollTimer = null
   try { tray?.destroy() } catch {}
   tray = null
   bridge?.kill('SIGTERM')

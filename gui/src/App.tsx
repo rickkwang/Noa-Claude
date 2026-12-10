@@ -215,7 +215,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const offPersonal = window.noaDesktop?.app?.onNewPersonalChat?.(() => {
       trayNewPersonalChat()
     })
-    return () => { offBrowser?.(); offPersonal?.() }
+    const offBriefings = window.noaDesktop?.app?.onOpenBriefings?.(() => {
+      sidebarOpenBriefings()
+    })
+    return () => { offBrowser?.(); offPersonal?.(); offBriefings?.() }
   }, [])
   useEffect(() => {
     if (!startupAlignedRef.current) return

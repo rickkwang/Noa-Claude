@@ -8,6 +8,7 @@ import { Lightbox, type LightboxItem } from "./Lightbox"
 import hljs from "highlight.js/lib/common"
 import { Check, Code, Copy, TextOverflow, TextWrap } from "../lib/icons"
 import { localWebUrl, openBrowser } from "../lib/browserTabs"
+import { splitSensitiveText, type SecretKind } from "../lib/keyMasking"
 
 // Parse the existing Markdown grammar as a tree; render React children, never raw HTML.
 export const OutputContext = createContext<{ cwd?: string; onOpenFile?: (path: string, line?: number, endLine?: number) => void; onOpenImages?: (items: LightboxItem[], index: number) => void; threadTitle?: (id: string) => string | undefined; threadTitles?: Record<string, string>; onOpenThread?: (id: string) => void }>({})
@@ -136,23 +137,78 @@ function ReviewComment({ attributes }: { attributes: Record<string, string> }) {
   </section>
 }
 
+function RedactedKey({ kind, value }: { kind: SecretKind; value: string }) {
+  const [revealed, setRevealed] = useState(false)
+  return (
+    <button
+      type="button"
+      data-redacted-key={kind}
+      aria-label={revealed ? `Hide ${kind}` : `Show ${kind}`}
+      title={revealed ? "Click to hide key" : "Click to reveal key"}
+      onClick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        setRevealed((v) => !v)
+      }}
+      className="mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1.5 py-0.5 align-baseline font-mono text-[0.88em] leading-snug text-[var(--text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] hover:text-[var(--text-primary)]"
+    >
+      {revealed ? (
+        <>
+          <span className="break-all select-text text-[var(--text-primary)]">{value}</span>
+          <span className="shrink-0 font-ui text-[11px] text-[var(--text-tertiary)]">Hide</span>
+        </>
+      ) : (
+        <>
+          <span aria-hidden="true" className="text-[11px] opacity-70">•••</span>
+          <span className="font-ui">Redacted {kind}</span>
+        </>
+      )}
+    </button>
+  )
+}
+
+function maskTextNode(text: string, keyPrefix: string | number, inLink = false): ReactNode {
+  const segments = splitSensitiveText(text)
+  if (!segments) return text
+  return (
+    <Fragment key={keyPrefix}>
+      {segments.map((seg, idx) => {
+        if (seg.type !== "secret") return seg.value
+        if (inLink) {
+          return (
+            <span
+              key={`${keyPrefix}-s${idx}`}
+              data-redacted-key={seg.kind}
+              className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1.5 py-0.5 align-baseline font-ui text-[0.88em] leading-snug text-[var(--text-secondary)]"
+            >
+              <span aria-hidden="true" className="text-[11px] opacity-70">•••</span>
+              <span>Redacted {seg.kind}</span>
+            </span>
+          )
+        }
+        return <RedactedKey key={`${keyPrefix}-s${idx}`} kind={seg.kind} value={seg.value} />
+      })}
+    </Fragment>
+  )
+}
+
 function renderInline(text: string): ReactNode[] {
   return inlineTokens(parseInline(text))
 }
 
-function inlineTokens(tokens: Token[] = []): ReactNode[] {
+function inlineTokens(tokens: Token[] = [], inLink = false): ReactNode[] {
   return tokens.map((token, i) => {
     switch (token.type) {
       case "mathInline": return <MathText key={i} text={token.text} display={false} />
       case "fileCitation": return <FileCitation key={i} attributes={token.attributes} />
-      case "strong": return <strong key={i}>{inlineTokens(token.tokens)}</strong>
-      case "em": return <em key={i}>{inlineTokens(token.tokens)}</em>
-      case "del": return <del key={i}>{inlineTokens(token.tokens)}</del>
-      case "codespan": return <code key={i}>{token.text}</code>
+      case "strong": return <strong key={i}>{inlineTokens(token.tokens, inLink)}</strong>
+      case "em": return <em key={i}>{inlineTokens(token.tokens, inLink)}</em>
+      case "del": return <del key={i}>{inlineTokens(token.tokens, inLink)}</del>
+      case "codespan": return <code key={i}>{maskTextNode(token.text, `c${i}`, inLink)}</code>
       case "br": return <br key={i} />
-      case "link": return <OutputLink key={i} href={token.href}>{inlineTokens(token.tokens)}</OutputLink>
+      case "link": return <OutputLink key={i} href={token.href}>{inlineTokens(token.tokens, true)}</OutputLink>
       case "image": return <OutputImage key={i} href={token.href} alt={token.text} />
-      default: return "tokens" in token && token.tokens ? <Fragment key={i}>{inlineTokens(token.tokens)}</Fragment> : (token as Tokens.Text).text ?? token.raw
+      default: return "tokens" in token && token.tokens ? <Fragment key={i}>{inlineTokens(token.tokens, inLink)}</Fragment> : maskTextNode((token as Tokens.Text).text ?? token.raw, `t${i}`, inLink)
     }
   })
 }

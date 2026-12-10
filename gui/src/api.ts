@@ -378,7 +378,17 @@ export interface PersonalUpdatesState {
   unreadCount: number
 }
 
+export interface QuietHoursState {
+  enabled: boolean
+  start: string
+  end: string
+  active: boolean
+  endsAt?: number
+}
+
 export const fetchPersonalConnectors = () => apiFetch<PersonalConnectorsState>("/api/personal/connectors", undefined, "Could not load connectors")
 export const updatePersonalConnectors = (request: PersonalConnectorsRequest) => apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request))
 export const fetchPersonalUpdates = (limit = 200) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
 export const markPersonalUpdatesSeen = (at?: number) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "mark-seen", ...(at !== undefined && { at }) }))
+export const fetchQuietHours = () => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours")
+export const updateQuietHours = (patch: Partial<Pick<QuietHoursState, "enabled" | "start" | "end">>) => apiFetch<QuietHoursState>("/api/personal/quiet-hours", jsonInit(patch))

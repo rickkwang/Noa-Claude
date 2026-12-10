@@ -58,13 +58,29 @@ function personalStatePath(): string {
   return join(personalDir(), "state.json")
 }
 
+export interface QuietHoursConfig {
+  enabled: boolean
+  start: string
+  end: string
+}
+
+export interface QuietHoursState extends QuietHoursConfig {
+  active: boolean
+  endsAt?: number
+}
+
+const DEFAULT_QUIET_HOURS: QuietHoursConfig = { enabled: false, start: "22:00", end: "08:00" }
+const MIN_QUIET_MINUTES = 60
+const MAX_QUIET_MINUTES = 21 * 60
+
 // state.json: the provider Personal chats run on, their default model per provider,
-// per-session model overrides, and the read cursor for the persistent Briefings feed.
+// per-session model overrides, quiet hours, and the read cursor for the persistent Briefings feed.
 type PersonalState = {
   models?: Record<string, string>
   sessionModels?: Record<string, string>
   provider?: string
   lastSeenUpdatesAt?: number
+  quietHours?: QuietHoursConfig
 }
 
 function readPersonalState(): PersonalState {
@@ -403,4 +419,86 @@ export function recentPersonalUpdates(withinMs = 24 * 3_600_000, limit = 5): Per
   const cutoff = Date.now() - withinMs
   // "Waiting for you" notices are status pings that go stale; a new chat gets only the content.
   return listPersonalUpdates(100).filter((item) => item.at >= cutoff && !item.waiting).slice(-limit)
+}
+
+export function parseClockMinutes(raw: unknown): number | undefined {
+  if (typeof raw !== "string") return undefined
+  const match = raw.trim().match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return undefined
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return undefined
+  return hour * 60 + minute
+}
+
+export function formatClockMinutes(totalMinutes: number): string {
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440
+  const hour = Math.floor(normalized / 60)
+  const minute = normalized % 60
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+}
+
+export function quietHoursDurationMinutes(startMin: number, endMin: number): number {
+  return (endMin - startMin + 1440) % 1440
+}
+
+export function personalQuietHours(): QuietHoursConfig {
+  const raw = readPersonalState().quietHours
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_QUIET_HOURS }
+  const startMin = parseClockMinutes(raw.start)
+  const endMin = parseClockMinutes(raw.end)
+  if (startMin === undefined || endMin === undefined) return { ...DEFAULT_QUIET_HOURS }
+  const dur = quietHoursDurationMinutes(startMin, endMin)
+  if (dur < MIN_QUIET_MINUTES || dur > MAX_QUIET_MINUTES) return { ...DEFAULT_QUIET_HOURS }
+  return {
+    enabled: raw.enabled === true,
+    start: formatClockMinutes(startMin),
+    end: formatClockMinutes(endMin),
+  }
+}
+
+export function isInQuietHours(cfg: QuietHoursConfig = personalQuietHours(), now = new Date()): boolean {
+  if (!cfg.enabled) return false
+  const startMin = parseClockMinutes(cfg.start)
+  const endMin = parseClockMinutes(cfg.end)
+  if (startMin === undefined || endMin === undefined || startMin === endMin) return false
+  const curMin = now.getHours() * 60 + now.getMinutes()
+  return startMin < endMin ? curMin >= startMin && curMin < endMin : curMin >= startMin || curMin < endMin
+}
+
+export function nextQuietHoursEnd(cfg: QuietHoursConfig = personalQuietHours(), now = new Date()): number | undefined {
+  if (!isInQuietHours(cfg, now)) return undefined
+  const endMin = parseClockMinutes(cfg.end)
+  if (endMin === undefined) return undefined
+  const endHour = Math.floor(endMin / 60)
+  const endMinute = endMin % 60
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), endHour, endMinute, 0, 0)
+  if (target.getTime() <= now.getTime()) target.setDate(target.getDate() + 1)
+  return target.getTime()
+}
+
+export function personalQuietHoursState(now = new Date()): QuietHoursState {
+  const cfg = personalQuietHours()
+  const active = isInQuietHours(cfg, now)
+  const endsAt = active ? nextQuietHoursEnd(cfg, now) : undefined
+  return { ...cfg, active, ...(endsAt !== undefined ? { endsAt } : {}) }
+}
+
+export function setPersonalQuietHours(raw: unknown): { status: number; body: QuietHoursState | { error: string } } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { status: 400, body: { error: "Invalid quiet hours payload." } }
+  const input = raw as Record<string, unknown>
+  const current = personalQuietHours()
+  const enabled = typeof input.enabled === "boolean" ? input.enabled : current.enabled
+  const startMin = input.start !== undefined ? parseClockMinutes(input.start) : parseClockMinutes(current.start)
+  const endMin = input.end !== undefined ? parseClockMinutes(input.end) : parseClockMinutes(current.end)
+  if (startMin === undefined || endMin === undefined) return { status: 400, body: { error: "Times must use HH:MM (24-hour)." } }
+  const dur = quietHoursDurationMinutes(startMin, endMin)
+  if (dur < MIN_QUIET_MINUTES || dur > MAX_QUIET_MINUTES) {
+    return { status: 400, body: { error: "Quiet hours must be between 1 and 21 hours long." } }
+  }
+  ensurePersonalWorkspace()
+  const next: QuietHoursConfig = { enabled, start: formatClockMinutes(startMin), end: formatClockMinutes(endMin) }
+  const state = readPersonalState()
+  writePersonalState({ ...state, quietHours: next })
+  return { status: 200, body: personalQuietHoursState() }
 }

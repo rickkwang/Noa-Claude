@@ -147,6 +147,7 @@ declare global {
       };
       app?: {
         onNewPersonalChat?: (listener: () => void) => () => void;
+        onOpenBriefings?: (listener: () => void) => () => void;
       };
       appearance?: {
         supportsSidebarTranslucency?: boolean;

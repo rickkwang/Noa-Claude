@@ -19,9 +19,9 @@ import { initPersonalBrowser } from "./personalBrowser"
 import { initPersonalCoding } from "./personalCoding"
 import { getPersonalConnectorsState, personalConnectorsAction } from "./personalConnectors"
 import { initPersonalMac } from "./personalMac"
-import { initPersonalAgent } from "./personalAgent"
+import { initPersonalAgent, flushPersonalUpdates } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalUpdatesState, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, markPersonalUpdatesSeen, personalDir, personalQuietHoursState, personalUpdatesState, setPersonalQuietHours, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -394,6 +394,28 @@ Bun.serve<BridgeSocketData>({
       return json(result.body, result.status)
     }
     if (url.pathname === "/api/personal/activity") return json(listPersonalActivity())
+    if (url.pathname === "/api/personal/quiet-hours") {
+      if (req.method === "GET") return json(personalQuietHoursState())
+      if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
+      const result = setPersonalQuietHours(await req.json().catch(() => null))
+      if (result.status === 200 && "active" in result.body && !result.body.active) flushPersonalUpdates()
+      return json(result.body, result.status)
+    }
+    if (url.pathname === "/api/personal/tray-status") {
+      const updates = briefingsState(20)
+      const runs = listAgentRuns()
+      const waitingCount = runs.filter((run) => run.waiting && isPersonalCwd(run.cwd)).length
+      const proactiveEnabled = listSchedules().some((task) => task.id === "personal-proactive-check-in" && task.enabled)
+      const lastActivity = listPersonalActivity(1)[0] ?? null
+      return json({
+        personalCwd: personalDir(),
+        unreadBriefings: updates.unreadCount,
+        waitingCount,
+        proactiveEnabled,
+        quietHours: personalQuietHoursState(),
+        lastActivity,
+      })
+    }
     if (url.pathname === "/api/personal/updates") {
       if (req.method === "GET") {
         const limit = Number(url.searchParams.get("limit")) || 200
