@@ -101,7 +101,7 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     // A URL can carry private context out, so a site opens without asking only after approval.
     const target = URL.parse(String(args.url))
     if (target?.protocol !== "http:" && target?.protocol !== "https:") throw new Error("Enter a full HTTP or HTTPS URL.")
-    await approve(`Open a page on ${target.host}?`, { url: args.url }, { readOnly: true, webReadOrigin: target.origin })
+    await approve(`Open a page on ${target.host}?`, { url: args.url }, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href })
     const result = await callHostBridge<{ tabId: string; url: string; title: string }>("browser.open", { cwd, url: args.url, tabId: args.tabId })
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
   }

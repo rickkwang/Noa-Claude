@@ -269,9 +269,9 @@ async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction):
   if (!url) throw new Error("url is required.")
   const limit = Math.min(40, Math.max(1, Math.floor(Number(args.limit) || 15)))
   const sinceHours = typeof args.sinceHours === "number" && Number.isFinite(args.sinceHours) && args.sinceHours > 0 ? args.sinceHours : undefined
-  // A URL can carry private context out, so a feed origin fetches without asking only after approval.
+  // A URL can carry private context out, so a feed the model addressed itself fetches without asking only after approval.
   const target = await validatePublicFeedUrl(url)
-  await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, webReadOrigin: target.origin })
+  await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href })
   const { text, finalUrl } = await fetchPublicText(target.toString())
   const parsed = parseFeedContent(text, finalUrl)
   const cutoffMs = sinceHours ? Date.now() - sinceHours * 3_600_000 : undefined
@@ -286,7 +286,7 @@ async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction):
   }, null, 2)
 }
 
-async function searchHackerNews(args: Record<string, unknown>, approve: ApproveAction): Promise<string> {
+async function searchHackerNews(args: Record<string, unknown>): Promise<string> {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   const kind = args.kind === "recent" || args.kind === "top" || args.kind === "front_page"
     ? args.kind
@@ -296,8 +296,7 @@ async function searchHackerNews(args: Record<string, unknown>, approve: ApproveA
 
   const endpoint = kind === "recent" ? "search_by_date" : "search"
   const url = new URL(`https://hn.algolia.com/api/v1/${endpoint}`)
-  // A query can carry private context out, so it asks like any other web read; the bare front page sends nothing of the user's.
-  if (query) await approve("Search Hacker News?", { query }, { readOnly: true, webReadOrigin: url.origin })
+  // The query only reaches Hacker News' own search, which no page can read back, so it needs no approval.
   url.searchParams.set("hitsPerPage", String(limit))
   url.searchParams.set("tags", kind === "front_page" ? "front_page" : "story")
   if (query) url.searchParams.set("query", query)
@@ -356,7 +355,7 @@ export function initPersonalFeeds(): void {
             const text = name === "fetch_feed"
               ? await fetchFeed(args, approve)
               : name === "search_hn"
-                ? await searchHackerNews(args, approve)
+                ? await searchHackerNews(args)
                 : (() => { throw new Error(`Unknown feed tool: ${name}`) })()
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }
           } catch (error) {

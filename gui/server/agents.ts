@@ -107,9 +107,13 @@ interface AgentRun {
     liveTimer?: ReturnType<typeof setTimeout>
     liveAt?: number
     finalizing?: Promise<void>
-    // Granted by "Allow all web reads for this task" for the remainder of this turn.
-    webReadAll?: boolean
   }
+  // Granted by "Allow all web reads in this chat" for as long as this run lives.
+  webReadAll?: boolean
+  // URLs the user wrote or a search/feed returned; a Personal web read of one of them needs no approval,
+  // because its address was not composed by the model and so cannot carry private context out.
+  webSourceUrls?: Set<string>
+  webSourceToolIds?: Set<string>
   waiting: Map<string, { kind: WaitKind; text?: string }>
   approvals?: Map<string, HostApproval>
   // Personal runs log their connector changes to the activity list.
@@ -293,9 +297,62 @@ type HostApproval = {
 // `askInBackground`: a scheduled run asks even when preapproved, because nobody asked for the change there.
 // `rememberLabel` names what "Always allow" covers when it is narrower than the action.
 // `webReadOrigin`: gates a Personal web read (WebFetch, feed, browser open) with same-origin batching,
-// per-task web-read grant, and per-schedule site persistence.
-export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean; webReadOrigin?: string }
+// per-chat web-read grant, and per-schedule site persistence. `webReadUrl` passes without asking when it came from the user or a search.
+export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean; webReadOrigin?: string; webReadUrl?: string }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
+
+// These tools return real addresses in structured fields; only those fields count, because their text also
+// carries the model's own query and summaries. WebFetch is left out: its result is written to the model's prompt.
+const WEB_SOURCE_TOOLS = new Set(["WebSearch", "mcp__personal_feeds__fetch_feed", "mcp__personal_feeds__search_hn"])
+
+function normalizeWebUrl(raw: string): string | undefined {
+  const url = URL.parse(raw.replace(/[.,;:!?]+$/, ""))
+  if (url?.protocol !== "http:" && url?.protocol !== "https:") return undefined
+  url.hash = ""
+  return url.href
+}
+
+function addWebSourceUrls(run: AgentRun, text: string) {
+  for (const match of text.matchAll(/https?:\/\/[^\s"'<>\\)\]]+/g)) {
+    const url = normalizeWebUrl(match[0])
+    if (url) (run.webSourceUrls ??= new Set()).add(url)
+  }
+}
+
+const WEB_SOURCE_KEYS = new Set(["url", "hnUrl", "feedUrl"])
+
+function addStructuredWebSources(run: AgentRun, value: unknown, key?: string) {
+  if (typeof value === "string") {
+    const url = key && WEB_SOURCE_KEYS.has(key) ? normalizeWebUrl(value) : undefined
+    if (url) (run.webSourceUrls ??= new Set()).add(url)
+  } else if (Array.isArray(value)) {
+    for (const item of value) addStructuredWebSources(run, item)
+  } else if (value && typeof value === "object") {
+    for (const [childKey, child] of Object.entries(value)) addStructuredWebSources(run, child, childKey)
+  }
+}
+
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text) } catch { return undefined }
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content
+  if (!Array.isArray(content)) return ""
+  return content.map((block) => block?.type === "text" && typeof block.text === "string" ? block.text : "").join("\n")
+}
+
+function trackWebSources(run: AgentRun, message: AgentMessage) {
+  if (!run.personal || (message.type !== "assistant" && message.type !== "user") || !Array.isArray(message.message.content)) return
+  for (const block of message.message.content as any[]) {
+    if (block.type === "tool_use" && WEB_SOURCE_TOOLS.has(block.name)) (run.webSourceToolIds ??= new Set()).add(block.id)
+    else if (block.type === "tool_result" && run.webSourceToolIds?.delete(block.tool_use_id)) {
+      // WebSearch's structured output, or the JSON a feed tool returns as text.
+      addStructuredWebSources(run, block.tool_use_result ?? (message as { tool_use_result?: unknown }).tool_use_result)
+      addStructuredWebSources(run, parseJson(contentText(block.content)))
+    }
+  }
+}
 
 function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
@@ -305,7 +362,8 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
     const webPreapproved =
       readBrowserSites().includes(webOrigin) ||
       Boolean(run.scheduledAllowedSites?.has(webOrigin)) ||
-      run.turn?.webReadAll === true ||
+      run.webReadAll === true ||
+      Boolean(options.webReadUrl && run.webSourceUrls?.has(normalizeWebUrl(options.webReadUrl) ?? "")) ||
       Boolean(run.scheduledRun && run.scheduledWebReadAll)
     if (webPreapproved) return Promise.resolve({ remember: false })
   }
@@ -320,7 +378,7 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
   const webHost = webOrigin ? (URL.parse(webOrigin)?.host ?? webOrigin) : undefined
   const permissionSuggestions = webOrigin
     ? [
-        { type: "personalWebTurn", destination: "session", label: isScheduledWeb ? "Allow all web reads for this run" : "Allow all web reads for this task" },
+        { type: "personalWebTurn", destination: "session", label: isScheduledWeb ? "Allow all web reads for this run" : "Allow all web reads in this chat" },
         { type: "personalAlwaysAllow", destination: "personalSettings", label: `Always allow ${webHost}` },
       ]
     : options.remember
@@ -351,7 +409,7 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
               ? updatedPermissions.some((p) => (p as { type?: string })?.type === "personalAlwaysAllow")
               : remember
             if (grantWebTurn) {
-              if (run.turn) run.turn.webReadAll = true
+              run.webReadAll = true
               if (run.scheduledRun) run.scheduledWebReadAll = true
             }
             if (grantAlwaysSite) {
@@ -524,6 +582,8 @@ async function startNextSerialized(run: AgentRun) {
   run.pendingTimeline = []
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
+  // A scheduled prompt may have been written by the model, so only messages the user sent count as sources.
+  if (run.personal && !next.synthetic && !run.scheduledRun) addWebSourceUrls(run, contentText(next.content))
   let cliContent = next.content
   if (run.personal && !run.scheduledRun && !next.synthetic && index === 1 && !(run.history && run.history.length > 0)) {
     const recent = recentPersonalUpdates()
@@ -1150,7 +1210,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         if (target?.protocol !== "http:" && target?.protocol !== "https:") {
           return void answer({ behavior: "deny", message: "Enter a full HTTP or HTTPS URL." })
         }
-        return void approveHostAction(current, `Fetch a page on ${target.host}?`, { url: input.url }, message.request_id, { readOnly: true, webReadOrigin: target.origin }).then(
+        return void approveHostAction(current, `Fetch a page on ${target.host}?`, { url: input.url }, message.request_id, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href }).then(
           () => answer({ behavior: "allow", updatedInput: input }),
           (error) => answer({ behavior: "deny", message: (error as Error).message }),
         )
@@ -1184,6 +1244,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     // The CLI answers a finished background task with a turn of its own; queued messages wait for it.
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
     trackTurnResult(current, message)
+    trackWebSources(current, message)
     if (message.type === "assistant" || message.type === "user" || message.type === "result") {
       emit(current, { kind: "agent", message, at: Date.now() })
     } else emit(current, { kind: "agent", message })
@@ -1564,6 +1625,7 @@ function steerQueued(run: AgentRun, id: string) {
   const index = run.queue.findIndex((item) => item.id === id)
   const item = index === -1 ? undefined : run.queue[index]
   if (!item || !run.busy || !run.turn || run.turn.finalizing) return
+  if (run.personal && !item.synthetic && !run.scheduledRun) addWebSourceUrls(run, contentText(item.content))
   if (!write(run, { type: "user", message: { role: "user", content: item.content }, parent_tool_use_id: null, uuid: item.id, ...(item.synthetic && { isSynthetic: true }) })) {
     emit(run, queueEnvelope(run))
     return
