@@ -149,11 +149,12 @@ async function drain(
   callModel: QueryDeps['callModel'],
   autocompact: QueryDeps['autocompact'] = async () => ({ wasCompacted: false }),
   stopHooks?: QueryDeps['stopHooks'],
+  firstContent = 'first',
 ): Promise<{ events: Message[]; terminal: Terminal }> {
   let uuidCounter = 0
   const gen = query({
     messages: [
-      createUserMessage({ content: 'first' }),
+      createUserMessage({ content: firstContent }),
       createAssistantMessage({ content: 'a reply' }),
       createUserMessage({ content: 'second' }),
     ],
@@ -281,6 +282,22 @@ describe('query loop: reactive compaction', () => {
     expect(events.some(isPtl)).toBe(false)
     expect(JSON.stringify(events.at(-1))).toContain('Autocompact is thrashing')
     expect(terminal).toEqual({ reason: 'rapid_refill_breaker' })
+  })
+
+  test('a compact that freed most of the context does not trip at three refills', async () => {
+    // Reading many large files in one turn: each compact empties the context
+    // and new reads refill it. That is progress, not thrashing.
+    const { events } = await drain(
+      async function* () {
+        yield promptTooLong()
+      },
+      proactiveCompactionWithStreak(2) as never,
+      undefined,
+      'x'.repeat(40_000),
+    )
+
+    expect(reactiveCalls.length).toBeGreaterThan(0)
+    expect(JSON.stringify(events)).not.toContain('Autocompact is thrashing')
   })
 
   test('a short refill streak still recovers', async () => {

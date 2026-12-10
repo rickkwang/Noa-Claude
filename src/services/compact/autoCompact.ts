@@ -439,6 +439,9 @@ export type AutoCompactTrackingState = {
   // Consecutive compacts that each happened within RAPID_REFILL_TURN_WINDOW
   // turns of the previous one. Feeds the rapid-refill breaker.
   consecutiveRapidRefills?: number
+  // The most recent compact removed at least half of the context; raises the
+  // rapid-refill limit (see rapidRefillLimit).
+  compactFreedRoom?: boolean
 }
 
 // Rapid-refill breaker. If compaction fires, the
@@ -449,8 +452,12 @@ export type AutoCompactTrackingState = {
 // turns; trip instead and surface an error.
 export const RAPID_REFILL_TURN_WINDOW = 3
 export const RAPID_REFILL_MAX_CONSECUTIVE = 3
+// When the latest compact freed most of the context, the refill comes from new
+// work (say, many large files read in one turn), so allow a longer streak. It
+// still ends a turn that keeps re-reading something compaction must drop.
+export const RAPID_REFILL_MAX_AFTER_FREED_ROOM = 10
 export const AUTOCOMPACT_THRASHING_MESSAGE =
-  'Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. ' +
+  'Autocompact is thrashing: the context kept refilling to the limit within 3 turns of each compact. ' +
   'A file being read or a tool output is likely too large for the context window. ' +
   'Try reading in smaller chunks, or use /clear to start fresh.'
 
@@ -466,6 +473,29 @@ export function countConsecutiveRapidRefills(
     tracking.turnCounter < RAPID_REFILL_TURN_WINDOW
     ? (tracking.consecutiveRapidRefills ?? 0) + 1
     : 0
+}
+
+export function rapidRefillLimit(
+  tracking: AutoCompactTrackingState | undefined,
+): number {
+  return tracking?.compactFreedRoom
+    ? RAPID_REFILL_MAX_AFTER_FREED_ROOM
+    : RAPID_REFILL_MAX_CONSECUTIVE
+}
+
+/**
+ * Whether a compact removed at least half of the context. A compact that kept
+ * most of it (for example a huge tool result in the kept tail) cannot outrun a
+ * refill; one that freed most of it is progress, so reading many large files
+ * in one turn does not count as thrashing.
+ */
+export function compactFreedRoom(before: Message[], after: Message[]): boolean {
+  // Same estimator on both sides: API usage would add the fixed system and
+  // tool load to `before` only and make nearly every compact look roomy.
+  return (
+    roughTokenCountEstimationForMessages(after) <=
+    roughTokenCountEstimationForMessages(before) / 2
+  )
 }
 
 export const AUTOCOMPACT_BUFFER_TOKENS = 13_000
@@ -1282,7 +1312,7 @@ export async function autoCompactIfNeeded(
   // Rapid-refill breaker. Checked before spending a summary call: when the
   // streak trips, the summary would be wasted — the turn is dying either way.
   const consecutiveRapidRefills = countConsecutiveRapidRefills(tracking)
-  if (consecutiveRapidRefills >= RAPID_REFILL_MAX_CONSECUTIVE) {
+  if (consecutiveRapidRefills >= rapidRefillLimit(tracking)) {
     logForDebugging(
       `autocompact: rapid-refill breaker tripped — ${consecutiveRapidRefills} consecutive refills within <${RAPID_REFILL_TURN_WINDOW} turns each (last was ${tracking?.turnCounter} turns)`,
       { level: 'warn' },

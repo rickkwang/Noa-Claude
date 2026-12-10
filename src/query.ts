@@ -10,10 +10,11 @@ import { FallbackTriggeredError } from './services/api/withRetry.js'
 import {
   AUTOCOMPACT_THRASHING_MESSAGE,
   calculateTokenWarningState,
+  compactFreedRoom,
   countConsecutiveRapidRefills,
   isAutoCompactEnabled,
   isBackgroundForkQuerySource,
-  RAPID_REFILL_MAX_CONSECUTIVE,
+  rapidRefillLimit,
   updateLowerAutoWindow,
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
@@ -770,8 +771,8 @@ async function* queryLoop(
     queryCheckpoint('query_autocompact_end')
 
     // Rapid-refill breaker: autocompact refused to run because the context
-    // refilled past the threshold within a few turns of the previous
-    // compact, 3 times in a row. Compaction can't win — end the turn.
+    // refilled past the threshold within a few turns of each compact, too many
+    // times in a row (rapidRefillLimit). Compaction can't win — end the turn.
     if (rapidRefillTripped !== undefined) {
       yield createAssistantAPIErrorMessage({
         content: AUTOCOMPACT_THRASHING_MESSAGE,
@@ -806,15 +807,16 @@ async function* queryLoop(
       // compact. autoCompactIfNeeded's recompactionInfo already captured the
       // old values for turnsSincePreviousCompact/previousCompactTurnId before
       // the call, so this reset doesn't lose those.
+      const postCompactMessages = buildPostCompactMessages(compactionResult)
       tracking = {
         compacted: true,
         turnId: deps.uuid(),
         turnCounter: 0,
         consecutiveFailures: 0,
         consecutiveRapidRefills: consecutiveRapidRefills ?? 0,
+        compactFreedRoom: compactFreedRoom(messagesForQuery, postCompactMessages),
       }
 
-      const postCompactMessages = buildPostCompactMessages(compactionResult)
       microcompactTokensFreed = 0
 
       for (const message of postCompactMessages) {
@@ -1617,7 +1619,7 @@ async function* queryLoop(
         if (
           reactiveRecoveryEnabled &&
           !hasAttemptedReactiveCompact &&
-          consecutiveRapidRefills >= RAPID_REFILL_MAX_CONSECUTIVE
+          consecutiveRapidRefills >= rapidRefillLimit(tracking)
         ) {
           const thrashing = createAssistantAPIErrorMessage({
             content: AUTOCOMPACT_THRASHING_MESSAGE,
@@ -1673,6 +1675,10 @@ async function* queryLoop(
               turnCounter: 0,
               consecutiveFailures: 0,
               consecutiveRapidRefills,
+              compactFreedRoom: compactFreedRoom(
+                messagesForQuery,
+                postCompactMessages,
+              ),
             },
             hasAttemptedReactiveCompact: true,
             transition: { reason: 'reactive_compact_retry' },

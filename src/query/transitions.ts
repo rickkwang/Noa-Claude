@@ -75,7 +75,7 @@ export type Terminal =
   | { reason: 'aborted_tools' }
   // Autocompact rapid-refill breaker tripped: context refilled past the
   // threshold within RAPID_REFILL_TURN_WINDOW turns of the previous compact,
-  // RAPID_REFILL_MAX_CONSECUTIVE times in a row. Compaction can't win
+  // rapidRefillLimit() times in a row. Compaction can't win
   // against whatever is re-inflating context — stop instead of paying a
   // summary call every few turns forever.
   | { reason: 'rapid_refill_breaker' }
