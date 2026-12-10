@@ -1684,6 +1684,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   padding-top: 16px;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 16px);
 }
+[data-personal-conversation] .noa-scroll-bottom { bottom: calc(var(--composer-overlay, 0px) + 8px); }
 [data-personal-conversation] > .noa-conversation-footer-flow {
   margin-left: var(--noa-conversation-edge-inset);
   margin-right: var(--noa-scrollbar-strip);

@@ -4,7 +4,7 @@ import { isSubagentTask } from "../agent/reducer"
 import type { TurnDiff, UserContent } from "../agent/protocol"
 import type { ProjectInfo, SessionSummary } from "../api"
 import { useEvent } from "../hooks/useEvent"
-import { useTurnDiffSync } from "../hooks/usePaneHelpers"
+import { useElementHeight, useTurnDiffSync } from "../hooks/usePaneHelpers"
 import { openBrowser, projectBrowser } from "../lib/browserTabs"
 import { ListDetails, SidebarClosed, SidebarOpen, X } from "../lib/icons"
 import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, loadPaneSideState, paneRightWidth, savePaneSideState } from "../lib/panePrefs"
@@ -307,14 +307,7 @@ function SplitPaneView({
 
   const drafts = useRef(new Map<string, unknown>())
   const footerRef = useRef<HTMLDivElement>(null)
-  const [footerHeight, setFooterHeight] = useState(0)
-  useEffect(() => {
-    const el = footerRef.current
-    if (!el) return
-    const observer = new ResizeObserver(() => setFooterHeight(el.offsetHeight))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
+  const footerHeight = useElementHeight(footerRef)
   const onSend = useEvent((content: UserContent) =>
     sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined),
   )

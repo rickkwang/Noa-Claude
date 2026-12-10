@@ -69,7 +69,7 @@ export function useElementHeight(ref: RefObject<HTMLElement | null>): number {
     const el = ref.current
     if (!el) return
     const observer = new ResizeObserver(() => setHeight(el.offsetHeight))
-    observer.observe(el)
+    observer.observe(el, { box: "border-box" })
     setHeight(el.offsetHeight)
     return () => observer.disconnect()
   }, [ref])
