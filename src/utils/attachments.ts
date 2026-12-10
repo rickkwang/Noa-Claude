@@ -2903,7 +2903,7 @@ const PREFETCH_TIMEOUT = Symbol('prefetch_timeout')
  */
 export async function awaitMemoryPrefetchBounded(
   prefetch: MemoryPrefetch,
-  timeoutMs = RELEVANT_MEMORIES_CONFIG.FIRST_TURN_WAIT_MS,
+  timeoutMs: number = RELEVANT_MEMORIES_CONFIG.FIRST_TURN_WAIT_MS,
 ): Promise<Attachment[] | null> {
   if (prefetch.settledAt !== null) {
     return prefetch.promise

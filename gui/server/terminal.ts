@@ -125,11 +125,12 @@ function destroy(session: TerminalSession) {
   sessions.delete(session.id)
   clearTimeout(session.reap)
   const rootPid = session.proc.pid
-  try { session.terminal.close() } catch { /* Already closed. */ }
+  // The pty stays open until the tree is listed: closing it first ends the shell, and its jobs are reparented out of reach.
   void descendants(rootPid).then((pids) => {
     for (const pid of [rootPid, ...pids].reverse()) {
       try { process.kill(pid, "SIGKILL") } catch { /* Already gone. */ }
     }
+    try { session.terminal.close() } catch { /* Already closed. */ }
   })
 }
 
