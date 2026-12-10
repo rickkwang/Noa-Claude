@@ -2733,46 +2733,11 @@ export function mergeUserContentBlocks(
   a: ContentBlockParam[],
   b: ContentBlockParam[],
 ): ContentBlockParam[] {
-  // Any sibling after tool_result renders as </function_results>\n\nHuman:<...>
-  // on the wire. Repeated mid-conversation, this can cause premature end_turn;
-  // merging into tool_result.content avoids that failure mode.
-  const lastBlock = last(a)
-  if (lastBlock?.type !== 'tool_result') {
-    return [...a, ...b]
-  }
-
-  if (!false) {
-    // Legacy (ungated) smoosh: only string-content tool_result + all-text
-    // siblings → joined string. Matches pre-universal-smoosh behavior on main.
-    // The precondition guarantees smooshIntoToolResult hits its string path
-    // (no tool_reference bail, string output shape preserved).
-    if (
-      typeof lastBlock.content === 'string' &&
-      b.every(x => x.type === 'text')
-    ) {
-      const copy = a.slice()
-      copy[copy.length - 1] = smooshIntoToolResult(lastBlock, b)!
-      return copy
-    }
-    return [...a, ...b]
-  }
-
-  // Universal smoosh (gated): fold all non-tool_result block types (text,
-  // image, document, search_result) into tool_result.content. tool_result
-  // blocks stay as siblings (hoisted later by hoistToolResults).
-  const toSmoosh = b.filter(x => x.type !== 'tool_result')
-  const toolResults = b.filter(x => x.type === 'tool_result')
-  if (toSmoosh.length === 0) {
-    return [...a, ...b]
-  }
-
-  const smooshed = smooshIntoToolResult(lastBlock, toSmoosh)
-  if (smooshed === null) {
-    // tool_reference constraint — fall back to siblings
-    return [...a, ...b]
-  }
-
-  return [...a.slice(0, -1), smooshed, ...toolResults]
+  // Harness-written text stays a sibling after the tool_result blocks
+  // (hoistToolResults orders them first) instead of being folded into a tool's
+  // output, where the model would read it at the tool's trust level. Set for
+  // claude-opus-5-5, whose guidance appends per-turn text after tool_result.
+  return [...a, ...b]
 }
 
 // Sometimes the API returns empty messages (eg. "\n\n"). We need to filter these out,
