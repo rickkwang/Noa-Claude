@@ -12,6 +12,7 @@ export function formatDiagnosticError(code: string, message: string): string
 export const PRODUCT_DIR_BASENAME: string
 export const DEFAULT_PRODUCT_DIR: string
 export const DEFAULT_CONFIG_DIR: string
+export const DEFAULT_FEATURES: string[]
 export const DEFAULT_CACHE_DIR: string
 export const PRODUCT_SETTINGS_PATH: string
 export const LAUNCHER_MACRO: {

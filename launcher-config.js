@@ -39,6 +39,21 @@ export const DEFAULT_CONFIG_DIR =
   process.env.CLAUDE_CONFIG_DIR ??
   DEFAULT_PRODUCT_DIR;
 
+// Feature flags the baseline build turns on. `bun run dev:source` passes the
+// same set as `--feature=` flags (check:conventions keeps them in step);
+// without them every feature() is false when running from source. It also
+// turns off Bun's runtime transpiler cache, whose entries ignore those flags.
+export const DEFAULT_FEATURES = [
+  'AUTO_THEME',
+  'BUILTIN_EXPLORE_PLAN_AGENTS',
+  'AUTO_MODE',
+  'MONITOR_TOOL',
+  'AGENT_TRIGGERS',
+  'EXTRACT_MEMORIES',
+  'VERIFICATION_AGENT',
+  'VOICE_MODE',
+];
+
 export const DEFAULT_CACHE_DIR =
   process.env.CLAUDE_CODE_CACHE_DIR ?? join(DEFAULT_PRODUCT_DIR, 'cache');
 

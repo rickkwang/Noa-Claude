@@ -210,7 +210,7 @@ function checkDangerousRemovalPaths(
  * passthrough. Both are auto-approved by bypassPermissions mode.
  *
  * The compound-statement keywords matter only while the tree-sitter path is
- * off (`TREE_SITTER_BASH` is not in build.ts's `defaultFeatures`, so
+ * off (`TREE_SITTER_BASH` is not in `DEFAULT_FEATURES` (launcher-config.js), so
  * `parseCommandRaw` returns null and decomposition falls back to
  * `splitCommand_DEPRECATED`). With the AST path on, a loop or conditional
  * parses to `kind:'simple'` and its `rm` surfaces as a real SimpleCommand that

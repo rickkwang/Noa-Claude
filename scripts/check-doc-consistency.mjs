@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import ignore from 'ignore'
+import { DEFAULT_FEATURES } from '../launcher-config.js'
 import {
   COMMAND_SURFACE_STATUS,
   getCommandSurfacesByCategory,
@@ -300,16 +301,15 @@ for (const file of markdownFiles) {
   }
 }
 
-// build.ts profiles and FEATURES.md must agree about which flags are unlocked.
+// Build profiles (DEFAULT_FEATURES in launcher-config.js, build.ts's dev-full list) and FEATURES.md must agree about which flags are unlocked.
 const buildSource = readFileSync(resolve(root, 'build.ts'), 'utf8')
 const buildFlags = new Set()
-for (const profile of ['defaultFeatures', 'fullExperimentalFeatures']) {
-  const block = buildSource.match(new RegExp(`(?:const|let)\\s+${profile}\\b[^=]*=\\s*\\[([^\\]]*)\\]`, 's'))?.[1]
-  if (block === undefined) {
-    failures.push(`build.ts: could not parse the ${profile} array`)
-    continue
-  }
-  for (const flag of block.matchAll(/'([A-Z0-9_]+)'/g)) buildFlags.add(flag[1])
+for (const flag of DEFAULT_FEATURES) buildFlags.add(flag)
+const fullBlock = buildSource.match(/(?:const|let)\s+fullExperimentalFeatures\b[^=]*=\s*\[([^\]]*)\]/s)?.[1]
+if (fullBlock === undefined) {
+  failures.push('build.ts: could not parse the fullExperimentalFeatures array')
+} else {
+  for (const flag of fullBlock.matchAll(/'([A-Z0-9_]+)'/g)) buildFlags.add(flag[1])
 }
 const unlockedFlags = new Set()
 let inUnlockedSection = false

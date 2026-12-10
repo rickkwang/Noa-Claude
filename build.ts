@@ -14,7 +14,7 @@ import {
 } from 'fs'
 import { dirname, join, resolve } from 'path'
 import type { BunPlugin } from 'bun'
-import { getLauncherBootstrapCode } from './launcher-config.js'
+import { DEFAULT_FEATURES, getLauncherBootstrapCode } from './launcher-config.js'
 
 const args = process.argv.slice(2)
 const compile = args.includes('--compile')
@@ -29,7 +29,7 @@ const dev = args.includes('--dev')
 // AUTO_MODE flag (below), which ships enabled in the baseline build so shift+tab
 // reaches auto mode. TRANSCRIPT_CLASSIFIER no longer gates anything.
 //
-// VOICE_MODE ships enabled in defaultFeatures using Noa's native SoX/arecord
+// VOICE_MODE ships enabled in DEFAULT_FEATURES using Noa's native SoX/arecord
 // local capture and pluggable STT backends (OpenAI-compatible Whisper API or
 // local offline Whisper CLI).
 //
@@ -113,17 +113,7 @@ function getBundledReleaseNotes(): string {
   }
 }
 
-const defaultFeatures = [
-  'AUTO_THEME',
-  'BUILTIN_EXPLORE_PLAN_AGENTS',
-  'AUTO_MODE',
-  'MONITOR_TOOL',
-  'AGENT_TRIGGERS',
-  'EXTRACT_MEMORIES',
-  'VERIFICATION_AGENT',
-  'VOICE_MODE',
-]
-const featureSet = new Set<string>(defaultFeatures)
+const featureSet = new Set<string>(DEFAULT_FEATURES)
 
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]

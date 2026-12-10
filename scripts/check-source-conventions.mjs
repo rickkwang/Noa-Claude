@@ -3,9 +3,13 @@
 //  1. `Text` from src/ink.ts resolves theme keys only, so a raw background color is dropped
 //     silently — pass raw colors to `BaseText` (or add a theme key).
 //  2. scripts/bun-test-preload.ts is the only test preload, in every bunfig.toml.
+//  3. Bun's transpiler accepts `feature()` from bun:bundle only as an if or ternary
+//     condition; the build rewrites it first, so only a source run (dev-launcher) fails.
+//  4. `dev:source` turns on the same feature flags as the baseline build.
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { DEFAULT_FEATURES } from '../launcher-config.js'
 
 const root = process.cwd()
 const failures = []
@@ -64,6 +68,25 @@ for (const file of walk(root)) {
       failures.push(`${file.slice(root.length + 1)}: the only test preload is scripts/bun-test-preload.ts (found ${preload})`)
     }
   }
+}
+
+for (const file of walk(resolve(root, 'src'))) {
+  if (!/\.tsx?$/.test(file)) continue
+  const source = readFileSync(file, 'utf8')
+  if (!source.includes('bun:bundle')) continue
+  try {
+    new Bun.Transpiler({ loader: file.endsWith('x') ? 'tsx' : 'ts' }).transformSync(source)
+  } catch (error) {
+    for (const message of error?.errors ?? [error]) {
+      failures.push(`${file.slice(root.length + 1)}:${message.position?.line ?? '?'}: ${message.message}`)
+    }
+  }
+}
+
+const devSource = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts['dev:source']
+const devSourceFeatures = [...devSource.matchAll(/--feature=(\w+)/g)].map(match => match[1])
+if ([...devSourceFeatures].sort().join() !== [...DEFAULT_FEATURES].sort().join()) {
+  failures.push(`package.json: dev:source must pass --feature= for each of DEFAULT_FEATURES (launcher-config.js): ${DEFAULT_FEATURES.join(', ')}`)
 }
 
 for (const failure of failures) console.error(failure)

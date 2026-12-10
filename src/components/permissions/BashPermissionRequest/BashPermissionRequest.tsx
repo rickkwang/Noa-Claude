@@ -312,7 +312,7 @@ function BashPermissionRequestInner({
   // rules, not when a prefix is being edited, and not for safety checks the
   // classifier can't approve. Tip and option share this condition.
   const decisionReason = toolUseConfirm.permissionResult.decisionReason;
-  const showAutoModeOption = feature('AUTO_MODE') && isAutoModeGateEnabled() && (toolPermissionContext.mode === 'default' || toolPermissionContext.mode === 'acceptEdits') && !editablePrefix && !isAskDecision(decisionReason) && decisionReason?.type !== 'hook' && !hasUnapprovableSafetyCheck(decisionReason);
+  const showAutoModeOption = (feature('AUTO_MODE') ? isAutoModeGateEnabled() : false) && (toolPermissionContext.mode === 'default' || toolPermissionContext.mode === 'acceptEdits') && !editablePrefix && !isAskDecision(decisionReason) && decisionReason?.type !== 'hook' && !hasUnapprovableSafetyCheck(decisionReason);
   const options = useMemo(() => bashToolUseOptions({
     suggestions: toolUseConfirm.permissionResult.behavior === 'ask' ? toolUseConfirm.permissionResult.suggestions : undefined,
     decisionReason: toolUseConfirm.permissionResult.decisionReason,

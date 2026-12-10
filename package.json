@@ -25,7 +25,7 @@
     "compile": "bun run build.ts --compile",
     "compile:dev": "bun run build.ts --compile --dev",
     "dev": "bun run build.ts --dev && bun ./dist/main-dev.js",
-    "dev:source": "bun ./dev-launcher.js",
+    "dev:source": "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 bun --feature=AUTO_THEME --feature=BUILTIN_EXPLORE_PLAN_AGENTS --feature=AUTO_MODE --feature=MONITOR_TOOL --feature=AGENT_TRIGGERS --feature=EXTRACT_MEMORIES --feature=VERIFICATION_AGENT --feature=VOICE_MODE ./dev-launcher.js",
     "check:runtime": "bun ./scripts/check-runtime-health.mjs",
     "check:docs": "bun ./scripts/check-doc-consistency.mjs",
     "check:conventions": "bun ./scripts/check-source-conventions.mjs",
