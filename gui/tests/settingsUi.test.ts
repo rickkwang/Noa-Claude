@@ -181,7 +181,7 @@ describe("personal agent settings", () => {
     expect(computeBubbleRevealDelays([10])).toEqual([0])
     const delays = computeBubbleRevealDelays([20, 120, 40])
     expect(delays[0]).toBe(0)
-    expect(delays[1]).toBeGreaterThanOrEqual(140)
+    expect(delays[1]).toBeGreaterThanOrEqual(40)
     expect(delays[2]).toBeGreaterThan(delays[1]!)
     expect(delays[2]! - delays[1]!).toBeGreaterThan(delays[1]! - delays[0]!)
     expect(computeBubbleRevealDelays([20, 120, 40], true)).toEqual([0, 0, 0])

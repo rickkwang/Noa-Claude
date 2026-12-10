@@ -603,8 +603,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
       if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
       if (!workingEl) workingOrigin.current = undefined
-      const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      if (!reduced && wasPending) {
+      if (!isReducedMotion() && wasPending) {
         if (pendingReceive.current) {
           window.clearTimeout(pendingReceive.current.timer)
           for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
@@ -643,6 +642,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const first = bubbles[0]
       const firstRect = first?.getBoundingClientRect()
       if (first && firstRect && pending.fromIndex === 0 && pending.origin && landsOnTyping(firstRect, pending.origin, shift)) {
+        // Cancel the row's fade/slide entrance immediately so the held bubble doesn't blink from opacity 0.
+        for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
         const radius = getComputedStyle(first).borderTopLeftRadius
         first.style.removeProperty("visibility")
         if (firstRect.width < pending.origin.width) Object.assign(first.style, { width: `${pending.origin.width}px`, overflow: "clip" })

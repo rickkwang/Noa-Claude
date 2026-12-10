@@ -9,15 +9,15 @@ const STIFFNESS = 160
 const EASE_IN_OUT = "cubic-bezier(.65, 0, .35, 1)"
 const MAKE_ROOM: KeyframeAnimationOptions = { duration: 170, easing: "cubic-bezier(.73, .42, .54, 1)" }
 
-const RECEIVE_DURATION_MS = 420
+const RECEIVE_DURATION_MS = 320
 const RECEIVE_OVERSHOOT_PX = 2
-const RECEIVE_OFFSET_Y = 12
-const RECEIVE_GAP_BASE_MS = 140
-const RECEIVE_GAP_PER_CHAR_MS = 2.6
-const RECEIVE_GAP_MAX_MS = 520
-const RECEIVE_TOTAL_DELAY_CAP_MS = 1600
-const MORPH_DURATION_MS = 300
-const MORPH_EASING = "cubic-bezier(.32, .72, 0, 1)"
+const RECEIVE_OFFSET_Y = 10
+const RECEIVE_GAP_BASE_MS = 40
+const RECEIVE_GAP_PER_CHAR_MS = 0.15
+const RECEIVE_GAP_MAX_MS = 60
+const RECEIVE_TOTAL_DELAY_CAP_MS = 160
+const MORPH_DURATION_MS = 240
+const MORPH_EASING = "cubic-bezier(.22, 1, .36, 1)"
 
 const SEND_FLIGHT_MAX_CHARS = 500
 const SEND_FLIGHT_MAX_HEIGHT_PX = 220
@@ -202,15 +202,19 @@ function morphFromTyping(bubble: HTMLElement, rect: DOMRect, origin: DOMRect, sh
   const options: KeyframeAnimationOptions = { duration: MORPH_DURATION_MS, easing: MORPH_EASING, fill: "both" }
   // A reply shorter than the typing bubble is a word or two on one line, so it can narrow from that width without rewrapping.
   const narrower = origin.width - rect.width >= 1
+  bubble.style.willChange = "clip-path, transform"
   const animations = [
     narrower
       ? bubble.animate([{ width: `${origin.width}px`, overflow: "clip" }, { width: `${rect.width}px`, overflow: "clip" }], options)
       : bubble.animate([{ clipPath: `inset(0px ${right}px ${bottom}px 0px round ${radius})` }, { clipPath: `inset(0px 0px 0px 0px round ${radius})` }], options),
-    ...[...bubble.children].map((child) => child.animate([{ opacity: 0 }, { opacity: 1 }], { ...options, delay: MORPH_DURATION_MS / 3, duration: MORPH_DURATION_MS * 2 / 3 })),
+    ...[...bubble.children].map((child) => child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(MORPH_DURATION_MS * 0.75), easing: "ease-out", fill: "both" })),
   ]
   // The rows above slide by the scroll shift; the bubble starts where the typing bubble was painted and travels with them.
   if (Math.abs(dy) >= 1) animations.push(bubble.animate([{ translate: `0px ${dy}px` }, { translate: "0px 0px" }], { ...(shift ? MAKE_ROOM : options), fill: "both" }))
-  void animations[0]!.finished.catch(() => {}).finally(() => { for (const animation of animations) animation.cancel() })
+  void animations[0]!.finished.catch(() => {}).finally(() => {
+    for (const animation of animations) animation.cancel()
+    bubble.style.removeProperty("will-change")
+  })
 }
 
 // The reply takes the typing bubble's place when it starts at the same left edge, within the scroll shift of where it was.
