@@ -257,11 +257,15 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   return { sessionId, cwd: task.cwd, task, run }
 }
 
-// A Personal run starts from the task's prompt, the last finished run's reply (so it can report what changed),
-// and the mail that triggered it, marked as outside content.
-function runPrompt(task: ScheduleTask, mail?: MailSummary[]): string {
+// Without it, a run the user is not watching asks them questions and never posts to Briefings, so it ends unseen.
+const UNATTENDED_RUN = "---\nThis is an automated run of a scheduled task. The user is not present and cannot answer questions: make reasonable choices and note them in your reply instead of asking. Nobody reads your reply unless they open this run later, so whatever the user should know now goes to Briefings with send_to_user, under the Briefings rules. Take a write action (creating, changing, sending or deleting anything, files in this workspace included) only when the task above asks for that specific action; otherwise report what you found. Write in the language the user chats with you in."
+
+// A Personal run starts from the task's prompt, a note that the user is away unless they started it by hand, the last
+// finished run's reply (so it can report what changed), and the mail that triggered it, marked as outside content.
+function runPrompt(task: ScheduleTask, manual: boolean, mail?: MailSummary[]): string {
   if (!isPersonalCwd(task.cwd)) return task.prompt
   const parts = [task.prompt]
+  if (!manual) parts.push(UNATTENDED_RUN)
   const previous = task.runs?.find((item) => item.state === "succeeded" && item.sessionId)
   const reply = previous?.sessionId ? lastReply(task.cwd, previous.sessionId)?.trim() : undefined
   if (previous && reply) {
@@ -354,7 +358,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
       scheduledAllowedSites: task.allowedSites,
       onAllowScheduledSite: (origin) => allowScheduledTaskSite(id, origin),
       synthetic: isPersonalCwd(task.cwd),
-    }, runPrompt(task, mail), cliRoot)
+    }, runPrompt(task, manual, mail), cliRoot)
     renameSessionWhenReady(task.cwd, sessionId, task.name)
   } catch (error) {
     report({ state: "failed", error: (error as Error).message })
