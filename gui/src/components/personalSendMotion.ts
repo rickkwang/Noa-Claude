@@ -152,7 +152,7 @@ export function animatePersonalSend(
   if (refusal) {
     if (refusal !== "reducedMotion" && refusal !== "noGeometry") {
       const fade = bubble.animate(
-        [{ opacity: 0, translate: "0px 6px" }, { opacity: 1, translate: "0px 0px" }],
+        [{ opacity: 0, translate: "0px 6px" }, { translate: "0px 0px" }],
         { duration: 180, easing: "ease-out", fill: "both" },
       )
       void fade.finished.catch(() => {}).finally(() => fade.cancel())
@@ -236,8 +236,10 @@ export function animatePersonalReceive(
   const firstRect = bubbles[0]!.getBoundingClientRect()
   const { origin } = options
   const shift = rows.find((row) => row.offset)?.offset ?? 0
-  const morph = !!origin && landsOnTyping(firstRect, origin, shift)
-  if (morph) morphFromTyping(bubbles[0]!, firstRect, origin, shift)
+  const firstBubble = bubbles[0]!
+  const canMorphFirst = !firstBubble.hasAttribute("data-emoji-only")
+  const morph = canMorphFirst && !!origin && landsOnTyping(firstRect, origin, shift)
+  if (morph) morphFromTyping(firstBubble, firstRect, origin, shift)
   const workingDelta = origin && firstRect.height
     ? origin.top - firstRect.top
     : undefined

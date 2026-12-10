@@ -2138,6 +2138,58 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 [data-response-content] > .noa-personal-received:not([data-emoji-only]) + .noa-personal-received:not([data-emoji-only]) {
   border-top-left-radius: 6px;
 }
+/* Unanswered outgoing user bubble softens uniformly (including its tail) until the assistant replies. */
+[data-personal-chat] .noa-user-message-bubble[data-unanswered]:not([data-emoji-only]):not([data-bubble-editing]) {
+  opacity: 0.76;
+  transition: opacity 240ms ease;
+}
+/* Reply anatomy slots: user quoteLine, references pills, and inter-bubble dots. */
+.noa-bubble-quote {
+  max-width: 78%;
+  margin-right: 6px;
+  padding: 2px 0 2px 9px;
+  border-left: 2px solid color-mix(in srgb, var(--text-primary) 22%, transparent);
+  font-size: var(--text-caption);
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+.noa-bubble-references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 3px;
+  padding-left: 2px;
+}
+.noa-bubble-ref-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  font-size: var(--text-caption);
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+.noa-personal-dots-inline {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 13px;
+}
+.noa-personal-bubble-enter {
+  animation: noa-personal-bubble-in 210ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@keyframes noa-personal-bubble-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .noa-personal-bubble-enter { animation: none; }
+}
+[data-reduce-motion="true"] .noa-personal-bubble-enter { animation: none; }
 /* Standalone 1-3 emoji messages render enlarged without a bubble shell or tail. */
 [data-personal-chat] .noa-user-message-bubble[data-emoji-only],
 .noa-personal-received[data-emoji-only] {
@@ -2394,7 +2446,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 /* Actions show beside the message on hover instead of taking a row under it. */
 [data-personal-chat] .group\/message { position: relative; anchor-scope: --personal-bubble; }
 [data-personal-chat] .noa-user-message-bubble,
-.noa-personal-reply .noa-personal-received:last-of-type { anchor-name: --personal-bubble; }
+.noa-personal-reply [data-response-content] > .noa-personal-received:nth-last-child(1 of .noa-personal-received:not([data-inter-bubble-dots])) { anchor-name: --personal-bubble; }
 [data-personal-chat] .group\/message > .noa-message-actions {
   position: absolute;
   top: anchor(--personal-bubble top);

@@ -4,7 +4,7 @@ import type { ProviderInfo } from "../src/agent/protocol"
 import { composerShortcutRows } from "../src/lib/shortcuts"
 import { buildSettingsSearchIndex, filterSettingsSearch } from "../src/components/settings/searchIndex"
 import { defaultSettings, isDefaultAppearance } from "../src/theme/settings"
-import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset, isEmojiOnlyMessage } from "../src/lib/personalBubbles"
+import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset, isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../src/lib/personalBubbles"
 import { computeBubbleRevealDelays, shouldRefuseSendFlight } from "../src/components/personalSendMotion"
 import { THEME_PRESETS } from "../src/lib/themePalette"
 
@@ -207,5 +207,20 @@ describe("personal agent settings", () => {
     expect(shouldRefuseSendFlight({ ...base, text: "a".repeat(501) })).toBe("tooLong")
     expect(shouldRefuseSendFlight({ ...base, text: "مرحبا" })).toBe("rightToLeft")
     expect(shouldRefuseSendFlight({ ...base, origin: { width: 420, height: 40, top: 150 } })).toBe("cutByTheField")
+  })
+
+  test("splits conversational paragraphs into bubbles while keeping code fences intact", () => {
+    expect(splitPersonalParagraphs("第一句。\n\n第二句。\n\n第三句。")).toEqual(["第一句。", "第二句。", "第三句。"])
+    expect(splitPersonalParagraphs("看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```")).toEqual(["看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```"])
+    const story = "那给你讲一个真实发生过的事吧。\n\n" + "这是一个很长的睡前故事段落，".repeat(20) + "\n\n睡吧，晚安。"
+    expect(splitPersonalParagraphs(story).length).toBe(3)
+  })
+
+  test("extracts leading blockquote into quoteLine slot", () => {
+    expect(splitLeadingQuote("> 明天下午三点开会\n\n帮我改成四点")).toEqual({
+      quote: "明天下午三点开会",
+      body: "帮我改成四点",
+    })
+    expect(splitLeadingQuote("普通消息")).toEqual({ body: "普通消息" })
   })
 })

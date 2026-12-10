@@ -32,7 +32,7 @@ import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
 import { animatePersonalReceive, animatePersonalSend, isReducedMotion, landsOnTyping } from "./personalSendMotion"
-import { isEmojiOnlyMessage } from "../lib/personalBubbles"
+import { isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../lib/personalBubbles"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -390,7 +390,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const visibleReplyCount = visibleReply
     ? (() => {
         const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
-        return content.blocks.filter((block) => block.kind === "text").length + (content.receipt ? 1 : 0)
+        let count = content.receipt ? 1 : 0
+        for (const block of content.blocks) {
+          if (block.kind !== "text") continue
+          const cleaned = stripAnsi(block.text)
+          count += contextCardFor(cleaned) ? 1 : splitPersonalParagraphs(cleaned).length
+        }
+        return count
       })()
     : 0
   // A newly published bubble takes the typing bubble's place in the same frame; while the reply goes on, the typing
@@ -607,7 +613,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         if (pendingReceive.current) {
           window.clearTimeout(pendingReceive.current.timer)
           for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
-          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-personal-source]`)) {
+          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-personal-source], [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-bubble-references]`)) {
             revealHeldReply(node)
           }
         }
@@ -617,7 +623,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           if (pending?.id !== id) return
           pendingReceive.current = undefined
           for (const row of pending.held) row.style.removeProperty("translate")
-          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(id)}"] [data-personal-source]`)) {
+          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(id)}"] [data-personal-source], [data-virtual-turn-id="${cssEscape(id)}"] [data-bubble-references]`)) {
             revealHeldReply(node)
           }
         }, 500)
@@ -630,9 +636,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!pending) return
     const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
     const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
-    const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
+    const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received:not([data-inter-bubble-dots])")] : []
     const bubbles = allBubbles.slice(pending.fromIndex)
-    const sources = pending.fromIndex === 0 && row ? [...row.querySelectorAll<HTMLElement>("[data-personal-source]")] : []
+    const sources = pending.fromIndex === 0 && row
+      ? [...row.querySelectorAll<HTMLElement>("[data-personal-source], [data-bubble-references]")]
+      : []
     const others = rows.filter((item) => item !== row)
     const shift = el.scrollTop - pending.scrollTop
     for (const item of pending.held) item.style.removeProperty("translate")
@@ -641,7 +649,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       // A reply that will grow out of the typing bubble holds as that empty bubble, so the swap shows no blank frame.
       const first = bubbles[0]
       const firstRect = first?.getBoundingClientRect()
-      if (first && firstRect && pending.fromIndex === 0 && pending.origin && landsOnTyping(firstRect, pending.origin, shift)) {
+      const canMorphFirst = !!first && !first.hasAttribute("data-emoji-only")
+      if (canMorphFirst && firstRect && pending.fromIndex === 0 && pending.origin && landsOnTyping(firstRect, pending.origin, shift)) {
         // Cancel the row's fade/slide entrance immediately so the held bubble doesn't blink from opacity 0.
         for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
         const radius = getComputedStyle(first).borderTopLeftRadius
@@ -823,16 +832,27 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     if (segment.role === "user") {
       const { text: prose, paths } = splitReferences(segment.text)
+      const { quote: leadingQuote, body: displayProse } = personalMode ? splitLeadingQuote(prose) : { quote: undefined, body: prose }
+      const nextSeg = segments[index + 1]
+      const unanswered = personalMode && index === lastUserIndex && (
+        !nextSeg || (nextSeg.role === "assistant" && pendingPersonalReplies.has(nextSeg.id))
+      )
       const canInlineEdit = personalMode && Boolean(onInlineEdit) && index === lastUserIndex && !segment.images?.length && !paths.length
       const isEditingInline = canInlineEdit && inlineEditId === segment.id
       return (
         <div className="group/message flex flex-col items-end gap-1">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
-          {prose && (
+          {leadingQuote && !isEditingInline && (
+            <div data-bubble-quote="" className="noa-bubble-quote">
+              <span className="line-clamp-2">{leadingQuote}</span>
+            </div>
+          )}
+          {displayProse && (
             <UserBubble
-              text={prose}
+              text={isEditingInline ? prose : displayProse}
               fold={!personalMode}
+              unanswered={unanswered}
               editing={isEditingInline}
               onSaveInlineEdit={canInlineEdit ? (nextText) => { setInlineEditId(undefined); onInlineEdit?.(nextText) } : undefined}
               onCancelInlineEdit={isEditingInline ? () => setInlineEditId(undefined) : undefined}
@@ -879,6 +899,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <PersonalReply
           segment={segment}
           live={live}
+          paceNew={wasPendingReplies.current.has(segment.id)}
           interrupted={interrupted}
           sources={sources}
           onOpenThread={onOpenThread}
@@ -1265,9 +1286,141 @@ function formatTimeDivider(at: number, now = new Date()): string {
   return date.toLocaleString(undefined, { month: "short", day: "numeric", year: date.getFullYear() === now.getFullYear() ? undefined : "numeric", ...timeOptions })
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, live = false, interrupted, sources, onOpenThread, onRemember }: {
+type PersonalRefChip = { glyph: string; label: string }
+
+function personalReplyReferences(blocks: Block[]): PersonalRefChip[] {
+  const seen = new Set<string>()
+  const chips: PersonalRefChip[] = []
+  for (const block of blocks) {
+    if (block.kind !== "tool" || block.name === "Hook" || block.name === "ShowWidget") continue
+    const lower = block.name.toLowerCase()
+    let chip: PersonalRefChip | undefined
+    if (lower.includes("calendar")) chip = { glyph: "📅", label: "Calendar" }
+    else if (lower.includes("mail")) chip = { glyph: "✉️", label: "Mail" }
+    else if (lower.includes("reminder") || lower.includes("schedule")) chip = { glyph: "⏰", label: "Reminders" }
+    else if (lower.includes("contact")) chip = { glyph: "👤", label: "Contacts" }
+    else if (lower.includes("browser")) chip = { glyph: "🌐", label: "Browser" }
+    else if (lower.includes("coding")) chip = { glyph: "💻", label: "Coding" }
+    else if (lower.includes("websearch") || lower.includes("webfetch") || lower.includes("search")) chip = { glyph: "🔍", label: "Web" }
+    else if (lower.includes("note") || lower.includes("obsidian")) chip = { glyph: "📝", label: "Notes" }
+    if (chip && !seen.has(chip.label)) {
+      seen.add(chip.label)
+      chips.push(chip)
+    }
+  }
+  return chips
+}
+
+const INTER_BUBBLE_DOTS_DELAY_MS = 260
+const INTER_BUBBLE_TYPING_MIN_MS = 520
+const INTER_BUBBLE_TYPING_MAX_MS = 1150
+const INTER_BUBBLE_TYPING_PER_CHAR_MS = 8
+
+function PersonalMessageGroup({
+  messages,
+  paceNew,
+  live,
+  references,
+  source,
+  onRemember,
+}: {
+  messages: string[]
+  paceNew: boolean
+  live: boolean
+  references?: PersonalRefChip[]
+  source?: ReactNode
+  onRemember?: (text: string) => void
+}) {
+  const pacingActive = useRef(paceNew && messages.length > 1 && !isReducedMotion())
+  const [shownCount, setShownCount] = useState(() => (pacingActive.current ? 1 : messages.length))
+  const [showingDots, setShowingDots] = useState(false)
+  const pacedIndices = useRef(new Set<number>())
+
+  const totalMessages = messages.length
+  const nextMessage = messages[shownCount] ?? ""
+
+  useEffect(() => {
+    if (!pacingActive.current) {
+      setShownCount(totalMessages)
+      setShowingDots(false)
+      return
+    }
+    if (shownCount >= totalMessages) {
+      setShowingDots(false)
+      pacingActive.current = false
+      return
+    }
+    const typingMs = Math.round(Math.min(
+      INTER_BUBBLE_TYPING_MAX_MS,
+      Math.max(INTER_BUBBLE_TYPING_MIN_MS, INTER_BUBBLE_TYPING_MIN_MS + nextMessage.length * INTER_BUBBLE_TYPING_PER_CHAR_MS),
+    ))
+    const showDotsTimer = window.setTimeout(() => setShowingDots(true), INTER_BUBBLE_DOTS_DELAY_MS)
+    const revealTimer = window.setTimeout(() => {
+      setShowingDots(false)
+      setShownCount((c) => {
+        const next = Math.min(totalMessages, c + 1)
+        if (next > c) pacedIndices.current.add(next - 1)
+        return next
+      })
+    }, INTER_BUBBLE_DOTS_DELAY_MS + typingMs)
+    return () => {
+      window.clearTimeout(showDotsTimer)
+      window.clearTimeout(revealTimer)
+    }
+  }, [shownCount, totalMessages, nextMessage])
+
+  const effectiveShown = pacingActive.current ? shownCount : totalMessages
+  const visibleMessages = messages.slice(0, effectiveShown)
+  const settled = effectiveShown >= totalMessages
+  const fullText = messages.join("\n\n")
+
+  return (
+    <div data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
+      <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
+        {visibleMessages.map((message, index) => {
+          const card = contextCardFor(message)
+          const emojiOnly = !card && isEmojiOnlyMessage(message)
+          const pacedEnter = pacedIndices.current.has(index)
+          return (
+            <div
+              key={index}
+              {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
+              className={`noa-personal-received noa-response-text${pacedEnter ? " noa-personal-bubble-enter" : ""}`}
+            >
+              {card ?? <Markdown text={message} />}
+            </div>
+          )
+        })}
+        {showingDots && (
+          <div data-inter-bubble-dots="" className="noa-personal-received noa-personal-dots-inline noa-personal-bubble-enter" aria-hidden="true">
+            <span className="noa-personal-typing-dots">
+              <span />
+              <span />
+              <span />
+            </span>
+          </div>
+        )}
+      </div>
+      {settled && !!references?.length && (
+        <div data-bubble-references="" className="noa-bubble-references">
+          {references.map((chip) => (
+            <span key={chip.label} className="noa-bubble-ref-chip">
+              <span aria-hidden="true">{chip.glyph}</span>
+              <span>{chip.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {settled && source}
+      {!live && settled && <MessageActions text={fullText} personalMode onRemember={onRemember ? () => onRemember(fullText) : undefined} />}
+    </div>
+  )
+}
+
+const PersonalReply = memo(function PersonalReply({ segment, live = false, paceNew = false, interrupted, sources, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
   live?: boolean
+  paceNew?: boolean
   interrupted?: boolean
   // Threads whose update this reply answers.
   sources?: { title?: string; id?: string }[]
@@ -1275,52 +1428,52 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
   onRemember?: (text: string) => void
 }) {
   const { blocks, receipt } = personalReplyContent(segment, interrupted, live)
+  const references = useMemo(() => personalReplyReferences(segment.blocks), [segment.blocks])
   const items: ReactNode[] = []
   let messages: string[] = []
+  let usedHeader = false
   // The source sits right under the first bubble, aligned with its text.
-  let source = !!sources?.length && (
+  let source: ReactNode = !!sources?.length && (
     <p data-personal-source="" className="m-0 ps-3 text-caption text-[var(--text-tertiary)]">
       From {sources!.map((line, i) => <Fragment key={i}>{i > 0 && " · "}{line.id && onOpenThread
         ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer underline underline-offset-2 hover:text-[var(--text-secondary)]">{line.title}</button>
         : line.title}</Fragment>)}
     </p>
   )
-  function addMessageGroup() {
+  function addMessageGroup(isFinalGroup: boolean) {
     if (!messages.length) return
-    const text = messages.join("\n\n")
+    const groupMessages = messages
+    const attachHeader = !usedHeader
+    usedHeader = true
+    const groupSource = source
+    source = false
     items.push(
-      <div key={items.length} data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
-        <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
-          {messages.map((message, index) => {
-            const card = contextCardFor(message)
-            const emojiOnly = !card && isEmojiOnlyMessage(message)
-            return (
-              <div
-                key={index}
-                {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
-                className="noa-personal-received noa-response-text"
-              >
-                {card ?? <Markdown text={message} />}
-              </div>
-            )
-          })}
-          {source}
-        </div>
-        {!live && <MessageActions text={text} personalMode onRemember={onRemember ? () => onRemember(text) : undefined} />}
-      </div>,
+      <PersonalMessageGroup
+        key={items.length}
+        messages={groupMessages}
+        paceNew={paceNew && attachHeader}
+        live={live}
+        references={isFinalGroup ? references : undefined}
+        source={groupSource}
+        onRemember={onRemember}
+      />,
     )
     messages = []
-    source = false
   }
   for (const block of blocks) {
     if (block.kind === "text") {
-      messages.push(stripAnsi(block.text))
+      const cleaned = stripAnsi(block.text)
+      if (contextCardFor(cleaned)) {
+        messages.push(cleaned)
+      } else {
+        messages.push(...splitPersonalParagraphs(cleaned))
+      }
       continue
     }
-    addMessageGroup()
+    addMessageGroup(false)
     if (block.kind === "tool") items.push(<ToolCard key={items.length} block={block} />)
   }
-  addMessageGroup()
+  addMessageGroup(true)
   if (!items.length && !receipt && !segment.error) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
@@ -1774,12 +1927,14 @@ function relayed(text: string): { kind: "activity"; lines: { title?: string; id?
 export function UserBubble({
   text,
   fold = true,
+  unanswered = false,
   editing = false,
   onSaveInlineEdit,
   onCancelInlineEdit,
 }: {
   text: string
   fold?: boolean
+  unanswered?: boolean
   editing?: boolean
   onSaveInlineEdit?: (nextText: string) => void
   onCancelInlineEdit?: () => void
@@ -1877,6 +2032,7 @@ export function UserBubble({
       ref={ref}
       data-user-message-bubble=""
       {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
+      {...(unanswered ? { "data-unanswered": "" } : undefined)}
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>

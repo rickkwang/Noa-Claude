@@ -116,3 +116,78 @@ export function isEmojiOnlyMessage(text: string): boolean {
   if (graphemes.length < 1 || graphemes.length > 3) return false
   return graphemes.every((g) => EMOJI_GRAPHEME_RE.test(g))
 }
+
+const TABLE_LINE_RE = /^\|.+\|/m
+
+// Splits a conversational Personal reply into natural short bubbles on blank lines while keeping
+// fenced code blocks, tables, and list groups intact.
+export function splitPersonalParagraphs(text: string): string[] {
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  if (!trimmed.includes("\n\n")) return [trimmed]
+
+  const lines = trimmed.split("\n")
+  const chunks: string[] = []
+  let current: string[] = []
+  let inFence = false
+
+  const flush = () => {
+    const joined = current.join("\n").trim()
+    if (joined) chunks.push(joined)
+    current = []
+  }
+
+  for (const line of lines) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) {
+      inFence = !inFence
+      current.push(line)
+      continue
+    }
+    if (!inFence && line.trim() === "") {
+      flush()
+      continue
+    }
+    current.push(line)
+  }
+  flush()
+
+  if (chunks.length <= 1) return [trimmed]
+
+  // Keep a short lead-in line ending with ":" or "：" attached to a following list/code/table chunk.
+  const merged: string[] = []
+  for (const chunk of chunks) {
+    const prev = merged[merged.length - 1]
+    const isStructured = /^([-*+]|\d+\.|```|~~~|\|)/.test(chunk)
+    if (prev && isStructured && /[:：]$/.test(prev) && prev.length <= 80) {
+      merged[merged.length - 1] = `${prev}\n\n${chunk}`
+    } else if (prev && TABLE_LINE_RE.test(prev) && TABLE_LINE_RE.test(chunk)) {
+      merged[merged.length - 1] = `${prev}\n${chunk}`
+    } else {
+      merged.push(chunk)
+    }
+  }
+
+  // Cap at 4 bubbles so multi-paragraph replies stay crisp without fragmenting into a wall of pills.
+  if (merged.length > 4) {
+    return [...merged.slice(0, 3), merged.slice(3).join("\n\n")]
+  }
+  return merged
+}
+
+// Extracts a leading Markdown blockquote (e.g. from Composer Quote) into a dedicated quoteLine slot.
+export function splitLeadingQuote(text: string): { quote?: string; body: string } {
+  const trimmed = text.trim()
+  if (!trimmed.startsWith(">")) return { body: text }
+  const lines = trimmed.split("\n")
+  const quoteLines: string[] = []
+  let i = 0
+  while (i < lines.length && lines[i]!.startsWith(">")) {
+    quoteLines.push(lines[i]!.replace(/^>\s?/, ""))
+    i++
+  }
+  while (i < lines.length && lines[i]!.trim() === "") i++
+  const rest = lines.slice(i).join("\n").trim()
+  const quote = quoteLines.join(" ").trim()
+  if (!quote || !rest) return { body: text }
+  return { quote, body: rest }
+}

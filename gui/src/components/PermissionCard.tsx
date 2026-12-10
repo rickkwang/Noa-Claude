@@ -63,21 +63,48 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
     : []
   const hasMultipleChoices = personalChoices.length > 1
   const [submitting, setSubmitting] = useState<"allow" | "remember" | "deny">()
+  const [menuOpen, setMenuOpen] = useState(false)
   const cardRef = useRef<HTMLElement>(null)
   const allowRef = useRef<HTMLButtonElement>(null)
-  const optionsRef = useRef<HTMLDetailsElement>(null)
+  const menuTriggerRef = useRef<HTMLButtonElement>(null)
+  const menuPanelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!isPersonalApproval && !document.activeElement?.closest("input, textarea, select, option, [role=combobox], [contenteditable]")) allowRef.current?.focus()
   }, [permission.requestId, isPersonalApproval])
-  useEffect(() => {
-    const close = (event: MouseEvent) => {
-      const options = optionsRef.current
-      if (options?.open && !options.contains(event.target as Node)) options.open = false
+  useLayoutEffect(() => {
+    if (!menuOpen) return
+    const trigger = menuTriggerRef.current
+    const panel = menuPanelRef.current
+    if (!trigger || !panel) return
+    if (typeof panel.showPopover === "function" && !panel.matches(":popover-open")) panel.showPopover()
+    const place = () => {
+      const rect = trigger.getBoundingClientRect()
+      const gap = 6
+      panel.style.left = "auto"
+      panel.style.top = "auto"
+      panel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`
+      panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + gap)}px`
     }
-    document.addEventListener("mousedown", close)
-    return () => document.removeEventListener("mousedown", close)
-  }, [])
+    place()
+    const close = (event?: Event) => {
+      if (event?.type === "pointerdown") {
+        const target = event.target as Node | null
+        if (target && (panel.contains(target) || trigger.contains(target))) return
+      }
+      setMenuOpen(false)
+    }
+    window.addEventListener("resize", close)
+    window.addEventListener("scroll", close, true)
+    document.addEventListener("pointerdown", close)
+    return () => {
+      if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) panel.hidePopover()
+      window.removeEventListener("resize", close)
+      window.removeEventListener("scroll", close, true)
+      document.removeEventListener("pointerdown", close)
+    }
+  }, [menuOpen])
   function answer(allow: boolean, remember: boolean, updatedPermissions?: unknown[]) {
+    setMenuOpen(false)
     setSubmitting(remember ? "remember" : allow ? "allow" : "deny")
     onAnswer(permission, allow, remember, undefined, updatedPermissions)
   }
@@ -88,15 +115,20 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
       if (isPersonalApproval && event.key === "Enter") return
       if (document.querySelector("[data-tool-approval]") !== cardRef.current) return
       const target = event.target instanceof Element ? event.target : null
+      if (event.key === "Escape" && menuOpen) {
+        event.preventDefault(); event.stopPropagation()
+        setMenuOpen(false)
+        menuTriggerRef.current?.focus({ preventScroll: true })
+        return
+      }
       if (target?.closest("input, textarea, select, option, [role=combobox], [contenteditable], [role=dialog], [role=menu]") || (document.querySelector("dialog[open]") || (event.key === "Escape" && document.querySelector("[data-approval-diff-preview]")))) return
       if (event.key === "Enter" && target?.closest("button, a, summary")) return
       event.preventDefault(); event.stopPropagation()
-      if (optionsRef.current?.open) { optionsRef.current.open = false; return }
       answer(event.key === "Enter", false)
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
-  }, [permission.requestId, submitting, onAnswer, isPersonalApproval])
+  }, [permission.requestId, submitting, onAnswer, isPersonalApproval, menuOpen])
 
   const description = permission.description ?? (typeof permission.input.description === "string" ? permission.input.description : undefined)
   const isBrowserTakeover = isPersonalApproval && permission.input.takeover === true
@@ -113,8 +145,9 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
       onKeyDown={(event) => {
         if (event.key === "Escape" && !submitting) {
           event.preventDefault()
-          if (optionsRef.current?.open) {
-            optionsRef.current.open = false
+          if (menuOpen) {
+            setMenuOpen(false)
+            menuTriggerRef.current?.focus({ preventScroll: true })
             return
           }
           answer(false, false)
@@ -185,7 +218,8 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         >
           {submitting === "deny" ? (isBrowserTakeover ? "Cancelling…" : "Denying…") : (isBrowserTakeover ? "Cancel" : "Deny")}
         </button>
-        <div className="flex">
+        {/* With options, one pill paints, presses and fades for both halves, so no seam opens between them. */}
+        <div className={`flex ${canRemember ? `noa-press rounded-full bg-[var(--text-primary)] hover:opacity-80 ${submitting ? "opacity-40" : ""}` : ""}`}>
           <button
             ref={allowRef}
             aria-keyshortcuts={isPersonalApproval ? undefined : "Enter"}
@@ -193,63 +227,68 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
             type="button"
             disabled={!!submitting}
             onClick={() => answer(true, false)}
-            className={`noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] flex-1 hover:opacity-80 disabled:opacity-40 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : ""}`}
+            className={`noa-approval-button border border-transparent text-[var(--surface-page)] flex-1 ${canRemember ? "!rounded-e-none border-e-0 !pe-1" : "noa-press bg-[var(--text-primary)] hover:opacity-80 disabled:opacity-40"}`}
           >
             {submitting === "allow" ? (isBrowserTakeover ? "Continuing…" : "Allowing…") : primaryAllowLabel}
           </button>
           {canRemember && (
-            <details ref={optionsRef} className="relative">
-              <summary
+            <div className="relative">
+              <button
+                ref={menuTriggerRef}
+                type="button"
                 aria-label="Approval options"
-                className="noa-approval-button flex w-6 cursor-pointer list-none items-center justify-center !rounded-s-none border border-transparent border-s-0 bg-[var(--text-primary)] !px-0 text-[var(--surface-page)] [&::-webkit-details-marker]:hidden"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                disabled={!!submitting}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="noa-approval-button flex w-6 cursor-pointer items-center justify-center !rounded-s-none border border-transparent border-s-0 !px-0 text-[var(--surface-page)]"
               >
                 <ChevronDown size={14} className="opacity-50" aria-hidden="true" />
-              </summary>
-              <div role="menu" className={`noa-floating-panel absolute bottom-full end-0 z-30 mb-1 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption shadow-[var(--menu-shadow)]`}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!!submitting}
-                  onClick={() => {
-                    if (optionsRef.current) optionsRef.current.open = false
-                    answer(true, false)
-                  }}
-                  className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+              </button>
+              {menuOpen && (
+                <div
+                  ref={menuPanelRef}
+                  popover="manual"
+                  role="menu"
+                  style={{ position: "fixed", inset: "auto" }}
+                  className={`noa-floating-panel m-0 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption text-[var(--text-primary)] shadow-[var(--menu-shadow)]`}
                 >
-                  {primaryAllowLabel}
-                </button>
-                {hasMultipleChoices ? (
-                  personalChoices.map((choice, index) => (
-                    <button
-                      key={`${choice.label}-${index}`}
-                      type="button"
-                      role="menuitem"
-                      disabled={!!submitting}
-                      onClick={() => {
-                        if (optionsRef.current) optionsRef.current.open = false
-                        answer(true, true, [choice])
-                      }}
-                      className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
-                    >
-                      {submitting === "remember" ? "Allowing…" : choice.label}
-                    </button>
-                  ))
-                ) : (
                   <button
                     type="button"
                     role="menuitem"
                     disabled={!!submitting}
-                    onClick={() => {
-                      if (optionsRef.current) optionsRef.current.open = false
-                      answer(true, true)
-                    }}
+                    onClick={() => answer(true, false)}
                     className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
                   >
-                    {submitting === "remember" ? "Allowing…" : rememberLabel}
+                    {primaryAllowLabel}
                   </button>
-                )}
-              </div>
-            </details>
+                  {hasMultipleChoices ? (
+                    personalChoices.map((choice, index) => (
+                      <button
+                        key={`${choice.label}-${index}`}
+                        type="button"
+                        role="menuitem"
+                        disabled={!!submitting}
+                        onClick={() => answer(true, true, [choice])}
+                        className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                      >
+                        {submitting === "remember" ? "Allowing…" : choice.label}
+                      </button>
+                    ))
+                  ) : (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!!submitting}
+                      onClick={() => answer(true, true)}
+                      className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                    >
+                      {submitting === "remember" ? "Allowing…" : rememberLabel}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>
