@@ -63,12 +63,16 @@ function readModelPreview(cwd?: string): ModelPreview {
 const INITIALIZE_TIMEOUT_MS = 20_000
 
 export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermissionMode, defaultOutputStyle, persistPreview = true }: AgentOptions) {
-  const [state, dispatch] = useReducer(reducer, undefined, () => ({
-    ...initialState,
-    ...readModelPreview(cwd),
-    ...(defaultPermissionMode ? { permissionMode: defaultPermissionMode } : {}),
-    ...(resume ? readCachedHistory(cwd, resume) : undefined),
-  }))
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    const cached = resume ? readCachedHistory(cwd, resume) : undefined
+    return {
+      ...initialState,
+      ...readModelPreview(cwd),
+      ...(defaultPermissionMode ? { permissionMode: defaultPermissionMode } : {}),
+      ...cached,
+      ...(cached?.turns?.length ? { hydratedFromCache: true } : {}),
+    }
+  })
   // Bumped when another process releases the task this view was following, to attach a CLI of its own.
   const [followEnded, setFollowEnded] = useState(0)
   const queuedSelection = useRef<{ model?: string; effort?: string | null; mode?: PermissionMode }>({})

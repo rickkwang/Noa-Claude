@@ -2383,6 +2383,15 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   margin-top: 8px;
   animation: noa-typing-row-open 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
+/* Switching back into an already-running chat shows the typing bubble calmly in place without re-entering. */
+.noa-personal-typing-row[data-settled],
+.noa-personal-typing-row[data-settled] .noa-personal-typing,
+.noa-personal-typing-row[data-settled] .noa-personal-typing-label {
+  animation: none;
+}
+.noa-personal-typing-row[data-settled] .noa-personal-typing-glyph {
+  animation: noa-typing-glyph 2.6s ease-in-out infinite;
+}
 /* A reply waiting to be measured holds as the empty typing bubble it will grow out of. */
 .noa-personal-received[data-reply-hold] > * { opacity: 0; }
 .noa-personal-typing-glyph {

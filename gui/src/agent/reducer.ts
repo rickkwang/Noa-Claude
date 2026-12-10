@@ -138,6 +138,8 @@ export interface AgentState {
   contextError?: string
   contextUpdatedAt?: number
   turns: Turn[]
+  // True while `turns` is only an optimistic preview loaded from historyCache before live replay/history arrives.
+  hydratedFromCache?: boolean
   historyBefore?: number
   historyLoading?: boolean
   // Compact diff summary while the current turn is still running.
@@ -414,7 +416,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
           return { ...turn, blocks, incomplete: resolved && !blocks.some(block => block.kind === "tool" && block.status === "unknown") ? false : turn.incomplete }
         })
       }
-      return { ...state, historyBefore: action.before, historyLoading: false,
+      return { ...state, hydratedFromCache: false, historyBefore: action.before, historyLoading: false,
         turns: combined,
         tasks: action.prepend ? [...tasks.filter(task => !state.tasks.some(current => current.id === task.id)), ...state.tasks.map(current => {
           const earlier = tasks.find(task => task.id === current.id)
@@ -424,7 +426,12 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "queue":
       return { ...state, queue: action.messages, queuePaused: action.paused ?? state.queuePaused }
     case "reset":
-      return { ...initialState, ...action.modelPreview, ...action.cachedHistory }
+      return {
+        ...initialState,
+        ...action.modelPreview,
+        ...action.cachedHistory,
+        hydratedFromCache: Boolean(action.cachedHistory?.turns?.length),
+      }
     case "external":
       return { ...state, external: { pid: action.pid, status: action.status }, error: undefined }
     case "compaction":
@@ -461,18 +468,24 @@ export function reducer(state: AgentState, action: Action): AgentState {
       }
     }
     case "user-sent": {
-      const prior = state.busy ? state.turns : closeStreaming(state.turns)
+      // If `turns` was only pre-populated from historyCache and the server replays a brand-new live run
+      // (whose journal has no `history` envelope), replace the cached preview cleanly instead of duplicating turns.
+      const fromCache = Boolean(state.hydratedFromCache)
+      const prior = fromCache ? [] : (state.busy ? state.turns : closeStreaming(state.turns))
+      const duplicate = !action.synthetic && prior.some((turn) => turn.role === "user" && turn.id === action.id)
       return {
         ...state,
+        hydratedFromCache: false,
         busy: true,
-        activePromptId: state.busy ? (state.activePromptId ?? action.id) : action.id,
+        activePromptId: !fromCache && state.busy ? (state.activePromptId ?? action.id) : action.id,
         stopping: false,
         error: undefined,
         notice: undefined,
         liveDiff: undefined,
+        tasks: fromCache ? [] : state.tasks,
         // A synthetic trigger (e.g. Personal scheduled task) starts the turn without showing a user bubble.
         // A message sent while the agent is busy is a steer: the in-flight message keeps streaming above it.
-        turns: action.synthetic ? prior : [...prior, userTurn(action.id, action.content ?? action.text ?? "", action.sentAt)],
+        turns: action.synthetic || duplicate ? prior : [...prior, userTurn(action.id, action.content ?? action.text ?? "", action.sentAt)],
       }
     }
     case "history-user":

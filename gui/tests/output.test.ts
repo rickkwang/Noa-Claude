@@ -296,3 +296,20 @@ test("edit diffs keep unchanged lines as context and shell output has no running
   expect(render(createElement(ToolCard, { block: bash, defaultOpen: true }))).not.toContain("Waiting for output")
   expect(render(createElement(ToolCard, { block: { ...bash, status: "error" as const }, defaultOpen: true }))).toContain("Exit code unknown")
 })
+
+test("re-attaching to a brand-new running session replaces cached preview without duplicating user prompts", () => {
+  const cachedTurns = [
+    { role: "user" as const, id: "u1", text: "今天重要的国际新闻有什么", sentAt: 1000 },
+    { role: "assistant" as const, id: "a1", streaming: false, blocks: [{ kind: "text" as const, text: "我查一下。", done: true }] },
+  ]
+  let s = reducer(initialState, { type: "reset", cachedHistory: { turns: cachedTurns, tasks: [] } })
+  expect(s.hydratedFromCache).toBe(true)
+  expect(s.turns.length).toBe(2)
+  // Server replays live journal starting with `user` (no `history` envelope on a fresh run).
+  s = reducer(s, { type: "user-sent", id: "u1", content: "今天重要的国际新闻有什么", sentAt: 1000 })
+  expect(s.hydratedFromCache).toBe(false)
+  expect(s.turns.filter(t => t.role === "user").length).toBe(1)
+  // Re-sending the same user id is also idempotent.
+  s = reducer(s, { type: "user-sent", id: "u1", content: "今天重要的国际新闻有什么", sentAt: 1000 })
+  expect(s.turns.filter(t => t.role === "user").length).toBe(1)
+})

@@ -400,11 +400,32 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       })()
     : 0
   // A newly published bubble takes the typing bubble's place in the same frame; while the reply goes on, the typing
-  // bubble comes back below it after the delay.
+  // bubble comes back below it after the delay. When switching back into an already-running chat, show the typing
+  // bubble immediately in place without replaying its entrance animation.
   const replySignature = `${visibleReply?.id}:${visibleReplyCount}`
-  const typingRevealed = waitingForReply && typingRevealedAt === replySignature
+  const lastUserSegment = useMemo(() => {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (segments[i]!.role === "user") return segments[i]
+    }
+    return undefined
+  }, [segments])
+  const mountedAtRef = useRef(Date.now())
+  const settledReplySignatureRef = useRef<string | undefined>(undefined)
+  if (waitingForReply && Date.now() - mountedAtRef.current < 400) {
+    const justSent = lastUserSegment?.role === "user" && !!lastUserSegment.sentAt && Date.now() - lastUserSegment.sentAt < 3000
+    if (!justSent) settledReplySignatureRef.current = replySignature
+  }
+  const typingSettled = waitingForReply && settledReplySignatureRef.current === replySignature
+  const typingRevealed = waitingForReply && (typingSettled || typingRevealedAt === replySignature)
   useEffect(() => {
-    if (!waitingForReply) return setTypingRevealedAt(undefined)
+    if (!waitingForReply) {
+      settledReplySignatureRef.current = undefined
+      return setTypingRevealedAt(undefined)
+    }
+    if (settledReplySignatureRef.current === replySignature) {
+      setTypingRevealedAt(replySignature)
+      return
+    }
     const timer = window.setTimeout(() => setTypingRevealedAt(replySignature), TYPING_REVEAL_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [waitingForReply, replySignature])
@@ -977,7 +998,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
-        {typingRevealed && <div className="noa-personal-typing-row" onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} /></div>}
+        {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
