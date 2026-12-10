@@ -1690,6 +1690,13 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 16px);
 }
 [data-personal-conversation] .noa-scroll-bottom { bottom: calc(var(--composer-overlay, 0px) + 8px); }
+[data-personal-conversation] > [data-agent-avatar] {
+  --noa-avatar-center-offset: calc((var(--noa-scrollbar-strip) - var(--noa-conversation-edge-inset)) / 2);
+}
+[data-personal-conversation] > .noa-empty-state {
+  margin-left: var(--noa-conversation-edge-inset);
+  scrollbar-gutter: stable;
+}
 [data-personal-conversation] > .noa-conversation-footer-flow {
   margin-left: var(--noa-conversation-edge-inset);
   margin-right: var(--noa-scrollbar-strip);

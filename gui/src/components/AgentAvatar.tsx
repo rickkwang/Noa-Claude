@@ -65,7 +65,7 @@ export function AgentAvatar({ clip, name, inset = 0, reduceMotion, visible, onOp
     <div key={`${version}-${dark}`} data-agent-avatar={shown} className={onOpen
       // The floating one leaves quickly as the profile opens, and comes back once the column is on its way out.
       ? `pointer-events-none absolute -top-9 flex -translate-x-1/2 flex-col items-center ${visible ? "transition-opacity delay-200 duration-300" : "invisible opacity-0 transition-[opacity,visibility] duration-150"}`
-      : "min-w-0 flex-1"} style={onOpen && { left: `calc(50% - ${inset / 2}px)` }}>
+      : "min-w-0 flex-1"} style={onOpen && { left: `calc(50% - ${inset / 2}px - var(--noa-avatar-center-offset, 0px))` }}>
       <Frame {...(onOpen && { type: "button" as const, onClick: onOpen, "aria-label": name || "Agent", title: name || "Agent", style: { WebkitAppRegion: "no-drag" } as CSSProperties })} className={onOpen ? "pointer-events-auto flex cursor-pointer flex-col items-center" : "flex items-center gap-3"}>
       <div className={`relative isolate z-10 size-14 shrink-0 overflow-hidden rounded-full ${dark ? "bg-[var(--bg-primary)]" : "bg-white"} ${onOpen ? "shadow-[0_0_6px_0_rgba(0,0,0,0.03),0_6px_30px_0_rgba(0,0,0,0.07)]" : ""}`}>
         {/* The layers composite as one group, so lightening turns only the dark clips' black ground into the page color. */}

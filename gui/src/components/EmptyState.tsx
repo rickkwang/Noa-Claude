@@ -72,7 +72,7 @@ export function EmptyState({
   const newCount = briefings.filter((update) => update.at > briefingsSeenAt && !update.resolved).length
   if (isPersonal) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
+      <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
         <div className="flex flex-col items-center gap-1.5">
           <h1 className="noa-serif relative m-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
             {personalGreeting()}
@@ -100,7 +100,7 @@ export function EmptyState({
             )}
             {recent.length > 0 && onOpenBriefing && (
               <div data-empty-briefings="" className="mt-1 flex w-0 min-w-full flex-col text-left">
-                <div className="flex items-baseline justify-between pb-1.5 pl-3 pr-1">
+                <div className="flex items-baseline justify-between pb-1.5 pl-3 pr-1.5">
                   <span className="text-caption font-medium text-[var(--sidebar-text-muted)]">
                     Briefings{newCount > 0 && <span className="font-normal"> · {newCount} new</span>}
                   </span>
