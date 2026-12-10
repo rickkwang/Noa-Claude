@@ -273,7 +273,7 @@ export const PORTED_DIGESTS: Record<string, string> = {
   FINISHING_WORK_SECTION: '95923f084c5d4125',
   NOTES_AND_FEEDBACK_SECTION: '6725e50b481e213a',
   SUBAGENT_AUTHORITY_NOTICE: '79ef93928642628c',
-  'Auto mode instructions': '0477839f29535733',
+  'Auto mode instructions': '319d9a08b4aa02ef',
   'Bash-first strict instructions': '2fdc5878752faccd',
   'Bash-first relaxed instructions': 'ed0d5ad07e55e539',
   'Auto mode exit': 'd5d5c9b8eaaa15f2',
