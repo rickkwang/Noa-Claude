@@ -7,6 +7,7 @@
 import { rollbackConsolidationLock } from '../../services/autoDream/consolidationLock.js'
 import type { SetAppState, Task, TaskStateBase } from '../../Task.js'
 import { createTaskStateBase, generateTaskId } from '../../Task.js'
+import { emitTaskTerminatedSdk } from '../../utils/sdkEventQueue.js'
 import { registerTask, updateTaskState } from '../../utils/task/framework.js'
 
 // Keep only the N most recent turns for live display.
@@ -112,7 +113,8 @@ export function completeDreamTask(
 ): void {
   // notified: true immediately — dream has no model-facing notification path
   // (it's UI-only), and eviction requires terminal + notified. The inline
-  // appendSystemMessage completion note IS the user surface.
+  // appendSystemMessage completion note IS the user surface. SDK consumers
+  // still need the task_started bookend closed, or they wait on it forever.
   updateTaskState<DreamTaskState>(taskId, setAppState, task => ({
     ...task,
     status: 'completed',
@@ -120,6 +122,7 @@ export function completeDreamTask(
     notified: true,
     abortController: undefined,
   }))
+  emitTaskTerminatedSdk(taskId, 'completed')
 }
 
 export function failDreamTask(taskId: string, setAppState: SetAppState): void {
@@ -130,6 +133,7 @@ export function failDreamTask(taskId: string, setAppState: SetAppState): void {
     notified: true,
     abortController: undefined,
   }))
+  emitTaskTerminatedSdk(taskId, 'failed')
 }
 
 export const DreamTask: Task = {
@@ -154,6 +158,7 @@ export const DreamTask: Task = {
     // fork-failure catch in autoDream.ts. If updateTaskState was a no-op
     // (already terminal), priorMtime stays undefined and we skip.
     if (priorMtime !== undefined) {
+      emitTaskTerminatedSdk(taskId, 'stopped')
       await rollbackConsolidationLock(priorMtime)
     }
   },
