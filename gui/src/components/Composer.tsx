@@ -922,7 +922,7 @@ export const Composer = memo(function Composer({
       )}
 
       <div className="noa-agent-input relative flex flex-col">
-        <ComposerMascots visible={Boolean(newTask)} choice={mascot} greeting={greeting} typing={text.trim().length > 0} />
+        <ComposerMascots visible={Boolean(newTask) && !personalMode} choice={mascot} greeting={greeting} typing={text.trim().length > 0} />
         {editDraft && !editDraft.silent && (
           <div className="flex items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
             <Edit2 size={12} />

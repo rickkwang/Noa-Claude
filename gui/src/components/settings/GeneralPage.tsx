@@ -175,7 +175,7 @@ export function GeneralPage({
             onChange={(systemCaret) => onChange({ ...settings, composer: { ...settings.composer, systemCaret } })}
           />
         </Row>
-        <Row label="Composer mascot" description="Show an interactive mascot above the input box before a session starts.">
+        <Row label="Composer mascot" description="Show an interactive mascot above the Coding Agent input box before a session starts.">
           <Select
             value={settings.composer.mascot}
             options={[

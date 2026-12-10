@@ -1250,7 +1250,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // Settled once sessions have loaded, so the mascot does not greet from an empty history.
   const sessionsLoaded = loadedProjects.size > 0
   const greeting = useMemo(() => {
-    if (!sessionsLoaded) return undefined
+    if (!sessionsLoaded || appMode === "personal") return undefined
     const newest = (items: SessionSummary[] = []) => items.length ? Math.max(...items.map((item) => item.updatedAt)) : undefined
     return greetingFor({
       now: new Date(),
@@ -1259,7 +1259,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       lastHere: newest(sessionsByProject[session.cwd]),
       lastAny: newest(Object.values(sessionsByProject).flat()),
     })
-  }, [session.key, session.cwd, userName, sessionsLoaded]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.key, session.cwd, userName, sessionsLoaded, appMode]) // eslint-disable-line react-hooks/exhaustive-deps
   // Stable props for the memoized Composer: streaming re-renders App every frame, and the
   // composer should only re-render when something it shows changes.
   const composerEditDraft = useMemo(
@@ -2220,7 +2220,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   followUpMode={settings.composer.followUpMode}
                   showFullAccess={settings.composer.showFullAccess}
                   systemCaret={settings.composer.systemCaret}
-                  mascot={settings.composer.mascot}
+                  mascot={appMode === "personal" ? "none" : settings.composer.mascot}
                   greeting={greeting}
                   connection={forkPending ? "connecting" : state.connection}
                   forking={forkPending}

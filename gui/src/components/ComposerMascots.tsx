@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { AppSettings } from "../types"
 import { MASCOT_REPLIES, type Greeting } from "../lib/mascotGreeting"
+import { dragClawd } from "../lib/clawdDrag"
 
 export type MascotChoice = AppSettings["composer"]["mascot"]
 
@@ -103,6 +104,10 @@ class MascotPlayer {
 
   stopLooping(): void {
     if (this.current) this.current.looping = false
+  }
+
+  reset(): void {
+    this.finish()
   }
 
   destroy(): void {
@@ -225,10 +230,14 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
   const lastReplyRef = useRef<string | undefined>(undefined)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [ready, setReady] = useState(false)
+  const [isAway, setIsAway] = useState(false)
   const [bubble, setBubble] = useState<string>()
   const [leaving, setLeaving] = useState(false)
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const wokeAt = useRef(-Infinity)
+  const draggedAt = useRef(-Infinity)
+  const cancelDragRef = useRef<(() => void) | null>(null)
+  const draggable = spec.id === "clawd"
   // Fade out before unmounting, so the bubble leaves as softly as it arrives.
   const hide = () => {
     clearTimeout(hideTimer.current)
@@ -258,7 +267,12 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
   }, [ready, greeting]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (typing) hide() }, [typing]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { clearTimeout(hideTimer.current); clearTimeout(leaveTimer.current) }, [])
+  useEffect(() => () => {
+    clearTimeout(hideTimer.current)
+    clearTimeout(leaveTimer.current)
+    cancelDragRef.current?.()
+    cancelDragRef.current = null
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -321,11 +335,30 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     }
   }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!draggable || !ready || e.button !== 0) return
+    const box = e.currentTarget
+    cancelDragRef.current?.()
+    cancelDragRef.current = dragClawd(e.nativeEvent, {
+      box,
+      onLift: () => {
+        draggedAt.current = performance.now()
+        if (bubble) hide()
+        playerRef.current?.reset()
+        setIsAway(true)
+      },
+      onLand: () => {
+        draggedAt.current = performance.now()
+        setIsAway(false)
+      },
+    })
+  }
+
   const handleClick = () => {
     const player = playerRef.current
     const pool = poolRef.current
     // The pointerdown that woke Clawd already started its stretch; let it finish.
-    if (performance.now() - wokeAt.current < 1000) return
+    if (isAway || performance.now() - draggedAt.current < 300 || performance.now() - wokeAt.current < 1000) return
     if (!player || !pool.length) return
     const fresh = pool.length > 1 && lastAnimRef.current ? pool.filter((n) => n !== lastAnimRef.current) : pool
     const next = fresh[Math.floor(Math.random() * fresh.length)]
@@ -352,11 +385,12 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     )}
     <button
       type="button"
+      onPointerDown={handlePointerDown}
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleClick}
-      aria-label={`${spec.label} mascot — click to play animation`}
+      aria-label={draggable ? `${spec.label} mascot — click to play animation or drag to toss` : `${spec.label} mascot — click to play animation`}
       style={{ width: Math.round(spec.visWidth * spec.scale), height: Math.round(spec.visHeight * spec.scale) }}
-      className={`pointer-events-auto relative shrink-0 cursor-pointer border-0 bg-transparent p-0 transition-opacity duration-200 focus:outline-none ${ready ? "opacity-100" : "opacity-0"}`}
+      className={`relative shrink-0 border-0 bg-transparent p-0 transition-opacity duration-200 focus:outline-none ${isAway ? "invisible pointer-events-none" : "pointer-events-auto"} ${draggable ? "touch-none cursor-grab" : "cursor-pointer"} ${ready ? "opacity-100" : "opacity-0"}`}
     >
       <div
         ref={stageRef}
