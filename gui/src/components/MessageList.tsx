@@ -1372,22 +1372,23 @@ function PersonalMessageGroup({
   const effectiveShown = pacingActive.current ? shownCount : totalMessages
   const visibleMessages = messages.slice(0, effectiveShown)
   const settled = effectiveShown >= totalMessages
-  const fullText = messages.join("\n\n")
 
   return (
-    <div data-response className="noa-personal-reply group/message flex w-fit min-w-0 flex-col items-start">
+    <div data-response className="noa-personal-reply flex w-fit min-w-0 flex-col items-start">
       <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
         {visibleMessages.map((message, index) => {
           const card = contextCardFor(message)
           const emojiOnly = !card && isEmojiOnlyMessage(message)
           const pacedEnter = pacedIndices.current.has(index)
           return (
-            <div
-              key={index}
-              {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
-              className={`noa-personal-received noa-response-text${pacedEnter ? " noa-personal-bubble-enter" : ""}`}
-            >
-              {card ?? <Markdown text={message} />}
+            <div key={index} className="noa-personal-bubble-row relative flex w-fit max-w-full items-end">
+              <div
+                {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
+                className={`noa-personal-received noa-response-text${pacedEnter ? " noa-personal-bubble-enter" : ""}`}
+              >
+                {card ?? <Markdown text={message} />}
+              </div>
+              {!live && settled && <MessageActions text={message} personalMode onRemember={onRemember ? () => onRemember(message) : undefined} />}
             </div>
           )
         })}
@@ -1412,7 +1413,6 @@ function PersonalMessageGroup({
         </div>
       )}
       {settled && source}
-      {!live && settled && <MessageActions text={fullText} personalMode onRemember={onRemember ? () => onRemember(fullText) : undefined} />}
     </div>
   )
 }
@@ -2197,8 +2197,12 @@ function MessageActions({ text, kind = "assistant", personalMode = false, onEdit
         type="button"
         onClick={async event => {
           try {
-            if (kind === "assistant") await copyContent(event.currentTarget.closest("[data-response]")?.querySelector<HTMLElement>("[data-response-content]") ?? null, text)
-            else await navigator.clipboard.writeText(text)
+            if (kind === "assistant") {
+              const target = event.currentTarget.closest(".noa-personal-bubble-row")?.querySelector<HTMLElement>(".noa-personal-received")
+                ?? event.currentTarget.closest("[data-response]")?.querySelector<HTMLElement>("[data-response-content]")
+                ?? null
+              await copyContent(target, text)
+            } else await navigator.clipboard.writeText(text)
           } catch { setCopyError(true); return }
           setCopyError(false)
           setCopied(true)

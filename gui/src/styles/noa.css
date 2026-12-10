@@ -2132,10 +2132,10 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   --accent-color: var(--personal-received-text);
 }
 /* Consecutive reply bubbles in the same turn flatten their touching left corners into a cohesive group. */
-[data-response-content] > .noa-personal-received:not([data-emoji-only]):has(+ .noa-personal-received:not([data-emoji-only])) {
+[data-response-content] > .noa-personal-bubble-row:has(> .noa-personal-received:not([data-emoji-only])):has(+ .noa-personal-bubble-row > .noa-personal-received:not([data-emoji-only])) > .noa-personal-received {
   border-bottom-left-radius: 6px;
 }
-[data-response-content] > .noa-personal-received:not([data-emoji-only]) + .noa-personal-received:not([data-emoji-only]) {
+[data-response-content] > .noa-personal-bubble-row:has(> .noa-personal-received:not([data-emoji-only])) + .noa-personal-bubble-row > .noa-personal-received:not([data-emoji-only]) {
   border-top-left-radius: 6px;
 }
 /* Unanswered outgoing user bubble softens uniformly (including its tail) until the assistant replies. */
@@ -2445,8 +2445,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
 /* Actions show beside the message on hover instead of taking a row under it. */
 [data-personal-chat] .group\/message { position: relative; anchor-scope: --personal-bubble; }
-[data-personal-chat] .noa-user-message-bubble,
-.noa-personal-reply [data-response-content] > .noa-personal-received:nth-last-child(1 of .noa-personal-received:not([data-inter-bubble-dots])) { anchor-name: --personal-bubble; }
+[data-personal-chat] .noa-user-message-bubble { anchor-name: --personal-bubble; }
 [data-personal-chat] .group\/message > .noa-message-actions {
   position: absolute;
   top: anchor(--personal-bubble top);
@@ -2458,14 +2457,26 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 }
 [data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions { right: anchor(--personal-bubble left); margin-right: 6px; }
 [data-personal-chat] .group\/message:not(.noa-personal-reply) > .noa-message-actions > div { gap: 2px; }
-[data-personal-chat] .group\/message.noa-personal-reply > .noa-message-actions { left: anchor(--personal-bubble right); margin-left: 6px; }
-[data-personal-chat] .group\/message > .noa-message-actions button {
+[data-personal-chat] .noa-personal-bubble-row > .noa-message-actions {
+  position: absolute;
+  left: 100%;
+  bottom: 0;
+  align-items: flex-end;
+  padding: 0 0 6px 6px;
+  margin: 0;
+  gap: 2px;
+  opacity: 0;
+}
+[data-personal-chat] .noa-personal-bubble-row:is(:hover, :focus-within) > .noa-message-actions {
+  opacity: 1;
+}
+[data-personal-chat] :is(.group\/message, .noa-personal-bubble-row) > .noa-message-actions button {
   width: 24px;
   height: 24px;
   border-radius: 50%;
   color: var(--personal-action-text);
 }
-[data-personal-chat] .group\/message > .noa-message-actions button:is(:hover, :focus-visible) {
+[data-personal-chat] :is(.group\/message, .noa-personal-bubble-row) > .noa-message-actions button:is(:hover, :focus-visible) {
   color: var(--text-primary);
 }
 
