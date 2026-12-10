@@ -158,13 +158,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     return () => { delete document.documentElement.dataset.settingsOpen }
   }, [settingsOpen])
   const readingWidth = settings.appearance.maxWidth
-  // cwd travels with resume: a session belongs to the project it was started in.
+  // Startup and reload always open a fresh session in the saved workspace; past sessions stay in the sidebar.
   const [session, setSession] = useState<{ cwd: string; resume?: string; runtimeId: string; key: number }>(() => {
+    const params = new URLSearchParams(window.location.search)
+    const queryCwd = params.get("cwd")
+    const queryResume = params.get("resume") || undefined
     try {
       const saved = JSON.parse(localStorage.getItem("noa-agent.current") ?? "null")
-      if (saved?.cwd && saved?.runtimeId && (!new URLSearchParams(window.location.search).get("cwd") || saved.cwd === cwd)) return { ...saved, key: 0 }
+      if (saved?.cwd && (!queryCwd || saved.cwd === cwd)) {
+        return { cwd: saved.cwd, resume: queryResume, runtimeId: crypto.randomUUID(), key: 0 }
+      }
     } catch {}
-    return { cwd, runtimeId: crypto.randomUUID(), key: 0 }
+    return { cwd, resume: queryResume, runtimeId: crypto.randomUUID(), key: 0 }
   })
   const [projects, setProjects] = useState<ProjectInfo[]>([])
   const [startupMode] = useState<AppMode>(() => {
@@ -377,7 +382,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const { sessionsByProject, setSessionsByProject, loadedProjects, activeSessionRef, seedSessionUpdate, resetSessionTracking, markActiveSessionBusy, expectSessionUpdate } =
     useSessionSync({ projects, refreshTick, setRefreshTick, session, setSession, activeId, state })
 
-  // Once on startup with a fresh (unresumed) session, align the workspace cwd (and the latest Personal chat) with the saved appMode.
+  // Once on startup with a fresh (unresumed) session, align the workspace cwd with the saved appMode.
   useEffect(() => {
     if (startupAlignedRef.current || !personalProject) return
     if (session.resume || state.turns.length > 0 || state.busy) {
@@ -391,17 +396,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }
       return
     }
-    if (!loadedProjects.has(personalProject.path)) return
     startupAlignedRef.current = true
-    // Unread briefings only badge the sidebar; startup lands on the latest chat rather than pulling the user into Briefings.
-    const personalSessions = sessionsByProject[personalProject.path] ?? []
-    const recentChat = personalSessions.find((item) => !isRunOnlySession(item) && !item.scheduled)
-    if (recentChat) {
-      setSession({ cwd: personalProject.path, resume: recentChat.id, runtimeId: crypto.randomUUID(), key: Date.now() })
-    } else {
+    if (session.cwd !== personalProject.path) {
       setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
     }
-  }, [personalProject, loadedProjects, sessionsByProject, startupMode, session.cwd, session.resume, regularProjects, state.turns.length, state.busy])
+  }, [personalProject, startupMode, session.cwd, session.resume, regularProjects, state.turns.length, state.busy])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -1862,13 +1861,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           const saved = lastModeSessionRef.current[next]
           if (next === "personal") {
             const targetCwd = personalProject.path
-            const recentChat = (sessionsByProject[targetCwd] ?? []).find(
-              (item) => !isRunOnlySession(item) && !item.scheduled,
-            )
             if (saved && saved.cwd === targetCwd && saved.id) {
               selectSession(saved.cwd, saved.id)
-            } else if (recentChat) {
-              selectSession(targetCwd, recentChat.id)
             } else {
               newSession(targetCwd)
             }

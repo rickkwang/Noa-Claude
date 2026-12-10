@@ -51,9 +51,10 @@ const splitMod={metaKey:true,ctrlKey:true};
 const point=el=>{const r=el.getBoundingClientRect();return{clientX:r.left+r.width/2,clientY:r.top+r.height/2}};
 const focusPane=async k=>{pane(k).dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,...point(pane(k))}));await frames()};
 const row=title=>[...document.querySelectorAll('.noa-sidebar-tree-row')].find(r=>r.querySelector('.noa-marquee-content')?.textContent===title);
-// Mounts App with the given main task and extra panes ([task, col, row]) stored as the previous session left them.
+// Mounts App with the given main task selected and extra panes ([task, col, row]) stored in splitView.
 const mount=async(current,panes,shortcuts)=>{root.render(null);await frames();localStorage.clear();
- localStorage.setItem('noa-agent.current',JSON.stringify({cwd:'/fixture',resume:ids[current],runtimeId:'20000000-0000-4000-8000-000000000001'}));
+ history.replaceState(null,'','?resume='+ids[current]);
+ localStorage.setItem('noa-agent.current',JSON.stringify({cwd:'/fixture'}));
  localStorage.setItem('noa-agent.splitView',JSON.stringify({panes:panes.map(([k,col,row])=>({cwd:'/fixture',id:ids[k],pos:{col,row}})),weights:[],rowSplit:0.5}));
  if(shortcuts)localStorage.setItem('noa-agent.shortcuts',JSON.stringify(shortcuts));
  await remount();await wait(()=>pane(current)&&panes.every(([k])=>k===current||pane(k)))};

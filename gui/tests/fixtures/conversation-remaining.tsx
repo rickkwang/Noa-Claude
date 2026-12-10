@@ -522,7 +522,8 @@ window.mountBoundaryApp = async () => {
   localStorage.clear()
   localStorage.setItem("noa-agent.sidebarWidth", "520")
   localStorage.setItem("noa-agent.appearance", JSON.stringify({ ...defaultSettings.appearance, theme: visualTheme }))
-  localStorage.setItem("noa-agent.current", JSON.stringify({ cwd: "/fixture", resume: session, runtimeId: "40000000-0000-4000-8000-000000000004" }))
+  window.history.replaceState(null, "", "?resume=" + session)
+  localStorage.setItem("noa-agent.current", JSON.stringify({ cwd: "/fixture" }))
   window.fetch = async (input: any) => {
     const url = new URL(String(input), location.href)
     const body = url.pathname === "/api/info" ? { cwd: "/fixture" } : url.pathname === "/api/projects" ? [{ path: "/fixture", name: "Long project title for boundary verification", sources: ["/fixture"], missing: false }] : url.pathname === "/api/sessions" ? [{ id: session, title: "Long task title for boundary verification ".repeat(5), updatedAt: 1 }] : url.pathname === "/api/runs" ? [] : url.pathname === "/api/files" ? { entries: [] } : url.pathname === "/api/changes" ? { files: [], additions: 0, deletions: 0, branch: "main", isGit: true } : {}
