@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { APIError, APIUserAbortError } from '@anthropic-ai/sdk'
-import { logForDebugging } from '../../utils/debug.js'
+import { isDebugMode, logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getSessionId } from '../../bootstrap/state.js'
@@ -762,7 +762,7 @@ class OpenAIShimMessages {
           effort: (params.output_config as { effort?: unknown } | undefined)?.effort,
           promptCacheKey: getSessionId(),
         })
-        logForDebugging(`[openaiShim] /responses prefix ${prefixDigest(body)}`)
+        if (isDebugMode()) logForDebugging(`[openaiShim] /responses prefix ${prefixDigest(body)}`)
         const response = await this._post('/responses', body, options)
         // The route only streams; non-streaming callers get the drained stream.
         const stream = new OpenAIShimStream(

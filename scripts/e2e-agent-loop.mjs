@@ -467,6 +467,7 @@ const server = createServer(async (req, res) => {
         ...(active.case === 'compact-resume' ? [{ type: 'text', text: 'prior-context '.repeat(5000) }] : []),
         // GPT and Kimi fill optional arguments with "" (pages: "" must not fail Read).
         { type: 'tool_use', id: `toolu_${n}`, name: 'Read', input: { file_path: join(active.dir, active.case === 'bedrock-media-overflow' ? 'fixture.png' : 'fixture.txt'), ...((active.case === 'read' || active.case.startsWith('openai-responses')) && { pages: '' }) } },
+        ...(active.case === 'openai-responses' ? [{ type: 'tool_use', id: 'read_image', name: 'Read', input: { file_path: join(active.dir, 'fixture.png') } }] : []),
         ...(active.case.startsWith('openai-responses') ? [{ type: 'tool_use', id: 'clear_task', name: 'TaskUpdate', input: { taskId: '1', description: '', owner: '' } }] : []),
       ]; stop = 'tool_use';
     } else {
@@ -1021,7 +1022,7 @@ try {
               assert.equal(r.auth, 'Bearer e2e-chatgpt-access', 'stored ChatGPT token was not sent');
               assert.equal(r.body.store, false); assert.equal(r.body.stream, true);
               assert.ok(r.sessionHeader && r.sessionHeader === r.body.prompt_cache_key, 'session-id header (ChatGPT cache affinity) missing or not the session id');
-              assert.equal(r.body.model, 'gpt-6.1-sol'); // Unset effort is left to OpenAI's per-model default; a chosen one is sent.
+              assert.equal(r.body.model, modelFor(scenario)); // Unset effort is left to OpenAI's per-model default; a chosen one is sent.
               assert.equal(r.body.reasoning?.effort, scenario === 'openai-responses-effort' ? 'xhigh' : undefined, 'reasoning.effort does not match the chosen effort');
               for (const field of ['max_output_tokens', 'temperature', 'top_p', 'metadata', 'previous_response_id', 'messages']) assert.ok(!(field in r.body), `${field} sent on the ChatGPT route`);
               assert.ok(r.body.tools.some(t => t.type === 'function' && t.name === 'Read' && t.parameters), 'tools not in Responses shape');
@@ -1032,6 +1033,10 @@ try {
             assert.ok(reasoning >= 0 && !('id' in input[reasoning]), 'encrypted reasoning was not replayed (or kept its server id)');
             assert.ok(call > reasoning, 'reasoning must precede the call it led to');
             assert.ok(input.some(i => i.type === 'function_call_output' && i.call_id === 'toolu_1' && i.output.includes('LOCAL_FIXTURE_42')), 'tool result missing');
+            if (scenario === 'openai-responses') {
+              const image = input.find(i => i.type === 'function_call_output' && i.call_id === 'read_image');
+              assert.ok(Array.isArray(image?.output) && image.output.some(p => p.type === 'input_image' && p.image_url === `data:image/png;base64,${readFileSync(join(dir, 'fixture.png')).toString('base64')}`), 'Read image missing from tool output');
+            }
             assert.equal(JSON.parse(input[call].arguments).pages, '', 'empty optional argument was rewritten');
             const clear = input.find(i => i.type === 'function_call' && i.call_id === 'clear_task');
             assert.ok(clear, 'TaskUpdate call missing');

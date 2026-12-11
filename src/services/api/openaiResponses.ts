@@ -12,17 +12,18 @@ const REASONING_SIGNATURE_PREFIX = 'openai-reasoning:'
 
 const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
-function toolResultText(block: { content?: unknown; is_error?: boolean }): string {
-  const text = Array.isArray(block.content)
-    ? block.content
-        .map((c: { type?: string; text?: string }) =>
-          c.text ?? (c.type && c.type !== 'text' ? `[${c.type} omitted: not supported by this provider]` : ''),
-        )
-        .join('\n')
-    : typeof block.content === 'string'
-      ? block.content
-      : JSON.stringify(block.content ?? '')
-  return block.is_error ? `Error: ${text}` : text
+function toolResultOutput(block: { content?: unknown; is_error?: boolean }) {
+  const prefix = block.is_error ? 'Error: ' : ''
+  if (!Array.isArray(block.content)) {
+    return prefix + (typeof block.content === 'string' ? block.content : JSON.stringify(block.content ?? ''))
+  }
+  const parts = block.content.map(c =>
+    (c.type === 'image' && userPart(c)) ||
+    (c.text ?? (c.type && c.type !== 'text' ? `[${c.type} omitted: not supported by this provider]` : '')),
+  )
+  if (parts.every(p => typeof p === 'string')) return prefix + parts.join('\n')
+  if (prefix) parts.unshift(prefix)
+  return parts.filter(Boolean).map(p => typeof p === 'string' ? { type: 'input_text', text: p } : p)
 }
 
 function userPart(block: Record<string, any>): Record<string, unknown> | null {
@@ -55,7 +56,7 @@ function convertInput(
       const parts: Array<Record<string, unknown>> = []
       for (const block of blocks) {
         if (block.type === 'tool_result') {
-          input.push({ type: 'function_call_output', call_id: block.tool_use_id, output: toolResultText(block) })
+          input.push({ type: 'function_call_output', call_id: block.tool_use_id, output: toolResultOutput(block) })
         } else {
           const part = userPart(block)
           if (part) parts.push(part)
