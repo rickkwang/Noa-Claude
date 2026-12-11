@@ -164,6 +164,7 @@ export type LocalJSXCommandModule = {
 
 type LocalJSXCommand = {
   type: 'local-jsx'
+  transient?: boolean
   /**
    * Lazy-load the command implementation.
    * Returns a module with a call() function.

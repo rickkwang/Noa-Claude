@@ -5110,6 +5110,7 @@ export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
 // without awaiting recordTranscript's return value (race-free hint tracking).
 export function isLoggableMessage(m: Message): boolean {
   if (m.type === 'progress') return false
+  if (m.type === 'system' && m.subtype === 'local_command' && m.transient) return false
   // Empty attachment placeholders carry no model context and must not move
   // the transcript cursor to an unrecorded or unusable entry.
   if (m.type === 'attachment' && typeof m.attachment?.type !== 'string') return false

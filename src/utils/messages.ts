@@ -2190,7 +2190,7 @@ export function normalizeMessagesForAPI(
   for (const message of reorderedMessages) {
     if (
       message.type === 'progress' ||
-      (message.type === 'system' && !isSystemLocalCommandMessage(message)) ||
+      (message.type === 'system' && (!isSystemLocalCommandMessage(message) || message.transient)) ||
       isSyntheticApiErrorMessage(message)
     ) {
       continue

@@ -178,6 +178,7 @@ export type SystemBridgeStatusMessage = SystemMessage & {
 // accepted input because it must not survive normalizeMessagesForAPI.
 export type SystemLocalCommandMessage = SystemMessage & {
   subtype: 'local_command'
+  transient?: boolean
 }
 
 export type SystemTurnDurationMessage = SystemMessage & {

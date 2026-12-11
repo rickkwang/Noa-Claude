@@ -504,6 +504,21 @@ async function getMessagesForSlashCommand(commandName: string, args: string, set
                 isMeta: true
               }));
 
+              if (command.transient) {
+                void resolve({
+                  messages: [
+                    { ...createCommandInputMessage(formatCommandInput(command, args)), transient: true },
+                    { ...createCommandInputMessage(`<local-command-stdout>${result ?? NO_CONTENT_MESSAGE}</local-command-stdout>`), transient: true },
+                    ...metaMessages
+                  ],
+                  shouldQuery: options?.shouldQuery ?? false,
+                  command,
+                  nextInput: options?.nextInput,
+                  submitNextInput: options?.submitNextInput
+                });
+                return;
+              }
+
               // The "❯ /config" + "└─ dismissed" transcript entries would
               // leak into the model context: SystemLocalCommandMessage is
               // wrapped as a user message by normalizeMessagesForAPI and
