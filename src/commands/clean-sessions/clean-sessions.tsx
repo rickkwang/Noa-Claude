@@ -475,6 +475,14 @@ function CleanupPrompt({
   const [skippedRecent, setSkippedRecent] = React.useState(0)
   const [selectedCount, setSelectedCount] = React.useState(0)
   const [emptyMessage, setEmptyMessage] = React.useState<string | null>(null)
+  // Changing age labels during selection resets the multi-select's checked state.
+  const candidateOptions = React.useMemo(
+    () => candidates.map(candidate => ({
+      value: candidate.path,
+      label: formatCandidateLabel(candidate, args.scope),
+    })),
+    [candidates, args.scope],
+  )
 
   React.useEffect(() => {
     if (stage !== 'scanning') return
@@ -585,10 +593,7 @@ function CleanupPrompt({
       color="suggestion"
     >
       <SelectMulti
-        options={candidates.map(candidate => ({
-          value: candidate.path,
-          label: formatCandidateLabel(candidate, args.scope),
-        }))}
+        options={candidateOptions}
         defaultValue={[]}
         visibleOptionCount={visibleCandidates}
         hideIndexes={true}
