@@ -574,6 +574,7 @@ export async function runHeadless(
     workload: string | undefined
     setupTrigger?: 'init' | 'maintenance' | undefined
     sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
+    pendingClaudeAiMcp?: Promise<void>
     setSDKStatus?: (status: SDKStatus) => void
   },
 ): Promise<void> {
@@ -855,12 +856,9 @@ export async function runHeadless(
     return
   }
 
-  // Filter out MCP tools that are in the deny list
-  const allowedMcpTools = filterToolsByDenyRules(
-    appState.mcp.tools,
-    appState.toolPermissionContext,
-  )
-  let filteredTools = [...tools, ...allowedMcpTools]
+  // Keep built-in tools separate from appState.mcp.tools; runHeadlessStreaming
+  // reads appState.mcp.tools live per turn so deferred MCP dedup/removal is reflected.
+  let filteredTools = [...tools]
 
   // When using SDK URL, always use stdio permission prompting to delegate to the SDK
   const effectivePermissionPromptToolName = options.sdkUrl
@@ -924,7 +922,7 @@ export async function runHeadless(
   for await (const message of runHeadlessStreaming(
     structuredIO,
     appState.mcp.clients,
-    [...commands, ...appState.mcp.commands],
+    commands,
     filteredTools,
     initialMessages,
     canUseTool,
@@ -1066,6 +1064,7 @@ function runHeadlessStreaming(
     promptSuggestions?: boolean | undefined
     personalWorkspace?: string | undefined
     workload?: string | undefined
+    pendingClaudeAiMcp?: Promise<void>
   },
   turnInterruptionState?: TurnInterruptionState,
 ): AsyncIterable<StdoutMessage> {
@@ -1081,6 +1080,7 @@ function runHeadlessStreaming(
     | 'finally_post_flush'
     | undefined
   let inputClosed = false
+  const pendingControlResponses = new Set<Promise<void>>()
   let shutdownPromptInjected = false
   let heldBackResult: StdoutMessage | null = null
   let abortController: AbortController | undefined
@@ -2055,6 +2055,15 @@ function runHeadlessStreaming(
             }
           }
 
+          // Connectors still connecting when the control channel came up (stream-json
+          // only) settle here, so the first turn sees their tools. Awaiting in the
+          // consumer keeps the control channel free while they finish.
+          if (options.pendingClaudeAiMcp) {
+            const pending = options.pendingClaudeAiMcp
+            options.pendingClaudeAiMcp = undefined
+            await pending
+          }
+
           // Combine all MCP clients. appState.mcp is populated incrementally
           // per-server by main.tsx (mirrors useManageMCPConnections). Reading
           // fresh per-command means late-connecting servers are visible on the
@@ -2745,6 +2754,9 @@ function runHeadlessStreaming(
         suggestionState.abortController?.abort()
         suggestionState.abortController = null
         await finalizePendingAsyncHooks()
+        if (pendingControlResponses.size > 0) {
+          await Promise.allSettled(pendingControlResponses)
+        }
         unsubscribeSkillChanges()
         unsubscribeAuthStatus?.()
         statusListeners.delete(rateLimitListener)
@@ -3244,9 +3256,26 @@ function runHeadlessStreaming(
           }
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'mcp_status') {
-          sendControlResponseSuccess(message, {
-            mcpServers: buildMcpServerStatuses(),
-          })
+          // Connectors that were still connecting when the handshake completed settle
+          // first, so a status query never reports them as missing. Answering from the
+          // settled promise keeps the control channel free while they finish.
+          const pending = options.pendingClaudeAiMcp
+          if (pending) {
+            const responseTask = pending
+              .then(() => {
+                sendControlResponseSuccess(message, {
+                  mcpServers: buildMcpServerStatuses(),
+                })
+              })
+              .finally(() => {
+                pendingControlResponses.delete(responseTask)
+              })
+            pendingControlResponses.add(responseTask)
+          } else {
+            sendControlResponseSuccess(message, {
+              mcpServers: buildMcpServerStatuses(),
+            })
+          }
         } else if (message.request.subtype === 'get_context_usage') {
           try {
             const detail = message.request.detail
@@ -3537,7 +3566,9 @@ function runHeadlessStreaming(
             }
 
             sendControlResponseSuccess(message, {
-              commands: currentCommands
+              // MCP prompts are commands too, as in the initialize response: a reload after
+              // connectors land must not drop them from the client's menu.
+              commands: uniqBy([...currentCommands, ...getAppState().mcp.commands], 'name')
                 .filter(cmd =>
                   cmd.userInvocable !== false &&
                   ((cmd.type === 'prompt' && !cmd.disableNonInteractive) ||
@@ -4517,6 +4548,9 @@ function runHeadlessStreaming(
       suggestionState.abortController?.abort()
       suggestionState.abortController = null
       await finalizePendingAsyncHooks()
+      if (pendingControlResponses.size > 0) {
+        await Promise.allSettled(pendingControlResponses)
+      }
       unsubscribeSkillChanges()
       unsubscribeAuthStatus?.()
       statusListeners.delete(rateLimitListener)

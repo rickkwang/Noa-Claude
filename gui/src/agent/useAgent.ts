@@ -78,6 +78,12 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   const queuedSelection = useRef<{ model?: string; effort?: string | null; mode?: PermissionMode }>({})
   const readyRef = useRef(false)
   readyRef.current = state.connection === "ready"
+  // The socket handler outlives renders, so it reads the command list from here.
+  const commandsRef = useRef<SlashCommand[]>([])
+  commandsRef.current = state.commands
+  const initCommandsRef = useRef<string[]>([])
+  const lastInitMcpKeyRef = useRef("")
+  const reloadedForCommandsRef = useRef("")
   // Read when a socket opens, so a new chat starts with the default in force at that moment.
   const defaultOutputStyleRef = useRef(defaultOutputStyle)
   defaultOutputStyleRef.current = defaultOutputStyle
@@ -224,6 +230,9 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     requestsRef.current.clear()
     contextRefreshAfterRef.current = undefined
     modeRef.current = undefined
+    initCommandsRef.current = []
+    lastInitMcpKeyRef.current = ""
+    reloadedForCommandsRef.current = ""
 
     const params = new URLSearchParams()
     if (cwd) params.set("cwd", cwd)
@@ -331,6 +340,9 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         case "agent": {
           const message = envelope.message
           if (message.type === "system" && (message.subtype === "init" || message.subtype === "status") && message.permissionMode) modeRef.current = message.permissionMode
+          // Connectors that finish connecting after the handshake contribute their prompts to the
+          // turn's init message; the names are checked against the menu once the turn ends.
+          if (message.type === "system" && message.subtype === "init") initCommandsRef.current = (message as { slash_commands?: string[] }).slash_commands ?? []
           if (message.type === "control_response") {
             const pending = requestsRef.current.get(message.response.request_id)
             if (pending) {
@@ -375,6 +387,24 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
           if (message.type === "result" && !message.parent_tool_use_id) {
             if ([...pendingRef.current.values()].includes("context_usage")) contextRefreshAfterRef.current ??= "summary"
             else control({ subtype: "get_context_usage", detail: "summary" }, "context_usage")
+            // A connector that landed after the handshake puts its prompts (mcp__*) or
+            // namespaced skills (server:skill) in this turn's init list but not yet in the
+            // menu. Ignore bare built-in names — init includes local-jsx commands that the
+            // non-interactive menu intentionally omits.
+            const known = new Set(commandsRef.current.map((command) => command.name))
+            const initMcpPrompts = initCommandsRef.current.filter((name) => name.startsWith("mcp__")).sort()
+            const knownMcpPromptCount = commandsRef.current.filter((command) => command.source === "mcp" && command.name.endsWith(" (MCP)")).length
+            const initMcpKey = initMcpPrompts.join("\u0000")
+            const missingNamespaced = initCommandsRef.current.filter((name) => name.includes(":") && !known.has(name)).sort()
+            const mcpPromptsChanged =
+              initMcpPrompts.length !== knownMcpPromptCount ||
+              (lastInitMcpKeyRef.current !== "" && initMcpKey !== lastInitMcpKeyRef.current)
+            lastInitMcpKeyRef.current = initMcpKey
+            const key = `${initMcpKey}\u0001${missingNamespaced.join("\u0000")}`
+            if ((mcpPromptsChanged || missingNamespaced.length > 0) && key !== reloadedForCommandsRef.current) {
+              reloadedForCommandsRef.current = key
+              control({ subtype: "reload_plugins" }, "commands-quiet")
+            }
           }
           dispatch({ type: "agent", message, at: envelope.at })
           break

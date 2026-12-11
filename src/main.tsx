@@ -2395,20 +2395,33 @@ async function run(): Promise<CommanderCommand> {
       });
       const claudeAiConnectWaitStartMs = Date.now();
       let claudeaiTimer: ReturnType<typeof setTimeout> | undefined;
-      const claudeaiTimedOut = await Promise.race([claudeaiConnect.then(() => false), new Promise<boolean>(resolve => {
+      const claudeaiSettled = Promise.race([claudeaiConnect.then(() => false), new Promise<boolean>(resolve => {
         claudeaiTimer = setTimeout(r => r(true), claudeAiMcpTimeoutMs, resolve);
-      })]);
-      if (claudeaiTimer) clearTimeout(claudeaiTimer);
-      logForDebugging(
-        `[STARTUP][PERF] claude.ai MCP wait ${Date.now() - claudeAiConnectWaitStartMs}ms (timedOut=${claudeaiTimedOut})`,
-      );
-      if (claudeaiTimedOut) {
-        process.stderr.write(
-          `${formatDiagnosticError('MCP_TIMEOUT', `claude.ai MCP connectors not ready after ${claudeAiMcpTimeoutMs}ms; continuing startup`) }\n`,
+      })]).then(claudeaiTimedOut => {
+        logForDebugging(
+          `[STARTUP][PERF] claude.ai MCP wait ${Date.now() - claudeAiConnectWaitStartMs}ms (timedOut=${claudeaiTimedOut})`,
         );
-        logForDebugging(`[MCP] claude.ai connectors not ready after ${claudeAiMcpTimeoutMs}ms — proceeding; background connection continues`);
+        if (claudeaiTimedOut) {
+          process.stderr.write(
+            `${formatDiagnosticError('MCP_TIMEOUT', `claude.ai MCP connectors not ready after ${claudeAiMcpTimeoutMs}ms; continuing startup`) }\n`,
+          );
+          logForDebugging(`[MCP] claude.ai connectors not ready after ${claudeAiMcpTimeoutMs}ms — proceeding; background connection continues`);
+        }
+      }).catch(error => {
+        // The turn that awaits this must still run, and a status query must still be answered.
+        logForDebugging(`[MCP] claude.ai connect error: ${errorMessage(error)}`);
+      }).finally(() => {
+        if (claudeaiTimer) clearTimeout(claudeaiTimer);
+      });
+      // A stream-json session answers its control channel before its first turn, so the
+      // wait belongs to the first turn: the handshake must not block on connectors that
+      // nobody has asked for yet. Single-turn -p keeps waiting here, since it has no
+      // later point at which the connectors could still arrive in time.
+      const pendingClaudeAiMcp = inputFormat === 'stream-json' ? claudeaiSettled : undefined;
+      if (!pendingClaudeAiMcp) {
+        await claudeaiSettled;
+        profileCheckpoint('after_connectMcp_claudeai');
       }
-      profileCheckpoint('after_connectMcp_claudeai');
 
       // In headless mode, start deferred prefetches immediately (no user typing delay)
       // --bare / SIMPLE: startDeferredPrefetches early-returns internally.
@@ -2455,7 +2468,8 @@ async function run(): Promise<CommanderCommand> {
         agent: agentCli,
         workload: options.workload,
         setupTrigger: setupTrigger ?? undefined,
-        sessionStartHooksPromise
+        sessionStartHooksPromise,
+        pendingClaudeAiMcp
       });
       return;
     }
