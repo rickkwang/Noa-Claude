@@ -22,15 +22,17 @@ import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
   ChevronRight,
-  FileText,
+  Newspaper,
+  CalendarCheck,
   Folder,
-  FolderOpen,
   FolderPlus,
   MoreHorizontal,
-  Clock,
-  Magnifier,
-  SlidersHorizontal,
   Settings,
+  SidebarCompose,
+  SidebarFolder,
+  SidebarFolderOpen,
+  SidebarSearch,
+  SidebarSliders,
   SquarePen,
 } from "../lib/icons"
 
@@ -574,7 +576,7 @@ function SidebarView({
         aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
         className="noa-sidebar-search noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
-        <Magnifier size={14} className="shrink-0" />
+        <SidebarSearch className="-mx-px shrink-0" />
         Search
       </button>
 
@@ -586,7 +588,7 @@ function SidebarView({
           onClick={onOpenBriefings}
           className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
         >
-          <FileText size={14} className="shrink-0" />
+          <Newspaper className="-mx-px shrink-0" />
           <span className="truncate">Briefings</span>
           {personalUnreadCount > 0 && (
             <span
@@ -604,7 +606,7 @@ function SidebarView({
         onClick={() => onNewSession(appMode === "personal" ? personalProject?.path : undefined)}
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
-        <SquarePen size={14} className="shrink-0" />
+        <SidebarCompose className="-mx-px shrink-0" />
         {appMode === "personal" ? "New chat" : "New task"}
       </button>
 
@@ -616,7 +618,7 @@ function SidebarView({
             onClick={onSchedule}
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${scheduleOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
           >
-            <Clock size={14} className="shrink-0" />
+            <CalendarCheck className="-mx-px shrink-0" />
             Scheduled
           </button>
 
@@ -627,7 +629,7 @@ function SidebarView({
             onClick={onCustomize}
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${customizeOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
           >
-            <SlidersHorizontal size={14} className="shrink-0" />
+            <SidebarSliders className="-mx-px shrink-0" />
             Customize
           </button>
         </>
@@ -752,7 +754,7 @@ function SidebarView({
           })()}
           {appMode === "coding" && (
           <>
-          <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 mb-1 overflow-visible">
+          <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 overflow-visible">
             <button
               type="button"
               aria-expanded={projectsOpen}
@@ -974,7 +976,7 @@ function SidebarView({
                 </span>
               </div>
               <Collapsible open={!recentsPrefs.collapsed} duration={300} fade>
-                <div className="flex flex-col gap-px pt-2 font-ui">
+                <div className="flex flex-col gap-px pt-1 font-ui">
                   {(recentsUnfolded ? recents : recents.slice(0, RECENTS_PREVIEW)).map(({ project, session }) => (
                     <SessionRow
                       key={`${project.path}\0${session.id}`}
@@ -1082,7 +1084,7 @@ function DragOverlay({ drag }: { drag: DragState }) {
       className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-[30px] max-w-80 items-center gap-2 overflow-hidden rounded-lg font-ui text-body"
       style={{ left: drag.left, top: drag.top, paddingLeft: drag.kind === "project" ? 7 : 8, paddingRight: 12 }}
     >
-      {drag.kind === "project" && <Folder size={14} className="shrink-0" />}
+      {drag.kind === "project" && <SidebarFolder className="-mx-px shrink-0" />}
       <span className="min-w-0 truncate">{drag.label}</span>
     </div>,
     document.body,
@@ -1146,12 +1148,10 @@ function ProjectRow({
         onPointerCancel={onPointerCancel}
         className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-[30px] items-center gap-[7px] pl-[6px] pr-1 mx-2 rounded-lg cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
       >
-        {/* A 16px folder icon in the row ink, centred on the New task icon's column so names line up
-            with the search and New task labels. Open folders swap to the open shape. */}
         {open ? (
-          <FolderOpen size={14} className="shrink-0" />
+          <SidebarFolderOpen className="-mx-px shrink-0" />
         ) : (
-          <Folder size={14} className="shrink-0" />
+          <SidebarFolder className="-mx-px shrink-0" />
         )}
         <span
           className={`min-w-0 flex-1 truncate text-body ${project.missing ? "text-[var(--sidebar-text-muted,#898781)] line-through" : ""}`}

@@ -77,7 +77,7 @@ export function EmptyState({
           <h1 className="noa-serif relative m-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
             {personalGreeting()}
           </h1>
-          <p className="m-0 text-body text-[var(--text-secondary,#60605E)]">
+          <p className="noa-serif m-0 text-body text-[var(--text-secondary,#60605E)]">
             Your personal space for notes, research, and daily routines.
           </p>
         </div>
@@ -91,7 +91,7 @@ export function EmptyState({
                     key={item.label}
                     type="button"
                     onClick={() => onQuickPrompt(item.text)}
-                    className="cursor-pointer rounded-full border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-chat-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong,var(--border-default))] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                    className="cursor-pointer rounded-full border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-chat-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-light)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
                   >
                     {item.label}
                   </button>
