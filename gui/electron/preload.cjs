@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('noaDesktop', {
     supportsSidebarTranslucency: process.platform === 'darwin',
     setSidebarTranslucency: (enabled, surfaceColor, theme) =>
       ipcRenderer.invoke('noa:set-sidebar-translucency', enabled, surfaceColor, theme),
+    setSquareWindow: (preference) => ipcRenderer.invoke('noa:set-square-window', preference),
+    windowControl: (action) => ipcRenderer.invoke('noa:window-control', action),
   },
   notifications: {
     configure: (settings) => ipcRenderer.invoke('noa:configure-notifications', settings),

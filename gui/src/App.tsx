@@ -1696,6 +1696,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }
     >
       <ThemeInjector settings={settings} />
+      {/* A square window has no traffic lights; noa.css shows this title bar with its own boxes instead. It goes last
+          in <body>: the shell applies app regions in document order, so a later drag band would swallow its clicks. */}
+      {window.noaDesktop?.appearance?.windowControl && createPortal(
+        <div className="noa-window-boxes">
+          <button type="button" aria-label="Close window" title="Close" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("close")} />
+          <span>Noa</span>
+          <button type="button" aria-label="Zoom window" title="Zoom" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("zoom")} />
+        </div>,
+        document.body,
+      )}
 
       {/* The sidebar runs the full height behind the titlebar, as in Noa; the TopBar paints only beside it. */}
       <div
@@ -1928,7 +1938,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       {/* In single-pane mode the toggles sit at the window's top-right corner; in split view each pane owns its own controls. */}
       {!customizeOpen && !splitActive && (
         <div
-          className="absolute right-[15px] top-[10px] z-40"
+          className="noa-titlebar-actions absolute right-[15px] top-[10px] z-40"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
           <div className="flex items-center gap-0.5">

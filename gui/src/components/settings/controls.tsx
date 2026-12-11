@@ -251,7 +251,7 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
     return () => observer.disconnect()
   }, [value, options])
   return (
-    <div ref={ref} className={`relative ${fullWidth ? "flex w-full" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
+    <div ref={ref} className={`noa-segmented relative ${fullWidth ? "flex w-full" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
       {thumb && (
         <span
           aria-hidden="true"
@@ -278,11 +278,12 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
   )
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (checked: boolean) => void; label?: string }) {
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label?: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
+      disabled={disabled}
       aria-checked={checked}
       aria-label={label}
       title={label}

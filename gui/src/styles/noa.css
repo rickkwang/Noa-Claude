@@ -3600,3 +3600,356 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
     animation: none !important;
   }
 }
+
+.noa-window-boxes { display: none; }
+/* Square window frame: a 1px black edge, doubled on the right and bottom by the hard drop shadow. */
+:root[data-square-window="true"] body::after {
+  content: ""; position: fixed; inset: 0; z-index: 1001; pointer-events: none;
+  border: 1px solid #000; border-right-width: 2px; border-bottom-width: 2px;
+}
+/* A square window carries a System 7 title bar above the app: close box, six stripes, the centred title and the
+   zoom box. The app's own titlebar becomes a plain toolbar under it, and the shell and full-window layers start
+   below the bar. */
+:root[data-square-window="true"] {
+  --noa-window-bar: 20px;
+  --noa-titlebar-inset: 9px;
+  --noa-titlebar-lift: 0px;
+  & .noa-app-shell { height: calc(100vh - var(--noa-window-bar)); margin-top: var(--noa-window-bar); }
+  & :is([data-settings-surface], .noa-lightbox) { top: var(--noa-window-bar); height: auto; }
+  & .noa-window-boxes {
+    /* Under the shell, which leaves this strip uncovered, so the task title can sit on the bar. */
+    position: fixed; inset: 0 0 auto; z-index: -1; display: flex; height: var(--noa-window-bar);
+    align-items: center; justify-content: space-between; padding: 0 13px 1px;
+    background: repeating-linear-gradient(#000 0 1px, transparent 1px 2px) 2px 4px / calc(100% - 4px) 11px no-repeat, #fff;
+    box-shadow: inset 0 -1px #000;
+    -webkit-app-region: drag;
+    & span {
+      position: absolute; left: 50%; translate: -50% 0; padding: 0 6px; background: #fff;
+      font: 700 12px/19px var(--noa-preset-font, inherit); color: #000;
+    }
+    & button {
+      width: 11px; height: 11px; padding: 0; border: 0; border-radius: 0; background: #fff;
+      box-shadow: inset 0 0 0 1px #000, 0 0 0 2px #fff;
+      -webkit-app-region: no-drag;
+    }
+    & button:last-child { background: linear-gradient(#000, #000) 0 0 / 7px 1px no-repeat, linear-gradient(#000, #000) 6px 0 / 1px 7px no-repeat, linear-gradient(#000, #000) 0 6px / 7px 1px no-repeat, #fff; }
+    & button:active { background: #000; }
+  }
+}
+/* In a square System 7 window the task title is the window title: it moves onto the title bar, and the band below
+   becomes a grey header of controls that joins the sidebar. */
+:root[data-square-window="true"][data-appearance-preset="system7"] {
+  --classic-titlebar: var(--classic-face);
+  --classic-titlebar-gap: transparent;
+  /* Under the title bar the header band is 33px, so the two read as one compact window top. Every h-11 row
+     (titlebar, side panel strip, pane headers, Settings nav) is a header band, so they all take the new height. */
+  --classic-band: 33px;
+  & .h-11 { height: var(--classic-band); }
+  & .-mt-11 { margin-top: calc(-1 * var(--classic-band)); }
+  & .pt-11 { padding-top: var(--classic-band); }
+  /* The band's last pixel is its rule, so its controls sit clear of it. */
+  & :is(.noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) { padding-bottom: 1px; }
+  /* Band controls are 20px boxes with 14px icons, 6px clear of the band's edges. */
+  & :is([data-titlebar], .noa-titlebar-actions, [data-settings-surface] > nav > div:first-child) button:not(.noa-titlebar-caption button, .noa-floating-panel button) { width: 20px; height: 20px; }
+  & :is([data-titlebar], .noa-right-surface div:has(> div > [role="tablist"])) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action) { height: 20px; }
+  & [data-titlebar] .noa-segmented > button { width: 20px; }
+  & .noa-right-surface .noa-terminal-action { width: 20px; }
+  & .noa-right-surface .group\/tab { height: 20px; }
+  & .noa-right-surface .noa-tab-close { width: 16px; height: 16px; }
+  & :is([data-titlebar], .noa-titlebar-actions, [data-settings-surface] > nav > div:first-child, .noa-right-surface div:has(> div > [role="tablist"])) svg:not(.noa-titlebar-caption svg) { width: 14px; height: 14px; }
+  & .noa-titlebar-actions { top: 6px; right: 10px; }
+  /* Keep the horizontal rule continuous across the band; the vertical sidebar edge starts below it. */
+  & .noa-titlebar-sidebar { background: var(--classic-titlebar); box-shadow: inset 0 -1px var(--classic-edge); }
+  /* Every edge sits on the same 8px: the mode switch ends 8px short of the sidebar edge, and the first tab lines up
+     with the panel content. */
+  & .noa-titlebar-sidebar > div { translate: 14px 0; }
+  & [data-titlebar] .noa-segmented,
+  & [data-titlebar] .noa-segmented > button { -webkit-app-region: no-drag; pointer-events: auto; }
+  & .noa-right-surface [role="tablist"] { padding-inline-start: 5px; }
+  /* Align sidebar row icons and section headings with the 13px window rail. */
+  & .noa-sidebar-surface :is(.noa-sidebar-tree-item, .noa-sidebar-tree-row:not([style*="padding-left"])) { padding-inline-start: 2px; }
+  & .noa-sidebar-surface .noa-sidebar-tree-row[style*="padding-left: 7px"] { padding-left: 5px !important; }
+  & .noa-sidebar-surface :is([class*="pl-[15px]"], section[aria-label="Chats"] > div:first-child) { padding-inline-start: 13px; }
+  & .noa-sidebar-surface :is([class*="pl-[10px]"], .group\/projects, .group\/recents, section[aria-label="Pinned"] > div:first-child) { padding-inline-start: 8px; }
+  & .noa-titlebar-caption:not(:empty) {
+    position: fixed; top: 0; left: 50%; translate: -50% 0; z-index: 1; height: 19px; gap: 4px;
+    padding-inline: 6px; background: #fff; font: 700 12px/19px var(--noa-preset-font, inherit);
+    & button { height: 19px; padding: 0; font: inherit; }
+    & button:not([aria-haspopup]):enabled:hover { background: none; text-decoration: underline; }
+    & button[aria-haspopup] { width: 17px; height: 13px; box-shadow: inset 0 0 0 1px #000; }
+  }
+  &[data-settings-open] .noa-titlebar-caption { display: none; }
+}
+:root[data-appearance-preset="system7"] {
+  --noa-surface-radius: 0px;
+  --menu-radius: 0px;
+  --menu-popover-radius: 0px;
+  --menu-item-radius: 0px;
+  --classic-face: var(--bg-sidebar);
+  --classic-button: var(--classic-face);
+  --classic-well: #fff;
+  --classic-edge: #000;
+  --classic-raised: inset 0 0 0 1px var(--classic-edge);
+  --classic-inset: var(--classic-raised);
+  --classic-frame: var(--classic-raised), 2px 2px #000;
+  --menu-shadow: var(--classic-frame);
+  --settings-switch-off: var(--classic-face);
+  accent-color: var(--accent-color);
+}
+:root[data-appearance-preset="system7"] {
+  --noa-preset-font: Chicago, ChicagoFLF, Geneva, "PingFang SC", sans-serif;
+  --classic-button: #fff;
+  --classic-disabled: #999;
+  --classic-raised-border: #000;
+  --classic-raised-bordered: none;
+  --classic-inset-border: #000;
+  --classic-inset-bordered: none;
+  --classic-menu: #fff;
+  /* Menus and pop-ups drop a 1px shadow; modal dialogs carry the thick double frame. */
+  --classic-frame: inset 0 0 0 1px #000, 1px 1px #000;
+  --classic-dialog-frame: inset 0 0 0 1px #000, inset 0 0 0 3px #fff, inset 0 0 0 5px #000, 2px 2px #000;
+  --classic-thumb: #fff;
+  --classic-thumb-edge: inset 0 0 0 1px #000;
+  /* Checked boxes carry the System 7 cross. */
+  --classic-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23000' stroke-width='1.4'/%3E%3C/svg%3E");
+}
+[data-appearance-preset="system7"] {
+  & :is(.noa-app-shell, [data-settings-surface]) { background-color: var(--classic-face); }
+  & :is(.noa-files-head, .noa-terminal-panel [role="tablist"], .noa-code-block-header, .noa-diff-hunk-header) {
+    background-color: var(--classic-face);
+    box-shadow: var(--classic-raised);
+  }
+  /* The sidebar clears the titlebar's bevel instead of tucking its first row under it. */
+  & .noa-sidebar-surface > div:first-child { height: calc(var(--classic-band, 44px) + 4px); }
+  /* Classic System 7 keeps scroll edges crisp without gradient fade masks. */
+  & .noa-sidebar-scroll-fade { -webkit-mask-image: none; mask-image: none; }
+  & .noa-sidebar-toolbar-mask::after { display: none; }
+  & .noa-serif { font-family: inherit; font-weight: 700; letter-spacing: 0; }
+  /* Square every control and surface; round dots (swatches, avatars, status) keep their shape. */
+  & :is([class*="rounded"]:not([class*="rounded-full"]), .noa-content-surface, .noa-right-surface, .noa-settings-main, .noa-user-message-bubble, .noa-code-block, .noa-agent-input, .noa-tool-approval, .noa-approval-card, .noa-sidebar-tree-row, .noa-file-row, .noa-tab-plate, .noa-segmented > span, .noa-popup-switch, .noa-search-result kbd, .noa-project-dialog__input, button:not([class*="rounded-full"]), select, textarea, summary):not(.noa-lightbox *) {
+    border-radius: 0;
+  }
+  & :is(.noa-content-surface, .noa-settings-main, .noa-files-tree, .noa-terminal-panel, .noa-settings-scroll section[data-settings-label] > div, .noa-tool-approval, .noa-approval-card) {
+    border-color: var(--classic-edge);
+  }
+  & .noa-user-message-bubble { box-shadow: inset 0 0 0 1px var(--classic-edge); }
+  & :not(pre) > code { border-radius: 0; }
+  /* The side panel's tab strip carries on the titlebar band. */
+  & .noa-right-surface div:has(> div > [role="tablist"]) {
+    background: var(--classic-titlebar);
+    box-shadow: inset 0 -1px var(--classic-edge);
+    color: var(--classic-caption-ink);
+    --icon-ink: var(--classic-caption-ink);
+    --sidebar-text-muted: var(--classic-caption-ink);
+    & .noa-tab-plate { color: #000; --icon-ink: #000; --sidebar-text-muted: #000; }
+    & .noa-terminal-action { color: inherit; }
+  }
+  /* Every control on the titlebar band is 24px tall, matching the window buttons, so the band reads as one toolbar. */
+  & :is([data-titlebar], .noa-right-surface div:has(> div > [role="tablist"])) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action, .noa-titlebar-caption button[aria-haspopup]) { height: 24px; }
+  & [data-titlebar] .noa-segmented { padding: 0; & > button { width: 24px; } }
+  & :is(.noa-titlebar-caption button[aria-haspopup], .noa-right-surface .noa-terminal-action) { width: 24px; }
+  & .noa-right-surface [role="tablist"] div:has(> [role="tab"]) { height: 24px; }
+  & .noa-right-surface .noa-tab-close { width: 18px; height: 18px; }
+  /* The side panel's edge is a full 1px line that starts below the band, so it never cuts the titlebar. */
+  & .noa-right-surface { border-left-width: 0; }
+  & .noa-right-surface:not([data-flush="true"])::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: var(--classic-band, 44px) auto 0 0;
+    width: 1px;
+    background: var(--classic-edge);
+    pointer-events: none;
+  }
+  /* The first tab lines up with the panel content below it. */
+  & .noa-right-surface div:has(> [role="tablist"]) { padding-inline-start: 9px; }
+  /* Pop-up arrows are drawn in the label ink, like the platform's black triangle. */
+  & button[aria-haspopup="menu"][class*="border-[var(--border"] > svg:last-child { color: currentColor; }
+  & .noa-ref-trigger { color: var(--text-primary); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+  & :is(.noa-floating-panel, .noa-confirm-dialog, .noa-project-dialog__panel, .noa-session-card, .noa-search-dialog, .noa-message-rail-card, .noa-overview, [role="tooltip"]) {
+    border-radius: 0;
+    background-color: var(--classic-menu, var(--classic-face)) !important;
+    box-shadow: var(--classic-frame);
+    backdrop-filter: none !important;
+  }
+  & :is(.noa-confirm-dialog, .noa-project-dialog__panel) { box-shadow: var(--classic-dialog-frame, var(--classic-frame)); }
+  & [role="tooltip"] { background-color: var(--classic-face) !important; color: #000; }
+  & :is(.noa-agent-input, .noa-code-block, .noa-search-input, .noa-project-dialog__input, [data-settings-surface] nav label:has(input), [data-settings-surface] input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"], nav label input)) {
+    border-radius: 0;
+    background-color: var(--classic-well);
+    box-shadow: var(--classic-inset);
+  }
+  & :is(.noa-agent-input, .noa-file-search-field, .noa-browser-address):focus-within { box-shadow: var(--classic-inset); outline: 1px solid var(--accent-color); }
+  & :is(button[aria-haspopup]:not([role^="menuitem"]), button[class*="border-[var(--border"], .noa-panel-button, .noa-browser-action, .noa-tab-plate[data-selected], .noa-popup-switch),
+  & .noa-theme-slider::-webkit-slider-thumb {
+    box-shadow: var(--classic-raised);
+  }
+  & :is(button[aria-haspopup]:not([role^="menuitem"]), button[class*="border-[var(--border"], .noa-panel-button, .noa-browser-action):not([class*="bg-[var(--accent"], [class*="bg-[var(--text-danger"]) {
+    background-color: var(--classic-button);
+  }
+  & :is(button[aria-haspopup]:not([role^="menuitem"]), button[class*="border-[var(--border"], .noa-panel-button, .noa-browser-action):not(:disabled):active { box-shadow: var(--classic-inset); }
+  /* Disabled controls grey their label instead of fading the whole face. */
+  & button:disabled { opacity: 1 !important; color: var(--classic-disabled); }
+  & :is(button, [role="tab"], summary):focus-visible { outline: 1px dotted currentColor; outline-offset: -3px; }
+  & :is(.noa-context-menu, .noa-floating-panel, [role="listbox"]) :is([role^="menuitem"], [role="option"]):not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]),
+  & :is(.noa-sidebar-tree-row, .noa-agent-sidebar-row, .noa-file-row).is-active {
+    background: var(--classic-selection);
+    color: #fff;
+    --sidebar-text: #fff;
+    --sidebar-text-muted: #fff;
+    --icon-ink: #fff;
+  }
+  & :is(.noa-context-menu, .noa-floating-panel) :is([role^="menuitem"], [role="option"]):not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]) svg { color: inherit; }
+  & .noa-theme-slider::-webkit-slider-thumb { border-radius: 0; }
+  & ::-webkit-scrollbar-thumb { border-radius: 0; border: 0; }
+  & :is([data-scrolling]::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:active) {
+    background: var(--classic-thumb);
+    box-shadow: var(--classic-thumb-edge);
+  }
+  /* Switches become the platform's checkbox: a white well that shows a mark when on. */
+  & button[role="switch"] {
+    width: 14px;
+    height: 14px;
+    border-radius: 0;
+    background: var(--classic-check) center / 100% no-repeat var(--classic-well);
+    background-size: 0;
+    box-shadow: var(--classic-inset);
+  }
+  & button[role="switch"][aria-checked="true"] { background-size: 100%; }
+  & button[role="switch"] > span { display: none; }
+  & button[role="switch"]:disabled { background-color: var(--classic-face); }
+  & .noa-popup-switch::after { border-radius: 0; }
+  /* Controls that already draw a 1px border use it as the outer stroke of the bevel, so no frame ever doubles. */
+  & :is(button[class*="border-[var(--border"], .noa-tab-plate[data-selected]):not([role^="menuitem"]) {
+    border-color: var(--classic-raised-border);
+    box-shadow: var(--classic-raised-bordered);
+  }
+  & button[class*="border-[var(--border"]:not([role^="menuitem"], :disabled):active {
+    border-color: var(--classic-inset-border);
+    box-shadow: var(--classic-inset-bordered);
+  }
+  & :is(.noa-file-search-field, .noa-browser-address) {
+    border-radius: 0;
+    background-color: var(--classic-well);
+    border-color: var(--classic-inset-border);
+    box-shadow: var(--classic-inset-bordered);
+  }
+}
+[data-appearance-preset="system7"] {
+  /* One full-width titlebar band, in the app and in Settings, with a single rule under it. */
+  & [data-titlebar], & [data-settings-surface]::before {
+    background: var(--classic-titlebar);
+    box-shadow: inset 0 -1px var(--classic-edge);
+  }
+  & [data-settings-surface]::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 1;
+    height: var(--classic-band, 44px);
+    pointer-events: none;
+  }
+  & [data-settings-surface] > nav > div:first-child { position: relative; z-index: 2; }
+  /* Settings' back button matches the 24px titlebar buttons of the app. */
+  & [data-settings-surface] > nav > div:first-child button { width: 24px; height: 24px; }
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close) {
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--text-primary);
+  }
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):hover {
+    background-color: var(--classic-well);
+    box-shadow: var(--classic-raised);
+  }
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close):disabled {
+    color: var(--classic-disabled);
+  }
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):active {
+    background: #000;
+    color: #fff;
+    box-shadow: none;
+  }
+  & .noa-titlebar-actions button[data-overview-toggle][aria-pressed="true"] {
+    background: var(--classic-well);
+    box-shadow: var(--classic-inset);
+  }
+  /* Align sidebar row icons and section headings with the 13px window rail. */
+  & .noa-sidebar-surface :is(.noa-sidebar-tree-item, .noa-sidebar-tree-row:not([style*="padding-left"])) { padding-inline-start: 2px; }
+  & .noa-sidebar-surface .noa-sidebar-tree-row[style*="padding-left: 7px"] { padding-left: 5px !important; }
+  & .noa-sidebar-surface :is([class*="pl-[15px]"], section[aria-label="Chats"] > div:first-child) { padding-inline-start: 13px; }
+  & .noa-sidebar-surface :is([class*="pl-[10px]"], .group\/projects, .group\/recents, section[aria-label="Pinned"] > div:first-child) { padding-inline-start: 8px; }
+  & .noa-titlebar-caption:not(:empty) {
+    padding-inline: var(--classic-caption-pad);
+    color: var(--classic-caption-ink);
+    background-color: var(--classic-caption);
+    --text-primary: var(--classic-caption-ink);
+    --sidebar-text: var(--classic-caption-ink);
+    --sidebar-text-muted: var(--classic-caption-ink);
+    --text-tertiary: var(--classic-caption-ink);
+  }
+  /* A read-only title is a disabled button: it keeps the caption ink rather than the greyed control label. */
+  & .noa-titlebar-caption { font-weight: 700; & * { font-weight: inherit; } & button:disabled { color: inherit; } & button[aria-haspopup] { color: #000; } }
+  /* Controls on the right clear the title track by the same 8px the caption leaves on its left. */
+  & :is(.noa-titlebar-actions > div, [data-titlebar] > div:last-child > div) { gap: 4px; background-color: var(--classic-titlebar-gap, transparent); box-shadow: 0 0 0 8px var(--classic-titlebar-gap, transparent); }
+  & .noa-segmented { background-color: var(--classic-button); box-shadow: var(--classic-segmented-frame, var(--classic-inset)); }
+  & .noa-segmented > span { top: 0; bottom: 0; background: var(--classic-segment-on); }
+  & .noa-segmented > button[aria-pressed="true"] { color: var(--classic-segment-on-ink); }
+  & :is(.noa-search-result[aria-selected="true"], [data-settings-surface] nav [aria-current="page"]) {
+    background-color: var(--classic-selection);
+    color: white;
+  }
+  & .noa-search-result[aria-selected="true"] :is(.noa-search-detail, kbd, svg) { color: inherit; }
+  & .noa-search-result[aria-selected="true"] kbd { background-color: rgb(255 255 255 / .18); }
+  & .noa-search-tabs { background-color: var(--classic-face); }
+  & .noa-search-tabs button[aria-selected="true"] { box-shadow: var(--classic-raised); background-color: var(--classic-well); }
+}
+[data-appearance-preset="system7"] {
+  --classic-titlebar: #fff;
+  --classic-titlebar-gap: #fff;
+  --classic-caption: #fff;
+  --classic-caption-ink: #000;
+  --classic-caption-pad: 8px;
+  --classic-selection: #000;
+  --classic-segment-on: #000;
+  --classic-segment-on-ink: #fff;
+  --classic-segmented-frame: inset 0 0 0 1px #000;
+}
+/* One line: every edge and separator is 1px black. The shell re-declares them over the root's inline values. */
+[data-appearance-preset="system7"] :is(.noa-app-shell, [data-settings-surface]) { --border-default: #000; --border-strong: #000; --border-light: #000; --divider-subtle: #000; --panel-divider: #000; }
+/* Hairlines are whole pixels. */
+[data-appearance-preset="system7"] {
+  & [class*="border-[0.5px]"] { border-width: 1px; }
+  & [class*="border-t-[0.5px]"] { border-top-width: 1px; }
+  & [class*="border-b-[0.5px]"] { border-bottom-width: 1px; }
+  & [class*="border-l-[0.5px]"] { border-left-width: 1px; }
+  & [class*="border-r-[0.5px]"] { border-right-width: 1px; }
+  /* The sidebar draws its own edge: the content surface's border sits half under the sidebar and reads as grey. */
+  & .noa-sidebar-surface::after { content: ""; position: absolute; inset: 0 0 0 auto; z-index: 30; width: 1px; background: var(--classic-edge); pointer-events: none; }
+  /* Beats the edge-colour rule above, whose :is() list carries a heavier selector, so only one 1px line remains. */
+  & .noa-content-surface[data-content-surface]:not([data-flush="true"]) { border-left-color: transparent; }
+}
+[data-appearance-preset="system7"] {
+  & button[class*="border-[var(--border"]:not([aria-haspopup], [role^="menuitem"])[class] { border-radius: 6px; }
+  & button[class*="border-[var(--border"]:not([aria-haspopup], [role^="menuitem"], :disabled):active { background-color: #000; color: #fff; }
+  & button[aria-haspopup="menu"][class*="border-[var(--border"] { box-shadow: 1px 1px #000; }
+  & button.noa-ref-trigger[aria-haspopup] { box-shadow: inset 0 0 0 1px #000, 1px 1px #000; }
+  & [role="tooltip"] { box-shadow: inset 0 0 0 1px #000, 1px 1px #000; }
+}
+/* The sidebar's Search is a navigation row like New task, not a button or a field. */
+[data-appearance-preset="system7"] button.noa-sidebar-search.noa-sidebar-tree-row[aria-haspopup] {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  &:hover { background-color: var(--fill-hover); }
+}
+/* Row actions in the sidebar are inline icons, not bevelled buttons: on a selected row they take its ink. */
+[data-appearance-preset="system7"] .noa-sidebar-surface button[aria-haspopup]:not(.noa-sidebar-search) {
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  translate: none;
+  --tw-translate-x: 0;
+  &:hover, &[aria-expanded="true"] { box-shadow: inset 0 0 0 1px currentColor; }
+}
+/* Inline code is a flat chip; a half-pixel ring would be the one line thinner than the rest. */
+[data-appearance-preset="system7"] .prose :not(pre) > code { box-shadow: none; }

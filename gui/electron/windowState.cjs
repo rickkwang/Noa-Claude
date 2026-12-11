@@ -19,11 +19,12 @@ function fit(bounds, area) {
 
 function createWindowState({ app, screen }, defaults) {
   const file = path.join(app.getPath('userData'), 'window-state.json')
-  let state = { width: defaults.width, height: defaults.height, isMaximized: false, isFullScreen: false }
+  let state = { width: defaults.width, height: defaults.height, isMaximized: false, isFullScreen: false, squareFrame: 'never' }
   let lastSaved
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (saved && typeof saved === 'object') {
+      if (saved.squareFrame === 'always' || saved.squareFrame === 'system-light') state.squareFrame = saved.squareFrame
       const sized = positive(saved.width) && positive(saved.height)
       if (sized || saved.isMaximized === true || saved.isFullScreen === true) {
         if (sized) state = { ...state, width: saved.width, height: saved.height }
@@ -127,6 +128,13 @@ function createWindowState({ app, screen }, defaults) {
       window.on('closed', unmanage)
     },
     flush: save,
+    get squareFrame() { return state.squareFrame },
+    setSquareFrame(preference) {
+      if (preference !== 'always' && preference !== 'system-light' && preference !== 'never') return
+      if (preference === state.squareFrame && !failed) return
+      state.squareFrame = preference
+      save()
+    },
   }
 }
 

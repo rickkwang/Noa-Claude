@@ -29,6 +29,8 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     const contrast = effectiveContrast(raw, variant);
     const resolved = resolveChromeTheme(settings.appearance, isDark);
     const surfaces = deriveSurfaces(resolved, isDark, raw);
+    const classic = resolved.presetId === 'system7';
+    if (classic) surfaces.sidebarMaterial = '#e3e3e3';
     const ink = hexToRgbTriplet(resolved.ink);
     const surfaceRgb = hexToRgbTriplet(resolved.surface);
     const alpha = (value: number) => `rgba(${ink},${value})`;
@@ -113,7 +115,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     root.style.setProperty('--fill-hover', fillHover);
     root.style.setProperty('--fill-active', alpha(isDark ? 0.16 : 0.12));
     // A stored preference stays inert where the shell has no window material to show through.
-    const translucent = activeTranslucency(settings.appearance.translucentSidebar, isDark) && supportsSidebarTranslucency();
+    const translucent = !classic && activeTranslucency(settings.appearance.translucentSidebar, isDark) && supportsSidebarTranslucency();
     root.dataset.pointerCursors = settings.appearance.usePointerCursors ? 'enabled' : 'disabled';
     root.dataset.translucentSidebar = translucent ? 'enabled' : 'disabled';
     // 'system' leaves this false so the @media (prefers-reduced-motion) rules and JS matchMedia checks decide.
@@ -123,6 +125,13 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     // fallback colour used when translucency is off or the platform has no backdrop support.
     void window.noaDesktop?.appearance?.setSidebarTranslucency?.(translucent, surfaces.primary, settings.appearance.theme)
       ?.catch(() => { /* desktop-only; ignore if the bridge is unavailable */ });
+    const squareFrame = settings.appearance.theme !== 'dark' &&
+      resolveChromeTheme(settings.appearance, false).presetId === 'system7'
+      ? (settings.appearance.theme === 'system' ? 'system-light' : 'always')
+      : 'never';
+    void window.noaDesktop?.appearance?.setSquareWindow?.(squareFrame)
+      .then((square) => { root.dataset.squareWindow = String(square); })
+      .catch(() => { /* desktop-only */ });
   }, [
     isDark,
     settings.appearance.theme,
@@ -152,8 +161,11 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
   ).values()].map(faceFontFaceRule).join('\n      ');
   const withFace = (face: ThemeFontFace | undefined, stack: string) =>
     face ? `${quoteFamily(faceFamilyName(face))}, ${stack}` : stack;
-  const fontFamilyStyle = withFace(uiFace, resolveFontFamily(uiFamily));
-  const contentFontFamilyStyle = withFace(contentFace, resolveFontFamily(contentFamily));
+  // A preset with its own typeface (System 7) replaces the UI font; the stored choice returns with other presets.
+  const fontFamilyStyle = `var(--noa-preset-font, ${withFace(uiFace, resolveFontFamily(uiFamily))})`;
+  const contentFontFamilyStyle = contentChoice === CONTENT_SAME_AS_UI
+    ? fontFamilyStyle
+    : withFace(contentFace, resolveFontFamily(contentFamily));
   const responseFamily = settings.appearance.responseFont ?? CONTENT_SAME_AS_UI;
   const responseFontFamilyStyle = responseFamily === CONTENT_SAME_AS_UI
     ? 'var(--font-content)'

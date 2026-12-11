@@ -321,23 +321,32 @@ function openExternalSafe(url) {
   if (isHttpUrl(url)) shell.openExternal(url)
 }
 
+let squareWindow = false
+
 function createWindow(port) {
   const origin = DEV ? `http://127.0.0.1:${VITE_PORT}` : `http://127.0.0.1:${port}`
+  lastWindowAppearance = ''
   const area = screen.getPrimaryDisplay().workArea
   windowState = createWindowState({ app, screen }, {
     width: Math.min(1440, Math.round(area.width * 0.9)),
     height: Math.min(900, Math.round(area.height * 0.9)),
     minWidth: 960, minHeight: 600,
   })
-  win = new BrowserWindow({
+  const squareFrame = windowState.squareFrame
+  squareWindow = process.platform === 'darwin' &&
+    (squareFrame === 'always' || (squareFrame === 'system-light' && !nativeTheme.shouldUseDarkColors))
+  const w = win = new BrowserWindow({
     ...windowState.options,
     title: 'Noa Agent',
     backgroundColor: '#FCFCFB',
     // Creation-only: pins the material active so a focus change does not swap it for the pale inactive one.
     ...(process.platform === 'darwin' ? { visualEffectState: 'active' } : {}),
-    // Same titlebar as the Noa note app: hidden title with the traffic lights centred in a 44px bar.
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 15, y: 15 },
+    // Same titlebar as the Noa note app: hidden title with the traffic lights centred in a 44px bar. A square
+    // window is plain frameless: the traffic-light layout would leave its hidden buttons catching clicks there.
+    // The renderer draws its System 7 frame and hard 1px shadow, so the soft native shadow goes.
+    ...(squareWindow
+      ? { frame: false, roundedCorners: false, hasShadow: false }
+      : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 15, y: 15 } }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -346,13 +355,13 @@ function createWindow(port) {
     },
   })
 
-  windowState.manage(win)
-  win.loadURL(`${origin}/`)
-  win.webContents.on('did-navigate', closePreviews)
+  windowState.manage(w)
+  w.loadURL(`${origin}/`)
+  w.webContents.on('did-navigate', closePreviews)
   // Reload drops the injected CSS variable, so set it again after every page load.
-  win.webContents.on('did-finish-load', syncZoom)
-  win.webContents.on('will-prevent-unload', (event) => {
-    const choice = dialog.showMessageBoxSync(win, {
+  w.webContents.on('did-finish-load', syncZoom)
+  w.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(w, {
       type: 'warning', message: 'Discard unsaved file edits?',
       detail: 'Your file edits have not been saved.',
       buttons: ['Keep editing', 'Discard edits'], defaultId: 0, cancelId: 0,
@@ -369,21 +378,21 @@ function createWindow(port) {
   })
 
   // Only the bridge origin renders inside the app; any other http(s) link opens in the default browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  w.webContents.setWindowOpenHandler(({ url }) => {
     openExternalSafe(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (event, url) => {
+  w.webContents.on('will-navigate', (event, url) => {
     if (!isSameOrigin(url, origin)) {
       event.preventDefault()
       openExternalSafe(url)
     }
   })
 
-  win.on('close', (event) => {
+  w.on('close', (event) => {
     if (!quitting && keepInTray && process.platform === 'darwin') {
       event.preventDefault()
-      win.hide()
+      w.hide()
       return
     }
     if (!quitting && bridge) {
@@ -391,15 +400,17 @@ function createWindow(port) {
       void requestQuit()
     }
   })
-  win.on('focus', () => {
+  w.on('focus', () => {
     notifier.clearBadge()
     void refreshTrayStatus()
   })
-  win.on('blur', () => { void refreshTrayStatus() })
-  win.on('closed', () => {
+  w.on('blur', () => { void refreshTrayStatus() })
+  w.on('closed', () => {
+    if (win !== w) return
     closePreviews()
     win = null
   })
+  return w
 }
 
 async function selectProjectDirectories(event, multiple) {
@@ -434,6 +445,17 @@ function applySidebarTranslucency(enabled, surfaceColor, theme) {
 ipcMain.handle('noa:set-sidebar-translucency', (event, enabled, surfaceColor, theme) => {
   if (!win || event.sender !== win.webContents || !THEME_SOURCES.has(theme)) return
   applySidebarTranslucency(enabled === true, typeof surfaceColor === 'string' ? surfaceColor : '#FCFCFB', theme)
+})
+// Native corners are creation-only. Apply the preference next launch without closing the current renderer.
+ipcMain.handle('noa:set-square-window', (event, preference) => {
+  if (!win || event.sender !== win.webContents || process.platform !== 'darwin') return false
+  windowState.setSquareFrame(preference)
+  return squareWindow
+})
+ipcMain.handle('noa:window-control', (event, action) => {
+  if (!win || event.sender !== win.webContents) return
+  if (action === 'close') win.close()
+  else if (action === 'zoom') win.isMaximized() ? win.unmaximize() : win.maximize()
 })
 ipcMain.handle('noa:configure-notifications', (event, settings) => {
   if (!win || event.sender !== win.webContents) return

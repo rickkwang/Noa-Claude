@@ -104,6 +104,7 @@ export function AppearancePage({
   const change = (patch: Partial<AppSettings["appearance"]>) =>
     onChange({ ...settings, appearance: { ...appearance, ...patch } })
   const resolvedTheme = resolveChromeTheme(appearance, isDark)
+  const classic = resolvedTheme.presetId === 'system7'
   const resolvedCodeThemeId = resolveCodeThemeId(appearance, isDark)
   const resolvedCodeColors = resolveCodeTheme(resolvedCodeThemeId, variant).colors
   const resolvedSemantics = resolveSemanticColors(appearance, isDark)
@@ -380,7 +381,7 @@ export function AppearancePage({
             onChange={(theme) => change({ theme: theme as Theme })}
           />
         </Row>
-        <Row label="Theme" description={`Palette for ${variant} mode; light and dark keep separate presets.`}>
+        <Row label="Theme" description={`Visual style for ${variant} mode; light and dark keep separate presets.${supportsSidebarTranslucency() ? " Restart the app to add or remove the System 7 window frame." : ""}`}>
           <Select
             value={resolvedTheme.presetId}
             options={presetOptions}
@@ -485,9 +486,11 @@ export function AppearancePage({
           )}
         </div>
         {supportsSidebarTranslucency() && (
-          <Row label="Translucent sidebar" description="Let the desktop material show behind the sidebar, in both light and dark.">
+          <Row label="Translucent sidebar" description={classic ? "This theme uses an opaque sidebar. Your translucency preference is kept for other themes." : "Let the desktop material show behind the sidebar, in both light and dark."}>
             <Toggle
-              checked={translucent}
+              label="Translucent sidebar"
+              checked={!classic && translucent}
+              disabled={classic}
               onChange={(enabled) => change({ translucentSidebar: { light: enabled, dark: enabled } })}
             />
           </Row>
@@ -502,7 +505,7 @@ export function AppearancePage({
       </Section>
 
       <Section title="Text">
-        <Row label="UI font" description="Typeface for the interface.">
+        <Row label="UI font" description={classic ? "This theme uses its own interface typeface. Your choice is kept for other themes." : "Typeface for the interface."}>
           {fontPair({ role: "ui", label: "UI font", family: fonts.ui, face: fonts.uiFace, options: uiFamilyOptions })}
         </Row>
         <Row label="Content font" description="Typeface for messages and page content.">

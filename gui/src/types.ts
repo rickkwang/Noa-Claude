@@ -152,6 +152,9 @@ declare global {
       appearance?: {
         supportsSidebarTranslucency?: boolean;
         setSidebarTranslucency?: (enabled: boolean, surfaceColor: string, theme: string) => Promise<void>;
+        /** Saves the frame preference for the next launch and returns the current window shape. */
+        setSquareWindow?: (preference: 'always' | 'system-light' | 'never') => Promise<boolean>;
+        windowControl?: (action: 'close' | 'zoom') => Promise<void>;
       };
       notifications?: {
         configure: (settings: AppSettings['notifications']) => Promise<void>;

@@ -93,6 +93,11 @@ export const THEME_PRESETS: readonly ThemePresetDefinition[] = [
     label: 'Vercel',
     dark: { surface: '#000000', ink: '#EDEDED', accent: '#0070F3' },
   },
+  {
+    id: 'system7',
+    label: 'System 7',
+    light: { surface: '#FFFFFF', ink: '#000000', accent: '#000000', codeThemeId: 'github-light' },
+  },
 ];
 
 const HEX_RE = /^#?([0-9a-f]{6})$/i;
