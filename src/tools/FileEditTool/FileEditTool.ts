@@ -363,10 +363,20 @@ export const FileEditTool = buildTool({
     // Use findActualString to handle quote normalization
     const actualOldString = findActualString(file, old_string)
     if (!actualOldString) {
+      let message = `String to replace not found in file.\nString: ${old_string}`
+      if (old_string.endsWith('\n') && old_string.length > 1) {
+        const suffix = old_string.slice(0, -1)
+        if (file.endsWith(suffix)) {
+          message = 'String to replace not found in file. At EOF, old_string has one extra newline.'
+          if (file.indexOf(suffix) < file.length - suffix.length) {
+            message += ' Without it, the text also occurs earlier. Include more context to isolate the target.'
+          }
+        }
+      }
       return {
         result: false,
         behavior: 'ask',
-        message: `String to replace not found in file.\nString: ${old_string}`,
+        message,
         meta: {
           isFilePathAbsolute: String(isAbsolute(file_path)),
         },
