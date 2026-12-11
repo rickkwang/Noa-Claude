@@ -956,7 +956,7 @@ function SidebarView({
                         {
                           label: "Only one project",
                           icon: Folder,
-                          submenu: projects.map((project) => ({
+                          submenu: regularProjects.map((project) => ({
                             key: project.path,
                             label: project.name,
                             checked: recentsProject === project.path,
