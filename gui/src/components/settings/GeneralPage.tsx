@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type { AppSettings } from "../../types"
 import type { AccountInfo, ModelInfo } from "../../agent/protocol"
 import { ChevronDown } from "../../lib/icons"
-import { loadFontFamilies } from "../../lib/localFonts"
+import { getCachedFontFamilies, loadFontFamilies } from "../../lib/localFonts"
 import { outputStyleOptions } from "../../lib/outputStyles"
 import { previewStreamSound } from "../../lib/streamSound"
 import { useConfirm } from "../ConfirmDialog"
@@ -44,10 +44,13 @@ export function GeneralPage({
   onSignIn: () => void
 }) {
   const { confirm, dialog } = useConfirm()
-  const [monoFonts, setMonoFonts] = useState<string[]>([])
+  const [monoFonts, setMonoFonts] = useState<string[]>(() =>
+    (getCachedFontFamilies() ?? []).filter((f) => f.monospaced).map((f) => f.family),
+  )
   const [fontMenu, setFontMenu] = useState<PopupMenuAnchor>()
   const fontPickerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
+    if (getCachedFontFamilies()) return
     let cancelled = false
     loadFontFamilies()
       .then((families) => {

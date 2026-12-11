@@ -7,6 +7,7 @@ import { defaultSettings, isDefaultAppearance } from "../src/theme/settings"
 import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset, isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../src/lib/personalBubbles"
 import { computeBubbleRevealDelays, shouldRefuseSendFlight } from "../src/components/personalSendMotion"
 import { THEME_PRESETS } from "../src/lib/themePalette"
+import { getCachedFontFamilies, loadFontFamilies, resetLocalFontsCache } from "../src/lib/localFonts"
 
 const sampleProviders: ProviderInfo[] = [
   { id: "__anthropic__", name: "Anthropic", type: "anthropic", active: true },
@@ -222,5 +223,71 @@ describe("personal agent settings", () => {
       body: "帮我改成四点",
     })
     expect(splitLeadingQuote("普通消息")).toEqual({ body: "普通消息" })
+  })
+})
+
+describe("localFonts cache and scanning", () => {
+  test("caches loaded families synchronously, short-circuits proportional checks, and retries after transient errors", async () => {
+    const prevWindow = (globalThis as { window?: unknown }).window
+    const prevDocument = (globalThis as { document?: unknown }).document
+    const measureCalls: Array<{ font: string; text: string }> = []
+    let currentFont = ""
+    let attempts = 0
+    try {
+      resetLocalFontsCache()
+      expect(getCachedFontFamilies()).toBeUndefined()
+
+      ;(globalThis as { document?: unknown }).document = {
+        createElement: () => ({
+          getContext: () => ({
+            get font() { return currentFont },
+            set font(value: string) { currentFont = value },
+            measureText(text: string) {
+              measureCalls.push({ font: currentFont, text })
+              const isMono = currentFont.includes("JetBrains Mono")
+              if (isMono) return { width: 96 }
+              return { width: text.startsWith("M") ? 140 : 40 }
+            },
+          }),
+        }),
+      }
+      ;(globalThis as { window?: unknown }).window = {
+        queryLocalFonts: async () => {
+          attempts++
+          if (attempts === 1) throw new Error("transient failure")
+          return [
+            { family: "Inter", fullName: "Inter Regular", postscriptName: "Inter-Regular", style: "Regular" },
+            { family: "JetBrains Mono", fullName: "JetBrains Mono Regular", postscriptName: "JetBrainsMono-Regular", style: "Regular" },
+            { family: "JetBrains Mono", fullName: "JetBrains Mono Bold", postscriptName: "JetBrainsMono-Bold", style: "Bold" },
+          ]
+        },
+      }
+
+      // First call fails transiently and does not pin an empty cache.
+      expect(await loadFontFamilies()).toEqual([])
+      expect(getCachedFontFamilies()).toBeUndefined()
+
+      // Retry succeeds, sorts families, detects monospaced, and populates the sync cache.
+      const loaded = await loadFontFamilies()
+      expect(loaded.map((f) => [f.family, f.monospaced, f.faces.length])).toEqual([
+        ["Inter", false, 1],
+        ["JetBrains Mono", true, 2],
+      ])
+      expect(getCachedFontFamilies()).toBe(loaded)
+
+      // Proportional font ("Inter") short-circuits before measuring '0000000000'.
+      const interTexts = measureCalls.filter((c) => c.font.includes("Inter")).map((c) => c.text)
+      expect(interTexts).toEqual(["MMMMMMMMMM", "iiiiiiiiii"])
+
+      // Subsequent call returns the cached result without re-querying.
+      expect(await loadFontFamilies()).toBe(loaded)
+      expect(attempts).toBe(2)
+    } finally {
+      resetLocalFontsCache()
+      if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window
+      else (globalThis as { window?: unknown }).window = prevWindow
+      if (prevDocument === undefined) delete (globalThis as { document?: unknown }).document
+      else (globalThis as { document?: unknown }).document = prevDocument
+    }
   })
 })

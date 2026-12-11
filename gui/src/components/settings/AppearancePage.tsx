@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { AppSettings, SemanticColors, ThemeFontFace, ThemeFonts } from "../../types"
 import { SYSTEM_DEFAULT_FONT, CONTENT_SAME_AS_UI } from "../../lib/fontFamily"
-import { faceStyle, isRegularFace, loadFontFamilies, type LocalFontFamily } from "../../lib/localFonts"
+import { faceStyle, getCachedFontFamilies, isRegularFace, loadFontFamilies, type LocalFontFamily } from "../../lib/localFonts"
 import { DEFAULT_CODE_THEME_ID, getCodeThemeOptions, resolveCodeTheme } from "../../lib/codeThemes"
 import { clampContrast } from "../../lib/contrast"
 import { activeTranslucency, supportsSidebarTranslucency } from "../../lib/translucency"
@@ -94,7 +94,7 @@ export function AppearancePage({
   const variant = isDark ? "dark" : "light"
   const contrast = clampContrast(appearance.contrast?.[variant], variant)
   const translucent = activeTranslucency(appearance.translucentSidebar, isDark)
-  const [fontFamilies, setFontFamilies] = useState<LocalFontFamily[]>([])
+  const [fontFamilies, setFontFamilies] = useState<LocalFontFamily[]>(() => getCachedFontFamilies() ?? [])
   const [importOpen, setImportOpen] = useState(false)
   const [importDraft, setImportDraft] = useState("")
   const [importError, setImportError] = useState<string | null>(null)
@@ -109,22 +109,22 @@ export function AppearancePage({
   const resolvedCodeColors = resolveCodeTheme(resolvedCodeThemeId, variant).colors
   const resolvedSemantics = resolveSemanticColors(appearance, isDark)
   const defaultSemantics = DEFAULT_SEMANTIC_COLORS[variant]
-  const presetOptions: SelectOption[] = presetsForVariant(variant).map((preset) => {
+  const presetOptions = useMemo<SelectOption[]>(() => presetsForVariant(variant).map((preset) => {
     const tokens = getPresetTokens(preset.id, variant)
     return {
       value: preset.id,
       label: preset.label,
       leading: <ColorDots colors={[tokens.surface, tokens.ink, tokens.accent]} />,
     }
-  })
-  const codeThemeOptions: SelectOption[] = getCodeThemeOptions(variant).map(([id, label]) => {
+  }), [variant])
+  const codeThemeOptions = useMemo<SelectOption[]>(() => getCodeThemeOptions(variant).map(([id, label]) => {
     const c = resolveCodeTheme(id, variant).colors
     return {
       value: id,
       label,
       leading: <ColorDots colors={[c.keyword, c.string, c.type]} />,
     }
-  })
+  }), [variant])
   const chromeKey = isDark ? "darkChromeTheme" : "lightChromeTheme"
   const activeChrome = appearance[chromeKey]
   const presetBase = getPresetTokens(resolvedTheme.presetId, variant)
@@ -242,25 +242,33 @@ export function AppearancePage({
       options.push(familyOption(family))
     return options
   }
-  const uiFamilyOptions = withStoredFamily(
-    [[SYSTEM_DEFAULT_FONT, "System default"], ...fontFamilies.map((f) => familyOption(f.family))],
-    fonts.ui,
+  const allFamilyOptions = useMemo<[string, string][]>(
+    () => fontFamilies.map((f) => [f.family, f.family]),
+    [fontFamilies],
   )
-  const contentFamilyOptions = withStoredFamily(
-    [[CONTENT_SAME_AS_UI, "Same as UI font"], [SYSTEM_DEFAULT_FONT, "System default"], ...fontFamilies.map((f) => familyOption(f.family))],
-    fonts.content,
+  const monoFamilyOptions = useMemo<[string, string][]>(
+    () => fontFamilies.filter((f) => f.monospaced).map((f) => [f.family, f.family]),
+    [fontFamilies],
   )
-  const codeFamilyOptions = withStoredFamily(
-    [[SYSTEM_DEFAULT_FONT, "System monospace"], ...fontFamilies.filter((f) => f.monospaced).map((f) => familyOption(f.family))],
-    fonts.code,
+  const uiFamilyOptions = useMemo(
+    () => withStoredFamily([[SYSTEM_DEFAULT_FONT, "System default"], ...allFamilyOptions], fonts.ui),
+    [allFamilyOptions, fonts.ui],
   )
-  const serifFamilyOptions = withStoredFamily(
-    [[SYSTEM_DEFAULT_FONT, "System serif"], ...fontFamilies.map((f) => familyOption(f.family))],
-    appearance.serifFont ?? SYSTEM_DEFAULT_FONT,
+  const contentFamilyOptions = useMemo(
+    () => withStoredFamily([[CONTENT_SAME_AS_UI, "Same as UI font"], [SYSTEM_DEFAULT_FONT, "System default"], ...allFamilyOptions], fonts.content),
+    [allFamilyOptions, fonts.content],
   )
-  const responseFamilyOptions = withStoredFamily(
-    [[CONTENT_SAME_AS_UI, "Same as Content font"], [SYSTEM_DEFAULT_FONT, "System default"], ...fontFamilies.map((f) => familyOption(f.family))],
-    appearance.responseFont ?? CONTENT_SAME_AS_UI,
+  const codeFamilyOptions = useMemo(
+    () => withStoredFamily([[SYSTEM_DEFAULT_FONT, "System monospace"], ...monoFamilyOptions], fonts.code),
+    [monoFamilyOptions, fonts.code],
+  )
+  const serifFamilyOptions = useMemo(
+    () => withStoredFamily([[SYSTEM_DEFAULT_FONT, "System serif"], ...allFamilyOptions], appearance.serifFont ?? SYSTEM_DEFAULT_FONT),
+    [allFamilyOptions, appearance.serifFont],
+  )
+  const responseFamilyOptions = useMemo(
+    () => withStoredFamily([[CONTENT_SAME_AS_UI, "Same as Content font"], [SYSTEM_DEFAULT_FONT, "System default"], ...allFamilyOptions], appearance.responseFont ?? CONTENT_SAME_AS_UI),
+    [allFamilyOptions, appearance.responseFont],
   )
   const faceOptions = (family: string, face: ThemeFontFace | undefined, fallbackLabel: string): [string, string][] => {
     const faces = facesFor(family)
@@ -312,6 +320,7 @@ export function AppearancePage({
   }
 
   useEffect(() => {
+    if (getCachedFontFamilies()) return
     let cancelled = false
     loadFontFamilies()
       .then((families) => { if (!cancelled) setFontFamilies(families) })

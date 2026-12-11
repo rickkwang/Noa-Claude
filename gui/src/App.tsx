@@ -59,7 +59,7 @@ import { Sidebar } from "./components/Sidebar"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
-const SettingsDialog = lazy(() => import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })))
+import { SettingsDialog } from "./components/SettingsDialog"
 const CustomizePage = lazy(() => import("./components/CustomizePage").then((m) => ({ default: m.CustomizePage })))
 const SchedulePage = lazy(() => import("./components/SchedulePage").then((m) => ({ default: m.SchedulePage })))
 const SearchDialog = lazy(() => import("./components/SearchDialog").then((m) => ({ default: m.SearchDialog })))
@@ -151,13 +151,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // Either full-window page.
   const customizeOpen = page !== undefined
   const [settingsSignIn, setSettingsSignIn] = useState(false)
-  // The settings page overlays the whole window, so CSS hides the app shell while it is open.
-  // The attribute hides the shell, so it is cleared on unmount too: a stuck flag would leave a blank window.
-  useEffect(() => {
-    if (settingsOpen) document.documentElement.dataset.settingsOpen = "true"
-    else delete document.documentElement.dataset.settingsOpen
-    return () => { delete document.documentElement.dataset.settingsOpen }
-  }, [settingsOpen])
   const readingWidth = settings.appearance.maxWidth
   // Startup and reload always open a fresh session in the saved workspace; past sessions stay in the sidebar.
   const [session, setSession] = useState<{ cwd: string; resume?: string; runtimeId: string; key: number }>(() => {
@@ -2627,8 +2620,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       )}
       {settingsOpen && (
         <ErrorBoundary title="Settings couldn't render" resetKey={settingsOpen} overlay onClose={() => { setSettingsOpen(false); setSettingsSignIn(false); setSettingsPage(undefined) }}>
-          <Suspense fallback={null}>
-            <SettingsDialog
+          <SettingsDialog
           navWidth={sidebarTarget}
           navResizeHandle={
             <ResizeHandle
@@ -2681,7 +2673,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             }
           }}
         />
-          </Suspense>
         </ErrorBoundary>
       )}
     </div>

@@ -17,16 +17,34 @@ type FontDataLike = {
 type QueryLocalFonts = () => Promise<FontDataLike[]>;
 
 let familiesPromise: Promise<LocalFontFamily[]> | undefined;
+let cachedFamilies: LocalFontFamily[] | undefined;
 
 function queryLocalFonts(): QueryLocalFonts | undefined {
   return (window as { queryLocalFonts?: QueryLocalFonts }).queryLocalFonts;
 }
 
+/** Returns already-loaded font families synchronously so reopening Settings renders with zero delay. */
+export function getCachedFontFamilies(): LocalFontFamily[] | undefined {
+  return cachedFamilies;
+}
+
+/** Clears cached local font families (used by tests). */
+export function resetLocalFontsCache(): void {
+  familiesPromise = undefined;
+  cachedFamilies = undefined;
+}
+
+const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 /** Enumerates installed font families and their faces. The API only exists in the desktop shell. */
 export function loadFontFamilies(): Promise<LocalFontFamily[]> {
+  if (cachedFamilies) return Promise.resolve(cachedFamilies);
   familiesPromise ??= (async () => {
     const query = queryLocalFonts();
-    if (!query) return [];
+    if (!query) {
+      cachedFamilies = [];
+      return cachedFamilies;
+    }
     try {
       const fonts = await query();
       const grouped = new Map<string, ThemeFontFace[]>();
@@ -35,10 +53,23 @@ export function loadFontFamilies(): Promise<LocalFontFamily[]> {
         faces.push({ family: font.family, fullName: font.fullName, postscriptName: font.postscriptName, style: font.style });
         grouped.set(font.family, faces);
       }
-      return [...grouped.entries()]
-        .map(([family, faces]) => ({ family, faces: faces.sort(byFaceWeight), monospaced: isMonospacedFamily(family) }))
-        .sort((a, b) => a.family.localeCompare(b.family));
+      const result: LocalFontFamily[] = [];
+      const entries = [...grouped.entries()];
+      let sliceStart = performance.now();
+      for (let i = 0; i < entries.length; i++) {
+        const [family, faces] = entries[i]!;
+        result.push({ family, faces: faces.sort(byFaceWeight), monospaced: isMonospacedFamily(family) });
+        if (i + 1 < entries.length && performance.now() - sliceStart >= 6) {
+          await yieldToMain();
+          sliceStart = performance.now();
+        }
+      }
+      result.sort((a, b) => a.family.localeCompare(b.family));
+      cachedFamilies = result;
+      return result;
     } catch {
+      // Allow a later open to retry transient queryLocalFonts failures instead of pinning an empty list.
+      familiesPromise = undefined;
       return [];
     }
   })();
@@ -107,7 +138,8 @@ function isMonospacedFamily(family: string): boolean {
   context.font = `16px ${quoteFamily(family)}`;
   const width = (text: string) => context.measureText(text).width;
   const wide = width('MMMMMMMMMM');
-  return Math.abs(width('iiiiiiiiii') - wide) < 0.5 && Math.abs(width('0000000000') - wide) < 0.5;
+  if (Math.abs(width('iiiiiiiiii') - wide) >= 0.5) return false;
+  return Math.abs(width('0000000000') - wide) < 0.5;
 }
 
 /** Family names reach CSS through a style element; quote to keep punctuation from ending the declaration. */

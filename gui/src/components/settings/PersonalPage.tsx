@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { PROACTIVE_TASK_ID, fetchQuietHours, fetchSchedules, scheduleAction, updateQuietHours, type QuietHoursState } from "../../api"
 import type { AppSettings } from "../../types"
 import { useIsDark } from "../../hooks/useIsDark"
@@ -7,6 +7,10 @@ import { PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset } from "../../lib/per
 import { defaultSettings } from "../../theme/settings"
 import { AvatarSection } from "./AvatarSection"
 import { Row, Section, Toggle, dangerButton } from "./controls"
+
+// Keep the last fetched server state across Settings opens so reopening paints immediately while refreshing.
+let cachedProactive: boolean | undefined
+let cachedQuietHours: QuietHoursState | undefined
 
 export function PersonalPage({
   settings,
@@ -23,29 +27,63 @@ export function PersonalPage({
     personal.bubbleTail === defaultSettings.personal.bubbleTail
 
   // Unset until the scheduled tasks load; on when the built-in check-in exists and is enabled.
-  const [proactive, setProactive] = useState<boolean>()
+  const [proactive, setProactive] = useState<boolean | undefined>(() => cachedProactive)
   const [proactiveError, setProactiveError] = useState<string>()
-  const [quietHours, setQuietHours] = useState<QuietHoursState>()
+  const [quietHours, setQuietHours] = useState<QuietHoursState | undefined>(() => cachedQuietHours)
   const [quietNote, setQuietNote] = useState<string>()
+  // Guard against an older initial GET overwriting a newer user toggle/save.
+  const proactiveSeq = useRef(0)
+  const quietSeq = useRef(0)
   useEffect(() => {
-    fetchSchedules().then((tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled), () => setProactive(false))
-    fetchQuietHours().then(setQuietHours, () => setQuietHours({ enabled: false, start: "22:00", end: "08:00", active: false }))
+    let cancelled = false
+    const pSeq = ++proactiveSeq.current
+    const qSeq = ++quietSeq.current
+    fetchSchedules().then(
+      (tasks) => {
+        if (proactiveSeq.current !== pSeq) return
+        const enabled = !!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled
+        cachedProactive = enabled
+        if (!cancelled) setProactive(enabled)
+      },
+      () => { if (!cancelled && proactiveSeq.current === pSeq) setProactive(false) },
+    )
+    fetchQuietHours().then(
+      (state) => {
+        if (quietSeq.current !== qSeq) return
+        cachedQuietHours = state
+        if (!cancelled) setQuietHours(state)
+      },
+      () => { if (!cancelled && quietSeq.current === qSeq) setQuietHours({ enabled: false, start: "22:00", end: "08:00", active: false }) },
+    )
+    return () => { cancelled = true }
   }, [])
   const toggleProactive = (enabled: boolean) => {
+    const seq = ++proactiveSeq.current
     setProactiveError(undefined)
     scheduleAction({ action: "proactive", enabled }).then(
-      (tasks) => setProactive(!!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled),
-      (error: Error) => setProactiveError(error.message),
+      (tasks) => {
+        if (proactiveSeq.current !== seq) return
+        const next = !!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled
+        cachedProactive = next
+        setProactive(next)
+      },
+      (error: Error) => { if (proactiveSeq.current === seq) setProactiveError(error.message) },
     )
   }
 
   const saveQuietHours = (next: { enabled: boolean; start: string; end: string }, note?: string) => {
+    const seq = ++quietSeq.current
     const previous = quietHours
     setQuietNote(note)
     setQuietHours((prev) => (prev ? { ...prev, ...next } : { ...next, active: false }))
     updateQuietHours(next).then(
-      (saved) => setQuietHours(saved),
+      (saved) => {
+        if (quietSeq.current !== seq) return
+        cachedQuietHours = saved
+        setQuietHours(saved)
+      },
       (error: Error) => {
+        if (quietSeq.current !== seq) return
         if (previous) setQuietHours(previous)
         setQuietNote(error.message)
       },

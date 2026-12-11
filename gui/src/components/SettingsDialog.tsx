@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import type { AppSettings } from "../types"
 import type { AgentState } from "../agent/reducer"
@@ -95,8 +95,19 @@ export function SettingsDialog({
   signIn?: boolean
 }) {
   const [page, setPage] = useState<Page>(initialPage ?? "general")
+  const [visitedPages, setVisitedPages] = useState<Set<Page>>(() => new Set([initialPage ?? "general"]))
+  const navigateTo = (next: Page) => {
+    setPage(next)
+    setVisitedPages((prev) => (prev.has(next) ? prev : new Set(prev).add(next)))
+  }
   const [query, setQuery] = useState("")
   const [authOpen, setAuthOpen] = useState(false)
+  // Hide the app shell synchronously in the same paint frame that SettingsDialog commits,
+  // so there is never a blank frame before the overlay appears, and always clear on unmount.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.settingsOpen = "true"
+    return () => { delete document.documentElement.dataset.settingsOpen }
+  }, [])
   useEffect(() => {
     if (!signIn) return
     setAuthOpen(true)
@@ -131,15 +142,22 @@ export function SettingsDialog({
     window.addEventListener("beforeunload", prevent)
     return () => window.removeEventListener("beforeunload", prevent)
   }, [anyDirty])
-  const searchIndex = buildSettingsSearchIndex({
-    soundEnabled: settings.composer.streamSound.enabled,
-    supportsSidebarTranslucency: supportsSidebarTranslucency(),
-    providers: agent.providers,
-  })
-  const searchResults = filterSettingsSearch(searchIndex, query)
+  const sidebarTranslucencySupported = supportsSidebarTranslucency()
+  const searchIndex = useMemo(
+    () => buildSettingsSearchIndex({
+      soundEnabled: settings.composer.streamSound.enabled,
+      supportsSidebarTranslucency: sidebarTranslucencySupported,
+      providers: agent.providers,
+    }),
+    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, agent.providers],
+  )
+  const searchResults = useMemo(
+    () => (query.trim() ? filterSettingsSearch(searchIndex, query) : []),
+    [searchIndex, query],
+  )
   useEffect(() => setActiveSearchIndex(0), [query])
   const selectSearchResult = (result: SearchResult) => {
-    setPage(result.page.key)
+    navigateTo(result.page.key)
     setSearchTarget({ label: result.target, seq: Date.now() })
     setQuery("")
   }
@@ -328,7 +346,7 @@ export function SettingsDialog({
                   <button
                     type="button"
                     onClick={() => {
-                      setPage(p.key)
+                      navigateTo(p.key)
                       setSearchTarget(undefined)
                     }}
                     aria-current={page === p.key ? "page" : undefined}
@@ -404,21 +422,27 @@ export function SettingsDialog({
           {(page === "configuration" || page === "hooks" || page === "mcp") && (
             <RefreshBar agent={agent} />
           )}
-          <div style={{ display: page === "configuration" ? "contents" : "none" }}><ConfigurationPage agent={agent} onModel={onModel} onEffort={onEffort} onOutputStyle={onOutputStyle} onMode={onMode} /><ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} /></div>
-          <div style={{ display: page === "providers" ? "contents" : "none" }}>
-            <ProvidersPage
-              providers={agent.providers}
-              busy={agent.busy}
-              pending={agent.providerPending}
-              error={agent.providerError}
-              onUse={onProvider}
-              onSave={onSaveProvider}
-              onDelete={onDeleteProvider}
-              onFetchModels={onFetchProviderModels}
-              onDirtyChange={setProvidersDirty}
-            />
-          </div>
-          <div style={{ display: page === "mcp" ? "contents" : "none" }}><McpPage agent={agent} onChangeMcp={onChangeMcp} /><ConfigurationEditor kind="mcp" disabled={disconnected || agent.busy || !!agent.queue.length || agent.tasks.some(task => task.status === "running")} request={request} onDirtyChange={setMcpDirty} onSaved={async restart => { await (restart ? onReconnect() : onRefreshMcp()) }} /></div>
+          {visitedPages.has("configuration") && (
+            <div style={{ display: page === "configuration" ? "contents" : "none" }}><ConfigurationPage agent={agent} onModel={onModel} onEffort={onEffort} onOutputStyle={onOutputStyle} onMode={onMode} /><ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} /></div>
+          )}
+          {visitedPages.has("providers") && (
+            <div style={{ display: page === "providers" ? "contents" : "none" }}>
+              <ProvidersPage
+                providers={agent.providers}
+                busy={agent.busy}
+                pending={agent.providerPending}
+                error={agent.providerError}
+                onUse={onProvider}
+                onSave={onSaveProvider}
+                onDelete={onDeleteProvider}
+                onFetchModels={onFetchProviderModels}
+                onDirtyChange={setProvidersDirty}
+              />
+            </div>
+          )}
+          {visitedPages.has("mcp") && (
+            <div style={{ display: page === "mcp" ? "contents" : "none" }}><McpPage agent={agent} onChangeMcp={onChangeMcp} /><ConfigurationEditor kind="mcp" disabled={disconnected || agent.busy || !!agent.queue.length || agent.tasks.some(task => task.status === "running")} request={request} onDirtyChange={setMcpDirty} onSaved={async restart => { await (restart ? onReconnect() : onRefreshMcp()) }} /></div>
+          )}
           {page === "hooks" && <HooksPage agent={agent} />}
           {page === "shortcuts" && <ShortcutsPage settings={settings} onChange={onChange} />}
         </div>
