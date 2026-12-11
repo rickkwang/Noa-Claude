@@ -125,11 +125,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     // fallback colour used when translucency is off or the platform has no backdrop support.
     void window.noaDesktop?.appearance?.setSidebarTranslucency?.(translucent, surfaces.primary, settings.appearance.theme)
       ?.catch(() => { /* desktop-only; ignore if the bridge is unavailable */ });
-    const squareFrame = settings.appearance.theme !== 'dark' &&
-      resolveChromeTheme(settings.appearance, false).presetId === 'system7'
-      ? (settings.appearance.theme === 'system' ? 'system-light' : 'always')
-      : 'never';
-    void window.noaDesktop?.appearance?.setSquareWindow?.(squareFrame)
+    void window.noaDesktop?.appearance?.setSquareWindow?.(classic)
       .then((square) => { root.dataset.squareWindow = String(square); })
       .catch(() => { /* desktop-only */ });
   }, [

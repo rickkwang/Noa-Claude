@@ -381,7 +381,7 @@ export function AppearancePage({
             onChange={(theme) => change({ theme: theme as Theme })}
           />
         </Row>
-        <Row label="Theme" description={`Visual style for ${variant} mode; light and dark keep separate presets.${supportsSidebarTranslucency() ? " Restart the app to add or remove the System 7 window frame." : ""}`}>
+        <Row label="Theme" description={`Visual style for ${variant} mode; light and dark keep separate presets.${supportsSidebarTranslucency() ? " Switching to or from System 7 replaces the window, which reloads the app." : ""}`}>
           <Select
             value={resolvedTheme.presetId}
             options={presetOptions}

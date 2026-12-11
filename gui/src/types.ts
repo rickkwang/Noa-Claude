@@ -152,8 +152,8 @@ declare global {
       appearance?: {
         supportsSidebarTranslucency?: boolean;
         setSidebarTranslucency?: (enabled: boolean, surfaceColor: string, theme: string) => Promise<void>;
-        /** Saves the frame preference for the next launch and returns the current window shape. */
-        setSquareWindow?: (preference: 'always' | 'system-light' | 'never') => Promise<boolean>;
+        /** Resolves to whether this window has square corners; asking for the other shape replaces the window. */
+        setSquareWindow?: (square: boolean) => Promise<boolean>;
         windowControl?: (action: 'close' | 'zoom') => Promise<void>;
       };
       notifications?: {

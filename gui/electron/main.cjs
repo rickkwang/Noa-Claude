@@ -321,22 +321,66 @@ function openExternalSafe(url) {
   if (isHttpUrl(url)) shell.openExternal(url)
 }
 
+// System 7 squares the window corners. macOS gives square corners only to a borderless window, and only at
+// creation, so a change of corners swaps in a new window; the renderer draws the close and zoom boxes then.
+let windowOrigin = ''
 let squareWindow = false
+let replacing = null
 
 function createWindow(port) {
-  const origin = DEV ? `http://127.0.0.1:${VITE_PORT}` : `http://127.0.0.1:${port}`
-  lastWindowAppearance = ''
+  windowOrigin = DEV ? `http://127.0.0.1:${VITE_PORT}` : `http://127.0.0.1:${port}`
   const area = screen.getPrimaryDisplay().workArea
   windowState = createWindowState({ app, screen }, {
     width: Math.min(1440, Math.round(area.width * 0.9)),
     height: Math.min(900, Math.round(area.height * 0.9)),
     minWidth: 960, minHeight: 600,
   })
-  const squareFrame = windowState.squareFrame
-  squareWindow = process.platform === 'darwin' &&
-    (squareFrame === 'always' || (squareFrame === 'system-light' && !nativeTheme.shouldUseDarkColors))
-  const w = win = new BrowserWindow({
-    ...windowState.options,
+  squareWindow = windowState.square
+  win = buildWindow(windowState.options, squareWindow, true)
+  windowState.manage(win)
+}
+
+function replaceWindow(square) {
+  const previous = win
+  const { minWidth, minHeight } = windowState.options
+  closePreviews()
+  lastWindowAppearance = ''
+  squareWindow = square
+  // The restored bounds, so a maximized or fullscreen window does not persist that size as its normal one.
+  win = buildWindow({ ...previous.getNormalBounds(), minWidth, minHeight }, square, false)
+  const next = win
+  const swap = () => {
+    replacing = null
+    windowState.manage(next)
+    next.show()
+  }
+  replacing = { previous, next, swap, closing: false }
+  previous.once('closed', swap)
+  next.once('ready-to-show', () => {
+    if (replacing?.next !== next || previous.isDestroyed()) return
+    // Marks the close the swap asks for, so the tray and quit prompts keep guarding a close the user asks for.
+    replacing.closing = true
+    previous.close()
+  })
+}
+
+// The swap is off, because the old window kept its edits or the new one never became usable: drop the new one and
+// stay as it was.
+function cancelReplace() {
+  const { previous, next, swap } = replacing
+  replacing = null
+  previous.removeListener('closed', swap)
+  win = previous
+  squareWindow = !squareWindow
+  windowState.setSquare(squareWindow)
+  lastWindowAppearance = ''
+  next.destroy()
+}
+
+function buildWindow(bounds, square, show) {
+  const w = new BrowserWindow({
+    ...bounds,
+    show,
     title: 'Noa Agent',
     backgroundColor: '#FCFCFB',
     // Creation-only: pins the material active so a focus change does not swap it for the pale inactive one.
@@ -344,7 +388,7 @@ function createWindow(port) {
     // Same titlebar as the Noa note app: hidden title with the traffic lights centred in a 44px bar. A square
     // window is plain frameless: the traffic-light layout would leave its hidden buttons catching clicks there.
     // The renderer draws its System 7 frame and hard 1px shadow, so the soft native shadow goes.
-    ...(squareWindow
+    ...(square
       ? { frame: false, roundedCorners: false, hasShadow: false }
       : { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 15, y: 15 } }),
     webPreferences: {
@@ -355,11 +399,16 @@ function createWindow(port) {
     },
   })
 
-  windowState.manage(w)
-  w.loadURL(`${origin}/`)
+  w.loadURL(`${windowOrigin}/`)
   w.webContents.on('did-navigate', closePreviews)
   // Reload drops the injected CSS variable, so set it again after every page load.
   w.webContents.on('did-finish-load', syncZoom)
+  // A replacement window that never becomes usable must not strand the swap: the old one stays and the new one goes.
+  const abandon = () => { if (replacing?.next === w) cancelReplace() }
+  w.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) abandon()
+  })
+  w.webContents.on('render-process-gone', abandon)
   w.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(w, {
       type: 'warning', message: 'Discard unsaved file edits?',
@@ -368,6 +417,7 @@ function createWindow(port) {
     })
     if (choice === 1) event.preventDefault()
     else {
+      if (replacing?.previous === w) cancelReplace()
       quitting = false
       // Keeping the edits cancels an update's quit too; offer the update again instead of leaving it installing.
       if (installRequested) {
@@ -383,13 +433,14 @@ function createWindow(port) {
     return { action: 'deny' }
   })
   w.webContents.on('will-navigate', (event, url) => {
-    if (!isSameOrigin(url, origin)) {
+    if (!isSameOrigin(url, windowOrigin)) {
       event.preventDefault()
       openExternalSafe(url)
     }
   })
 
   w.on('close', (event) => {
+    if (replacing?.previous === w && replacing.closing) return
     if (!quitting && keepInTray && process.platform === 'darwin') {
       event.preventDefault()
       w.hide()
@@ -446,11 +497,20 @@ ipcMain.handle('noa:set-sidebar-translucency', (event, enabled, surfaceColor, th
   if (!win || event.sender !== win.webContents || !THEME_SOURCES.has(theme)) return
   applySidebarTranslucency(enabled === true, typeof surfaceColor === 'string' ? surfaceColor : '#FCFCFB', theme)
 })
-// Native corners are creation-only. Apply the preference next launch without closing the current renderer.
-ipcMain.handle('noa:set-square-window', (event, preference) => {
-  if (!win || event.sender !== win.webContents || process.platform !== 'darwin') return false
-  windowState.setSquareFrame(preference)
-  return squareWindow
+// Returns whether the asking window has square corners; a different request swaps the window.
+ipcMain.handle('noa:set-square-window', (event, square) => {
+  if (!win || process.platform !== 'darwin') return false
+  if (event.sender === win.webContents) {
+    const current = squareWindow
+    if (square === !current && !replacing) {
+      windowState.setSquare(square)
+      replaceWindow(square)
+    }
+    return current
+  }
+  // The window being replaced keeps its own shape until the swap finishes.
+  if (replacing && !replacing.previous.isDestroyed() && replacing.previous.webContents === event.sender) return !squareWindow
+  return false
 })
 ipcMain.handle('noa:window-control', (event, action) => {
   if (!win || event.sender !== win.webContents) return
