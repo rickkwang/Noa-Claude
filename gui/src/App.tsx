@@ -1,7 +1,7 @@
 import { ElicitationCard } from "./components/ElicitationCard"
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { writeStorage } from "./lib/storage"
+import { readStorage, removeStorage, writeStorage } from "./lib/storage"
 import { isWindowResizing, onWindowResizeSettled, setDockMotionActive } from "./lib/windowResize"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { useEvent } from "./hooks/useEvent"
@@ -141,6 +141,16 @@ export function App() {
   return <Workspace cwd={workspace.cwd} userName={workspace.userName} />
 }
 
+// The launch URL can point at a coding project while the last active draft belongs to Personal.
+function draftRuntime(dir: string): string | undefined {
+  return readStorage(`noa-agent.draftRuntime:${dir}`) || undefined
+}
+
+function lastCodingProject(projects: ProjectInfo[]) {
+  const last = readStorage("noa-agent.lastCodingProject")
+  return projects.find(project => !project.missing && project.path === last) ?? projects.find(project => !project.missing)
+}
+
 function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [settings, setSettings] = useAppSettings()
   const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>({})
@@ -178,7 +188,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [personalUpdates, setPersonalUpdates] = useState<PersonalUpdate[]>([])
   const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
-  const startupAlignedRef = useRef(false)
+  // Until the startup session matches the saved mode, it is provisional: nothing about it is remembered.
+  const [startupAligned, setStartupAligned] = useState(false)
   const personalRefresh = useRef(0)
   const refreshPersonalUpdates = useEvent(() => {
     const request = ++personalRefresh.current
@@ -215,9 +226,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     return () => { offBrowser?.(); offPersonal?.(); offBriefings?.() }
   }, [])
   useEffect(() => {
-    if (!startupAlignedRef.current) return
+    if (!startupAligned) return
     try { localStorage.setItem("noa-agent.appMode", appMode) } catch {}
-  }, [appMode, personalProject, session.cwd, session.resume])
+  }, [startupAligned, appMode])
   const [refreshTick, setRefreshTick] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume).open)
@@ -381,23 +392,20 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   // Once on startup with a fresh (unresumed) session, align the workspace cwd with the saved appMode.
   useEffect(() => {
-    if (startupAlignedRef.current || !personalProject) return
-    if (session.resume || state.turns.length > 0 || state.busy) {
-      startupAlignedRef.current = true
-      return
-    }
+    if (startupAligned || !personalProject) return
+    setStartupAligned(true)
+    if (session.resume || state.turns.length > 0 || state.busy) return
     if (startupMode === "coding") {
-      startupAlignedRef.current = true
-      if (session.cwd === personalProject.path && regularProjects[0]) {
-        setSession({ cwd: regularProjects[0].path, runtimeId: crypto.randomUUID(), key: Date.now() })
+      const project = lastCodingProject(regularProjects)
+      if (session.cwd === personalProject.path && project) {
+        setSession({ cwd: project.path, runtimeId: draftRuntime(project.path) ?? crypto.randomUUID(), key: Date.now() })
       }
       return
     }
-    startupAlignedRef.current = true
     if (session.cwd !== personalProject.path) {
-      setSession({ cwd: personalProject.path, runtimeId: crypto.randomUUID(), key: Date.now() })
+      setSession({ cwd: personalProject.path, runtimeId: draftRuntime(personalProject.path) ?? crypto.randomUUID(), key: Date.now() })
     }
-  }, [personalProject, startupMode, session.cwd, session.resume, regularProjects, state.turns.length, state.busy])
+  }, [startupAligned, personalProject, startupMode, session.cwd, session.resume, regularProjects, state.turns.length, state.busy])
 
   useEffect(() => {
     if (!state.diffAction) return
@@ -446,6 +454,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     writeStorage("noa-agent.current", JSON.stringify({ cwd: session.cwd, resume: activeId, runtimeId: session.runtimeId }))
   }, [session.cwd, session.runtimeId, activeId])
+  // Each folder remembers its unsent draft until the draft becomes a conversation.
+  useEffect(() => {
+    if (!startupAligned) return
+    const draftPointer = `noa-agent.draftRuntime:${session.cwd}`
+    if (!activeId) writeStorage(draftPointer, session.runtimeId)
+    else if (draftRuntime(session.cwd) === session.runtimeId) removeStorage(draftPointer)
+  }, [startupAligned, session.cwd, session.runtimeId, activeId])
+  useEffect(() => {
+    if (startupAligned && regularProjects.some(project => project.path === session.cwd && !project.missing)) writeStorage("noa-agent.lastCodingProject", session.cwd)
+  }, [startupAligned, regularProjects, session.cwd])
   const appearanceStyleKey = useMemo(() => JSON.stringify(settings.appearance), [settings.appearance])
   const onPersonalProvider = useCallback((providerId: string) => setProvider(providerId, true), [setProvider])
   const columnToggled = activeProfile ? profileOpen : rightOpen
@@ -479,7 +497,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const index = history.index + step
     const target = history.entries[index]
     if (!target) return
-    startupAlignedRef.current = true
+    setStartupAligned(true)
     clearPaneSideOpen(activeId)
     resetSessionTracking()
     if (target.resume) seedSessionUpdate(target.cwd, target.resume)
@@ -519,7 +537,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   }
   const newSession = (dir?: string, runtimeId: string = crypto.randomUUID()) => {
-    startupAlignedRef.current = true
+    setStartupAligned(true)
     clearPaneSideOpen(activeId)
     setQuote(undefined)
     setReference(undefined)
@@ -530,7 +548,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setSession((s) => ({ cwd: dir ?? s.cwd, resume: undefined, runtimeId, key: s.key + 1 }))
   }
   const selectSession = (dir: string, id: string, opts?: { keepOutgoingSideOpen?: boolean }) => {
-    startupAlignedRef.current = true
+    setStartupAligned(true)
     if (dir === session.cwd && id === activeId) return
     if (!opts?.keepOutgoingSideOpen) clearPaneSideOpen(activeId)
     setQuote(undefined)
@@ -1261,7 +1279,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   })
   async function sendComposer(content: UserContent) {
-    startupAlignedRef.current = true
+    setStartupAligned(true)
     const steer = state.busy && settings.composer.followUpMode === "steer"
     if (queueEditId) {
       if (!await updateQueued(queueEditId, content)) return false
@@ -1890,15 +1908,17 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             if (saved && saved.cwd === targetCwd && saved.id) {
               selectSession(saved.cwd, saved.id)
             } else {
-              newSession(targetCwd, saved?.cwd === targetCwd ? saved.runtimeId : undefined)
+              newSession(targetCwd, saved?.cwd === targetCwd ? saved.runtimeId : draftRuntime(targetCwd))
             }
           } else {
-            const fallbackCwd = regularProjects[0]?.path ?? (cwd !== personalProject.path ? cwd : undefined)
+            const fallbackCwd = lastCodingProject(regularProjects)?.path ?? (!regularProjects.length && cwd !== personalProject.path ? cwd : undefined)
             if (saved && saved.cwd !== personalProject.path) {
               if (saved.id) selectSession(saved.cwd, saved.id)
               else newSession(saved.cwd, saved.runtimeId)
             } else if (fallbackCwd) {
-              newSession(fallbackCwd)
+              newSession(fallbackCwd, draftRuntime(fallbackCwd))
+            } else {
+              sidebarAddProject()
             }
           }
         }}

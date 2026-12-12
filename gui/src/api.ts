@@ -60,9 +60,10 @@ export interface ProjectInfo {
 }
 
 // Legacy project lists can contain several display paths for one transcript directory.
-export function projectSessions(projects: ProjectInfo[], sessions: Record<string, SessionSummary[]>) {
+export function projectSessions(projects: ProjectInfo[], sessions: Record<string, SessionSummary[]>, matches?: (project: ProjectInfo, session: SessionSummary) => boolean) {
   const seen = new Set<string>()
   return projects.flatMap(project => (sessions[project.path] ?? []).flatMap(session => {
+    if (matches && !matches(project, session)) return []
     const key = `${project.canonicalPath ?? project.path}\0${session.id}`
     if (seen.has(key)) return []
     seen.add(key)

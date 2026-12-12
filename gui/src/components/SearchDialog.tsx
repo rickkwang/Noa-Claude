@@ -90,8 +90,7 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
       groups.push({ label: needle ? "Actions" : "Quick actions", items: actions.filter(action => contains(action.label)) })
     }
     if (tab === "All" || tab === "Tasks") {
-      const tasks = projectSessions(projects, sessions)
-        .filter(({ project, session }) => contains(session.title) || contains(project.name))
+      const tasks = projectSessions(projects, sessions, (project, session) => contains(session.title) || contains(project.name))
         .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
         .slice(0, !needle && tab === "All" ? 5 : 30)
       groups.push({ label: "Tasks", items: tasks.map(({ project, session }) => ({ id: `task:${project.path}:${session.id}`, kind: "task", label: session.title, detail: project.name, select: () => onSelectSession(session.cwd ?? project.path, session.id) })) })
