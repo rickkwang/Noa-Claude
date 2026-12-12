@@ -81,6 +81,7 @@ export function removeSessionBrowserState(cwd: string, id: string): void {
   removeStorage(`${draftKey}:references`)
   removeStorage(`${draftKey}:files`)
   removeStorage(`noa-agent.side-draft:${id}`)
+  removeStorage(`noa-agent.read-reply:${id}`)
   removeStorage(`noa-agent.bookmarks.v2.${id}`)
   void deleteImageDraft(draftKey).catch(() => {})
 }
@@ -147,7 +148,7 @@ export function useSessionSync({
     const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT)])
 
     const sameSession = (s: SidebarSession, v: SidebarSession) =>
-      s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt
+      s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.lastReplyId === v.lastReplyId && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt
 
     const updateList = (path: string, prev: SidebarSession[], base: SidebarSession[], runs: SessionRun[]) => {
       const runByKey = new Map<string, SessionRun>()

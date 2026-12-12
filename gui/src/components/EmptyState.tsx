@@ -100,7 +100,7 @@ export function EmptyState({
             )}
             {recent.length > 0 && onOpenBriefing && (
               <div data-empty-briefings="" className="mt-1 flex w-0 min-w-full flex-col text-left">
-                <div className="flex items-baseline justify-between pb-1.5 pl-3 pr-1.5">
+                <div className="flex items-baseline justify-between pb-1.5 pl-[21px] pr-1.5">
                   <span className="text-caption font-medium text-[var(--sidebar-text-muted)]">
                     Briefings{newCount > 0 && <span className="font-normal"> · {newCount} new</span>}
                   </span>
@@ -125,10 +125,10 @@ export function EmptyState({
                           type="button"
                           onClick={() => onOpenBriefing(update.sessionId)}
                           title={update.message}
-                          className={`relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] px-2 py-2 text-left transition-colors hover:bg-[var(--fill-hover)] ${update.resolved ? "opacity-55" : ""}`}
+                          className={`relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] py-2 pl-4 pr-2 text-left transition-colors hover:bg-[var(--fill-hover)] ${update.resolved ? "opacity-55" : ""}`}
                         >
-                          {unread && <span aria-label="Unread" className="absolute left-0.5 size-1.5 rounded-full bg-[var(--accent-color)]" />}
-                          <span className="max-w-[40%] shrink-0 truncate text-chat-sm font-medium text-[var(--text-primary)]">{update.title}</span>
+                          {unread && <span aria-label="Unread" className="absolute left-1 size-1.5 rounded-full bg-[var(--accent-color)]" />}
+                          <span className="max-w-[40%] shrink-0 truncate text-chat-sm text-[var(--text-primary)]">{update.title}</span>
                           <span className="min-w-0 flex-1 truncate text-chat-sm text-[var(--text-secondary)]">{plainPreview(update.message)}</span>
                           <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(update.at)}</span>
                         </button>

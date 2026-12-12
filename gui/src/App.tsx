@@ -40,7 +40,7 @@ import { openPath } from "./components/FileMenu"
 import { Composer } from "./components/Composer"
 import { EmptyState } from "./components/EmptyState"
 import { FileDropOverlay } from "./components/FileDropOverlay"
-import { MessageList } from "./components/MessageList"
+import { MessageList, PersonalThreads } from "./components/MessageList"
 import { BriefingsPage } from "./components/PersonalUpdatesFeed"
 import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
@@ -936,6 +936,17 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
 
   const activeSummary = sessionsByProject[session.cwd]?.find((s) => s.id === activeId)
+  const threadsById = useMemo(() => new Map(Object.values(sessionsByProject).flat().map(item => [item.id, item])), [sessionsByProject])
+  const replyId = activeId && threadsById.get(activeId)?.lastReplyId
+  useEffect(() => {
+    if (appMode !== "coding" || !activeId || !replyId || page || state.connection !== "ready" || !state.turns.length) return
+    const markRead = () => {
+      if (document.hasFocus()) writeStorage(`noa-agent.read-reply:${activeId}`, replyId)
+    }
+    markRead()
+    window.addEventListener("focus", markRead)
+    return () => window.removeEventListener("focus", markRead)
+  }, [appMode, activeId, replyId, page, state.connection, state.turns.length])
   const firstUserText = state.turns.find((t) => t.role === "user")?.text
   const title =
     sessionsByProject[session.cwd]?.find((s) => !isRunOnlySession(s) && s.id === activeId)?.title ??
@@ -2100,6 +2111,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             {draggingFiles && <FileDropOverlay />}
             {hasTurns ? (
               <HoldWhileResizing held={moving}>
+                <PersonalThreads value={threadsById}>
                 <MessageList
                   key={session.key}
                   dockMotion={dockMotion}
@@ -2144,6 +2156,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   caption={activeSummary?.scheduled ? `Scheduled run · ${activeSummary.title}` : undefined}
                   transcriptView={transcriptView}
                 />
+                </PersonalThreads>
               </HoldWhileResizing>
             ) : resumingEmpty ? (
               <div className="flex-1" />

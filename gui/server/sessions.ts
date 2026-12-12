@@ -37,6 +37,7 @@ interface SessionSummaryCacheEntry {
   progress?: string
   stepState: StepState
   lastPromptId?: string
+  lastReplyId?: string
   pr?: SessionPullRequest
   forkedFrom?: string
 }
@@ -62,6 +63,7 @@ export interface SessionSummary {
   summary?: string
   // UUID of the latest user prompt entry, used to distinguish title-only writes from new turns.
   lastPromptId?: string
+  lastReplyId?: string
   // The task-list step in progress (else the next pending one), shown while the task runs.
   progress?: string
   // Why the last turn failed, when it did.
@@ -436,12 +438,17 @@ export function listSessions(cwd: string): SessionSummary[] {
       let aiTitle: string | undefined
       let lastPrompt: string | undefined
       let lastPromptId: string | undefined
+      let lastReplyId: string | undefined
       let foundLastPromptId = false
       for (let i = entries.length - 1; i >= 0; i--) {
         const entry = entries[i]!
         if (customTitle === undefined && entry.type === "custom-title") customTitle = entry.customTitle?.trim() || ""
         if (aiTitle === undefined && entry.type === "ai-title") aiTitle = entry.aiTitle?.trim() || ""
         if (lastPrompt === undefined && entry.type === "last-prompt") lastPrompt = entry.lastPrompt
+        if (!foundLastPromptId && !lastReplyId && entry.type === "assistant" && !entry.isSidechain && !entry.isApiErrorMessage &&
+          Array.isArray(entry.message?.content) && entry.message.content.some(block => block?.type === "text" && block.text?.trim())) {
+          lastReplyId = entry.uuid
+        }
         if (!foundLastPromptId && userText(entry) !== null) {
           lastPromptId = entry.uuid
           foundLastPromptId = true
@@ -473,6 +480,7 @@ export function listSessions(cwd: string): SessionSummary[] {
         progress: nextProgress,
         stepState,
         lastPromptId,
+        lastReplyId: lastReplyId ?? (incremental && !foundLastPromptId ? cached!.lastReplyId : undefined),
         pr: nextPr,
         forkedFrom,
       }
@@ -488,6 +496,7 @@ export function listSessions(cwd: string): SessionSummary[] {
       createdAt: cached.createdAt,
       ...(cached.summary && { summary: cached.summary }),
       ...(cached.lastPromptId && { lastPromptId: cached.lastPromptId }),
+      ...(cached.lastReplyId && { lastReplyId: cached.lastReplyId }),
       ...(cached.progress && { progress: cached.progress }),
       ...(turnResultFiles.has(turnResultName) ? turnError(dir, file.id, cached.lastPromptId) : {}),
       ...(cached.pr && { pr: { ...cached.pr, state: pullRequestState(cached.pr.url) } }),

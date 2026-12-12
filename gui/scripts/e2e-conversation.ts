@@ -31,6 +31,22 @@ const permission={requestId:'approve',toolName:'Bash',input:{command:'bun test'}
 const base={kind:'tool',id:'t',name:'TodoWrite',input:{todos:[{content:'Inspect the conversation renderer',status:'completed'},{content:'Run regression checks',status:'in_progress'},{content:'Verify in Electron',status:'pending'}]},partialJson:'',status:'done',output:'Todos have been modified successfully'};
 window.runChecks=async()=>{
  const results={};
+ {
+ let opened;
+ const dispatch=id=>({...base,id,name:'mcp__personal_coding__coding_dispatch_task',output:JSON.stringify({ok:true,sessionId:id,project:'example'})});
+ const turns=[{role:'assistant',id:'dispatch',streaming:false,blocks:[dispatch('ci'),dispatch('license'),dispatch('price'),{...dispatch('failed'),status:'error'},{kind:'text',text:'三个任务已经分别派发。'}]}];
+ const tasks=status=>h('div',{style:{display:'flex',height:350,width:660}},h(ThemeInjector,{settings:defaultSettings}),h(PersonalThreads,{value:new Map([['ci',{title:'给 remem 和 quotabar 的 CI 加依赖安全扫描',status}],['license',{title:'给 agent-releases 和 video-ai-landscape 补许可证',lastReplyId:'reply'}],['price',{title:'修好 litellm-rs 的模型价格同步'}]])},h(MessageList,{turns,personalMode:true,busy:false,readingWidth:660,onOpenThread:id=>opened=id})));
+ localStorage.setItem('noa-agent.read-reply:license','old');
+ await show(tasks('running'));
+ const row=id=>document.querySelector('[data-personal-thread="'+id+'"]');
+ const running=!row('ci')?.textContent.includes('Running');
+ await show(tasks('waiting'));
+ row('license')?.click();
+ const bubble=document.querySelector('.noa-personal-received');
+ const threadsAboveBubble=!!bubble&&!!row('ci')&&(row('ci').compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_FOLLOWING)!==0;
+ results.personalThreads=!!running&&threadsAboveBubble&&document.querySelectorAll('[data-personal-thread]').length===3&&row('ci').textContent.includes('Needs you')&&row('license').textContent.includes('New reply')&&opened==='license'&&row('price').textContent==='修好 litellm-rs 的模型价格同步';
+ await show(null);
+ }
  const canvas=document.createElement('canvas');canvas.width=180;canvas.height=64;const ctx=canvas.getContext('2d');ctx.fillStyle='#e5ece1';ctx.fillRect(0,0,180,64);ctx.fillStyle='#355d3d';ctx.font='16px system-ui';ctx.fillText('Local image loaded',14,37);const image=canvas.toDataURL();
  await show(h(Markdown,{text:'![Generated preview]('+image+')'}));await pause();
  results.dataImage=!!document.querySelector('img')?.naturalWidth;

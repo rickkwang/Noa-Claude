@@ -1,3 +1,5 @@
+import type { SessionSummary } from "../api"
+import { readStorage, writeStorage } from "../lib/storage"
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
@@ -375,8 +377,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (const segment of segments) {
       if (segment.role !== "assistant") continue
       const live = inFlightPersonalReplies.has(segment.id)
-      const { blocks, receipt } = personalReplyContent(segment, segment.interrupted, live)
-      if (live ? blocks.length === 0 : blocks.length === 0 && !receipt && !segment.error) pending.add(segment.id)
+      const { blocks, receipt, links } = personalReplyContent(segment, segment.interrupted, live)
+      if (!links.size && !blocks.length && (live || (!receipt && !segment.error))) pending.add(segment.id)
     }
     return pending
   }, [segments, personalMode, inFlightPersonalReplies])
@@ -1256,7 +1258,48 @@ function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): Ass
   return segment!
 }
 
+export const PersonalThreads = createContext<ReadonlyMap<string, SessionSummary>>(new Map())
+
+function PersonalThreadLinks({ links, onOpen }: { links: Map<string, string>; onOpen: (id: string) => void }) {
+  const threads = use(PersonalThreads)
+  // A thread first seen here starts as read, so only replies that arrive afterwards count as new.
+  useEffect(() => {
+    for (const id of links.keys()) {
+      const thread = threads.get(id)
+      if (thread && readStorage(`noa-agent.read-reply:${id}`) === null) writeStorage(`noa-agent.read-reply:${id}`, thread.lastReplyId ?? "none")
+    }
+  }, [links, threads])
+  return <div data-personal-source="" className="flex max-w-full flex-col gap-1 ps-2 text-[length:var(--transcript-text-size)]">
+    {[...links].map(([id, fallback]) => {
+      const thread = threads.get(id)
+      const title = thread?.title && !thread.title.startsWith("<personal-agent-dispatch") ? thread.title : fallback
+      const read = readStorage(`noa-agent.read-reply:${id}`)
+      const unread = thread?.lastReplyId && read !== null && read !== thread.lastReplyId
+      const status = thread?.status === "waiting" ? "Needs you" : thread?.error ? "Failed" : unread ? "New reply" : null
+      return <button key={id} data-personal-thread={id} type="button" title={title} onClick={() => onOpen(id)}
+        className="flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-lg px-2 text-start transition-colors hover:bg-[var(--fill-hover)] motion-reduce:transition-none">
+        <svg aria-hidden width="11" height="14" viewBox="0 0 11 14" fill="none" className="shrink-0 translate-y-[5px] text-current opacity-25">
+          <path d="M10 1.25H8.5C4.5 1.25 1.5 4.25 1.5 8.25V12.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+        <svg aria-hidden width="18" height="18" viewBox="0 0 1000 1000" fill="currentColor" className="shrink-0 translate-y-px"><path d="M898 475Q898 552 869 619.5Q840 687 788.5 738.5Q737 790 669.5 819Q602 848 525 848H181Q169 848 161 840.5Q153 833 152 822Q151 811 158 801L264 661Q256 671 257.5 682.5Q259 694 269 701Q268 701 250 684.5Q232 668 210 638Q189 609 170.5 567.5Q152 526 152 475Q152 395 181 327Q210 259 261.5 208.5Q313 158 380.5 130Q448 102 525 102Q602 102 669.5 131Q737 160 788.5 211.5Q840 263 869 330.5Q898 398 898 475ZM839 475Q839 410 815 353Q791 296 747.5 252.5Q704 209 647 185Q590 161 525 161Q460 161 403 184Q346 207 302.5 249.5Q259 292 235 349.5Q211 407 211 475Q211 513 225.5 546Q240 579 258 604Q276 629 290.5 642.5Q305 656 305 656Q315 663 316.5 675Q318 687 310 696L205 836Q212 827 210.5 816Q209 805 201 797Q193 789 181 789H525Q590 789 647 765Q704 741 747.5 697.5Q791 654 815 597Q839 540 839 475Z" /></svg>
+        <span className="truncate">{title}</span>
+        {status && <span className="shrink-0 text-[var(--text-secondary)]">· <span className={status === "New reply" ? "text-[light-dark(#2166ad,#80baff)]" : undefined}>{status}</span></span>}
+      </button>
+    })}
+  </div>
+}
+
 function personalReplyContent(segment: AssistantSegmentData, interrupted?: boolean, live = false) {
+  const links = new Map<string, string>()
+  for (const block of segment.blocks) {
+    if (block.kind !== "tool" || block.status !== "done" || !block.output || !/^mcp__personal_coding__coding_(dispatch_task|send_followup)$/.test(block.name)) continue
+    try {
+      const result = JSON.parse(block.output)
+      if (result?.ok && typeof result.sessionId === "string" && result.sessionId) {
+        links.set(result.sessionId, String(result.title || block.input.prompt || result.project).replace(/\s+/g, " ").slice(0, 80))
+      }
+    } catch { /* Incomplete tool output has no usable thread reference. */ }
+  }
   // Show every completed non-empty text block as its own bubble, both live and after reload.
   const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
   const complete = !interrupted && !segment.incomplete && !segment.error
@@ -1268,7 +1311,7 @@ function personalReplyContent(segment: AssistantSegmentData, interrupted?: boole
   const tool = segment.blocks[lastCall]
   const toolStatus = !live && complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
   const receipt = toolStatus === "done" ? "Done." : toolStatus === "error" ? "The action couldn’t be completed." : undefined
-  return { blocks, receipt, receiptAt: receipt && tool?.kind === "tool" ? tool.sentAt : undefined }
+  return { blocks, links, receipt: links.size && toolStatus === "done" ? undefined : receipt, receiptAt: receipt && tool?.kind === "tool" ? tool.sentAt : undefined }
 }
 
 function personalTimeDividers(segments: Segment[], hasOlderMessages: boolean, pendingReplies: ReadonlySet<string>) {
@@ -1452,9 +1495,10 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, paceN
   onOpenThread?: (id: string) => void
   onRemember?: (text: string) => void
 }) {
-  const { blocks, receipt } = personalReplyContent(segment, interrupted, live)
-  const references = useMemo(() => personalReplyReferences(segment.blocks), [segment.blocks])
+  const { blocks, receipt, links } = personalReplyContent(segment, interrupted, live)
+  const references = useMemo(() => personalReplyReferences(segment.blocks).filter(ref => !links.size || ref.label !== "Coding"), [segment.blocks, links.size])
   const items: ReactNode[] = []
+  if (links.size && onOpenThread) items.push(<PersonalThreadLinks key="threads" links={links} onOpen={onOpenThread} />)
   let messages: string[] = []
   let usedHeader = false
   // The source sits right under the first bubble, aligned with its text.

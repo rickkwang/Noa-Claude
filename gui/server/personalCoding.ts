@@ -81,7 +81,9 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
   const threads = readDispatchedThreads()
   const tracked = threads.get(info.sessionId)
   if (!tracked) return
-  const title = listSessions(tracked.cwd).find((s) => s.id === info.sessionId)?.title || "Coding thread"
+  // A thread with no title yet is named by its dispatch envelope, which is not meant to be shown.
+  const found = listSessions(tracked.cwd).find((s) => s.id === info.sessionId)?.title
+  const title = found && !found.startsWith("<personal-agent-dispatch") ? found : "Coding thread"
   if (event === "waiting") {
     if (!info.waitingKinds.length) return
     const waitKey = info.waitingKinds.join(",")
