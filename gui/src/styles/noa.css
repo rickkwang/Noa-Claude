@@ -2169,7 +2169,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--personal-received-fill);
   font-size: var(--text-caption);
   line-height: 1.3;
