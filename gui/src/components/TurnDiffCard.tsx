@@ -1,9 +1,10 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react"
 import { formatPatch, parsePatch } from "diff"
 import type { TurnDiff, TurnDiffActionResult, TurnDiffFile } from "../agent/protocol"
-import { ChevronDown, ChevronRight, ChevronUp, PixelIcon, RotateCcw, X } from "../lib/icons"
+import { RotateCcw, X } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { VectorIcon } from "./VectorIcon"
+import { FileGlyph } from "./WorkspaceFiles"
 import CodeView from "./CodeView"
 import { OutputContext } from "./Markdown"
 
@@ -115,42 +116,43 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
     else onOpen(file?.path)
   }
   const { confirm, dialog } = useConfirm()
-  const single = diff.files.length === 1
-  const shown = expanded ? diff.files : diff.files.slice(0, 3)
-  const hidden = diff.files.length - shown.length
-  const title = single ? `Edited ${basename(diff.files[0]!.path)}` : `Edited ${diff.files.length} files`
+  const file = diff.files.length === 1 ? diff.files[0] : undefined
+  const previewLimit = diff.files.length === 4 ? 4 : 3
+  const extraFiles = diff.files.length - previewLimit
+  const shown = expanded ? diff.files : diff.files.slice(0, previewLimit)
+  const nameCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const { path } of diff.files) {
+      const name = basename(path)
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+    }
+    return counts
+  }, [diff.files])
   const action = diff.reverted ? "reapply" : "undo"
   const canAct = onAction !== undefined && diff.turnIndex !== undefined && diff.undoable !== false
 
   return (
     <div className="noa-turn-diff-card">
       <div className="noa-turn-diff-headrow">
-        <button
-          type="button"
-          className="noa-turn-diff-header group/turn-diff"
-          onClick={event => open(event, single ? diff.files[0] : undefined)}
-          onMouseEnter={event => showPreview(single ? diff.files[0] : undefined, event.currentTarget, 800)}
-          onMouseLeave={event => leavePreview(event.relatedTarget)}
-          onFocus={event => showPreview(single ? diff.files[0] : undefined, event.currentTarget)}
-          onBlur={event => leavePreview(event.relatedTarget)}
-          aria-label={`${title}. View changes`}
-        >
-          <span className="noa-turn-diff-icon"><CardIcon /></span>
-          <span className="noa-turn-diff-heading">
-            <span className="truncate text-[length:var(--font-text-md-size)] font-medium text-[var(--text-primary)]">{title}</span>
-            <span className="noa-turn-diff-default">
-              <Stats file={diff} />
-            </span>
-            <span className="noa-turn-diff-hover">
-              View changes
-              <ChevronRight size={12} aria-hidden="true" />
-            </span>
-          </span>
-        </button>
+        {file ? (
+          <button type="button" className="noa-turn-diff-header noa-turn-diff-control"
+            onClick={event => open(event, file)}
+            onMouseEnter={event => showPreview(file, event.currentTarget, 800)}
+            onMouseLeave={event => leavePreview(event.relatedTarget)}
+            onFocus={event => showPreview(file, event.currentTarget)}
+            onBlur={event => leavePreview(event.relatedTarget)}
+            aria-label={`${file.path}. View changes`} title={file.path}>
+            <span className="noa-turn-diff-file-glyph"><FileGlyph name={file.path} /></span>
+            <span className="truncate">{basename(file.path)}</span>
+            <RowStats file={file} />
+          </button>
+        ) : (
+          <span className="noa-turn-diff-title truncate">Edited {diff.files.length} files</span>
+        )}
         {canAct && (
           <button
             type="button"
-            className="noa-turn-diff-action"
+            className="noa-turn-diff-action noa-turn-diff-control"
             disabled={pending}
             onClick={async () => {
               if (await confirm({
@@ -168,34 +170,40 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
             title={action === "undo" ? "Undo" : "Reapply"}
           >
             {action === "reapply" ? "Reapply" : "Undo"}
-            {pending ? <RotateCcw size={12} aria-hidden="true" className="animate-spin" /> : <VectorIcon name={action} size={12} />}
+            {pending && <RotateCcw size={12} aria-hidden="true" className="animate-spin" />}
           </button>
         )}
-        <button type="button" className="noa-turn-diff-view" onClick={() => onOpen(single ? diff.files[0]!.path : undefined)}>View changes</button>
       </div>
-      {!single && (
-        <div className="noa-turn-diff-list">
-          {shown.map((file) => (
-            <button key={file.path} type="button" className="noa-turn-diff-row" onClick={event => open(event, file)} title={file.path}
-              onMouseEnter={event => showPreview(file, event.currentTarget, 800)} onMouseLeave={event => leavePreview(event.relatedTarget)}
-              onFocus={event => showPreview(file, event.currentTarget)} onBlur={event => leavePreview(event.relatedTarget)}>
-              <MiddlePath path={file.path} />
-              <RowStats file={file} />
-            </button>
-          ))}
-          {hidden > 0 && (
-            <button type="button" className="noa-turn-diff-more" onClick={() => setExpanded(true)} aria-expanded="false">
-              Show {hidden} more file{hidden === 1 ? "" : "s"}
-              <ChevronDown size={12} aria-hidden="true" />
-            </button>
-          )}
-          {expanded && diff.files.length > 3 && (
-            <button type="button" className="noa-turn-diff-more" onClick={() => setExpanded(false)} aria-expanded="true">
-              Collapse files
-              <ChevronUp size={12} aria-hidden="true" />
-            </button>
-          )}
-        </div>
+      {!file && (
+        <>
+          <div className="noa-turn-diff-list">
+            {shown.map((file) => {
+              const name = basename(file.path)
+              const folder = (nameCounts.get(name) ?? 0) > 1 ? file.path.slice(0, file.path.lastIndexOf("/")) || "." : null
+              return (
+                <button key={file.path} type="button" className="noa-turn-diff-row noa-turn-diff-control" onClick={event => open(event, file)} title={file.path}
+                  onMouseEnter={event => showPreview(file, event.currentTarget, 800)} onMouseLeave={event => leavePreview(event.relatedTarget)}
+                  onFocus={event => showPreview(file, event.currentTarget)} onBlur={event => leavePreview(event.relatedTarget)}>
+                  <span className="noa-turn-diff-file-glyph"><FileGlyph name={name} /></span>
+                  <span className="noa-turn-diff-file-label">
+                    <span className="truncate">{name}</span>
+                    {folder && <span className="noa-turn-diff-folder truncate">{folder}</span>}
+                  </span>
+                  <RowStats file={file} />
+                </button>
+              )
+            })}
+            {extraFiles > 0 && (
+              <button type="button" className="noa-turn-diff-more noa-turn-diff-control" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
+                {expanded ? "Show less" : `Show ${extraFiles} more`}
+              </button>
+            )}
+          </div>
+          <button type="button" className="noa-turn-diff-view noa-turn-diff-control" onClick={event => open(event)}>
+            <span>View changes</span>
+            <Stats file={diff} />
+          </button>
+        </>
       )}
       {diff.truncated && <p className="noa-turn-diff-note">Diff too large to preview</p>}
       {diff.undoable === false && <p className="noa-turn-diff-note">{diff.restoredByRewind ? "A rewind restored these files to how they were before this turn." : "Undo is unavailable when a turn changes multiple source folders."}</p>}
@@ -210,18 +218,6 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
       </div>}
       {dialog}
     </div>
-  )
-}
-
-// Codex's square-plus-minus glyph (24px monochrome); the card uses it instead of a file-diff document.
-function CardIcon() {
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <PixelIcon name="square-plus-minus" size={24} box={24} />
-      <path d="M14.5 15.25C14.9142 15.25 15.25 15.5858 15.25 16C15.25 16.4142 14.9142 16.75 14.5 16.75H9.5C9.08579 16.75 8.75 16.4142 8.75 16C8.75 15.5858 9.08579 15.25 9.5 15.25H14.5Z" fill="currentColor" />
-      <path d="M12 6.75C12.4142 6.75 12.75 7.08579 12.75 7.5V9.25H14.5C14.9142 9.25 15.25 9.58579 15.25 10C15.25 10.4142 14.9142 10.75 14.5 10.75H12.75V12.5C12.75 12.9142 12.4142 13.25 12 13.25C11.5858 13.25 11.25 12.9142 11.25 12.5V10.75H9.5C9.08579 10.75 8.75 10.4142 8.75 10C8.75 9.58579 9.08579 9.25 9.5 9.25H11.25V7.5C11.25 7.08579 11.5858 6.75 12 6.75Z" fill="currentColor" />
-      <path d="M17.2002 3.25C19.1607 3.25011 20.7499 4.83935 20.75 6.7998V17.2002C20.7499 19.1607 19.1607 20.7499 17.2002 20.75H6.7998C4.83935 20.7499 3.25011 19.1607 3.25 17.2002V6.7998C3.25011 4.83935 4.83935 3.25011 6.7998 3.25H17.2002ZM6.7998 4.75C5.66778 4.75011 4.75011 5.66778 4.75 6.7998V17.2002C4.75011 18.3322 5.66778 19.2499 6.7998 19.25H17.2002C18.3322 19.2499 19.2499 18.3322 19.25 17.2002V6.7998C19.2499 5.66778 18.3322 4.75011 17.2002 4.75H6.7998Z" fillRule="evenodd" clipRule="evenodd" fill="currentColor" />
-    </svg>
   )
 }
 

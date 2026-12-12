@@ -122,6 +122,17 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     root.style.setProperty('--diff-added', semanticColors.diffAdded);
     root.style.setProperty('--diff-removed', semanticColors.diffRemoved);
     root.style.setProperty('--skill-color', semanticColors.skill);
+    const cardTheme = isDark ? settings.appearance.darkChromeTheme : settings.appearance.lightChromeTheme;
+    const usesReferenceCardInk = usesNeutralSidebarInk && !cardTheme?.surface && atDefaultContrast;
+    const cardInk = {
+      primary: usesReferenceCardInk ? (isDark ? '#FFFFFFED' : '#000000E6') : '',
+      secondary: usesReferenceCardInk ? (isDark ? '#FFFFFF91' : '#0009') : '',
+      border: usesReferenceCardInk ? (isDark ? '#FFFFFF0A' : '#00000014') : '',
+      hover: usesReferenceCardInk ? (isDark ? '#FFFFFF13' : '#0000000D') : '',
+      added: usesReferenceCardInk && !cardTheme?.semanticColors?.diffAdded ? (isDark ? '#32D74B' : '#006C10') : '',
+      removed: usesReferenceCardInk && !cardTheme?.semanticColors?.diffRemoved ? (isDark ? '#F49090' : '#A42528') : '',
+    };
+    for (const [role, ink] of Object.entries(cardInk)) root.style.setProperty(`--turn-card-${role}`, ink);
 
     const codeTheme = resolveCodeTheme(resolveCodeThemeId(settings.appearance, isDark), variant);
     root.dataset.codeTheme = codeTheme.id;

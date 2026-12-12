@@ -442,7 +442,7 @@ window.runLifecycleChecks = async () => {
   checks.completedChildStops = !scope("finished-child").querySelector(".noa-shimmer,.noa-status-running") && finished.turns.every((turn: any) => !turn.streaming)
   checks.backgroundContinues = background.status === "running" && !!scope("background").querySelector('[data-subagent-state="running"]')
   const buttons = Array.from(scope("diff-card").querySelectorAll("button"))
-  const view = buttons.find(b => b.textContent === "View changes")
+  const view = scope("diff-card").querySelector<HTMLButtonElement>(".noa-turn-diff-view")
   checks.completedDiffActionVisible = !!view && getComputedStyle(view).display !== "none" && scope("diff-card").querySelectorAll(".noa-turn-diff-row").length === 3
   view?.click(); checks.viewChangesOpens = opened === "all"
   ;(scope("diff-card").querySelectorAll(".noa-turn-diff-row")[1] as HTMLElement)?.click(); checks.diffFileOpens = opened === diff.files[1].path
@@ -493,20 +493,20 @@ window.runVisualChecks = async () => {
   const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
   const toolAddedEl = Array.from(document.querySelectorAll('[data-case="visual-tools"] span')).find(el => /^\+\d+$/.test(el.textContent ?? ""))!
   const colors = { page: style("body").backgroundColor, text: style("body").color, regex: style('[data-case="visual-code"] .hljs-regexp').color, fileRegex: style('[data-case="visual-file"] .hljs-regexp').color, toolAdded: getComputedStyle(toolAddedEl).color, cardAdded: style('[data-case="visual-diff"] .is-added').color }
-  const cardSize = { title: style(".noa-turn-diff-heading > span").fontSize, total: style(".noa-turn-diff-header .noa-turn-diff-stats").fontSize, row: style(".noa-turn-diff-row").fontSize, rowStats: style(".noa-turn-diff-row .noa-turn-diff-stats").fontSize, iconWidth: style(".noa-turn-diff-icon").width, headerHeight: document.querySelector(".noa-turn-diff-headrow")!.getBoundingClientRect().height }
+  const cardSize = { title: style(".noa-turn-diff-title").fontSize, total: style(".noa-turn-diff-view .noa-turn-diff-stats").fontSize, row: style(".noa-turn-diff-row").fontSize, rowStats: style(".noa-turn-diff-row .noa-turn-diff-stats").fontSize, iconWidth: style(".noa-turn-diff-file-glyph").width, headerHeight: document.querySelector(".noa-turn-diff-headrow")!.getBoundingClientRect().height }
   const diagram = document.querySelector('[data-case="visual-diagram"] svg .node rect')
   window.visualMetrics = { theme: visualTheme, colors, cardSize, diagramFill: diagram ? getComputedStyle(diagram).fill : null }
   return {
-    narrowDiffWithoutUndo: (() => { const card = document.querySelector('[data-case="diff-without-undo"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return title.clientWidth >= 100 && view.getBoundingClientRect().top >= title.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
-    wideDiffSingleRow: (() => { const card = document.querySelector('[data-case="diff-wide"] .noa-turn-diff-card')!; const header = card.querySelector<HTMLElement>(".noa-turn-diff-header")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return view.getBoundingClientRect().top < header.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
-    pendingDiffTitleReadable: (() => { const card = document.querySelector<HTMLElement>('[data-case="diff-pending"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!; const passed = [321, 360, 400, 440, 441, 460].every(width => { card.parentElement!.style.width = `${width}px`; return title.clientWidth >= 100 }); card.parentElement!.style.width = "321px"; return passed })(),
+    narrowDiffFooterFits: (() => { const card = document.querySelector('[data-case="diff-without-undo"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-title")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return title.clientWidth >= Math.min(100, title.scrollWidth) && view.getBoundingClientRect().top >= title.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
+    wideDiffFooterBelowFiles: (() => { const card = document.querySelector('[data-case="diff-wide"] .noa-turn-diff-card')!; const list = card.querySelector<HTMLElement>(".noa-turn-diff-list")!; const view = card.querySelector<HTMLElement>(".noa-turn-diff-view")!; return view.getBoundingClientRect().top >= list.getBoundingClientRect().bottom && view.getBoundingClientRect().right <= card.getBoundingClientRect().right })(),
+    pendingDiffTitleReadable: (() => { const card = document.querySelector<HTMLElement>('[data-case="diff-pending"] .noa-turn-diff-card')!; const title = card.querySelector<HTMLElement>(".noa-turn-diff-title")!; const passed = [321, 360, 400, 440, 441, 460].every(width => { card.parentElement!.style.width = `${width}px`; return title.clientWidth >= Math.min(100, title.scrollWidth) }); card.parentElement!.style.width = "321px"; return passed })(),
     codeBorder: style('[data-case="visual-code"] .noa-code-block').borderTopWidth === "0px" && style('[data-case="visual-code"] .noa-code-block').backgroundColor !== "rgba(0, 0, 0, 0)",
-    diffHairline: style('[data-case="visual-diff"] .noa-turn-diff-card').boxShadow.includes("0.5px") && style('[data-case="visual-diff"] .noa-turn-diff-card').borderTopWidth === "0px",
+    diffHairline: style('[data-case="visual-diff"] .noa-turn-diff-card').boxShadow.endsWith("1px inset") && style('[data-case="visual-diff"] .noa-turn-diff-card').borderTopWidth === "0px",
     themeSurface: colors.page === (visualTheme === "dark" ? "rgb(45, 45, 43)" : "rgb(249, 249, 247)"),
     themeText: colors.text === (visualTheme === "dark" ? "rgb(249, 249, 247)" : "rgb(45, 45, 43)"),
-    diffTotalTypography: parseFloat(cardSize.total) === parseFloat(cardSize.title) - 1,
-    diffRowTypography: cardSize.rowStats === cardSize.row,
-    toolStatsTheme: colors.toolAdded === colors.cardAdded,
+    diffTotalTypography: parseFloat(cardSize.total) < parseFloat(cardSize.title),
+    diffRowTypography: cardSize.rowStats === cardSize.total && parseFloat(cardSize.rowStats) < parseFloat(cardSize.row),
+    toolStatsTheme: colors.cardAdded === (visualTheme === "dark" ? "rgb(50, 215, 75)" : "rgb(0, 108, 16)") && colors.toolAdded !== colors.cardAdded,
     regexTheme: colors.regex === "rgb(0, 200, 83)" && colors.fileRegex === colors.regex,
     externalLinkTheme: style('[data-case="visual-prose"] a').color === "rgb(204, 125, 94)",
     formulaAndTable: !!document.querySelector('[data-case="visual-prose"] .katex') && !!document.querySelector('[data-case="visual-prose"] table'),
@@ -589,7 +589,7 @@ window.inspectAppBoundary = async () => {
   const reachable = activity.getAttribute("aria-selected") === "true" && activity.getBoundingClientRect().right <= tabsAfter.right + 1
   tablist.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))
   await new Promise(requestAnimationFrame)
-  const checks = { conversationMinimumWidth: scroller.getBoundingClientRect().width >= 352, diffTitleReadable: header.querySelector<HTMLElement>(".noa-turn-diff-heading > span")!.clientWidth >= 100, panelTabScrollbarHidden: getComputedStyle(tablist).overflowX === "hidden" || getComputedStyle(tablist).scrollbarWidth === "none", panelTabKeyboardReachable: reachable, panelTabsClearOfToggle: tabs.right <= toggle.left - 7, horizontalContentContained: scroller.scrollWidth <= scroller.clientWidth + 1, diffAboveComposer: card.bottom <= footer.top + 33, answerAboveComposer: response.bottom <= footer.top + 33, composerInsideWindow: input.bottom <= innerHeight && input.left >= 0 && input.right <= innerWidth, controlsInsideCard: Array.from(header.querySelectorAll("button")).every(button => button.getBoundingClientRect().right <= card.right + 1), shellInsideWindow: shell.width <= innerWidth && shell.height <= innerHeight }
+  const checks = { conversationMinimumWidth: scroller.getBoundingClientRect().width >= 352, diffTitleReadable: (() => { const title = header.querySelector<HTMLElement>(".noa-turn-diff-title, .noa-turn-diff-header > .truncate")!; return title.clientWidth >= Math.min(100, title.scrollWidth) })(), panelTabScrollbarHidden: getComputedStyle(tablist).overflowX === "hidden" || getComputedStyle(tablist).scrollbarWidth === "none", panelTabKeyboardReachable: reachable, panelTabsClearOfToggle: tabs.right <= toggle.left - 7, horizontalContentContained: scroller.scrollWidth <= scroller.clientWidth + 1, diffAboveComposer: card.bottom <= footer.top + 33, answerAboveComposer: response.bottom <= footer.top + 33, composerInsideWindow: input.bottom <= innerHeight && input.left >= 0 && input.right <= innerWidth, controlsInsideCard: Array.from(document.querySelectorAll(".noa-turn-diff-card button")).every(button => button.getBoundingClientRect().right <= card.right + 1), shellInsideWindow: shell.width <= innerWidth && shell.height <= innerHeight }
   return { width: innerWidth, theme: visualTheme, checks, pass: Object.values(checks).every(Boolean), sizes: { contentWidth: scroller.clientWidth, contentScrollWidth: scroller.scrollWidth, footerTop: footer.top, cardBottom: card.bottom, responseBottom: response.bottom } }
 }
 
@@ -692,11 +692,11 @@ window.runTurnDiffChecks = async () => {
   const row = () => document.querySelector<HTMLButtonElement>(".noa-turn-diff-row")!
   const expectedAdded = visualTheme === "dark" ? "rgb(64, 201, 119)" : "rgb(0, 162, 64)"
   const expectedRemoved = visualTheme === "dark" ? "rgb(250, 66, 62)" : "rgb(186, 38, 35)"
-  checks.diffAbsolutelyColors = getComputedStyle(document.querySelector(".noa-turn-diff-card .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-turn-diff-card .is-removed")!).color === expectedRemoved
+  checks.transcriptCardInk = getComputedStyle(document.querySelector(".noa-turn-diff-card .is-added")!).color === (visualTheme === "dark" ? "rgb(50, 215, 75)" : "rgb(0, 108, 16)") && getComputedStyle(document.querySelector(".noa-turn-diff-card .is-removed")!).color === (visualTheme === "dark" ? "rgb(244, 144, 144)" : "rgb(164, 37, 40)")
   await show(<LiveDiffSummary diff={diff} onOpen={() => {}} />)
-  checks.diffLiveColorsMatchCard = getComputedStyle(document.querySelector(".noa-live-diff .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-live-diff .is-removed")!).color === expectedRemoved
+  checks.liveDiffColorsUnchanged = getComputedStyle(document.querySelector(".noa-live-diff .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-live-diff .is-removed")!).color === expectedRemoved
   await show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme } }} /><div style={{ height: 400 }}><TurnReview diff={diff} focusPath="src/a.ts" focusKey={1} /></div></>)
-  checks.reviewStatsMatchCard = getComputedStyle(document.querySelector(".noa-turn-review .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-turn-review .is-removed")!).color === expectedRemoved
+  checks.reviewDiffColorsUnchanged = getComputedStyle(document.querySelector(".noa-turn-review .is-added")!).color === expectedAdded && getComputedStyle(document.querySelector(".noa-turn-review .is-removed")!).color === expectedRemoved
   await mount()
   row().click()
   checks.diffNormalClickReviews = reviewed === "src/a.ts" && opened === ""
@@ -742,6 +742,22 @@ window.runTurnDiffChecks = async () => {
   card.style.width = "280px"
   await new Promise(requestAnimationFrame)
   checks.diffNarrowLayout = document.querySelector(".noa-turn-diff-view")!.getBoundingClientRect().right <= card.getBoundingClientRect().right
+  const four = { ...diff, files: [...diff.files, { path: "src/c.ts", additions: 1, deletions: 0 }, { path: "src/d.ts", additions: 1, deletions: 0 }] }
+  await mount(four)
+  checks.diffFourFilesStayVisible = document.querySelectorAll(".noa-turn-diff-row").length === 4 && !document.querySelector(".noa-turn-diff-more")
+  await mount({ ...four, reverted: true, files: [...four.files, { path: "lib/a.ts", additions: 1, deletions: 0 }] })
+  const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(element => element.textContent?.trim() === label)!
+  document.querySelector<HTMLButtonElement>(".noa-turn-diff-view")!.click()
+  checks.diffViewChangesOpensAll = reviewed === "all"
+  button("Show 2 more").click()
+  checks.diffExpandRetainsAllFiles = await wait(() => document.querySelectorAll(".noa-turn-diff-row").length === 5)
+  checks.diffDuplicateNamesKeepFolders = Array.from(document.querySelectorAll(".noa-turn-diff-folder")).map(node => node.textContent).join(",") === "src,lib"
+  button("Show less").click()
+  checks.diffCollapseRestoresPreview = await wait(() => document.querySelectorAll(".noa-turn-diff-row").length === 3)
+  button("Reapply").click()
+  checks.diffReapplyStillConfirms = await wait(() => !!document.querySelector('[role="dialog"]')) && action === "undo"
+  button("Reapply changes").click()
+  checks.diffReapplyAfterConfirm = await wait(() => action === "reapply")
   await show(null)
   await mount({ ...diff, files: [{ ...diff.files[0], path: "a.ts", patchPath: "src/a.ts" }] })
   focusEl(document.querySelector<HTMLButtonElement>(".noa-turn-diff-header")!)
@@ -753,32 +769,30 @@ window.runTurnDiffChecks = async () => {
 }
 
 window.prepareTurnDiffHighlightCheck = async () => {
-  await show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme, contrast: { light: 60, dark: 60 } } }} /><div style={{ width: 736, margin: "24px auto" }}><TurnDiffCard diff={{ files: ["gui/tests/fixtures/conversation-remaining.tsx", "gui/src/components/TurnDiffCard.tsx", "gui/src/styles/noa.css"].map(path => ({ path, additions: 1, deletions: 1 })), additions: 3, deletions: 3, turnIndex: 0 }} onOpen={() => {}} onAction={() => {}} /></div></>)
-  const header = document.querySelector(".noa-turn-diff-headrow")!.getBoundingClientRect()
-  return { x: Math.floor(header.left + header.width / 2), y: Math.floor(header.top + header.height / 2) }
-}
-window.turnDiffHighlightState = () => {
-  const card = document.querySelector(".noa-turn-diff-card")!, header = document.querySelector(".noa-turn-diff-headrow")!, row = document.querySelector(".noa-turn-diff-row")!
-  return { card: getComputedStyle(card).backgroundColor, stroke: getComputedStyle(card).boxShadow, radius: getComputedStyle(card).borderRadius, corner: getComputedStyle(card).cornerShape, row: getComputedStyle(row).backgroundColor, hover: getComputedStyle(header, "::before").backgroundColor, hoverRadius: getComputedStyle(header, "::before").borderRadius, hovered: header.matches(":hover") }
+  await show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme } }} /><div style={{ width: 736, margin: "24px auto" }}><TurnDiffCard diff={{ files: ["gui/tests/fixtures/conversation-remaining.tsx", "gui/src/components/TurnDiffCard.tsx", "gui/src/styles/noa.css"].map(path => ({ path, additions: 1, deletions: 1 })), additions: 3, deletions: 3, turnIndex: 0 }} onOpen={() => {}} onAction={() => {}} /></div></>)
+  const row = document.querySelector(".noa-turn-diff-row")!.getBoundingClientRect()
+  return { x: Math.floor(row.left + row.width / 2), y: Math.floor(row.top + row.height / 2) }
 }
 window.checkTurnDiffHighlight = (hovered: boolean) => {
-  // Values from the installed Codex Absolutely theme generator at contrast 45 and its card CSS.
-  const dark = visualTheme === "dark"
-  const probe = document.createElement("div")
-  document.body.append(probe)
-  const color = (value: string) => { probe.style.backgroundColor = value; return getComputedStyle(probe).backgroundColor }
-  const actual = window.turnDiffHighlightState()
+  const css = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+  const card = document.querySelector(".noa-turn-diff-card")!
+  const head = card.querySelector(".noa-turn-diff-headrow")!
+  const row = card.querySelector(".noa-turn-diff-row")!
+  const list = card.querySelector(".noa-turn-diff-list")!
+  const footer = card.querySelector(".noa-turn-diff-view")!
+  const total = footer.querySelector(".noa-turn-diff-stats")!
+  const transparent = "rgba(0, 0, 0, 0)"
   const checks = {
-    cardSurface: actual.card === color(`color-mix(in oklab, ${dark ? "rgb(60,60,58)" : "rgb(250,250,248)"} 50%, transparent)`),
-    fileRowSurface: actual.row === color(`color-mix(in oklab, ${dark ? "#2d2d2b" : "#f9f9f7"} 70%, transparent)`),
-    headerHighlight: actual.hovered === hovered && actual.hover === (hovered ? color(`color-mix(in oklab, ${dark ? "rgba(249,249,247,.068)" : "rgba(45,45,43,.053)"} 30%, transparent)`) : "rgba(0, 0, 0, 0)"),
-    cardStroke: actual.stroke === `${dark ? "rgba(249, 249, 247, 0.137)" : "rgba(45, 45, 43, 0.118)"} 0px 0px 0px 0.5px`,
-    continuousCorners: actual.radius === (CSS.supports("corner-shape", "superellipse(1.5)") ? "12.5px" : "10px") && actual.corner === (CSS.supports("corner-shape", "superellipse(1.5)") ? "superellipse(1.5)" : "round"),
-    squareHeaderHighlight: actual.hoverRadius === "0px",
-    matchingControls: [".noa-turn-diff-view", ".noa-turn-diff-action"].every(selector => { const style = getComputedStyle(document.querySelector(selector)!); return style.borderTopLeftRadius === actual.radius && style.cornerShape === actual.corner }),
-    sharedInkAndBorders: getComputedStyle(document.querySelector(".noa-turn-diff-row .noa-middle-path-dir")!).color === color(dark ? "rgba(249,249,247,.677)" : "rgba(45,45,43,.695)") && getComputedStyle(document.querySelector(".noa-turn-diff-list")!).borderTopColor === color(dark ? "rgba(249,249,247,.071)" : "rgba(45,45,43,.078)"),
-    contentAboveHighlight: Number(getComputedStyle(document.querySelector(".noa-turn-diff-header")!).zIndex) > (Number(getComputedStyle(document.querySelector(".noa-turn-diff-headrow")!, "::before").zIndex) || 0),
+    flatSurface: getComputedStyle(card).backgroundColor === transparent && getComputedStyle(head).backgroundColor === transparent,
+    rowHighlight: row.matches(":hover") === hovered && (getComputedStyle(row).backgroundColor !== transparent) === hovered,
+    thinRoundedBorder: getComputedStyle(card).boxShadow.endsWith("1px inset") && getComputedStyle(card).borderRadius === "12px",
+    compactRows: head.getBoundingClientRect().height === 28 && row.getBoundingClientRect().height === 28,
+    usesMeasuredInsets: (() => { const left = card.getBoundingClientRect().left; return Math.abs(head.querySelector(".noa-turn-diff-title")!.getBoundingClientRect().left - left - 18) < 0.5 && Math.abs(row.querySelector(".noa-turn-diff-file-label")!.getBoundingClientRect().left - left - 42) < 0.5 && Math.abs(card.getBoundingClientRect().height - 156) < 0.5 })(),
+    typography: css(".noa-turn-diff-title").fontSize === "14px" && css(".noa-turn-diff-title").lineHeight === "20px" && css(".noa-turn-diff-row .noa-turn-diff-stats").fontSize === "13px",
+    textOnlyHeader: !head.querySelector("svg") && !head.querySelector(".noa-turn-diff-stats"),
+    viewAndTotalsBelowFiles: footer.getBoundingClientRect().top >= list.getBoundingClientRect().bottom && total.getBoundingClientRect().width > 0,
+    footerAlignedWithHeading: Math.abs(footer.querySelector("span")!.getBoundingClientRect().left - head.querySelector(".noa-turn-diff-title")!.getBoundingClientRect().left) < 0.5,
+    visibleGhostControls: [".noa-turn-diff-view", ".noa-turn-diff-action"].every(selector => css(selector).borderTopWidth === "0px" && document.querySelector(selector)!.getBoundingClientRect().height >= 28),
   }
-  probe.remove()
   return Object.fromEntries(Object.entries(checks).map(([key, value]) => [`${hovered ? "hover" : "rest"}${key}`, value]))
 }

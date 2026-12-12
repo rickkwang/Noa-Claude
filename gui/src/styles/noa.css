@@ -1776,52 +1776,41 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-scroll-bottom { position: absolute; bottom: calc(var(--composer-overlay, 0px) - 8px); left: 50%; z-index: 30; display: flex; width: 32px; height: 32px; translate: -50% 0; align-items: center; justify-content: center; border: 1px solid var(--border-default); border-radius: 999px; background: var(--surface-page, #F9F9F7) padding-box; color: var(--sidebar-text-muted); transition: opacity 200ms ease, color 120ms; }
 .noa-scroll-bottom:hover { color: var(--text-primary); }
 .noa-scroll-bottom[data-show="false"] { opacity: 0; pointer-events: none; }
-/* Per-turn diff card: header + up to three file rows. */
-/* Absolutely at contrast 45, matching the local Codex theme generator's control, hover and stroke tokens. */
-.noa-turn-diff-card, .noa-turn-diff-notice, .noa-live-diff, .noa-turn-review { --turn-diff-elevated: var(--bg-card, rgb(250,250,248)); --turn-diff-under: var(--bg-secondary, #F1F1EF); --turn-diff-fill: var(--fill-hover, rgba(45,45,43,.053)); --turn-diff-stroke: var(--border-strong, rgba(45,45,43,.117)); --turn-diff-border: var(--border-default, rgba(45,45,43,.078)); --turn-diff-secondary: var(--text-secondary, rgba(45,45,43,.695)); --turn-diff-focus: var(--accent-color, #CC7D5E); --turn-diff-radius: 10px; --turn-diff-corner: round; --turn-diff-added: var(--diff-added, #00C853); --turn-diff-removed: var(--diff-removed, #FF5F38); }
-[data-theme="dark"] .noa-turn-diff-card, [data-theme="dark"] .noa-turn-diff-notice, [data-theme="dark"] .noa-live-diff { --turn-diff-elevated: color-mix(in srgb, var(--bg-primary, #2D2D2B) 90%, var(--text-primary, #F9F9F7) 10%); --turn-diff-under: var(--bg-card, #272725); --turn-diff-fill: var(--fill-hover, rgba(249,249,247,.068)); --turn-diff-stroke: var(--border-strong, rgba(249,249,247,.137)); --turn-diff-border: var(--border-default, rgba(249,249,247,.071)); --turn-diff-secondary: var(--text-secondary, rgba(249,249,247,.677)); --turn-diff-focus: var(--accent-color, rgba(221,169,149,.727)); }
+/* Completed edit cards and their shared diff palette defaults. */
+.noa-turn-diff-card, .noa-turn-diff-notice, .noa-live-diff, .noa-turn-review { --turn-diff-elevated: var(--bg-card, rgb(250,250,248)); --turn-diff-fill: var(--fill-hover, rgba(45,45,43,.053)); --turn-diff-border: var(--border-default, rgba(45,45,43,.078)); --turn-diff-secondary: var(--text-secondary, rgba(45,45,43,.695)); --turn-diff-focus: var(--accent-color, #CC7D5E); --turn-diff-radius: 10px; --turn-diff-corner: round; --turn-diff-added: var(--diff-added, #00C853); --turn-diff-removed: var(--diff-removed, #FF5F38); }
+[data-theme="dark"] .noa-turn-diff-card, [data-theme="dark"] .noa-turn-diff-notice, [data-theme="dark"] .noa-live-diff { --turn-diff-elevated: color-mix(in srgb, var(--bg-primary, #2D2D2B) 90%, var(--text-primary, #F9F9F7) 10%); --turn-diff-fill: var(--fill-hover, rgba(249,249,247,.068)); --turn-diff-border: var(--border-default, rgba(249,249,247,.071)); --turn-diff-secondary: var(--text-secondary, rgba(249,249,247,.677)); --turn-diff-focus: var(--accent-color, rgba(221,169,149,.727)); }
 @supports (corner-shape: superellipse(1.5)) {
   .noa-turn-diff-card, .noa-turn-diff-notice { --turn-diff-radius: 12.5px; --turn-diff-corner: superellipse(1.5); }
 }
-.noa-turn-diff-card { --text-secondary: var(--turn-diff-secondary); --sidebar-text-muted: var(--turn-diff-secondary); --divider-subtle: var(--turn-diff-border); --border-default: var(--turn-diff-border); container-type: inline-size; margin-top: 2px; overflow: hidden; border-radius: var(--turn-diff-radius); corner-shape: var(--turn-diff-corner); background: color-mix(in oklab, var(--turn-diff-elevated) 50%, transparent); box-shadow: 0 0 0 .5px var(--turn-diff-stroke); font-family: var(--font-ui); font-size: var(--font-text-md-size); }
+.noa-turn-diff-card { margin-top: 6px; padding: 6px 12px; overflow: hidden; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--turn-card-border, var(--turn-diff-border)); font-family: var(--font-ui); font-size: var(--text-body); line-height: calc(var(--text-body) + 6px); color: var(--turn-card-primary, var(--text-primary)); }
 .noa-turn-diff-preview, .noa-turn-diff-notice { background: var(--turn-diff-elevated); }
 .noa-turn-diff-preview .noa-code-view, .noa-turn-review .noa-code-view { --diff-add-base: var(--turn-diff-added); --diff-del-base: var(--turn-diff-removed); }
 .noa-live-diff { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; align-self: center; padding: 2px 6px; border-radius: 6px; color: var(--sidebar-text-muted); font-size: var(--text-caption); }
 .noa-live-diff:hover { color: var(--text-primary); background: var(--turn-diff-fill); }
-.noa-turn-diff-headrow { position: relative; display: flex; align-items: center; gap: 8px; padding-right: 12px; }
-.noa-turn-diff-icon { display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; flex-shrink: 0; border-radius: var(--turn-diff-radius); corner-shape: var(--turn-diff-corner); background: color-mix(in oklab, var(--turn-diff-under) 92%, transparent); color: var(--text-secondary); }
-.noa-turn-diff-heading { display: flex; min-width: 0; flex: 1; flex-direction: column; }
-.noa-turn-diff-view { flex-shrink: 0; min-height: 28px; padding: 3px 9px; border: 1px solid var(--border-default); border-radius: var(--turn-diff-radius); corner-shape: var(--turn-diff-corner); font-size: var(--text-caption); color: var(--text-primary); white-space: nowrap; }
-.noa-turn-diff-view:hover { background: var(--turn-diff-fill); }
-.noa-turn-diff-header { position: relative; z-index: 1; display: flex; min-width: 0; flex: 1; min-height: 64px; align-items: center; gap: 10px; padding: 12px; text-align: left; }
+.noa-turn-diff-headrow { display: flex; min-height: 28px; align-items: center; gap: 8px; padding-inline: 6px; }
+.noa-turn-diff-title { flex: 1; min-width: 0; }
+.noa-turn-diff-control { display: flex; min-height: 28px; min-width: 0; align-items: center; gap: 8px; padding-block: 2px; border-radius: 6px; text-align: start; }
+.noa-turn-diff-control:hover:not(:disabled) { background: var(--turn-card-hover, var(--turn-diff-fill)); }
 .noa-turn-diff-card button:focus-visible { outline: 2px solid var(--turn-diff-focus); outline-offset: -2px; }
-.noa-turn-diff-header:focus-visible, .noa-turn-diff-row:focus-visible, .noa-turn-diff-more:focus-visible { border-radius: 0; }
-.noa-turn-diff-action { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 28px; padding: 0 8px; border-radius: var(--turn-diff-radius); corner-shape: var(--turn-diff-corner); font-size: var(--text-caption); color: var(--text-primary); white-space: nowrap; }
-.noa-turn-diff-action:hover:not(:disabled) { background: var(--turn-diff-fill); color: var(--text-primary); }
+.noa-turn-diff-header { flex: 1; }
+.noa-turn-diff-file-glyph { display: grid; place-items: center; width: 16px; flex: 0 0 16px; color: var(--turn-card-secondary, var(--turn-diff-secondary)); }
+.noa-turn-diff-file-glyph > svg { width: 16px; height: 16px; }
+.noa-turn-diff-action { flex-shrink: 0; margin-inline-start: auto; color: var(--turn-card-secondary, var(--turn-diff-secondary)); white-space: nowrap; }
+.noa-turn-diff-action:hover:not(:disabled) { color: var(--turn-card-primary, var(--text-primary)); }
 .noa-turn-diff-action:disabled { opacity: .5; cursor: default; }
-@container (max-width: 440px) {
-  .noa-turn-diff-headrow { flex-wrap: wrap; gap: 0 8px; padding-bottom: 12px; }
-  .noa-turn-diff-header { flex-basis: 100%; }
-  .noa-turn-diff-action, .noa-turn-diff-header + .noa-turn-diff-view { margin-left: auto; }
-}
-/* The outer card clips the square header fill; its join with the file list stays straight. */
-.noa-turn-diff-headrow::before { content: ""; position: absolute; inset: 0; border-radius: 0; pointer-events: none; }
-.noa-turn-diff-headrow:hover::before { background: color-mix(in oklab, var(--turn-diff-fill) 30%, transparent); }
-.noa-turn-diff-action, .noa-turn-diff-view { position: relative; }
-.noa-turn-diff-default { display: inline-flex; flex-shrink: 0; font-size: var(--text-chat-sm); }
-.noa-turn-diff-hover { display: none; flex-shrink: 0; font-size: var(--text-chat-sm); align-items: center; gap: 2px; color: var(--text-secondary); }
-.noa-turn-diff-headrow:hover .noa-turn-diff-default,
-.noa-turn-diff-headrow:focus-within .noa-turn-diff-default { display: none; }
-.noa-turn-diff-headrow:hover .noa-turn-diff-hover,
-.noa-turn-diff-headrow:focus-within .noa-turn-diff-hover { display: inline-flex; }
-.noa-turn-diff-list { display: flex; flex-direction: column; border-top: 1px solid var(--divider-subtle); }
-.noa-turn-diff-row { display: flex; width: 100%; min-width: 0; min-height: 36px; align-items: center; gap: 8px; padding: 4px 12px; text-align: left; color: var(--text-primary); background: color-mix(in oklab, var(--surface-page) 70%, transparent); }
-.noa-turn-diff-row:hover { background: color-mix(in oklab, var(--turn-diff-fill) 60%, transparent); }
-.noa-turn-diff-row .noa-middle-path { flex: 1; }
-.noa-turn-diff-more { display: flex; width: 100%; min-height: 36px; align-items: center; gap: 8px; padding: 4px 12px; color: var(--text-primary); font-size: var(--font-text-md-size); }
-.noa-turn-diff-more:hover { color: var(--text-primary); background: color-mix(in oklab, var(--turn-diff-fill) 30%, transparent); }
+.noa-turn-diff-list { display: flex; flex-direction: column; margin-top: 4px; }
+.noa-turn-diff-row, .noa-turn-diff-more, .noa-turn-diff-view { width: calc(100% + 12px); margin-inline: -6px; padding-inline: 12px; }
+.noa-turn-diff-file-label { display: flex; min-width: 0; flex: 1; align-items: baseline; gap: 6px; }
+.noa-turn-diff-file-label > :first-child { flex-shrink: 0; max-width: 100%; }
+.noa-turn-diff-folder, .noa-turn-diff-more, .noa-turn-diff-control > .noa-turn-diff-note { color: var(--turn-card-secondary, var(--turn-diff-secondary)); }
+.noa-turn-diff-more { padding-inline-start: 36px; }
+.noa-turn-diff-control > .noa-turn-diff-stats { font-size: calc(var(--text-body) - 1px); line-height: calc(var(--text-body) + 3px); }
+.noa-turn-diff-card .noa-turn-diff-control > .noa-turn-diff-stats .is-added { color: var(--turn-card-added, var(--turn-diff-added)); font-weight: 500; }
+.noa-turn-diff-card .noa-turn-diff-control > .noa-turn-diff-stats .is-removed { color: var(--turn-card-removed, var(--turn-diff-removed)); }
+.noa-turn-diff-control > .noa-turn-diff-stats:has(.noa-turn-diff-note) { max-width: 50%; flex-wrap: wrap; justify-content: flex-end; text-align: right; }
 .noa-turn-diff-note { font-size: var(--text-caption); color: var(--sidebar-text-muted); }
-.noa-turn-diff-card > .noa-turn-diff-note { margin: 0; padding: 4px 10px 6px; border-top: 1px solid var(--divider-subtle); }
+.noa-turn-diff-card > .noa-turn-diff-note { margin: 4px 0 0; padding: 4px; }
+
 .noa-turn-review-files { max-height: 40%; overflow-y: auto; scrollbar-gutter: stable; border-bottom: 1px solid var(--divider-subtle); }
 .noa-turn-review-row { display: flex; width: 100%; min-width: 0; min-height: 30px; align-items: center; gap: 8px; padding: 3px 10px; text-align: left; color: var(--text-primary); }
 .noa-turn-review-row:hover { background: var(--fill-hover); }
