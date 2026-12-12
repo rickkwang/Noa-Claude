@@ -60,8 +60,8 @@ import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
+import { SchedulePage } from "./components/SchedulePage"
 const CustomizePage = lazy(() => import("./components/CustomizePage").then((m) => ({ default: m.CustomizePage })))
-const SchedulePage = lazy(() => import("./components/SchedulePage").then((m) => ({ default: m.SchedulePage })))
 const SearchDialog = lazy(() => import("./components/SearchDialog").then((m) => ({ default: m.SearchDialog })))
 import { SessionActions, RewindDialog, type RewindPreview } from "./components/SessionActions"
 import { SessionTitle } from "./components/SessionTitle"
@@ -1830,7 +1830,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         data-files-only={filesOnlyPanel || undefined}
         data-flush={outerRightOpen ? undefined : true}
         inert={!outerRightOpen || customizeOpen ? true : undefined}
-        className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${customizeOpen || splitActive && !columnProfile ? "hidden" : ""} ${animate}`}
+        className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${splitActive && !columnProfile ? "hidden" : customizeOpen ? "invisible pointer-events-none" : ""} ${animate}`}
         // No-drag and above the titlebar, so the tab row can sit level with the panel toggle.
         style={
           {
@@ -1842,7 +1842,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       >
         {!splitActive && (
           <div className={columnLayer(!columnProfile)} style={{ width: rightTarget }}>
-            <HoldWhileResizing held={moving}>
+            <HoldWhileResizing held={moving || customizeOpen}>
               <RightPanel
                 shortcuts={settings.shortcuts}
                 state={state}
@@ -1887,7 +1887,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               open={profileOpen}
               covered={customizeOpen}
               refreshKey={refreshTick}
-              avatar={<AgentAvatar {...avatar} visible={profileOpen} />}
+              avatar={<AgentAvatar {...avatar} visible={profileOpen && !customizeOpen} />}
               agentName={personalAgentName}
               onClose={() => setProfile(undefined)}
               onEditAvatar={() => { setSettingsPage("personal"); setSettingsOpen(true) }}
@@ -2146,7 +2146,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           >
             {draggingFiles && <FileDropOverlay />}
             {hasTurns ? (
-              <HoldWhileResizing held={moving}>
+              <HoldWhileResizing held={moving || customizeOpen}>
                 <PersonalThreads value={threadsById}>
                 <MessageList
                   key={session.key}
@@ -2643,22 +2643,22 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
             <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
               <ErrorBoundary title="This page couldn't render" resetKey={page}>
-                <Suspense fallback={null}>
-                  {page === "schedule" ? (
-                    <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
-                  ) : (
-                  <CustomizePage
-                    skills={state.commands.filter((command) => command.type === "prompt")}
-                    mcpServers={state.mcpServers}
-                    mcpAction={state.mcpAction}
-                    mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
-                    onChangeMcp={changeMcp}
-                    onReloadCommands={() => reloadCommands(true)}
-                    onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
-                    onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
-                  />
-                  )}
-                </Suspense>
+                {page === "schedule" ? (
+                  <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
+                ) : (
+                  <Suspense fallback={null}>
+                    <CustomizePage
+                      skills={state.commands.filter((command) => command.type === "prompt")}
+                      mcpServers={state.mcpServers}
+                      mcpAction={state.mcpAction}
+                      mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
+                      onChangeMcp={changeMcp}
+                      onReloadCommands={() => reloadCommands(true)}
+                      onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
+                      onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
+                    />
+                  </Suspense>
+                )}
               </ErrorBoundary>
             </div>
           </div>

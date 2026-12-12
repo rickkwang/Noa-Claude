@@ -323,10 +323,40 @@ export interface PersonalActivity {
 
 export const fetchPersonalActivity = () => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity")
 export const PROACTIVE_TASK_ID = "personal-proactive-check-in"
-export const fetchSchedules = () => apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks")
+let cachedSchedules: ScheduledTask[] | undefined
+let schedulesInFlight: Promise<ScheduledTask[]> | undefined
+let schedulesVersion = 0
+
+export const getCachedSchedules = () => cachedSchedules
+
+export const fetchSchedules = () => {
+  if (!schedulesInFlight) {
+    const version = schedulesVersion
+    const request = apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks")
+      .then((list) => {
+        if (version === schedulesVersion) cachedSchedules = list
+        return list
+      })
+      .finally(() => {
+        if (schedulesInFlight === request) schedulesInFlight = undefined
+      })
+    schedulesInFlight = request
+  }
+  return schedulesInFlight
+}
+
+export const prefetchSchedules = () => {
+  void fetchSchedules().catch(() => {})
+}
 
 // Resolves to the updated list, or throws with the bridge's message.
-export const scheduleAction = (request: ScheduleRequest) => apiFetch<ScheduledTask[]>("/api/schedule", jsonInit(request))
+export const scheduleAction = (request: ScheduleRequest) =>
+  apiFetch<ScheduledTask[]>("/api/schedule", jsonInit(request)).then((list) => {
+    schedulesVersion += 1
+    schedulesInFlight = undefined
+    cachedSchedules = list
+    return list
+  })
 
 // Starts a task: a run of a scheduled task now, or a chat in which Claude sets one up from the request.
 // Resolves to the new task's folder and id.

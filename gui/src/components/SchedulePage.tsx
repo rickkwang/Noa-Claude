@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react"
-import { fetchSchedules, scheduleAction, startScheduleTask, type ProjectInfo, type ScheduleFrequency, type ScheduleRun, type ScheduledTask } from "../api"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { fetchSchedules, getCachedSchedules, scheduleAction, startScheduleTask, type ProjectInfo, type ScheduleFrequency, type ScheduleRun, type ScheduledTask } from "../api"
 import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Filter, Folder, MessageCircle, MoreHorizontal, Search, Settings } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "./PopupMenu"
@@ -133,9 +133,13 @@ const fieldHint = "text-caption leading-4 text-[var(--sidebar-text-muted)]"
 const fieldLabel = "text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]"
 const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", at: tomorrowAtNine(), match: "", mode: "acceptEdits", model: "" })
 
+function sameSchedules(a: ScheduledTask[] | undefined, b: ScheduledTask[]): boolean {
+  return a !== undefined && a.length === b.length && JSON.stringify(a) === JSON.stringify(b)
+}
+
 export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: ProjectInfo[]; activeCwd: string; onOpenTask: (cwd: string, id: string) => void }) {
   const { confirm, dialog } = useConfirm()
-  const [tasks, setTasks] = useState<ScheduledTask[]>()
+  const [tasks, setTasks] = useState<ScheduledTask[] | undefined>(() => getCachedSchedules())
   const [error, setError] = useState<string>()
   const [filter, setFilter] = useState("")
   const [draft, setDraft] = useState<Draft>()
@@ -146,15 +150,18 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const [status, setStatus] = useState<Status>("all")
   const [sort, setSort] = useState<Sort>("name")
   const [compose, setCompose] = useState<{ request: string; cwd: string }>()
-  const usable = projects.filter((project) => !project.missing)
+  const usable = useMemo(() => projects.filter((project) => !project.missing), [projects])
   const projectName = (cwd: string) => scheduleProject(projects, cwd)
 
-  const refresh = useCallback(() => fetchSchedules().then((list) => { setTasks(list); return list }, (e: Error) => { setError(e.message); return undefined }), [])
+  const applyTasks = useCallback((list: ScheduledTask[]) => {
+    setTasks((prev) => sameSchedules(prev, list) ? prev : list)
+  }, [])
+  const refresh = useCallback(() => fetchSchedules().then((list) => { applyTasks(list); return list }, (e: Error) => { setError(e.message); return undefined }), [applyTasks])
   useEffect(() => {
     let cancelled = false
     const poll = () => {
       void fetchSchedules().then(
-        (list) => { if (!cancelled) setTasks(list) },
+        (list) => { if (!cancelled) applyTasks(list) },
         (e: Error) => { if (!cancelled) setError(e.message) },
       )
     }
@@ -163,7 +170,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     const timer = setInterval(onVisible, 5_000)
     document.addEventListener("visibilitychange", onVisible)
     return () => { cancelled = true; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible) }
-  }, [])
+  }, [applyTasks])
 
   const mutate = async (work: Promise<ScheduledTask[]>) => {
     setError(undefined)
@@ -234,6 +241,13 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     }
     setSaving(false)
   }
+
+  const shown = useMemo(() => (tasks ?? [])
+    .filter((task) => `${task.name} ${task.prompt}`.toLowerCase().includes(filter.trim().toLowerCase()))
+    .filter((task) => status === "all" || (status === "on" ? task.enabled && task.frequency.kind !== "manual" : !task.enabled))
+    .sort((a, b) => sort === "next" ? (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) : sort === "last" ? (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0) : 0),
+    [tasks, filter, status, sort],
+  )
 
   if (compose) {
     const close = () => { setCompose(undefined); setError(undefined) }
@@ -331,10 +345,6 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     )
   }
 
-  const shown = (tasks ?? [])
-    .filter((task) => `${task.name} ${task.prompt}`.toLowerCase().includes(filter.trim().toLowerCase()))
-    .filter((task) => status === "all" || (status === "on" ? task.enabled && task.frequency.kind !== "manual" : !task.enabled))
-    .sort((a, b) => sort === "next" ? (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) : sort === "last" ? (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0) : 0)
   const open = (kind: "new" | "filter" | "sort") => (e: React.MouseEvent) => setHeaderMenu({ kind, anchor: anchorBelow(e.currentTarget), trigger: e.currentTarget })
   return (
     <>

@@ -17,7 +17,7 @@ import { useSessionHoverCard } from "./SessionHoverCard"
 import { Collapsible } from "./Collapsible"
 import { loadEditors, revealLabel, type Editor } from "./FileMenu"
 import { prefetchSessionHistory } from "../agent/historyCache"
-import { projectSessions, type ProjectInfo, type SessionSummary } from "../api"
+import { prefetchSchedules, projectSessions, type ProjectInfo, type SessionSummary } from "../api"
 import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
@@ -620,6 +620,8 @@ function SidebarView({
           <button
             type="button"
             aria-current={scheduleOpen ? "page" : undefined}
+            onPointerEnter={prefetchSchedules}
+            onFocus={prefetchSchedules}
             onClick={onSchedule}
             data-sidebar-nav-row
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${scheduleOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
