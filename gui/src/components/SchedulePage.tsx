@@ -15,7 +15,7 @@ const MODES: [string, string, string][] = [
   ["plan", "Plan mode", "Reads and plans only. Makes no changes."],
 ]
 
-interface Draft { id?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; at: string; match: string; mode: string; model: string }
+interface Draft { id?: string; revision?: string; name: string; prompt: string; cwd: string; kind: Kind; time: string; weekday: number; cron: string; at: string; match: string; mode: string; model: string }
 
 function toFrequency(draft: Draft): ScheduleFrequency {
   switch (draft.kind) {
@@ -30,7 +30,7 @@ function toFrequency(draft: Draft): ScheduleFrequency {
 
 function fromTask(task: ScheduledTask): Draft {
   const f = task.frequency
-  return { id: task.id, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, model: task.model ?? "", kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "", at: f.kind === "once" ? f.at : tomorrowAtNine(), match: f.kind === "mail" ? f.match : "" }
+  return { id: task.id, revision: task.revision, name: task.name, prompt: task.prompt, cwd: task.cwd, mode: task.mode, model: task.model ?? "", kind: f.kind, time: "time" in f ? f.time : "09:00", weekday: f.kind === "weekly" ? f.weekday : 1, cron: f.kind === "cron" ? f.cron : "", at: f.kind === "once" ? f.at : tomorrowAtNine(), match: f.kind === "mail" ? f.match : "" }
 }
 
 // A local "YYYY-MM-DDTHH:MM" for the date-time field's starting value.
@@ -149,7 +149,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const usable = projects.filter((project) => !project.missing)
   const projectName = (cwd: string) => scheduleProject(projects, cwd)
 
-  const refresh = useCallback(() => fetchSchedules().then(setTasks, (e: Error) => setError(e.message)), [])
+  const refresh = useCallback(() => fetchSchedules().then((list) => { setTasks(list); return list }, (e: Error) => { setError(e.message); return undefined }), [])
   useEffect(() => {
     let cancelled = false
     const poll = () => {
@@ -167,7 +167,11 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
 
   const mutate = async (work: Promise<ScheduledTask[]>) => {
     setError(undefined)
-    try { setTasks(await work); return true } catch (e) { setError((e as Error).message); return false }
+    try { setTasks(await work); return true } catch (e) {
+      setError((e as Error).message)
+      await refresh()
+      return false
+    }
   }
   const run = async (task: ScheduledTask) => {
     setError(undefined)
@@ -182,7 +186,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   }
   const defaultCwd = usable.find((p) => p.path === activeCwd)?.path ?? usable[0]?.path ?? activeCwd
   const remove = async (task: ScheduledTask) => {
-    if (await confirm({ title: `Delete “${task.name}”?`, description: "Tasks this scheduled task already started are kept.", confirmLabel: "Delete", danger: true })) await mutate(scheduleAction({ action: "delete", id: task.id }))
+    if (await confirm({ title: `Delete “${task.name}”?`, description: "Tasks this scheduled task already started are kept.", confirmLabel: "Delete", danger: true })) await mutate(scheduleAction({ action: "delete", id: task.id, expectedRevision: task.revision }))
   }
   const confirmPast = (at: string) => confirm({
     title: "Run this task now?",
@@ -193,18 +197,42 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     const f = task.frequency
     const runIfPast = enabled && f.kind === "once" && Date.parse(f.at) <= Date.now()
     if (runIfPast && !await confirmPast(f.at)) return
-    await mutate(scheduleAction({ action: "update", id: task.id, enabled, runIfPast }))
+    await mutate(scheduleAction({ action: "update", id: task.id, expectedRevision: task.revision, enabled, runIfPast }))
   }
-  const save = async () => {
+  const save = async (latest = tasks): Promise<void> => {
     if (!draft) return
-    const previous = tasks?.find(task => task.id === draft.id)
+    const previous = latest?.find(task => task.id === draft.id)
     const runIfPast = draft.kind === "once" && Date.parse(draft.at) <= Date.now() && previous?.enabled !== false
       && (previous?.frequency.kind !== "once" || previous.frequency.at !== draft.at)
+    // The task can change while the form is open: a one-time run turns it off, or a chat edits it.
+    if (previous && previous.revision !== draft.revision && !await confirm({
+      title: "This task changed while you were editing",
+      description: (
+        <>
+          <p className="m-0">Saving replaces the version below with yours. The task stays {previous.enabled ? "on" : "off"}.</p>
+          <p className="m-0 mt-2 font-medium">{previous.name} · {previous.summary}</p>
+          <p className="m-0 mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap break-words">{previous.prompt}</p>
+        </>
+      ),
+      confirmLabel: "Save mine",
+    })) return
     if (runIfPast && !await confirmPast(draft.at)) return
     setSaving(true)
-    const ok = await mutate(scheduleAction({ runIfPast, action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode, model: draft.model.trim() || undefined }))
+    setError(undefined)
+    const expectedRevision = previous?.revision ?? draft.revision
+    try {
+      setTasks(await scheduleAction({ runIfPast, expectedRevision, action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode, model: draft.model.trim() || undefined }))
+      setDraft(undefined)
+    } catch (e) {
+      const list = await refresh()
+      const current = list?.find(task => task.id === draft.id)
+      if (current && current.revision !== expectedRevision) {
+        setSaving(false)
+        return save(list)
+      }
+      setError((e as Error).message)
+    }
     setSaving(false)
-    if (ok) setDraft(undefined)
   }
 
   if (compose) {
@@ -296,7 +324,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
         {error && <p role="alert" className="m-0 text-chat-sm text-[var(--text-danger)]">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" className={`${primaryButton} !bg-transparent !text-[var(--text-primary)] border-[var(--border-default)]`} onClick={() => { setDraft(undefined); setError(undefined) }}>Cancel</button>
-          <button type="button" className={primaryButton} disabled={saving || !draft.prompt.trim() || !draft.cwd} onClick={save}>{draft.id ? "Save" : "Create"}</button>
+          <button type="button" className={primaryButton} disabled={saving || !draft.prompt.trim() || !draft.cwd} onClick={() => save()}>{draft.id ? "Save" : "Create"}</button>
         </div>
         {dialog}
       </>
@@ -449,7 +477,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           entries={[
             { label: "Run now", onSelect: () => run(menu.task) },
             { label: "Edit", onSelect: () => setDraft(fromTask(menu.task)) },
-            { label: "Duplicate", onSelect: () => { mutate(scheduleAction({ action: "duplicate", id: menu.task.id })) } },
+            { label: "Duplicate", onSelect: () => { mutate(scheduleAction({ action: "duplicate", id: menu.task.id, expectedRevision: menu.task.revision })) } },
             { kind: "separator" },
             { label: "Delete", danger: true, onSelect: () => remove(menu.task) },
           ]}

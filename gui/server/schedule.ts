@@ -2,6 +2,7 @@
 // store, not in a project's .noa/scheduled_tasks.json, because that file is fired by any CLI session open in
 // the project and a task in both places would run twice. The bridge fires them while it runs.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
@@ -58,6 +59,7 @@ interface ScheduleTask {
 }
 
 export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "allowedSites" | "checkInSnapshot"> {
+  revision: string
   runs?: ScheduleRun[]
   cron: string
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
@@ -190,11 +192,18 @@ function summaryOf(frequency: Frequency, cron: string): string {
   return cron === "* * * * *" ? "Every minute" : cronToHuman(cron)
 }
 
+// Bind confirmations to the configuration the user can see, independent of run history, polling and sites
+// allowed during a run.
+function scheduleRevision(task: ScheduleTask): string {
+  const { id, name, prompt, cwd, frequency, mode, model, enabled } = task
+  return createHash("sha256").update(JSON.stringify({ id, name, prompt, cwd, frequency, mode, model, enabled })).digest("hex")
+}
+
 function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
   const { mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
-  return { ...shown, runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
+  return { ...shown, revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
 export function listSchedules(): ScheduleView[] {
@@ -697,7 +706,7 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
           model: target.model,
           ...(typeof args.enabled === "boolean" ? { enabled: args.enabled } : {}),
         }
-    const result = await scheduleAction(payload, true)
+    const result = await scheduleAction({ ...payload, expectedRevision: requested.revision }, true)
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const updated = (result.body as ScheduleView[]).find((t) => t.id === target.id)
     // The user hears about a stop they did not approve from the bridge, not from the model's own wording.
@@ -707,7 +716,7 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
   if (approve && name === "delete_scheduled_task") {
     const target = findPersonalTask(args)
     await approveChange(approve, name, "Delete this scheduled task?", { name: target.name, id: target.id, content: target.prompt })
-    const result = await scheduleAction({ action: "delete", id: target.id }, true)
+    const result = await scheduleAction({ action: "delete", id: target.id, expectedRevision: target.revision }, true)
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     return `Deleted “${target.name}”.`
   }
@@ -762,7 +771,7 @@ const PROACTIVE_PROMPT = `Proactive check-in. Nobody asked a question: look for 
 4. Do not act on anything: don't create or change events, reminders, notes, mail, messages or scheduled tasks, and don't turn this check-in off. Suggest instead.
 5. Don't search the web or open pages: mail and messages come from outside, and nothing from them should end up in a query.`
 
-type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown; runIfPast?: unknown }
+type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown; runIfPast?: unknown; expectedRevision?: unknown }
 
 const scheduleError = (error: string, status = 400) => ({ status, body: { error } })
 
@@ -794,7 +803,8 @@ export async function scheduleAction(raw: unknown, personalOnly = false): Promis
     try {
       return withScheduleLock(() => {
         const tasks = readStore()
-        if (tasks.some((t) => t.id === PROACTIVE_TASK_ID)) return editSchedule({ action: "update", id: PROACTIVE_TASK_ID, enabled }, false)
+        const existing = tasks.find((t) => t.id === PROACTIVE_TASK_ID)
+        if (existing) return editSchedule({ action: "update", id: PROACTIVE_TASK_ID, enabled, expectedRevision: scheduleRevision(existing) }, false)
         if (enabled) writeStore([...tasks, { id: PROACTIVE_TASK_ID, name: "Proactive check-in", prompt: PROACTIVE_PROMPT, cwd: personalDir(), frequency: { kind: "cron", cron: "0 9-21/3 * * *" }, mode: "acceptEdits", enabled, createdAt: Date.now() }])
         return { status: 200, body: listSchedules() }
       })
@@ -811,25 +821,30 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     return fail("This Personal scheduled task couldn’t be found.", 404)
   if (!existing && (body.action === "delete" || body.action === "update" || body.action === "duplicate"))
     return fail("This scheduled task couldn’t be found.", 404)
+  if (existing && body.expectedRevision !== scheduleRevision(existing))
+    return fail("This task has changed. Review the latest schedule before trying again.", 409)
+  if (body.runIfPast === true && (body.frequency ?? existing?.frequency)?.kind !== "once")
+    return fail("Run once requires a one-time schedule.", 409)
   if (body.action === "delete") {
     writeStore(tasks.filter((t) => t !== existing))
     return { status: 200, body: listSchedules() }
   }
   // Only an explicit scheduling change can opt into an immediate run. Existing overdue tasks still catch up.
-  const activationError = (frequency: Frequency) => {
-    if (frequency.kind === "once" && Date.parse(frequency.at) <= Date.now() && body.runIfPast !== true)
+  const activationError = (frequency: Frequency | undefined, activating = true) => {
+    const problem = frequencyError(frequency)
+    if (problem) return problem
+    if (activating && frequency?.kind === "once" && Date.parse(frequency.at) <= Date.now() && body.runIfPast !== true)
       return "That time has passed. Choose a future time or confirm an immediate run."
-    return frequencyError(frequency)
   }
   if (body.action === "duplicate") {
-    const problem = activationError(existing!.frequency)
-    if (problem && existing!.enabled) return fail(problem)
+    const problem = activationError(existing!.frequency, existing!.enabled)
+    if (problem) return fail(problem)
     let name = `${existing!.name} copy`
     while (tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())) name += " copy"
     writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined, runs: undefined, mailSeen: undefined }])
     return { status: 200, body: listSchedules() }
   }
-  if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled", "runIfPast"].includes(key))) {
+  if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled", "runIfPast", "expectedRevision"].includes(key))) {
     if (typeof body.enabled !== "boolean") return fail("Expected enabled")
     if (body.enabled && !existing!.enabled) {
       const problem = activationError(existing!.frequency)
@@ -854,8 +869,10 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     for (let n = 2; tasks.some((t) => t.id !== existing?.id && t.name.toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`
   }
   if (typeof body.cwd !== "string" || !allowedFolder(resolve(body.cwd))) return fail("Choose one of your projects")
-  const activating = !existing || ((body.enabled ?? existing.enabled) && (!existing.enabled || existing.frequency.kind !== "once" || body.frequency?.kind !== "once" || existing.frequency.at !== body.frequency.at))
-  const problem = activating && body.frequency ? activationError(body.frequency) : frequencyError(body.frequency)
+  const unchangedOnce = existing?.frequency.kind === "once" && body.frequency?.kind === "once" && existing.frequency.at === body.frequency.at
+  const enabled = typeof body.enabled === "boolean" ? body.enabled : undefined
+  const activating = !existing || ((enabled ?? existing.enabled) && !(existing.enabled && unchangedOnce))
+  const problem = activationError(body.frequency, activating)
   if (problem) return fail(problem)
   if (body.frequency!.kind === "mail" && !isPersonalCwd(resolve(body.cwd))) return fail("Mail triggers are only available in Personal.")
   if (tasks.some((t) => t.id !== existing?.id && t.name.toLowerCase() === name.toLowerCase())) return fail(`A scheduled task named “${name}” already exists.`)
@@ -865,7 +882,6 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     const eventKinds = ["once", "mail"]
     const changedSchedule = cronOf(existing.frequency) !== cronOf(fields.frequency)
       || ((eventKinds.includes(existing.frequency.kind) || eventKinds.includes(fields.frequency.kind)) && JSON.stringify(existing.frequency) !== JSON.stringify(fields.frequency))
-    const enabled = typeof body.enabled === "boolean" ? body.enabled : undefined
     const restartClock = changedSchedule || (enabled === true && !existing.enabled)
     writeStore(tasks.map((t) => (t === existing ? {
       ...t, ...fields, lastError: undefined,

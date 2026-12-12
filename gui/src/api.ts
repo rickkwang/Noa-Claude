@@ -284,6 +284,7 @@ export interface ScheduleRun {
 }
 
 export interface ScheduledTask {
+  revision: string
   id: string
   name: string
   prompt: string
@@ -305,9 +306,9 @@ export interface ScheduledTask {
 }
 
 export type ScheduleRequest =
-  | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string; runIfPast?: boolean }
-  | { action: "update"; id: string; enabled: boolean; runIfPast?: boolean }
-  | { action: "delete" | "duplicate"; id: string }
+  | { action: "create" | "update"; id?: string; expectedRevision?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string; runIfPast?: boolean }
+  | { action: "update"; id: string; expectedRevision: string; enabled: boolean; runIfPast?: boolean }
+  | { action: "delete" | "duplicate"; id: string; expectedRevision: string }
   // Turns the built-in Proactive check-in on or off, creating it the first time.
   | { action: "proactive"; enabled: boolean }
 

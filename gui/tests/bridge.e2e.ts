@@ -463,7 +463,7 @@ try {
   background.send({ type: "control_response", response: { subtype: "success", request_id: backgroundCard().message.request_id, response: { behavior: "deny", message: "No" } } })
   await wait(async () => (await backgroundState()) !== "waiting", "the denied background run finishes")
   background.socket.close()
-  await scheduleAction({ action: "delete", id: backgroundTask.id })
+  await scheduleAction({ action: "delete", id: backgroundTask.id, expectedRevision: backgroundTask.revision })
   const cleared = await (await fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "remove-schedule-action", name: "update_scheduled_task" }) })).json() as any
   assert.deepEqual(cleared.scheduleActions, [])
   scheduled.socket.close()
@@ -481,7 +481,7 @@ try {
   }
   const readOnlyRun = await runInBackground("GUI_PERSONAL_BASH_READ", "Background read")
   assert.equal(await readOnlyRun.state(), "succeeded", "A read-only command runs in the background with commands allowed")
-  await scheduleAction({ action: "delete", id: readOnlyRun.task.id })
+  await scheduleAction({ action: "delete", id: readOnlyRun.task.id, expectedRevision: readOnlyRun.task.revision })
   const touchRun = await runInBackground("GUI_PERSONAL_BASH_BACKGROUND", "Background touch")
   assert.equal(await touchRun.state(), "waiting", "A command that changes files still asks in the background")
   const briefingFor = async (sessionId: string) => ((await (await fetch(`${base}/api/personal/updates`)).json()) as { updates: any[] }).updates.filter((u) => u.sessionId === sessionId)
@@ -493,14 +493,14 @@ try {
   await wait(async () => (await touchRun.state()) !== "waiting", "the denied background command finishes")
   await wait(async () => (await briefingFor(touchRun.started.sessionId)).every((u) => !u.waiting || u.resolved === true), "the Briefings notice resolves once the run stops waiting")
   touchChat.socket.close()
-  await scheduleAction({ action: "delete", id: touchRun.task.id })
+  await scheduleAction({ action: "delete", id: touchRun.task.id, expectedRevision: touchRun.task.revision })
   assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false)
   await setCommands("ask")
   const twiceRun = await runInBackground("GUI_SEND_TWICE", "Twice")
   await wait(async () => (await twiceRun.state()) === "succeeded", "the double-send run finishes")
   assert.deepEqual((await briefingFor(twiceRun.started.sessionId)).map((u) => u.message), ["Twice briefing"], "a scheduled run posts at most one Briefings message")
   assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("already posted to Briefings")), "the second send is refused back to the model")
-  await scheduleAction({ action: "delete", id: twiceRun.task.id })
+  await scheduleAction({ action: "delete", id: twiceRun.task.id, expectedRevision: twiceRun.task.revision })
   console.log("PASS waiting Briefings notices resolve when the run stops waiting, and a scheduled run posts at most one message")
 
   // A stand-in desktop shell answers the Personal browser's host calls.
@@ -718,11 +718,43 @@ try {
   const pad = (n: number) => String(n).padStart(2, "0")
   const past = new Date(Date.now() - 60_000)
   const at = `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}T${pad(past.getHours())}:${pad(past.getMinutes())}`
-  const onceTasks = await scheduleAction({ action: "create", name: "Once fixture", prompt: "GUI_ONCE_RUN", cwd: personal.cwd, frequency: { kind: "once", at }, runIfPast: true })
+  const onceRequest = { action: "create", name: "Once fixture", prompt: "GUI_ONCE_RUN", cwd: personal.cwd, frequency: { kind: "once", at } }
+  const refusedSchedule = async (request: object, status = 400) => {
+    const response = await fetch(`${base}/api/schedule`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) })
+    assert.equal(response.status, status, await response.text())
+  }
+  await refusedSchedule(onceRequest)
+  await refusedSchedule({ ...onceRequest, frequency: { kind: "cron", cron: "0 9 31 2 *" } })
+  const leap = await scheduleAction({ ...onceRequest, name: "Leap fixture", frequency: { kind: "cron", cron: "0 9 29 2 *" } })
+  const leapTask = leap.find((task: any) => task.name === "Leap fixture")
+  assert.equal(new Date(leapTask.nextRunAt).getDate(), 29)
+  await scheduleAction({ action: "delete", id: leapTask.id, expectedRevision: leapTask.revision })
+  const onceTasks = await scheduleAction({ ...onceRequest, runIfPast: true })
   const onceId = onceTasks.find((task: any) => task.name === "Once fixture").id
   const onceTask = async () => (await (await fetch(`${base}/api/schedule`)).json() as any[]).find(task => task.id === onceId)
   await wait(async () => (await onceTask()).runs?.[0]?.state === "succeeded", "a due one-time task fires on the next tick", 45000)
   assert.equal((await onceTask()).enabled, false, "A one-time task turns off after it fires")
+  const confirmed = await onceTask()
+  await refusedSchedule({ action: "update", id: onceId, enabled: true, expectedRevision: confirmed.revision })
+  await refusedSchedule({ action: "delete", id: onceId }, 409)
+  assert.equal(confirmed.enabled, false)
+  const revised = await scheduleAction({ ...onceRequest, action: "update", id: onceId, frequency: { kind: "daily", time: "09:00" }, expectedRevision: confirmed.revision })
+  const current = revised.find((task: any) => task.id === onceId)
+  assert.ok(current.revision && current.revision !== confirmed.revision)
+  const stale = await fetch(`${base}/api/schedule`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "update", id: onceId, enabled: true, runIfPast: true, expectedRevision: confirmed.revision }),
+  })
+  assert.equal(stale.status, 409, await stale.text())
+  assert.equal((await onceTask()).enabled, false)
+  assert.equal((await onceTask()).frequency.kind, "daily")
+  console.log("PASS a stale Run once confirmation cannot enable a replacement daily schedule")
+  await scheduleAction({ ...onceRequest, action: "update", id: onceId, expectedRevision: current.revision })
+  // The settings switch names no revision: it only turns the built-in check-in on or off.
+  for (const enabled of [true, false]) {
+    const tasks = await scheduleAction({ action: "proactive", enabled })
+    assert.equal(tasks.find((task: any) => task.id === "personal-proactive-check-in").enabled, enabled)
+  }
   assert.equal(sawPreviousRun, false)
   await scheduleAction({ action: "run", id: onceId })
   await wait(() => sawPreviousRun, "the next run receives the previous run's reply")
