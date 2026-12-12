@@ -1,29 +1,36 @@
 import { useState } from "react"
 import type { PersonalUpdate, ProjectInfo } from "../api"
-import { ChevronRight } from "../lib/icons"
+import { CalendarCheck, ChevronDown, Clock, Edit2, Globe, MessageCircle } from "../lib/icons"
 import type { AppMode } from "./TopBar"
 import { ProjectPicker } from "./ProjectPicker"
 import { StatsPanel } from "./StatsPanel"
 
 const PERSONAL_PROMPTS = [
-  { label: "Plan my day", text: "Help me plan my day and prioritize what matters most." },
-  { label: "Draft a note", text: "Help me draft a note and save it to my notes folder." },
-  { label: "Browse & research", text: "Open a website in my Personal Browser and summarize the key takeaways." },
-  { label: "Weekly reflection", text: "Help me do a quick weekly reflection and set next week's focus." },
+  { icon: CalendarCheck, label: "Plan my day", hint: "Sort out what matters most", text: "Help me plan my day and prioritize what matters most." },
+  { icon: Edit2, label: "Draft a note", hint: "Saves to your notes folder", text: "Help me draft a note and save it to my notes folder." },
+  { icon: Globe, label: "Browse & research", hint: "Reads a site for you", text: "Open a website in my Personal Browser and summarize the key takeaways." },
 ]
 
-// A few greetings per part of the day; the pick changes daily, not on every render.
-function personalGreeting(now = new Date()): string {
+// One short line per part of the day; the pick changes daily, not on every render.
+function personalGreeting(name?: string, now = new Date()): string {
   const hour = now.getHours()
   const weekday = now.toLocaleDateString("en-US", { weekday: "long" })
+  const you = name ? `, ${name}` : ""
   const weekend = now.getDay() === 0 || now.getDay() === 6
   const options =
-    hour < 5 ? ["Still up?", "Burning the midnight oil", "Late night thoughts?"]
-    : hour < 8 ? ["Early start", "Good morning", "Up with the sun"]
-    : hour < 12 ? (weekend ? ["Good morning", `Happy ${weekday}`, "Slow morning?"] : ["Good morning", "Morning", `Happy ${weekday}`])
-    : hour < 18 ? (weekend ? ["Good afternoon", `Happy ${weekday}`, "Afternoon, at your pace"] : ["Good afternoon", "Afternoon", "How's the day going?"])
-    : hour < 22 ? ["Good evening", "Evening", "How was today?"]
-    : ["Winding down?", "Good evening", "Late evening"]
+    hour < 5 ? [`Still up${you}?`, "The world is asleep", "Can’t sleep, or won’t?", "Just us and the quiet", "Thoughts are louder at night", "Be gentle with yourself"]
+    : hour < 9 ? [`Morning${you}`, "First light, first thought", "Did you dream of anything?", "Tea or coffee?", "The day is still unwritten", "Open a window first"]
+    : hour < 12 ? (weekend
+      ? [`Slow mornings suit you${you}`, "No alarm today, I hope", "Pancakes or plans?", `It’s ${weekday}. Breathe out`, "Nothing has to happen today"]
+      : [`What matters today${you}?`, "One good thing at a time", "Where shall we begin?", `So, ${weekday}`, "What would make today good?", "Start small"])
+    : hour < 14 ? [`Have you eaten${you}?`, "Lunch first, then the world", "A pause is also progress", "Look up for a moment"]
+    : hour < 18 ? (weekend
+      ? ["The afternoon is yours", `Been outside yet${you}?`, "A good day to wander", "Read anything lovely lately?", "No plans is a fine plan"]
+      : [`How’s the day treating you${you}?`, "Time for a second cup?", "What’s on your mind?", "Stretch, then tell me", "Halfway there, nicely done"])
+    : hour < 22 ? (now.getDay() === 5
+      ? [`You made it${you}`, "Friday, at last", "Let the week go"]
+      : [`How was your day${you}?`, "What made you smile today?", "Tell me something good", "Dinner, then daydreams", "The day softens", "What will you remember today?"])
+    : [`Time to rest${you}?`, "One last thing?", "Leave it here, sleep lighter", "Tomorrow can hold the rest", "What are you grateful for?", "Put the day down gently"]
   const day = Math.floor((now.getTime() - now.getTimezoneOffset() * 60_000) / 86_400_000)
   return options[day % options.length]!
 }
@@ -36,108 +43,103 @@ function relativeTime(ms: number): string {
   return `${Math.round(mins / 1440)}d ago`
 }
 
-// One-line preview of a briefing: markdown markers dropped, line breaks folded.
-function plainPreview(message: string): string {
-  return message.replace(/[*_`#>]/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim()
+// Reads the notices the server words itself (server/personalCoding.ts, server/schedule.ts); any other message came from the chat named in the title.
+function briefingRow(update: PersonalUpdate) {
+  const thread = update.message.match(/^(?:Finished|Failed in|Needs your input \([^)]*\) in) "(.*?)"[:.]/s)?.[1]
+  const scheduled = update.message.startsWith(`Scheduled task "${update.title}" `)
+  const failed = thread !== undefined ? update.message.startsWith("Failed in ") : scheduled && !update.waiting
+  return {
+    // Older notices can quote the dispatch envelope of a thread that had no title yet.
+    label: thread?.startsWith("<personal-agent-dispatch") ? "Coding thread" : thread ?? update.title,
+    scheduled,
+    failed,
+  }
 }
 
 export function EmptyState({
   cwd,
   projects,
   appMode = "coding",
+  userName,
   onSelectProject,
   onAddProject,
   onQuickPrompt,
   briefings = [],
   briefingsSeenAt = 0,
   onOpenBriefing,
-  onViewBriefings,
 }: {
   cwd: string
   projects: ProjectInfo[]
   appMode?: AppMode
+  userName?: string
   onSelectProject: (path: string) => void
   onAddProject: () => void
   onQuickPrompt?: (text: string) => void
   briefings?: PersonalUpdate[]
   briefingsSeenAt?: number
   onOpenBriefing?: (sessionId: string) => void
-  onViewBriefings?: () => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [briefingsFolded, setBriefingsFolded] = useState(() => localStorage.getItem("noa-agent.homeBriefingsFolded") === "true")
+  const toggleBriefings = () => {
+    localStorage.setItem("noa-agent.homeBriefingsFolded", String(!briefingsFolded))
+    setBriefingsFolded(!briefingsFolded)
+  }
   const project = projects.find((item) => item.path === cwd)
   const isPersonal = appMode === "personal" || project?.kind === "personal"
   const name = project?.name ?? (cwd.split("/").filter(Boolean).pop() ?? cwd)
-  const recent = briefings.slice(-3).reverse()
-  const newCount = briefings.filter((update) => update.at > briefingsSeenAt && !update.resolved).length
+  // The latest few, with any that still wait for the user first.
+  const waits = (update: PersonalUpdate) => !!update.waiting && !update.resolved
+  const recent = [...briefings].sort((a, b) => Number(waits(b)) - Number(waits(a)) || b.at - a.at).slice(0, 3)
+  const pendingCount = briefings.filter((update) => !update.resolved && (update.waiting || update.at > briefingsSeenAt)).length
   if (isPersonal) {
     return (
-      <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-6 py-4 text-center font-ui">
-        <div className="flex flex-col items-center gap-1.5">
-          <h1 className="noa-serif relative m-0 text-balance text-[length:var(--text-title)] leading-[1.2]">
-            {personalGreeting()}
-          </h1>
-          <p className="noa-serif m-0 text-body text-[var(--text-secondary,#60605E)]">
-            Your personal space for notes, research, and daily routines.
-          </p>
-        </div>
-        {/* The quick prompts set the column width; the briefings card stretches to it without widening it. */}
-        {(onQuickPrompt || recent.length > 0) && (
-          <div className={`flex ${onQuickPrompt ? "w-fit" : "w-full"} max-w-[520px] flex-col items-stretch gap-5`}>
-            {onQuickPrompt && (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {PERSONAL_PROMPTS.map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => onQuickPrompt(item.text)}
-                    className="cursor-pointer rounded-full border border-[var(--border-default)] bg-[var(--bg-card)] px-3.5 py-1.5 text-chat-sm text-[var(--text-secondary)] transition-colors hover:border-[var(--border-light)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    {item.label}
-                  </button>
-                ))}
+      <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-3 overflow-y-auto px-6 py-4 font-ui">
+        <h1 className="noa-serif m-0 pb-3 text-center text-balance text-[length:var(--text-title)] [--serif-weight:360] leading-[1.2]">
+          {personalGreeting(userName)}
+        </h1>
+        {onQuickPrompt && (
+          <div role="group" aria-label="Suggestions" className="noa-start-card">
+            {PERSONAL_PROMPTS.map(({ icon: Icon, label, hint, text }) => (
+              <div key={label}>
+                <button type="button" onClick={() => onQuickPrompt(text)}>
+                  <Icon size={16} className="shrink-0" />
+                  <span className="shrink-0">{label}</span>
+                  <span className="noa-start-card-detail min-w-0 truncate">{hint}</span>
+                </button>
               </div>
-            )}
-            {recent.length > 0 && onOpenBriefing && (
-              <div data-empty-briefings="" className="mt-1 flex w-0 min-w-full flex-col text-left">
-                <div className="flex items-baseline justify-between pb-1.5 pl-[21px] pr-1.5">
-                  <span className="text-caption font-medium text-[var(--sidebar-text-muted)]">
-                    Briefings{newCount > 0 && <span className="font-normal"> · {newCount} new</span>}
-                  </span>
-                  {onViewBriefings && (
-                    <button
-                      type="button"
-                      onClick={onViewBriefings}
-                      className="inline-flex cursor-pointer items-center gap-0.5 rounded-md px-1.5 py-0.5 text-caption text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-                    >
-                      View all
-                      <ChevronRight size={12} className="shrink-0" />
+            ))}
+          </div>
+        )}
+        {recent.length > 0 && onOpenBriefing && (
+          // Holds the expanded height, so folding the card does not re-center the page under the pointer.
+          <div className="flex w-full justify-center" style={{ minHeight: 41 * (recent.length + 1) + 1 }}>
+            <div role="group" aria-label="Briefings" className="noa-start-card self-start">
+              <div>
+                <button type="button" aria-expanded={!briefingsFolded} onClick={toggleBriefings}>
+                  <span>Briefings</span>
+                  <ChevronDown size={12} className={`noa-start-card-detail shrink-0 transition-transform ${briefingsFolded ? "-rotate-90" : ""}`} />
+                  {briefingsFolded && pendingCount > 0 && <span className="noa-start-card-detail">{pendingCount} new</span>}
+                </button>
+              </div>
+              {!briefingsFolded && recent.map((update) => {
+                const { label, scheduled, failed } = briefingRow(update)
+                const unread = update.at > briefingsSeenAt && !update.resolved
+                const Icon = scheduled ? Clock : MessageCircle
+                return (
+                  <div key={update.id}>
+                    <button type="button" onClick={() => onOpenBriefing(update.sessionId)} title={update.message}>
+                      <Icon size={16} className="shrink-0" />
+                      <span className={`min-w-0 truncate ${unread ? "font-medium" : ""}`}>{label}</span>
+                      {unread && <span className="sr-only">Unread</span>}
+                      <span className={`shrink-0 ${failed ? "text-[var(--text-danger)]" : "noa-start-card-detail"}`}>
+                        {failed ? "Failed" : waits(update) ? "Needs input" : relativeTime(update.at)}
+                      </span>
                     </button>
-                  )}
-                </div>
-                <div className="flex flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_45%,transparent)] p-1">
-                  {recent.map((update, i) => {
-                    const unread = update.at > briefingsSeenAt && !update.resolved
-                    return (
-                      <div key={update.id} className="flex flex-col">
-                        {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
-                        <button
-                          type="button"
-                          onClick={() => onOpenBriefing(update.sessionId)}
-                          title={update.message}
-                          className={`relative flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[12px] py-2 pl-4 pr-2 text-left transition-colors hover:bg-[var(--fill-hover)] ${update.resolved ? "opacity-55" : ""}`}
-                        >
-                          {unread && <span aria-label="Unread" className="absolute left-1 size-1.5 rounded-full bg-[var(--accent-color)]" />}
-                          <span className="max-w-[40%] shrink-0 truncate text-chat-sm text-[var(--text-primary)]">{update.title}</span>
-                          <span className="min-w-0 flex-1 truncate text-chat-sm text-[var(--text-secondary)]">{plainPreview(update.message)}</span>
-                          <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{relativeTime(update.at)}</span>
-                        </button>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
+                  </div>
+                )
+              })}
+            </div>
           </div>
         )}
       </div>

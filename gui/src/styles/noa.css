@@ -3248,6 +3248,19 @@ input[type="number"]::-webkit-inner-spin-button {
   letter-spacing: var(--serif-tracking);
 }
 
+/* Personal start page cards: neutral ink at fixed tiers, filled with the page color. Each row sits in a padded cell,
+   so its highlight is a rounded block clear of the dividers. */
+.noa-start-card {
+  --start-ink: rgba(0, 0, 0, .9); --start-detail: rgba(0, 0, 0, .6); --start-line: rgba(0, 0, 0, .08); --start-hover: rgba(0, 0, 0, .05);
+  width: 320px; max-width: 100%; border: 1px solid var(--start-line); border-radius: 12px; color: var(--start-ink); font-size: var(--text-body); line-height: 20px;
+}
+[data-theme="dark"] .noa-start-card { --start-ink: rgba(255, 255, 255, .93); --start-detail: rgba(255, 255, 255, .57); --start-line: rgba(255, 255, 255, .08); --start-hover: rgba(255, 255, 255, .075); }
+.noa-start-card > div { padding: 4px; }
+.noa-start-card > div + div { border-top: 1px solid var(--start-line); }
+.noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px; text-align: start; cursor: pointer; }
+.noa-start-card button:is(:hover, :focus-visible) { background: var(--start-hover); }
+.noa-start-card-detail { color: var(--start-detail); }
+
 /* Split view: drop overlay, focus dimming, pane drag grip, and resize handles. */
 .noa-split-drop {
   position: absolute;
@@ -3766,7 +3779,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & .noa-sidebar-toolbar-mask::after { display: none; }
   & .noa-serif { font-family: inherit; font-weight: 700; letter-spacing: 0; }
   /* Square every control and surface; round dots (swatches, avatars, status) keep their shape. */
-  & :is([class*="rounded"]:not([class*="rounded-full"]), .noa-content-surface, .noa-right-surface, .noa-settings-main, .noa-user-message-bubble, .noa-code-block, .noa-agent-input, .noa-tool-approval, .noa-approval-card, .noa-sidebar-tree-row, .noa-file-row, .noa-tab-plate, .noa-segmented > span, .noa-popup-switch, .noa-search-result kbd, .noa-project-dialog__input, button:not([class*="rounded-full"]), select, textarea, summary):not(.noa-lightbox *) {
+  & :is([class*="rounded"]:not([class*="rounded-full"]), .noa-content-surface, .noa-right-surface, .noa-settings-main, .noa-user-message-bubble, .noa-code-block, .noa-agent-input, .noa-tool-approval, .noa-approval-card, .noa-start-card, .noa-sidebar-tree-row, .noa-file-row, .noa-tab-plate, .noa-segmented > span, .noa-popup-switch, .noa-search-result kbd, .noa-project-dialog__input, button:not([class*="rounded-full"]), select, textarea, summary):not(.noa-lightbox *) {
     border-radius: 0;
   }
   & :is(.noa-content-surface, .noa-settings-main, .noa-files-tree, .noa-terminal-panel, .noa-settings-scroll section[data-settings-label] > div, .noa-tool-approval, .noa-approval-card) {

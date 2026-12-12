@@ -2188,13 +2188,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 cwd={session.cwd}
                 projects={projects}
                 appMode={appMode}
+                userName={userName}
                 onSelectProject={(path) => newSession(path)}
                 onAddProject={() => setAddingProject(true)}
                 onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
                 briefings={personalUpdates}
                 briefingsSeenAt={personalUpdatesSeenAt}
                 onOpenBriefing={openPersonalRelayedThread}
-                onViewBriefings={sidebarOpenBriefings}
               />
             )}
             {/* With a conversation the composer floats over the list:
