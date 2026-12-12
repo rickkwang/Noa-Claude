@@ -73,6 +73,8 @@ export function migrateAppearance(raw: unknown): Partial<AppSettings['appearance
   delete saved.contentFontFamily;
   delete saved.contentFontStyle;
   delete saved.codeFontFamily;
+  // Text smoothing is always on; a previous opt-out no longer applies.
+  delete saved.fontSmoothing;
 
   return saved as Partial<AppSettings['appearance']>;
 }

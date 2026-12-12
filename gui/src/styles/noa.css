@@ -442,11 +442,12 @@ body {
   & > button.noa-sidebar-tree-row, & [data-sidebar-project-row] {
     margin-inline-start: var(--noa-sidebar-row-inset);
     padding-inline-start: calc(var(--noa-sidebar-text-edge) - var(--noa-sidebar-row-inset));
-    column-gap: 8px;
   }
   & [data-sidebar-section-heading] { padding-inline-start: calc(var(--noa-sidebar-text-edge) - 5px); }
-  & [data-sidebar-recents-empty] { padding-inline-start: var(--noa-sidebar-text-edge); }
-  & [aria-label="Recents"] :is([data-session-id], [data-sidebar-recents-row]) {
+  & :is([data-sidebar-section-heading="flush"], [data-sidebar-text-empty]) {
+    padding-inline-start: var(--noa-sidebar-text-edge);
+  }
+  & [data-sidebar-text-list] :is([data-session-id], [data-sidebar-text-more]) {
     margin-inline-start: calc(var(--noa-sidebar-text-edge) - 7px);
   }
   & [data-sidebar-settings-row] { padding-inline-start: calc(var(--noa-sidebar-text-edge) - 8px); }
@@ -455,6 +456,29 @@ body {
 /* Tree rows use the solid sidebar text tier; accent is reserved for active/hover feedback. */
 .noa-sidebar-tree-item {
   color: var(--sidebar-text, #52514E);
+}
+
+/* Keep the panel's own palette, but separate label, glyph, and selection roles. The rest
+   of the app still reads the original theme tokens, and System 7 keeps its own chrome. */
+:root:not([data-appearance-preset="system7"]) .noa-sidebar-surface {
+  --sidebar-text: var(--sidebar-primary-ink, var(--text-primary));
+  --sidebar-text-muted: var(--sidebar-secondary-ink, var(--text-secondary));
+  /* Claude's 28px icon slot centres a 20px SVG, then leaves a 4px column gap:
+     the SVG-to-label gap is 8px. Noa's SVG has an inline end margin of -1px. */
+  & :is([data-sidebar-nav-row], [data-sidebar-project-row]) { column-gap: 9px; }
+  & [data-sidebar-section-label] { color: var(--sidebar-text-muted); }
+  & > [data-sidebar-nav-row] > svg { color: var(--sidebar-glyph-ink, var(--sidebar-text)); }
+  & [data-sidebar-project-row] > svg { color: var(--sidebar-glyph-ink, var(--sidebar-folder-ink, var(--sidebar-text))); }
+  & [data-sidebar-section-label]:is(:hover, :focus-visible) { color: var(--sidebar-text); }
+  & [data-sidebar-project-row]:is(.is-active, :focus-visible) > svg { color: var(--sidebar-glyph-ink, var(--sidebar-text)); }
+  & [data-sidebar-settings-row] { color: var(--sidebar-text); }
+  & :is(.noa-sidebar-tree-row, [data-sidebar-settings-row]) {
+    --fill-hover: var(--sidebar-row-hover, transparent);
+  }
+  & .noa-sidebar-tree-row[aria-current="page"] {
+    background-color: var(--sidebar-row-selected, var(--sidebar-row-hover));
+    color: var(--sidebar-text);
+  }
 }
 
 /* Keep the sidebar actions on a solid plane, then dissolve just enough of the

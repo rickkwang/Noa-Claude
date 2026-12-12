@@ -29,6 +29,14 @@ const select=label=>{const items=[...document.querySelectorAll('[role="menuitem"
 const pin=async title=>{await menu(title);select('Pin');await frames()};
 const pins=()=>document.querySelector('[aria-label="Pinned"]');
 const titles=()=>pins()?[...pins().querySelectorAll('.noa-marquee-content')].map(node=>node.textContent):[];
+window.prepareSidebarRail=async(mode,nextTheme)=>{
+ appMode=mode;theme=nextTheme;await render();
+ const title=mode==='personal'?'Personal One':'Older task';
+ if(!titles().includes(title))await pin(title);
+ const toggle=pins()?.querySelector('button[data-sidebar-section-label]');
+ if(toggle?.getAttribute('aria-expanded')==='false'){toggle.click();await frames()}
+ document.querySelector('.noa-sidebar-scroll').scrollTop=0;
+};
 window.run=async()=>{
  await render();await wait(()=>row('Older task'));
  const searchAction=document.querySelector('[aria-label="Search"]');const newAction=[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='New task');
@@ -111,20 +119,39 @@ app.whenReady().then(async()=>{
      const centers=[...sidebar.querySelectorAll(':scope > button.noa-sidebar-tree-row > svg,[data-sidebar-project-row] > svg,[data-sidebar-settings-row] > svg')].map(svg=>{
       const r=svg.getBoundingClientRect();return (r.left+r.width/2-left)*zoom;
      });
-     const textStarts=[...sidebar.querySelectorAll('[data-sidebar-section-heading] > button,[aria-label="Recents"] [data-session-id] .noa-marquee-content')].map(element=>{
+     const navigation=[...sidebar.querySelectorAll('[data-sidebar-nav-row]')].map(row=>{
+      const icon=row.querySelector('svg'),w=icon.getBoundingClientRect().width,h=row.getBoundingClientRect().height;
+      return {w,h,label:getComputedStyle(row).color,icon:getComputedStyle(icon).color};
+     });
+     const wordStart=element=>{
       const text=[...element.childNodes].find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
       const range=document.createRange();range.selectNodeContents(text??element);
-      return (range.getBoundingClientRect().left-left)*zoom;
+      return range.getBoundingClientRect().left;
+     };
+     const iconGaps=[...sidebar.querySelectorAll('[data-sidebar-nav-row],[data-sidebar-project-row],[data-sidebar-settings-row]')].map(row=>{
+      const icon=row.querySelector(':scope > svg');
+      const label=icon.nextElementSibling;
+      return wordStart(label??row)-icon.getBoundingClientRect().right;
      });
-     resolve({centers,textStarts,band:sidebar.querySelector('[data-sidebar-titlebar-band]').getBoundingClientRect().height*zoom});
+     const textStarts=[...sidebar.querySelectorAll('[data-sidebar-section-heading] > [data-sidebar-section-label],[data-sidebar-text-list] [data-session-id] .noa-marquee-content')].map(element=>{
+      return (wordStart(element)-left)*zoom;
+     });
+     resolve({centers,navigation,iconGaps,textStarts,band:sidebar.querySelector('[data-sidebar-titlebar-band]').getBoundingClientRect().height*zoom});
     }));
    });
-   for(const zoom of [.8,.9,1,1.1,1]){
-    win.webContents.setZoomFactor(zoom);
-    const measured=await win.webContents.executeJavaScript('('+measure.toString()+')('+zoom+')');
-    if(measured.centers.length<7||measured.centers.some(x=>Math.abs(x-(native.x+7))>.1)||measured.band<39.9||
-       measured.textStarts.length<3||measured.textStarts.some(x=>Math.abs(x-(native.x+7-7*zoom))>.12)){
-     throw Error('Sidebar loses the native control alignment at '+zoom+': '+JSON.stringify(measured));
+   for(const mode of ['coding','personal'])for(const theme of ['light','dark']){
+    await win.webContents.executeJavaScript('window.prepareSidebarRail('+JSON.stringify(mode)+','+JSON.stringify(theme)+')');
+    for(const zoom of [.8,.9,1,1.1]){
+     win.webContents.setZoomFactor(zoom);
+     const measured=await win.webContents.executeJavaScript('('+measure.toString()+')('+zoom+')');
+     const navInk=theme==='dark'?'rgba(255, 255, 255, 0.93)':'rgba(0, 0, 0, 0.9)';
+     const labelInk=theme==='dark'?'rgba(249, 249, 247, 0.93)':'rgba(45, 45, 43, 0.9)';
+     if(measured.centers.length<(mode==='coding'?6:3)||measured.centers.some(x=>Math.abs(x-(native.x+7))>.1)||measured.band<39.9||
+        measured.navigation.some(({w,h,label,icon})=>Math.abs(w-16)>.1||Math.abs(h-30)>.1||label!==labelInk||icon!==navInk)||
+        measured.iconGaps.some(gap=>Math.abs(gap-8)>.15)||
+        measured.textStarts.length<4||measured.textStarts.some(x=>Math.abs(x-(native.x+7-7*zoom))>.12)){
+      throw Error(mode+' '+theme+' sidebar loses the native control alignment at '+zoom+': '+JSON.stringify(measured));
+     }
     }
    }
    result.zoomKeepsNativeRail=true;

@@ -113,7 +113,6 @@ export function buildSettingsSearchIndex({
         ...(supportsDesktopZoom ? [{ label: "Zoom", keywords: ["scale", "magnify", "interface size"] }] : []),
         { label: "UI font size" },
         { label: "Code font size" },
-        { label: "Font smoothing", keywords: ["antialiased"] },
         { label: "Transcript text size", keywords: ["small", "medium", "large"] },
         { label: "Default transcript view", keywords: ["normal", "thinking", "verbose"] },
         { label: "Output width", keywords: ["compact", "comfortable", "wide", "reading width"] },

@@ -161,6 +161,8 @@ app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1280,height:820,show:true,webPreferences:{sandbox:true,backgroundThrottling:false,preload:${JSON.stringify(preload)}}});
  try {
   await win.loadURL(${JSON.stringify(server.url.href)});
+  await win.webContents.executeJavaScript("localStorage.setItem('noa-agent.appearance',JSON.stringify({...JSON.parse(localStorage.getItem('noa-agent.appearance')||'{}'),fontSmoothing:false,codeFontSize:15}))");
+  await win.loadURL(${JSON.stringify(server.url.href)});
   const checks=await win.webContents.executeJavaScript(\`(async()=>{
    const pause=ms=>new Promise(r=>setTimeout(r,ms));
    const text=()=>document.body.innerText;
@@ -307,18 +309,29 @@ app.whenReady().then(async()=>{
     const sidebar=document.querySelector('.noa-sidebar-surface');
     const action=[...sidebar.querySelectorAll('button')].find(button=>button.innerText.trim()==='New task');
     const heading=sidebar.querySelector('.noa-sidebar-toolbar-mask button');
-    const project=sidebar.querySelector('.noa-agent-sidebar-row');
+    const project=sidebar.querySelector('[data-sidebar-project-row]');
+    const recents=sidebar.querySelector('[aria-label="Recents"] [data-sidebar-section-label]');
+    const selected=sidebar.querySelector('[data-session-id][aria-current="page"]');
     const iconInk=document.querySelector('[aria-label="Right panel"]');
     return {
      surface:getComputedStyle(sidebar).backgroundColor,
      action:getComputedStyle(action).color,
      actionIcon:getComputedStyle(action.querySelector('svg')).color,
+     glyphSource:getComputedStyle(action).getPropertyValue('--sidebar-glyph-ink').trim().toLowerCase(),
+     navRowHeight:action.getBoundingClientRect().height,
+     navIconWidth:action.querySelector('svg').getBoundingClientRect().width,
      fontSize:getComputedStyle(action).fontSize,
      fontWeight:getComputedStyle(action).fontWeight,
      lineHeight:getComputedStyle(action).lineHeight,
      project:getComputedStyle(project).color,
      projectIcon:getComputedStyle(project.querySelector('svg')).color,
      heading:getComputedStyle(heading).color,
+     secondarySource:getComputedStyle(heading).getPropertyValue('--sidebar-secondary-ink').trim().toLowerCase(),
+     recents:getComputedStyle(recents).color,
+     selected:getComputedStyle(selected).color,
+     selectedBackground:getComputedStyle(selected).backgroundColor,
+     hover:getComputedStyle(selected).getPropertyValue('--fill-hover').trim(),
+     mainInk:getComputedStyle(document.body).color,
      iconInk:getComputedStyle(iconInk).color,
     };
    };
@@ -326,20 +339,15 @@ app.whenReady().then(async()=>{
     [...document.querySelectorAll('.noa-sidebar-surface button')].find(button=>button.innerText.startsWith('Settings')).click();
     await wait(()=>document.querySelector('[role="dialog"]'));
     [...document.querySelectorAll('[role="dialog"] nav button')].find(button=>button.innerText==='Appearance').click();
-    await wait(()=>[...document.querySelectorAll('[role="dialog"] span')].some(span=>span.textContent==='Font smoothing'));
-    const toggle=document.querySelector('[role="dialog"] [data-settings-label="Font smoothing"] [role="switch"]');
-    const samples=[];
-    for(const enabled of [true,false,true]){
-     if((toggle.getAttribute('aria-checked')==='true')!==enabled)toggle.click();
-     const expected=enabled?'antialiased':'auto';
-     await wait(()=>getComputedStyle(document.body).webkitFontSmoothing===expected);
-     const elements=[...document.querySelectorAll('body,body *')];
-     const mismatches=elements.filter(element=>getComputedStyle(element).webkitFontSmoothing!==expected);
-     if(elements.length<100||mismatches.length)throw new Error('Font smoothing did not apply globally: '+mismatches.map(element=>element.tagName+'.'+element.className).join(','));
-     samples.push({enabled,elements:elements.length});
-    }
+    await wait(()=>document.querySelector('[role="dialog"] [data-settings-label="UI font size"]'));
+    if(document.querySelector('[role="dialog"] [data-settings-label="Font smoothing"]'))throw new Error('Retired Font smoothing toggle is still visible');
+    const appearance=JSON.parse(localStorage.getItem('noa-agent.appearance'));
+    if('fontSmoothing' in appearance||appearance.codeFontSize!==15)throw new Error('Retiring Font smoothing should remove just that preference');
+    const elements=[...document.querySelectorAll('body,body *')];
+    const mismatches=elements.filter(element=>getComputedStyle(element).webkitFontSmoothing!=='antialiased');
+    if(elements.length<100||mismatches.length)throw new Error('Font smoothing did not apply globally: '+mismatches.map(element=>element.tagName+'.'+element.className).join(','));
     document.querySelector('[aria-label="Back to app"]').click();
-    return samples;
+    return true;
    };
    return {created:true,renamed:true,historyReloaded:true,temporaryFailureRetainedList:true,otherProjectUpdated:true,runStatusUpdated:true,deleted:true,browserStateCleared:true,deletionNavigation:true};
   })().catch(error=>{throw new Error(error.stack)})\`);
@@ -352,14 +360,23 @@ app.whenReady().then(async()=>{
   const light=await win.webContents.executeJavaScript('window.readSidebarColors()');
   assert.deepEqual(light,{
     surface:'rgb(245, 245, 243)',
-    action:'rgba(45, 45, 43, 0.85)',
-    actionIcon:'rgba(45, 45, 43, 0.85)',
+    action:'rgba(45, 45, 43, 0.9)',
+    actionIcon:'rgba(0, 0, 0, 0.9)',
+    glyphSource:'#000000e6',
+    navRowHeight:30,
+    navIconWidth:16,
     fontSize:'14px',
     fontWeight:'400',
     lineHeight:'21px',
-    project:'rgba(45, 45, 43, 0.85)',
-    projectIcon:'rgba(45, 45, 43, 0.85)',
-    heading:'rgba(45, 45, 43, 0.643)',
+    project:'rgba(45, 45, 43, 0.9)',
+    projectIcon:'rgba(0, 0, 0, 0.9)',
+    heading:'rgba(0, 0, 0, 0.6)',
+    secondarySource:'#0009',
+    recents:'rgba(0, 0, 0, 0.6)',
+    selected:'rgba(45, 45, 43, 0.9)',
+    selectedBackground:'rgba(45, 45, 43, 0.1)',
+    hover:'rgba(45,45,43,0.05)',
+    mainInk:'rgb(45, 45, 43)',
     iconInk:'rgba(45, 45, 43, 0.796)',
   });
   fs.writeFileSync('/private/tmp/noa-session-sync-light.png',(await win.webContents.capturePage({x:0,y:0,width:340,height:820})).toPNG());
@@ -369,14 +386,23 @@ app.whenReady().then(async()=>{
   const dark=await win.webContents.executeJavaScript('window.readSidebarColors()');
   assert.deepEqual(dark,{
     surface:'rgb(39, 39, 37)',
-    action:'rgba(249, 249, 247, 0.85)',
-    actionIcon:'rgba(249, 249, 247, 0.85)',
+    action:'rgba(249, 249, 247, 0.93)',
+    actionIcon:'rgba(255, 255, 255, 0.93)',
+    glyphSource:'#ffffffed',
+    navRowHeight:30,
+    navIconWidth:16,
     fontSize:'14px',
     fontWeight:'400',
     lineHeight:'21px',
-    project:'rgba(249, 249, 247, 0.85)',
-    projectIcon:'rgba(249, 249, 247, 0.85)',
-    heading:'rgba(249, 249, 247, 0.647)',
+    project:'rgba(249, 249, 247, 0.93)',
+    projectIcon:'rgba(255, 255, 255, 0.93)',
+    heading:'rgba(255, 255, 255, 0.57)',
+    secondarySource:'#ffffff91',
+    recents:'rgba(255, 255, 255, 0.57)',
+    selected:'rgba(249, 249, 247, 0.93)',
+    selectedBackground:'rgba(249, 249, 247, 0.15)',
+    hover:'rgba(249,249,247,0.075)',
+    mainInk:'rgb(249, 249, 247)',
     iconInk:'rgba(249, 249, 247, 0.81)',
   });
   fs.writeFileSync('/private/tmp/noa-session-sync-dark.png',(await win.webContents.capturePage({x:0,y:0,width:340,height:820})).toPNG());
@@ -396,14 +422,13 @@ app.whenReady().then(async()=>{
     assert.equal(checks.deletionNavigation, true)
     console.log("PASS Electron session sync and deletion navigation for current and previously visited tasks")
   } else {
-  assert.deepEqual(checks.fontSmoothing.map((sample: { enabled: boolean }) => sample.enabled), [true, false, true])
-  assert.ok(checks.fontSmoothing.every((sample: { elements: number }) => sample.elements >= 100))
+  assert.equal(checks.fontSmoothing, true)
   delete checks.fontSmoothing
   assert.deepEqual(checks, {
     created: true, renamed: true, historyReloaded: true, temporaryFailureRetainedList: true, otherProjectUpdated: true, runStatusUpdated: true, deleted: true, browserStateCleared: true, deletionNavigation: true, personalHistory: true, trayNewChat: true,
     sidebarColors: {
-      light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.85)', actionIcon: 'rgba(45, 45, 43, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.85)', projectIcon: 'rgba(45, 45, 43, 0.85)', heading: 'rgba(45, 45, 43, 0.643)', iconInk: 'rgba(45, 45, 43, 0.796)' },
-      dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.85)', actionIcon: 'rgba(249, 249, 247, 0.85)', fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.85)', projectIcon: 'rgba(249, 249, 247, 0.85)', heading: 'rgba(249, 249, 247, 0.647)', iconInk: 'rgba(249, 249, 247, 0.81)' },
+      light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.9)', actionIcon: 'rgba(0, 0, 0, 0.9)', glyphSource: '#000000e6', navRowHeight: 30, navIconWidth: 16, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.9)', projectIcon: 'rgba(0, 0, 0, 0.9)', heading: 'rgba(0, 0, 0, 0.6)', secondarySource: '#0009', recents: 'rgba(0, 0, 0, 0.6)', selected: 'rgba(45, 45, 43, 0.9)', selectedBackground: 'rgba(45, 45, 43, 0.1)', hover: 'rgba(45,45,43,0.05)', mainInk: 'rgb(45, 45, 43)', iconInk: 'rgba(45, 45, 43, 0.796)' },
+      dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.93)', actionIcon: 'rgba(255, 255, 255, 0.93)', glyphSource: '#ffffffed', navRowHeight: 30, navIconWidth: 16, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.93)', projectIcon: 'rgba(255, 255, 255, 0.93)', heading: 'rgba(255, 255, 255, 0.57)', secondarySource: '#ffffff91', recents: 'rgba(255, 255, 255, 0.57)', selected: 'rgba(249, 249, 247, 0.93)', selectedBackground: 'rgba(249, 249, 247, 0.15)', hover: 'rgba(249,249,247,0.075)', mainInk: 'rgb(249, 249, 247)', iconInk: 'rgba(249, 249, 247, 0.81)' },
     },
   })
   console.log(`PASS Electron session sync with live history reload, missing/failed projects, run status, browser-state cleanup, Codex colors, and global font smoothing (${requests} reads)`)

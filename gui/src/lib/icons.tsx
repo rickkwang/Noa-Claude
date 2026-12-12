@@ -85,6 +85,7 @@ export const SidebarCompose = vectorIcon("sidebar-compose");
 export const SidebarFolder = vectorIcon("sidebar-folder");
 export const SidebarFolderOpen = vectorIcon("sidebar-folder-open");
 export const CalendarCheck = vectorIcon("calendar-check");
+export const SidebarSchedule = vectorIcon("sidebar-schedule", "calendar-check");
 export const SidebarSliders = vectorIcon("sidebar-sliders");
 export const Queue = vectorIcon("queue");
 export const Steer = vectorIcon("steer");

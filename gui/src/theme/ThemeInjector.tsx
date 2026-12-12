@@ -3,7 +3,7 @@ import { useIsDark } from '../hooks/useIsDark';
 import { SYSTEM_DEFAULT_FONT, CONTENT_SAME_AS_UI, MONO_FONT_STACK, SERIF_FONT_STACK, resolveFontFamily } from '../lib/fontFamily';
 import { faceFamilyName, faceFontFaceRule, quoteFamily } from '../lib/localFonts';
 import { resolveCodeTheme } from '../lib/codeThemes';
-import { activeContrast, effectiveContrast, inkAlpha, mixRgb } from '../lib/contrast';
+import { activeContrast, CONTRAST_DEFAULTS, effectiveContrast, inkAlpha, mixRgb } from '../lib/contrast';
 import { activeTranslucency, supportsSidebarTranslucency } from '../lib/translucency';
 import {
   deriveSurfaces,
@@ -77,6 +77,32 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     root.style.setProperty('--text-tertiary', textTertiary);
     root.style.setProperty('--sidebar-text', alpha(0.85));
     root.style.setProperty('--sidebar-text-muted', textSecondary);
+    // Match the reference tiers at the default contrast, without overriding Noa's palette or contrast setting.
+    const sidebarContrast = contrast - CONTRAST_DEFAULTS[variant] / 100;
+    const sidebarPrimaryAlpha = inkAlpha(isDark ? 0.93 : 0.9, 0.03, sidebarContrast);
+    root.style.setProperty('--sidebar-primary-ink', alpha(sidebarPrimaryAlpha));
+    const customInk = (isDark ? settings.appearance.darkChromeTheme : settings.appearance.lightChromeTheme)?.ink;
+    const usesNeutralSidebarInk = !customInk && (resolved.presetId === 'noa' || resolved.presetId === 'claude');
+    const neutralInk = isDark ? '255,255,255' : '0,0,0';
+    const atDefaultContrast = raw === CONTRAST_DEFAULTS[variant];
+    // Use the reference's neutral ink for the glyphs and secondary sidebar text only.
+    if (usesNeutralSidebarInk) {
+      // Keep Claude Code's exact alpha bytes at default contrast; custom contrast still follows the slider.
+      const glyphInk = atDefaultContrast
+        ? (isDark ? '#FFFFFFED' : '#000000E6')
+        : `rgba(${neutralInk},${sidebarPrimaryAlpha})`;
+      root.style.setProperty('--sidebar-glyph-ink', glyphInk);
+    } else {
+      root.style.removeProperty('--sidebar-glyph-ink');
+    }
+    const secondaryAlpha = inkAlpha(isDark ? 0.57 : 0.6, 0.12, sidebarContrast);
+    root.style.setProperty('--sidebar-secondary-ink', usesNeutralSidebarInk
+      ? atDefaultContrast ? (isDark ? '#FFFFFF91' : '#0009') : `rgba(${neutralInk},${secondaryAlpha})`
+      : alpha(secondaryAlpha));
+    // Thin folder outlines need more contrast than a filled section label.
+    root.style.setProperty('--sidebar-folder-ink', alpha(inkAlpha(isDark ? 0.84 : 0.82, 0.06, sidebarContrast)));
+    root.style.setProperty('--sidebar-row-hover', alpha(inkAlpha(isDark ? 0.075 : 0.05, 0.03, sidebarContrast)));
+    root.style.setProperty('--sidebar-row-selected', alpha(inkAlpha(isDark ? 0.15 : 0.1, 0.05, sidebarContrast)));
     root.style.setProperty('--icon-ink', textSecondary);
     root.style.setProperty('--divider-subtle', border);
     root.style.setProperty('--border-default', border);
@@ -213,10 +239,6 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
       .prose-code\\:text-\\[\\#CC7D5E\\] code    { color: var(--accent-color) !important; }
 
       .font-ui { font-family: ${fontFamilyStyle} !important; }
-      html {
-        -webkit-font-smoothing: ${settings.appearance.fontSmoothing ? 'antialiased' : 'auto'};
-        -moz-osx-font-smoothing: ${settings.appearance.fontSmoothing ? 'grayscale' : 'auto'};
-      }
       body {
         background-color: var(--bg-primary);
         color: var(--text-primary);

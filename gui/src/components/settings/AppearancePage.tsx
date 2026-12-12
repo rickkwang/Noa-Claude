@@ -591,9 +591,6 @@ export function AppearancePage({
         <Row label="Code font size" description={fixedSize || "Size for code blocks (8–24 px)."}>
           {!classic && <NumberField label="Code font size" value={appearance.codeFontSize} min={8} max={24} onChange={(codeFontSize) => change({ codeFontSize })} />}
         </Row>
-        <Row label="Font smoothing" description="Smooth edges of text on screen.">
-          <Toggle checked={appearance.fontSmoothing} onChange={(fontSmoothing) => change({ fontSmoothing })} />
-        </Row>
       </Section>
 
       <Section title="Layout">

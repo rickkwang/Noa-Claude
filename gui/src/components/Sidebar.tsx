@@ -23,7 +23,6 @@ import {
   ArrowUpDown,
   ChevronRight,
   Newspaper,
-  CalendarCheck,
   Folder,
   FolderPlus,
   MoreHorizontal,
@@ -31,6 +30,7 @@ import {
   SidebarCompose,
   SidebarFolder,
   SidebarFolderOpen,
+  SidebarSchedule,
   SidebarSearch,
   SidebarSliders,
   SquarePen,
@@ -573,6 +573,7 @@ function SidebarView({
       <button
         type="button"
         onClick={onSearch}
+        data-sidebar-nav-row
         aria-label="Search"
         aria-haspopup="dialog"
         aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
@@ -586,6 +587,7 @@ function SidebarView({
         <button
           type="button"
           data-personal-briefings
+          data-sidebar-nav-row
           aria-current={briefingsOpen ? "page" : undefined}
           onClick={onOpenBriefings}
           className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
@@ -606,6 +608,7 @@ function SidebarView({
       <button
         type="button"
         onClick={() => onNewSession(appMode === "personal" ? personalProject?.path : undefined)}
+        data-sidebar-nav-row
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
         <SidebarCompose className="-mx-px shrink-0" />
@@ -618,15 +621,17 @@ function SidebarView({
             type="button"
             aria-current={scheduleOpen ? "page" : undefined}
             onClick={onSchedule}
+            data-sidebar-nav-row
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${scheduleOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
           >
-            <CalendarCheck className="-mx-px shrink-0" />
+            <SidebarSchedule className="-mx-px shrink-0" />
             Scheduled
           </button>
 
           <button
             type="button"
             data-customize-nav
+            data-sidebar-nav-row
             aria-current={customizeOpen ? "page" : undefined}
             onClick={onCustomize}
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${customizeOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
@@ -640,12 +645,13 @@ function SidebarView({
       <div className="noa-sidebar-scroll noa-sidebar-scroll-fade group/tree flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
         <div className="pb-2">
           {pinnedSessions.length > 0 && (
-            <section aria-label="Pinned" className="mb-2">
-              <div className="h-[30px] flex items-center pl-[10px] pr-2">
+            <section aria-label="Pinned" data-sidebar-text-list className="mb-2">
+              <div data-sidebar-section-heading className="h-[30px] flex items-center pl-[10px] pr-2">
                 <button
                   type="button"
                   aria-expanded={pinsOpen}
                   onClick={() => setPinsOpen(open => !open)}
+                  data-sidebar-section-label
                   className="group flex min-w-0 flex-1 items-center gap-1 pl-[5px] text-chat-sm text-[var(--text-tertiary,#898781)] font-ui"
                 >
                   Pinned
@@ -686,13 +692,13 @@ function SidebarView({
             const { project, families } = personalGroup
             const forksHidden = prefs.forksHidden[project.path] ?? {}
             return (
-              <section aria-label="Chats" data-personal-space className="mt-1 font-ui">
-                <div className="h-[30px] flex items-center pl-[15px] pr-3">
-                  <span className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Chats</span>
+              <section aria-label="Chats" data-personal-space data-sidebar-text-list className="mt-1 font-ui">
+                <div data-sidebar-section-heading="flush" className="h-[30px] flex items-center pl-[15px] pr-3">
+                  <span data-sidebar-section-label className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Chats</span>
                 </div>
                 <div className="flex flex-col gap-px pb-2 pt-0.5">
                   {families.length === 0 ? (
-                    <p className="m-0 px-[15px] py-2 text-caption text-[var(--sidebar-text-muted,#898781)]">
+                    <p data-sidebar-text-empty className="m-0 px-[15px] py-2 text-caption text-[var(--sidebar-text-muted,#898781)]">
                       No chats yet.
                     </p>
                   ) : (
@@ -745,7 +751,8 @@ function SidebarView({
                     <button
                       type="button"
                       onClick={() => toggleUnfolded(project.path)}
-                      className="noa-sidebar-hover-surface-subtle mx-2 mb-0.5 block min-h-[30px] w-[calc(100%-1rem)] cursor-pointer rounded-lg px-2 py-1 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
+                      data-sidebar-text-more
+                      className="noa-sidebar-hover-surface-subtle mx-2 mb-0.5 block min-h-[30px] w-[calc(100%-1rem)] cursor-pointer rounded-lg pl-[7px] pr-2 py-1 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
                     >
                       {unfolded.has(project.path) ? "Show less" : "Show more"}
                     </button>
@@ -760,6 +767,7 @@ function SidebarView({
             <button
               type="button"
               aria-expanded={projectsOpen}
+              data-sidebar-section-label
               onClick={() => setProjectsOpen((open) => !open)}
               className="group flex min-w-0 flex-1 items-center gap-1 pl-[5px] text-chat-sm text-[var(--text-tertiary,#898781)] font-ui"
             >
@@ -886,11 +894,12 @@ function SidebarView({
             </div>
           </Collapsible>
           {regularProjects.length > 0 && (
-            <section aria-label="Recents" className="mt-2">
+            <section aria-label="Recents" data-sidebar-text-list className="mt-2">
               <div data-sidebar-section-heading className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
                 <button
                   type="button"
                   aria-expanded={!recentsPrefs.collapsed}
+                  data-sidebar-section-label
                   onClick={() => setRecentsPrefs((current) => ({ ...current, collapsed: !current.collapsed }))}
                   className="group flex min-w-0 flex-1 items-center gap-1 pl-[5px] text-chat-sm text-[var(--text-tertiary,#898781)] font-ui"
                 >
@@ -1002,14 +1011,14 @@ function SidebarView({
                       type="button"
                       onClick={() => setRecentsUnfolded((open) => !open)}
                       className="noa-sidebar-hover-surface-subtle mx-2 mb-0.5 block min-h-[30px] w-[calc(100%-1rem)] cursor-pointer rounded-lg py-1 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
-                      data-sidebar-recents-row
+                      data-sidebar-text-more
                       style={{ paddingLeft: "7px" }}
                     >
                       {recentsUnfolded ? "Show less" : "Show more"}
                     </button>
                   )}
                   {recents.length === 0 && (
-                    <div data-sidebar-recents-empty className="pl-[15px] py-1 text-caption text-[var(--sidebar-text-muted,#898781)]">
+                    <div data-sidebar-text-empty className="pl-[15px] py-1 text-caption text-[var(--sidebar-text-muted,#898781)]">
                       {recentsProject ? "No tasks in this project yet" : "No tasks yet"}
                     </div>
                   )}

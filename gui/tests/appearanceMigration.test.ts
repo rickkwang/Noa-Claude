@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test"
 import { migrateAppearance } from "../src/lib/appearanceMigration"
 
+test("retiring font smoothing removes the opt-out without resetting other font preferences", () => {
+  const saved = { fontSmoothing: false, uiFontSize: 15, codeFontSize: 16 }
+  const migrated = migrateAppearance(saved)
+  expect("fontSmoothing" in migrated).toBe(false)
+  expect(migrated.uiFontSize).toBe(15)
+  expect(migrated.codeFontSize).toBe(16)
+  expect(saved.fontSmoothing).toBe(false)
+})
+
 // Saved preferences from before the motion setting became a three-way choice must keep their meaning.
 test("stored reduceMotion carries over to motion", () => {
   expect(migrateAppearance({ reduceMotion: true }).motion).toBe("reduced")
