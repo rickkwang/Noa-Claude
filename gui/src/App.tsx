@@ -1354,6 +1354,11 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }),
   }
   const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, 240, 520)
+  const filesOnly = usePanelWidth("noa-agent.filesOnlyWidth", 280, 220, 320)
+  const [filePreviewCwd, setFilePreviewCwd] = useState<string>()
+  const onFilePreviewChange = useCallback((cwd: string, selected: boolean) => {
+    setFilePreviewCwd(selected ? cwd : undefined)
+  }, [])
   const [rightRatio, setRightRatio] = useState<number | null>(() => {
     try {
       const saved = localStorage.getItem("noa-agent.rightPanelWidthRatio")
@@ -1448,10 +1453,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const moving = resizing || windowResizing || splitMotionSuppressed
   const animate = moving ? "" : "transition-[width,--noa-edge-fade,border-radius,--noa-right-edge] duration-500 ease-in-out"
   // Closed panes keep their content width while the outer edge slides away.
-  const sidebarTarget = Math.round(Math.max(240, Math.min(sidebar.width, windowSize.width - (outerRightOpen ? 320 + 352 : 352))))
+  const filesPanel = !columnProfile && !splitActive && rightTab === "files"
+  const filesOnlyPanel = filesPanel && filePreviewCwd !== session.cwd
+  const rightMin = filesOnlyPanel ? 220 : filesPanel ? 260 : 320
+  const chatMin = filesPanel ? 400 : 352
+  const sidebarTarget = Math.round(Math.max(240, Math.min(sidebar.width, windowSize.width - (outerRightOpen ? rightMin + chatMin : 352))))
   const sidebarWidth = sidebarOpen ? sidebarTarget : 0
   const workspaceWidth = windowSize.width - sidebarWidth
-  const rightMax = Math.max(320, workspaceWidth - 352)
+  const rightMax = Math.max(rightMin, workspaceWidth - chatMin)
   const rightWindowMax = Math.max(320, windowSize.width - 352)
   const rightDefault = Math.max(320, Math.min(windowSize.height * 1.6, windowSize.width - 500), Math.min(640, rightWindowMax))
   const defaultRatio = rightWindowMax === 320 ? 0 : Math.max(0, Math.min(1, (rightDefault - 320) / (rightWindowMax - 320)))
@@ -1459,7 +1468,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (rightRatio === null && rightWindowMax > 320) setRightRatio(defaultRatio)
   }, [rightRatio, rightWindowMax, defaultRatio])
   const rightDesired = Math.round(320 + (rightRatio ?? defaultRatio) * (rightWindowMax - 320))
-  const rightTarget = Math.min(rightDesired, rightMax)
+  const rightTarget = Math.min(filesOnlyPanel ? filesOnly.width : rightDesired, rightMax)
+  const resizableRight = rightMax > (filesOnlyPanel ? rightMin : 320)
   const [personalAgentName, setPersonalAgentName] = useState("Noa")
   useEffect(() => {
     const personalPath = personalProject?.path
@@ -1788,14 +1798,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         className={`noa-content-surface ${moving ? "" : "transition-[left,border-radius,border-left-color] duration-500 ease-in-out"}`}
         style={{ left: sidebarWidth }}
       />
-      {outerRightOpen && !customizeOpen && (
+      {outerRightOpen && !customizeOpen && resizableRight && (
         <ResizeHandle
           label="Resize right panel"
           grow={-1}
           width={rightWidth}
-          defaultWidth={rightDefault}
+          defaultWidth={filesOnlyPanel ? 280 : rightDefault}
           onResize={(width) => {
             const clamped = Math.min(width, rightMax)
+            if (filesOnlyPanel) { filesOnly.set(clamped); return }
             setRightRatio(rightWindowMax === 320 ? 0 : Math.max(0, Math.min(1, (clamped - 320) / (rightWindowMax - 320))))
           }}
           onDraggingChange={setResizing}
@@ -1816,6 +1827,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       {/* The right column runs the full height too, so its cards start at the top edge. In split view each pane renders its own right panel instead. */}
       <div
         data-right-panel-container
+        data-files-only={filesOnlyPanel || undefined}
         data-flush={outerRightOpen ? undefined : true}
         inert={!outerRightOpen || customizeOpen ? true : undefined}
         className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${customizeOpen || splitActive && !columnProfile ? "hidden" : ""} ${animate}`}
@@ -1838,6 +1850,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 cwd={session.cwd}
                 isPersonal={projects.some((project) => project.kind === "personal" && project.path === session.cwd)}
                 open={outerRightOpen && !columnProfile}
+                onFilePreviewChange={onFilePreviewChange}
                 tabs={rightTabs}
                 onTabs={setRightTabs}
                 newTab={rightNewTab}

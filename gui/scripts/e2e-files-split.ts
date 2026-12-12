@@ -39,10 +39,10 @@ window.renderAt=async width=>{localStorage.clear();root.render(h('div',{style:{w
 window.wideChecks=async()=>{
  await window.renderAt(640);const checks={};
  const tree=()=>document.querySelector('.noa-files-tree');
- checks.wideSplits=!!document.querySelector('.noa-files-split')&&Math.round(tree()?.getBoundingClientRect().width)===250;
- checks.placeholder=document.querySelector('.noa-files-main')?.textContent.includes('Open files appear here');
+ checks.wideStartsWithTreeOnly=!!rowFor(longName)&&!document.querySelector('.noa-files-split');
  click(rowFor(longName));await pause(600);
- checks.fileBesideTree=!!tree()&&!!document.querySelector('.noa-files-main .noa-panel-body.is-code')&&!document.querySelector('[aria-label="Back to files"]');
+ checks.wideSplits=!!document.querySelector('.noa-files-split')&&Math.round(tree()?.getBoundingClientRect().width)===250;
+ checks.fileBesideTree=!!tree()&&!!document.querySelector('.noa-files-main .noa-panel-body.is-code')&&!!document.querySelector('[aria-label="Back to files"]');
  checks.activeRow=rowFor(longName)?.classList.contains('is-active');
  const main=document.querySelector('.noa-files-main').getBoundingClientRect(),side=tree().getBoundingClientRect();
  checks.columnsDoNotOverlap=main.right<=side.left+0.5&&side.right<=640.5;
@@ -58,9 +58,12 @@ window.wideChecks=async()=>{
  checks.dragHides=!tree()&&!!document.querySelector('[aria-label="Back to files"]');
  click(document.querySelector('[aria-label="Toggle file tree"]'));await pause();
  checks.toggleShows=!!tree();
+ click(document.querySelector('[aria-label="Back to files"]'));await pause();
+ checks.backReturnsToTreeOnly=!tree()&&!!rowFor(longName)&&!document.querySelector('.noa-files-split');
  return checks};
 window.compactChecks=async()=>{
  await window.renderAt(435);const checks={};
+ click(rowFor('README.md'));await pause(600);
  const tree=document.querySelector('.noa-files-tree');
  checks.compactSplits=!!tree&&Math.round(tree.getBoundingClientRect().width)===215&&Math.round(document.querySelector('.noa-files-main').getBoundingClientRect().width)===220;
  checks.compactNoOverflow=noOverflow();

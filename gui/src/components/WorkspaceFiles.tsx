@@ -117,13 +117,15 @@ const TREE_MIN = 200
 const PREVIEW_MIN = 220
 const SPLIT_PANE_MIN = TREE_MIN + PREVIEW_MIN
 
-export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, reveal, foldAll, canSplit = true, active = true, refreshKey, onReference, onUpdated, onOpenChanges, onRevealInTree }: {
+export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, reveal, foldAll, canSplit = true, active = true, refreshKey, onReference, onUpdated, onOpenChanges, onRevealInTree, onPreviewChange }: {
   cwd: string; changes?: boolean; scope?: string; focus?: { path: string; at: number; line?: number; endLine?: number; scope?: "all" }
   // Files tab: show this path in the tree. Changes tab: fold or unfold every folder of the grouped list.
   reveal?: { path: string; at: number }; foldAll?: { collapsed: boolean; seq: number }; canSplit?: boolean
+  onPreviewChange?: (cwd: string, selected: boolean) => void
   active?: boolean; refreshKey: number; onReference: (path: string) => void; onUpdated?: () => void; onOpenChanges?: (path?: string) => void; onRevealInTree?: (path: string) => void
 }) {
   const [selected, setSelected] = useState<string>()
+  useLayoutEffect(() => { onPreviewChange?.(cwd, !!selected) }, [cwd, selected, onPreviewChange])
   // Wide Files panes keep the tree beside the open file; narrow ones swap between them.
   const rootRef = useRef<HTMLDivElement>(null)
   const [paneWidth, setPaneWidth] = useState(0)
@@ -547,7 +549,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {grep.truncated && <p className="noa-panel-notice">Only {grep.shown} {grep.shown === 1 ? "match is" : "matches are"} shown. Keep typing to narrow.</p>}</>
 
   const split = !changes && paneWidth >= SPLIT_PANE_MIN
-  const showTree = split && treeOpen
+  const showTree = split && treeOpen && !!selected
   const shownTreeWidth = Math.min(Math.max(treeWidth, TREE_MIN), Math.max(TREE_MIN, Math.min(paneWidth * 0.6, paneWidth - PREVIEW_MIN)))
   const toggleTree = () => setTreeOpen((open) => { try { localStorage.setItem(TREE_OPEN_KEY, String(!open)) } catch { /* Ignore unavailable storage. */ } return !open })
   const dragCleanupRef = useRef<(() => void) | undefined>(undefined)
@@ -585,7 +587,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const checkItem = (label: string, checked: boolean, toggle: () => void) => <button type="button" role="menuitemcheckbox" aria-checked={checked} className={button} onClick={toggle}>{label}<span className="noa-review-menu-check">{checked && <Check size={14} />}</span></button>
   const treeToggle = <button type="button" className={`${button}${showTree ? " is-pressed" : ""}`} aria-label="Toggle file tree" title="Toggle file tree" aria-pressed={showTree} onClick={toggleTree}><ListDetails size={14} /></button>
   const fileHeaderItems = <>
-      {selected && !showTree && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size={14} /></button>}
+      {selected && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size={14} /></button>}
       {selected && <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected}><MiddlePath path={selected} crumbs /></span>}
       {selected && changes && view === "diff" && selectedChange && count(selectedChange)}
       {selected && editing && <><button type="button" className={`${button} is-text`} disabled={!!action} onClick={async () => { if (!dirty || (await confirm({ title: "Discard unsaved edits?", description: `Changes to ${selected} have not been saved.`, confirmLabel: "Discard", danger: true }))) { removeStorage(draftKey, sessionStorage); setEditing(false) } }}>Cancel</button><button type="button" className={`${button} is-text is-primary`} disabled={!dirty || !!action} onClick={save}>{action === "save" ? "Saving…" : "Save"}</button></>}
@@ -673,9 +675,9 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     {/* The file and the tree side by side under the tab strip; the file's header row spans only its own column. */}
     {showTree ? <div className="noa-files-split">
       <div className="noa-files-main">
-        <div className="noa-panel-toolbar noa-file-header noa-files-head">{selected ? fileHeaderItems : <>{rootChip}<span className="noa-panel-title" />{rootMenu}{treeToggle}</>}</div>
+        <div className="noa-panel-toolbar noa-file-header noa-files-head">{fileHeaderItems}</div>
         {notices}
-        <div className={`noa-panel-body ${selected && !editing ? "is-code" : ""}`}>{selected ? previewBody : <div className="noa-panel-empty noa-files-placeholder"><Folder size={20} /><p>Open files appear here</p><span>Pick a file in the tree.</span></div>}</div>
+        <div className={`noa-panel-body ${!editing ? "is-code" : ""}`}>{previewBody}</div>
         {current?.truncated && <p className="noa-panel-notice">Preview limit reached; some content is omitted.</p>}
       </div>
       <div className="noa-files-tree" style={{ width: shownTreeWidth }}>

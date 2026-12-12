@@ -174,6 +174,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
   const textScale = uiFontSize / 14;
   const transcriptOffset = ({ small: -1, medium: 0, large: 2 } as Record<string, number>)[settings.appearance.transcriptTextSize] ?? 0;
   const transcriptTextSize = Math.min(18, Math.max(11, uiFontSize + transcriptOffset));
+  const codingProseSize = Math.min(18, transcriptTextSize + 1);
   const userMessageLineHeight = ({ 11: 16, 12: 17, 13: 18, 14: 18, 15: 22, 16: 24, 17: 26, 18: 28 } as Record<number, number>)[transcriptTextSize] ?? 18;
   const personalBubble = findPersonalBubblePreset(settings.personal?.bubblePreset);
   const personalBubbleTail = settings.personal?.bubbleTail ?? true;
@@ -233,6 +234,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
         --font-ui-size: ${uiFontSize}px;
         --text-body: ${uiFontSize}px;
         --transcript-text-size: ${transcriptTextSize}px;
+        --coding-prose-size: ${codingProseSize}px;
         --user-message-line-height: ${userMessageLineHeight}px;
         --text-chat-sm: ${Math.round(13 * textScale)}px;
         --text-caption: ${Math.round(12 * textScale)}px;

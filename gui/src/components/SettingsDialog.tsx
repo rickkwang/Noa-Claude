@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import type { AppSettings } from "../types"
 import type { AgentState } from "../agent/reducer"
 import type { PermissionMode, AccountInfo, ControlRequest } from "../agent/protocol"
-import { ArrowLeft, Check, Cloud, Keyboard, List, MessageCircle, Palette, Plug, RefreshCcw, Search, Settings, SlidersHorizontal, X } from "../lib/icons"
+import { ArrowLeft, ChatStyle, Check, Cloud, Keyboard, List, Palette, Plug, RefreshCcw, Search, Settings, SlidersHorizontal, X } from "../lib/icons"
 import { findModel } from "../lib/models"
 import type { ProviderDraft } from "../lib/providerCatalog"
 import { supportsSidebarTranslucency } from "../lib/translucency"
@@ -29,7 +29,7 @@ const PAGE_ICONS: Record<Page, ReactNode> = {
   general: <Settings size={16} />,
   appearance: <Palette size={16} />,
   shortcuts: <Keyboard size={16} />,
-  personal: <MessageCircle size={16} />,
+  personal: <ChatStyle size={16} />,
   configuration: <SlidersHorizontal size={16} />,
   providers: <Cloud size={16} />,
   hooks: <List size={16} />,
@@ -143,13 +143,15 @@ export function SettingsDialog({
     return () => window.removeEventListener("beforeunload", prevent)
   }, [anyDirty])
   const sidebarTranslucencySupported = supportsSidebarTranslucency()
+  const desktopZoomSupported = !!window.noaDesktop?.appearance?.zoom
   const searchIndex = useMemo(
     () => buildSettingsSearchIndex({
       soundEnabled: settings.composer.streamSound.enabled,
       supportsSidebarTranslucency: sidebarTranslucencySupported,
+      supportsDesktopZoom: desktopZoomSupported,
       providers: agent.providers,
     }),
-    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, agent.providers],
+    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, desktopZoomSupported, agent.providers],
   )
   const searchResults = useMemo(
     () => (query.trim() ? filterSettingsSearch(searchIndex, query) : []),

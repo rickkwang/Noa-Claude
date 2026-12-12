@@ -29,6 +29,79 @@ const show=async node=>{root.render(node);await pause()};
 const setValue=(input,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
 const permission={requestId:'approve',toolName:'Bash',input:{command:'bun test'},suggestions:[]};
 const base={kind:'tool',id:'t',name:'TodoWrite',input:{todos:[{content:'Inspect the conversation renderer',status:'completed'},{content:'Run regression checks',status:'in_progress'},{content:'Verify in Electron',status:'pending'}]},partialJson:'',status:'done',output:'Todos have been modified successfully'};
+const noop=()=>{};
+const previewProps={connection:'ready',busy:false,models:[{value:'preview',displayName:'Cached model',description:''}],model:'preview',commands:[],onSend:()=>true,onCommand:noop,onInterrupt:noop,onModel:noop,onMode:noop,draftKey:'model-preview',onEffort:noop,cwd:'/preview',projects:[],onProject:noop,onBranchChange:noop,onWorktree:async()=>{},onFiles:noop,newTask:true};
+window.runFooterChecks=async()=>{
+ const results={};
+ await show(null);
+ const cwd='/fixture/very-long-project-name-for-the-composer';
+ const branch='feature/a-long-branch-name-for-the-composer';
+ let pickedMode;
+ const props={...previewProps,cwd,branch,mode:'auto',effort:'medium',onMode:mode=>{pickedMode=mode},projects:[{path:cwd,name:'Fixture',missing:false}],models:[{value:'preview',displayName:'Claude Opus Extended Fixture',description:'',supportsEffort:true,supportedEffortLevels:['low','medium','high']}]};
+ const renderFooter=(width,personalMode=false,overrides={})=>show(h('div',{style:{width,margin:'360px 0 0'}},h(Composer,{...props,personalMode,...overrides})));
+ const control=kind=>document.querySelector('[data-footer-control="'+kind+'"]');
+ const inside=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1;
+ const centered=(a,b)=>{
+   const ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();
+   return Math.abs(ar.left+ar.width/2-br.left-br.width/2)<0.5;
+ };
+ await renderFooter(660);
+ results.compactFooterTypography=['project','branch','model','mode'].every(kind=>{
+   const style=getComputedStyle(control(kind));return [[style.fontSize,13],[style.lineHeight,19],[style.height,24]].every(([value,expected])=>Math.abs(parseFloat(value)-expected)<.1);
+ });
+ const bounds=()=>{
+   const footer=document.querySelector('[data-coding-footer]').getBoundingClientRect();
+   const buttons=['project','branch','model','mode'].map(control);
+   const controls=buttons.map(button=>button.getBoundingClientRect());
+   return controls.every((rect,i)=>inside(footer,rect)&&rect.width>=23&&(!i||controls[i-1].right<=rect.left+1)&&buttons[i].scrollWidth<=buttons[i].clientWidth+1);
+ };
+ let fit=true,aligned=true;
+ for(const width of [660,430,360,280,212]){
+   await renderFooter(width);
+   fit&&=bounds();
+   aligned&&=centered(document.querySelector('[aria-label="Add task context"] svg'),control('project').querySelector('svg'));
+ }
+ results.compactFooterFitsLongLabels=fit;
+ results.compactFooterFolderAlignsWithAdd=aligned;
+ results.compactFooterKeepsIconControls=getComputedStyle(document.querySelector('.noa-agent-mode-icon')).display!=='none'&&control('mode').getAttribute('aria-label')==='Auto'&&control('project').getAttribute('aria-label').startsWith('Project: ');
+ const escape=element=>element.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+ const fetchBefore=window.fetch;
+ window.fetch=async()=>Response.json({isGit:true,current:branch,defaultBranch:'main',branches:[branch,'main'],uncommitted:0,hasCommits:true});
+ let allMenusFit=true;
+ for(const kind of ['project','branch','model','mode']){
+   const button=control(kind);button.focus();button.click();await pause(180);
+   const menu=document.querySelector('[data-footer-popover="'+kind+'"]');
+   allMenusFit&&=!!menu&&inside(document.querySelector('[data-coding-footer]').getBoundingClientRect(),menu.getBoundingClientRect());
+   const option=menu?.querySelector('button:not(:disabled)');option?.focus();escape(option??button);await pause(180);
+   allMenusFit&&=button.getAttribute('aria-expanded')==='false'&&document.activeElement===button;
+ }
+ window.fetch=fetchBefore;
+ results.compactFooterMenusFitAndReturnFocus=allMenusFit;
+ control('mode').click();await pause();
+ [...document.querySelectorAll('[data-footer-popover="mode"] button')].find(button=>button.textContent.startsWith('Plan'))?.click();
+ await pause();results.compactFooterPermissionSelection=pickedMode==='plan';
+ let wideModeFits=true;
+ for(const width of [501,481,430,421,401,382,381,361,330,312,311,280,250,242,212]){
+   await renderFooter(width,false,{mode:'bypassPermissions',effort:'maximum',models:[{...props.models[0],supportedEffortLevels:['maximum']}]});
+   wideModeFits=bounds()&&wideModeFits;
+ }
+ results.compactFooterFitsLongPermissionAndEffort=wideModeFits;
+ const isShowing=selector=>getComputedStyle(document.querySelector(selector)).display!=='none';
+ await renderFooter(430,false,{mode:'bypassPermissions'});
+ const hidesEffortFirst=!isShowing('.noa-agent-effort-label')&&isShowing('.noa-agent-mode-label');
+ await renderFooter(382,false,{mode:'bypassPermissions'});
+ results.compactFooterWidePermissionRetainsIcon=hidesEffortFirst&&isShowing('.noa-agent-mode-icon')&&control('mode').getAttribute('aria-label')==='Bypass permissions';
+ let contextAligned=true;
+ for(const width of [660,212]){
+   await renderFooter(width,false,{newTask:false,contextUsage:{percentage:28,totalTokens:56000,maxTokens:200000,model:'preview'}});
+   contextAligned&&=centered(document.querySelector('.noa-primary-action svg'),control('context').querySelector('svg'));
+ }
+ results.compactFooterRingAlignsWithSend=contextAligned;
+ await renderFooter(660,true);
+ results.personalFooterUnaffected=!document.querySelector('[data-coding-footer]')&&getComputedStyle(document.querySelector('[aria-label="Model and reasoning effort"]')).fontSize==='12px';
+ await show(null);
+ return results;
+};
 window.runChecks=async()=>{
  const results={};
  {
@@ -137,6 +210,17 @@ window.runChecks=async()=>{
  class AppSocket{static OPEN=1;readyState=1;constructor(url){this.session=new URL(url).searchParams.get('resume')||sessionA;appSocket=this;queueMicrotask(()=>this.onopen?.())}emit(envelope){this.onmessage?.({data:JSON.stringify(envelope)})}send(raw){const m=JSON.parse(raw);if(m.type!=='control_request')return;queueMicrotask(()=>{if(m.request.subtype==='initialize'){this.emit({kind:'agent',message:{type:'system',subtype:'init',session_id:this.session,model:'fixture',permissionMode:'default'}});this.emit({kind:'history',items:emptyLayoutHistory?[]:[{kind:'user',id:'prompt-'+this.session,text:'Request '+this.session.slice(-1)},{kind:'agent',message:{type:'assistant',parent_tool_use_id:null,message:{content:[{type:'text',text:this.session===sessionA?'Reply A\\n\\n## Layout heading\\n\\nLayout paragraph.':'Reply B'}]}}}]});if(this.session===sessionA)this.emit({kind:'agent',message:{type:'control_request',request_id:'ask-A',request:{subtype:'can_use_tool',tool_name:'AskUserQuestion',tool_use_id:'question',input:{questions:[{question:'Which checks?',header:'Checks',options:[{label:'All',description:'All checks'}]}]}}}})}this.emit({kind:'agent',message:{type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{models:[],commands:[],effective:{},sources:[],hooks:{items:[],restricted:false},totalTokens:0,maxTokens:200000,percentage:0,model:'fixture'}}}})})}close(){this.readyState=3}}
  localStorage.clear();history.replaceState(null,'','?resume='+sessionA);localStorage.setItem('noa-agent.current',JSON.stringify({cwd:'/fixture'}));window.WebSocket=AppSocket;await show(h(App));await pause(250);
  const clickLayoutButton=(selector,label)=>{const button=[...document.querySelectorAll(selector)].find(b=>b.textContent.trim()===label);if(!button)throw new Error('Layout button missing: '+label+'; available: '+[...document.querySelectorAll(selector)].map(b=>b.textContent.trim()).join('|'));button.click()};
+ const measureReadingLayout=width=>{
+   const response=document.querySelector('[data-response-content]'),input=document.querySelector('[aria-label="Task instruction"]');
+   const column=response.closest('.noa-transcript-column'),scroll=document.querySelector('.noa-agent-scroll');
+   const prose=response.querySelector('.noa-output-markdown p').getBoundingClientRect();
+   const delta=prose.left-(input.getBoundingClientRect().left+parseFloat(getComputedStyle(input).paddingLeft));
+   const columnWidth=column.getBoundingClientRect().width,expectedColumn=Math.min(width,scroll.clientWidth-32);
+   const leftInset=parseFloat(getComputedStyle(input).paddingLeft)+8;
+   const expected=expectedColumn-leftInset-20,actual=response.getBoundingClientRect().width;
+   return {delta,columnWidth,expectedColumn,actual,expected,fits:response.scrollWidth<=response.clientWidth+1};
+ };
+ const matchesOutputWidth=m=>Math.abs(m.columnWidth-m.expectedColumn)<1&&Math.abs(m.actual-m.expected)<1;
  let layoutAligned=true,widthPresets=true;const layoutDiagnostics=[];
  for(const [width,label] of [[680,'Compact'],[800,'Comfortable'],[1040,'Wide']]){
   clickLayoutButton('button','Settings');await pause();
@@ -146,21 +230,18 @@ window.runChecks=async()=>{
   const shell=document.querySelector('.noa-app-shell');
   for(const viewportWidth of [1800,1100,800]){
    shell.style.width=viewportWidth+'px';await pause();
-   const response=document.querySelector('[data-response-content]'),input=document.querySelector('[aria-label="Task instruction"]');
-   const textBox=response.getBoundingClientRect(),composerBox=(input.closest('.noa-agent-input')||input).getBoundingClientRect();
-   const delta=(textBox.left+textBox.right)/2-(composerBox.left+composerBox.right)/2;
-   const scroll=document.querySelector('.noa-agent-scroll');
-   const expected=Math.min(width,scroll.clientWidth-32)-40;
-   layoutAligned&&=Math.abs(delta)<1&&response.scrollWidth<=response.clientWidth+1;
-   widthPresets&&=Math.abs(textBox.width-expected)<1&&JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===width;
-   layoutDiagnostics.push({width,viewportWidth,delta,actual:textBox.width,expected});
+   const measured=measureReadingLayout(width);
+   layoutAligned&&=Math.abs(measured.delta)<1&&measured.fits;
+   widthPresets&&=matchesOutputWidth(measured)&&JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===width;
+   layoutDiagnostics.push({width,viewportWidth,...measured});
   }
   shell.style.removeProperty('width');
  }
  results.conversationColumnAlignment=layoutAligned;results.conversationWidthPresets=widthPresets;
  const heading=document.querySelector('[data-response-content] h2');results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-parseFloat(getComputedStyle(heading.closest('.noa-output-markdown')).fontSize)*1.5)<.1;
  if(!layoutAligned||!widthPresets)results.conversationLayoutDiagnostics=layoutDiagnostics;
- await show(null);await show(h(App));await pause(250);results.conversationWidthRestored=JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===1040&&Math.abs(document.querySelector('[data-response-content]').getBoundingClientRect().width-1000)<1;
+ await show(null);await show(h(App));await pause(250);
+ results.conversationWidthRestored=JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===1040&&matchesOutputWidth(measureReadingLayout(1040));
  const populatedInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  emptyLayoutHistory=true;await show(null);await show(h(App));await pause(250);const emptyInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  results.conversationInputStableOnFirstReply=Math.abs(populatedInput.left-emptyInput.left)<1&&Math.abs(populatedInput.width-emptyInput.width)<1;
@@ -208,18 +289,20 @@ window.runChecks=async()=>{
  window.fetch=async input=>{const url=new URL(String(input),location.href);let body={};if(url.pathname==='/api/info')body={cwd:'/fixture'};else if(url.pathname==='/api/projects')body=[{path:'/fixture',name:'Fixture',sources:['/fixture'],missing:false},{path:'/slow',name:'Slow',sources:['/slow'],missing:false}];else if(url.pathname==='/api/runs')body=[{cwd:'/fixture',sessionId:pinId,title:'RUN_ONLY',busy:true,waiting:false,queued:0}];else if(url.pathname==='/api/sessions'){if(url.searchParams.get('cwd')==='/slow')await new Promise(resolve=>{releaseSlowProject=resolve});body=[]}else if(url.pathname==='/api/changes')body={files:[],additions:0,deletions:0,branch:'main',isGit:true};else if(url.pathname==='/api/files')body={entries:[]};else if(url.pathname==='/api/worktree')body={origin:null};return Response.json(body)};
  window.WebSocket=AppSocket;await show(h(App));await pause(200);const pinnedRun=()=>{const prefs=JSON.parse(localStorage.getItem('noa-agent.sessionPrefs'));return prefs?.pinned['/fixture']?.[pinId]&&prefs.pinnedOrder.includes(pinId)};
  results.runningSessionPinDuringLoad=!!releaseSlowProject&&!!pinnedRun()&&document.body.textContent.includes('RUN_ONLY');releaseSlowProject?.();await pause(200);results.runningSessionPinAfterLoad=!!pinnedRun()&&document.body.textContent.includes('RUN_ONLY');await show(null);window.fetch=originalFetch;window.WebSocket=originalSocket;
- let locationSent;const noop=()=>{};
+ let locationSent;
  await show(h(Composer,{connection:'ready',busy:false,models:[],commands:[],onSend:content=>{locationSent=content;return true},onCommand:noop,onInterrupt:noop,onModel:noop,onMode:noop,draftKey:'location-fixture',onEffort:noop,cwd:'/fixture',projects:[],onProject:noop,onBranchChange:noop,onWorktree:async()=>{},onFiles:noop,newTask:true}));
  const envButton=document.querySelector('button[aria-label="Configure local environment"]');
  results.workLocationStaticLabel=!!envButton&&!document.querySelector('[aria-label="Work in"]');
  const locationDraft=document.querySelector('[aria-label="Task instruction"]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(locationDraft,'Run locally');locationDraft.dispatchEvent(new Event('input',{bubbles:true}));await pause();
  locationDraft.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await pause();results.workLocationSend=locationSent==='Run locally';
- const previewProps={connection:'ready',busy:false,models:[{value:'preview',displayName:'Cached model',description:''}],model:'preview',commands:[],onSend:()=>true,onCommand:noop,onInterrupt:noop,onModel:noop,onMode:noop,draftKey:'model-preview',onEffort:noop,cwd:'/preview',projects:[],onProject:noop,onBranchChange:noop,onWorktree:async()=>{},onFiles:noop,newTask:true};
+
  await show(h(Composer,previewProps));await show(null);await show(h(Composer,{...previewProps,connection:'connecting',models:[],model:undefined}));let modelPreview=document.querySelector('[aria-label="Model and reasoning effort"]');results.modelPreviewRestored=modelPreview?.textContent==='Cached model'&&modelPreview.disabled;
  await show(h(Composer,{...previewProps,connection:'connecting'}));const startupPicker=document.querySelector('[aria-label="Model and reasoning effort"]');startupPicker.click();await pause();results.startupModelPickerInteractive=!startupPicker.disabled&&document.body.textContent.includes('Select model');
  await show(h(Composer,{...previewProps,connection:'connecting',mode:'auto'}));const permissionPicker=document.querySelector('button[aria-label="Auto"]');permissionPicker?.click();await pause();results.startupPermissionPickerInteractive=!!permissionPicker&&!permissionPicker.disabled&&document.body.textContent.includes('Permissions · this session');
  await show(h(Composer,{...previewProps,connection:'connecting',models:[],model:undefined,cwd:'/different-project'}));results.modelPreviewProjectScoped=document.querySelector('[aria-label="Model and reasoning effort"]')?.textContent==='Model';
  await show(h(Composer,{...previewProps,models:[{value:'new',displayName:'Actual model',description:''}],model:'new'}));results.modelPreviewReconciled=document.querySelector('[aria-label="Model and reasoning effort"]')?.textContent==='Actual model'&&localStorage.getItem('noa-agent.modelLabel:/preview')==='Actual model';
+
+ Object.assign(results, await window.runFooterChecks());
 
  const bubbleText='alpha beta gamma delta epsilon zeta '.repeat(5)+'end';
  const bubbleFixture=(size,width=620)=>h('div',{style:{width,display:'flex',height:320}},h(ThemeInjector,{settings:{...defaultSettings,appearance:{...defaultSettings.appearance,uiFontSize:size}}}),h(MessageList,{turns:[{role:'user',id:'bubble-fit',text:bubbleText}],busy:false,cwd:'/fixture',readingWidth:800}));
@@ -257,7 +340,7 @@ const screenshotPath = join(output, "conversation.png")
 rmSync(resultPath, { force: true })
 const widgetPath = join(temporary, "widget.html")
 writeFileSync(widgetPath, readFileSync(join(gui, "public/widget.html")))
-writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});const result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
+writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});let result;if(process.env.NOA_FOOTER_ZOOM_ONLY==='1'){result={};for(const percent of [80,90,100,110]){win.webContents.setZoomFactor(percent/100);await win.webContents.executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');const checks=await win.webContents.executeJavaScript('window.runFooterChecks()');for(const [name,passed] of Object.entries(checks))result[percent+'% '+name]=passed;}}else{result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;}fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
 const command = [electron, join(temporary, "main.cjs")]
 const child = Bun.spawn(command, { stdout: "ignore", stderr: "inherit" })
 const deadline = Date.now() + 60000

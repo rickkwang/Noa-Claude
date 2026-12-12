@@ -142,14 +142,14 @@ export function PersonalPage({
           </div>
         </div>
 
-        <div data-settings-label="Bubble color" className="flex flex-col gap-3 px-4 py-3">
+        <div data-settings-label="Bubble color" className="noa-bubble-palette flex flex-col gap-3 px-4 py-3">
           <div className="flex flex-col gap-0.5">
             <span className="text-chat-sm leading-[18px] font-medium">Bubble color</span>
             <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">
               Color for your sent messages in Personal Agent chats. Adapts automatically between light and dark mode.
             </span>
           </div>
-          <div role="radiogroup" aria-label="Bubble color" className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="Bubble color" className="noa-bubble-palette-grid">
             {PERSONAL_BUBBLE_PRESETS.map((preset) => {
               const selected = preset.id === activePreset.id
               const palette = isDark ? preset.dark : preset.light
@@ -158,9 +158,10 @@ export function PersonalPage({
                   key={preset.id}
                   type="button"
                   role="radio"
+                  title={preset.label}
                   aria-checked={selected}
                   onClick={() => update({ bubblePreset: preset.id })}
-                  className={`inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-2.5 pr-3 text-chat-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
+                  className={`noa-bubble-palette-option inline-flex h-8 min-w-0 cursor-pointer items-center rounded-full border text-chat-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
                     selected
                       ? "border-[var(--text-primary)] bg-[var(--settings-fill-active)] font-medium text-[var(--text-primary)]"
                       : "border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--settings-fill-hover)]"
@@ -168,12 +169,12 @@ export function PersonalPage({
                 >
                   <span
                     aria-hidden="true"
-                    className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]"
+                    className="noa-bubble-palette-swatch flex shrink-0 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]"
                     style={{ background: palette.fill, color: palette.text }}
                   >
                     {selected && <Check size={10} />}
                   </span>
-                  <span>{preset.label}</span>
+                  <span className="truncate">{preset.label}</span>
                 </button>
               )
             })}

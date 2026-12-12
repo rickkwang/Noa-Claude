@@ -128,7 +128,7 @@ function terminalFont(): { fontFamily: string; fontSize: number } {
   const code = root.getPropertyValue("--font-mono").trim() || "ui-monospace, Menlo, monospace"
   return {
     fontFamily: fontFamily ? `"${fontFamily.replace(/["\\]/g, "")}", ${code}` : code,
-    fontSize: Number.isFinite(size) && size > 0 ? size : 12,
+    fontSize: Number.isFinite(size) && size > 0 ? size : 13,
   }
 }
 

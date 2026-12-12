@@ -43,6 +43,15 @@ contextBridge.exposeInMainWorld('noaDesktop', {
     },
   },
   appearance: {
+    zoom: {
+      getState: () => ipcRenderer.invoke('noa:get-zoom'),
+      set: (percent) => ipcRenderer.invoke('noa:set-zoom', percent),
+      subscribe: (listener) => {
+        const receive = (_event, percent) => listener(percent)
+        ipcRenderer.on('noa:zoom-changed', receive)
+        return () => ipcRenderer.removeListener('noa:zoom-changed', receive)
+      },
+    },
     // Keep in step with applySidebarTranslucency() in main.cjs.
     supportsSidebarTranslucency: process.platform === 'darwin',
     setSidebarTranslucency: (enabled, surfaceColor, theme) =>

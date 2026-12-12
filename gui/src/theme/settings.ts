@@ -23,7 +23,7 @@ export const defaultSettings: AppSettings = {
     uiFontSize: 14,
     transcriptTextSize: 'medium',
     transcriptView: 'normal',
-    codeFontSize: 12,
+    codeFontSize: 13,
     serifFont: SYSTEM_DEFAULT_FONT,
     responseFont: CONTENT_SAME_AS_UI,
     fontSmoothing: true,

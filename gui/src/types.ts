@@ -151,6 +151,11 @@ declare global {
       };
       appearance?: {
         supportsSidebarTranslucency?: boolean;
+        zoom?: {
+          getState: () => Promise<{ percent: number; presets: readonly number[] }>;
+          set: (percent: number) => Promise<number>;
+          subscribe: (listener: (percent: number) => void) => () => void;
+        };
         setSidebarTranslucency?: (enabled: boolean, surfaceColor: string, theme: string) => Promise<void>;
         /** Resolves to whether this window has square corners; asking for the other shape replaces the window. */
         setSquareWindow?: (square: boolean) => Promise<boolean>;

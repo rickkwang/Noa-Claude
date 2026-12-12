@@ -117,7 +117,62 @@
 [data-theme="dark"] .noa-agent-environment {
   background: color-mix(in srgb, var(--bg-primary, #2D2D2B) 95%, var(--text-primary, #F9F9F7) 5%);
 }
+.noa-agent-composer {
+  --noa-composer-edge-action-inset: 7.5px;
+  --noa-composer-edge-action-center: calc(var(--noa-composer-edge-action-inset) + 23px / 2);
+}
 .noa-agent-footer { container: noa-agent-footer / inline-size; }
+.noa-agent-mode-icon { display: none; }
+/* Match the compact Coding controls without changing Personal or bitmap themes. */
+:root:not([data-appearance-preset="system7"]) [data-coding-footer] {
+  --noa-footer-inline-inset: 10px;
+  --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - 24px / 2 - var(--noa-footer-inline-inset));
+  min-height: 24px;
+  padding-inline: var(--noa-footer-inline-inset);
+  column-gap: 4px;
+
+  & [data-footer-group] { column-gap: 4px; }
+  /* Put the 24px footer icons on the same vertical axes as the input's 23px actions. */
+  & [data-footer-group="project"] {
+    --noa-footer-project-min: 50px;
+    --noa-footer-branch-min: 33px;
+    margin-inline-start: var(--noa-footer-rail-offset);
+  }
+  /* Don't let flex shrink the group under the combined width of its buttons or the model overlaps Branch. */
+  & [data-footer-group="project"]:has([data-footer-control="project"]) {
+    min-width: calc(var(--noa-footer-project-min) + var(--noa-footer-branch-min) + 4px);
+  }
+  & .noa-composer-context { margin-inline-end: var(--noa-footer-rail-offset); }
+  & [data-footer-picker] { min-width: 0; }
+  & [data-footer-picker="project"] { min-width: var(--noa-footer-project-min); }
+  & [data-footer-picker="branch"]:has(.noa-agent-branch-label) { min-width: var(--noa-footer-branch-min); }
+  & [data-footer-picker="model"] { min-width: 24px; }
+  & [data-footer-picker="mode"] { flex: none; }
+  & [data-footer-control] {
+    height: 24px;
+    max-width: 100%;
+    font-size: 13px;
+    line-height: 19px;
+  }
+  & :is([data-footer-control="context"], [data-icon-only]) { width: 24px; }
+  & [data-footer-control="project"] { padding-inline-start: 4px; }
+  & [data-footer-control="model"] { overflow: hidden; }
+  & .noa-agent-effort-label { overflow: hidden; text-overflow: ellipsis; }
+  & :is(.noa-agent-project-label, .noa-agent-branch-label) { max-width: 20ch; }
+  & [data-footer-popover] {
+    min-width: min(196px, 100cqi);
+    max-width: 100cqi;
+    margin-bottom: 4px;
+  }
+  & [data-footer-popover="branch"] {
+    inset-inline: 0 auto;
+    min-width: min(220px, 100cqi);
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+  & [data-footer-popover="mode"] { max-width: min(340px, 100cqi); }
+  & [data-footer-control="context"] + [role="tooltip"] { max-width: 100cqi; white-space: normal; }
+}
 /* The sidebar follows the Appearance font settings (family, style, size); only its leading is its own, scaled with the size. */
 .noa-sidebar-surface {
   font-size: var(--text-body);
@@ -147,13 +202,55 @@ body[data-pane-dragging="true"] * { cursor: col-resize !important; user-select: 
 body[data-pane-dragging="row"],
 body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: none; }
 @container noa-agent-footer (max-width: 475px) {
-  .noa-agent-mode-label { display: none; }
+  [data-appearance-preset="system7"] .noa-agent-mode-label { display: none; }
 }
 @container noa-agent-footer (max-width: 480px) {
-  .noa-agent-effort-label { display: none; }
+  [data-appearance-preset="system7"] .noa-agent-effort-label,
+  .noa-agent-footer:not([data-coding-footer]) .noa-agent-effort-label { display: none; }
+}
+@container noa-agent-footer (max-width: 480px) {
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { position: relative; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-picker] { position: static; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] .noa-agent-effort-label { display: none; }
+}
+@container noa-agent-footer (max-width: 400px) {
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] [data-footer-control="mode"] {
+    width: 24px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] .noa-agent-mode-label { display: none; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] .noa-agent-mode-icon { display: block; }
+}
+@container noa-agent-footer (max-width: 360px) {
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group="project"] { --noa-footer-project-min: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="project"] {
+    width: 24px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="project"] > :not(:first-child) { display: none; }
 }
 @container noa-agent-footer (max-width: 300px) {
-  .noa-agent-model-name { max-width: 110px; }
+  [data-appearance-preset="system7"] .noa-agent-model-name,
+  .noa-agent-footer:not([data-coding-footer]) .noa-agent-model-name { max-width: 110px; }
+}
+@container noa-agent-footer (max-width: 290px) {
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group="project"] { --noa-footer-branch-min: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="branch"] {
+    width: 24px;
+    padding-inline: 0;
+  }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] :is(.noa-agent-branch-label, .noa-agent-effort-label) { display: none; }
+}
+@container noa-agent-footer (max-width: 220px) {
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="mode"] {
+    width: 24px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] .noa-agent-mode-label { display: none; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] .noa-agent-mode-icon { display: block; }
 }
 
 @theme {
@@ -246,9 +343,12 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
 :root { --noa-titlebar-inset: 0.5rem; }
 /* --noa-zoom-factor comes from preload.cjs: below zoom 1 the native buttons don't shrink, so neither may their clearance. */
 :root[data-desktop="true"] { --noa-titlebar-inset: calc(85.5px / min(var(--noa-zoom-factor, 1), 1)); }
-/* Native traffic lights keep their physical size at any zoom, so their centre (22px) is fixed in device pixels.
-   CSS controls scale with the zoom factor, so the toolbar is lifted by the difference to stay on that centre. */
-:root[data-desktop="true"] { --noa-titlebar-lift: calc(22px / var(--noa-zoom-factor, 1) - 22px); }
+/* The native controls are centred 22 macOS points from the window edge (15pt origin + 7pt radius).
+   Their position doesn't change with Electron's page zoom. */
+:root[data-desktop="true"] {
+  --noa-native-control-center: 22px;
+  --noa-titlebar-lift: calc(var(--noa-native-control-center) / var(--noa-zoom-factor, 1) - var(--noa-native-control-center));
+}
 /* TopBar's left cluster: sidebar toggle, gap-0.5, back + forward (each h-6 w-6), then 10px before the lifted tab strip.
 
 /* Not inherited: set on the app shell, an inherited value would restyle the whole app on every sidebar drag frame.
@@ -331,6 +431,27 @@ body {
   background-color: var(--bg-sidebar, #F4F4F2);
 }
 
+/* Only the sidebar rail shares an axis with a native control. Keep the rest of the sidebar and the
+   composer in the usual zoomed coordinate system. The 16px icon with -1px margin centres 7px into the row content. */
+:root[data-native-mac-window="true"]:not([data-square-window="true"], [data-appearance-preset="system7"]) .noa-sidebar-surface {
+  --noa-sidebar-rail: calc(var(--noa-native-control-center) / var(--noa-zoom-factor, 1));
+  --noa-sidebar-text-edge: calc(var(--noa-sidebar-rail) - 7px);
+  --noa-sidebar-row-inset: clamp(0px, var(--noa-sidebar-text-edge), 8px);
+
+  & > [data-sidebar-titlebar-band] { min-height: calc(40px / var(--noa-zoom-factor, 1)); }
+  & > button.noa-sidebar-tree-row, & [data-sidebar-project-row] {
+    margin-inline-start: var(--noa-sidebar-row-inset);
+    padding-inline-start: calc(var(--noa-sidebar-text-edge) - var(--noa-sidebar-row-inset));
+    column-gap: 8px;
+  }
+  & [data-sidebar-section-heading] { padding-inline-start: calc(var(--noa-sidebar-text-edge) - 5px); }
+  & [data-sidebar-recents-empty] { padding-inline-start: var(--noa-sidebar-text-edge); }
+  & [aria-label="Recents"] :is([data-session-id], [data-sidebar-recents-row]) {
+    margin-inline-start: calc(var(--noa-sidebar-text-edge) - 7px);
+  }
+  & [data-sidebar-settings-row] { padding-inline-start: calc(var(--noa-sidebar-text-edge) - 8px); }
+}
+
 /* Tree rows use the solid sidebar text tier; accent is reserved for active/hover feedback. */
 .noa-sidebar-tree-item {
   color: var(--sidebar-text, #52514E);
@@ -396,6 +517,28 @@ body {
 /* Settings dialog tokens ride the global contrast-driven tiers: fills are the hover/pressed washes, rows are split by
    the light border tier, secondary and muted text are the text tiers; fields are a half-white well (a dark well in
    dark) with a 1px inset ring in the border tier. */
+/* Eleven swatches: use four or six columns where possible, not five plus a lone last item. */
+.noa-bubble-palette { container: noa-bubble-palette / inline-size; font-size: var(--text-chat-sm); }
+.noa-bubble-palette-grid { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.noa-bubble-palette-grid > :last-child:nth-child(odd) { grid-column: span 2; }
+.noa-bubble-palette-option { gap: 3px; padding-inline: 3px; justify-content: center; }
+.noa-bubble-palette-swatch { width: 10px; height: 10px; }
+@container noa-bubble-palette (min-width: 19em) {
+  .noa-bubble-palette-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .noa-bubble-palette-grid > :last-child:nth-child(odd) { grid-column: auto; }
+}
+@container noa-bubble-palette (min-width: 25em) {
+  .noa-bubble-palette-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container noa-bubble-palette (min-width: 38em) {
+  .noa-bubble-palette-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@container noa-bubble-palette (min-width: 47em) {
+  .noa-bubble-palette-grid { gap: 8px; }
+  .noa-bubble-palette-option { gap: 8px; padding-inline: 10px; }
+  .noa-bubble-palette-swatch { width: 16px; height: 16px; }
+}
+
 :root,
 [data-settings-surface="true"] {
   --settings-fill-hover: var(--fill-hover);
@@ -937,6 +1080,12 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 /* The close button sits 2px inside the tab's right edge, whatever the tab's inset. */
 
 .noa-tab-close { color: var(--text-secondary, #60605E); transition: color 60ms var(--ease-out), background-color 60ms var(--ease-out); }
+/* The compact file tree leaves just enough room in the tab strip for the active tab and its close button. */
+[data-files-only] .noa-panel-strip { container-type: inline-size; }
+@container (max-width: 240px) {
+  [data-files-only] .noa-panel-strip [role="tab"] { padding-inline: 6px 24px; }
+  [data-files-only] .noa-panel-strip .noa-tab-close { inset-inline-end: 2px; width: 18px; }
+}
 /* A title cut off at 140px fades out over its last 1rem instead of ending in an ellipsis. */
 .noa-tab-title { display: block; min-width: 0; max-width: 140px; overflow: hidden; white-space: nowrap; text-overflow: clip; }
 .noa-tab-title[data-overflow] { mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent); }
@@ -1346,9 +1495,6 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 .noa-files-head .noa-review-menu-content { right: auto; left: 0; }
 .noa-files-tree > .noa-file-search { min-height: 42px; padding: 6px 12px; }
 .noa-files-resize { position: absolute; inset-block: 0; left: -3px; z-index: 30; width: 6px; cursor: col-resize; touch-action: none; }
-.noa-files-placeholder { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
-.noa-files-placeholder > p { margin: 0; color: var(--text-primary); }
-.noa-files-placeholder > span { font-size: var(--text-caption); }
 .noa-panel-button.is-pressed { background: var(--fill-hover); color: var(--text-primary); }
 .noa-file-row > svg, .noa-panel-button > svg { flex-shrink: 0; }
 .noa-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1377,8 +1523,8 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 .noa-panel-notice { color: var(--sidebar-text-muted); }
 .noa-image-preview { display: flex; align-items: center; justify-content: center; padding: 16px; min-height: 160px; }
 .noa-image-preview img { max-width: 100%; max-height: 70vh; object-fit: contain; }
-.noa-file-editor { display: block; width: 100%; height: 100%; min-height: 200px; padding: 8px 12px; resize: none; outline: none; border: 0; background: transparent; font-family: var(--font-mono); font-size: var(--code-font-size, 12px); line-height: 1.8; tab-size: 4; white-space: pre; }
-.noa-code-view { --code-addition: color-mix(in srgb, #2DA44E 11%, transparent); --code-deletion: color-mix(in srgb, #CF222E 9%, transparent); min-height: 100%; width: max-content; min-width: 100%; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--code-font-size, 12px); line-height: 1.8; tab-size: 4; }
+.noa-file-editor { display: block; width: 100%; height: 100%; min-height: 200px; padding: 8px 12px; resize: none; outline: none; border: 0; background: transparent; font-family: var(--font-mono); font-size: var(--code-font-size, 13px); line-height: 1.8; tab-size: 4; white-space: pre; }
+.noa-code-view { --code-addition: color-mix(in srgb, #2DA44E 11%, transparent); --code-deletion: color-mix(in srgb, #CF222E 9%, transparent); min-height: 100%; width: max-content; min-width: 100%; color: var(--text-primary); font-family: var(--font-mono); font-size: var(--code-font-size, 13px); line-height: 1.8; tab-size: 4; }
 .noa-code-view.is-wrapped { width: 100%; max-width: 100%; }
 .noa-code-view code { font: inherit; white-space: pre; min-width: 0; padding-right: 12px; }
 .noa-code-view.is-wrapped code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1514,7 +1660,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-branch > svg { flex-shrink: 0; margin-inline: 1px; color: var(--sidebar-text-muted); }
 .noa-panel-empty > svg { margin: 0 auto 8px; color: var(--sidebar-text-muted); opacity: .7; }
 
-.noa-activity-log { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--code-font-size, 12px); line-height: 1.6; margin: 0; color: var(--sidebar-text); }
+.noa-activity-log { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--code-font-size, 13px); line-height: 1.6; margin: 0; color: var(--sidebar-text); }
 .noa-file-guides { display: flex; flex-shrink: 0; align-items: center; height: 100%; padding-left: 7.5px; pointer-events: none; }
 .noa-file-guides.is-folder { margin-right: -3.75px; }
 .noa-file-guides > span { height: 100%; border-left: 1px solid var(--border-light); margin-right: -1px; transform: translateX(-.25px); opacity: 0; transition: opacity 150ms; }
@@ -1675,8 +1821,9 @@ kbd.noa-review-menu-hint { font-family: inherit; }
    starts half a pixel in so it does not paint over the surface's left hairline. */
 /* Coding aligns reply text with the composer text. Personal aligns the bubble edges with the input card. */
 .noa-conversation-column { width: calc(100% - 32px); margin-inline: auto; }
-.noa-transcript-column { padding-inline: var(--noa-conversation-padding, 20px); }
-.noa-composer-column { padding-inline: var(--noa-conversation-padding, 8px); }
+:root { --noa-composer-gutter: 8px; --noa-composer-text-inset: 39px; }
+.noa-transcript-column { padding-inline: var(--noa-conversation-padding, calc(var(--noa-composer-gutter) + var(--noa-composer-text-inset))) var(--noa-conversation-padding, 20px); }
+.noa-composer-column { padding-inline: var(--noa-conversation-padding, var(--noa-composer-gutter)); }
 .noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: var(--noa-conversation-edge-inset, 0.5px); padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
 [data-personal-conversation] {
@@ -2043,8 +2190,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-output-markdown blockquote p::before,
 .noa-output-markdown blockquote p::after { content: none; }
 
-/* Everything inside the transcript follows Transcript text size; the composer and dialogs keep the interface size.
-   The ratios match the root defaults, so Medium looks the same as before. */
+/* Controls and user bubbles follow the transcript size; the Coding reply and editor use the prose tier. */
 .noa-agent-scroll {
   --text-body: var(--transcript-text-size, 14px);
   --text-chat-sm: calc(var(--text-body) - 1px);
@@ -2502,6 +2648,15 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   font-size: var(--font-text-md-size);
   line-height: var(--font-text-md-line-height);
   overflow-wrap: anywhere;
+}
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) .noa-response-text > .noa-output-markdown {
+  --font-text-md-size: var(--coding-prose-size, 15px);
+  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
+}
+.noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 1.5; }
+:root:not([data-appearance-preset="system7"]) :is(.noa-coding-composer-text, .noa-appearance-prose-preview) {
+  font-size: var(--coding-prose-size, 15px);
+  line-height: 1.4;
 }
 .noa-output-markdown p { margin: 0 0 var(--output-space); }
 /* Any block before a paragraph leaves the same gap; a paragraph sits close to a list it introduces (its bottom margin). */

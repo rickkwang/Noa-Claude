@@ -568,7 +568,7 @@ function SidebarView({
     <div className="noa-sidebar-surface noa-sidebar-fade-scope w-full h-full min-h-0 flex flex-col shrink-0 relative">
       {/* Titlebar band: the traffic lights and sidebar toggle sit over it, so it stays draggable. At 40px the
           Search action sits below the traffic lights, aligned with New task. */}
-      <div className="h-10 shrink-0" style={dragRegion} />
+      <div data-sidebar-titlebar-band className="h-10 shrink-0" style={dragRegion} />
 
       <button
         type="button"
@@ -756,7 +756,7 @@ function SidebarView({
           })()}
           {appMode === "coding" && (
           <>
-          <div className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 overflow-visible">
+          <div data-sidebar-section-heading className="group/projects noa-sidebar-toolbar-mask h-[30px] flex items-center pl-[10px] pr-3 gap-0.5 shrink-0 z-10 overflow-visible">
             <button
               type="button"
               aria-expanded={projectsOpen}
@@ -887,7 +887,7 @@ function SidebarView({
           </Collapsible>
           {regularProjects.length > 0 && (
             <section aria-label="Recents" className="mt-2">
-              <div className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
+              <div data-sidebar-section-heading className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
                 <button
                   type="button"
                   aria-expanded={!recentsPrefs.collapsed}
@@ -1002,13 +1002,14 @@ function SidebarView({
                       type="button"
                       onClick={() => setRecentsUnfolded((open) => !open)}
                       className="noa-sidebar-hover-surface-subtle mx-2 mb-0.5 block min-h-[30px] w-[calc(100%-1rem)] cursor-pointer rounded-lg py-1 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
+                      data-sidebar-recents-row
                       style={{ paddingLeft: "7px" }}
                     >
                       {recentsUnfolded ? "Show less" : "Show more"}
                     </button>
                   )}
                   {recents.length === 0 && (
-                    <div className="pl-[15px] py-1 text-caption text-[var(--sidebar-text-muted,#898781)]">
+                    <div data-sidebar-recents-empty className="pl-[15px] py-1 text-caption text-[var(--sidebar-text-muted,#898781)]">
                       {recentsProject ? "No tasks in this project yet" : "No tasks yet"}
                     </div>
                   )}
@@ -1025,6 +1026,7 @@ function SidebarView({
         <button
           type="button"
           onClick={onSettings}
+          data-sidebar-settings-row
           className="noa-sidebar-tree-item noa-sidebar-hover-surface-subtle flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary,#2D2D2B)]"
         >
           <Settings size={14} className="shrink-0" />
@@ -1129,6 +1131,7 @@ function ProjectRow({
   return (
     <div className="noa-sidebar-tree-item mb-0.5">
       <div
+        data-sidebar-project-row
         role="button"
         tabIndex={0}
         title={project.path}

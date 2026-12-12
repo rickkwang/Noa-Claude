@@ -43,10 +43,12 @@ export const SETTINGS_PAGES: readonly SettingsPageMeta[] = [
 export function buildSettingsSearchIndex({
   soundEnabled,
   supportsSidebarTranslucency,
+  supportsDesktopZoom = false,
   providers,
 }: {
   soundEnabled: boolean
   supportsSidebarTranslucency: boolean
+  supportsDesktopZoom?: boolean
   providers: readonly ProviderInfo[]
 }): { page: SettingsPageMeta; rows: SearchRowEntry[] }[] {
   const pageByKey = Object.fromEntries(SETTINGS_PAGES.map((page) => [page.key, page])) as Record<
@@ -108,6 +110,7 @@ export function buildSettingsSearchIndex({
         { label: "Content font", keywords: ["message", "prose", "face"] },
         { label: "Response font", keywords: ["assistant", "reply", "answer"] },
         { label: "Code font", keywords: ["monospace", "face"] },
+        ...(supportsDesktopZoom ? [{ label: "Zoom", keywords: ["scale", "magnify", "interface size"] }] : []),
         { label: "UI font size" },
         { label: "Code font size" },
         { label: "Font smoothing", keywords: ["antialiased"] },

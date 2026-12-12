@@ -83,7 +83,8 @@ window.run=async()=>{
 const {app,BrowserWindow,ipcMain}=require('electron'),fs=require('fs');
 app.setPath('userData',${JSON.stringify(join(temporary, "profile"))});
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({width:800,height:700,show:true,webPreferences:{sandbox:false,contextIsolation:false,nodeIntegration:true}});
+ const isMac=process.platform==='darwin';
+ const win=new BrowserWindow({width:800,height:700,show:true,...(isMac?{titleBarStyle:'hiddenInset',trafficLightPosition:{x:15,y:15}}:{}),webPreferences:{sandbox:false,contextIsolation:false,nodeIntegration:true}});
  try{
   fs.mkdirSync(${JSON.stringify(output)},{recursive:true});
   ipcMain.handle('capture-sidebar',async(_event,theme)=>{fs.writeFileSync(${JSON.stringify(output)}+'/'+theme+'.png',(await win.webContents.capturePage()).toPNG())});
@@ -97,7 +98,38 @@ app.whenReady().then(async()=>{
   });
   await win.loadFile(${JSON.stringify(join(temporary, "index.html"))});
   await win.webContents.executeJavaScript("window.captureSidebar=theme=>require('electron').ipcRenderer.invoke('capture-sidebar',theme);window.dragSidebar=(from,to)=>require('electron').ipcRenderer.invoke('drag-sidebar',from,to);void 0");
-  const result=await win.webContents.executeJavaScript('window.run()');console.log(JSON.stringify(result));app.quit();
+  const result=await win.webContents.executeJavaScript('window.run()');
+  if(isMac){
+   const native=win.getWindowButtonPosition();
+   if(!native)throw Error('Native traffic lights not available');
+   const measure=zoom=>new Promise(resolve=>{
+    const root=document.documentElement;
+    root.dataset.desktop='true';root.dataset.nativeMacWindow='true';
+    root.style.setProperty('--noa-zoom-factor',zoom);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+     const sidebar=document.querySelector('.noa-sidebar-surface'),left=sidebar.getBoundingClientRect().left;
+     const centers=[...sidebar.querySelectorAll(':scope > button.noa-sidebar-tree-row > svg,[data-sidebar-project-row] > svg,[data-sidebar-settings-row] > svg')].map(svg=>{
+      const r=svg.getBoundingClientRect();return (r.left+r.width/2-left)*zoom;
+     });
+     const textStarts=[...sidebar.querySelectorAll('[data-sidebar-section-heading] > button,[aria-label="Recents"] [data-session-id] .noa-marquee-content')].map(element=>{
+      const text=[...element.childNodes].find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
+      const range=document.createRange();range.selectNodeContents(text??element);
+      return (range.getBoundingClientRect().left-left)*zoom;
+     });
+     resolve({centers,textStarts,band:sidebar.querySelector('[data-sidebar-titlebar-band]').getBoundingClientRect().height*zoom});
+    }));
+   });
+   for(const zoom of [.8,.9,1,1.1,1]){
+    win.webContents.setZoomFactor(zoom);
+    const measured=await win.webContents.executeJavaScript('('+measure.toString()+')('+zoom+')');
+    if(measured.centers.length<7||measured.centers.some(x=>Math.abs(x-(native.x+7))>.1)||measured.band<39.9||
+       measured.textStarts.length<3||measured.textStarts.some(x=>Math.abs(x-(native.x+7-7*zoom))>.12)){
+     throw Error('Sidebar loses the native control alignment at '+zoom+': '+JSON.stringify(measured));
+    }
+   }
+   result.zoomKeepsNativeRail=true;
+  }
+  console.log(JSON.stringify(result));app.quit();
  }catch(error){console.error(error);app.exit(1)}
 });
 `)

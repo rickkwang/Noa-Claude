@@ -10,7 +10,10 @@ declare const __NOA_DEV_SERVER__: boolean
 if (__NOA_DEV_SERVER__) await import("./system7Assets")
 
 // Inside the Electron shell the titlebar is hidden-inset: Noa's CSS reads data-desktop to clear the traffic lights.
-if (navigator.userAgent.includes("Electron")) document.documentElement.dataset.desktop = "true"
+if (navigator.userAgent.includes("Electron")) {
+  document.documentElement.dataset.desktop = "true"
+  if (navigator.platform.includes("Mac")) document.documentElement.dataset.nativeMacWindow = "true"
+}
 
 trackScrollActivity()
 

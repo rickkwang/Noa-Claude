@@ -10,7 +10,7 @@ import { ComposerCaret } from "./ComposerCaret"
 import { ComposerMascots } from "./ComposerMascots"
 import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
-import { Check, Edit2, FileText, List, Photo, Queue, RotateCcw, Steer, Terminal, X } from "../lib/icons"
+import { Check, Edit2, FileText, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
 import { Lightbox } from "./Lightbox"
 import { useConfirm } from "./ConfirmDialog"
 import { EnvironmentMenu } from "./EnvironmentMenu"
@@ -1006,7 +1006,7 @@ export const Composer = memo(function Composer({
           </div>
         )}
         <div className="relative flex items-end">
-          <div className={`absolute left-[7.5px] z-10 ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"}`}>
+          <div className={`absolute left-[var(--noa-composer-edge-action-inset)] z-10 ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"}`}>
             <Picker
             align="left"
             hideChevron
@@ -1091,7 +1091,7 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade w-full min-h-[38px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[39px] pr-[39px] pt-[10px] pb-[6px] text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade w-full min-h-[38px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[10px] pb-[6px] text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${personalMode ? "" : "noa-coding-composer-text"} ${systemCaret ? "" : "caret-transparent"}`}
             />
             {!systemCaret && <ComposerCaret textareaRef={textareaRef} value={text} disabled={!!readOnly && disabled} />}
           </div>
@@ -1102,7 +1102,7 @@ export const Composer = memo(function Composer({
             aria-label={editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send now" : "Send next") : followUpMode === "steer" ? "Steer" : "Queue message") : (personalMode ? "Send message" : "Run task")}
             title={editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send without interrupting" : "Send after this reply") : followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn") : (personalMode ? "Send message" : "Run task")}
             data-action={busy && empty ? "stop" : busy ? followUpMode : "send"}
-            className={`noa-primary-action absolute right-[7.5px] z-10 flex size-[23px] shrink-0 items-center justify-center rounded-[6px] transition-[background-color,color,opacity,transform] noa-press ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"} ${
+            className={`noa-primary-action absolute right-[var(--noa-composer-edge-action-inset)] z-10 flex size-[23px] shrink-0 items-center justify-center rounded-[6px] transition-[background-color,color,opacity,transform] noa-press ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"} ${
               busy && !editDraft?.queued && !empty
                 ? "bg-[var(--text-primary,#2D2D2B)] text-[var(--surface-page,#FFFFFF)] hover:opacity-90 disabled:opacity-50"
                 : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)] disabled:opacity-60"
@@ -1117,16 +1117,19 @@ export const Composer = memo(function Composer({
         </div>
         {argumentCommand?.argumentHint && !submenu && <p className="m-0 px-3 pb-1.5 text-caption text-[var(--sidebar-text-muted)]">/{argumentCommand.name} {argumentCommand.argumentHint}</p>}
       </div>
-      <div className="noa-agent-footer mt-[5.6px] flex min-h-[23px] items-center justify-between gap-2 px-[7.5px]">
-        <div className="-ms-1 flex min-w-0 items-center">
+      <div data-coding-footer={!personalMode || undefined} data-wide-mode={!personalMode && (!currentMode || mode === "acceptEdits" || mode === "bypassPermissions") || undefined} className="noa-agent-footer mt-[5.6px] flex min-h-[23px] items-center justify-between gap-2 px-[7.5px]">
+        <div data-footer-group="project" className="-ms-1 flex min-w-0 items-center">
           {newTask && (
             rateLimit && onDismissRateLimit ? <RateLimitNotice info={rateLimit} inline onDismiss={onDismissRateLimit} /> : !personalMode && <>
             <Picker
+              footerControl="project"
+              ariaLabel={`Project: ${(worktreeOf ?? cwd).split("/").pop() || "/"}`}
+              tooltip={worktreeOf ?? cwd}
               align="left"
               label={
                 <>
                   <ComposerFolderIcon />
-                  <span className="min-w-0 truncate">{(worktreeOf ?? cwd).split("/").pop()}</span>
+                  <span className="noa-agent-project-label min-w-0 truncate">{(worktreeOf ?? cwd).split("/").pop() || "/"}</span>
                 </>
               }
               items={projects
@@ -1143,14 +1146,15 @@ export const Composer = memo(function Composer({
             </>
           )}
         </div>
-        <div className="ml-auto flex min-w-0 items-center">
+        <div data-footer-group="options" className="ml-auto flex min-w-0 items-center">
           <Picker
+            footerControl={personalMode ? undefined : "model"}
             ariaLabel="Model and reasoning effort"
             modelPicker
             hideChevron
             label={
               <>
-                <span className="noa-agent-model-name max-w-[112px] truncate text-[var(--text-primary)]">
+                <span title={currentModel?.displayName} className="noa-agent-model-name max-w-[112px] truncate text-[var(--text-primary)]">
                   {currentModel?.displayName ?? model ?? (disabled ? savedModelLabel : undefined) ?? "Model"}
                 </span>
                 {currentModel?.supportsEffort && effort && currentModel.supportedEffortLevels?.includes(effort) && (
@@ -1174,13 +1178,16 @@ export const Composer = memo(function Composer({
           {/* Personal chats choose what runs without asking in Connectors, not with a session mode. */}
           {!personalMode && (
             <Picker
+              footerControl="mode"
               hideChevron
               label={
                 <>
+                  <SlidersHorizontal size={14} className="noa-agent-mode-icon shrink-0" aria-hidden="true" />
                   <span className="noa-agent-mode-label">{currentMode?.label ?? "Permissions"}</span>
                 </>
               }
               ariaLabel={currentMode?.label ?? "Permissions"}
+              tooltip={currentMode?.label ?? "Permissions"}
               compactPadding
               disabled={modelDisabled}
               tone={mode === "bypassPermissions" ? "danger" : undefined}
@@ -1200,10 +1207,11 @@ export const Composer = memo(function Composer({
           {contextUsage && !newTask && (
             <span
               ref={contextRef}
-              className="relative inline-flex shrink-0 items-center text-[var(--sidebar-text-muted)]"
+              className="noa-composer-context relative inline-flex shrink-0 items-center text-[var(--sidebar-text-muted)]"
             >
               <button
                 type="button"
+                data-footer-control="context"
                 aria-label={`Context usage ${Math.round(contextUsage.percentage)}%`}
                 aria-expanded={contextOpen}
                 onClick={() => setContextOpen(open => !open)}
@@ -1594,6 +1602,8 @@ function Picker({
   modelPicker,
   compactPadding,
   menuTitle,
+  footerControl,
+  tooltip,
 }: {
   label: ReactNode
   items: PickerItem[]
@@ -1606,12 +1616,15 @@ function Picker({
   modelPicker?: boolean
   compactPadding?: boolean
   menuTitle?: string
+  footerControl?: "project" | "model" | "mode"
+  tooltip?: string
   header?: (toggleModels: () => void, active: boolean) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const presence = usePresence(open)
   const [showingModels, setShowingModels] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -1622,6 +1635,7 @@ function Picker({
       if (e.key !== "Escape") return
       e.preventDefault()
       e.stopPropagation()
+      if (footerControl && ref.current?.contains(document.activeElement)) trigger.current?.focus()
       setOpen(false)
     }
     document.addEventListener("mousedown", onDown)
@@ -1630,7 +1644,7 @@ function Picker({
       document.removeEventListener("mousedown", onDown)
       document.removeEventListener("keydown", onKey)
     }
-  }, [open])
+  }, [open, footerControl])
 
   const list = (
     <div className={modelPicker ? "noa-model-picker-list" : menuTitle ? "noa-approval-list" : undefined}>
@@ -1643,6 +1657,7 @@ function Picker({
           type="button"
           disabled={item.disabled}
           onClick={() => {
+            if (footerControl) trigger.current?.focus()
             item.onSelect()
             setOpen(false)
           }}
@@ -1673,12 +1688,15 @@ function Picker({
   )
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={ref} data-footer-picker={footerControl}>
       <button
+        ref={trigger}
         type="button"
+        data-footer-control={footerControl}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={open}
+        title={tooltip}
         onClick={() => {
           setShowingModels(false)
           setOpen((o) => !o)
@@ -1692,6 +1710,8 @@ function Picker({
       </button>
       {presence.mounted && (
         <div
+          data-footer-popover={footerControl}
+          inert={presence.closing}
           data-state={presence.closing ? "closing" : "open"}
           className={menuTitle
             ? `noa-approval-menu absolute bottom-full ${align === "left" ? "left-0" : "right-0"} z-30 mb-2 max-h-[55vh] overflow-auto`

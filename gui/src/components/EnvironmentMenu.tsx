@@ -37,6 +37,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const viewRef = useRef(view)
   viewRef.current = view
 
@@ -62,7 +63,10 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
       event.preventDefault()
       event.stopPropagation()
       // Escape steps back out of the branch list before it closes the menu.
-      if (viewRef.current === "main") return close()
+      if (viewRef.current === "main") {
+        if (ref.current?.contains(document.activeElement)) trigger.current?.focus()
+        return close()
+      }
       setError(undefined)
       setView(viewRef.current === "create" ? "branches" : "main")
     }
@@ -123,19 +127,24 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
   })()
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative" data-footer-picker="branch">
       <button
+        ref={trigger}
         type="button"
+        data-footer-control="branch"
+        data-icon-only={!branch || undefined}
         onClick={() => (open ? close() : setOpen(true))}
         aria-label="Configure local environment"
         aria-expanded={open}
+        title={branch ? `Branch: ${branch}` : "Configure local environment"}
         className={`flex h-[23px] items-center justify-center gap-1 rounded-[6px] text-[12px] leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "px-[7.5px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
       >
-        {branch ? <><ComposerBranchIcon className="size-3.5 shrink-0" /><span className="min-w-0 truncate">{branch}</span></> : <ComposerBranchIcon className="size-3.5 shrink-0" />}
+        {branch ? <><ComposerBranchIcon className="size-3.5 shrink-0" /><span className="noa-agent-branch-label min-w-0 truncate">{branch}</span></> : <ComposerBranchIcon className="size-3.5 shrink-0" />}
       </button>
       {open && (
         <div
           role="dialog"
+          data-footer-popover="branch"
           aria-label="Configure local environment"
           className={`noa-context-menu noa-popup-menu noa-floating-panel absolute bottom-full right-0 z-30 mb-2 text-left ${view === "main" ? "w-[260px]" : "w-72"}`}
         >

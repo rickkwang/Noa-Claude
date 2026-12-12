@@ -29,9 +29,9 @@ export function PixelIcon({ name, size = 16, box = 16, small }: { name: string; 
 }
 
 // Vector icons carry their own viewBox; the size defaults to 16px to match the glyphs.
-function vectorIcon(name: VectorIconName) {
+function vectorIcon(name: VectorIconName, pixel = name) {
   const { viewBox, body } = vectorIcons[name];
-  const html = iconHtml(name, body, Number(viewBox.split(' ')[2]));
+  const html = iconHtml(pixel, body, Number(viewBox.split(' ')[2]));
   return function VectorGlyph({ size = 16, className, style }: IconProps) {
     return (
       <svg
@@ -168,6 +168,7 @@ export const RefreshCcw = glyph("arrows-clockwise-rotate-lg");
 export const RotateCcw = glyph("arrow-rotate-counterclockwise");
 export const Search = glyph("magnifying-glass-md");
 export const MessageCircle = vectorIcon("chat-bubble");
+export const ChatStyle = vectorIcon("chat-style", "chat-bubble");
 export const Gauge = vectorIcon("gauge");
 export const Keyboard = glyph("keyboard");
 export const Settings = glyph("gear");

@@ -70,21 +70,71 @@ ipcMain.handle('noa:logins', (event, request) => {
 // Page zoom goes through Electron's zoom factor, not the default Cmd+/- roles, so the renderer
 // can be told the factor. noa.css reads --noa-zoom-factor to keep the traffic-light clearance fixed
 // while content shrinks below 1.
-const ZOOM_MIN = 0.5
-const ZOOM_MAX = 2
-const ZOOM_STEP = 0.1
-let zoom = 1
+const ZOOM_PRESETS = Object.freeze([80, 90, 100, 110])
+let zoomPercent = 100
+const isZoomPercent = (value) => ZOOM_PRESETS.includes(value)
+const zoomPath = () => path.join(app.getPath('userData'), 'window-zoom.json')
 
-function syncZoom() {
-  if (!win) return
-  win.webContents.setZoomFactor(zoom)
-  win.webContents.executeJavaScript(`document.documentElement.style.setProperty('--noa-zoom-factor', '${zoom}')`).catch(() => {})
+function readZoom() {
+  try {
+    const stored = JSON.parse(fs.readFileSync(zoomPath(), 'utf8'))
+    if (isZoomPercent(stored)) return stored
+    // Older versions accepted any integer from 50% to 200%. Round to the closest current
+    // preset on read, preferring the one nearer actual size if two are equally close.
+    if (!Number.isSafeInteger(stored) || stored < 50 || stored > 200) return 100
+    return ZOOM_PRESETS.reduce((best, preset) => {
+      const distance = Math.abs(preset - stored)
+      const bestDistance = Math.abs(best - stored)
+      return distance < bestDistance || (distance === bestDistance && Math.abs(preset - 100) < Math.abs(best - 100))
+        ? preset : best
+    }, 100)
+  } catch { return 100 }
+}
+
+function syncZoom(window = win) {
+  if (!window || window.isDestroyed()) return
+  const factor = zoomPercent / 100
+  window.webContents.setZoomFactor(factor)
+  window.webContents.executeJavaScript(`document.documentElement.style.setProperty('--noa-zoom-factor', '${factor}')`).catch(() => {})
+  window.webContents.send('noa:zoom-changed', zoomPercent)
 }
 
 function setZoom(next) {
-  zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)) * 100) / 100
+  if (!isZoomPercent(next) || next === zoomPercent) return zoomPercent
+  try {
+    const file = zoomPath()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 })
+    fs.renameSync(`${file}.tmp`, file)
+  } catch (error) {
+    console.warn('Could not save window zoom:', error)
+    return zoomPercent
+  }
+  zoomPercent = next
   syncZoom()
+  return zoomPercent
 }
+
+function stepZoom(direction) {
+  const next = direction > 0
+    ? ZOOM_PRESETS.find((percent) => percent > zoomPercent)
+    : ZOOM_PRESETS.findLast((percent) => percent < zoomPercent)
+  if (next !== undefined) setZoom(next)
+}
+
+function isZoomSender(event) {
+  return win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
+}
+
+ipcMain.handle('noa:get-zoom', (event) => {
+  if (!isZoomSender(event)) throw new Error('Not allowed.')
+  return { percent: zoomPercent, presets: ZOOM_PRESETS }
+})
+ipcMain.handle('noa:set-zoom', (event, percent) => {
+  if (!isZoomSender(event)) throw new Error('Not allowed.')
+  if (!isZoomPercent(percent)) throw new Error('Invalid zoom percentage.')
+  return setZoom(percent)
+})
 
 // Only packaged builds check for updates; a development build is not a release. A development build may
 // pretend to be an older version to exercise the check and download, but it never installs.
@@ -190,9 +240,9 @@ function buildMenu() {
       {
         label: 'View',
         submenu: [
-          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => setZoom(1) },
-          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => setZoom(zoom + ZOOM_STEP) },
-          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => setZoom(zoom - ZOOM_STEP) },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => setZoom(100) },
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: () => stepZoom(1) },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => stepZoom(-1) },
           { type: 'separator' },
           // The agent runtimes live in the local server, so reloading the window keeps running tasks.
           { role: 'reload' },
@@ -410,10 +460,11 @@ function buildWindow(bounds, square, show) {
     },
   })
 
+  // Set the native factor before showing a new view and reapply the titlebar inset on each navigation.
+  w.webContents.setZoomFactor(zoomPercent / 100)
+  w.webContents.on('dom-ready', () => syncZoom(w))
   w.loadURL(`${windowOrigin}/`)
   w.webContents.on('did-navigate', closePreviews)
-  // Reload drops the injected CSS variable, so set it again after every page load.
-  w.webContents.on('did-finish-load', syncZoom)
   // A replacement window that never becomes usable must not strand the swap: the old one stays and the new one goes.
   const abandon = () => { if (replacing?.next === w) cancelReplace() }
   w.webContents.on('did-fail-load', (_event, code, _description, _url, isMainFrame) => {
@@ -785,6 +836,7 @@ function connectHostBridge(port) {
 }
 
 if (primaryInstance) app.whenReady().then(async () => {
+  zoomPercent = readZoom()
   buildMenu()
   setupTray()
   try {

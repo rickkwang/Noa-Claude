@@ -82,6 +82,45 @@ function ColorSwatchPill({
   )
 }
 
+function DesktopZoomRow() {
+  const bridge = window.noaDesktop?.appearance?.zoom
+  const [percent, setPercent] = useState<number>()
+  const [presets, setPresets] = useState<readonly number[]>([])
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!bridge) return
+    let active = true, receivedUpdate = false
+    const unsubscribe = bridge.subscribe((value) => {
+      receivedUpdate = true
+      setPercent(value)
+    })
+    void bridge.getState().then((state) => {
+      if (!active) return
+      setPresets(state.presets)
+      if (!receivedUpdate) setPercent(state.percent)
+    }, () => { if (active) setFailed(true) })
+    return () => { active = false; unsubscribe() }
+  }, [bridge])
+  if (!bridge) return null
+  return (
+    <Row label="Zoom" description={failed ? "Could not save or read the window zoom." : "Scale the entire app. Text sizes below can still be adjusted separately."}>
+      <Select
+        label="Zoom"
+        value={String(percent ?? "")}
+        options={presets.map((value) => ({ value: String(value), label: `${value}%` }))}
+        disabled={saving || percent === undefined}
+        onChange={(value) => {
+          const next = Number(value)
+          setFailed(false)
+          setSaving(true)
+          void bridge.set(next).then((applied) => setFailed(applied !== next), () => setFailed(true)).finally(() => setSaving(false))
+        }}
+      />
+    </Row>
+  )
+}
+
 export function AppearancePage({
   settings,
   onChange,
@@ -338,8 +377,8 @@ export function AppearancePage({
           {appearance.theme === "system" && <span>Following system</span>}
         </div>
         <p
-          className="m-0 text-[var(--text-primary)]"
-          style={{ fontFamily: "var(--font-content)", fontSize: "var(--transcript-text-size)", lineHeight: 1.5 }}
+          className="noa-appearance-prose-preview m-0 text-[var(--text-primary)]"
+          style={{ fontFamily: "var(--font-content)" }}
         >
           Run <span className="font-medium" style={{ color: "var(--skill-color)" }}>/review</span> before merging —{" "}
           <span className="font-medium" style={{ color: "var(--accent-color)" }}>2 files</span> updated cleanly.
@@ -381,6 +420,7 @@ export function AppearancePage({
       </div>
 
       <Section title="Visual style">
+        <DesktopZoomRow />
         <Row label="Mode" description="Follow the system or pick a fixed appearance.">
           <Segmented
             value={appearance.theme}
