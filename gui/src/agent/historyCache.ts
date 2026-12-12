@@ -10,7 +10,7 @@ export type CachedSessionHistory = {
 
 const MAX_CACHED_SESSIONS = 64
 const cache = new Map<string, CachedSessionHistory>()
-const inflight = new Map<string, Promise<void>>()
+const inflight = new Set<string>()
 // Prefetches that cached nothing (failed, empty, or no turns), so a drag doesn't refetch on every pointer move.
 const PREFETCH_RETRY_MS = 10_000
 const emptyPrefetches = new Map<string, number>()
@@ -33,7 +33,8 @@ export function readCachedHistory(cwd: string | undefined, id: string | undefine
 export function writeCachedHistory(cwd: string | undefined, id: string | undefined, entry: CachedSessionHistory) {
   const key = keyOf(cwd, id)
   if (!key || entry.turns.length === 0) return
-  if (cache.has(key)) cache.delete(key)
+  emptyPrefetches.delete(key)
+  cache.delete(key)
   cache.set(key, entry)
   while (cache.size > MAX_CACHED_SESSIONS) {
     const oldest = cache.keys().next().value
@@ -45,11 +46,13 @@ export function writeCachedHistory(cwd: string | undefined, id: string | undefin
 export function prefetchSessionHistory(cwd: string, id: string): void {
   const key = keyOf(cwd, id)
   if (!key || cache.has(key) || inflight.has(key) || Date.now() - (emptyPrefetches.get(key) ?? -Infinity) < PREFETCH_RETRY_MS) return
-  const promise = fetch(`/api/session-history${query(cwd)}&id=${encodeURIComponent(id)}`)
+  inflight.add(key)
+  void fetch(`/api/session-history${query(cwd)}&id=${encodeURIComponent(id)}`)
     .then(async (res) => {
       if (!res.ok) return
       const data = (await res.json()) as { items?: HistoryItem[]; before?: number }
-      if (!Array.isArray(data.items) || data.items.length === 0) return
+      // A live session may have populated the cache while the response was in flight.
+      if (cache.has(key) || !Array.isArray(data.items) || data.items.length === 0) return
       const restored = reducer(initialState, { type: "history", items: data.items, before: data.before ?? 0 })
       writeCachedHistory(cwd, id, {
         turns: restored.turns,
@@ -60,7 +63,9 @@ export function prefetchSessionHistory(cwd: string, id: string): void {
     .catch(() => {})
     .finally(() => {
       inflight.delete(key)
-      if (!cache.has(key)) emptyPrefetches.set(key, Date.now())
+      if (!cache.has(key)) {
+        emptyPrefetches.set(key, Date.now())
+        if (emptyPrefetches.size > MAX_CACHED_SESSIONS) emptyPrefetches.delete(emptyPrefetches.keys().next().value!)
+      }
     })
-  inflight.set(key, promise)
 }

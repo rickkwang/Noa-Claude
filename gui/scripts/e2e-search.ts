@@ -95,7 +95,7 @@ window.narrowCheck=()=>{const dialog=document.querySelector('dialog[open]'),rect
 `)
   const build = await Bun.build({ entrypoints: [join(temporary, "renderer.tsx")], outdir: temporary, target: "browser", splitting: true, define: { "process.env.NODE_ENV": '"production"' } })
   assert.ok(build.success, build.logs.join("\n"))
-  const css = readdirSync(join(gui, "dist/assets")).find(name => name.endsWith(".css"))!
+  const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
   writeFileSync(join(temporary, "index.html"), `<link rel="stylesheet" href="/assets/${css}"><style>body{margin:0;background:var(--surface-page);color:var(--text-primary)}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)
   const result = join(output, "checks.json")
   writeFileSync(join(temporary, "main.cjs"), `

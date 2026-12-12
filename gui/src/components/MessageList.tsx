@@ -387,7 +387,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     [waitingForReply, segments, inFlightPersonalReplies],
   )
   const visibleReply = personalMode
-    ? [...segments].reverse().find((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
+    ? segments.findLast((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
     : undefined
   const visibleReplyCount = visibleReply
     ? (() => {
@@ -1199,63 +1199,54 @@ function earliest(a: number | undefined, b: number | undefined): number | undefi
 // whose source turns are all unchanged is reused, so memoized rows skip rendering.
 type SegmentCache = Map<string, { sources: Turn[]; segment: AssistantSegmentData }>
 
+function isMarker(turn: Extract<Turn, { role: "assistant" }>) {
+  return turn.blocks.length > 0 && turn.blocks.every(block => block.kind === "rewind")
+}
+
 function groupTurns(turns: Turn[], cache: SegmentCache): Segment[] {
-  const groups: (Turn | Extract<Turn, { role: "assistant" }>[])[] = []
-  // A rewind marker is its own segment, so it shows after the reply it follows instead of inside its activity.
-  const isMarker = (turn: Turn) => turn.role === "assistant" && turn.blocks.length > 0 && turn.blocks.every(block => block.kind === "rewind")
-  for (const turn of turns) {
-    if (turn.role === "user") { groups.push(turn); continue }
-    const last = groups[groups.length - 1]
-    if (Array.isArray(last) && !isMarker(turn) && !isMarker(last[0]!)) last.push(turn)
-    else groups.push([turn])
-  }
+  const segments: Segment[] = []
   const next: SegmentCache = new Map()
-  const segments = groups.map((group): Segment => {
-    if (!Array.isArray(group)) return group as Segment
-    const id = group[0]!.id
-    const cached = cache.get(id)
-    if (cached && cached.sources.length === group.length && cached.sources.every((source, i) => source === group[i])) {
-      next.set(id, cached)
-      return cached.segment
+  for (let i = 0; i < turns.length;) {
+    const first = turns[i++]!
+    if (first.role === "user") {
+      segments.push(first)
+      continue
     }
-    const segment = mergeAssistantTurns(group)
-    next.set(id, { sources: group, segment })
-    return segment
-  })
+    const group = [first]
+    if (!isMarker(first)) {
+      while (i < turns.length) {
+        const turn = turns[i]!
+        if (turn.role === "user" || isMarker(turn)) break
+        group.push(turn)
+        i++
+      }
+    }
+    const cached = cache.get(first.id)
+    const entry = cached && cached.sources.length === group.length && cached.sources.every((source, i) => source === group[i])
+      ? cached : { sources: group, segment: mergeAssistantTurns(group) }
+    next.set(first.id, entry)
+    segments.push(entry.segment)
+  }
   cache.clear()
   for (const [key, value] of next) cache.set(key, value)
   return segments
 }
 
 function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): AssistantSegmentData {
-  let segment: AssistantSegmentData | undefined
+  const first = group[0]!
+  if (group.length === 1) return first
+  const segment: AssistantSegmentData = { role: "assistant", id: first.id, blocks: [], streaming: false }
   for (const turn of group) {
-    segment = segment
-      ? {
-          ...segment,
-          blocks: [...segment.blocks, ...turn.blocks],
-          streaming: segment.streaming || turn.streaming,
-          startedAt: earliest(segment.startedAt, turn.startedAt),
-          durationMs: turn.durationMs ?? segment.durationMs,
-          interrupted: turn.interrupted ?? segment.interrupted,
-          error: turn.error ?? segment.error,
-          incomplete: turn.incomplete ?? segment.incomplete,
-          diff: turn.diff ?? segment.diff,
-        }
-      : {
-          role: "assistant",
-          id: turn.id,
-          blocks: turn.blocks,
-          streaming: turn.streaming,
-          startedAt: turn.startedAt,
-          durationMs: turn.durationMs,
-          interrupted: turn.interrupted,
-          error: turn.error,
-          incomplete: turn.incomplete,
-          diff: turn.diff,
-        }
+    for (const block of turn.blocks) segment.blocks.push(block)
+    segment.streaming ||= turn.streaming
+    segment.startedAt = earliest(segment.startedAt, turn.startedAt)
+    segment.durationMs = turn.durationMs ?? segment.durationMs
+    segment.interrupted = turn.interrupted ?? segment.interrupted
+    segment.error = turn.error ?? segment.error
+    segment.incomplete = turn.incomplete ?? segment.incomplete
+    segment.diff = turn.diff ?? segment.diff
   }
-  return segment!
+  return segment
 }
 
 export const PersonalThreads = createContext<ReadonlyMap<string, SessionSummary>>(new Map())
@@ -1825,7 +1816,7 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
     const element = activityRef.current
     if (open && following.current && element) element.scrollTop = element.scrollHeight
   }, [open, blocks.length])
-  const liveBlock = [...blocks].reverse().find(
+  const liveBlock = blocks.findLast(
     (block) => block.kind === "thinking" ? !block.done : block.status === "running",
   )
   const live = liveBlock !== undefined || !!pending

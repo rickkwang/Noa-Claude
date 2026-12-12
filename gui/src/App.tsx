@@ -178,13 +178,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
   const startupAlignedRef = useRef(false)
-  const personalUpdatesKeyRef = useRef("")
+  const personalRefresh = useRef(0)
   const refreshPersonalUpdates = useEvent(() => {
+    const request = ++personalRefresh.current
     void fetchPersonalUpdates().then((data) => {
-      const key = `${data.lastSeenAt}:${data.unreadCount}:${data.updates.length}:${data.updates[0]?.id ?? ""}:${data.updates.at(-1)?.id ?? ""}`
-      if (key === personalUpdatesKeyRef.current) return
-      personalUpdatesKeyRef.current = key
-      setPersonalUpdates(data.updates)
+      if (request !== personalRefresh.current || !Array.isArray(data?.updates)) return
+      // A waiting notice can resolve in place without changing its ID or unread count.
+      setPersonalUpdates(previous => JSON.stringify(previous) === JSON.stringify(data.updates) ? previous : data.updates)
       setPersonalUpdatesSeenAt(data.lastSeenAt)
       setPersonalUnreadCount(data.unreadCount)
     }, () => {})
@@ -954,7 +954,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   // Retry resends the last prompt: the bridge has no regenerate call, so this is a new turn with the same content.
   function retryLast() {
-    const last = [...state.turns].reverse().find((turn) => turn.role === "user")
+    const last = state.turns.findLast((turn) => turn.role === "user")
     if (!last) return
     const content = last.images?.length
       ? [...last.images, ...(last.text ? [{ type: "text" as const, text: last.text }] : [])]
@@ -1096,6 +1096,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // A picked option goes to the chat that posted the briefing, which then opens so its work and approvals are in view.
   const choosePersonalUpdate = useEvent(async (update: PersonalUpdate, choice: string) => {
     const data = await answerPersonalUpdate(update.id, choice)
+    personalRefresh.current++
     setPersonalUpdates(data.updates)
     setPersonalUnreadCount(data.unreadCount)
     openPersonalRelayedThread(update.sessionId)
@@ -1111,6 +1112,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => {
     if (!briefingsOpen || personalUnreadCount <= 0) return
     void markPersonalUpdatesSeen().then((data) => {
+      personalRefresh.current++
       setPersonalUpdates(data.updates)
       setPersonalUnreadCount(data.unreadCount)
     }, () => {})

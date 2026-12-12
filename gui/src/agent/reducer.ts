@@ -262,11 +262,13 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "history": {
       let restored = initialState
       let draftTurns: Turn[] = []
+      const turnIds = new Set<string>()
       const toolIndex = new Map<string, { turnIdx: number; blockIdx: number }>()
       const msgTurns = new Map<string, number[]>()
-      const indexAssistantTurn = (turnIdx: number) => {
-        const t = draftTurns[turnIdx]
-        if (!t || t.role !== "assistant") return
+      const indexTurn = (turnIdx: number) => {
+        const t = draftTurns[turnIdx]!
+        turnIds.add(t.id)
+        if (t.role !== "assistant") return
         if (t.messageId) {
           let list = msgTurns.get(t.messageId)
           if (!list) {
@@ -280,20 +282,14 @@ export function reducer(state: AgentState, action: Action): AgentState {
           if (blk.kind === "tool") toolIndex.set(blk.id, { turnIdx, blockIdx: b })
         }
       }
-      const flushDraft = () => {
-        restored = { ...restored, turns: draftTurns }
-      }
-      const syncFromRestored = (prevLen: number) => {
-        draftTurns = restored.turns.slice()
-        for (let i = prevLen; i < draftTurns.length; i++) indexAssistantTurn(i)
-      }
+      const append = (turn: Turn) => indexTurn(draftTurns.push(turn) - 1)
       for (const item of action.items) {
         if (item.kind === "user") {
-          draftTurns.push({ role: "user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt })
+          append({ role: "user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt })
           continue
         }
         if (item.kind === "rewind") {
-          draftTurns.push({ role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "rewind", filesRestored: item.filesRestored, at: item.at }] })
+          append({ role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "rewind", filesRestored: item.filesRestored, at: item.at }] })
           continue
         }
         if (item.kind === "agent" && !("parent_tool_use_id" in item.message && item.message.parent_tool_use_id)) {
@@ -306,11 +302,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
               const priorIdxs = msgTurns.get(msgId)
               if (priorIdxs && content.every(block => priorIdxs.some(ti => {
                 const pt = draftTurns[ti]
-                return pt?.role === "assistant" && pt.blocks.some(prior =>
-                  block.type === "tool_use" ? prior.kind === "tool" && prior.id === block.id
-                    : block.type === "text" ? prior.kind === "text" && prior.text === block.text
-                      : block.type === "thinking" ? prior.kind === "thinking" && prior.text === block.thinking
-                        : false)
+                return pt?.role === "assistant" && containsBlock(pt.blocks, block)
               }))) continue
             }
             const blocks: Block[] = []
@@ -339,9 +331,9 @@ export function reducer(state: AgentState, action: Action): AgentState {
                 })
               }
             }
-            const turnIdx = draftTurns.length
-            draftTurns.push({ role: "assistant", id: stableAssistantId(draftTurns, msgId), messageId: msgId, blocks, streaming: false })
-            indexAssistantTurn(turnIdx)
+            let id = msgId || crypto.randomUUID()
+            for (let suffix = draftTurns.length; turnIds.has(id); suffix++) id = `${msgId}:${suffix}`
+            append({ role: "assistant", id, messageId: msgId, blocks, streaming: false })
             continue
           }
           if (m.type === "user" && typeof m.message.content !== "string") {
@@ -352,32 +344,29 @@ export function reducer(state: AgentState, action: Action): AgentState {
               const turn = draftTurns[loc.turnIdx] as Extract<Turn, { role: "assistant" }>
               const b = turn.blocks[loc.blockIdx]
               if (!b || b.kind !== "tool") continue
-              const content = splitToolContent(block.content, block.tool_use_result ?? m.tool_use_result)
-              turn.blocks[loc.blockIdx] = {
-                ...b,
-                status: content.interrupted ? "stopped" : block.is_error ? "error" : "done",
-                output: content.output,
-                rawResult: block.tool_use_result ?? m.tool_use_result,
-                images: content.images,
-                exitCode: content.exitCode,
-                interrupted: content.interrupted,
-                endedAt: item.at,
-                sentAt: item.at ?? b.sentAt,
-              }
+              turn.blocks[loc.blockIdx] = resolvedTool(b, block, m.tool_use_result, item.at, item.at)
             }
             continue
           }
         }
-        flushDraft()
-        const prevLen = restored.turns.length
+        if (item.kind === "turn-duration" && !item.error && !item.interrupted) {
+          const last = draftTurns.at(-1)
+          if (last?.role === "assistant" && !last.streaming) {
+            draftTurns[draftTurns.length - 1] = { ...last, durationMs: item.durationMs, interrupted: false, error: undefined, incomplete: false }
+            continue
+          }
+        }
+        restored = { ...restored, turns: draftTurns }
+        const prevLen = draftTurns.length
         if (item.kind === "turn-duration") restored = reducer(restored, { ...item, type: "turn-duration" })
         else if (item.kind === "compaction") restored = reducer(restored, { type: "compaction", trigger: item.trigger })
         else if (item.kind === "turn-diff") restored = reducer(restored, { type: "turn-diff", diff: item.diff })
         else restored = reducer(restored, { type: "agent", message: item.message, at: item.at })
-        syncFromRestored(prevLen)
+        // These turns belong to this restore only. No state from a prior render is mutated.
+        draftTurns = restored.turns
+        for (let i = prevLen; i < draftTurns.length; i++) indexTurn(i)
       }
-      flushDraft()
-      let turns = settlePending(restored.turns, "unknown", false).map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
+      let turns = settlePending(draftTurns, "unknown", false).map(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind === "tool" && block.status === "unknown") ? { ...turn, incomplete: true } : turn)
       const tasks = restored.tasks.map(task => ({ ...task, turns: settlePending(task.turns, "unknown", false) }))
       // Reuse existing turn IDs when hydrating over a cached snapshot of the same page so React keeps mounted rows and scroll heights stable.
       if (!action.prepend && state.turns.length > 0 && action.before === state.historyBefore) {
@@ -511,8 +500,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
             (turn) => turn.role === "assistant" && turn.diff?.turnIndex === action.diff.turnIndex,
           )
       if (action.updateOnly && matching === -1) return state
-      const fallback = state.turns.map((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind" && block.kind !== "notice")).lastIndexOf(true)
-      const index = matching === -1 ? fallback : matching
+      const index = matching !== -1 ? matching : state.turns.findLastIndex(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind" && block.kind !== "notice"))
       if (index === -1) return state
       const turns = state.turns.slice()
       turns[index] = { ...(turns[index] as Extract<Turn, { role: "assistant" }>), diff: action.diff }
@@ -955,43 +943,49 @@ function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: s
 }
 
 function hasDelivered(turns: Turn[], messageId: string, block: ContentBlock): boolean {
-  return turns.some(turn => turn.role === "assistant" && turn.messageId === messageId && turn.blocks.some(prior =>
+  return turns.some(turn => turn.role === "assistant" && turn.messageId === messageId && containsBlock(turn.blocks, block))
+}
+
+function containsBlock(blocks: Block[], block: ContentBlock): boolean {
+  return blocks.some(prior =>
     block.type === "tool_use" ? prior.kind === "tool" && prior.id === block.id
       : block.type === "text" ? prior.kind === "text" && prior.text === block.text
-        : block.type === "thinking" ? prior.kind === "thinking" && prior.text === block.thinking
-          : false))
+        : block.type === "thinking" && prior.kind === "thinking" && prior.text === block.thinking)
+}
+
+type ToolResult = Extract<ContentBlock, { type: "tool_result" }>
+
+function resolvedTool(tool: ToolBlock, result: ToolResult, fallback: unknown, at: number | undefined, endedAt: number | undefined): ToolBlock {
+  const rawResult = result.tool_use_result ?? fallback
+  const content = splitToolContent(result.content, rawResult)
+  return {
+    ...tool, ...content, rawResult, endedAt, sentAt: at ?? tool.sentAt,
+    status: content.interrupted ? "stopped" : result.is_error ? "error" : "done",
+  }
 }
 
 function applyToolResults(turns: Turn[], content: ContentBlock[], toolUseResult?: unknown, at?: number): Turn[] {
-  const results = content.filter(
-    (block): block is Extract<ContentBlock, { type: "tool_result" }> => block.type === "tool_result",
-  )
-  if (results.length === 0) return turns
-
-  return turns.map((turn) => {
-    if (turn.role !== "assistant") return turn
-    if (!turn.blocks.some((b) => b.kind === "tool" && results.some((r) => r.tool_use_id === b.id))) return turn
-    return {
-      ...turn,
-      blocks: turn.blocks.map((b) => {
-        if (b.kind !== "tool") return b
-        const result = results.find((r) => r.tool_use_id === b.id)
-        if (!result) return b
-        const content = splitToolContent(result.content, result.tool_use_result ?? toolUseResult)
-        return {
-          ...b,
-          status: content.interrupted ? "stopped" : result.is_error ? "error" : "done",
-          output: content.output,
-          rawResult: result.tool_use_result ?? toolUseResult,
-          images: content.images,
-          exitCode: content.exitCode,
-          interrupted: content.interrupted,
-          endedAt: Date.now(),
-          sentAt: at ?? b.sentAt,
-        }
-      }),
+  const results = new Map<string, ToolResult>()
+  for (const block of content) if (block.type === "tool_result" && !results.has(block.tool_use_id)) results.set(block.tool_use_id, block)
+  if (!results.size) return turns
+  let next = turns
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i]!
+    if (turn.role !== "assistant") continue
+    let blocks = turn.blocks
+    for (let j = 0; j < blocks.length; j++) {
+      const tool = blocks[j]!
+      if (tool.kind !== "tool") continue
+      const result = results.get(tool.id)
+      if (!result) continue
+      if (blocks === turn.blocks) blocks = blocks.slice()
+      blocks[j] = resolvedTool(tool, result, toolUseResult, at, Date.now())
     }
-  })
+    if (blocks === turn.blocks) continue
+    if (next === turns) next = turns.slice()
+    next[i] = { ...turn, blocks }
+  }
+  return next
 }
 
 function appendNotice(turns: Turn[], block: Block): Turn[] {
@@ -1024,13 +1018,30 @@ function settleRetry(turns: Turn[]): Turn[] {
 }
 
 function settlePending(turns: Turn[], status: "unknown" | "stopped", stampEndedAt = true): Turn[] {
-  return turns.map(t => t.role === "assistant" ? { ...t, streaming: false, pendingAssistant: undefined, stoppedStreamIndex: undefined, blocks: t.blocks.map(b => {
-    if (b.kind === "thinking" || b.kind === "text") return { ...b, done: true }
-    if (b.kind === "tool" && (b.status === "running" || b.status === "unknown")) return stampEndedAt ? { ...b, status, endedAt: Date.now() } : { ...b, status }
-    if (b.kind === "compaction" && (b.status === "running" || b.status === "unknown")) return { ...b, status }
-    if (b.kind === "retry") return { ...b, done: true }
-    return b
-  }) } : t)
+  // Preserve settled turn identities so MessageList can reuse completed replies.
+  let next = turns
+  for (let i = 0; i < turns.length; i++) {
+    const turn = turns[i]!
+    if (turn.role !== "assistant") continue
+    let blocks = turn.blocks
+    for (let j = 0; j < blocks.length; j++) {
+      const block = blocks[j]!
+      let updated: Block
+      if ((block.kind === "thinking" || block.kind === "text" || block.kind === "retry") && !block.done) {
+        updated = { ...block, done: true }
+      } else if (block.kind === "tool" && (block.status === "running" || block.status === "unknown")) {
+        updated = stampEndedAt ? { ...block, status, endedAt: Date.now() } : { ...block, status }
+      } else if (block.kind === "compaction" && (block.status === "running" || block.status === "unknown")) {
+        updated = { ...block, status }
+      } else continue
+      if (blocks === turn.blocks) blocks = blocks.slice()
+      blocks[j] = updated
+    }
+    if (blocks === turn.blocks && !turn.streaming && !turn.pendingAssistant && turn.stoppedStreamIndex === undefined) continue
+    if (next === turns) next = turns.slice()
+    next[i] = { ...turn, streaming: false, pendingAssistant: undefined, stoppedStreamIndex: undefined, blocks }
+  }
+  return next
 }
 
 function closeStreaming(turns: Turn[]): Turn[] {
@@ -1052,16 +1063,9 @@ function closeStreaming(turns: Turn[]): Turn[] {
 
 function stampTurn(turns: Turn[], durationMs?: number, interrupted = false, error?: string): Turn[] {
   const closed = closeStreaming(turns)
-  let lastAssistant = -1
-  let lastUser = -1
-  for (let i = closed.length - 1; i >= 0; i--) {
-    const role = closed[i]!.role
-    if (lastAssistant === -1 && role === "assistant") lastAssistant = i
-    if (lastUser === -1 && role === "user") lastUser = i
-    if (lastAssistant !== -1 && lastUser !== -1) break
-  }
-  if (lastAssistant === -1 || lastAssistant < lastUser) {
-    if (!closed.length) return closed
+  if (!closed.length) return closed
+  const turn = closed.at(-1)!
+  if (turn.role === "user") {
     return [
       ...closed,
       {
@@ -1075,12 +1079,11 @@ function stampTurn(turns: Turn[], durationMs?: number, interrupted = false, erro
       },
     ]
   }
-  const next = [...closed]
-  const turn = next[lastAssistant] as Extract<Turn, { role: "assistant" }>
+  const next = closed === turns ? turns.slice() : closed
   // A live API failure arrives both as the turn's last text and as the result error; show it once, as the error.
   const last = turn.blocks.at(-1)
   const echoed = error !== undefined && last?.kind === "text" && last.text.trim() === error.trim()
-  next[lastAssistant] = {
+  next[next.length - 1] = {
     ...turn,
     ...(echoed && { blocks: turn.blocks.slice(0, -1) }),
     durationMs,
@@ -1123,17 +1126,12 @@ function splitToolContent(content: unknown, toolUseResult?: unknown): {
   interrupted?: boolean
 } {
   const parts = Array.isArray(content) ? content : [content]
-  const images = parts.filter(
-    (part): part is ImageBlock =>
-      typeof part === "object" &&
-      part !== null &&
-      "type" in part &&
-      part.type === "image" &&
-      "source" in part &&
-      typeof part.source === "object" &&
-      part.source !== null,
-  )
-  const textParts = parts.filter((part) => !images.includes(part as ImageBlock))
+  const images: ImageBlock[] = []
+  const textParts: unknown[] = []
+  for (const part of parts) {
+    if (part?.type === "image" && part.source !== null && typeof part.source === "object") images.push(part)
+    else textParts.push(part)
+  }
   const result = typeof toolUseResult === "object" && toolUseResult !== null ? toolUseResult as Record<string, unknown> : undefined
   const stdout = typeof result?.stdout === "string" ? result.stdout : ""
   const stderr = typeof result?.stderr === "string" ? result.stderr : ""

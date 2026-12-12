@@ -57,8 +57,9 @@ function ContextProbe() {
 }
 
 function WorkspacePanelProbe() {
+  const [refreshKey, setRefreshKey] = useState(0)
   const [tab, setTab] = useState<PanelTab>("changes")
-  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} newTab={false} onNewTab={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={0} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
+  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} newTab={false} onNewTab={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={refreshKey} onWorkspaceChange={() => setRefreshKey(n => n + 1)} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
 }
 
 function Comparison() {
@@ -156,14 +157,21 @@ window.runChecks = async () => {
   results.railFade = getComputedStyle(railLayer).transitionDuration === "0.15s"
   const originalFetch = window.fetch
   let failChanges = false
+  let stageAttempts = 0, postStageReads = 0
   let resolveStaged: ((response: Response) => void) | undefined
   window.fetch = async (input: any) => {
     const url = new URL(String(input), location.href)
+    if (url.pathname === "/api/changes" && stageAttempts === 2 && !failChanges) {
+      postStageReads++
+      return Response.json({ isGit: true, branch: "main", files: [], additions: 0, deletions: 0 })
+    }
     if (url.pathname === "/api/changes" && url.searchParams.get("scope") === "staged") return await new Promise<Response>(resolve => { resolveStaged = resolve })
     if (url.pathname === "/api/changes") return new Response(JSON.stringify(failChanges ? { error: "Fixture failure" } : { isGit: true, branch: "main", files: [{ path: "changed.txt", status: " M", additions: 1, deletions: 0, binary: false }], additions: 1, deletions: 0 }), { status: failChanges ? 500 : 200 })
     if (url.pathname === "/api/files") return new Response(JSON.stringify({ entries: url.searchParams.has("search") ? [{ name: "found.txt", path: "found.txt", directory: false }] : url.searchParams.get("path") === "folder" ? [{ name: "child.ts", path: "folder/child.ts", directory: false }] : [{ name: "folder", path: "folder", directory: true }], truncated: false }))
     if (url.pathname === "/api/diff") return new Response(JSON.stringify({ content: `--- a/changed.txt\n+++ b/changed.txt\n@@ -0,0 +1,1 @@\n+${"long_identifier_".repeat(80)}\n`, snapshot: "snapshot" }))
-    if (url.pathname === "/api/git-action") return new Response(JSON.stringify({ error: "Fixture action failed" }), { status: 409 })
+    if (url.pathname === "/api/git-action") return ++stageAttempts === 1
+      ? Response.json({ error: "Fixture action failed" }, { status: 409 })
+      : Response.json({ ok: true })
     return originalFetch(input)
   }
   await show(<div style={{ height: 500 }}><WorkspaceFiles cwd="/fixture" refreshKey={0} onReference={() => {}} /></div>)
@@ -192,6 +200,9 @@ window.runChecks = async () => {
   localStorage.setItem("noa-diff-layout", "unified")
   await show(<WorkspacePanelProbe />)
   await wait(() => !!document.querySelector('[title="changed.txt"]'))
+  const refreshChanges = document.querySelector<HTMLButtonElement>('button[aria-label="Refresh changes"]')!
+  refreshChanges.click()
+  results.unchangedRefreshCompletes = await wait(() => !refreshChanges.disabled && !!document.body.textContent?.includes("Refreshed"))
   const scopeBar = document.querySelector<HTMLElement>('button[aria-label="Review source"]')!
   const scopeTop = scopeBar.getBoundingClientRect().top
   await selectReviewSource("Staged")
@@ -206,11 +217,17 @@ window.runChecks = async () => {
   await setDiffOption("Side by side")
   await setDiffOption("Word wrap")
   results.splitDiffWraps = await wait(() => !!document.querySelector(".noa-code-view.is-split")) && (() => { const body = document.querySelector<HTMLElement>("#panel-changes .noa-panel-body")!, code = document.querySelector<HTMLElement>("#panel-changes .noa-code-line.is-add code")!; return body.scrollWidth <= body.clientWidth + 1 && code.getBoundingClientRect().height > 40 })()
-  ;(document.querySelector('[aria-label="Review actions"]') as HTMLElement)?.click()
-  ;(Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent === "Stage file"))?.click()
+  const stageFile = () => {
+    document.querySelector<HTMLElement>('#panel-changes summary[aria-label="More actions"]')!.click()
+    Array.from(document.querySelectorAll<HTMLButtonElement>("#panel-changes details[open] button")).find(button => button.textContent === "Stage file")!.click()
+  }
+  stageFile()
   const actionFailed = await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes("Fixture action failed"))
   await new Promise(resolve => setTimeout(resolve, 3200))
   results.actionErrorSurvivesPolling = actionFailed && !!document.querySelector('[role="alert"]')?.textContent?.includes("Fixture action failed")
+  stageFile()
+  const refreshed = await wait(() => !!document.body.textContent?.includes("Working tree clean"))
+  results.singleRefreshAfterStage = refreshed && stageAttempts === 2 && postStageReads === 1
   failChanges = true
   await show(<div style={{ height: 500 }}><WorkspaceFiles key="error" cwd="/fixture" changes refreshKey={0} onReference={() => {}} /></div>)
   results.changesError = await wait(() => !!document.querySelector('[role="alert"]')?.textContent?.includes("Fixture failure")) && !document.body.textContent?.includes("Loading changes…")

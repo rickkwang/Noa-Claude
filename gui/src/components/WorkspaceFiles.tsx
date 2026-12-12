@@ -3,7 +3,7 @@ import { query } from "../api"
 import { useFlash } from "../hooks/useActionFeedback"
 import { removeStorage } from "../lib/storage"
 import { useConfirm } from "./ConfirmDialog"
-import { useWorkspaceChanges } from "../lib/workspaceChanges"
+import { refreshWorkspaceChanges, useWorkspaceChanges, type WorkspaceChange as Change } from "../lib/workspaceChanges"
 import { FileMenu, loadEditors, openPath, revealLabel, type Editor, type FileMenuTarget } from "./FileMenu"
 import { useDiffPref } from "../lib/diffPrefs"
 import { rememberFile } from "../lib/recentFiles"
@@ -11,8 +11,6 @@ import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, GitBranch, FileCss, FileH
 
 const CodeView = lazy(() => import("./CodeView"))
 type Entry = { name: string; path: string; directory: boolean }
-type Change = { path: string; oldPath?: string; status: string; additions: number; deletions: number; binary: boolean }
-type Changes = { isGit: boolean; branch: string; files: Change[]; additions: number; deletions: number }
 type Preview = { path: string; scope: string; view: string; content?: string; snapshot?: string; revision?: string; truncated?: boolean; binary?: boolean; kind?: string; dataUrl?: string }
 
 // File-type glyphs in Codex's file-tree icon palette; colours come from the `.noa-glyph-*` classes in noa.css.
@@ -64,8 +62,6 @@ function changeTree(files: Change[]): ChangeNode {
   return root
 }
 
-// "?query" in the Files filter searches file contents. Grouping follows Claude Code: at most 200 matches
-// shown, 5 per file (the rest of that file becomes "More matches in this file."), from 241 requested.
 type GrepMatch = { path: string; line: number; column: number; preview: string }
 type GrepGroup = { path: string; matches: GrepMatch[]; more: boolean }
 const GREP_REQUEST = 241, GREP_SHOWN = 200, GREP_PER_FILE = 5
@@ -161,25 +157,21 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [tree, setTree] = useState<Record<string, Entry[]>>({})
   const [matches, setMatches] = useState<Entry[]>([])
-  const [status, setStatus] = useState<(Changes & { scope: string })>()
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState<string>()
   const [actionError, setActionError] = useState<string>()
-  const [statusError, setStatusError] = useState<string>()
   const [loading, setLoading] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [tick, setTick] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [notice, flashNotice] = useFlash<string>()
-  // A manual refresh settles when the load it started (or a later one) finishes: the changes list
-  // loads through the status request, everything else through the preview/tree request.
-  const refreshWaiter = useRef<{ tick: number; status: boolean; done: (ok: boolean) => void }>(undefined)
-  // What the preview/tree request last asked for, and the error its last failure showed.
+  const refreshWaiter = useRef<{ tick: number; done: (ok: boolean) => void }>(undefined)
+  // The preview/tree request and its latest failure.
   const requested = useRef("")
   const requestError = useRef<string>(undefined)
-  const settleRefresh = (loadTick: number, status: boolean, ok: boolean) => {
+  const settleRefresh = (loadTick: number, ok: boolean) => {
     const waiter = refreshWaiter.current
-    if (!waiter || waiter.status !== status || loadTick < waiter.tick) return
+    if (!waiter || loadTick < waiter.tick) return
     refreshWaiter.current = undefined
     waiter.done(ok)
   }
@@ -228,26 +220,12 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
 
   useEffect(() => { const timer = setTimeout(() => setSearch(filter), 150); return () => clearTimeout(timer) }, [filter])
   useEffect(() => {
-    if (!active || editing) return
+    if (!active || editing || (changes && !selected)) return
     const timer = setInterval(() => { if (document.visibilityState === "visible") setTick((n) => n + 1) }, 3000)
     return () => clearInterval(timer)
-  }, [active, editing])
+  }, [active, editing, changes, selected])
   useEffect(() => { try { localStorage.setItem("noa-file-wrap", String(codeWrap)) } catch { /* Storage unavailable. */ } }, [codeWrap])
-  const sharedChanges = useWorkspaceChanges(cwd, scope, active, tick + refreshKey)
-  const lastChangesSeq = useRef(0)
-  useEffect(() => {
-    if (!active || sharedChanges.seq === 0 || sharedChanges.seq === lastChangesSeq.current) return
-    lastChangesSeq.current = sharedChanges.seq
-    if (sharedChanges.data) setStatus({ ...sharedChanges.data, scope })
-    if (sharedChanges.error) {
-      setStatusError(sharedChanges.error)
-      settleRefresh(tick, true, false)
-    } else if (sharedChanges.data) {
-      setStatusError(undefined)
-      settleRefresh(tick, true, true)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, sharedChanges, scope])
+  const { data: currentStatus, error: statusError } = useWorkspaceChanges(cwd, scope, active, refreshKey)
   useEffect(() => {
     // Coming back from the editor or a hidden tab starts over, dropping errors raised meanwhile.
     if (!active || editing) { requested.current = ""; return }
@@ -278,8 +256,8 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       if (controller.signal.aborted) return
       const failed = requestError.current
       setError((shown) => shown === failed ? undefined : shown)
-      settleRefresh(tick, false, true)
-    }, (e) => { if (!controller.signal.aborted) { requestError.current = e.message; setError(e.message); settleRefresh(tick, false, false) } }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+      settleRefresh(tick, true)
+    }, (e) => { if (!controller.signal.aborted) { requestError.current = e.message; setError(e.message); settleRefresh(tick, false) } }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [cwd, selected, view, scope, expanded, search, changes, tick, refreshKey, active, editing, context])
 
@@ -308,7 +286,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       danger: true,
     }))) return
     if (draftKey) sessionStorage.removeItem(draftKey)
-    if (nextScope) { setStatusError(undefined); setScope(nextScope) }
+    if (nextScope) setScope(nextScope)
     setEditing(false); setSelected(path); setView(nextView); setContext(""); setFindRequest(0); setError(undefined); setActionError(undefined)
   }  // Opening a file from the turn's change summary jumps straight to its diff.
   useEffect(() => {
@@ -317,8 +295,8 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   }, [focus]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!foldAll || !status) return
-    const folders = changeFolders(changeTree(status.files)).map((path) => `c:${path}`)
+    if (!foldAll || !currentStatus) return
+    const folders = changeFolders(changeTree(currentStatus.files)).map((path) => `c:${path}`)
     setClosed((previous) => {
       const next = new Set([...previous].filter((key) => !key.startsWith("c:")))
       if (foldAll.collapsed) for (const key of folders) next.add(key)
@@ -403,6 +381,12 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     link.href = url; link.download = selected.split("/").pop() ?? "file"; link.click()
     if (current.kind !== "image") setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  const refreshAfterWrite = () => {
+    // The parent advances refreshKey for every panel sharing the workspace.
+    if (onUpdated) return onUpdated()
+    setTick(n => n + 1)
+    void refreshWorkspaceChanges(cwd, scope)
+  }
   const gitAction = async (kind: string, hunk?: number) => {
     if (kind.startsWith("revert")) {
       const ok = await confirm(hunk !== undefined
@@ -416,7 +400,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     try {
       await load("git-action", cwd, { scope, context }, undefined, { action: kind, path: selected, snapshot: current?.snapshot, hunk })
       if (hunk === undefined) await select()
-      setTick((n) => n + 1); onUpdated?.()
+      refreshAfterWrite()
     } catch (e) { setActionError((e as Error).message) } finally { setAction("") }
   }
   const save = async () => {
@@ -424,7 +408,9 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     try {
       const body = await load<Preview>("file", cwd, { path: selected! }, undefined, { content: draft, revision: current?.revision })
       removeStorage(draftKey, sessionStorage)
-      setPreview({ ...body, path: selected!, scope, view }); setEditing(false); setTick((n) => n + 1); onUpdated?.()
+      setPreview({ ...body, path: selected!, scope, view })
+      setEditing(false)
+      refreshAfterWrite()
     } catch (e) { setError((e as Error).message) } finally { setAction("") }
   }
   const copyText = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => { setActionError(undefined); flashNotice(`Copied ${what}`) }, (e) => setActionError(`Copy failed: ${e.message}`))
@@ -433,16 +419,19 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const refresh = () => {
     setRefreshing(true)
     const done = (ok: boolean) => { setRefreshing(false); if (ok) flashNotice("Refreshed") }
-    const status = changes && !selected
-    // Record the tick this click produces, so a load that started before the click cannot settle it.
-    setTick((n) => { refreshWaiter.current = { tick: n + 1, status, done }; return n + 1 })
+    const request = refreshWorkspaceChanges(cwd, scope)
+    if (changes && !selected) {
+      void request.then(done)
+      return
+    }
+    setTick((n) => { refreshWaiter.current = { tick: n + 1, done }; return n + 1 })
   }
   const count = (file: Change) => <span className="noa-change-count">{file.binary ? "Binary" : <><span className="is-added">+{file.additions}</span><span className="is-removed">−{file.deletions}</span></>}</span>
   const toggleClosed = (key: string) => setClosed((previous) => { const next = new Set(previous); if (!next.delete(key)) next.add(key); return next })
   const { changeByPath, dirtyDirs } = useMemo(() => {
     const byPath = new Map<string, Change>()
     const dirs = new Set<string>()
-    for (const f of status?.files ?? []) {
+    for (const f of currentStatus?.files ?? []) {
       byPath.set(f.path, f)
       let slash = f.path.indexOf("/")
       while (slash !== -1) {
@@ -451,7 +440,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       }
     }
     return { changeByPath: byPath, dirtyDirs: dirs }
-  }, [status?.files])
+  }, [currentStatus?.files])
   const dirty_ = (prefix: string) => dirtyDirs.has(prefix)
   const onTreeKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const item = (event.target as HTMLElement).closest<HTMLButtonElement>('[role="treeitem"]')
@@ -492,7 +481,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {(opts.change || opts.marked) && <span className="noa-git-lane">{opts.change ? <GitMark status={opts.change.status} /> : <span className="noa-file-dot" aria-label="Contains changes" />}</span>}
     </button>
   }
-  const sectioned = !search && !!status?.isGit && status.files.length > 0
+  const sectioned = !search && !!currentStatus?.isGit && currentStatus.files.length > 0
   const rootDepth = sectioned && !changes ? 1 : 0
   const section = (key: string, label: string) => row(key, label, 0, { directory: true, opened: !closed.has(key), onClick: () => toggleClosed(key) })
   const treeRows = (directory: string, depth = rootDepth): React.ReactNode => (search ? matches : tree[directory] ?? []).map((entry) => {
@@ -513,7 +502,6 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     })}
     {node.files.sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, depth))}
   </>
-  const currentStatus = status?.scope === scope ? status : undefined
   // The flat list shows folders only while every row has room for its full path; otherwise all rows show file names alone.
   const changeList = useRef<HTMLDivElement>(null)
   const [bareNames, setBareNames] = useState(false)
@@ -533,8 +521,12 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     observer.observe(list)
     return () => observer.disconnect()
   }, [currentStatus, filter, fileTree, changes])
-  const selectedChange = currentStatus?.files.find((f) => f.path === selected)
-  const changeFiles = currentStatus?.files.filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())) ?? []
+  const selectedChange = selected ? changeByPath.get(selected) : undefined
+  const changeQuery = changes ? filter.toLowerCase() : ""
+  const changeFiles = useMemo(() => {
+    const files = currentStatus?.files ?? []
+    return changeQuery ? files.filter(file => file.path.toLowerCase().includes(changeQuery)) : files
+  }, [currentStatus?.files, changeQuery])
   const button = "noa-panel-button"
   // The newest of a content-search jump and an external focus decides which line the viewer shows.
   const lineTarget = jump && jump.path === selected && !(focus && focus.path === selected && focus.at > jump.at) ? jump : focus?.path === selected ? focus : undefined
@@ -590,11 +582,10 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const treeToggle = <button type="button" className={`${button}${showTree ? " is-pressed" : ""}`} aria-label="Toggle file tree" title="Toggle file tree" aria-pressed={showTree} onClick={toggleTree}><ListDetails size={14} /></button>
   const fileHeaderItems = <>
       {selected && !showTree && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size={14} /></button>}
-      <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected ?? cwd}>{selected ? <MiddlePath path={selected} crumbs /> : (changes ? <span className="noa-branch">{status?.isGit && <GitBranch size={14} />}{status?.branch || "Changes"}</span> : "Project files")}</span>
+      {selected && <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected}><MiddlePath path={selected} crumbs /></span>}
       {selected && changes && view === "diff" && selectedChange && count(selectedChange)}
       {selected && editing && <><button type="button" className={`${button} is-text`} disabled={!!action} onClick={async () => { if (!dirty || (await confirm({ title: "Discard unsaved edits?", description: `Changes to ${selected} have not been saved.`, confirmLabel: "Discard", danger: true }))) { removeStorage(draftKey, sessionStorage); setEditing(false) } }}>Cancel</button><button type="button" className={`${button} is-text is-primary`} disabled={!dirty || !!action} onClick={save}>{action === "save" ? "Saving…" : "Save"}</button></>}
       {selected && !editing && view === "file" && current?.kind === "text" && <button type="button" className={button} aria-label="Edit file" title="Edit" onClick={() => { setDraft(current.content ?? ""); setEditing(true) }}><SquarePen size={14} /></button>}
-      {/* Claude Code's diff file header: Open file (or back to the diff), then More actions. */}
       {selected && changes && !editing && <button type="button" className={button} aria-label={view === "diff" ? "Open file" : "Show diff"} title={view === "diff" ? "Open file" : "Show diff"} onClick={() => select(selected, view === "diff" ? "file" : "diff")}>{view === "diff" ? <ArrowUpRight size={14} /> : <PlusMinus size={14} />}</button>}
       {selected && !editing && <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false; else menuArrows(event) }} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.open = false }}>
         <summary role="button" className={button} aria-label="More actions" title="More actions"><MoreHorizontal size={16} /></summary>
@@ -631,9 +622,9 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {split && treeToggle}
   </>
   const fileHeader = selected ? <div className="noa-panel-toolbar noa-file-header">{fileHeaderItems}</div> : <div className="noa-panel-toolbar noa-file-header">
-      <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected ?? cwd}>{selected ? <MiddlePath path={selected} crumbs /> : (changes ? <span className="noa-branch">{status?.isGit && <GitBranch size={14} />}{status?.branch || "Changes"}</span> : "Project files")}</span>
-      {!selected && changes && currentStatus?.isGit && (currentStatus.additions > 0 || currentStatus.deletions > 0) && <span className="noa-row-stats"><span className="is-added">+{currentStatus.additions}</span><span className="is-removed">-{currentStatus.deletions}</span></span>}
-      {!selected && <button type="button" className={button} aria-label={changes ? "Refresh changes" : "Refresh files"} title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size={14} /></button>}
+      <span className="noa-panel-title" title={cwd}><span className="noa-branch">{currentStatus?.isGit && <GitBranch size={14} />}{currentStatus?.branch || "Changes"}</span></span>
+      {currentStatus?.isGit && (currentStatus.additions > 0 || currentStatus.deletions > 0) && <span className="noa-row-stats"><span className="is-added">+{currentStatus.additions}</span><span className="is-removed">-{currentStatus.deletions}</span></span>}
+      <button type="button" className={button} aria-label="Refresh changes" title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size={14} /></button>
   </div>
   const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size={16} />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
   const rootMenu = <>
@@ -660,16 +651,15 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     {actionError && <p className="noa-panel-error" role="alert">{actionError}</p>}
     {diskNotice && editing && <p className="noa-panel-notice" role="status">{diskNotice}</p>}
     {notice && !actionError && <p className="noa-panel-notice" role="status">{notice}</p>}
-    {statusError && <p className="noa-panel-error" role="alert">Could not load changes: {statusError}{currentStatus && " · Showing last result"} <button type="button" className={button} onClick={() => setTick((n) => n + 1)}>Retry</button></p>}
+    {statusError && <p className="noa-panel-error" role="alert">Could not load changes: {statusError}{currentStatus && " · Showing last result"} <button type="button" className={button} onClick={() => void refreshWorkspaceChanges(cwd, scope)}>Retry</button></p>}
     {loading && !current && selected && <p className="noa-panel-empty" role="status">Loading…</p>}
   </>
   const previewBody = current && (editing ? <textarea aria-label="Edit file content" className="noa-file-editor" value={draft} onChange={(e) => setDraft(e.target.value)} spellCheck={false} /> : current.kind === "image" ? <div className="noa-image-preview"><img src={current.dataUrl} alt={selected} /></div> : current.kind === "binary" ? <p className="noa-panel-empty">Binary file cannot be previewed</p> : current.truncated ? <p className="noa-panel-empty">Diff too large to display. Open the file in your editor to review it.</p> : <Suspense fallback={<p className="noa-panel-empty">Loading code viewer…</p>}><CodeView focusRequest={lineTarget?.at} focusLine={lineTarget?.line} focusEndLine={lineTarget && "endLine" in lineTarget ? lineTarget.endLine : undefined} gotoRequest={gotoRequest} path={selected!} content={current.content ?? ""} diff={view === "diff"} split={sideBySide && canSplit} wrap={view === "diff" ? wordWrap : codeWrap} wordDiff={wordDiff} hideWhitespace={hideWhitespace} hunkScope={scope !== "all" && !readOnly && !selectedChange?.oldPath && !action ? scope : undefined} onHunkAction={gitAction} fullContent={fullDiff?.key === `${cwd}\0${scope}\0${selected}` ? fullDiff.content : undefined} onNeedFull={view === "diff" && !context ? () => setWantFull(true) : undefined} findRequest={findRequest} onCloseFind={() => setFindRequest(0)} /></Suspense>)
   const changeFilesTree = useMemo(() => changeTree(changeFiles), [changeFiles])
-  const statusFilesTree = useMemo(() => changeTree(status?.files ?? []), [status?.files])
   const listBody = changes ? !currentStatus ? !statusError && <p className="noa-panel-empty" role="status">Loading changes…</p> : currentStatus.isGit === false ? <div className="noa-panel-empty"><p>This folder is not a Git repository</p><button type="button" className={button} disabled={!!action} onClick={() => gitAction("init")}>Create Git repository</button></div> : <div ref={changeList} role="tree" aria-label="Changed files" className={`noa-file-tree${bareNames ? " is-bare-names" : ""}`} onKeyDown={onTreeKey}>{changeFiles.length ? fileTree ? changedRows(changeFilesTree, "", 0) : [...changeFiles].sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, 0, <MiddlePath path={file.path} />)) : <div className="noa-panel-empty">{!filter && <CheckCircle2 size={20} />}<p>{filter ? "No matching files" : scope === "staged" ? "No staged changes" : scope === "unstaged" ? "No unstaged changes" : readOnly ? "No differences" : "Working tree clean"}</p></div>}</div>
         : contentMode ? <div role="tree" aria-label="File content matches" className="noa-file-tree" onKeyDown={onTreeKey}>{contentResults}</div>
-        : <div role="tree" aria-label="Project files" className="noa-file-tree" onKeyDown={onTreeKey}>{!search && onOpenChanges && status?.isGit && <button type="button" role="treeitem" className="noa-file-row" onClick={() => onOpenChanges()}><span className="noa-file-icon"><ListDetails size={15} /></span><span className="noa-file-name">All changes</span></button>}
-          {sectioned && <>{section("@changed", "Changed files")}{!closed.has("@changed") && <div role="group">{changedRows(statusFilesTree)}</div>}
+        : <div role="tree" aria-label="Project files" className="noa-file-tree" onKeyDown={onTreeKey}>{!search && onOpenChanges && currentStatus?.isGit && <button type="button" role="treeitem" className="noa-file-row" onClick={() => onOpenChanges()}><span className="noa-file-icon"><ListDetails size={15} /></span><span className="noa-file-name">All changes</span></button>}
+          {sectioned && <>{section("@changed", "Changed files")}{!closed.has("@changed") && <div role="group">{changedRows(changeFilesTree)}</div>}
           <div className="noa-file-divider" role="none" />{section("@all", "All files")}</>}
           {(search || !closed.has("@all")) && (sectioned ? <div role="group">{treeRows("")}</div> : treeRows(""))}{loading && !tree[""] && <p className="noa-panel-empty" role="status">{search ? "Searching files…" : "Loading directory entries…"}</p>}{!loading && !error && (search ? !matches.length : !tree[""]?.length) && <p className="noa-panel-empty">{search ? "No matching files" : "No files in this folder"}</p>}</div>
   return <div ref={rootRef} className={`noa-workspace-panel${changes ? " is-review" : ""}`}>

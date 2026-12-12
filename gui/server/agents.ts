@@ -168,17 +168,25 @@ function replacePersonalJournal(run: AgentRun, items: import("./sessions").Histo
   ]
 }
 
+// Progress can replace the last entry without changing the journal length.
+function watchJournal(run: AgentRun) {
+  const { journal } = run
+  const length = journal.length
+  const last = journal.at(-1)
+  return () => run.journal === journal && journal.length === length && journal.at(-1) === last
+}
+
 function foldPersonalJournal(run: AgentRun): void {
   if (!run.personal || !run.sessionId || run.journalFoldPending) return
   if (run.busy || run.exited || run.restarting || run.waiting.size || run.activeTasks.size || run.sessionAction) return
   if (!run.needsJournalFold && run.journal.length <= PERSONAL_JOURNAL_FOLD_THRESHOLD) return
   const sessionId = run.sessionId
-  const journalLenBefore = run.journal.length
+  const unchanged = watchJournal(run)
   const pending = loadHistory(run.cwd, sessionId)
     .then((items) => {
       if (!items) return
       if (run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
-      if (run.sessionId !== sessionId || run.journal.length !== journalLenBefore) return
+      if (run.sessionId !== sessionId || !unchanged()) return
       replacePersonalJournal(run, items)
     })
     .catch(() => {})
@@ -218,6 +226,13 @@ function boundedForReplay(envelope: Envelope, raw: string): Envelope {
       ? `${value.slice(0, MAX_REPLAY_TEXT)}\n… (${value.length - MAX_REPLAY_TEXT} characters not kept after reconnecting)`
       : value) as Envelope
 }
+// Each progress key has at most one retained entry. Append its replacement
+// at the end so replay preserves ordering relative to other events.
+function removeLatest(journal: Envelope[], matches: (entry: Envelope) => boolean) {
+  const index = journal.findLastIndex(matches)
+  if (index !== -1) journal.splice(index, 1)
+}
+
 export function emit(run: AgentRun, envelope: Envelope) {
   let finishedTask = false
   if (envelope.kind === "agent" && envelope.message.type === "system") {
@@ -233,24 +248,22 @@ export function emit(run: AgentRun, envelope: Envelope) {
   }
   if (envelope.kind === "turn-diff" && envelope.updateOnly) {
     for (const item of run.history ?? []) if (item.kind === "turn-diff" && item.diff.turnIndex === envelope.diff.turnIndex) item.diff = envelope.diff
+    for (const entry of run.journal) if (entry.kind === "history") journalRawCache.delete(entry)
   }
+  const { journal } = run
   if (envelope.kind === "agent") {
     const message = envelope.message
-    if (message.type === "tool_progress") run.journal = run.journal.filter(entry => !(entry.kind === "agent" && entry.message.type === "tool_progress" && entry.message.tool_use_id === message.tool_use_id))
-    if (message.type === "system" && (message.subtype === "hook_progress" || message.subtype === "hook_response")) run.journal = run.journal.filter(entry => !(entry.kind === "agent" && entry.message.type === "system" && entry.message.subtype === "hook_progress" && entry.message.hook_id === message.hook_id))
-    if (message.type === "system" && message.subtype === "task_progress") run.journal = run.journal.filter(entry => !(entry.kind === "agent" && entry.message.type === "system" && entry.message.subtype === "task_progress" && entry.message.task_id === message.task_id))
+    if (message.type === "tool_progress") removeLatest(journal, entry => entry.kind === "agent" && entry.message.type === "tool_progress" && entry.message.tool_use_id === message.tool_use_id)
+    if (message.type === "system" && (message.subtype === "hook_progress" || message.subtype === "hook_response")) removeLatest(journal, entry => entry.kind === "agent" && entry.message.type === "system" && entry.message.subtype === "hook_progress" && entry.message.hook_id === message.hook_id)
+    if (message.type === "system" && message.subtype === "task_progress") removeLatest(journal, entry => entry.kind === "agent" && entry.message.type === "system" && entry.message.subtype === "task_progress" && entry.message.task_id === message.task_id)
+  } else if (envelope.kind === "log") {
+    let count = 0
+    removeLatest(journal, entry => entry.kind === "log" && ++count === 50)
+  } else if (envelope.kind === "queue") {
+    removeLatest(journal, entry => entry.kind === "queue")
+  } else if (envelope.kind === "turn-diff-live" || envelope.kind === "turn-diff") {
+    removeLatest(journal, entry => entry.kind === "turn-diff-live")
   }
-  if (envelope.kind === "log" && run.journal.filter(entry => entry.kind === "log").length >= 50) {
-    const oldest = run.journal.findIndex(entry => entry.kind === "log")
-    run.journal.splice(oldest, 1)
-  }
-  if (envelope.kind === "queue") run.journal = run.journal.filter((entry) => entry.kind !== "queue")
-  // Keep only the latest live summary so a reconnect cannot replay every
-  // intermediate patch, and never replay transient action dialogs.
-  if (envelope.kind === "turn-diff-live")
-    run.journal = run.journal.filter((entry) => entry.kind !== "turn-diff-live")
-  if (envelope.kind === "turn-diff")
-    run.journal = run.journal.filter((entry) => entry.kind !== "turn-diff-live")
   if (envelope.kind === "agent" && envelope.message.type === "stream_event" && envelope.message.event.type === "message_stop") {
     const parent = envelope.message.parent_tool_use_id
     let start = run.journal.length - 1
@@ -266,7 +279,14 @@ export function emit(run: AgentRun, envelope: Envelope) {
       const starts = tail.filter(entry => entry.kind === "agent" && entry.message.type === "stream_event" && entry.message.parent_tool_use_id === parent && entry.message.event.type === "content_block_start").length
       const confirmed = tail.flatMap(entry => entry.kind === "agent" && entry.message.type === "assistant" && entry.message.parent_tool_use_id === parent && entry.message.message.id === id ? entry.message.message.content : []).length
       // Only discard deltas after this model message is complete and canonical blocks exist.
-      if (starts > 0 && confirmed >= starts) run.journal = run.journal.filter((entry, index) => index < start || !(entry.kind === "agent" && entry.message.type === "stream_event" && entry.message.parent_tool_use_id === parent))
+      if (starts > 0 && confirmed >= starts) {
+        let write = start
+        for (const entry of tail) {
+          if (entry.kind === "agent" && entry.message.type === "stream_event" && entry.message.parent_tool_use_id === parent) continue
+          journal[write++] = entry
+        }
+        journal.length = write
+      }
     }
   }
   const raw = JSON.stringify(envelope)
@@ -1361,14 +1381,19 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
     }
   })
 }
+function sendEarlierHistory(ws: ServerWebSocket<SocketData>, items: AgentRun["history"], before: number) {
+  // A stale cursor must still clear the client's loading state.
+  const page = items && Number.isInteger(before) && before > 0 && before <= items.length
+    ? historyPage(items, before) : { items: [], before: 0 }
+  ws.send(JSON.stringify({ kind: "history", prepend: true, ...page }))
+}
+
 export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string | Buffer) {
   const run = ws.data.run
   if (!run && ws.data.following && typeof raw === "string") {
     let message: Outgoing | undefined
     try { message = JSON.parse(raw) } catch {}
-    const items = ws.data.following
-    if (message?.type === "history_before" && Number.isInteger(message.before) && message.before > 0 && message.before <= items.length)
-      ws.send(JSON.stringify({ kind: "history", prepend: true, ...historyPage(items, message.before) }))
+    if (message?.type === "history_before") sendEarlierHistory(ws, ws.data.following, message.before)
     return
   }
   if (!run || run.exited || run.restarting || typeof raw !== "string") return
@@ -1384,12 +1409,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (run.exited) return
   }
   if (message.type === "history_before") {
-    if (Number.isInteger(message.before) && message.before > 0 && run.history && message.before <= run.history.length) {
-      ws.send(JSON.stringify({ kind: "history", prepend: true, ...historyPage(run.history, message.before) }))
-    } else {
-      // A page this run cannot serve (a view restored from cache, say) still gets an answer, so the client leaves its loading state.
-      ws.send(JSON.stringify({ kind: "history", prepend: true, items: [], before: 0 }))
-    }
+    sendEarlierHistory(ws, run.history, message.before)
     return
   }
   if (message.type === "history_latest") {
@@ -1400,12 +1420,11 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (run.journalFoldPending) await run.journalFoldPending
     if (ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
     const sessionId = run.sessionId
-    const journalBefore = run.journal
-    const journalLenBefore = journalBefore.length
+    const unchanged = watchJournal(run)
     const items = await loadHistory(run.cwd, sessionId).catch(() => null)
     if (!items || ws.readyState !== 1 || run.exited || run.restarting || run.busy || run.waiting.size || run.activeTasks.size || run.sessionAction) return
     if (run.sessionId !== sessionId) return
-    if (run.journal === journalBefore && run.journal.length === journalLenBefore) {
+    if (unchanged()) {
       replacePersonalJournal(run, items)
     } else {
       run.history = items

@@ -701,27 +701,38 @@ export function historyPage(items: HistoryItem[], before = items.length): { item
     start--
     if (items[start]?.kind === "user" && ++users >= 40) break
   }
-  // A background result can arrive in a later turn. Keep its originating call in the page.
-  const calls = new Map<string, number>()
-  const hooks = new Map<string, number>()
-  let userStart = 0
-  for (let i = 0; i < end; i++) {
-    const item = items[i]!
-    if (item.kind === "user") userStart = i
-    if (item.kind === "agent" && item.message.type === "assistant") {
-      for (const block of item.message.message.content) if (block.type === "tool_use") calls.set(block.id, userStart)
+  // Only unresolved dependencies can extend the page. Scan past its boundary
+  // for their origins without pulling in unrelated turns for a missing ID.
+  const calls = new Set<string>()
+  const hooks = new Set<string>()
+  const resolveOrigin = (item: HistoryItem) => {
+    if (item.kind !== "agent") return false
+    const message = item.message
+    if (message.type === "system" && message.subtype === "hook_started") return hooks.delete(message.hook_id)
+    let matched = false
+    if (message.type === "assistant") {
+      for (const block of message.message.content) if (block.type === "tool_use" && calls.delete(block.id)) matched = true
     }
-    if (item.kind === "agent" && item.message.type === "system" && item.message.subtype === "hook_started") hooks.set(item.message.hook_id, userStart)
+    return matched
   }
-  for (let i = end - 1; i >= start; i--) {
+  for (let i = end - 1; i >= 0; i--) {
+    if (i < start) {
+      if (!calls.size && !hooks.size) break
+      if (!resolveOrigin(items[i]!)) continue
+      // Revisit the new range to include any transitive dependencies.
+      const previous = start
+      start = i
+      while (start > 0 && items[start]!.kind !== "user") start--
+      i = previous - 1
+    }
     const item = items[i]!
     if (item.kind !== "agent") continue
+    resolveOrigin(item)
     const message = item.message
-    if (message.type === "system" && (message.subtype === "hook_response" || message.subtype === "hook_progress")) start = Math.min(start, hooks.get(message.hook_id) ?? start)
-    const ids = "parent_tool_use_id" in message && message.parent_tool_use_id ? [message.parent_tool_use_id] : []
-    if (message.type === "system" && ["task_started", "task_progress", "task_notification"].includes(message.subtype) && "tool_use_id" in message && message.tool_use_id) ids.push(message.tool_use_id)
-    if (message.type === "user" && Array.isArray(message.message.content)) for (const block of message.message.content) if (block.type === "tool_result") ids.push(block.tool_use_id)
-    for (const id of ids) start = Math.min(start, calls.get(id) ?? start)
+    if (message.type === "system" && (message.subtype === "hook_response" || message.subtype === "hook_progress")) hooks.add(message.hook_id)
+    if ("parent_tool_use_id" in message && message.parent_tool_use_id) calls.add(message.parent_tool_use_id)
+    if (message.type === "system" && "tool_use_id" in message && message.tool_use_id) calls.add(message.tool_use_id)
+    if (message.type === "user" && Array.isArray(message.message.content)) for (const block of message.message.content) if (block.type === "tool_result") calls.add(block.tool_use_id)
   }
   return { items: items.slice(start, end), before: start }
 }
@@ -1031,7 +1042,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       if (currentUserMessageId !== undefined) flushTurnDiff()
       if (currentUserMessageId === undefined) turnNumber++
       currentUserMessageId = entry.uuid ?? currentUserMessageId
-      items.push({ kind: "user", id: userId, sentAt: entryTime(entry), text: text ?? "", images: Array.isArray(content) ? content.filter((b: any) => b?.type === "image") : undefined })
+      items.push({ kind: "user", id: userId, sentAt: entryTime(entry), text: text ?? "", images: Array.isArray(content) ? images : undefined })
       continue
     }
 

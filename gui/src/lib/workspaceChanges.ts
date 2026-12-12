@@ -18,10 +18,9 @@ export interface WorkspaceChangesSnapshot {
   deletions: number
 }
 
-export interface WorkspaceChangesState {
+interface WorkspaceChangesState {
   data?: WorkspaceChangesSnapshot
   error?: string
-  seq: number
 }
 
 interface Entry {
@@ -29,13 +28,13 @@ interface Entry {
   listeners: Set<() => void>
   timer?: ReturnType<typeof setInterval>
   controller?: AbortController
-  inFlight: boolean
-  queuedRefresh: boolean
+  pending?: Promise<boolean>
+  queued?: Promise<boolean>
   lastRaw?: string
 }
 
 const POLL_MS = 3000
-const EMPTY: WorkspaceChangesState = { seq: 0 }
+const EMPTY: WorkspaceChangesState = {}
 const entries = new Map<string, Entry>()
 
 function keyOf(cwd: string, scope: string) {
@@ -46,43 +45,37 @@ function notify(entry: Entry) {
   for (const listener of entry.listeners) listener()
 }
 
-function fetchEntry(cwd: string, scope: string, entry: Entry, explicit = false) {
-  if (entry.inFlight) {
-    if (explicit) entry.queuedRefresh = true
-    return
-  }
-  entry.inFlight = true
-  entry.queuedRefresh = false
+function fetchEntry(cwd: string, scope: string, entry: Entry): Promise<boolean> {
+  if (entry.pending) return entry.pending
   const controller = new AbortController()
   entry.controller = controller
   const params = new URLSearchParams({ scope })
   const sep = cwd ? "&" : "?"
-  fetch(`/api/changes${query(cwd)}${sep}${params}`, { signal: controller.signal })
+  return entry.pending = fetch(`/api/changes${query(cwd)}${sep}${params}`, { signal: controller.signal })
     .then(async (response) => {
       const text = await response.text()
-      let body: unknown = {}
-      try { body = text ? JSON.parse(text) : {} } catch { /* Invalid JSON falls through to error check. */ }
-      if (!response.ok) throw new Error((body as { error?: string }).error ?? `HTTP ${response.status}`)
-      if (controller.signal.aborted) return
-      if (entry.lastRaw === text && entry.snapshot.error === undefined) return
+      if (controller.signal.aborted) return false
+      if (response.ok && entry.lastRaw === text && !entry.snapshot.error) return true
+      let body: WorkspaceChangesSnapshot & { error?: string }
+      try { body = JSON.parse(text) }
+      catch { throw new Error(response.ok ? "Invalid workspace changes" : `HTTP ${response.status}`) }
+      if (!response.ok) throw new Error(body?.error || `HTTP ${response.status}`)
+      if (!Array.isArray(body?.files)) throw new Error("Invalid workspace changes")
       entry.lastRaw = text
-      entry.snapshot = { data: body as WorkspaceChangesSnapshot, error: undefined, seq: entry.snapshot.seq + 1 }
+      entry.snapshot = { data: body }
       notify(entry)
+      return true
     })
     .catch((e: Error) => {
-      if (controller.signal.aborted) return
-      if (entry.snapshot.error === e.message) return
+      if (controller.signal.aborted || entry.snapshot.error === e.message) return false
       entry.lastRaw = undefined
-      entry.snapshot = { data: entry.snapshot.data, error: e.message, seq: entry.snapshot.seq + 1 }
+      entry.snapshot = { data: entry.snapshot.data, error: e.message }
       notify(entry)
+      return false
     })
     .finally(() => {
-      entry.inFlight = false
-      if (entry.controller === controller) entry.controller = undefined
-      if (entry.queuedRefresh && entry.listeners.size > 0) {
-        entry.queuedRefresh = false
-        fetchEntry(cwd, scope, entry)
-      }
+      entry.pending = undefined
+      entry.controller = undefined
     })
 }
 
@@ -90,15 +83,20 @@ function getOrCreate(cwd: string, scope: string): Entry {
   const k = keyOf(cwd, scope)
   let entry = entries.get(k)
   if (!entry) {
-    entry = { snapshot: EMPTY, listeners: new Set(), inFlight: false, queuedRefresh: false }
+    entry = { snapshot: EMPTY, listeners: new Set() }
     entries.set(k, entry)
   }
   return entry
 }
 
-export function refreshWorkspaceChanges(cwd: string, scope = "all") {
+export async function refreshWorkspaceChanges(cwd: string, scope = "all") {
   const entry = entries.get(keyOf(cwd, scope))
-  if (entry && entry.listeners.size > 0) fetchEntry(cwd, scope, entry, true)
+  if (!entry?.listeners.size) return false
+  // Coalesce subscribers in the same render, but wait out any pre-write poll.
+  return entry.queued ??= (entry.pending ?? Promise.resolve()).then(() => {
+    entry.queued = undefined
+    return entry.listeners.size > 0 && fetchEntry(cwd, scope, entry)
+  })
 }
 
 // Shared, ref-counted `/api/changes` subscriber so OverviewPanel and WorkspaceFiles never duplicate 3s polls.

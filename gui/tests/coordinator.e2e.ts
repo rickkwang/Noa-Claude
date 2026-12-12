@@ -94,7 +94,7 @@ const provider = Bun.serve({
   },
 })
 writeFileSync(join(config, "settings.json"), JSON.stringify({
-  model: "claude-sonnet-4-6",
+  model: "claude-haiku-5-5",
   permissions: { defaultMode: "default" },
   env: { ANTHROPIC_API_KEY: "local-fixture", ANTHROPIC_BASE_URL: `http://127.0.0.1:${provider.port}` },
 }))
@@ -273,9 +273,11 @@ try {
   assert.ok(worktreeThread.cwd?.startsWith(join(config, "worktrees")), `worktree thread runs in a managed worktree: ${worktreeThread.cwd}`)
   console.log("PASS start_session with worktree runs the thread in a new worktree listed with the project")
 
+  const beforeSlow = coordinatorTurns.length
+  const previousReplies = replies().length
   say("COORD_SLOW")
   await wait(() => threadTurns.some((t) => t.includes("THREAD_SLOW")), "slow thread started")
-  await wait(() => replies().filter((t) => t === "COORD_ACK").length > 0 && coordinatorTurns.at(-1)!.includes("Started thread"), "coordinator answered the start")
+  await wait(() => replies().slice(previousReplies).includes("COORD_ACK") && coordinatorTurns.slice(beforeSlow).some(turn => turn.includes("Started thread")), "coordinator answered the start")
   socket.close()
   await wait(async () => !(await fetch(`http://127.0.0.1:${port}/api/runs`).then((r) => r.json() as Promise<any[]>)).some((r) => r.sessionId === coordinator), "coordinator released after the window closed")
   await wait(() => coordinatorTurns.some((t) => t.includes("tool_result") && t.includes("Slow work finished")), "resumed coordinator used its tools", 40000)

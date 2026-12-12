@@ -24,7 +24,7 @@ setTimeout(()=>render(turns),50);
   if (!build.success) throw new Error(build.logs.join("\n"))
   const buildGui = Bun.spawn(["bun", "run", "build"], { cwd: gui, stdout: "ignore", stderr: "inherit" })
   if ((await buildGui.exited) !== 0) throw new Error("GUI build failed")
-  const css = readdirSync(join(gui, "dist/assets")).find(name => name.endsWith(".css"))
+  const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))
   if (!css) throw new Error("GUI build produced no CSS")
   writeFileSync(join(temp, "index.html"), `<link rel="stylesheet" href="file://${join(gui, "dist/assets", css)}"><div id="root"></div><script type="module" src="renderer.js"></script>`)
   const result = join(temp, "result.json")
@@ -37,7 +37,8 @@ const js=code=>w.webContents.executeJavaScript(code),pause=ms=>new Promise(r=>se
 await js("document.querySelector('.noa-agent-scroll').scrollTop=500");await pause(100);const programmatic=await js(marked);
 await js("document.querySelector('.noa-agent-scroll').parentElement.style.height='500px'");await pause(100);const resized=await js(marked);
 await js("document.querySelector('.noa-agent-scroll').parentElement.style.height='700px';document.querySelector('.noa-agent-scroll').scrollTop=0");await pause(1300);
-w.webContents.sendInputEvent({type:'mouseWheel',x:400,y:300,deltaX:0,deltaY:-120});await pause(100);const wheel=await js(marked);await pause(1300);const wheelAfterHide=await js(marked);
+// Auto-follow has pinned the viewport to the bottom. Wheel up so Chromium actually scrolls.
+w.webContents.sendInputEvent({type:'mouseWheel',x:400,y:300,deltaX:0,deltaY:120});await pause(100);const wheel=await js(marked);await pause(1300);const wheelAfterHide=await js(marked);
 const thumb=await w.webContents.executeJavaScript("(()=>{const r=document.querySelector('.noa-agent-scroll').getBoundingClientRect();return {x:Math.round(r.right-4),y:Math.round(r.bottom-5),endY:Math.round(r.top+r.height/2)}})()");
 w.webContents.sendInputEvent({type:'mouseDown',button:'left',clickCount:1,x:thumb.x,y:thumb.y});
 await new Promise(resolve=>setTimeout(resolve,1100));

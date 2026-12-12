@@ -285,16 +285,21 @@ app.whenReady().then(async()=>{
    const mode=label=>document.querySelector('[aria-label="'+label+' Agent"]');
    const pressed=label=>mode(label)?.getAttribute('aria-pressed')==='true';
    mode('Personal').click();
-   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)}&&document.querySelector('[data-personal-unread-badge]')&&!document.querySelector('[data-personal-briefings-page]'),'Personal mode opens the latest Personal chat, not Briefings, while a briefing is unread');
+   const freshPersonal=()=>pressed('Personal')&&selection()?.cwd===${JSON.stringify(personalCwd)}&&!selection().resume;
+   await wait(()=>freshPersonal()&&taskRow('Latest Personal chat')&&document.querySelector('[data-personal-unread-badge]')&&!document.querySelector('[data-personal-briefings-page]'),'Personal opens a fresh chat with an unread briefing badge');
    document.querySelector('[aria-label="Back"]').click();
    await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back restores Coding mode and session');
    document.querySelector('[aria-label="Forward"]').click();
-   await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)},'Forward restores Personal mode and its chat');
+   await wait(freshPersonal,'Forward restores the fresh Personal chat');
+   taskRow('Latest Personal chat').click();
+   await wait(()=>selection()?.resume===${JSON.stringify(personalChat)},'Selecting an existing Personal chat opens it');
    const personalRuntime=selection().runtimeId;
    window.verifyFreshPersonalChat=async()=>{
     await wait(()=>selection()?.cwd===${JSON.stringify(personalCwd)}&&!selection().resume&&selection().runtimeId!==personalRuntime,'Tray opens a new Personal chat');
     document.querySelector('[aria-label="Back"]').click();
     await wait(()=>pressed('Personal')&&selection()?.resume===${JSON.stringify(personalChat)},'Back from the new chat restores the earlier Personal chat');
+    document.querySelector('[aria-label="Back"]').click();
+    await wait(freshPersonal,'Back restores the initial fresh chat');
     document.querySelector('[aria-label="Back"]').click();
     await wait(()=>pressed('Coding')&&selection()?.resume===${JSON.stringify(otherId)},'Back from the Personal chat restores Coding');
    };

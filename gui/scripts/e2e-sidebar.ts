@@ -67,7 +67,7 @@ window.run=async()=>{
  await menu('Older task');select('Unpin');await frames();
  if(!row('Older task',document.querySelector('[aria-label="Recents"]')))throw Error('Unpin did not restore Recents');
  if(!await wait(()=>titles().join('|')==='Other project task'))throw Error('Unpin did not remove pinned row');
- for(const nextTheme of ['light','dark']){theme=nextTheme;await render();if(!await wait(()=>(document.documentElement.dataset.theme??'light')===nextTheme))throw Error('Theme did not apply');await menu('Other project task');const panel=document.querySelector('[role="menu"]');context.clearRect(0,0,1,1);context.fillStyle=getComputedStyle(panel).backgroundColor;context.fillRect(0,0,1,1);if(context.getImageData(0,0,1,1).data[3]!==255)throw Error(nextTheme+' menu is transparent');await window.captureSidebar(nextTheme);window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await frames()}
+ for(const nextTheme of ['light','dark']){theme=nextTheme;await render();if(!await wait(()=>(document.documentElement.dataset.theme??'light')===nextTheme))throw Error('Theme did not apply');await menu('Other project task');const panel=document.querySelector('[role="menu"]');context.clearRect(0,0,1,1);context.fillStyle=getComputedStyle(panel).backgroundColor;context.fillRect(0,0,1,1);if(context.getImageData(0,0,1,1).data[3]!==255)throw Error(nextTheme+' menu is transparent');await window.captureSidebar(nextTheme);window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!await wait(()=>!document.querySelector('[role="menu"][aria-label="Task options"]')))throw Error('Task menu did not close')}
  await menu('Other project task');select('Delete');await frames();
  if(!await wait(()=>!pins()))throw Error('Deleted task remains pinned');
  const prefs=JSON.parse(localStorage.getItem('noa-agent.sessionPrefs'));
@@ -77,7 +77,7 @@ window.run=async()=>{
 `)
   const build = await Bun.build({ entrypoints: [join(temporary, "renderer.tsx")], outdir: temporary, target: "browser", define: { "process.env.NODE_ENV": '"production"' } })
   assert.ok(build.success, build.logs.join("\n"))
-  const css = readdirSync(join(gui, "dist/assets")).find(name => name.endsWith(".css"))!
+  const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
   writeFileSync(join(temporary, "index.html"), `<link rel="stylesheet" href="file://${join(gui, "dist/assets", css)}"><style>body{margin:0;background:var(--surface-page);color:var(--text-primary)}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)
   writeFileSync(join(temporary, "main.cjs"), `
 const {app,BrowserWindow,ipcMain}=require('electron'),fs=require('fs');

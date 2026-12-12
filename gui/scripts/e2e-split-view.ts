@@ -29,6 +29,7 @@ window.fetch=async(input,init)=>{const url=new URL(String(input),location.href);
  else if(p==='/api/sessions')body=Object.entries(ids).filter(([,id])=>!deleted.has(id)).map(([k,id],i)=>({id,title:'Task '+k,createdAt:i+1,updatedAt:i+1}));
  else if(p.startsWith('/api/sessions/')&&init?.method==='DELETE'){deleted.add(decodeURIComponent(p.slice(14)));body={ok:true}}
  else if(p==='/api/session-history')body={items:[]};
+ else if(p==='/api/personal/updates')body={updates:[],lastSeenAt:0,unreadCount:0};
  else if(p==='/api/runs')body=[];
  else if(p==='/api/files')body={entries:[]};
  else if(p==='/api/changes')body={files:[],additions:0,deletions:0,branch:'main',isGit:true};
@@ -121,7 +122,7 @@ window.runChecks=async()=>{
 writeFileSync(join(temporary, "renderer.ts"), renderer)
 const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["electron"], define: { "process.env.NODE_ENV": '"production"' } })
 if (!build.success) throw new Error(build.logs.join("\n"))
-const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.endsWith(".css"))!
+const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "index.html"), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="file://${join(gui, "dist/assets", cssFile)}"><style>html,body,#root{margin:0;height:100%}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)
 const resultPath = join(output, "checks.json")
 const screenshotPath = join(output, "split-view.png")
