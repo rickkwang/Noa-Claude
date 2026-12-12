@@ -15,7 +15,7 @@ import type {
   SlashCommand,
 } from "./protocol"
 import { initialState, reducer, type Permission, type AgentState, type McpAction } from "./reducer"
-import { loadCachedHistory, readCachedHistory, writeCachedHistory } from "./historyCache"
+import { loadCachedHistory, readCachedContextUsage, readCachedHistory, writeCachedContextUsage, writeCachedHistory } from "./historyCache"
 
 interface AgentOptions {
   cwd?: string
@@ -65,11 +65,13 @@ const INITIALIZE_TIMEOUT_MS = 20_000
 export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermissionMode, defaultOutputStyle, persistPreview = true }: AgentOptions) {
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     const cached = resume ? readCachedHistory(cwd, resume) : undefined
+    const cachedContext = resume ? cached?.contextUsage ?? readCachedContextUsage(cwd, resume) : undefined
     return {
       ...initialState,
       ...readModelPreview(cwd),
       ...(defaultPermissionMode ? { permissionMode: defaultPermissionMode } : {}),
       ...cached,
+      ...(cachedContext ? { contextUsage: cachedContext } : {}),
       ...(cached?.turns?.length ? { hydratedFromCache: true } : {}),
     }
   })
@@ -98,13 +100,22 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   const [renderedToken, setRenderedToken] = useState(sessionToken)
   if (renderedToken !== sessionToken) {
     setRenderedToken(sessionToken)
+    const cachedHistory = resume ? readCachedHistory(cwd, resume) : undefined
     dispatch({
       type: "reset",
       modelPreview: { ...readModelPreview(cwd), ...(defaultPermissionMode ? { permissionMode: defaultPermissionMode } : {}) },
-      cachedHistory: resume ? readCachedHistory(cwd, resume) : undefined,
+      cachedHistory,
+      cachedContextUsage: resume ? cachedHistory?.contextUsage ?? readCachedContextUsage(cwd, resume) : undefined,
     })
   }
   const syncedTokenRef = useRef(sessionToken)
+  useEffect(() => {
+    if (syncedTokenRef.current !== sessionToken) return
+    if (resume && state.sessionId && state.sessionId !== resume) return
+    const id = resume ?? state.sessionId
+    if (!cwd || !id || !state.contextUsage) return
+    writeCachedContextUsage(cwd, id, state.contextUsage)
+  }, [sessionToken, cwd, resume, state.sessionId, state.contextUsage])
   useEffect(() => {
     // Skip writes until the reset effect below has aligned state to the current session.
     if (syncedTokenRef.current !== sessionToken) return

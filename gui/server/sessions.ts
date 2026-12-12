@@ -6,7 +6,7 @@ import { open, type FileHandle } from "node:fs/promises"
 import { execFile } from "node:child_process"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import type { AgentMessage, ContentBlock, ImageBlock, TurnDiff } from "../src/agent/protocol"
+import type { AgentMessage, ContentBlock, ContextUsage, ImageBlock, TurnDiff } from "../src/agent/protocol"
 import { isGuiCommand } from "../src/agent/commands"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
 import { isPersonalCwd } from "./personal"
@@ -768,8 +768,50 @@ async function restoreAgentHistory(items: HistoryItem[], cwd: string, session: s
 }
 
 const HISTORY_CACHE_MAX = 32
-const historyCache = new Map<string, { key: string; items: HistoryItem[] }>()
-const historyInFlight = new Map<string, Promise<HistoryItem[] | null>>()
+const historyCache = new Map<string, { key: string; items: HistoryItem[]; contextUsage?: ContextUsage }>()
+const historyInFlight = new Map<string, Promise<{ items: HistoryItem[]; contextUsage?: ContextUsage } | null>>()
+let contextWindowFnPromise: Promise<(model: string, betas: string[]) => number> | undefined
+
+function loadContextWindowFn() {
+  const modulePath = "../../src/utils/context"
+  return (contextWindowFnPromise ??= import(modulePath).then(
+    (mod) => mod.getContextWindowForModel as (model: string, betas: string[]) => number,
+    () => () => 200_000,
+  ))
+}
+
+async function transcriptContextUsage(entries: Entry[]): Promise<ContextUsage | undefined> {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i]?.type === "system" && entries[i]?.subtype === "compact_boundary") break
+    const msg = entries[i]?.type === "assistant" && !entries[i]?.isSidechain ? entries[i]?.message as { model?: unknown; usage?: Record<string, unknown> } | undefined : undefined
+    const model = typeof msg?.model === "string" && msg.model && msg.model !== "<synthetic>" ? msg.model : undefined
+    const u = msg?.usage
+    if (!model || !u) continue
+    const input = typeof u.input_tokens === "number" ? u.input_tokens : 0
+    const output = typeof u.output_tokens === "number" ? u.output_tokens : 0
+    const cacheCreate = typeof u.cache_creation_input_tokens === "number" ? u.cache_creation_input_tokens : 0
+    const cacheRead = typeof u.cache_read_input_tokens === "number" ? u.cache_read_input_tokens : 0
+    const totalTokens = input + cacheCreate + cacheRead + output
+    if (totalTokens <= 0) continue
+    const getWindow = await loadContextWindowFn()
+    const maxTokens = getWindow(model, []) || 200_000
+    const percentage = Math.min(100, Math.round((totalTokens / maxTokens) * 1000) / 10)
+    return {
+      totalTokens,
+      maxTokens,
+      percentage,
+      model,
+      apiUsage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: cacheCreate, cache_read_input_tokens: cacheRead },
+    }
+  }
+  return undefined
+}
+
+export function getHistoryContextUsage(cwd: string, id: string): ContextUsage | undefined {
+  if (!SESSION_ID.test(id)) return undefined
+  const file = join(projectDir(cwd), `${id}.jsonl`)
+  return historyCache.get(`${canonicalCwd(cwd)}\0${file}`)?.contextUsage
+}
 
 function fileStamp(path: string): string {
   try {
@@ -805,24 +847,24 @@ export async function loadHistory(cwd: string, id: string): Promise<HistoryItem[
   }
   const inflightKey = `${ownerKey}\0${cacheKey}`
   const existing = historyInFlight.get(inflightKey)
-  if (existing) return existing
+  if (existing) return existing.then((res) => res?.items ?? null)
   const promise = loadHistoryUncached(cwd, id, file)
-    .then((items) => {
-      if (items) {
+    .then((result) => {
+      if (result) {
         if (historyCache.has(ownerKey)) historyCache.delete(ownerKey)
-        historyCache.set(ownerKey, { key: cacheKey, items })
+        historyCache.set(ownerKey, { key: cacheKey, items: result.items, contextUsage: result.contextUsage })
         while (historyCache.size > HISTORY_CACHE_MAX) {
           const oldest = historyCache.keys().next().value
           if (oldest !== undefined) historyCache.delete(oldest)
         }
       }
-      return items
+      return result
     })
     .finally(() => {
       historyInFlight.delete(inflightKey)
     })
   historyInFlight.set(inflightKey, promise)
-  return promise
+  return promise.then((res) => res?.items ?? null)
 }
 
 // Chunked byte scan so large transcripts do not materialize as one multi-MB string
@@ -855,7 +897,7 @@ export async function fileContainsText(file: string, needle: string, chunkSize =
   }
 }
 
-async function loadHistoryUncached(cwd: string, id: string, file: string): Promise<HistoryItem[] | null> {
+async function loadHistoryUncached(cwd: string, id: string, file: string): Promise<{ items: HistoryItem[]; contextUsage?: ContextUsage } | null> {
   // Personal chats run indefinitely, so their view spans every compaction instead of stopping at the latest one.
   const entries = await conversationChain(file, false, isPersonalCwd(cwd))
   // A rewind that was later undone left no cut; only rescan the file if any rewind entry exists.
@@ -1089,5 +1131,5 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       items[++i] = boundary
     }
   }
-  return items
+  return { items, contextUsage: await transcriptContextUsage(entries) }
 }

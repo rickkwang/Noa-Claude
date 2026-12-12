@@ -197,6 +197,13 @@ export const Composer = memo(function Composer({
   onDismissRateLimit,
 }: ComposerProps) {
   const disabled = connection !== "ready"
+  // Normal session attaches finish in a few hundred ms while typing/queuing already works; only show "Starting Noa…" if connecting stalls.
+  const [connectingSlow, setConnectingSlow] = useState(false)
+  useEffect(() => {
+    if (connection !== "connecting") { setConnectingSlow(false); return }
+    const timer = window.setTimeout(() => setConnectingSlow(true), 1200)
+    return () => window.clearTimeout(timer)
+  }, [connection])
   // Permission mode and effort can change mid-turn. The model stays fixed while busy: the CLI records
   // a switch by appending transcript messages, which must not land inside a running turn.
   const modelDisabled = !!readOnly || (connection !== "ready" && connection !== "connecting")
@@ -1087,7 +1094,7 @@ export const Composer = memo(function Composer({
               aria-activedescendant={mentionOpen && mentionItems[mentionIndex] ? `noa-file-option-${mentionIndex}` : menuOpen && menuItems[menuIndex] ? `noa-slash-option-${menuIndex}` : undefined}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => { setComposing(false); compositionEndAt.current = performance.now() }}
-              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? onReconnect ? "Send to reconnect" : "Noa disconnected" : disabled ? "Starting Noa…" : busy ? (personalMode ? "Message Noa…" : followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…") : idlePlaceholder}
+              placeholder={readOnly ? "Running in a terminal" : connection === "closed" ? onReconnect ? "Send to reconnect" : "Noa disconnected" : disabled && connectingSlow ? "Starting Noa…" : busy ? (personalMode ? "Message Noa…" : followUpMode === "steer" ? "Add a follow-up…" : "Add a follow-up to the queue…") : idlePlaceholder}
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}

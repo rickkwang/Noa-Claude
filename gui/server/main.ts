@@ -4,7 +4,7 @@ import { resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { brotliDecompress } from "node:zlib"
 import type { ServerWebSocket } from "bun"
-import { SESSION_ID, countUserTurns, deleteSession, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
+import { SESSION_ID, countUserTurns, deleteSession, getHistoryContextUsage, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
 import { addProject, isPathInListedProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
 import { avatarFile, avatarRequest } from "./avatar"
@@ -244,7 +244,8 @@ cwdRoutes["/api/session-history"] = {
     if (!id) return json({ error: "Missing session id" }, 400)
     const items = await loadHistory(cwd, id)
     if (!items) return json({ items: [], before: 0 })
-    return json(historyPage(items))
+    const contextUsage = getHistoryContextUsage(cwd, id)
+    return json({ ...historyPage(items), ...(contextUsage ? { contextUsage } : {}) })
   },
 }
 
@@ -533,6 +534,8 @@ Bun.serve<BridgeSocketData>({
 })
 
 console.log(`Noa GUI bridge listening on http://localhost:${PORT}`)
-// Load the transcript recovery code while the user is choosing a session.
+// Load the transcript recovery and context window code while the user is choosing a session.
 const transcriptModule = "../../src/utils/sessionStorage"
+const contextModule = "../../src/utils/context"
 void import(transcriptModule).catch(() => {})
+void import(contextModule).catch(() => {})
