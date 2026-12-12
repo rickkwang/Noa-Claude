@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import type { AppUpdateState } from "../types"
 import { useConfirm } from "./ConfirmDialog"
+import { PixelIcon } from "../lib/icons"
 
 // Ring for download progress, drawn in the current text colour over a faint track.
 function ProgressRing({ percent }: { percent: number }) {
@@ -21,6 +22,7 @@ function ProgressRing({ percent }: { percent: number }) {
 function DownloadTrayIcon() {
   return (
     <svg aria-hidden="true" width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+      <PixelIcon name="arrow-down-line-horizontal" size={14} />
       <path className="noa-update-arrow" d="M8 2.5v6.5M5.25 6.5 8 9.25l2.75-2.75" />
       <path d="M2.75 9.5v1.75c0 1.1.9 2 2 2h6.5c1.1 0 2-.9 2-2V9.5" />
     </svg>

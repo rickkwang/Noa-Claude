@@ -1,7 +1,7 @@
 // The project coordinator against the real CLI and a scripted provider: it starts a thread, hears back
 // when the thread finishes or waits for approval, answers from the thread list, and routes a follow-up.
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, realpathSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type { Envelope, Outgoing } from "../src/agent/protocol"

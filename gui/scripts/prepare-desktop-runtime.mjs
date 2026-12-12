@@ -6,6 +6,7 @@ import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import { brotliCompressSync, constants } from "node:zlib"
 import { readFileSync, writeFileSync } from "node:fs"
 
 const gui = resolve(import.meta.dir, "..")
@@ -58,41 +59,14 @@ if (install.status !== 0) fail("production install of the repo runtime failed")
 // Packages dist/main.js imports at run time instead of bundling: build.ts's only remaining external
 // (`sharp`) falls back to macOS `sips` in imageProcessor.ts, so no external runtime packages need
 // to be kept in node_modules besides the sandbox manifest below.
-const RUNTIME_PACKAGES = []
 // The bundle replaces sandbox-runtime with a stub and only reads its package.json for the version
 // that diagnostics report, so keep that one file.
 const SANDBOX_MANIFEST = join(runtimeRepo, "node_modules", "@anthropic-ai", "sandbox-runtime", "package.json")
 if (!existsSync(SANDBOX_MANIFEST)) fail("@anthropic-ai/sandbox-runtime is not installed")
 const sandboxManifest = readFileSync(SANDBOX_MANIFEST)
-function packageDir(name, from) {
-  for (let dir = from; ; dir = dirname(dir)) {
-    const candidate = join(dir, "node_modules", name)
-    if (existsSync(join(candidate, "package.json"))) return candidate
-    if (dir === runtimeRepo || dirname(dir) === dir) return null
-  }
-}
-const keep = new Set()
-function keepPackage(name, from) {
-  const dir = packageDir(name, from)
-  if (!dir || keep.has(dir)) return
-  keep.add(dir)
-  const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
-  for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies })) keepPackage(dependency, dir)
-}
-for (const name of RUNTIME_PACKAGES) {
-  if (!packageDir(name, runtimeRepo)) fail(`runtime package ${name} is not installed`)
-  keepPackage(name, runtimeRepo)
-}
 function prune(nodeModules) {
   for (const entry of readdirSync(nodeModules, { withFileTypes: true })) {
-    const full = join(nodeModules, entry.name)
-    if (entry.name === ".bin") { rmSync(full, { recursive: true, force: true }); continue }
-    const packages = entry.name.startsWith("@") ? readdirSync(full).map((name) => join(full, name)) : [full]
-    for (const dir of packages) {
-      if (!keep.has(dir)) { rmSync(dir, { recursive: true, force: true }); continue }
-      if (existsSync(join(dir, "node_modules"))) prune(join(dir, "node_modules"))
-    }
-    if (entry.name.startsWith("@") && readdirSync(full).length === 0) rmSync(full, { recursive: true })
+    rmSync(join(nodeModules, entry.name), { recursive: true, force: true })
   }
 }
 prune(join(runtimeRepo, "node_modules"))
@@ -118,6 +92,23 @@ await bundle({
   splitting: true,
 })
 copyFiltered(join(gui, "dist"), join(runtimeGui, "dist"))
+// Keep the ordinary Vite output intact for browser tests and desktop:dist.
+// The packaged bridge serves these bytes directly, without compressing on each request.
+const assets = join(runtimeGui, "dist", "assets")
+for (const name of readdirSync(assets)) {
+  if (!/\.(js|css)$/.test(name)) continue
+  const path = join(assets, name)
+  const source = readFileSync(path)
+  if (source.length < 1024) continue
+  const packed = brotliCompressSync(source, {
+    params: {
+      [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+      [constants.BROTLI_PARAM_QUALITY]: 9,
+    },
+  })
+  writeFileSync(`${path}.br`, packed)
+  rmSync(path)
+}
 copyFileSync(join(gui, "package.json"), join(runtimeGui, "package.json"))
 
 // Bun runs the bridge and each CLI session, so ship the same binary the developer uses.

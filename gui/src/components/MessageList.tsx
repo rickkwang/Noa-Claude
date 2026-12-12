@@ -19,7 +19,7 @@ import {
   type ActivityRun,
   type ThinkingBlock as ThinkingBlockData,
 } from "../agent/toolActivity"
-import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronDown, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool } from "../lib/icons"
+import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool, PixelIcon } from "../lib/icons"
 import { Collapsible } from "./Collapsible"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { copyContent } from "./RichContent"
@@ -956,7 +956,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const rewindMarkers = useMemo(() => ({ live: lastBlock?.kind === "rewind" ? lastBlock : undefined, blocked: rewindBlocked, onUndo: onUndoRewind }), [lastBlock, rewindBlocked, onUndoRewind])
 
   return (
-    <RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div className="relative flex min-h-0 flex-1 flex-col">
+    <RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div className="noa-transcript relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
       onScroll={onScroll}
@@ -2468,5 +2468,5 @@ function RewindMarker({ block }: { block: Extract<Block, { kind: "rewind" }> }) 
 }
 
 function ListCollapseIcon() {
-  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2M9 8h6M9 12h6M9 16h3" /></svg>
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><PixelIcon name="pane-threads" box={24} /><path d="M8 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2M9 8h6M9 12h6M9 16h3" /></svg>
 }

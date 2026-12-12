@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { memo, useContext, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { AgentTask, Block, ToolBlock } from "../agent/reducer"
 import { parseAutoModeDenial, type AutoModeDenialInfo } from "../agent/autoModeDenial"

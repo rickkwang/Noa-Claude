@@ -5,6 +5,10 @@ import { ErrorBoundary } from "./components/ErrorBoundary"
 import "./styles/noa.css"
 import { trackScrollActivity } from "./scrollActivity"
 
+// A build can inherit NODE_ENV=development. Only the Vite server may load local artwork.
+declare const __NOA_DEV_SERVER__: boolean
+if (__NOA_DEV_SERVER__) await import("./system7Assets")
+
 // Inside the Electron shell the titlebar is hidden-inset: Noa's CSS reads data-desktop to clear the traffic lights.
 if (navigator.userAgent.includes("Electron")) document.documentElement.dataset.desktop = "true"
 

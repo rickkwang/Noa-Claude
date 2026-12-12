@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { pixelMarkup } from "../lib/pixelIcons"
 import { vectorIcons, type VectorIconName } from "../lib/vectorIcons"
 
 export function VectorIcon({ name, size = 16, className, ...rest }: {
@@ -9,7 +10,7 @@ export function VectorIcon({ name, size = 16, className, ...rest }: {
 }) {
   const icon = vectorIcons[name]
   // A fresh object each render makes React re-parse the markup.
-  const html = useMemo(() => ({ __html: icon.body }), [icon])
+  const html = useMemo(() => ({ __html: pixelMarkup(name, size, Number(icon.viewBox.split(" ")[2])) + icon.body }), [icon, name, size])
   return (
     <svg
       width={size}

@@ -82,7 +82,6 @@ import {
   moveTargetsForPane,
   fitSplitToWidth,
   openTaskInSplit,
-  paneAt,
   paneIndexOf,
   placeTask,
   promotePane,
@@ -773,7 +772,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
     return true
   })
-  const [focusChange, setFocusChange] = useState<{ path: string; at: number }>()
   const [focusFile, setFocusFile] = useState<{ path: string; at: number; line?: number; endLine?: number }>()
   const openFile = (path: string, line?: number, endLine?: number) => {
     setRightOpen(true)
@@ -1404,7 +1402,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setDockedOpen(sidebarOpen)
     setDockedRight(rightShown)
     if (rightJustChanged) setColumnSwap(!!dockedRight && !!rightShown)
-    if (sidebarJustChanged || (!splitJustChanged && !splitMotionSuppressed)) setDockMotion(true)
+    // The System 7 preset docks at once (see noa.css), so there is no motion to hold the content for.
+    if (document.documentElement.dataset.appearancePreset !== "system7" && (sidebarJustChanged || (!splitJustChanged && !splitMotionSuppressed))) setDockMotion(true)
   }
   useEffect(() => {
     if (!dockMotion) return
@@ -1681,6 +1680,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     <div
       data-sidebar-dock-motion={dockMotion ? "true" : undefined}
       data-sidebar-expanded={sidebarOpen ? "true" : undefined}
+      data-customize-open={customizeOpen || undefined}
       className="noa-app-shell h-screen w-screen flex flex-col isolate bg-[var(--bg-sidebar,#FBFBF9)] text-[var(--text-primary,#2D2D2B)] font-ui overflow-hidden relative selection:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]"
       style={
         {
@@ -1818,7 +1818,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onReference={(path) => setReference({ path, key: Date.now() })}
                 onWorkspaceChange={() => setRefreshTick((n) => n + 1)}
                 workspaceRefreshKey={refreshTick}
-                focusChange={focusChange}
                 focusFile={focusFile}
                 focusTask={focusTask}
                 turnDiff={turnDiff}
@@ -2378,7 +2377,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onReference={(path) => setReference({ path, key: Date.now() })}
                   onWorkspaceChange={() => setRefreshTick((n) => n + 1)}
                   workspaceRefreshKey={refreshTick}
-                  focusChange={focusChange}
                   focusFile={focusFile}
                   focusTask={focusTask}
                   turnDiff={turnDiff}

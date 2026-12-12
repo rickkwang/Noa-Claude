@@ -152,7 +152,7 @@ export function EmptyState({
           aria-haspopup="menu"
           aria-expanded={pickerOpen}
           title={cwd}
-          className="inline-block max-w-full cursor-pointer break-words whitespace-normal align-baseline underline decoration-dotted decoration-[1px] decoration-[var(--text-secondary,#60605E)] underline-offset-4 hover:text-[var(--text-secondary,#60605E)]"
+          className="noa-empty-project inline-block max-w-full cursor-pointer break-words whitespace-normal align-baseline underline decoration-dotted decoration-[1px] decoration-[var(--text-secondary,#60605E)] underline-offset-4 hover:text-[var(--text-secondary,#60605E)]"
         >
           {name}?
         </button>

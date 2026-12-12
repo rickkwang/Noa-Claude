@@ -70,7 +70,7 @@ function fetchJson(url) {
   })
 }
 
-// Resolves to { version, url, notes } when a newer build exists, otherwise null.
+// Resolves to { version, url, feedUrl, notes } when a newer build exists, otherwise null.
 async function checkForUpdate(currentVersion, feedUrl = process.env.NOA_UPDATE_FEED || RELEASES_URL) {
   const current = parseVersion(currentVersion)
   if (!current) throw new Error(`Unrecognized app version: ${currentVersion}`)

@@ -1,7 +1,7 @@
 import type { AppSettings, ChromeThemeConfig, SemanticColors, ThemeFonts } from '../types';
 import { DEFAULT_CODE_THEME_ID, resolveCodeTheme } from './codeThemes';
 import { CONTRAST_DEFAULTS, activeContrast, mixRgb } from './contrast';
-import { CONTENT_SAME_AS_UI, SYSTEM_DEFAULT_FONT } from './fontFamily';
+import { SYSTEM_DEFAULT_FONT } from './fontFamily';
 
 export type ThemeVariant = 'light' | 'dark';
 

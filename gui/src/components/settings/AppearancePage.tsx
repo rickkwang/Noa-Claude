@@ -105,6 +105,8 @@ export function AppearancePage({
     onChange({ ...settings, appearance: { ...appearance, ...patch } })
   const resolvedTheme = resolveChromeTheme(appearance, isDark)
   const classic = resolvedTheme.presetId === 'system7'
+  // Its bitmap type has a single text size, set in noa.css, so the size settings belong to the other themes.
+  const fixedSize = classic && "This theme has one fixed text size. Your setting is kept for other themes."
   const resolvedCodeThemeId = resolveCodeThemeId(appearance, isDark)
   const resolvedCodeColors = resolveCodeTheme(resolvedCodeThemeId, variant).colors
   const resolvedSemantics = resolveSemanticColors(appearance, isDark)
@@ -543,11 +545,11 @@ export function AppearancePage({
             onChange={(serifFont) => change({ serifFont })}
           />
         </Row>
-        <Row label="UI font size" description="Base size for interface text (11–16 px).">
-          <NumberField label="UI font size" value={appearance.uiFontSize} min={11} max={16} onChange={(uiFontSize) => change({ uiFontSize })} />
+        <Row label="UI font size" description={fixedSize || "Base size for interface text (11–16 px)."}>
+          {!classic && <NumberField label="UI font size" value={appearance.uiFontSize} min={11} max={16} onChange={(uiFontSize) => change({ uiFontSize })} />}
         </Row>
-        <Row label="Code font size" description="Size for code blocks (8–24 px).">
-          <NumberField label="Code font size" value={appearance.codeFontSize} min={8} max={24} onChange={(codeFontSize) => change({ codeFontSize })} />
+        <Row label="Code font size" description={fixedSize || "Size for code blocks (8–24 px)."}>
+          {!classic && <NumberField label="Code font size" value={appearance.codeFontSize} min={8} max={24} onChange={(codeFontSize) => change({ codeFontSize })} />}
         </Row>
         <Row label="Font smoothing" description="Smooth edges of text on screen.">
           <Toggle checked={appearance.fontSmoothing} onChange={(fontSmoothing) => change({ fontSmoothing })} />
@@ -555,8 +557,8 @@ export function AppearancePage({
       </Section>
 
       <Section title="Layout">
-        <Row label="Transcript text size" description="Size of message text, relative to the interface font size.">
-          <Segmented
+        <Row label="Transcript text size" description={fixedSize || "Size of message text, relative to the interface font size."}>
+          {!classic && <Segmented
             value={appearance.transcriptTextSize}
             options={[
               ["small", "Small"],
@@ -564,7 +566,7 @@ export function AppearancePage({
               ["large", "Large"],
             ]}
             onChange={(transcriptTextSize) => change({ transcriptTextSize: transcriptTextSize as AppSettings["appearance"]["transcriptTextSize"] })}
-          />
+          />}
         </Row>
         <Row label="Default transcript view" description="The view sessions open in. Picking a view from a session’s menu changes only that session.">
           <Segmented

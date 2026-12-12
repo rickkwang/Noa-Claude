@@ -170,7 +170,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next.key)}"]`)?.focus({ preventScroll: true }))
   }
   return (
-    <div className={`flex shrink-0 items-center gap-1.5 select-none ${className}`} style={style}>
+    <div className={`noa-panel-strip flex shrink-0 items-center gap-1.5 select-none ${className}`} style={style}>
       {/* With the list's 4px inline padding the first plate sits 7px from the panel edge. */}
       <div ref={rowRef} className="flex h-full min-w-0 flex-1 items-center ps-[3px]">
         {/* The 4px inline padding keeps the plate's shadow inside the list, which clips it. */}

@@ -1080,6 +1080,8 @@ function runHeadlessStreaming(
     | 'finally_post_flush'
     | undefined
   let inputClosed = false
+  // EOF drains accepted work. An explicit end_session cancels it instead.
+  let sessionEnded = false
   const pendingControlResponses = new Set<Promise<void>>()
   let shutdownPromptInjected = false
   let heldBackResult: StdoutMessage | null = null
@@ -1885,19 +1887,9 @@ function runHeadlessStreaming(
     }
   })
 
-  const run = async () => {
-    if (running) {
-      return
-    }
-
-    running = true
-    runPhase = undefined
-    notifySessionStateChanged('running')
-    idleTimeout.stop()
-
-    headlessProfilerCheckpoint('run_entry')
-    // TODO(custom-tool-refactor): Should move to the init message, like browser
-
+  // A cancelled turn can leave setup in flight. Reuse that work on the next turn.
+  let preparing: Promise<void> | undefined
+  const prepareRun = async () => {
     await updateSdkMcp()
     headlessProfilerCheckpoint('after_updateSdkMcp')
 
@@ -1936,12 +1928,21 @@ function runHeadlessStreaming(
       )
       setupPluginHookHotReload()
     }
+    if (options.pendingClaudeAiMcp) {
+      await options.pendingClaudeAiMcp
+      options.pendingClaudeAiMcp = undefined
+    }
+  }
 
-    // Only main-thread commands (agentId===undefined) — subagent
-    // notifications are drained by the subagent's mid-turn gate in query.ts.
-    // Defined outside the try block so it's accessible in the post-finally
-    // queue re-checks at the bottom of run().
-    const isMainThread = (cmd: QueuedCommand) => cmd.agentId === undefined
+  const isMainThread = (cmd: QueuedCommand) => cmd.agentId === undefined
+  const run = async () => {
+    if (running || sessionEnded) return
+    running = true
+    runPhase = undefined
+    notifySessionStateChanged('running')
+    idleTimeout.stop()
+    headlessProfilerCheckpoint('run_entry')
+    let needsSetup = true
 
     const hasRunningNonMonitorBg = (state: AppState): boolean =>
       getRunningTasks(state).some(
@@ -2006,7 +2007,7 @@ function runHeadlessStreaming(
       // ask() call so messages that queued up during a long turn coalesce
       // into a single follow-up turn instead of N separate turns.
       const drainCommandQueue = async () => {
-        while ((command = dequeue(isMainThread))) {
+        while (!sessionEnded && (command = dequeue(isMainThread))) {
           if (
             command.mode !== 'prompt' &&
             command.mode !== 'orphaned-permission' &&
@@ -2055,13 +2056,42 @@ function runHeadlessStreaming(
             }
           }
 
-          // Connectors still connecting when the control channel came up (stream-json
-          // only) settle here, so the first turn sees their tools. Awaiting in the
-          // consumer keeps the control channel free while they finish.
-          if (options.pendingClaudeAiMcp) {
-            const pending = options.pendingClaudeAiMcp
-            options.pendingClaudeAiMcp = undefined
-            await pending
+          // Claim the batch before any setup awaits, so an interrupt cannot be
+          // lost or accidentally applied to a later prompt in the queue.
+          abortController = createAbortController()
+          if (needsSetup) {
+            preparing ??= prepareRun().finally(() => { preparing = undefined })
+            const { signal } = abortController
+            const cancelled = Promise.withResolvers<void>()
+            const onAbort = () => cancelled.resolve()
+            signal.addEventListener('abort', onAbort, { once: true })
+            try {
+              await Promise.race([preparing, cancelled.promise])
+            } finally {
+              signal.removeEventListener('abort', onAbort)
+            }
+            if (signal.aborted) {
+              for (const uuid of batchUuids) notifyCommandLifecycle(uuid, 'completed')
+              output.enqueue({
+                type: 'result',
+                subtype: 'success',
+                terminal_reason: 'aborted_streaming',
+                is_error: false,
+                result: '',
+                duration_ms: 0,
+                duration_api_ms: 0,
+                num_turns: 0,
+                stop_reason: null,
+                session_id: getSessionId(),
+                total_cost_usd: 0,
+                usage: EMPTY_USAGE,
+                modelUsage: {},
+                permission_denials: [],
+                uuid: randomUUID(),
+              })
+              continue
+            }
+            needsSetup = false
           }
 
           // Combine all MCP clients. appState.mcp is populated incrementally
@@ -2210,7 +2240,6 @@ function runHeadlessStreaming(
             }
           }
 
-          abortController = createAbortController()
           const turnStartTime = feature('FILE_PERSISTENCE')
             ? Date.now()
             : undefined
@@ -2455,6 +2484,7 @@ function runHeadlessStreaming(
 
         runPhase = 'draining_commands'
         await drainCommandQueue()
+        if (sessionEnded) break
 
         // Check for running background tasks before exiting.
         // Exclude in_process_teammate — teammates are long-lived by design
@@ -2569,7 +2599,7 @@ function runHeadlessStreaming(
     // undefined and `running = false` above. In that case the caller
     // saw `running === true` and returned immediately, leaving the
     // message stranded in the queue with no one to process it.
-    if (peek(isMainThread) !== undefined) {
+    if (!sessionEnded && peek(isMainThread) !== undefined) {
       void run()
       return
     }
@@ -2581,7 +2611,7 @@ function runHeadlessStreaming(
       const currentAppState = getAppState()
       const teamContext = currentAppState.teamContext
 
-      if (teamContext && isTeamLead(teamContext)) {
+      if (!sessionEnded && teamContext && isTeamLead(teamContext)) {
         const agentName = 'team-lead'
 
         // Poll for messages while teammates are active
@@ -2716,7 +2746,7 @@ function runHeadlessStreaming(
 
     if (inputClosed) {
       // Check for active swarm that needs shutdown
-      const hasActiveSwarm = await (async () => {
+      const hasActiveSwarm = !sessionEnded && await (async () => {
         // Wait for any working in-process team members to finish
         const currentAppState = getAppState()
         if (hasWorkingInProcessTeammates(currentAppState)) {
@@ -2976,8 +3006,10 @@ function runHeadlessStreaming(
           logForDebugging(
             `[print.ts] end_session received, reason=${message.request.reason ?? 'unspecified'}`,
           )
-          if (abortController) {
-            abortController.abort()
+          sessionEnded = true
+          abortController?.abort()
+          for (const queued of dequeueAllMatching(isMainThread)) {
+            if (queued.uuid) notifyCommandLifecycle(queued.uuid, 'completed')
           }
           suggestionState.abortController?.abort()
           suggestionState.abortController = null

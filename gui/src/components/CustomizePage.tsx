@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom"
 import type { AgentState } from "../agent/reducer"
 import { fetchPlugins, fetchSkillsState, runPluginAction, runSkillAction, type SkillsState, type PluginAction, type PluginCatalog } from "../api"
-import { ArrowUpDown, Check, ChevronDown, ChevronLeft, Download, Plug, Plus, Search, Trash2, X } from "../lib/icons"
+import { ArrowUpDown, Check, ChevronDown, ChevronLeft, Download, PixelIcon, Plug, Plus, Search, Trash2, X } from "../lib/icons"
 import { useFlash } from "../hooks/useActionFeedback"
 import { useConfirm } from "./ConfirmDialog"
 import { Markdown } from "./Markdown"
@@ -22,6 +22,7 @@ const cardClass = "rounded-2xl bg-[color-mix(in_srgb,var(--text-primary)_4%,tran
 function CubeIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <PixelIcon name="box" size={size} box={24} />
       <path d="M12 3 19.5 7.2v8.6L12 20l-7.5-4.2V7.2L12 3Z" />
       <path d="M4.5 7.2 12 11.5l7.5-4.3M12 11.5V20" />
     </svg>

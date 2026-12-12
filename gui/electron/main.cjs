@@ -411,8 +411,8 @@ function buildWindow(bounds, square, show) {
   w.webContents.on('render-process-gone', abandon)
   w.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(w, {
-      type: 'warning', message: 'Discard unsaved file edits?',
-      detail: 'Your file edits have not been saved.',
+      type: 'warning', message: 'Discard unsaved changes?',
+      detail: 'Unsaved edits or drafts will be lost.',
       buttons: ['Keep editing', 'Discard edits'], defaultId: 0, cancelId: 0,
     })
     if (choice === 1) event.preventDefault()

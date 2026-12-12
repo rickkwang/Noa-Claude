@@ -109,14 +109,6 @@ function createNotifier({ listRuns, getWindow, isQuietHours }) {
       if (timer) return
       timer = setInterval(poll, POLL_MS)
     },
-    stop() {
-      clearInterval(timer)
-      timer = null
-      if (previewProcess) {
-        previewProcess.kill()
-        previewProcess = null
-      }
-    },
     clearBadge,
   }
 }

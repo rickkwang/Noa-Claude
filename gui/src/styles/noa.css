@@ -2219,7 +2219,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   background: transparent;
   border-radius: 12px;
 }
-.noa-personal-received:has(> .noa-output-markdown > :only-child.noa-markdown-table) > .noa-output-markdown > :only-child {
+.noa-personal-received > .noa-output-markdown > :only-child.noa-markdown-table {
   margin-block: 0;
 }
 /* Personal queued messages render as soft, outgoing-tinted bubbles waiting to send. */
@@ -3601,6 +3601,14 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   }
 }
 
+/* Bitmap faces under the SIL Open Font License (public/fonts/OFL.txt): Chicago by Susan Kare, and Monaco. size-adjust
+   puts each on its native size at the preset's 14px text, 16px for Chicago and 12px for Monaco, so every pixel is whole.
+   Chicago has one heavy weight; claiming the full range keeps bold from being synthesized on top of it. */
+@font-face { font-family: "Chicago Kare"; src: url("../assets/fonts/ChicagoKare.woff2") format("woff2"); font-weight: 100 900; size-adjust: 114.286%; }
+@font-face { font-family: "Monaco 12"; src: url("../assets/fonts/Monaco.woff2") format("woff2"); size-adjust: 85.714%; }
+/* Chinese stays in PingFang for legibility. Beside Chicago it starts at Medium, so both scripts read equally dark. */
+@font-face { font-family: "Chicago Han"; src: local("PingFangSC-Medium"); font-weight: 100 500; }
+@font-face { font-family: "Chicago Han"; src: local("PingFangSC-Semibold"); font-weight: 600 900; }
 .noa-window-boxes { display: none; }
 /* Square window frame: a 1px black edge, doubled on the right and bottom by the hard drop shadow. */
 :root[data-square-window="true"] body::after {
@@ -3616,16 +3624,21 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --noa-titlebar-lift: 0px;
   & .noa-app-shell { height: calc(100vh - var(--noa-window-bar)); margin-top: var(--noa-window-bar); }
   & :is([data-settings-surface], .noa-lightbox) { top: var(--noa-window-bar); height: auto; }
+  /* App regions apply in document order, so the bar's drag area comes first in <body>: the task title's and the
+     boxes' no-drag areas then cut through it. */
+  & body::before {
+    content: ""; position: fixed; inset: 0 0 auto; height: var(--noa-window-bar); z-index: -1; pointer-events: none;
+    -webkit-app-region: drag;
+  }
   & .noa-window-boxes {
     /* Under the shell, which leaves this strip uncovered, so the task title can sit on the bar. */
     position: fixed; inset: 0 0 auto; z-index: -1; display: flex; height: var(--noa-window-bar);
     align-items: center; justify-content: space-between; padding: 0 13px 1px;
-    background: repeating-linear-gradient(#000 0 1px, transparent 1px 2px) 2px 4px / calc(100% - 4px) 11px no-repeat, #fff;
+    background: repeating-linear-gradient(#000 0 1px, transparent 1px 2px) 19px 4px / calc(100% - 38px) 11px no-repeat, #fff;
     box-shadow: inset 0 -1px #000;
-    -webkit-app-region: drag;
     & span {
       position: absolute; left: 50%; translate: -50% 0; padding: 0 6px; background: #fff;
-      font: 700 12px/19px var(--noa-preset-font, inherit); color: #000;
+      font: 700 var(--noa-bar-text, 12px)/19px var(--noa-preset-font, inherit); color: #000;
     }
     & button {
       width: 11px; height: 11px; padding: 0; border: 0; border-radius: 0; background: #fff;
@@ -3637,9 +3650,9 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   }
 }
 /* In a square System 7 window the task title is the window title: it moves onto the title bar, and the band below
-   becomes a grey header of controls that joins the sidebar. */
+   has no strip of its own: each control sits on the column it acts on, so the title bar is the only bar. */
 :root[data-square-window="true"][data-appearance-preset="system7"] {
-  --classic-titlebar: var(--classic-face);
+  --classic-titlebar: #fff;
   --classic-titlebar-gap: transparent;
   /* Under the title bar the header band is 33px, so the two read as one compact window top. Every h-11 row
      (titlebar, side panel strip, pane headers, Settings nav) is a header band, so they all take the new height. */
@@ -3648,35 +3661,50 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & .-mt-11 { margin-top: calc(-1 * var(--classic-band)); }
   & .pt-11 { padding-top: var(--classic-band); }
   /* The band's last pixel is its rule, so its controls sit clear of it. */
-  & :is(.noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) { padding-bottom: 1px; }
-  /* Band controls are 20px boxes with 14px icons, 6px clear of the band's edges. */
+  & :is(.noa-right-surface div.noa-panel-strip, [data-settings-surface] > nav > div:first-child) { padding-bottom: 1px; }
+  /* Band controls are 20px boxes with 16px icons, 6px clear of the band's edges. */
   & :is([data-titlebar], .noa-titlebar-actions, [data-settings-surface] > nav > div:first-child) button:not(.noa-titlebar-caption button, .noa-floating-panel button) { width: 20px; height: 20px; }
-  & :is([data-titlebar], .noa-right-surface div:has(> div > [role="tablist"])) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action) { height: 20px; }
+  & :is([data-titlebar], .noa-right-surface div.noa-panel-strip) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action) { height: 20px; }
   & [data-titlebar] .noa-segmented > button { width: 20px; }
   & .noa-right-surface .noa-terminal-action { width: 20px; }
   & .noa-right-surface .group\/tab { height: 20px; }
   & .noa-right-surface .noa-tab-close { width: 16px; height: 16px; }
-  & :is([data-titlebar], .noa-titlebar-actions, [data-settings-surface] > nav > div:first-child, .noa-right-surface div:has(> div > [role="tablist"])) svg:not(.noa-titlebar-caption svg) { width: 14px; height: 14px; }
-  & .noa-titlebar-actions { top: 6px; right: 10px; }
-  /* Keep the horizontal rule continuous across the band; the vertical sidebar edge starts below it. */
-  & .noa-titlebar-sidebar { background: var(--classic-titlebar); box-shadow: inset 0 -1px var(--classic-edge); }
-  /* Every edge sits on the same 8px: the mode switch ends 8px short of the sidebar edge, and the first tab lines up
-     with the panel content. */
-  & .noa-titlebar-sidebar > div { translate: 14px 0; }
+  /* The sidebar's grey and its edge run up to the title bar; the content column stays white. */
+  & [data-titlebar] { box-shadow: none; }
+  & .noa-titlebar-sidebar { background: var(--classic-face); box-shadow: inset -1px 0 var(--classic-edge); }
+  & .noa-right-surface:not([data-flush="true"])::before { top: 0; }
+  & [data-settings-surface]::before { display: none; }
+  /* Settings' back arrow and title share the first row: the arrow sits over the nav icons, the title over their labels. */
+  & [data-settings-surface] > nav > h2 { margin-top: calc(-1 * var(--classic-band)); padding-left: 34px; line-height: calc(var(--classic-band) - 1px); }
+  & [data-settings-surface] > nav > h2 + label { margin-top: 4px; gap: 10px; }
   & [data-titlebar] .noa-segmented,
   & [data-titlebar] .noa-segmented > button { -webkit-app-region: no-drag; pointer-events: auto; }
-  & .noa-right-surface [role="tablist"] { padding-inline-start: 5px; }
-  /* Align sidebar row icons and section headings with the 13px window rail. */
-  & .noa-sidebar-surface :is(.noa-sidebar-tree-item, .noa-sidebar-tree-row:not([style*="padding-left"])) { padding-inline-start: 2px; }
-  & .noa-sidebar-surface .noa-sidebar-tree-row[style*="padding-left: 7px"] { padding-left: 5px !important; }
-  & .noa-sidebar-surface :is([class*="pl-[15px]"], section[aria-label="Chats"] > div:first-child) { padding-inline-start: 13px; }
-  & .noa-sidebar-surface :is([class*="pl-[10px]"], .group\/projects, .group\/recents, section[aria-label="Pinned"] > div:first-child) { padding-inline-start: 8px; }
+  /* The side panel mirrors the rail: boxes 12px in from both edges, icons centred on 28px, and the right-hand
+     buttons and change marks under the panel toggle and zoom box. */
+  & .noa-right-surface [role="tablist"] { padding-inline-start: 3px; }
+  & .noa-right-surface .group\/tab > [role="tab"] { padding-inline-start: 8px; }
+  & .noa-right-surface .noa-panel-toolbar { padding-inline: 12px; }
+  & .noa-right-surface .noa-panel-toolbar > .noa-ref-trigger:first-child { margin-inline-start: 0; }
+  & .noa-right-surface .noa-panel-toolbar > .noa-panel-title:first-child { padding-left: 8px; }
+  & .noa-right-surface .noa-file-tree > .noa-file-row, & .noa-right-surface .noa-file-tree [role="group"] .noa-file-row { padding-right: 2px; }
+  /* One rail for the window, the sidebar and Settings. Rows and fields are 8px in from the window edge and pad 8px:
+     headings and plain labels start at 16px, icons centre on 24px, labels beside an icon start at 42px. */
+  --noa-titlebar-inset: 14px;
+  & .noa-window-boxes { padding-inline: 8px; }
+  & .noa-sidebar-surface .noa-sidebar-tree-item:not(.noa-sidebar-tree-row, [class*="pl-[7px]"]) { padding-inline-start: 0; }
+  & .noa-sidebar-surface .noa-sidebar-tree-item[class*="pl-[7px]"] { padding-inline-start: 9px; gap: 11px; }
+  & .noa-sidebar-surface .noa-sidebar-tree-row[class*="pl-[6px]"] { padding-inline-start: 9px; gap: 11px; }
+  & .noa-sidebar-surface [style*="padding-left: 7px"] { padding-left: 8px !important; }
+  & .noa-sidebar-surface [style*="padding-left: 29px"] { padding-left: 34px !important; }
+  & .noa-sidebar-surface [style*="padding-left: 47px"] { padding-left: 52px !important; }
+  & .noa-sidebar-surface :is([class*="pl-[15px]"], section[aria-label="Chats"] > div:first-child) { padding-inline-start: 16px; }
+  & .noa-sidebar-surface :is([class*="pl-[10px]"], .group\/projects, .group\/recents, section[aria-label="Pinned"] > div:first-child) { padding-inline-start: 11px; }
   & .noa-titlebar-caption:not(:empty) {
     position: fixed; top: 0; left: 50%; translate: -50% 0; z-index: 1; height: 19px; gap: 4px;
-    padding-inline: 6px; background: #fff; font: 700 12px/19px var(--noa-preset-font, inherit);
+    padding-inline: 6px; background: #fff; font: 700 var(--noa-bar-text, 12px)/19px var(--noa-preset-font, inherit);
     & button { height: 19px; padding: 0; font: inherit; }
-    & button:not([aria-haspopup]):enabled:hover { background: none; text-decoration: underline; }
-    & button[aria-haspopup] { width: 17px; height: 13px; box-shadow: inset 0 0 0 1px #000; }
+    & button:not([aria-haspopup]):enabled:hover:not(:active) { background: none; text-decoration: underline; }
+    & button[aria-haspopup] { width: 17px; }
   }
   &[data-settings-open] .noa-titlebar-caption { display: none; }
 }
@@ -3697,7 +3725,22 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   accent-color: var(--accent-color);
 }
 :root[data-appearance-preset="system7"] {
-  --noa-preset-font: Chicago, ChicagoFLF, Geneva, "PingFang SC", sans-serif;
+  /* Chicago for the interface, Geneva for what is read in a conversation, Monaco for code. */
+  --noa-preset-font: "Chicago Kare", "Chicago Han", "PingFang SC", sans-serif;
+  --font-content: "Geneva 12", Geneva, "PingFang SC", sans-serif;
+  --font-response: var(--font-content);
+  --font-mono: "Monaco 12", Menlo, "PingFang SC", monospace;
+  /* Bitmap type has one text size and one title size; anything between lands off the pixel grid. */
+  --text-body: 14px;
+  --text-chat-sm: 14px;
+  --text-caption: 14px;
+  --text-micro: 14px;
+  --text-heading-sm: 14px;
+  --text-title: 28px;
+  --font-ui-size: 14px;
+  --transcript-text-size: 14px;
+  --user-message-line-height: 18px;
+  --code-font-size: 14px;
   --classic-button: #fff;
   --classic-disabled: #999;
   --classic-raised-border: #000;
@@ -3708,8 +3751,6 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   /* Menus and pop-ups drop a 1px shadow; modal dialogs carry the thick double frame. */
   --classic-frame: inset 0 0 0 1px #000, 1px 1px #000;
   --classic-dialog-frame: inset 0 0 0 1px #000, inset 0 0 0 3px #fff, inset 0 0 0 5px #000, 2px 2px #000;
-  --classic-thumb: #fff;
-  --classic-thumb-edge: inset 0 0 0 1px #000;
   /* Checked boxes carry the System 7 cross. */
   --classic-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2l8 8M10 2l-8 8' stroke='%23000' stroke-width='1.4'/%3E%3C/svg%3E");
 }
@@ -3735,7 +3776,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & .noa-user-message-bubble { box-shadow: inset 0 0 0 1px var(--classic-edge); }
   & :not(pre) > code { border-radius: 0; }
   /* The side panel's tab strip carries on the titlebar band. */
-  & .noa-right-surface div:has(> div > [role="tablist"]) {
+  & .noa-right-surface div.noa-panel-strip {
     background: var(--classic-titlebar);
     box-shadow: inset 0 -1px var(--classic-edge);
     color: var(--classic-caption-ink);
@@ -3745,7 +3786,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
     & .noa-terminal-action { color: inherit; }
   }
   /* Every control on the titlebar band is 24px tall, matching the window buttons, so the band reads as one toolbar. */
-  & :is([data-titlebar], .noa-right-surface div:has(> div > [role="tablist"])) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action, .noa-titlebar-caption button[aria-haspopup]) { height: 24px; }
+  & :is([data-titlebar], .noa-right-surface div.noa-panel-strip) :is(.noa-segmented, [role="tablist"] > div, .noa-terminal-action, .noa-titlebar-caption button[aria-haspopup]) { height: 24px; }
   & [data-titlebar] .noa-segmented { padding: 0; & > button { width: 24px; } }
   & :is(.noa-titlebar-caption button[aria-haspopup], .noa-right-surface .noa-terminal-action) { width: 24px; }
   & .noa-right-surface [role="tablist"] div:has(> [role="tab"]) { height: 24px; }
@@ -3765,7 +3806,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & .noa-right-surface div:has(> [role="tablist"]) { padding-inline-start: 9px; }
   /* Pop-up arrows are drawn in the label ink, like the platform's black triangle. */
   & button[aria-haspopup="menu"][class*="border-[var(--border"] > svg:last-child { color: currentColor; }
-  & .noa-ref-trigger { color: var(--text-primary); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+  & .noa-ref-trigger { color: var(--text-primary); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath d='M4 8h16v2H4zM6 10h12v2H6zM8 12h8v2H8zM10 14h4v2h-4z'/%3E%3C/svg%3E"); }
   & :is(.noa-floating-panel, .noa-confirm-dialog, .noa-project-dialog__panel, .noa-session-card, .noa-search-dialog, .noa-message-rail-card, .noa-overview, [role="tooltip"]) {
     border-radius: 0;
     background-color: var(--classic-menu, var(--classic-face)) !important;
@@ -3801,11 +3842,6 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   }
   & :is(.noa-context-menu, .noa-floating-panel) :is([role^="menuitem"], [role="option"]):not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]) svg { color: inherit; }
   & .noa-theme-slider::-webkit-slider-thumb { border-radius: 0; }
-  & ::-webkit-scrollbar-thumb { border-radius: 0; border: 0; }
-  & :is([data-scrolling]::-webkit-scrollbar-thumb, ::-webkit-scrollbar-thumb:active) {
-    background: var(--classic-thumb);
-    box-shadow: var(--classic-thumb-edge);
-  }
   /* Switches become the platform's checkbox: a white well that shows a mark when on. */
   & button[role="switch"] {
     width: 14px;
@@ -3852,19 +3888,19 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & [data-settings-surface] > nav > div:first-child { position: relative; z-index: 2; }
   /* Settings' back button matches the 24px titlebar buttons of the app. */
   & [data-settings-surface] > nav > div:first-child button { width: 24px; height: 24px; }
-  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close) {
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div.noa-panel-strip, [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close) {
     background-color: transparent;
     box-shadow: none;
     color: var(--text-primary);
   }
-  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):hover {
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div.noa-panel-strip, [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):hover {
     background-color: var(--classic-well);
     box-shadow: var(--classic-raised);
   }
-  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close):disabled {
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div.noa-panel-strip, [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close):disabled {
     color: var(--classic-disabled);
   }
-  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div:has(> div > [role="tablist"]), [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):active {
+  & :is([data-titlebar], .noa-titlebar-actions, .noa-right-surface div.noa-panel-strip, [data-settings-surface] > nav > div:first-child) button:not(.noa-segmented button, .noa-titlebar-caption button, .noa-floating-panel button, [role="tab"], .noa-tab-close, :disabled):active {
     background: #000;
     color: #fff;
     box-shadow: none;
@@ -3889,6 +3925,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   }
   /* A read-only title is a disabled button: it keeps the caption ink rather than the greyed control label. */
   & .noa-titlebar-caption { font-weight: 700; & * { font-weight: inherit; } & button:disabled { color: inherit; } & button[aria-haspopup] { color: #000; } }
+  & .noa-titlebar-caption:not(:empty) button:is(:enabled:active, [aria-expanded="true"]) { background: #000; color: #fff; }
   /* Controls on the right clear the title track by the same 8px the caption leaves on its left. */
   & :is(.noa-titlebar-actions > div, [data-titlebar] > div:last-child > div) { gap: 4px; background-color: var(--classic-titlebar-gap, transparent); box-shadow: 0 0 0 8px var(--classic-titlebar-gap, transparent); }
   & .noa-segmented { background-color: var(--classic-button); box-shadow: var(--classic-segmented-frame, var(--classic-inset)); }
@@ -3942,14 +3979,232 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   box-shadow: none;
   &:hover { background-color: var(--fill-hover); }
 }
-/* Row actions in the sidebar are inline icons, not bevelled buttons: on a selected row they take its ink. */
-[data-appearance-preset="system7"] .noa-sidebar-surface button[aria-haspopup]:not(.noa-sidebar-search) {
-  background: transparent;
-  box-shadow: none;
-  color: inherit;
+/* Every "more" button, and the sidebar's row actions, is a bare sign in the weight of the text, never boxed. Under the
+   pointer or while open, the sign is cut out of a small solid square, which holds on grey and on a selected row alike. */
+[data-appearance-preset="system7"] :is(
+  .noa-sidebar-surface button:is([aria-haspopup]:not(.noa-sidebar-search), [aria-label="New task"], [aria-label="New task in project"]),
+  :is(button, summary):is([aria-label$=" actions"], [aria-label="Diff options"], [aria-label^="Actions for "], [aria-label^="Thread actions for "]):not(:disabled)
+) {
+  background: transparent !important;
+  box-shadow: none !important;
+  color: inherit !important;
   translate: none;
   --tw-translate-x: 0;
-  &:hover, &[aria-expanded="true"] { box-shadow: inset 0 0 0 1px currentColor; }
+  --row-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='2' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM4 0h2v2H4zM8 0h2v2H8z'/%3E%3C/svg%3E");
+  &:is([aria-label="New task"], [aria-label="New task in project"]) { --row-sign: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' shape-rendering='crispEdges'%3E%3Cpath d='M3 0h2v8H3zM0 3h8v2H0z'/%3E%3C/svg%3E"); }
+  & > svg { display: none; }
+  &::before { content: ""; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--row-sign) center no-repeat; mask: var(--row-sign) center no-repeat; }
+  &:is(:hover, [aria-expanded="true"], [open] > *)::before { mask: var(--row-sign) center no-repeat exclude, linear-gradient(#000, #000); }
+}
+/* The bitmap text sizes reach the places that set their own. */
+:root[data-appearance-preset="system7"] {
+  --noa-bar-text: 14px;
+  & .noa-agent-scroll { --text-chat-sm: var(--text-body); --text-caption: var(--text-body); --text-micro: var(--text-body); }
+  & :is(.text-\[10px\], .text-\[11px\], .text-\[12px\], .text-\[13px\], .text-\[16px\], .text-\[18px\], .text-xs) { font-size: 14px; }
+  & .text-\[26px\] { font-size: 28px; }
+  & :not(pre) > code { font-size: 1em; }
+}
+/* System 7 swaps in each icon's 1-bit drawing, which leads its <svg>; it may run a pixel past the icon's box. */
+.noa-pixel-icon { display: none; image-rendering: pixelated; }
+[data-appearance-preset="system7"] {
+  & .noa-pixel-icon { display: inline; }
+  & .noa-pixel-icon ~ * { display: none; }
+  /* Tool rows, commands, action menus and the title bar mix objects with verbs, which have no bitmap, so all their icons stay 1-bit. */
+  & :is(.noa-agent-scroll, .noa-slash-menu, .noa-popup-menu, .noa-titlebar-actions) image.noa-pixel-icon:has(+ .noa-pixel-icon) { display: none; }
+  & :is(.noa-agent-scroll, .noa-slash-menu, .noa-popup-menu, .noa-titlebar-actions) image.noa-pixel-icon + .noa-pixel-icon { display: inline; }
+  & svg:has(> .noa-pixel-icon) { overflow: visible; }
+}
+/* On the new-task page the project name is part of the heading sentence: an underlined word that inverts while
+   pressed or open, not a boxed button. */
+[data-appearance-preset="system7"] {
+  & button.noa-empty-project[aria-haspopup][aria-expanded] {
+    background: transparent;
+    box-shadow: none;
+    color: inherit;
+    text-decoration: underline solid 1px;
+    &:is(:active, [aria-expanded="true"]) { background: #000; color: #fff; text-decoration: none; }
+  }
+  /* Usage stats use the window's own black and white instead of stacked translucent greys. */
+  & .noa-stats-card { background: #fff; box-shadow: inset 0 0 0 1px #000; }
+  & .noa-stats-tile, & .noa-stats-tile:hover { background: transparent; }
+  & .noa-stats-range-option[aria-checked="true"] { background: #000; color: #fff; }
 }
 /* Inline code is a flat chip; a half-pixel ring would be the one line thinner than the rest. */
 [data-appearance-preset="system7"] .prose :not(pre) > code { box-shadow: none; }
+/* Scroll bars are the platform's: a 16px grey track with a square box and an arrow at each end, shown for as long as
+   the content overflows. The sidebar gives its rows the whole width until then.
+   The scroll bar rules are not nested: Chromium drops states such as :start on a nested ::-webkit-scrollbar part. */
+[data-appearance-preset="system7"] {
+  & body { --noa-scrollbar-strip: 16px; }
+  & .noa-sidebar-scroll { scrollbar-gutter: auto; }
+  & .noa-sidebar-scroll > div { margin-right: 0; }
+}
+[data-appearance-preset="system7"] ::-webkit-scrollbar { width: 16px; height: 16px; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-track, [data-appearance-preset="system7"] ::-webkit-scrollbar-corner { background: #ddd; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-track:vertical { margin-block: -1px; box-shadow: inset 1px 0 #000, inset 0 1px #000, inset 0 -1px #000; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-track:horizontal { margin-inline: -1px; box-shadow: inset 0 1px #000, inset 1px 0 #000, inset -1px 0 #000; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-thumb, [data-appearance-preset="system7"] [data-scrolling]::-webkit-scrollbar-thumb, [data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:active {
+  min-width: 16px; min-height: 16px; border: 1px solid #000; border-radius: 0; background: #fff; background-clip: border-box;
+}
+[data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:active { background: #bbb; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:start:decrement, [data-appearance-preset="system7"] ::-webkit-scrollbar-button:end:increment { display: block; width: 16px; height: 16px; border: 0 solid #000; background: #fff center no-repeat; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:active { background-color: #bbb; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:vertical:start:decrement { border-width: 0 0 1px 1px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M7 4h2v1H7zM6 5h4v1H6zM5 6h6v1H5zM4 7h8v1H4zM6 8h4v4H6z'/%3E%3C/svg%3E"); }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:vertical:end:increment { border-width: 1px 0 0 1px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M6 4h4v4H6zM4 8h8v1H4zM5 9h6v1H5zM6 10h4v1H6zM7 11h2v1H7z'/%3E%3C/svg%3E"); }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:horizontal:start:decrement { border-width: 1px 1px 0 0; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M4 7h1v2H4zM5 6h1v4H5zM6 5h1v6H6zM7 4h1v8H7zM8 6h4v4H8z'/%3E%3C/svg%3E"); }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-button:horizontal:end:increment { border-width: 1px 0 0 1px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath d='M4 6h4v4H4zM8 4h1v8H8zM9 5h1v6H9zM10 6h1v4h-1zM11 7h1v2h-1z'/%3E%3C/svg%3E"); }
+/* A bar always closes against a line. The window, sidebar or box it sits in draws its outer side; a bar that starts in
+   open space draws its own top; and a searchable list in the side panel starts with a rule across the whole panel. */
+[data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:vertical { border-right-width: 0; }
+[data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:horizontal { border-bottom-width: 0; }
+[data-appearance-preset="system7"] :is(.noa-agent-scroll, .noa-empty-state, .noa-right-surface [class*="scrollbar-gutter:stable"])::-webkit-scrollbar-button:vertical:start:decrement { border-top-width: 1px; height: 17px; }
+[data-appearance-preset="system7"] .noa-sidebar-scroll { margin-top: 4px; border-top: 1px solid #000; & > div { padding-top: 5px; } }
+[data-appearance-preset="system7"] .noa-panel-toolbar > .noa-review-menu:last-child { margin-right: -7px; }
+[data-appearance-preset="system7"] .noa-file-search { padding-bottom: 8px; }
+[data-appearance-preset="system7"] .noa-file-search ~ .noa-panel-body { border-top: 1px solid #000; }
+/* Nothing dissolves: scrolled content is cut at the edge and a long name ends in an ellipsis. */
+[data-appearance-preset="system7"] {
+  & :is(.noa-scroll-fade, .noa-popup-menu-scroll, .noa-activity-scroll, .noa-shell-output, .noa-message-rail-list, .noa-tab-title, .noa-marquee-clip) { -webkit-mask: none !important; mask: none !important; }
+  & .noa-tab-title { text-overflow: ellipsis; }
+  & .noa-marquee.is-overflowing .noa-marquee-clip { text-overflow: ellipsis; }
+  & .noa-marquee.is-overflowing :is(.noa-marquee-track, .noa-marquee-content) { display: inline; animation: none !important; }
+  & .noa-conversation-footer { background: linear-gradient(transparent 24px, var(--surface-page) 24px); }
+  & [data-personal-conversation] > .noa-conversation-footer { background: linear-gradient(transparent 8px, var(--surface-page) 8px); }
+}
+/* Menus are square. */
+[data-appearance-preset="system7"] .noa-context-menu.noa-popup-menu {
+  padding: 4px 1px;
+  border-radius: 0;
+  font-size: 14px;
+  box-shadow: var(--classic-frame);
+  & .noa-context-menu-entry > button { border-radius: 0; padding-inline: 11px; font-size: 14px; }
+}
+/* Filled buttons are the platform's default button: black on white inside a heavy ring. One that opens a menu is a
+   pop-up, with a shadow instead of the ring. */
+[data-appearance-preset="system7"] {
+  & :is(button:is([class*="bg-[var(--text-primary)]"], .noa-confirm-btn.text-white), div[class*="bg-[var(--text-primary)]"]:has(> .noa-approval-button)) {
+    border-radius: 6px;
+    background-color: #fff;
+    color: #000;
+    opacity: 1;
+    box-shadow: inset 0 0 0 1px #000, 0 0 0 1px #fff, 0 0 0 3px #000;
+    &:is(button):enabled:active { background-color: #000; color: #fff; }
+    &:disabled { color: var(--classic-disabled); box-shadow: inset 0 0 0 1px var(--classic-disabled), 0 0 0 1px #fff, 0 0 0 3px var(--classic-disabled); }
+    &[aria-haspopup] { border-radius: 0; box-shadow: inset 0 0 0 1px #000, 1px 1px #000; }
+  }
+  & .noa-approval-button { border-radius: 6px; }
+  & div[class*="bg-[var(--text-primary)]"] > .noa-approval-button {
+    color: #000;
+    &[aria-haspopup] { background: transparent; box-shadow: none; }
+    &:enabled:active { background: #000; color: #fff; }
+  }
+}
+/* Pages opened from the sidebar share the conversation's white page, with outlined cards and fields. */
+[data-appearance-preset="system7"] {
+  & [data-customize-page] {
+    border-left-width: 0;
+    background-color: #fff;
+    & [class*="rounded-2xl"][class*="bg-[color-mix"] { background-color: #fff; }
+    & [class*="rounded-2xl"][class*="bg-[color-mix"]:not([class*="border-[var"]) { box-shadow: inset 0 0 0 1px #000; }
+    & [class*="rounded-xl"][class*="bg-[color-mix"]:not([role="alert"]) { background-color: transparent; }
+    & label:has(> input):not(.flex-col) { background-color: #fff; box-shadow: inset 0 0 0 1px #000; & > input { background: transparent; box-shadow: none; outline: none; } }
+    & [role="tablist"] { background-color: transparent; & > span { display: none; } }
+    & [role="tab"][aria-selected="true"] { background-color: #000; color: #fff; }
+    & button[aria-haspopup][class*="size-"] { background-color: transparent; box-shadow: none; &:is(:active, [aria-expanded="true"]) { background-color: #000; color: #fff; } }
+  }
+}
+/* The agent's portrait is outlined like everything else and hangs clear of the title bar. */
+[data-appearance-preset="system7"] [data-agent-avatar] > button {
+  margin-top: 8px;
+  & > div { box-shadow: 0 0 0 1px #000; }
+  & > div > span:empty { box-shadow: none; }
+}
+[data-appearance-preset="system7"] :is(.noa-floating-panel[class*="rounded-"], .noa-approval-menu) { border-radius: 0 !important; }
+/* Both sides of a personal chat are square, outlined boxes. */
+[data-appearance-preset="system7"] {
+  & [data-personal-chat] { --personal-received-fill: #fff; }
+  & .noa-personal-received:not([data-emoji-only]), & .noa-personal-typing { border-radius: 0 !important; box-shadow: inset 0 0 0 1px #000; }
+  & .noa-personal-received::after { display: none; }
+  /* The tail is a one-pixel staircase: it opens the box's right edge, and its outline runs on from the box's own. */
+  & [data-personal-chat] .noa-user-message-bubble::after {
+    width: 6px; height: 6px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 1h1v1h-1zM2 2h1v1h-1zM3 3h1v1h-1zM4 4h1v1h-1zM0 5h6v1H0z'/%3E%3C/svg%3E") var(--personal-sent-fill);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM0 1h2v1H0zM0 2h3v1H0zM0 3h4v1H0zM0 4h5v1H0zM0 5h6v1H0z'/%3E%3C/svg%3E"); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1H0zM0 1h2v1H0zM0 2h3v1H0zM0 3h4v1H0zM0 4h5v1H0zM0 5h6v1H0z'/%3E%3C/svg%3E");
+  }
+  & [data-personal-briefings-page] .noa-personal-received { font-family: var(--font-content); }
+}
+/* The composer's menus float 8px clear of the input card, and their icons keep the bitmaps' 16px. */
+[data-appearance-preset="system7"] .noa-approval-menu {
+  margin-bottom: 18px;
+  padding: 4px 1px;
+  & .noa-approval-title { padding-inline: 11px; }
+  & .noa-approval-item { border-radius: 0; padding-inline: 11px; }
+  & .noa-approval-item:is(:hover, :focus-visible) { background-color: #000; color: #fff; & * { color: inherit; } }
+  & .noa-approval-icon, & .noa-approval-icon svg { width: 16px; height: 16px; }
+}
+/* Text sizes set in this file, on the same 14px. */
+[data-appearance-preset="system7"] :is(.noa-agent-environment button, .noa-agent-environment > span, .noa-approval-title, .noa-approval-item, .noa-approval-desc, .noa-model-picker-model, .noa-model-picker-tag, .noa-model-picker-option-label, .noa-file-search-field input, .noa-file-tree, .noa-popup-menu-heading, .noa-row-stats, .noa-project-dialog__primary-badge, .noa-project-dialog__make-primary, .noa-session-card, .noa-session-card-title) { font-size: 14px; }
+/* The main column scrolls up to the title bar, so its scroll bar runs the whole window height beside the header band.
+   The content itself is cut at --main-top: the band's lower edge, or the portrait's in a personal chat. The band keeps
+   the bar's 16px clear: its drag area stops short and the corner buttons move in. */
+[data-appearance-preset="system7"] {
+  --main-top: var(--classic-band, 44px);
+  & .h-11[aria-hidden] + div .noa-transcript { margin-top: calc(-1 * var(--classic-band, 44px)); pointer-events: none; & > :not(.noa-message-rail-layer) { pointer-events: auto; } }
+  & [data-personal-briefings-page] > .h-11 { display: none; }
+  & :is([data-personal-conversation], [data-personal-briefings-page]) { --main-top: calc(var(--classic-band, 44px) + 56px); }
+  & :is(.h-11[aria-hidden] + div .noa-agent-scroll, [data-customize-page] > .pt-11, [data-personal-briefings-page] .overflow-y-auto) {
+    /* Clipping also lets clicks through to the band's buttons, which sit under this column; a mask would not. */
+    clip-path: polygon(0 var(--main-top), calc(100% - var(--noa-scrollbar-strip)) var(--main-top), calc(100% - var(--noa-scrollbar-strip)) 0, 100% 0, 100% 100%, 0 100%);
+    -webkit-mask: none !important; mask: none !important;
+    scroll-padding-top: var(--main-top);
+  }
+  & .h-11[aria-hidden] + div .noa-agent-scroll { padding-top: var(--classic-band, 44px); }
+  & [data-personal-briefings-page] .overflow-y-auto { padding-top: calc(var(--main-top) + 8px); }
+  & [data-personal-briefings-page] [data-agent-avatar] { translate: 0 var(--classic-band, 44px); }
+  & .noa-app-shell [data-customize-page] { top: 0; border-top-width: 0; }
+  & .noa-app-shell[data-customize-open] [data-titlebar] { background: transparent; pointer-events: none; & button { pointer-events: auto; } }
+  & [data-titlebar] > [aria-hidden]:first-child { margin-right: var(--noa-scrollbar-strip); }
+}
+[data-appearance-preset="system7"] .h-11[aria-hidden] + div .noa-agent-scroll::-webkit-scrollbar-button:vertical:start:decrement { border-top-width: 0; height: 16px; }
+:root[data-square-window="true"][data-appearance-preset="system7"] {
+  /* The window's own controls sit on the title bar beside the close and zoom boxes as more of the same 11px boxes, each
+     with its sign inside. One white plate joins them to that box, so no scrap of stripes is left in between. */
+  & :is(.noa-titlebar-nav, .noa-titlebar-actions) { position: fixed; top: 2px; height: 15px; background: #fff; }
+  & .noa-titlebar-nav { left: 21px; padding-left: 1px; gap: 0; }
+  & .noa-titlebar-actions { right: 21px; padding-right: 1px; }
+  & .noa-titlebar-actions > div { gap: 0; background: none; box-shadow: none; }
+  & :is(.noa-titlebar-nav, .noa-titlebar-actions) button {
+    width: 17px !important; height: 15px !important; background: none !important; box-shadow: none !important;
+    & svg { display: none; }
+    &::before { content: ""; width: 11px; height: 11px; background: currentColor; -webkit-mask: var(--bar-icon) no-repeat; mask: var(--bar-icon) no-repeat; }
+    &:enabled:active { background: #000 !important; color: #fff; }
+    &:is([aria-label="Toggle sidebar"], [aria-label="Right panel"]) { --bar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h11v11H0zM1 1v9h9V1zM3 3h1v5H3z'/%3E%3C/svg%3E"); }
+    &:is([aria-label="Toggle sidebar"], [aria-label="Right panel"])[aria-pressed="true"] { --bar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h11v11H0zM1 1v9h9V1zM4 1h1v9H4z'/%3E%3C/svg%3E"); }
+    &:is([aria-label="Back"], [aria-label="Forward"]) { --bar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h11v11H0zM1 1v9h9V1zM3 5h1v1H3zM4 4h1v3H4zM5 3h1v5H5zM6 2h1v7H6z'/%3E%3C/svg%3E"); }
+    &:is([aria-label="Right panel"], [aria-label="Forward"])::before { scale: -1 1; }
+    &[data-overview-toggle] { --bar-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h11v11H0zM1 1v9h9V1zM3 3h5v1H3zM3 5h5v1H3zM3 7h5v1H3z'/%3E%3C/svg%3E"); }
+    /* The portrait opens the profile, and the panel button closes it. */
+    &[aria-label="Agent profile"] { display: none; }
+  }
+  & .noa-titlebar-caption { max-width: calc(100vw - 280px); }
+  /* With nothing left beside the conversation's top, its text runs up to the title bar too. */
+  --main-top: 0px;
+  & .h-11[aria-hidden] + div > :not([data-personal-conversation]) .noa-agent-scroll { padding-top: 0; }
+  & [data-titlebar] > [aria-hidden]:first-child { display: none; }
+  /* The mode switch is a full-width row over the list: its ends match the rows' highlight, and it sits 6px clear of
+     the title bar and of the first row. Each half names its mode. */
+  & .noa-titlebar-sidebar > div { left: 8px !important; right: 8px; translate: 0 1.5px; & > div { flex: 1; } }
+  & [data-titlebar] .noa-segmented {
+    display: flex; height: 24px !important;
+    & > span { transition: none; box-shadow: none; }
+    & > button { flex: 1; width: auto; height: auto !important; aspect-ratio: auto; gap: 6px; }
+    & > button::after { content: "Personal"; }
+    & > button[aria-label="Coding Agent"]::after { content: "Coding"; }
+  }
+  /* Everything in the side panel's header ends as far from the window frame as it starts from the panel's line: 11px.
+     Icons inside and outside a box share the column 8px further in. */
+  & .noa-right-surface .noa-panel-toolbar, & .noa-right-surface .noa-file-search { padding-right: 13px; }
+  & .noa-right-surface :is(.noa-file-root, .noa-files-head) { padding-left: 20px; }
+}
+/* Side columns open and close at once; every part of that layout move shares these two classes. */
+[data-appearance-preset="system7"] .noa-app-shell .duration-500.ease-in-out { transition: none; }

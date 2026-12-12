@@ -21,7 +21,7 @@ export async function verifyUnsavedQuit(app, fileName) {
   state = await app.getAXState({ emit: false, disableDiffing: true })
   await app.click(element(state, "close button"))
   state = await app.getAXState({ emit: false, disableDiffing: true })
-  assert.ok(state.includes("Discard unsaved file edits?"), "Unsaved edits must get an explicit exit choice")
+  assert.ok(state.includes("Discard unsaved changes?"), "Unsaved edits must get an explicit exit choice")
   await app.click(element(state, "button Keep editing"))
   state = await app.getAXState({ emit: false, disableDiffing: true })
   assert.ok(state.includes("UNSAVED_QUIT_REGRESSION"), "Cancelling quit must retain file edits")

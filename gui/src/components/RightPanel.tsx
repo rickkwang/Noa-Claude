@@ -63,7 +63,6 @@ interface RightPanelProps {
   onReference: (path: string) => void
   onWorkspaceChange?: () => void
   workspaceRefreshKey: number
-  focusChange?: { path: string; at: number }
   focusFile?: { path: string; at: number; line?: number; endLine?: number }
   turnDiff?: { diff: TurnDiff; path?: string; key: number }
   focusTask?: { id?: string; key: number }
@@ -104,7 +103,7 @@ function extractTurnWebUrls(turn: { role: string; streaming?: boolean; blocks?: 
 }
 
 // Right column: one pane under a tab strip.
-export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusChange, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
+export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
   useSyncExternalStore(subscribeBrowser, browserVersion, browserVersion)
   const browser = projectBrowser(cwd)
@@ -392,7 +391,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           </details>
         </div>
         <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "working" ? "flex" : "none" }}>
-          <WorkspaceFiles key={`changes-${cwd}`} cwd={cwd} changes scope={scope} focus={fileChange?.cwd === cwd && (!focusChange || fileChange.at > focusChange.at) ? fileChange : focusChange} foldAll={foldAll} canSplit={canSplit} onRevealInTree={(path) => { setRevealFile({ path, at: Date.now() }); onTab("files") }} active={shown === "changes" && changeMode === "working"} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} />
+          <WorkspaceFiles key={`changes-${cwd}`} cwd={cwd} changes scope={scope} focus={fileChange?.cwd === cwd ? fileChange : undefined} foldAll={foldAll} canSplit={canSplit} onRevealInTree={(path) => { setRevealFile({ path, at: Date.now() }); onTab("files") }} active={shown === "changes" && changeMode === "working"} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} />
         </div>
         {turnDiff && (
           <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "turn" ? "flex" : "none" }}>

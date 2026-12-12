@@ -1,6 +1,8 @@
 // Local HTTP and WebSocket bridge for the Noa CLI.
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
+import { promisify } from "node:util"
+import { brotliDecompress } from "node:zlib"
 import type { ServerWebSocket } from "bun"
 import { SESSION_ID, countUserTurns, deleteSession, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
 import { addProject, isPathInListedProject, listProjects, removeProject } from "./projects"
@@ -43,15 +45,33 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }
 
-function serveStatic(pathname: string): Response {
+const unpack = promisify(brotliDecompress)
+async function serveStatic(pathname: string, req: Request): Promise<Response> {
   if (!existsSync(DIST_DIR)) {
     return new Response("GUI not built. Run `bun run dev` in gui/ or `bun run build`.", { status: 404 })
   }
   const path = resolve(DIST_DIR, pathname === "/" ? "index.html" : `.${pathname}`)
   // Reject paths that escape the dist directory.
-  if (!path.startsWith(DIST_DIR + sep) || !statSync(path, { throwIfNoEntry: false })?.isFile())
-    return new Response("Not found", { status: 404 })
-  return new Response(Bun.file(path))
+  if (!path.startsWith(DIST_DIR + sep)) return new Response("Not found", { status: 404 })
+  const headers = new Headers()
+  // Vite fingerprints these URLs. Keep the entry HTML fresh across app updates.
+  if (/^\/assets\/[^/]+-[\w-]{8}\.(js|css|woff2)$/.test(pathname)) {
+    headers.set("Cache-Control", "private, max-age=31536000, immutable")
+  }
+  const file = Bun.file(path)
+  if (statSync(path, { throwIfNoEntry: false })?.isFile()) return new Response(file, { headers })
+  if (/\.(js|css)$/.test(path) && statSync(`${path}.br`, { throwIfNoEntry: false })?.isFile()) {
+    const packed = Bun.file(`${path}.br`)
+    headers.set("Content-Type", file.type)
+    headers.set("Vary", "Accept-Encoding")
+    if (req.headers.get("accept-encoding")?.split(",").some(value => value.trim() === "br")) {
+      headers.set("Content-Encoding", "br")
+      return new Response(packed, { headers })
+    }
+    // Plain HTTP clients may not advertise Brotli, unlike the desktop renderer.
+    return new Response(await unpack(await packed.bytes()), { headers })
+  }
+  return new Response("Not found", { status: 404 })
 }
 
 // The desktop shell writes the token on stdin: any process of this user can read another's environment.
@@ -477,7 +497,7 @@ Bun.serve<BridgeSocketData>({
       return sessionRequest(req, cwd, decodeURIComponent(historyMatch[1]!))
     }
 
-    return serveStatic(url.pathname)
+    return serveStatic(url.pathname, req)
   },
   websocket: {
     maxPayloadLength: 32 * 1024 * 1024,

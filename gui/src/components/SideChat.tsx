@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { Edit2, Queue, Steer, X } from "../lib/icons"
+import { Edit2, PixelIcon, Queue, Steer, X } from "../lib/icons"
 import { askSideChat, clearSideChat, sendQueuedSideChatNow, sideChat, sideChatVersion, stopSideChat, subscribeSideChat, takeQueuedSideChat, type SideChatRequest } from "../lib/sideChat"
+import { readStorage, removeStorage, writeStorage } from "../lib/storage"
 import { Markdown } from "./Markdown"
 import { UserBubble, Working } from "./MessageList"
 
@@ -12,13 +13,29 @@ const CLEAR_COMMAND = /^\/(?:clear|reset|new)(?:\s|$)/i
 export function SideChat({ chatKey, ready, draftKey, request, focusKey }: { chatKey: string; ready: boolean; draftKey: string; request: SideChatRequest; focusKey?: number }) {
   useSyncExternalStore(subscribeSideChat, sideChatVersion, sideChatVersion)
   const chat = sideChat(chatKey)
-  const [text, setText] = useState("")
-  // A draft belongs to the session it was typed in; it survives the session getting its id.
-  const [shownDraftKey, setShownDraftKey] = useState(draftKey)
-  if (shownDraftKey !== draftKey) {
-    setShownDraftKey(draftKey)
-    setText("")
+  // Only a session id survives a window replacement. Keep the current text when
+  // this runtime receives its first id, and restore other sessions independently.
+  const storageKey = chatKey.startsWith("runtime:") ? undefined : `noa-agent.side-draft:${chatKey}`
+  const restore = () => storageKey ? readStorage(storageKey) ?? "" : ""
+  const [text, setText] = useState(restore)
+  const [shown, setShown] = useState({ draftKey, storageKey })
+  if (shown.draftKey !== draftKey || shown.storageKey !== storageKey) {
+    setShown({ draftKey, storageKey })
+    if (shown.draftKey !== draftKey || shown.storageKey) setText(restore())
   }
+  useLayoutEffect(() => {
+    if (!text) {
+      if (storageKey) removeStorage(storageKey)
+      return
+    }
+    if (storageKey && writeStorage(storageKey, text)) return
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", guard)
+    return () => window.removeEventListener("beforeunload", guard)
+  }, [storageKey, text])
   const [composing, setComposing] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -116,6 +133,7 @@ export function SideChat({ chatKey, ready, draftKey, request, focusKey }: { chat
             {chat.thinking && !text.trim()
               ? <span aria-hidden="true" className="block size-[11px] rounded-[1.25px] bg-current" />
               : <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <PixelIcon name="corner-down-left" />
                 <polyline points="6 7 3 10 6 13" />
                 <path d="M13 4v4a2 2 0 0 1-2 2H3" />
               </svg>}

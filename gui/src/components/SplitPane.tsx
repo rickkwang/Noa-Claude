@@ -104,7 +104,6 @@ function SplitPaneView({
   const [rightTerminalFocus, setRightTerminalFocus] = useState(0)
   const [sideChatFocus, setSideChatFocus] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)
-  const [focusChange, setFocusChange] = useState<{ path: string; at: number }>()
   const [focusFile, setFocusFile] = useState<{ path: string; at: number; line?: number; endLine?: number }>()
   const [focusTask, setFocusTask] = useState<{ id?: string; key: number }>()
   const [turnDiff, setTurnDiff] = useState<{ diff: TurnDiff; path?: string; key: number }>()
@@ -599,7 +598,6 @@ function SplitPaneView({
               onReference={(path) => setReference({ path, key: Date.now() })}
               onWorkspaceChange={() => setRefreshTick((n) => n + 1)}
               workspaceRefreshKey={refreshTick}
-              focusChange={focusChange}
               focusFile={focusFile}
               focusTask={focusTask}
               turnDiff={turnDiff}

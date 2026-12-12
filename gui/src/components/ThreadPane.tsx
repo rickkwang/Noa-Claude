@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import { useAgent } from "../agent/useAgent"
-import { ArrowUpRight } from "../lib/icons"
+import { ArrowUpRight, PixelIcon } from "../lib/icons"
 import { ElicitationCard } from "./ElicitationCard"
 import { MessageList } from "./MessageList"
 import { PermissionCard } from "./PermissionCard"
@@ -85,6 +85,7 @@ export function ThreadPane({ thread, onOpenFull }: { thread: { id: string; cwd: 
             {state.busy && !text.trim()
               ? <span aria-hidden="true" className="block size-[11px] rounded-[1.25px] bg-current" />
               : <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <PixelIcon name="corner-down-left" />
                 <polyline points="6 7 3 10 6 13" />
                 <path d="M13 4v4a2 2 0 0 1-2 2H3" />
               </svg>}

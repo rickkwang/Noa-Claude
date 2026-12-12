@@ -1,7 +1,7 @@
 import { App } from "../../src/App"
 import { initialState, reducer } from "../../src/agent/reducer"
 import { DiffActionDialog, LiveDiffSummary, TurnDiffCard } from "../../src/components/TurnDiffCard"
-import { createElement, useState } from "react"
+import { useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Markdown, OutputContext } from "../../src/components/Markdown"
 import { PermissionCard } from "../../src/components/PermissionCard"
@@ -451,11 +451,6 @@ window.runLifecycleChecks = async () => {
 }
 
 window.runVisualChecks = async () => {
-  const borderProbe = document.createElement("span")
-  borderProbe.style.borderTop = "1px solid var(--border-light)"
-  document.body.append(borderProbe)
-  const borderColor = getComputedStyle(borderProbe).borderTopColor
-  borderProbe.remove()
   const diff = { files: ["gui/src/components/Markdown.tsx", "gui/src/components/RichContent.tsx", "gui/src/components/markdownGrammar.ts"].map((path, i) => ({ path, additions: [24, 5, 19][i], deletions: [10, 2, 4][i] })), additions: 48, deletions: 16, turnIndex: 0 } as any
   const edit = { kind: "tool", id: "visual-edit", name: "Edit", input: { file_path: "src/components/long-directory-name/ConversationRendering.tsx", old_string: "const value = 1", new_string: "const value = 2\nreturn value" }, partialJson: "", status: "done" } as any
   const code = "```ts\n// Syntax should remain readable in both themes.\nconst pattern = /conversation/gi;\nconst title = 'Rendering';\nfunction render(value: number) { return value + 42 }\n```"

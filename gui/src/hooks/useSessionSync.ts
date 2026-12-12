@@ -80,6 +80,7 @@ export function removeSessionBrowserState(cwd: string, id: string): void {
   removeStorage(draftKey)
   removeStorage(`${draftKey}:references`)
   removeStorage(`${draftKey}:files`)
+  removeStorage(`noa-agent.side-draft:${id}`)
   removeStorage(`noa-agent.bookmarks.v2.${id}`)
   void deleteImageDraft(draftKey).catch(() => {})
 }

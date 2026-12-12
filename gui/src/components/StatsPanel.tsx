@@ -156,9 +156,9 @@ function funFacts(stats: StatsSummary): string[] {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="noa-stats-tile flex min-w-0 flex-col gap-1 rounded-lg px-2 py-2">
-      <span className="truncate text-[length:var(--text-micro)] leading-none text-[var(--text-tertiary)]">{label}</span>
-      <span className="truncate text-[length:var(--text-body)] font-medium leading-none text-[var(--text-primary)]" title={value}>{value}</span>
+    <div className="noa-stats-tile flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5">
+      <span className="truncate text-[length:var(--text-micro)] leading-normal text-[var(--text-tertiary)]">{label}</span>
+      <span className="truncate text-[length:var(--text-body)] font-medium leading-tight text-[var(--text-primary)]" title={value}>{value}</span>
     </div>
   )
 }
@@ -335,7 +335,7 @@ export function StatsPanel() {
                   <Metric label="Active days" value={stats ? `${stats.activeDays}${stats.rangeDays > 0 ? `/${stats.rangeDays}` : ""}` : "–"} />
                   <Metric label="Current streak" value={stats ? `${stats.currentStreak}d` : "–"} />
                   <Metric label="Longest streak" value={stats ? `${stats.longestStreak}d` : "–"} />
-                  <Metric label="Peak hour" value={stats?.peakActivityHour != null ? String(stats.peakActivityHour) : "–"} />
+                  <Metric label="Peak hour" value={stats?.peakActivityHour != null ? `${stats.peakActivityHour}:00` : "–"} />
                   <Metric label="Favorite model" value={stats?.favoriteModel ?? "–"} />
                 </div>
                 <Heatmap days={heat} summary={summary} />

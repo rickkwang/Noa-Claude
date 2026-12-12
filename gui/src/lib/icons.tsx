@@ -3,15 +3,35 @@
 // To swap a shape, change its mapping here only.
 import type { CSSProperties } from 'react';
 import { GLYPHS } from './glyphs';
+import { iconImage, PIXEL_ICONS, pixelMarkup, pixelTransform } from './pixelIcons';
 import { vectorIcons, type VectorIconName } from './vectorIcons';
 
 type IconProps = { size?: number; className?: string; style?: CSSProperties };
 
+// Both drawings of an icon, the System 7 one first. React re-parses innerHTML whenever this object's identity changes,
+// so each icon builds it once per size.
+function iconHtml(name: string, body: string, box: number) {
+  const bySize = new Map<number, { __html: string }>();
+  return (size: number) => {
+    let html = bySize.get(size);
+    if (!html) bySize.set(size, html = { __html: pixelMarkup(name, size, box) + body });
+    return html;
+  };
+}
+
+// The System 7 drawing for an icon written as JSX; it goes first inside the <svg>.
+export function PixelIcon({ name, size = 16, box = 16, small }: { name: string; size?: number; box?: number; small?: boolean }) {
+  const image = small ? undefined : iconImage(name, size, box);
+  return <>
+    {image && <image className="noa-pixel-icon" {...image} />}
+    <path className="noa-pixel-icon" fill="currentColor" stroke="none" transform={pixelTransform(size, box, small)} d={PIXEL_ICONS[name]} />
+  </>;
+}
+
 // Vector icons carry their own viewBox; the size defaults to 16px to match the glyphs.
 function vectorIcon(name: VectorIconName) {
   const { viewBox, body } = vectorIcons[name];
-  // React re-parses innerHTML whenever this object's identity changes, so build it once per icon.
-  const html = { __html: body };
+  const html = iconHtml(name, body, Number(viewBox.split(' ')[2]));
   return function VectorGlyph({ size = 16, className, style }: IconProps) {
     return (
       <svg
@@ -23,15 +43,15 @@ function vectorIcon(name: VectorIconName) {
         className={className}
         style={style}
         aria-hidden="true"
-        dangerouslySetInnerHTML={html}
+        dangerouslySetInnerHTML={html(size)}
       />
     );
   };
 }
 
 // Glyphs are filled 16px artwork, so stroke props don't apply.
-function glyph(name: string, mirrored = false) {
-  const html = { __html: GLYPHS[name]! };
+function glyph(name: string, mirrored = false, pixel = name) {
+  const html = iconHtml(pixel, GLYPHS[name]!, 16);
   return function GlyphIcon({ size = 16, className, style }: IconProps) {
     return (
       <svg
@@ -43,7 +63,7 @@ function glyph(name: string, mirrored = false) {
         className={className}
         style={mirrored ? { transform: "scaleX(-1)", ...style } : style}
         aria-hidden="true"
-        dangerouslySetInnerHTML={html}
+        dangerouslySetInnerHTML={html(size)}
       />
     );
   };
@@ -59,7 +79,6 @@ export const ArrowLeft = glyph("arrow-left-md");
 export const ArrowRight = glyph("arrow-right-md");
 export const Brain = vectorIcon("brain");
 export const Clock = vectorIcon("clock");
-export const Magnifier = vectorIcon("magnifier");
 export const SidebarSearch = vectorIcon("sidebar-search");
 export const Newspaper = vectorIcon("newspaper");
 export const SidebarCompose = vectorIcon("sidebar-compose");
@@ -103,6 +122,7 @@ export function EyeOff({ size = 16, className, style }: IconProps) {
       style={style}
       aria-hidden="true"
     >
+      <PixelIcon name="eye-off" size={size} />
       <path d="M6.59 6.59a2 2 0 0 0 2.82 2.82" />
       <path d="M10.73 10.73A6.8 6.8 0 0 1 8 11.33C4.8 11.33 2.4 8.9 1.33 8a11.3 11.3 0 0 1 2.75-2.88" />
       <path d="M6.4 4.82A6.5 6.5 0 0 1 8 4.67c3.2 0 5.6 2.43 6.67 3.33-.44.38-1.15 1.07-2.06 1.72" />
@@ -124,21 +144,18 @@ export const ListDetails = vectorIcon("list-bullet");
 export const PanelBottom = vectorIcon("dock");
 export const Filter = glyph("filter");
 export const Folder = glyph("folder");
-export const FolderOpen = glyph("folder-open");
 export const FolderPlus = glyph("folder-badge-plus");
 export const GitBranch = glyph("branch");
-export const Tag = glyph("tag");
 export const Code = glyph("code");
 export const Cloud = glyph("cloud");
 export const Terminal = glyph("terminal");
 export const Tool = glyph("wrench");
 // The note rail toggle: a stack of cards, since the rail holds more than the calendar.
-export const List = glyph("list-bullet");
+export const List = glyph("list-bullet", false, "hooks");
 export const Loader2 = glyph("spinner-quarter-graded");
 export const MoreHorizontal = glyph("ellipsis-horizontal");
 // The graph's "hide isolated nodes" toggle: linked nodes.
 export const Palette = glyph("paint-palette");
-export const Pin = glyph("pin");
 // Sidebar toggles: the open state shows the panel divider, the closed state a filled panel bar. The right toggle mirrors them.
 export const SidebarOpen = vectorIcon("sidebar-open-16");
 export const SidebarClosed = vectorIcon("sidebar-closed-16");
@@ -158,7 +175,6 @@ export const SlidersHorizontal = glyph("sliders");
 export const SquarePen = glyph("square-and-pencil");
 export const Stop = glyph("stop-fill");
 export const Trash2 = glyph("trash");
-export const Link = glyph("link");
 export const User = glyph("person");
 export const Users = glyph("person-2");
 export const X = glyph("xmark-md");

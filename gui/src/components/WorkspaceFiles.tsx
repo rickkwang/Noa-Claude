@@ -7,7 +7,7 @@ import { useWorkspaceChanges } from "../lib/workspaceChanges"
 import { FileMenu, loadEditors, openPath, revealLabel, type Editor, type FileMenuTarget } from "./FileMenu"
 import { useDiffPref } from "../lib/diffPrefs"
 import { rememberFile } from "../lib/recentFiles"
-import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, GitBranch, FileCss, FileHtml, FileJavascript, FilePython, FileReact, FileTypescript, ChevronDown, Copy, FileText, Folder, FileJson, ListDetails, FileMarkdown, MoreHorizontal, Photo, PlusMinus, RefreshCcw, Search, SquarePen } from "../lib/icons"
+import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, GitBranch, FileCss, FileHtml, FileJavascript, FilePython, FileReact, FileTypescript, ChevronDown, Copy, FileText, Folder, FileJson, ListDetails, FileMarkdown, MoreHorizontal, Photo, PlusMinus, RefreshCcw, Search, SquarePen, PixelIcon } from "../lib/icons"
 
 const CodeView = lazy(() => import("./CodeView"))
 type Entry = { name: string; path: string; directory: boolean }
@@ -48,7 +48,7 @@ const GIT_MARK = {
 const toneOf = (status: string) => status.includes("D") ? "deleted" : status === "??" || status.includes("A") ? "added" : "modified"
 function GitMark({ status }: { status: string }) {
   const tone = toneOf(status)
-  return <svg width={20} height={20} viewBox="0 0 20 20" className={`noa-git-mark is-${tone}`} aria-label={tone}><path d={GIT_MARK[tone]} fill="currentColor" /><path d={GIT_FRAME} fill="currentColor" /></svg>
+  return <svg width={20} height={20} viewBox="0 0 20 20" className={`noa-git-mark is-${tone}`} aria-label={tone}><PixelIcon name={`git-${tone}`} size={20} box={20} /><path d={GIT_MARK[tone]} fill="currentColor" /><path d={GIT_FRAME} fill="currentColor" /></svg>
 }
 type ChangeNode = { dirs: Map<string, ChangeNode>; files: Change[] }
 function changeTree(files: Change[]): ChangeNode {
