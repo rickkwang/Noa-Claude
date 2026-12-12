@@ -1,5 +1,5 @@
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
-import { fetchMemory, fetchMemoryTopic, fetchPersonalActivity, fetchSchedules, forgetMemory, resetMemory, saveMemory, searchMemory, type MemoryFile, type PersonalActivity, type ProjectInfo, type ScheduledTask } from "../api"
+import { fetchMemory, fetchMemoryTopic, fetchPersonalActivity, fetchSchedules, forgetMemory, getCachedPersonalActivity, getCachedSchedules, resetMemory, saveMemory, searchMemory, type MemoryFile, type PersonalActivity, type ProjectInfo, type ScheduledTask } from "../api"
 import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, Search, SquarePen, Trash2, User } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { Markdown, OutputContext } from "./Markdown"
@@ -99,10 +99,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   /** Sends a message in the current Personal chat; resolves false when it was not sent. */
   onSendToAgent: (text: string) => Promise<boolean>
 }) {
-  const [schedules, setSchedules] = useState<ScheduledTask[]>([])
+  const [schedules, setSchedules] = useState<ScheduledTask[]>(() => getCachedSchedules() ?? [])
   const [files, setFiles] = useState<MemoryFile[]>()
   const [section, setSection] = useState<"identity" | "connectors" | "schedule" | "activity">("identity")
-  const [activity, setActivity] = useState<PersonalActivity[]>()
+  const [activity, setActivity] = useState<PersonalActivity[] | undefined>(() => getCachedPersonalActivity())
   const [selected, setSelected] = useState<MemoryFile["key"]>()
   // The file the memory index linked to, while one is open.
   const [topic, setTopic] = useState<string>()

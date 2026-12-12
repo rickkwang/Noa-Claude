@@ -1,5 +1,5 @@
 import { ElicitationCard } from "./components/ElicitationCard"
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { readStorage, removeStorage, writeStorage } from "./lib/storage"
 import { isWindowResizing, onWindowResizeSettled, setDockMotionActive } from "./lib/windowResize"
@@ -60,9 +60,9 @@ import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
+import { CustomizePage } from "./components/CustomizePage"
 import { SchedulePage } from "./components/SchedulePage"
-const CustomizePage = lazy(() => import("./components/CustomizePage").then((m) => ({ default: m.CustomizePage })))
-const SearchDialog = lazy(() => import("./components/SearchDialog").then((m) => ({ default: m.SearchDialog })))
+import { SearchDialog } from "./components/SearchDialog"
 import { SessionActions, RewindDialog, type RewindPreview } from "./components/SessionActions"
 import { SessionTitle } from "./components/SessionTitle"
 import { SplitPane } from "./components/SplitPane"
@@ -1842,7 +1842,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       >
         {!splitActive && (
           <div className={columnLayer(!columnProfile)} style={{ width: rightTarget }}>
-            <HoldWhileResizing held={moving || customizeOpen}>
+            <HoldWhileResizing held={moving || customizeOpen || settingsOpen}>
               <RightPanel
                 shortcuts={settings.shortcuts}
                 state={state}
@@ -1887,7 +1887,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               open={profileOpen}
               covered={customizeOpen}
               refreshKey={refreshTick}
-              avatar={<AgentAvatar {...avatar} visible={profileOpen && !customizeOpen} />}
+              avatar={<AgentAvatar {...avatar} visible={profileOpen && !customizeOpen && !settingsOpen} />}
               agentName={personalAgentName}
               onClose={() => setProfile(undefined)}
               onEditAvatar={() => { setSettingsPage("personal"); setSettingsOpen(true) }}
@@ -2146,7 +2146,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           >
             {draggingFiles && <FileDropOverlay />}
             {hasTurns ? (
-              <HoldWhileResizing held={moving || customizeOpen}>
+              <HoldWhileResizing held={moving || customizeOpen || settingsOpen}>
                 <PersonalThreads value={threadsById}>
                 <MessageList
                   key={session.key}
@@ -2594,9 +2594,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       }} />}
       {searchOpen && (
         <ErrorBoundary title="Search couldn't render" resetKey={searchOpen} overlay onClose={() => setSearchOpen(false)}>
-          <Suspense fallback={null}>
-            <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />
-          </Suspense>
+          <SearchDialog cwd={session.cwd} projects={projects} sessions={sessionsByProject} onNewSession={() => { setPage(undefined); newSession() }} onOpenFolder={() => { setEditingProject(undefined); setAddingProject(true) }} onSelectSession={(dir, id) => { setPage(undefined); selectSession(dir, id) }} onOpenFile={openFile} onClose={() => setSearchOpen(false)} newTaskShortcut={settings.shortcuts.newTask} />
         </ErrorBoundary>
       )}
       {confirmDialog}
@@ -2646,18 +2644,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 {page === "schedule" ? (
                   <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
                 ) : (
-                  <Suspense fallback={null}>
-                    <CustomizePage
-                      skills={state.commands.filter((command) => command.type === "prompt")}
-                      mcpServers={state.mcpServers}
-                      mcpAction={state.mcpAction}
-                      mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
-                      onChangeMcp={changeMcp}
-                      onReloadCommands={() => reloadCommands(true)}
-                      onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
-                      onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
-                    />
-                  </Suspense>
+                  <CustomizePage
+                    skills={state.commands.filter((command) => command.type === "prompt")}
+                    mcpServers={state.mcpServers}
+                    mcpAction={state.mcpAction}
+                    mcpLocked={state.connection !== "ready" || state.busy || !!state.mcpPending}
+                    onChangeMcp={changeMcp}
+                    onReloadCommands={() => reloadCommands(true)}
+                    onOpenMcp={() => { setPage(undefined); setSettingsPage("mcp"); setSettingsOpen(true) }}
+                    onTrySkill={(name) => { setPage(undefined); setPrefill({ text: `/${name} `, key: Date.now() }) }}
+                  />
                 )}
               </ErrorBoundary>
             </div>

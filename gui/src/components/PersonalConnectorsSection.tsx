@@ -1,6 +1,7 @@
 import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react"
 import {
   fetchPersonalConnectors,
+  getCachedPersonalConnectors,
   updatePersonalConnectors,
   type MacConnectorConfig,
   type ConnectorAccess,
@@ -387,11 +388,11 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
 }
 
 export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: string }) {
-  const [state, setState] = useState<PersonalConnectorsState>()
+  const [state, setState] = useState<PersonalConnectorsState | undefined>(() => getCachedPersonalConnectors())
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [expandedConnector, setExpandedConnector] = useState<keyof MacConnectorConfig>()
-  const [vaultDraft, setVaultDraft] = useState("")
+  const [vaultDraft, setVaultDraft] = useState(() => getCachedPersonalConnectors()?.mac.obsidian.vaultPath ?? "")
   const [adding, setAdding] = useState(false)
   const [mcpName, setMcpName] = useState("")
   const [mcpType, setMcpType] = useState<"http" | "stdio">("http")

@@ -1,6 +1,7 @@
 import { matchesShortcut, shortcutHint } from "../lib/shortcuts"
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { createPortal, flushSync } from "react-dom"
+import { prefetchSessionHistory } from "../agent/historyCache"
 import { projectSessions, query, type ProjectInfo, type SessionSummary } from "../api"
 import { FileText, Folder, MessageCircle, SquarePen } from "../lib/icons"
 import { recentFiles } from "../lib/recentFiles"
@@ -10,7 +11,7 @@ const TABS = ["All", "Actions", "Tasks", "Files", "Text"] as const
 type Tab = typeof TABS[number]
 type FileMatch = { path: string; directory?: boolean }
 type TextMatch = { path: string; line: number; preview: string }
-type Result = { id: string; kind: "action" | "task" | "file" | "text"; label: string; detail?: string; path?: string; shortcut?: string; select: () => void }
+type Result = { id: string; kind: "action" | "task" | "file" | "text"; label: string; detail?: string; path?: string; shortcut?: string; sessionCwd?: string; sessionId?: string; select: () => void }
 
 export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFolder, onSelectSession, onOpenFile, onClose, newTaskShortcut }: {
   cwd: string
@@ -93,7 +94,7 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
       const tasks = projectSessions(projects, sessions, (project, session) => contains(session.title) || contains(project.name))
         .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
         .slice(0, !needle && tab === "All" ? 5 : 30)
-      groups.push({ label: "Tasks", items: tasks.map(({ project, session }) => ({ id: `task:${project.path}:${session.id}`, kind: "task", label: session.title, detail: project.name, select: () => onSelectSession(session.cwd ?? project.path, session.id) })) })
+      groups.push({ label: "Tasks", items: tasks.map(({ project, session }) => ({ id: `task:${project.path}:${session.id}`, kind: "task", label: session.title, detail: project.name, sessionCwd: session.cwd ?? project.path, sessionId: session.id, select: () => onSelectSession(session.cwd ?? project.path, session.id) })) })
     }
     if (tab === "All" || tab === "Files") {
       const files = needle ? current?.files ?? [] : openedFiles.slice(0, 8)
@@ -105,7 +106,13 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
   const active = Math.max(0, results.findIndex(result => result.id === selected))
   const activeId = results.length ? `${listId}-${active}` : undefined
 
+  const activeResult = results[active]
   useEffect(() => { if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" }) }, [activeId, needle, tab])
+  useEffect(() => {
+    if (activeResult?.kind === "task" && activeResult.sessionCwd && activeResult.sessionId) {
+      prefetchSessionHistory(activeResult.sessionCwd, activeResult.sessionId)
+    }
+  }, [activeResult])
 
   function run(result: Result | undefined) {
     if (!result) return

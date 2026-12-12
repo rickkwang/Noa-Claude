@@ -173,19 +173,51 @@ interface InstalledPlugin {
   homepage?: string
 }
 
+function cachedResource<T>(load: () => Promise<T>) {
+  let value: T | undefined
+  let inFlight: Promise<T> | undefined
+  let version = 0
+  const fetch = () => {
+    if (!inFlight) {
+      const current = version
+      const request = load()
+        .then((next) => {
+          if (current === version) value = next
+          return next
+        })
+        .finally(() => {
+          if (inFlight === request) inFlight = undefined
+        })
+      inFlight = request
+    }
+    return inFlight
+  }
+  return {
+    get: () => value,
+    fetch,
+    prefetch: () => { void fetch().catch(() => {}) },
+    set: (next: T) => { version += 1; inFlight = undefined; value = next; return next },
+    invalidate: () => { version += 1; inFlight = undefined },
+  }
+}
+
 export interface PluginCatalog {
   marketplaces: MarketplaceInfo[]
   installed: InstalledPlugin[]
   available: MarketplacePlugin[]
 }
 
-export const fetchPlugins = () => apiFetch<PluginCatalog>("/api/plugins", undefined, "Could not load plugins")
+const pluginsResource = cachedResource(() => apiFetch<PluginCatalog>("/api/plugins", undefined, "Could not load plugins"))
+export const getCachedPlugins = pluginsResource.get
+export const fetchPlugins = pluginsResource.fetch
+export const prefetchPlugins = pluginsResource.prefetch
 
 export type PluginAction = "marketplace-add" | "marketplace-remove" | "marketplace-update" | "install" | "uninstall" | "enable" | "disable"
 
 // Throws with the CLI's message when the command fails.
 export const runPluginAction = async (action: PluginAction, target?: string, sparse?: string, scope?: string): Promise<void> => {
   await apiFetch("/api/plugins", jsonInit({ action, target, sparse, scope }))
+  pluginsResource.invalidate()
 }
 
 export interface SkillsState {
@@ -195,11 +227,17 @@ export interface SkillsState {
   userSkills: { name: string; description: string }[]
 }
 
-export const fetchSkillsState = () => apiFetch<SkillsState>("/api/skills", undefined, "Could not load skills")
+const skillsResource = cachedResource(() => apiFetch<SkillsState>("/api/skills", undefined, "Could not load skills"))
+export const getCachedSkillsState = skillsResource.get
+export const fetchSkillsState = skillsResource.fetch
+export const prefetchSkillsState = skillsResource.prefetch
 
 // Resolves with the response body, or throws with the bridge's message.
 export const runSkillAction = (action: "mode" | "read" | "reveal" | "uninstall", name: string, mode?: "on" | "off") =>
-  apiFetch<{ content?: string }>("/api/skills", jsonInit({ action, name, mode }))
+  apiFetch<{ content?: string }>("/api/skills", jsonInit({ action, name, mode })).then((result) => {
+    if (action !== "read" && action !== "reveal") skillsResource.invalidate()
+    return result
+  })
 
 // The project's coordinator chat, named on first use.
 export async function openCoordinator(cwd: string): Promise<string> {
@@ -321,42 +359,18 @@ export interface PersonalActivity {
   outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent"
 }
 
-export const fetchPersonalActivity = () => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity")
+const personalActivityResource = cachedResource(() => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity"))
+export const getCachedPersonalActivity = personalActivityResource.get
+export const fetchPersonalActivity = personalActivityResource.fetch
 export const PROACTIVE_TASK_ID = "personal-proactive-check-in"
-let cachedSchedules: ScheduledTask[] | undefined
-let schedulesInFlight: Promise<ScheduledTask[]> | undefined
-let schedulesVersion = 0
-
-export const getCachedSchedules = () => cachedSchedules
-
-export const fetchSchedules = () => {
-  if (!schedulesInFlight) {
-    const version = schedulesVersion
-    const request = apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks")
-      .then((list) => {
-        if (version === schedulesVersion) cachedSchedules = list
-        return list
-      })
-      .finally(() => {
-        if (schedulesInFlight === request) schedulesInFlight = undefined
-      })
-    schedulesInFlight = request
-  }
-  return schedulesInFlight
-}
-
-export const prefetchSchedules = () => {
-  void fetchSchedules().catch(() => {})
-}
+const schedulesResource = cachedResource(() => apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks"))
+export const getCachedSchedules = schedulesResource.get
+export const fetchSchedules = schedulesResource.fetch
+export const prefetchSchedules = schedulesResource.prefetch
 
 // Resolves to the updated list, or throws with the bridge's message.
 export const scheduleAction = (request: ScheduleRequest) =>
-  apiFetch<ScheduledTask[]>("/api/schedule", jsonInit(request)).then((list) => {
-    schedulesVersion += 1
-    schedulesInFlight = undefined
-    cachedSchedules = list
-    return list
-  })
+  apiFetch<ScheduledTask[]>("/api/schedule", jsonInit(request)).then(schedulesResource.set)
 
 // Starts a task: a run of a scheduled task now, or a chat in which Claude sets one up from the request.
 // Resolves to the new task's folder and id.
@@ -435,10 +449,18 @@ export interface QuietHoursState {
   endsAt?: number
 }
 
-export const fetchPersonalConnectors = () => apiFetch<PersonalConnectorsState>("/api/personal/connectors", undefined, "Could not load connectors")
-export const updatePersonalConnectors = (request: PersonalConnectorsRequest) => apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request))
+const personalConnectorsResource = cachedResource(() => apiFetch<PersonalConnectorsState>("/api/personal/connectors", undefined, "Could not load connectors"))
+export const getCachedPersonalConnectors = personalConnectorsResource.get
+export const fetchPersonalConnectors = personalConnectorsResource.fetch
+export const prefetchPersonalConnectors = personalConnectorsResource.prefetch
+export const updatePersonalConnectors = (request: PersonalConnectorsRequest) =>
+  apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request)).then(personalConnectorsResource.set)
 export const fetchPersonalUpdates = (limit = 200) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
 export const markPersonalUpdatesSeen = (at?: number) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "mark-seen", ...(at !== undefined && { at }) }))
 export const answerPersonalUpdate = (id: string, choice: string) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "answer", id, choice }), "Could not send your choice")
-export const fetchQuietHours = () => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours")
-export const updateQuietHours = (patch: Partial<Pick<QuietHoursState, "enabled" | "start" | "end">>) => apiFetch<QuietHoursState>("/api/personal/quiet-hours", jsonInit(patch))
+const quietHoursResource = cachedResource(() => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours"))
+export const getCachedQuietHours = quietHoursResource.get
+export const fetchQuietHours = quietHoursResource.fetch
+export const prefetchQuietHours = quietHoursResource.prefetch
+export const updateQuietHours = (patch: Partial<Pick<QuietHoursState, "enabled" | "start" | "end">>) =>
+  apiFetch<QuietHoursState>("/api/personal/quiet-hours", jsonInit(patch)).then(quietHoursResource.set)

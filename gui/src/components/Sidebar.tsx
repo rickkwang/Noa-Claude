@@ -17,7 +17,7 @@ import { useSessionHoverCard } from "./SessionHoverCard"
 import { Collapsible } from "./Collapsible"
 import { loadEditors, revealLabel, type Editor } from "./FileMenu"
 import { prefetchSessionHistory } from "../agent/historyCache"
-import { prefetchSchedules, projectSessions, type ProjectInfo, type SessionSummary } from "../api"
+import { prefetchPersonalConnectors, prefetchPlugins, prefetchQuietHours, prefetchSchedules, prefetchSkillsState, projectSessions, type ProjectInfo, type SessionSummary } from "../api"
 import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
@@ -635,6 +635,8 @@ function SidebarView({
             data-customize-nav
             data-sidebar-nav-row
             aria-current={customizeOpen ? "page" : undefined}
+            onPointerEnter={() => { prefetchPlugins(); prefetchSkillsState() }}
+            onFocus={() => { prefetchPlugins(); prefetchSkillsState() }}
             onClick={onCustomize}
             className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${customizeOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
           >
@@ -1036,6 +1038,8 @@ function SidebarView({
       <div className="flex shrink-0 items-center gap-1 border-t-[0.5px] border-[var(--panel-divider)] px-2 py-1.5" style={noDragRegion}>
         <button
           type="button"
+          onPointerEnter={() => { prefetchSchedules(); prefetchPersonalConnectors(); prefetchQuietHours() }}
+          onFocus={() => { prefetchSchedules(); prefetchPersonalConnectors(); prefetchQuietHours() }}
           onClick={onSettings}
           data-sidebar-settings-row
           className="noa-sidebar-tree-item noa-sidebar-hover-surface-subtle flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary,#2D2D2B)]"

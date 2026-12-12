@@ -65,22 +65,57 @@ function failure(result: { stderr: string; stdout: string; timedOut: boolean }):
   return (result.stderr || result.stdout).trim().split("\n").filter((line) => line.trim()).slice(-3).join("\n") || "Command failed."
 }
 
+export type PluginCatalogData = { marketplaces: unknown[]; installed: unknown[]; available: unknown[] }
+
+const PLUGINS_TTL_MS = 60_000
+let pluginsCache: { root: string; value: PluginCatalogData; expiresAt: number } | undefined
+let pluginsInFlight: { root: string; promise: Promise<PluginCatalogData> } | undefined
+let pluginsVersion = 0
+
+function invalidatePluginsCache() {
+  pluginsVersion += 1
+  pluginsCache = undefined
+  pluginsInFlight = undefined
+}
+
+async function fetchPluginCatalog(root: string): Promise<PluginCatalogData> {
+  if (pluginsInFlight && pluginsInFlight.root === root) return pluginsInFlight.promise
+  const version = pluginsVersion
+  const promise = (async () => {
+    const [markets, plugins] = await Promise.all([
+      runPlugin(root, ["marketplace", "list", "--json"]),
+      runPlugin(root, ["list", "--json", "--available"]),
+    ])
+    if (!markets.ok) throw new Error(failure(markets))
+    if (!plugins.ok) throw new Error(failure(plugins))
+    const parsedMarkets = parseJson(markets.stdout) as unknown[] | null
+    const parsed = parseJson(plugins.stdout) as { installed?: unknown[]; available?: unknown[] } | null
+    if (!Array.isArray(parsedMarkets) || !parsed) throw new Error("The plugin command returned unreadable output.")
+    const value: PluginCatalogData = {
+      marketplaces: parsedMarkets,
+      installed: await Promise.all((parsed.installed ?? []).map(withManifest)),
+      available: parsed.available ?? [],
+    }
+    if (version === pluginsVersion) {
+      pluginsCache = { root, value, expiresAt: Date.now() + PLUGINS_TTL_MS }
+    }
+    return value
+  })().finally(() => {
+    if (pluginsInFlight?.promise === promise) pluginsInFlight = undefined
+  })
+  pluginsInFlight = { root, promise }
+  return promise
+}
+
 // Throws when the CLI fails, so the page shows a retryable error instead of an empty catalog.
-export async function listPlugins(root: string): Promise<{ marketplaces: unknown[]; installed: unknown[]; available: unknown[] }> {
-  const [markets, plugins] = await Promise.all([
-    runPlugin(root, ["marketplace", "list", "--json"]),
-    runPlugin(root, ["list", "--json", "--available"]),
-  ])
-  if (!markets.ok) throw new Error(failure(markets))
-  if (!plugins.ok) throw new Error(failure(plugins))
-  const parsedMarkets = parseJson(markets.stdout) as unknown[] | null
-  const parsed = parseJson(plugins.stdout) as { installed?: unknown[]; available?: unknown[] } | null
-  if (!Array.isArray(parsedMarkets) || !parsed) throw new Error("The plugin command returned unreadable output.")
-  return {
-    marketplaces: parsedMarkets,
-    installed: await Promise.all((parsed.installed ?? []).map(withManifest)),
-    available: parsed.available ?? [],
+export async function listPlugins(root: string): Promise<PluginCatalogData> {
+  if (pluginsCache && pluginsCache.root === root) {
+    if (Date.now() < pluginsCache.expiresAt) return pluginsCache.value
+    // Return stale catalog immediately and revalidate in the background so Customize never blocks on two CLI spawns.
+    void fetchPluginCatalog(root).catch(() => {})
+    return pluginsCache.value
   }
+  return fetchPluginCatalog(root)
 }
 
 export async function pluginAction(root: string, body: unknown): Promise<{ status: number; body: unknown }> {
@@ -113,5 +148,6 @@ export async function pluginAction(root: string, body: unknown): Promise<{ statu
 
   const result = await runPlugin(root, args)
   if (!result.ok) return { status: 400, body: { error: failure(result) } }
+  invalidatePluginsCache()
   return { status: 200, body: { ok: true } }
 }

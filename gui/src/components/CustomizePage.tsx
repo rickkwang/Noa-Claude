@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import type { AgentState } from "../agent/reducer"
-import { fetchPlugins, fetchSkillsState, runPluginAction, runSkillAction, type SkillsState, type PluginAction, type PluginCatalog } from "../api"
+import { fetchPlugins, fetchSkillsState, getCachedPlugins, getCachedSkillsState, runPluginAction, runSkillAction, type SkillsState, type PluginAction, type PluginCatalog } from "../api"
 import { ArrowUpDown, Check, ChevronDown, ChevronLeft, Download, PixelIcon, Plug, Plus, Search, Trash2, X } from "../lib/icons"
 import { useFlash } from "../hooks/useActionFeedback"
 import { useConfirm } from "./ConfirmDialog"
@@ -41,9 +41,11 @@ function skillBody(markdown: string): string {
   return markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim()
 }
 
+const EMPTY_SKILLS: SkillsState = { modes: {}, userSkills: [] }
+
 export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, mcpLocked, onChangeMcp, onReloadCommands, onOpenMcp, onTrySkill }: { skills: SkillCommand[]; mcpServers?: AgentState["mcpServers"]; mcpAction?: AgentState["mcpAction"]; mcpLocked: boolean; onChangeMcp: (name: string, enabled?: boolean) => void; onReloadCommands: () => void; onOpenMcp: () => void; onTrySkill: (name: string) => void }) {
   const { confirm, dialog } = useConfirm()
-  const [catalog, setCatalog] = useState<PluginCatalog>()
+  const [catalog, setCatalog] = useState<PluginCatalog | undefined>(() => getCachedPlugins())
   const [loadError, setLoadError] = useState<string>()
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
@@ -59,7 +61,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
   const [adding, setAdding] = useState(false)
   // Enabled flags the user just flipped, shown until the CLI confirms them.
   const [pendingEnabled, setPendingEnabled] = useState<Record<string, boolean>>({})
-  const [skillsState, setSkillsState] = useState<SkillsState>({ modes: {}, userSkills: [] })
+  const [skillsState, setSkillsState] = useState<SkillsState>(() => getCachedSkillsState() ?? EMPTY_SKILLS)
   const [skillName, setSkillName] = useState<string>()
   const [skillText, setSkillText] = useState<string>()
   const [skillMenu, setSkillMenu] = useState(false)
@@ -82,27 +84,29 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     return () => observer.disconnect()
   }, [tab, browsing, detail])
 
-  const load = () => fetchPlugins().then((next) => { setCatalog(next); setLoadError(undefined) }, (e: Error) => setLoadError(e.message))
+  const load = () => fetchPlugins().then((next) => { setCatalog((prev) => prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next); setLoadError(undefined) }, (e: Error) => setLoadError(e.message))
   useEffect(() => { void load() }, [])
-  const loadSkills = () => fetchSkillsState().then(setSkillsState, () => {})
+  const loadSkills = () => fetchSkillsState().then((next) => setSkillsState((prev) => JSON.stringify(prev) === JSON.stringify(next) ? prev : next), () => {})
   useEffect(() => { void loadSkills() }, [])
-  const removable = skillsState.userSkills.map((skill) => skill.name)
-  // A skill that is switched off disappears from the CLI's command list, so the user's own ones are added back.
-  const known = new Set(promptCommands.map((command) => command.name))
-  const merged: SkillCommand[] = [
-    ...promptCommands.filter((command) => !command.hidden),
-    ...skillsState.userSkills.filter((skill) => !known.has(skill.name)).map((skill): SkillCommand => ({ name: skill.name, description: skill.description, argumentHint: "", type: "prompt", source: "userSettings" })),
-  ]
+  const removable = useMemo(() => new Set(skillsState.userSkills.map((skill) => skill.name)), [skillsState.userSkills])
   // Switching a skill off moves it from the command list to the appended ones; keeping each skill at the
   // place it was first shown stops the row from jumping to the bottom.
   const skillOrder = useRef(new Map<string, number>())
-  for (const command of merged) if (!skillOrder.current.has(command.name)) skillOrder.current.set(command.name, skillOrder.current.size)
-  const skills = [...merged].sort((a, b) => skillOrder.current.get(a.name)! - skillOrder.current.get(b.name)!)
+  const skills = useMemo(() => {
+    // A skill that is switched off disappears from the CLI's command list, so the user's own ones are added back.
+    const known = new Set(promptCommands.map((command) => command.name))
+    const merged: SkillCommand[] = [
+      ...promptCommands.filter((command) => !command.hidden),
+      ...skillsState.userSkills.filter((skill) => !known.has(skill.name)).map((skill): SkillCommand => ({ name: skill.name, description: skill.description, argumentHint: "", type: "prompt", source: "userSettings" })),
+    ]
+    for (const command of merged) if (!skillOrder.current.has(command.name)) skillOrder.current.set(command.name, skillOrder.current.size)
+    return [...merged].sort((a, b) => skillOrder.current.get(a.name)! - skillOrder.current.get(b.name)!)
+  }, [promptCommands, skillsState.userSkills])
   const skillOff = (name: string) => skillsState.modes[name] === "off"
   // A switched-off skill is only recoverable here when it is listed from the user's own folder.
-  const switchable = (command: SkillCommand) => !SYSTEM_SKILL_SOURCES.has(command.source ?? "") && removable.includes(command.name)
+  const switchable = (command: SkillCommand) => !SYSTEM_SKILL_SOURCES.has(command.source ?? "") && removable.has(command.name)
   const currentSkill = skills.find((command) => command.name === skillName)
-  const ownsSkill = skillName !== undefined && removable.includes(skillName)
+  const ownsSkill = skillName !== undefined && removable.has(skillName)
 
   useEffect(() => {
     setSkillText(undefined)
@@ -183,12 +187,12 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
   }
 
   const available = catalog?.available ?? []
-  const byId = new Map(available.map((plugin) => [plugin.pluginId, plugin]))
-  const installed = (catalog?.installed ?? []).map((plugin) => {
+  const byId = useMemo(() => new Map(available.map((plugin) => [plugin.pluginId, plugin])), [available])
+  const installed = useMemo(() => (catalog?.installed ?? []).map((plugin) => {
     const [name = plugin.id, marketplace] = plugin.id.split("@")
     return { ...plugin, name, marketplace, enabled: pendingEnabled[plugin.id] ?? plugin.enabled, description: plugin.description ?? byId.get(plugin.id)?.description }
-  })
-  const installedById = new Map(installed.map((plugin) => [plugin.id, plugin]))
+  }), [byId, catalog?.installed, pendingEnabled])
+  const installedById = useMemo(() => new Map(installed.map((plugin) => [plugin.id, plugin])), [installed])
   const needle = filter.trim().toLowerCase()
   const match = (text: string) => !needle || text.toLowerCase().includes(needle)
   const marketplaces = (catalog?.marketplaces ?? []).filter((market) => match(market.name))
@@ -338,7 +342,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     body = list.length ? grid(list.map((command) => {
       const description = command.rawDescription ?? command.description
       const off = skillOff(command.name)
-      const own = removable.includes(command.name)
+      const own = removable.has(command.name)
       const menuOpen = rowMenu === command.name
       const sourceLabel = command.source ? (SKILL_SOURCE_LABELS[command.source] ?? sourceLabels[command.source] ?? command.source) : ""
       return (
@@ -556,7 +560,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
               <span className={`${tileClass} rounded-full`}><CubeIcon /></span>
               <span className="relative flex items-center gap-1">
                 {switchable(currentSkill) && <Toggle checked={!skillOff(currentSkill.name)} label={skillOff(currentSkill.name) ? "Enable skill" : "Disable skill"} onChange={(enabled) => void setSkillMode(currentSkill.name, enabled)} />}
-                {removable.includes(currentSkill.name) && (
+                {removable.has(currentSkill.name) && (
                   <>
                     <button type="button" aria-label="Skill actions" aria-haspopup="menu" className={iconButton} onClick={() => setSkillMenu((value) => !value)}>
                       <span aria-hidden="true" className="px-0.5 text-body leading-none">•••</span>
@@ -587,7 +591,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
               </div>
             )}
             <div className="mt-1 flex items-center justify-between">
-              {removable.includes(currentSkill.name) ? (
+              {removable.has(currentSkill.name) ? (
                 <button type="button" className="h-8 rounded-[10px] bg-[color-mix(in_srgb,#C24444_12%,transparent)] px-3.5 text-body text-[#C24444] hover:bg-[color-mix(in_srgb,#C24444_18%,transparent)]" onClick={() => void uninstallSkill(currentSkill.name)}>Uninstall</button>
               ) : <span />}
               <button type="button" className={primaryButton} disabled={skillOff(currentSkill.name)} onClick={() => onTrySkill(currentSkill.name)}>Try now</button>
