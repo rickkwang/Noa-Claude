@@ -2403,7 +2403,7 @@ function PacedMarkdown({ text, streaming, fresh, streamKey }: { text: string; st
         const cushion = Math.min(REVEAL_MAX_LAG_MS, Math.max(REVEAL_MIN_CUSHION_MS, Math.max(p.maxGap, now - p.lastArrival) * 1.2))
         desired = Math.min(REVEAL_MAX_CPS, Math.max(REVEAL_MIN_CPS, backlog * 1000 / REVEAL_MAX_LAG_MS, Math.min(average, backlog * 1000 / cushion)))
       } else {
-        if (!p.flush) p.flush = Math.max(p.rate, backlog * 1000 / REVEAL_FLUSH_MS)
+        if (!p.flush) p.flush = Math.max(REVEAL_MIN_CPS, p.rate, backlog * 1000 / REVEAL_FLUSH_MS)
         desired = p.flush
       }
       p.rate += (desired - p.rate) * Math.min(1, dt / REVEAL_RATE_SMOOTH_MS)

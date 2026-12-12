@@ -94,7 +94,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       localStorage.setItem(`noa-agent.modelPreview:${cwd ?? ""}`, JSON.stringify({ models: state.models, model: state.model, effort: state.effort, permissionMode: state.permissionMode }))
     } catch {}
   }, [persistPreview, cwd, state.connection, state.models, state.model, state.effort, state.permissionMode])
-  const sessionToken = `${sessionKey}\0${cwd ?? ""}\0${resume ?? ""}\0${followEnded}`
+  const sessionToken = `${sessionKey}\0${cwd ?? ""}\0${resume ?? ""}\0${runtimeId}\0${followEnded}`
   const [renderedToken, setRenderedToken] = useState(sessionToken)
   if (renderedToken !== sessionToken) {
     setRenderedToken(sessionToken)
@@ -114,7 +114,6 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     if (!cwd || !id || state.turns.length === 0) return
     writeCachedHistory(cwd, id, { turns: state.turns, historyBefore: state.historyBefore, tasks: state.tasks })
   }, [sessionToken, cwd, resume, state.sessionId, state.turns, state.historyBefore, state.tasks])
-  const ownerRef = useRef(runtimeId)
   const defaultModeRef = useRef(defaultPermissionMode)
   defaultModeRef.current = defaultPermissionMode
   const socketRef = useRef<WebSocket | null>(null)
@@ -218,7 +217,6 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   }), [write])
 
   useEffect(() => {
-    ownerRef.current = runtimeId
     modelPreviewCwdRef.current = cwd
     syncedTokenRef.current = sessionToken
     queuedSelection.current = {}
@@ -824,7 +822,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   }, [control])
   const closeAuthentication = useCallback(() => dispatch({ type: "auth-close" }), [])
 
-  return { state: ownerRef.current === runtimeId ? state : initialState, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
+  return { state: renderedToken === sessionToken ? state : initialState, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
 }
 
 export function parseAuthorizationCode(raw: string): { authorizationCode: string; state: string } | undefined {
