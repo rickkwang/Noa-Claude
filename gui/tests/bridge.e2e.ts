@@ -718,7 +718,7 @@ try {
   const pad = (n: number) => String(n).padStart(2, "0")
   const past = new Date(Date.now() - 60_000)
   const at = `${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}T${pad(past.getHours())}:${pad(past.getMinutes())}`
-  const onceTasks = await scheduleAction({ action: "create", name: "Once fixture", prompt: "GUI_ONCE_RUN", cwd: personal.cwd, frequency: { kind: "once", at } })
+  const onceTasks = await scheduleAction({ action: "create", name: "Once fixture", prompt: "GUI_ONCE_RUN", cwd: personal.cwd, frequency: { kind: "once", at }, runIfPast: true })
   const onceId = onceTasks.find((task: any) => task.name === "Once fixture").id
   const onceTask = async () => (await (await fetch(`${base}/api/schedule`)).json() as any[]).find(task => task.id === onceId)
   await wait(async () => (await onceTask()).runs?.[0]?.state === "succeeded", "a due one-time task fires on the next tick", 45000)

@@ -44,7 +44,11 @@ function tomorrowAtNine(): string {
 // What the frequency means in practice, shown under the schedule while editing.
 function schedulePreview(draft: Draft): string {
   if (draft.kind === "manual") return "Runs only when you choose Run now."
-  if (draft.kind === "once") return Number.isNaN(Date.parse(draft.at)) ? "Choose a date and time." : `Runs ${nextLabel(Date.parse(draft.at))}, then turns off.`
+  if (draft.kind === "once") {
+    const at = Date.parse(draft.at)
+    if (Number.isNaN(at)) return "Choose a date and time."
+    return at <= Date.now() ? "This time has passed. Choose a future time or confirm a run when enabling this task." : `Runs ${nextLabel(at)}, then turns off.`
+  }
   if (draft.kind === "mail") return "Checks every 2 minutes while Mail is open and Mail reading is on in Connectors. Runs once per new unread message whose sender or subject contains this text; leave it empty for any new mail."
   if (draft.kind === "hourly") return "Runs at the start of every hour."
   if (draft.kind === "cron") return "Five fields: minute, hour, day of month, month, day of week. Uses this computer’s time zone."
@@ -72,7 +76,7 @@ export function nextLabel(ms: number): string {
   const when = new Date(ms)
   const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
   const days = Math.round((new Date(when).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000)
-  return days <= 0 ? `today at ${time}` : days === 1 ? `tomorrow at ${time}` : `${when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${time}`
+  return days === 0 ? `today at ${time}` : days === 1 ? `tomorrow at ${time}` : `${when.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })} at ${time}`
 }
 
 const RUN_LABELS: Record<ScheduleRun["state"], string> = {
@@ -180,10 +184,25 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const remove = async (task: ScheduledTask) => {
     if (await confirm({ title: `Delete “${task.name}”?`, description: "Tasks this scheduled task already started are kept.", confirmLabel: "Delete", danger: true })) await mutate(scheduleAction({ action: "delete", id: task.id }))
   }
+  const confirmPast = (at: string) => confirm({
+    title: "Run this task now?",
+    description: `${new Date(at).toLocaleString()} has passed. Noa will run the task at the next check, then turn it off.`,
+    confirmLabel: "Run once",
+  })
+  const toggle = async (task: ScheduledTask, enabled: boolean) => {
+    const f = task.frequency
+    const runIfPast = enabled && f.kind === "once" && Date.parse(f.at) <= Date.now()
+    if (runIfPast && !await confirmPast(f.at)) return
+    await mutate(scheduleAction({ action: "update", id: task.id, enabled, runIfPast }))
+  }
   const save = async () => {
     if (!draft) return
+    const previous = tasks?.find(task => task.id === draft.id)
+    const runIfPast = draft.kind === "once" && Date.parse(draft.at) <= Date.now() && previous?.enabled !== false
+      && (previous?.frequency.kind !== "once" || previous.frequency.at !== draft.at)
+    if (runIfPast && !await confirmPast(draft.at)) return
     setSaving(true)
-    const ok = await mutate(scheduleAction({ action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode, model: draft.model.trim() || undefined }))
+    const ok = await mutate(scheduleAction({ runIfPast, action: draft.id ? "update" : "create", id: draft.id, name: draft.name, prompt: draft.prompt, cwd: draft.cwd, frequency: toFrequency(draft), mode: draft.mode, model: draft.model.trim() || undefined }))
     setSaving(false)
     if (ok) setDraft(undefined)
   }
@@ -279,6 +298,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           <button type="button" className={`${primaryButton} !bg-transparent !text-[var(--text-primary)] border-[var(--border-default)]`} onClick={() => { setDraft(undefined); setError(undefined) }}>Cancel</button>
           <button type="button" className={primaryButton} disabled={saving || !draft.prompt.trim() || !draft.cwd} onClick={save}>{draft.id ? "Save" : "Create"}</button>
         </div>
+        {dialog}
       </>
     )
   }
@@ -331,7 +351,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                   description={
                     <>
                       {task.summary} · {projectName(task.cwd)}
-                      {task.enabled && task.nextRunAt ? ` · next ${nextLabel(task.nextRunAt)}` : task.frequency.kind !== "manual" && !task.enabled ? " · off" : ""}
+                      {task.enabled && task.nextRunAt ? ` · next ${nextLabel(task.nextRunAt)}` : task.enabled && task.frequency.kind === "cron" ? " · No possible run date. Edit the schedule." : task.frequency.kind !== "manual" && !task.enabled ? " · off" : ""}
                       {task.lastError && task.lastError !== latest?.error && <span className="text-[var(--text-danger)]"> · {task.lastError}</span>}
                       {latest && (
                         <>
@@ -364,7 +384,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                   }
                 >
                   <div className="flex items-center gap-2">
-                    {task.frequency.kind !== "manual" && <Toggle checked={task.enabled} label={`${task.enabled ? "Turn off" : "Turn on"} ${task.name}`} onChange={(enabled) => mutate(scheduleAction({ action: "update", id: task.id, enabled }))} />}
+                    {task.frequency.kind !== "manual" && <Toggle checked={task.enabled} label={`${task.enabled ? "Turn off" : "Turn on"} ${task.name}`} onChange={(enabled) => toggle(task, enabled)} />}
                     <button
                       type="button"
                       aria-label={`Actions for ${task.name}`}

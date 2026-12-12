@@ -55,6 +55,8 @@ if (environment.CLAUDECODE) for (const key of Object.keys(environment)) {
   if (key.startsWith('ANTHROPIC_') || key.startsWith('CLAUDE_CODE_') || key === 'CLAUDECODE' || key === 'CLAUDE_EFFORT') delete environment[key]
 }
 environment.NOA_GUI_DEV = '0'
+// Each phase closes the last window and waits for the shell to exit.
+environment.NOA_DISABLE_TRAY = '1'
 environment.CLAUDE_CONFIG_DIR = join(temporary, 'config')
 environment.DISABLE_UPDATES = '1'
 const same = (a: any, b: any) => ['x', 'y', 'width', 'height'].every(key => a?.[key] === b?.[key])

@@ -448,7 +448,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     ) : (
                       orderedSchedules.map((task) => {
                         const latest = latestScheduleRun(task)
-                        const scheduleWhen = task.enabled && task.nextRunAt ? `next ${nextLabel(task.nextRunAt)}` : task.enabled ? task.summary : "Paused"
+                        const scheduleWhen = task.enabled && task.nextRunAt ? `next ${nextLabel(task.nextRunAt)}` : task.enabled && task.frequency.kind === "cron" ? "No possible run date" : task.enabled ? task.summary : "Paused"
                         const detail = task.lastError
                           ?? (latest && (isScheduleRunActive(latest) || latest.state === "failed")
                             ? scheduleRunLabel(latest)

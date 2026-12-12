@@ -151,7 +151,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const customizeOpen = page !== undefined
   const [settingsSignIn, setSettingsSignIn] = useState(false)
   const readingWidth = settings.appearance.maxWidth
-  // Startup and reload always open a fresh session in the saved workspace; past sessions stay in the sidebar.
+  // Never auto-resume a saved conversation. Keep the identity of an unsent draft on reload.
   const [session, setSession] = useState<{ cwd: string; resume?: string; runtimeId: string; key: number }>(() => {
     const params = new URLSearchParams(window.location.search)
     const queryCwd = params.get("cwd")
@@ -159,7 +159,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     try {
       const saved = JSON.parse(localStorage.getItem("noa-agent.current") ?? "null")
       if (saved?.cwd && (!queryCwd || saved.cwd === cwd)) {
-        return { cwd: saved.cwd, resume: queryResume, runtimeId: crypto.randomUUID(), key: 0 }
+        const restoreDraft = !queryResume && !saved.resume && typeof saved.runtimeId === "string"
+        return { cwd: saved.cwd, resume: queryResume, runtimeId: restoreDraft ? saved.runtimeId : crypto.randomUUID(), key: 0 }
       }
     } catch {}
     return { cwd, resume: queryResume, runtimeId: crypto.randomUUID(), key: 0 }
@@ -170,7 +171,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       return localStorage.getItem("noa-agent.appMode") === "personal" ? "personal" : "coding"
     } catch { return "coding" }
   })
-  const lastModeSessionRef = useRef<Record<AppMode, { cwd: string; id?: string } | undefined>>({ coding: undefined, personal: undefined })
+  const lastModeSessionRef = useRef<Record<AppMode, { cwd: string; id?: string; runtimeId: string } | undefined>>({ coding: undefined, personal: undefined })
   const personalProject = useMemo(() => projects.find((project) => project.kind === "personal"), [projects])
   const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
   const appMode = personalProject ? (session.cwd === personalProject.path ? "personal" : "coding") : startupMode
@@ -517,7 +518,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       await worktreeRequest(worktree, { action: "remove" }).catch(() => undefined)
     }
   }
-  const newSession = (dir?: string) => {
+  const newSession = (dir?: string, runtimeId: string = crypto.randomUUID()) => {
     startupAlignedRef.current = true
     clearPaneSideOpen(activeId)
     setQuote(undefined)
@@ -525,7 +526,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setEditDraft(undefined)
     setQueueEditId(undefined)
     resetSessionTracking()
-    const runtimeId = crypto.randomUUID()
     pushHistory({ cwd: dir ?? session.cwd, runtimeId })
     setSession((s) => ({ cwd: dir ?? s.cwd, resume: undefined, runtimeId, key: s.key + 1 }))
   }
@@ -1882,7 +1882,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         appMode={appMode}
         onAppMode={(next) => {
           if (next === appMode || !personalProject) return
-          lastModeSessionRef.current[appMode] = { cwd: session.cwd, id: activeId }
+          lastModeSessionRef.current[appMode] = { cwd: session.cwd, id: activeId, runtimeId: session.runtimeId }
           setPage(undefined)
           const saved = lastModeSessionRef.current[next]
           if (next === "personal") {
@@ -1890,13 +1890,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             if (saved && saved.cwd === targetCwd && saved.id) {
               selectSession(saved.cwd, saved.id)
             } else {
-              newSession(targetCwd)
+              newSession(targetCwd, saved?.cwd === targetCwd ? saved.runtimeId : undefined)
             }
           } else {
             const fallbackCwd = regularProjects[0]?.path ?? (cwd !== personalProject.path ? cwd : undefined)
             if (saved && saved.cwd !== personalProject.path) {
               if (saved.id) selectSession(saved.cwd, saved.id)
-              else newSession(saved.cwd)
+              else newSession(saved.cwd, saved.runtimeId)
             } else if (fallbackCwd) {
               newSession(fallbackCwd)
             }
@@ -2287,7 +2287,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   followUpMode={settings.composer.followUpMode}
                   showFullAccess={settings.composer.showFullAccess}
                   systemCaret={settings.composer.systemCaret}
-                  mascot={appMode === "personal" ? "none" : settings.composer.mascot}
+                  mascot={appMode === "personal" || state.connection === "closed" || state.permissions.length || state.elicitations.length ? "none" : settings.composer.mascot}
                   greeting={greeting}
                   connection={forkPending ? "connecting" : state.connection}
                   forking={forkPending}

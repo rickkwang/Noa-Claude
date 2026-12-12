@@ -257,7 +257,17 @@ async function startBridge() {
     throw new Error('The UI is not built. Run `bun run build` in gui/ first.')
   }
   // Browser storage includes the port in its origin; keep the desktop address stable.
-  const port = await freePort(DEV ? 0 : 18787)
+  // A previous shell may have crashed just before the bridge checked its owner.
+  let port
+  for (let attempt = 0; ; attempt++) {
+    try {
+      port = await freePort(DEV ? 0 : 18787)
+      break
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE' || DEV || attempt >= 10) throw error
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
   // A packaged app ships the bridge bundled into one file (scripts/prepare-desktop-runtime.mjs).
   bridge = spawn(findBun(), [...(DEV ? ['--hot'] : []), 'run', app.isPackaged ? 'server/main.js' : 'server/main.ts'], {
     cwd: GUI_DIR,
@@ -267,6 +277,7 @@ async function startBridge() {
       ...process.env,
       NOA_GUI_PORT: String(port),
       NOA_GUI_TOKEN_STDIN: '1',
+      NOA_GUI_OWNER_PID: String(process.pid),
       ...(app.isPackaged ? {
         NOA_GUI_DEFAULT_CWD: app.getPath('home'),
         NOA_MAC_HELPER_PATH: path.join(process.resourcesPath, 'mac-helper', 'noa-mac-helper'),

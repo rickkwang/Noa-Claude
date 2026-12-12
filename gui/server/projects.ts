@@ -2,10 +2,11 @@
 // The first run seeds the list from the working directories recorded in existing transcripts.
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs"
 import { basename, isAbsolute, join, resolve, sep } from "node:path"
-import { configHome } from "./sessions"
+import { canonicalCwd, configHome } from "./sessions"
 import { personalDir, personalProjectInfo } from "./personal"
 
 export interface ProjectInfo {
+  canonicalPath?: string
   path: string
   name: string
   sources: string[]
@@ -142,6 +143,7 @@ export function listProjects(defaultCwd: string): ProjectInfo[] {
     .filter((project) => resolve(project.path) !== personal.path)
     .map((project) => ({
       path: project.path,
+      canonicalPath: canonicalCwd(project.path),
       name: project.name ?? basename(project.path),
       sources: sourcesFor(project),
       missing: !isDirectory(project.path),
@@ -167,6 +169,11 @@ export function addProject(defaultCwd: string, raw: string, rawName?: string, ra
   if (name && name.length > 120) return "Use a project name up to 120 characters."
   const projects = readStore(defaultCwd)
   const existing = projects.find((project) => project.path === path)
+  if (!existing) {
+    const canonical = canonicalCwd(path)
+    const alias = projects.find(project => canonicalCwd(project.path) === canonical)
+    if (alias) return `This folder is already listed as ${alias.name ?? alias.path}.`
+  }
   if (existing) {
     const updated = {
       ...existing,

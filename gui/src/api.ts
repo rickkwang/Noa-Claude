@@ -51,11 +51,23 @@ export interface SessionSummary {
 }
 
 export interface ProjectInfo {
+  canonicalPath?: string
   path: string
   name: string
   sources: string[]
   missing: boolean
   kind?: "personal" | "project"
+}
+
+// Legacy project lists can contain several display paths for one transcript directory.
+export function projectSessions(projects: ProjectInfo[], sessions: Record<string, SessionSummary[]>) {
+  const seen = new Set<string>()
+  return projects.flatMap(project => (sessions[project.path] ?? []).flatMap(session => {
+    const key = `${project.canonicalPath ?? project.path}\0${session.id}`
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [{ project, session }]
+  }))
 }
 
 export function fetchSessions(cwd: string | undefined, signal?: AbortSignal): Promise<SessionSummary[]> {
@@ -293,8 +305,8 @@ export interface ScheduledTask {
 }
 
 export type ScheduleRequest =
-  | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string }
-  | { action: "update"; id: string; enabled: boolean }
+  | { action: "create" | "update"; id?: string; name: string; prompt: string; cwd: string; frequency: ScheduleFrequency; mode: string; model?: string; runIfPast?: boolean }
+  | { action: "update"; id: string; enabled: boolean; runIfPast?: boolean }
   | { action: "delete" | "duplicate"; id: string }
   // Turns the built-in Proactive check-in on or off, creating it the first time.
   | { action: "proactive"; enabled: boolean }

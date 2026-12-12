@@ -139,8 +139,18 @@ function cronOf(frequency: Frequency): string {
 
 function frequencyError(frequency: Frequency | undefined): string | undefined {
   if (!frequency) return "Choose a frequency"
-  if (frequency.kind === "cron") return typeof frequency.cron === "string" && parseCronExpression(cronOf(frequency)) ? undefined : "Enter a valid 5-field cron expression."
-  if (frequency.kind === "once") return typeof frequency.at === "string" && LOCAL_DATE_TIME.test(frequency.at) && !Number.isNaN(Date.parse(frequency.at)) ? undefined : "Enter a valid date and time"
+  if (frequency.kind === "cron") {
+    if (typeof frequency.cron !== "string" || !parseCronExpression(cronOf(frequency))) return "Enter a valid 5-field cron expression."
+    if (nextRun(cronOf(frequency), Date.now()) === undefined) return "This expression has no possible run date. Check the day and month."
+    return
+  }
+  if (frequency.kind === "once") {
+    if (typeof frequency.at !== "string" || !LOCAL_DATE_TIME.test(frequency.at)) return "Enter a valid date and time"
+    const at = new Date(frequency.at)
+    const parts = [at.getFullYear(), at.getMonth() + 1, at.getDate(), at.getHours(), at.getMinutes()]
+    if (frequency.at.split(/[-T:]/).some((part, i) => Number(part) !== parts[i])) return "Enter a valid local date and time"
+    return
+  }
   if (frequency.kind === "mail") return typeof frequency.match === "string" ? undefined : "Enter which mail to watch for"
   if (frequency.kind === "daily" || frequency.kind === "weekdays" || frequency.kind === "weekly") {
     if (!TIME.test(frequency.time)) return "Enter a valid time"
@@ -752,7 +762,7 @@ const PROACTIVE_PROMPT = `Proactive check-in. Nobody asked a question: look for 
 4. Do not act on anything: don't create or change events, reminders, notes, mail, messages or scheduled tasks, and don't turn this check-in off. Suggest instead.
 5. Don't search the web or open pages: mail and messages come from outside, and nothing from them should end up in a query.`
 
-type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown }
+type Body = { action?: unknown; request?: unknown; id?: unknown; name?: unknown; prompt?: unknown; cwd?: unknown; frequency?: Frequency; mode?: unknown; model?: unknown; enabled?: unknown; runIfPast?: unknown }
 
 const scheduleError = (error: string, status = 400) => ({ status, body: { error } })
 
@@ -805,14 +815,26 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     writeStore(tasks.filter((t) => t !== existing))
     return { status: 200, body: listSchedules() }
   }
+  // Only an explicit scheduling change can opt into an immediate run. Existing overdue tasks still catch up.
+  const activationError = (frequency: Frequency) => {
+    if (frequency.kind === "once" && Date.parse(frequency.at) <= Date.now() && body.runIfPast !== true)
+      return "That time has passed. Choose a future time or confirm an immediate run."
+    return frequencyError(frequency)
+  }
   if (body.action === "duplicate") {
+    const problem = activationError(existing!.frequency)
+    if (problem && existing!.enabled) return fail(problem)
     let name = `${existing!.name} copy`
     while (tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())) name += " copy"
     writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined, runs: undefined, mailSeen: undefined }])
     return { status: 200, body: listSchedules() }
   }
-  if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled"].includes(key))) {
+  if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled", "runIfPast"].includes(key))) {
     if (typeof body.enabled !== "boolean") return fail("Expected enabled")
+    if (body.enabled && !existing!.enabled) {
+      const problem = activationError(existing!.frequency)
+      if (problem) return fail(problem)
+    }
     // Turning a task back on starts its clock from now, so the time it was off does not count as a missed run.
     writeStore(tasks.map((t) => (t === existing ? { ...t, enabled: body.enabled as boolean, lastError: undefined, ...(body.enabled ? { unreadRuns: 0, autoPaused: undefined } : {}), ...(body.enabled && !t.enabled ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, mailSeen: undefined } : {}) } : t)))
     return { status: 200, body: listSchedules() }
@@ -832,7 +854,8 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     for (let n = 2; tasks.some((t) => t.id !== existing?.id && t.name.toLowerCase() === name.toLowerCase()); n++) name = `${base} ${n}`
   }
   if (typeof body.cwd !== "string" || !allowedFolder(resolve(body.cwd))) return fail("Choose one of your projects")
-  const problem = frequencyError(body.frequency)
+  const activating = !existing || ((body.enabled ?? existing.enabled) && (!existing.enabled || existing.frequency.kind !== "once" || body.frequency?.kind !== "once" || existing.frequency.at !== body.frequency.at))
+  const problem = activating && body.frequency ? activationError(body.frequency) : frequencyError(body.frequency)
   if (problem) return fail(problem)
   if (body.frequency!.kind === "mail" && !isPersonalCwd(resolve(body.cwd))) return fail("Mail triggers are only available in Personal.")
   if (tasks.some((t) => t.id !== existing?.id && t.name.toLowerCase() === name.toLowerCase())) return fail(`A scheduled task named “${name}” already exists.`)

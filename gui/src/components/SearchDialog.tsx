@@ -1,7 +1,7 @@
 import { matchesShortcut, shortcutHint } from "../lib/shortcuts"
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { createPortal, flushSync } from "react-dom"
-import { query, type ProjectInfo, type SessionSummary } from "../api"
+import { projectSessions, query, type ProjectInfo, type SessionSummary } from "../api"
 import { FileText, Folder, MessageCircle, SquarePen } from "../lib/icons"
 import { recentFiles } from "../lib/recentFiles"
 import { FileGlyph } from "./WorkspaceFiles"
@@ -90,7 +90,7 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
       groups.push({ label: needle ? "Actions" : "Quick actions", items: actions.filter(action => contains(action.label)) })
     }
     if (tab === "All" || tab === "Tasks") {
-      const tasks = projects.flatMap(project => (sessions[project.path] ?? []).map(session => ({ project, session })))
+      const tasks = projectSessions(projects, sessions)
         .filter(({ project, session }) => contains(session.title) || contains(project.name))
         .sort((a, b) => b.session.updatedAt - a.session.updatedAt)
         .slice(0, !needle && tab === "All" ? 5 : 30)

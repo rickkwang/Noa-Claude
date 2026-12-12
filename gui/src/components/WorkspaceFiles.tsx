@@ -207,10 +207,14 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   const dirty = editing && draft !== current?.content
   const draftKey = selected ? `noa-file-draft:${cwd}:${selected}` : ""
   useEffect(() => {
-    if (!dirty || !draftKey) return
-    try { sessionStorage.setItem(draftKey, JSON.stringify({ content: draft, revision: current?.revision })) }
+    if (!editing || !draftKey || !current) return
+    if (!dirty) {
+      removeStorage(draftKey, sessionStorage)
+      return
+    }
+    try { sessionStorage.setItem(draftKey, JSON.stringify({ content: draft, revision: current.revision })) }
     catch { setError("Draft recovery storage is full. Keep this file open until you save or copy your edits.") }
-  }, [dirty, draft, draftKey, current?.revision])
+  }, [editing, dirty, draft, draftKey, current])
   useEffect(() => {
     if (!dirty) return
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = "" }

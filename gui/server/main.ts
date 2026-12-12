@@ -85,6 +85,19 @@ if (!TOKEN && process.env.NOA_GUI_INSECURE !== "1") {
   process.exit(1)
 }
 
+// A forced desktop exit skips will-quit. Use the normal shutdown path for agents and PTYs.
+const ownerPid = Number(process.env.NOA_GUI_OWNER_PID)
+const lifecycle = globalThis as { noaOwnerTimer?: ReturnType<typeof setInterval> }
+if (Number.isSafeInteger(ownerPid) && ownerPid > 1 && !lifecycle.noaOwnerTimer) {
+  const checkOwner = () => {
+    try { process.kill(ownerPid, 0) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") process.kill(process.pid, "SIGTERM")
+    }
+  }
+  checkOwner()
+  lifecycle.noaOwnerTimer = setInterval(checkOwner, 250)
+  lifecycle.noaOwnerTimer.unref()
+}
 initSchedule(REPO_ROOT, schedulableFolder)
 
 // The desktop shell hands the page a cookie and itself a bearer header; anything else on this machine is refused.

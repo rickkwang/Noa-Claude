@@ -17,7 +17,7 @@ import { useSessionHoverCard } from "./SessionHoverCard"
 import { Collapsible } from "./Collapsible"
 import { loadEditors, revealLabel, type Editor } from "./FileMenu"
 import { prefetchSessionHistory } from "../agent/historyCache"
-import type { ProjectInfo, SessionSummary } from "../api"
+import { projectSessions, type ProjectInfo, type SessionSummary } from "../api"
 import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
@@ -263,9 +263,11 @@ function SidebarView({
   const recentsProject = regularProjects.some((project) => project.path === recentsPrefs.project) ? recentsPrefs.project : null
   const recents = useMemo(() => {
     const key = recentsPrefs.sort === "created" ? "createdAt" : "updatedAt"
-    return regularProjects
-      .filter((project) => recentsProject === null || project.path === recentsProject)
-      .flatMap((project) => (sessions[project.path] ?? []).filter(session => !session.coordinator && !prefs.pinned[project.path]?.[session.id]).map((session) => ({ project, session })))
+    const pinned = new Set(regularProjects.flatMap(project => Object.keys(prefs.pinned[project.path] ?? {})
+      .map(id => `${project.canonicalPath ?? project.path}\0${id}`)))
+    const visible = regularProjects.filter(project => recentsProject === null || project.path === recentsProject)
+    return projectSessions(visible, sessions)
+      .filter(({ project, session }) => !session.coordinator && !pinned.has(`${project.canonicalPath ?? project.path}\0${session.id}`))
       .sort((a, b) => b.session[key] - a.session[key])
   }, [regularProjects, sessions, recentsProject, recentsPrefs.sort, prefs.pinned])
 
