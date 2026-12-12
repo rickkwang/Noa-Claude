@@ -143,7 +143,8 @@ try {
   await early.until(() => early.closed !== undefined, "early socket close")
   const earlyBack = await Client.open(secure.origin, root, earlyId)
   const earlyReplay = earlyBack.attached().buffer ?? ""
-  assert.ok(!earlyReplay.startsWith("\x1b[?"), JSON.stringify(earlyReplay.slice(0, 40)))
+  // Shell startup can itself emit private modes. Compare the actual stream, including those bytes.
+  assert.ok(earlyReplay.startsWith(early.output), JSON.stringify(earlyReplay.slice(0, 80)))
   assert.ok(earlyReplay.indexOf("premarker") < earlyReplay.indexOf("\x1b[?1049h"), JSON.stringify(earlyReplay.slice(-120)))
   earlyBack.send({ type: "close" })
   check("reattaching early in a shell replays its output in order, without a mode preamble")
