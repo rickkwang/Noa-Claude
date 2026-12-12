@@ -2170,8 +2170,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   gap: 4px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--border-default);
-  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  background: var(--personal-received-fill);
   font-size: var(--text-caption);
   line-height: 1.3;
   color: var(--text-secondary);
