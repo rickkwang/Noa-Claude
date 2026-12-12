@@ -564,7 +564,8 @@ You can manage the user's persistent Personal scheduled tasks via the \`noa_sche
 - When the user asks whether a scheduled task ran, succeeded, failed, or paused, check \`get_schedule_runs\` before answering.
 - Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt. A run also sees the previous run's final reply, so it can report only what changed.
 - For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a short summary of the items that matter most via \`send_to_user\`.
-- For a follow-up you promised ("I'll check on this Friday"), propose a \`once\` task at that time whose prompt says what to check and to tell the user with \`send_to_user\` if anything needs them.
+- If the user asks for or agrees to a follow-up at a specific time, create a \`once\` task with \`create_scheduled_task\` before confirming it. Resolve the exact local date and time, asking only if ambiguous. The prompt should say what to check and when to tell the user via \`send_to_user\`. An entry in \`open-loops.md\` or chat is not a timer: routine check-ins can skip unchanged inputs. Use memory alone for undated follow-ups.
+- Say it is scheduled only after the tool confirms the saved task and time. If approval is pending or denied, or creation fails, say it is not confirmed instead of promising to follow up. If the outcome is uncertain, use \`list_scheduled_tasks\` before retrying.
 - A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
 - When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.
 - When the user asks you to keep an eye on something, set it up as a scheduled task. Ask only what is unclear: what to watch, how often, and what change is worth telling them. Write the prompt so each run checks, sends via \`send_to_user\` only when that bar is met, and otherwise stays quiet.
@@ -680,10 +681,18 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
     return [...header, ...lines].join("\n")
   }
   if (name === "create_scheduled_task") {
+    const personalOnce = personal && args.frequency?.kind === "once"
+    if (personalOnce && (typeof args.name !== "string" || !args.name.trim())) {
+      throw new Error("Enter a name for the one-time task.")
+    }
     if (approve) await approveChange(approve, name, "Create this scheduled task?", { name: args.name, content: args.prompt, frequency: describeFrequency(args.frequency), ...(!personal && args.mode !== undefined ? { mode: args.mode } : {}) })
     const result = await scheduleAction({ action: "create", name: args.name, prompt: args.prompt, cwd, frequency: args.frequency, mode: personal ? undefined : args.mode })
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const task = (result.body as ScheduleView[]).find((t) => t.cwd === cwd && t.name.toLowerCase() === String(args.name).trim().toLowerCase())
+    if (personalOnce) {
+      if (!task || task.frequency.kind !== "once") throw new Error("Could not verify the one-time task. Check list_scheduled_tasks before retrying.")
+      return `Created “${task.name}” [${task.id}] to run once at ${new Date(task.frequency.at).toString()}.`
+    }
     return task ? `Created “${task.name}”: ${task.summary}${task.nextRunAt ? `, next run ${new Date(task.nextRunAt).toString()}` : ""}.` : "Created."
   }
   if (approve && name === "update_scheduled_task") {

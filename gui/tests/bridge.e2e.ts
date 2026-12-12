@@ -73,6 +73,9 @@ const observedModels = new Set<string>()
 let calls = 0
 let personalScheduleId = ""
 let scheduleListing: string | undefined
+let followUpReceipt: string | undefined
+const followUpDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
+const followUpAt = new Date(followUpDate.getTime() - followUpDate.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 let chatSearchResult: string | undefined
 let sawPreviousRun = false
 let personalCwd = ""
@@ -102,10 +105,21 @@ const provider = Bun.serve({
     const scheduleList = JSON.stringify(body.messages).includes("GUI_SCHEDULE_LIST")
     const scheduleUpdate = JSON.stringify(last).includes("GUI_SCHEDULE_UPDATE")
     const scheduleDelete = JSON.stringify(last).includes("GUI_SCHEDULE_DELETE")
+    const scheduleFollowUp = JSON.stringify(body.messages).includes("GUI_FOLLOWUP_ONCE")
+    if (hasResult && scheduleFollowUp) followUpReceipt = JSON.stringify(last)
     if (hasResult && scheduleList) scheduleListing = JSON.stringify(last)
     if (hasResult && JSON.stringify(body.messages).includes("GUI_SEARCH_CHATS")) chatSearchResult = JSON.stringify(last)
     sawPreviousRun ||= JSON.stringify(last).includes("GUI_ONCE_RUN") && JSON.stringify(last).includes("<previous-run")
-    const scheduleTool = !hasResult && (scheduleList || scheduleUpdate || scheduleDelete)
+    const scheduleTool = !hasResult && scheduleFollowUp
+      ? {
+          type: "tool_use", id: `schedule_${calls}`, name: "mcp__noa_schedule__create_scheduled_task",
+          input: {
+            name: JSON.stringify(last).includes("GUI_FOLLOWUP_ONCE_BLANK") ? "   " : "Follow-up fixture",
+            prompt: "Check the synthetic follow-up.",
+            frequency: { kind: "once", at: followUpAt },
+          },
+        }
+      : !hasResult && (scheduleList || scheduleUpdate || scheduleDelete)
       ? {
           type: "tool_use", id: `schedule_${calls}`,
           name: `mcp__noa_schedule__${scheduleList ? "list_scheduled_tasks" : scheduleUpdate ? "update_scheduled_task" : "delete_scheduled_task"}`,
@@ -412,6 +426,37 @@ try {
   assert.match(scheduleListing!, /GUI_CODING_ROUTINE/)
   assert.doesNotMatch(scheduleListing!, /GUI_SCHEDULE_UPDATE/)
   console.log("PASS the Coding schedule composer excludes Personal prompts")
+
+  const blankFollowUp = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await blankFollowUp.initialize()
+  blankFollowUp.send({ type: "user", message: { role: "user", content: "GUI_FOLLOWUP_ONCE_BLANK" }, parent_tool_use_id: null })
+  const blankFollowUpCard = () => blankFollowUp.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Create this scheduled task?")
+  await wait(() => followUpReceipt !== undefined || !!blankFollowUpCard(), "the bridge responds to a blank follow-up name")
+  assert.equal(blankFollowUpCard(), undefined, "blank names must be rejected before asking for approval")
+  assert.match(followUpReceipt!, /Enter a name for the one-time task/)
+  assert.ok(!((await (await fetch(`${base}/api/schedule`)).json()) as any[]).some(task => task.prompt === "Check the synthetic follow-up."), "rejecting a blank name must not persist a task")
+  blankFollowUp.socket.close()
+  followUpReceipt = undefined
+  console.log("PASS a blank follow-up name is rejected before approval or persistence")
+
+  const followUpChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await followUpChat.initialize()
+  followUpChat.send({ type: "user", message: { role: "user", content: "GUI_FOLLOWUP_ONCE" }, parent_tool_use_id: null })
+  const followUpCard = () => followUpChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Create this scheduled task?") as any
+  const savedFollowUp = async () => ((await (await fetch(`${base}/api/schedule`)).json()) as any[]).find(task => task.name === "Follow-up fixture")
+  await wait(() => !!followUpCard(), "the follow-up waits for approval")
+  assert.equal(await savedFollowUp(), undefined)
+  assert.equal(followUpReceipt, undefined)
+  followUpChat.send({ type: "control_response", response: { subtype: "success", request_id: followUpCard().message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: [] } } })
+  await wait(() => followUpReceipt !== undefined, "the bridge returns a saved one-time follow-up receipt")
+  const followUp = await savedFollowUp()
+  assert.deepEqual(followUp.frequency, { kind: "once", at: followUpAt })
+  assert.equal(followUp.nextRunAt, new Date(followUpAt).getTime())
+  assert.ok(followUpReceipt!.includes(followUp.id))
+  assert.match(followUpReceipt!, /to run once at/)
+  await scheduleAction({ action: "delete", id: followUp.id, expectedRevision: followUp.revision })
+  followUpChat.socket.close()
+  console.log("PASS a timed Personal follow-up returns a durable schedule ID only after approval")
 
   const started = await scheduleAction({ action: "run", id: personalScheduleId })
   const personalTask = async () => {
