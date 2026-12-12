@@ -2108,6 +2108,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               const files = Array.from(event.dataTransfer.files)
               if (files.length) setDropped({ files, key: Date.now() })
             }}
+            data-overview-docked={overviewDockInset ? true : undefined}
             style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as React.CSSProperties}
           >
             {draggingFiles && <FileDropOverlay />}

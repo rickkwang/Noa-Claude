@@ -4056,6 +4056,9 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
    open space draws its own top; and a searchable list in the side panel starts with a rule across the whole panel. */
 [data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:vertical { border-right-width: 0; }
 [data-appearance-preset="system7"] ::-webkit-scrollbar-thumb:horizontal { border-bottom-width: 0; }
+/* The docked overview leaves the transcript's bar in open space, so the bar draws its own right side. */
+[data-appearance-preset="system7"] [data-overview-docked] .noa-agent-scroll::-webkit-scrollbar-track:vertical { box-shadow: inset 1px 0 #000, inset -1px 0 #000, inset 0 1px #000, inset 0 -1px #000; }
+[data-appearance-preset="system7"] [data-overview-docked] .noa-agent-scroll::-webkit-scrollbar-thumb:vertical, [data-appearance-preset="system7"] [data-overview-docked] .noa-agent-scroll::-webkit-scrollbar-button:vertical { border-right-width: 1px; }
 [data-appearance-preset="system7"] :is(.noa-agent-scroll, .noa-empty-state, .noa-right-surface [class*="scrollbar-gutter:stable"])::-webkit-scrollbar-button:vertical:start:decrement { border-top-width: 1px; height: 17px; }
 [data-appearance-preset="system7"] .noa-sidebar-scroll { margin-top: 4px; border-top: 1px solid #000; & > div { padding-top: 5px; } }
 [data-appearance-preset="system7"] .noa-panel-toolbar > .noa-review-menu:last-child { margin-right: -7px; }
@@ -4204,6 +4207,59 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
      Icons inside and outside a box share the column 8px further in. */
   & .noa-right-surface .noa-panel-toolbar, & .noa-right-surface .noa-file-search { padding-right: 13px; }
   & .noa-right-surface :is(.noa-file-root, .noa-files-head) { padding-left: 20px; }
+}
+/* Controls the general rules miss, drawn like their neighbours. */
+[data-appearance-preset="system7"] {
+  & :is(.noa-overview-dock, .noa-overview-layer) button[class~="bg-[var(--fill-hover)]"] { border-radius: 6px !important; background: #fff; box-shadow: inset 0 0 0 1px #000; &:active { background: #000; color: #fff; } }
+  & button:has(:is(.noa-agent-model-name, .noa-agent-mode-label)):is(:active, [aria-expanded="true"]) { background: #000 !important; color: #fff; & * { color: inherit; } }
+  & .noa-search-tabs button[aria-selected="true"] { background-color: #000; color: #fff; box-shadow: none; }
+  & [role="radiogroup"][aria-label="Bubble color"] > button { border-radius: 6px; &[aria-checked="true"] { background: #000; color: #fff; } }
+  & [data-settings-surface] section:has(> div:empty) { display: none; }
+  & .noa-settings-main { border-left: 1px solid #000; }
+  & .noa-user-message-bubble:not([data-personal-chat] *) { background-color: #fff !important; }
+  & .noa-file-dot { background: #000; opacity: 1; }
+  /* The header already closes with its own rule; the bevel would double it. */
+  & .noa-right-surface .noa-files-head { box-shadow: none; }
+  /* The dialog's frame stays outside its rows, which would otherwise paint over it; System 7 does not dim the screen. */
+  & .noa-search-dialog { padding: 1px; &::backdrop { background: transparent; } }
+  & .noa-search-input { border-bottom-width: 0; box-shadow: inset 0 -1px #000; }
+}
+/* A pop-up keeps its drop shadow; this outranks the bordered-button rule above. */
+[data-appearance-preset="system7"] button[aria-haspopup="menu"][class*="border-[var(--border"]:not([role^="menuitem"], :disabled) { box-shadow: 1px 1px #000; }
+/* The model list's scroll bar runs from frame to frame. */
+[data-appearance-preset="system7"] .noa-model-picker.noa-floating-panel:has(.noa-model-picker-list):not(:has(.noa-model-picker-slider[data-active="true"])) {
+  padding-block: 1px;
+  & .noa-model-picker-list { margin-right: -3px; padding-top: 6px; }
+}
+/* Without the square window's title bar, pages under the band start below it, or it would cover their top arrow. */
+:root[data-appearance-preset="system7"]:not([data-square-window="true"]) [data-customize-page] > .pt-11 { margin-top: var(--classic-band, 44px); height: calc(100% - var(--classic-band, 44px)); padding-top: 0; clip-path: none; }
+:root[data-appearance-preset="system7"]:not([data-square-window="true"]) .noa-settings-scroll { margin-top: var(--classic-band, 44px); padding-top: 20px; }
+/* One way to show what is selected: the tab inverts, like the segmented switch and the list rows. */
+[data-appearance-preset="system7"] .noa-tab-plate[data-selected] { background: #000 !important; box-shadow: none !important; }
+/* The label and the close box are siblings drawn over the plate. */
+[data-appearance-preset="system7"] .noa-tab-plate[data-selected] ~ * { &, & * { color: #fff !important; --icon-ink: #fff; } }
+/* Meters are square outlined boxes. */
+[data-appearance-preset="system7"] :is([role="meter"], [role="progressbar"]:not(.noa-update-progress)) { border-radius: 0; box-shadow: 0 0 0 1px #000; & > * { border-radius: 0 !important; } }
+/* The square window's title bar is 20px: the rename field stays inside it. */
+:root[data-square-window="true"][data-appearance-preset="system7"] .noa-titlebar-caption form { & input { height: 17px; } & button { padding-block: 2px; } }
+/* The file header and the tree's filter end on one line. */
+[data-appearance-preset="system7"] .noa-files-tree > .noa-file-search { min-height: 41px; padding-block: 6px 5px; }
+/* No band stands over the conversation here, so the docked cards start 6px under the title bar, like the sidebar's switch. */
+:root[data-square-window="true"][data-appearance-preset="system7"] .noa-overview-dock { margin-top: calc(-1 * var(--classic-band)); padding-top: 6px; }
+[data-appearance-preset="system7"] {
+  /* Both approval cards are white boxes with a black line, and their secondary button is outlined. */
+  & .noa-tool-approval { box-shadow: 0 0 0 1px #000; }
+  & .noa-approval-card { background-color: #fff; & button[class*="bg-[color-mix"] { border-radius: 6px !important; background: #fff; box-shadow: inset 0 0 0 1px #000; &:active { background: #000; color: #fff; } } }
+  & .noa-approval-card button[class*="bg-[var(--text-primary)]"] { border-radius: 6px !important; }
+  /* The check mark alone marks the current choice; inversion is for the pointer. */
+  & .noa-approval-item[aria-pressed="true"]:not(:hover, :focus-visible) { background-color: transparent; }
+  /* The pop-up's frame is its border, so the drop shadow sits against it. */
+  & button[class*="bg-[var(--text-primary)]"][aria-haspopup] { border: 1px solid #000; box-shadow: 1px 1px #000; }
+  /* The connector's checkbox centres on the button beside it. */
+  & [data-connector] > button[role="switch"] { margin-top: 7px; }
+  /* The profile's corner button ends where the cards below it do. */
+  & .noa-agent-profile .noa-profile-overview > div:first-child { padding-right: 0; }
+  & .noa-sidebar-surface [role="status"].rounded-full:not(.noa-status-running) { background: currentColor; }
 }
 /* Side columns open and close at once; every part of that layout move shares these two classes. */
 [data-appearance-preset="system7"] .noa-app-shell .duration-500.ease-in-out { transition: none; }
