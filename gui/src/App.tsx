@@ -1681,6 +1681,25 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const footerRef = useRef<HTMLDivElement>(null)
   const footerHeight = useElementHeight(footerRef)
 
+  // Warm the history cache for the top recent sessions in the active project during idle time so switching is instant.
+  useEffect(() => {
+    const list = sessionsByProject[session.cwd]
+    if (!list?.length) return
+    const candidates = list.filter((item) => item.id !== activeId).slice(0, 6)
+    if (!candidates.length) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let index = 0
+    const pump = () => {
+      if (cancelled || index >= candidates.length) return
+      const item = candidates[index++]!
+      prefetchSessionHistory(item.cwd ?? session.cwd, item.id)
+      timer = setTimeout(pump, 60)
+    }
+    timer = setTimeout(pump, 150)
+    return () => { cancelled = true; if (timer !== undefined) clearTimeout(timer) }
+  }, [sessionsByProject, session.cwd, activeId])
+
   // Stable Sidebar callbacks, so the memoized Sidebar skips renders while streamed output updates the workspace.
   const sidebarActive = useMemo(() => ({ cwd: session.cwd, id: customizeOpen ? undefined : activeId }), [session.cwd, customizeOpen, activeId])
   const sidebarNewSession = useEvent((dir?: string) => { setPage(undefined); newSession(dir) })

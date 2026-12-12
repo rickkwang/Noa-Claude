@@ -98,6 +98,7 @@ const TODO_TOOLS = ["TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGe
 // Errors that only signing in again fixes; Retry would fail the same way.
 const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
+let lastShowRail = false
 
 export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onInlineEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -126,7 +127,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const pendingPrevious = useRef<string | undefined>(undefined)
   const jumpToken = useRef(0)
   const [showJump, setShowJump] = useState(false)
-  const [showRail, setShowRail] = useState(false)
+  const [showRail, setShowRail] = useState(lastShowRail)
   const [selection, setSelection] = useState<{ text: string; left: number; top: number }>()
   const [preview, setPreview] = useState<{ items: LightboxItem[]; index: number }>()
   const [viewport, setViewport] = useState({ top: savedScroll?.top ?? 0, height: 0 })
@@ -163,7 +164,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const scale = scroll.offsetWidth > 0 ? bounds.width / scroll.offsetWidth : 1
       const fits = (content.getBoundingClientRect().left - bounds.left) / (scale > 0 ? scale : 1) >= 48
       // Mid-slide the rail may leave at once (it would overlap the text) but only appears once the slide settles.
-      setShowRail((shown) => dockMotion ? shown && fits : fits)
+      setShowRail((shown) => {
+        const next = dockMotion ? shown && fits : fits
+        lastShowRail = next
+        return next
+      })
     }
     const schedule = () => {
       if (isWindowResizing()) {
@@ -208,6 +213,18 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (pinnedRef.current) el.scrollTop = el.scrollHeight
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
+    // Measure mounted virtual rows synchronously before paint so initial session mount never paints estimated spacer heights and jumps on the next rAF.
+    let measuredAny = false
+    for (const row of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+      const id = row.dataset.virtualTurnId
+      if (!id) continue
+      const h = Math.round(row.offsetHeight)
+      if (h > 0 && heightsRef.current.get(id) !== h) {
+        heightsRef.current.set(id, h)
+        measuredAny = true
+      }
+    }
+    if (measuredAny) setMeasured((value) => value + 1)
     // While pinned to the bottom, visibleTurnRange only depends on viewport.height; skipping top updates avoids a second sync render before paint.
     setViewport((prev) => pinnedRef.current
       ? (prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight })
@@ -260,6 +277,17 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const row = el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(anchor.id)}"]`)
       if (row) el.scrollTop += row.getBoundingClientRect().top - anchor.top + el.scrollTop - anchor.scrollTop
     }
+    let measuredMore = false
+    for (const row of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+      const id = row.dataset.virtualTurnId
+      if (!id || heightsRef.current.has(id)) continue
+      const h = Math.round(row.offsetHeight)
+      if (h > 0) {
+        heightsRef.current.set(id, h)
+        measuredMore = true
+      }
+    }
+    if (measuredMore) setMeasured((value) => value + 1)
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
     setViewport((prev) => pinnedRef.current

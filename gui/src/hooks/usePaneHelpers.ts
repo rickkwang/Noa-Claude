@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type RefObject, type SetStateAction } from "react"
 import type { Turn } from "../agent/reducer"
 import type { TurnDiff } from "../agent/protocol"
 import type { RightTab } from "../lib/panePrefs"
@@ -65,7 +65,7 @@ export function useTurnDiffSync({
 // Tracks an element's offsetHeight via a single ResizeObserver.
 export function useElementHeight(ref: RefObject<HTMLElement | null>): number {
   const [height, setHeight] = useState(0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const observer = new ResizeObserver(() => setHeight(el.offsetHeight))

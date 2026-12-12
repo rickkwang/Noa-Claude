@@ -174,6 +174,7 @@ type Action =
   | { type: "history"; items: HistoryItem[]; before?: number; prepend?: boolean }
   | { type: "history-loading" }
   | { type: "reset"; modelPreview?: Pick<AgentState, "models" | "model" | "effort" | "permissionMode">; cachedHistory?: Pick<AgentState, "turns" | "historyBefore" | "tasks"> }
+  | { type: "hydrate-cache"; cachedHistory: Pick<AgentState, "turns" | "historyBefore" | "tasks"> }
   | { type: "queue"; messages: QueuedMessage[]; paused?: boolean }
   | { type: "connection"; status: AgentState["connection"] }
   | { type: "external"; pid: number; status?: string }
@@ -427,6 +428,10 @@ export function reducer(state: AgentState, action: Action): AgentState {
         ...action.cachedHistory,
         hydratedFromCache: Boolean(action.cachedHistory?.turns?.length),
       }
+    case "hydrate-cache":
+      // Only hydrate when the socket has not already delivered turns.
+      if (state.turns.length > 0 || !action.cachedHistory.turns.length) return state
+      return { ...state, ...action.cachedHistory, hydratedFromCache: true }
     case "external":
       return { ...state, external: { pid: action.pid, status: action.status }, error: undefined }
     case "compaction":

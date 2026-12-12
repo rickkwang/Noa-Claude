@@ -15,7 +15,7 @@ import type {
   SlashCommand,
 } from "./protocol"
 import { initialState, reducer, type Permission, type AgentState, type McpAction } from "./reducer"
-import { readCachedHistory, writeCachedHistory } from "./historyCache"
+import { loadCachedHistory, readCachedHistory, writeCachedHistory } from "./historyCache"
 
 interface AgentOptions {
   cwd?: string
@@ -232,6 +232,15 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     lastInitMcpKeyRef.current = ""
     reloadedForCommandsRef.current = ""
 
+    let cancelledHydrate = false
+    if (cwd && resume && !readCachedHistory(cwd, resume)) {
+      void loadCachedHistory(cwd, resume).then((entry) => {
+        if (!cancelledHydrate && entry?.turns.length && syncedTokenRef.current === sessionToken) {
+          dispatch({ type: "hydrate-cache", cachedHistory: entry })
+        }
+      })
+    }
+
     const params = new URLSearchParams()
     if (cwd) params.set("cwd", cwd)
     if (resume) params.set("resume", resume)
@@ -424,6 +433,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     }
 
     const flushReplay = () => {
+      cancelledHydrate = true
       if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
       replayFrame = undefined
       const queued = replayQueue
@@ -609,6 +619,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         pending.reject(new Error("Noa disconnected before the request completed."))
       }
       requestsRef.current.clear()
+      cancelledHydrate = true
       if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
       replayQueue = null
       if (deltaFrame !== undefined) cancelAnimationFrame(deltaFrame)
