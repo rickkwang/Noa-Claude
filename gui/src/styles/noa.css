@@ -383,6 +383,12 @@ button {
 html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-synthesis: none;
+}
+
+/* Keep synthetic bold available on Linux, like the desktop reference. */
+html[data-platform-linux] {
+  font-synthesis-weight: auto;
 }
 
 body {
@@ -1832,11 +1838,34 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 /* Floating composer: the page colour ramps in over 32px above the card so text dissolves instead of being cut.
    Its bottom-left corner is clipped to the surface's radius so the sidebar corner notch stays visible, and it
    starts half a pixel in so it does not paint over the surface's left hairline. */
-/* Coding aligns reply text with the composer text. Personal aligns the bubble edges with the input card. */
-.noa-conversation-column { width: calc(100% - 32px); margin-inline: auto; }
+/* The reading-width preference limits both columns. */
+.noa-conversation-column {
+  width: calc(100% - 32px);
+  max-width: var(--noa-reading-measure, none);
+  margin-inline: auto;
+}
 :root { --noa-composer-gutter: 8px; --noa-composer-text-inset: 39px; }
-.noa-transcript-column { padding-inline: var(--noa-conversation-padding, calc(var(--noa-composer-gutter) + var(--noa-composer-text-inset))) var(--noa-conversation-padding, 20px); }
+.noa-transcript-column {
+  padding-inline: var(--noa-conversation-padding, calc(var(--noa-composer-gutter) + var(--noa-composer-text-inset))) var(--noa-conversation-padding, 20px);
+}
 .noa-composer-column { padding-inline: var(--noa-conversation-padding, var(--noa-composer-gutter)); }
+/* One content column for the Coding transcript and composer. All message children
+   inherit its rails, including tool cards, edit summaries and sent-message bubbles. */
+:is(
+  .noa-agent-scroll:not([data-personal-chat]) .noa-transcript-column,
+  .noa-composer-column:not([data-personal-conversation] *)
+) {
+  --noa-column-gutter: var(--noa-conversation-padding, var(--noa-composer-gutter));
+  width: calc(100% - 8px);
+  max-width: calc(var(--noa-reading-measure) + 2 * var(--noa-column-gutter));
+  padding-inline: var(--noa-column-gutter);
+}
+/* Tool hover/focus hit areas should not bleed outside the shared chat column. */
+.noa-agent-scroll:not([data-personal-chat]) [data-tool-activity] > button {
+  width: 100%;
+  margin-inline: 0;
+  padding-inline: 0 4px;
+}
 .noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: var(--noa-conversation-edge-inset, 0.5px); padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
 [data-personal-conversation] {
@@ -2203,7 +2232,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-output-markdown blockquote p::before,
 .noa-output-markdown blockquote p::after { content: none; }
 
-/* Controls and user bubbles follow the transcript size; the Coding reply and editor use the prose tier. */
+/* Controls use the transcript tier; Coding messages use the prose tier. */
 .noa-agent-scroll {
   --text-body: var(--transcript-text-size, 14px);
   --text-chat-sm: calc(var(--text-body) - 1px);
@@ -2212,14 +2241,27 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   --font-text-md-size: var(--text-body);
   --font-text-md-line-height: calc(var(--font-text-md-size) * 1.625);
 }
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) {
+  --text-body: 14px;
+  --font-text-md-size: var(--coding-prose-size, 15px);
+  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
+}
 .noa-user-message-bubble {
   background: rgb(11 11 11 / 5%);
+}
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) .noa-user-message-bubble:not([data-emoji-only]) {
+  padding: 12px 16px;
+  border-radius: 12px;
 }
 .noa-user-message-bubble > .noa-output-markdown {
   --font-text-md-size: var(--transcript-text-size, var(--text-body));
   --font-text-md-line-height: var(--user-message-line-height, 18px);
 }
 [data-theme="dark"] .noa-user-message-bubble { background: rgb(255 255 255 / 5%); }
+.noa-user-message-clamped { max-height: 16rem; }
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) .noa-user-message-clamped {
+  max-height: 300px;
+}
 .noa-user-message-bubble > .noa-output-markdown > :last-child { margin-bottom: 0; }
 .noa-user-message-bubble:has(> .noa-output-markdown > :is(ul, ol)) { padding: 12px 16px; }
 .noa-user-message-bubble > .noa-output-markdown:has(> :is(ul, ol)) {
@@ -2662,9 +2704,20 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   line-height: var(--font-text-md-line-height);
   overflow-wrap: anywhere;
 }
-:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) .noa-response-text > .noa-output-markdown {
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(
+  .noa-response-text > .noa-output-markdown,
+  .noa-user-message-bubble:not([data-emoji-only]),
+  .noa-user-message-bubble:not([data-emoji-only]) > .noa-output-markdown
+) {
   --font-text-md-size: var(--coding-prose-size, 15px);
   --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
+  &:lang(zh, ja, ko) { --font-text-md-line-height: calc(var(--font-text-md-size) * 1.6); }
+}
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble:not([data-emoji-only])) > .noa-output-markdown {
+  color: var(--coding-prose-ink, var(--text-primary));
+}
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble) > .noa-output-markdown > p + p {
+  margin-block-start: .75em;
 }
 .noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 1.5; }
 :root:not([data-appearance-preset="system7"]) :is(.noa-coding-composer-text, .noa-appearance-prose-preview) {
@@ -2682,6 +2735,27 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-output-markdown h4 { font-size: 1em; line-height: calc(var(--output-space) * 6); margin: calc(var(--output-space) * 6) 0 0; }
 .noa-output-markdown :is(h5,h6) { font-size: 1em; line-height: inherit; margin: 0; }
 .noa-output-markdown :is(h1,h2,h3,h4) + p { margin-top: 0; }
+/* Compact Markdown headings follow the Coding prose scale, without changing the selected font. */
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) .noa-response-text > .noa-output-markdown {
+  --coding-heading-flow: calc(var(--font-text-md-size) * .75);
+  & > :is(h1,h2,h3,h4,h5,h6) {
+    font-size: var(--font-text-md-size);
+    line-height: var(--font-text-md-line-height);
+    margin-block: calc(var(--coding-heading-flow) * var(--coding-heading-gap, 1.667)) 0;
+    margin-inline: 0;
+  }
+  & > :is(h1,h2) {
+    font-size: calc(var(--font-text-md-size) + 2px);
+    line-height: calc(var(--font-text-md-line-height) + 3px);
+  }
+  & > h1 { --coding-heading-gap: 3; }
+  & > h2 { --coding-heading-gap: 2.5; }
+  & > h3 { --coding-heading-gap: 2; }
+  & > :is(h1,h2,h3,h4,h5,h6):first-child { margin-block-start: 0; }
+  & > :is(h1,h2,h3,h4,h5,h6) + :is(p,ul,ol,blockquote,pre) {
+    margin-block-start: calc(var(--coding-heading-flow) * .667);
+  }
+}
 .noa-output-markdown :is(ul,ol) { margin: 0; padding-inline-start: var(--font-text-md-line-height); }
 .noa-output-markdown li { margin: 0; padding-inline-start: calc(var(--output-space) * 1.5); }
 /* The UA gives ::marker tabular-nums; match the body's digits instead. */

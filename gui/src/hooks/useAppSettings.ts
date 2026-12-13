@@ -26,7 +26,6 @@ function readShortcuts(): ShortcutBindings {
 
 function loadSettings(): AppSettings {
   const appearance = readJsonStorage<Record<string, unknown>>("noa-agent.appearance", {})
-  if (appearance.maxWidth === 880) appearance.maxWidth = defaultSettings.appearance.maxWidth
   const agent = { ...defaultSettings.agent, ...readJsonStorage<Record<string, unknown>>("noa-agent.agent", {}) } as AppSettings["agent"] & { defaultPermissionMode?: string }
   // Superseded by permissionDefault. A stored "default" was the old initial value, so only explicit choices carry over.
   if (agent.defaultPermissionMode && ["acceptEdits", "plan", "auto"].includes(agent.defaultPermissionMode)) {

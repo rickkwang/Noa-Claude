@@ -6,11 +6,13 @@ import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
 
 type TranscriptView = AppSettings["appearance"]["transcriptView"]
 
-export function SessionActions({ disabled, transcriptView, onTranscriptViewChange, onFork, resolve }: {
+export function SessionActions({ disabled, transcriptView, defaultTranscriptView, onTranscriptViewChange, onMakeTranscriptViewDefault, onFork, resolve }: {
   disabled: boolean
   // A thread in a project with a coordinator can be resolved or reopened from here.
   resolve?: { resolved: boolean; onSelect: () => void }
   transcriptView: TranscriptView
+  defaultTranscriptView?: TranscriptView
+  onMakeTranscriptViewDefault?: (view: TranscriptView) => void
   onTranscriptViewChange?: (view: TranscriptView) => void
   onFork: () => Promise<void>
 }) {
@@ -32,8 +34,13 @@ export function SessionActions({ disabled, transcriptView, onTranscriptViewChang
         { kind: "separator" as const },
         { label: "Transcript view", submenu: [
           { label: "Normal", checked: transcriptView === "normal", onSelect: () => onTranscriptViewChange("normal") },
+          { label: "Focus", checked: transcriptView === "focus", onSelect: () => onTranscriptViewChange("focus") },
           { label: "Thinking", checked: transcriptView === "thinking", onSelect: () => onTranscriptViewChange("thinking") },
           { label: "Verbose", checked: transcriptView === "verbose", onSelect: () => onTranscriptViewChange("verbose") },
+          ...(onMakeTranscriptViewDefault && defaultTranscriptView !== transcriptView ? [
+            { kind: "separator" as const },
+            { label: `Make ${transcriptView[0]!.toUpperCase()}${transcriptView.slice(1)} the default`, onSelect: () => onMakeTranscriptViewDefault(transcriptView) },
+          ] : []),
         ] },
       ] : []),
     ]} />}

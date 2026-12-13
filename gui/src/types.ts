@@ -55,7 +55,7 @@ export interface AppSettings {
     /** Conversation text, relative to the UI font size (small -1px, large +2px). */
     transcriptTextSize: 'small' | 'medium' | 'large';
     /** Whether tool groups and reasoning stay folded (normal), reasoning expands (thinking), or everything expands inline (verbose). */
-    transcriptView: 'normal' | 'thinking' | 'verbose';
+    transcriptView: 'normal' | 'focus' | 'thinking' | 'verbose';
     codeFontSize: number;
     /** Typeface for serif headings: SYSTEM_DEFAULT_FONT or an installed family. */
     serifFont: string;

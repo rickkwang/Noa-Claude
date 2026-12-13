@@ -8,6 +8,7 @@ const output = resolve(process.argv[3] ?? mkdtempSync(join(tmpdir(), "noa-conver
 mkdirSync(output, { recursive: true })
 const temporary = mkdtempSync(join(tmpdir(), "noa-conversation-renderer-"))
 const source = (name: string) => JSON.stringify(join(gui, name))
+const applicationLang = readFileSync(join(gui, "index.html"), "utf8").match(/<html[^>]+lang="([^"]+)"/)?.[1] ?? "en"
 const renderer = `
 import {createElement as h} from ${source("node_modules/react/index.js")};
 import {createRoot} from ${source("node_modules/react-dom/client.js")};
@@ -15,6 +16,7 @@ import {flushSync} from ${source("node_modules/react-dom/index.js")};
 import {App} from ${source("src/App.tsx")};
 import {Composer} from ${source("src/components/Composer.tsx")};
 import {useAgent} from ${source("src/agent/useAgent.ts")};
+import {useCodingFocusMode} from ${source("src/hooks/useCodingFocusMode.ts")};
 import {Markdown,OutputContext} from ${source("src/components/Markdown.tsx")};
 import {ToolCard} from ${source("src/components/ToolCard.tsx")};
 import {PermissionCard} from ${source("src/components/PermissionCard.tsx")};
@@ -213,16 +215,18 @@ window.runChecks=async()=>{
  const measureReadingLayout=width=>{
    const response=document.querySelector('[data-response-content]'),input=document.querySelector('[aria-label="Task instruction"]');
    const column=response.closest('.noa-transcript-column'),scroll=document.querySelector('.noa-agent-scroll');
+   const card=input.closest('.noa-agent-input').getBoundingClientRect();
+   const bounds=response.getBoundingClientRect();
    const prose=response.querySelector('.noa-output-markdown p').getBoundingClientRect();
-   const delta=prose.left-(input.getBoundingClientRect().left+parseFloat(getComputedStyle(input).paddingLeft));
-   const columnWidth=column.getBoundingClientRect().width,expectedColumn=Math.min(width,scroll.clientWidth-32);
-   const leftInset=parseFloat(getComputedStyle(input).paddingLeft)+8;
-   const expected=expectedColumn-leftInset-20,actual=response.getBoundingClientRect().width;
-   return {delta,columnWidth,expectedColumn,actual,expected,fits:response.scrollWidth<=response.clientWidth+1};
+   const expectedContent=Math.min(width,scroll.clientWidth-24);
+   const columnWidth=column.getBoundingClientRect().width,expectedColumn=expectedContent+16;
+   const bubble=column.querySelector('[data-user-message-bubble]')?.getBoundingClientRect();
+   const question=document.querySelector('form[aria-label="Agent needs your input"]')?.getBoundingClientRect();
+   return {left:prose.left-card.left,right:bounds.right-card.right,columnWidth,expectedColumn,actual:bounds.width,expected:expectedContent,composerWidth:card.width,fits:response.scrollWidth<=response.clientWidth+1,bubbleAligned:!!bubble&&Math.abs(bubble.right-card.right)<1,questionAligned:!!question&&Math.abs(question.left-card.left)<=1.1&&Math.abs(question.right-card.right)<=1.1};
  };
- const matchesOutputWidth=m=>Math.abs(m.columnWidth-m.expectedColumn)<1&&Math.abs(m.actual-m.expected)<1;
- let layoutAligned=true,widthPresets=true;const layoutDiagnostics=[];
- for(const [width,label] of [[680,'Compact'],[800,'Comfortable'],[1040,'Wide']]){
+ const matchesOutputWidth=m=>Math.abs(m.columnWidth-m.expectedColumn)<1&&Math.abs(m.actual-m.expected)<1&&Math.abs(m.composerWidth-m.expected)<1;
+ let layoutAligned=true,widthPresets=true,ancillaryAligned=true;const layoutDiagnostics=[];
+ for(const [width,label] of [[768,'Compact'],[960,'Comfortable'],[1280,'Wide']]){
   clickLayoutButton('button','Settings');await pause();
   clickLayoutButton('[aria-label="Settings"] nav button','Appearance');await pause();
   clickLayoutButton('[data-settings-label="Output width"] button',label);await pause();
@@ -231,17 +235,25 @@ window.runChecks=async()=>{
   for(const viewportWidth of [1800,1100,800]){
    shell.style.width=viewportWidth+'px';await pause();
    const measured=measureReadingLayout(width);
-   layoutAligned&&=Math.abs(measured.delta)<1&&measured.fits;
+   layoutAligned&&=Math.abs(measured.left)<1&&Math.abs(measured.right)<1&&measured.fits;
    widthPresets&&=matchesOutputWidth(measured)&&JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===width;
+   ancillaryAligned&&=measured.bubbleAligned&&measured.questionAligned;
    layoutDiagnostics.push({width,viewportWidth,...measured});
   }
   shell.style.removeProperty('width');
  }
- results.conversationColumnAlignment=layoutAligned;results.conversationWidthPresets=widthPresets;
- const heading=document.querySelector('[data-response-content] h2');results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-parseFloat(getComputedStyle(heading.closest('.noa-output-markdown')).fontSize)*1.5)<.1;
- if(!layoutAligned||!widthPresets)results.conversationLayoutDiagnostics=layoutDiagnostics;
+ results.conversationColumnAlignment=layoutAligned;results.conversationWidthPresets=widthPresets;results.sentBubbleAndApprovalFollowComposer=ancillaryAligned;
+ const replyContent=document.querySelector('[data-response-content]');
+ const replyShell=replyContent.closest('[data-response]');
+ const rail=replyShell.closest('[data-virtual-turn-id]');
+ const replyActions=replyShell.querySelector('.noa-message-actions');
+ results.replyActionsStayOnTranscriptRail=!!rail&&!!replyActions&&Math.abs(replyActions.getBoundingClientRect().left-rail.getBoundingClientRect().left-parseFloat(getComputedStyle(replyActions).marginLeft))<1&&Math.abs(replyContent.getBoundingClientRect().left-rail.getBoundingClientRect().left)<1;
+ const heading=document.querySelector('[data-response-content] h2');
+ results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-28.125)<.1&&Math.abs(parseFloat(getComputedStyle(heading.nextElementSibling).marginTop)-7.5)<.1;
+ results.conversationHeadingMetrics=!!heading&&getComputedStyle(heading).fontSize==='17px'&&getComputedStyle(heading).lineHeight==='24px';
+ if(!layoutAligned||!widthPresets||!ancillaryAligned)results.conversationLayoutDiagnostics=layoutDiagnostics;
  await show(null);await show(h(App));await pause(250);
- results.conversationWidthRestored=JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===1040&&matchesOutputWidth(measureReadingLayout(1040));
+ results.conversationWidthRestored=JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===1280&&matchesOutputWidth(measureReadingLayout(1280));
  const populatedInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  emptyLayoutHistory=true;await show(null);await show(h(App));await pause(250);const emptyInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  results.conversationInputStableOnFirstReply=Math.abs(populatedInput.left-emptyInput.left)<1&&Math.abs(populatedInput.width-emptyInput.width)<1;
@@ -307,14 +319,162 @@ window.runChecks=async()=>{
  const bubbleText='alpha beta gamma delta epsilon zeta '.repeat(5)+'end';
  const bubbleFixture=(size,width=620)=>h('div',{style:{width,display:'flex',height:320}},h(ThemeInjector,{settings:{...defaultSettings,appearance:{...defaultSettings.appearance,uiFontSize:size}}}),h(MessageList,{turns:[{role:'user',id:'bubble-fit',text:bubbleText}],busy:false,cwd:'/fixture',readingWidth:800}));
  const bubbleLines=el=>{const walk=document.createTreeWalker(el.querySelector('.noa-output-markdown'),NodeFilter.SHOW_TEXT);const range=document.createRange();let node,rects=[];while(node=walk.nextNode()){range.selectNodeContents(node);rects.push(...[...range.getClientRects()].filter(r=>r.width>0))}return rects};
- await show(bubbleFixture(14));await pause();let bubble=document.querySelector('[data-user-message-bubble]');let fitted=bubble.getBoundingClientRect().width;const fittedLines=bubbleLines(bubble).map(r=>r.width);const fitWidth=bubble.style.maxWidth;bubble.style.maxWidth='85%';const natural=bubble.getBoundingClientRect().width;const naturalLines=bubbleLines(bubble).map(r=>r.width);bubble.style.maxWidth=fitWidth;
- results.userBubbleShrinksWithoutRewrap=fitted<natural-.5&&fittedLines.length===naturalLines.length&&fittedLines.every((w,i)=>Math.abs(w-naturalLines[i])<=.5);
- results.userBubbleCompactTypography=getComputedStyle(bubble).padding==='8px 12px'&&getComputedStyle(bubble).borderRadius==='10px';
- let fontSteps=true;for(const [size,line] of [[13,18],[14,18],[15,22]]){await show(bubbleFixture(size));await pause();bubble=document.querySelector('[data-user-message-bubble]');const content=bubble.querySelector('.noa-output-markdown');const cs=getComputedStyle(content);fontSteps&&=parseFloat(cs.fontSize)===size&&parseFloat(cs.lineHeight)===line&&bubble.scrollWidth<=bubble.clientWidth+1}results.userBubbleFontSteps=fontSteps;
+ let bubble,shrank=false,wrapPreserved=true;
+ for(const width of [560,590,620,650,680]){
+  await show(bubbleFixture(14,width));await pause();
+  bubble=document.querySelector('[data-user-message-bubble]');
+  const fitted=bubble.getBoundingClientRect().width,fittedLines=bubbleLines(bubble).map(r=>r.width),fitWidth=bubble.style.maxWidth;
+  bubble.style.maxWidth='85%';
+  const natural=bubble.getBoundingClientRect().width,naturalLines=bubbleLines(bubble).map(r=>r.width);
+  bubble.style.maxWidth=fitWidth;
+  shrank||=fitted<natural-.5;
+  wrapPreserved&&=fitted<=natural+.5&&fittedLines.length===naturalLines.length&&fittedLines.every((w,i)=>Math.abs(w-naturalLines[i])<=.5);
+ }
+ results.userBubbleShrinksWithoutRewrap=shrank&&wrapPreserved;
+ results.userBubbleMatchesReferenceShape=getComputedStyle(bubble).padding==='12px 16px'&&getComputedStyle(bubble).borderRadius==='12px';
+ let fontSteps=true;for(const size of [13,14,15]){await show(bubbleFixture(size));await pause();bubble=document.querySelector('[data-user-message-bubble]');const content=bubble.querySelector('.noa-output-markdown');const cs=getComputedStyle(content);fontSteps&&=cs.fontSize==='15px'&&cs.lineHeight==='21px'&&bubble.scrollWidth<=bubble.clientWidth+1}results.codingBubbleIndependentOfUiFontScale=fontSteps;
  await show(bubbleFixture(13,360));await pause();bubble=document.querySelector('[data-user-message-bubble]');results.userBubbleRefitsOnResize=bubble.getBoundingClientRect().width<=bubble.parentElement.clientWidth*.85+1&&bubble.scrollWidth<=bubble.clientWidth+1;
+ const longPrompt=Array.from({length:30},(_,index)=>'Prompt line '+index).join('\\n');
+ await show(h('div',{style:{display:'flex',height:420}},h(ThemeInjector,{settings:defaultSettings}),h(MessageList,{turns:[{role:'user',id:'bubble-fold-check',text:longPrompt}],busy:false,cwd:'/fixture',readingWidth:800})));
+ const foldBubble=document.querySelector('[data-user-message-bubble]');
+ const folded=foldBubble?.querySelector('.noa-user-message-clamped');
+ const showMore=foldBubble?.querySelector('button[aria-expanded="false"]');
+ const matchesFold=!!showMore&&!!folded&&getComputedStyle(folded).maxHeight==='300px'&&folded.clientHeight===300;
+ showMore?.click();await pause();
+ const expanded=foldBubble?.querySelector('.noa-output-markdown');
+ const showLess=foldBubble?.querySelector('button[aria-expanded="true"]');
+ const canExpand=!!showLess&&!!expanded&&getComputedStyle(expanded).maxHeight==='none'&&expanded.clientHeight>300;
+ showLess?.click();await pause();
+ results.userBubbleFoldsAtReferenceHeight=matchesFold&&canExpand&&!!foldBubble?.querySelector('.noa-user-message-clamped');
+ const paragraphs='The first paragraph sets the context.\\n\\n**The second paragraph** gives a short answer. 中文也保持同样的行距。';
+ const proseFixture=(personalMode=false)=>h('div',{style:{display:'flex',height:380,width:660}},h(ThemeInjector,{settings:defaultSettings}),h(MessageList,{turns:[{role:'user',id:'prose-user',text:paragraphs},{role:'assistant',id:'prose-assistant',streaming:false,blocks:[{kind:'text',text:paragraphs,done:true}]}],busy:false,cwd:'/fixture',readingWidth:800,personalMode}));
+ await show(proseFixture());
+ const codingProse=[document.querySelector('[data-user-message-bubble] > .noa-output-markdown'),document.querySelector('.noa-response-text > .noa-output-markdown')];
+ results.codingProseRhythm=codingProse.every(node=>{
+  if(!node)return false;
+  const ps=[...node.querySelectorAll(':scope > p')],style=getComputedStyle(node);
+  return ps.length===2&&style.fontSize==='15px'&&style.lineHeight==='21px'&&Math.abs(ps[1].getBoundingClientRect().top-ps[0].getBoundingClientRect().bottom-11.25)<.1;
+ });
+ results.codingProseFontUnchanged=codingProse.every(node=>node&&getComputedStyle(node).fontFamily===getComputedStyle(document.body).fontFamily&&getComputedStyle(node.querySelector('strong')).fontWeight==='600'&&getComputedStyle(node).webkitFontSmoothing==='antialiased');
+ results.codingProseDisablesFontSynthesis=codingProse.every(node=>node&&getComputedStyle(node).fontSynthesis==='none'&&getComputedStyle(node.querySelector('strong')).fontSynthesis==='none');
+ let settingsIndependent=true;
+ for(const transcriptTextSize of ['small','medium','large']){
+  const fixtureSettings={...defaultSettings,appearance:{...defaultSettings.appearance,transcriptTextSize}};
+  await show(h('div',{style:{display:'flex',height:320}},h(ThemeInjector,{settings:fixtureSettings}),h(MessageList,{turns:[{role:'user',id:'tier-fixed-user',text:'Body'},{role:'assistant',id:'tier-fixed-assistant',streaming:false,blocks:[{kind:'text',text:'Reply',done:true}]}],busy:false,cwd:'/fixture',readingWidth:768}),h('textarea',{className:'noa-coding-composer-text'})));
+  const rendered=[...document.querySelectorAll('.noa-output-markdown,.noa-coding-composer-text')];
+  settingsIndependent&&=rendered.length===3&&rendered.every(el=>getComputedStyle(el).fontSize==='15px');
+ }
+ results.codingProseAndInputIgnorePersonalTextSize=settingsIndependent;
+ await show(proseFixture());
+ codingProse.splice(0,codingProse.length,document.querySelector('[data-user-message-bubble] > .noa-output-markdown'),document.querySelector('.noa-response-text > .noa-output-markdown'));
+ const originalLang=document.documentElement.lang;
+ results.englishAppProseLeading=originalLang==='en'&&codingProse.every(node=>node&&getComputedStyle(node).lineHeight==='21px');
+ document.documentElement.lang='zh-CN';await pause();
+ results.codingProseCjkLeading=codingProse.every(node=>node&&getComputedStyle(node).lineHeight==='24px');
+ document.documentElement.lang=originalLang;
+ results.codingProseNeutralInk=codingProse.every(node=>node&&getComputedStyle(node).color===(document.documentElement.dataset.theme==='dark'?'rgba(255, 255, 255, 0.93)':'rgba(0, 0, 0, 0.9)'));
+ if(navigator.platform.includes('Mac')){
+  const italicFace={family:'Arial',fullName:'Arial Italic',postscriptName:'Arial-ItalicMT',style:'Italic'};
+  const italicSettings={...defaultSettings,appearance:{...defaultSettings.appearance,fonts:{...defaultSettings.appearance.fonts,content:'Arial',contentFace:italicFace}}};
+  await show(h('div',null,h(ThemeInjector,{settings:italicSettings}),h(MessageList,{turns:[{role:'assistant',id:'font-check',streaming:false,blocks:[{kind:'text',text:'Regular **strong**',done:true}]}],busy:false,cwd:'/fixture',readingWidth:800})));
+  const strong=document.querySelector('.noa-output-markdown strong');
+  const strongStyle=getComputedStyle(strong);
+  const loaded=await document.fonts.load('600 15px "noa-face-Arial-ItalicMT"','strong').catch(()=>[]);
+  results.customItalicUsesRealBold=strongStyle.fontFamily.includes('noa-face-Arial-ItalicMT')&&strongStyle.fontSynthesis==='none'&&loaded.some(face=>face.weight==='600'&&face.status==='loaded');
+ }
+ await show(proseFixture(true));
+ const personalText=document.querySelector('[data-user-message-bubble] > .noa-output-markdown');
+ results.personalProseSizeUnchanged=getComputedStyle(personalText).fontSize==='14px';
+ const synthesisTargets=[document.documentElement,document.body,document.querySelector('#composer'),personalText];
+ results.fontSynthesisDisabledAcrossApp=synthesisTargets.every(node=>node&&getComputedStyle(node).fontSynthesis==='none');
+ document.documentElement.dataset.platformLinux='true';
+ results.linuxSynthesizesWeightOnly=synthesisTargets.every(node=>node&&getComputedStyle(node).fontSynthesis==='weight');
+ delete document.documentElement.dataset.platformLinux;
 
  await show(h(ToolCard,{block:{kind:'tool',id:'write-check',name:'Write',input:{file_path:'/fixture/example.ts',content:'const answer: number = 42'},partialJson:'',status:'done'},defaultOpen:true}));results.writePreviewHighlighted=!!document.querySelector('.hljs-keyword');
- await show(h('div',{style:{display:'flex',height:400}},h(MessageList,{turns:[{role:'assistant',id:'thought-check',streaming:false,blocks:[{kind:'thinking',text:'THOUGHT_DETAIL',done:true},{kind:'text',text:'Answer',done:true}]}],busy:false,cwd:'/fixture',readingWidth:800})));[...document.querySelectorAll('button')].find(b=>/Worked|previous message/.test(b.textContent))?.click();await pause();[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Thought')?.click();await pause();results.completedThoughtVisible=document.body.textContent.includes('THOUGHT_DETAIL');
+ await show(h('div',{style:{display:'flex',height:400}},h(MessageList,{turns:[{role:'assistant',id:'thought-check',streaming:false,blocks:[{kind:'thinking',text:'THOUGHT_DETAIL',done:true},{kind:'text',text:'Answer',done:true}]}],busy:false,cwd:'/fixture',readingWidth:800})));
+ const dividerAligned=()=>{
+  const divider=document.querySelector('[data-work-divider]');
+  const prose=document.querySelector('[data-response-content]');
+  const line=divider?.lastElementChild?.getBoundingClientRect();
+  const label=divider?.firstElementChild?.getBoundingClientRect();
+  const content=prose?.getBoundingClientRect();
+  return !!line&&!!label&&!!content&&Math.abs(line.left-content.left)<1&&Math.abs(line.right-content.right)<1&&Math.abs(label.left-content.left)<1;
+ };
+ const collapsedDivider=document.querySelector('[data-work-divider][aria-expanded="false"]');
+ const alignsCollapsed=!!collapsedDivider&&dividerAligned();
+ collapsedDivider?.click();await pause();
+ results.activityDividerAlignsWithProse=alignsCollapsed&&!!document.querySelector('[data-work-divider][aria-expanded="true"]')&&dividerAligned();
+ [...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Thought')?.click();await pause();results.completedThoughtVisible=document.body.textContent.includes('THOUGHT_DETAIL');
+ const focusBlocks=[{kind:'text',text:'Intermediate narration',done:true},{kind:'thinking',text:'Reasoning detail',done:true},{kind:'tool',id:'focus-tool',name:'Bash',input:{command:'echo fixture'},partialJson:'',status:'done'},{kind:'text',text:'Finished answer',done:true}];
+ const modeFixture=(transcriptView,busy=false)=>h('div',{style:{display:'flex',height:420}},h(MessageList,{turns:[{role:'user',id:'view-prompt',text:'User request'},{role:'assistant',id:'view-answer',streaming:busy,startedAt:Date.now()-4000,blocks:focusBlocks}],busy,transcriptView,cwd:'/fixture',readingWidth:768}));
+ await show(modeFixture('focus',true));
+ results.focusSummarizesLiveWork=document.body.textContent.includes('Working')&&!document.body.textContent.includes('Intermediate narration')&&!document.body.textContent.includes('Finished answer');
+ await show(modeFixture('focus'));
+ results.focusShowsFinalAnswerAndSummary=document.body.textContent.includes('User request')&&document.body.textContent.includes('Finished answer')&&!document.body.textContent.includes('Intermediate narration')&&!document.body.textContent.includes('Reasoning detail')&&document.querySelectorAll('[data-focus-transcript] [data-work-divider]').length===1;
+ await show(modeFixture('thinking'));
+ results.thinkingShowsReasoning=document.body.textContent.includes('Reasoning detail')&&document.body.textContent.includes('Finished answer');
+ await show(modeFixture('verbose'));
+ results.verboseShowsIntermediateNarration=document.body.textContent.includes('Intermediate narration')&&document.body.textContent.includes('Finished answer');
+ await show(modeFixture('normal'));
+ results.normalFoldsIntermediateActivity=!!document.querySelector('[data-work-divider][aria-expanded="false"]')&&!document.body.textContent.includes('Intermediate narration')&&document.body.textContent.includes('Finished answer');
+ await show(h('div',{style:{display:'flex',height:400}},h(MessageList,{turns:[{role:'assistant',id:'focus-error',streaming:false,error:'Fixture rate limit reached',blocks:[]}],busy:false,transcriptView:'focus',cwd:'/fixture',readingWidth:768,onRetry(){}})));
+ results.focusPreservesTurnErrors=document.querySelector('[data-focus-transcript] [role="alert"]')?.textContent.includes('Fixture rate limit reached')===true;
+ const testChanges={files:[{path:'/fixture/example.ts',additions:2,deletions:1}],additions:2,deletions:1,turnIndex:1};
+ const railsFixture=(readingWidth,width)=>h('div',{style:{display:'flex',height:490,width}},h(MessageList,{turns:[{role:'user',id:'rail-prompt',text:'Apply an edit.'},{role:'assistant',id:'rail-answer',streaming:false,blocks:[{kind:'tool',id:'rail-bash',name:'Bash',input:{command:'echo fixture'},partialJson:'',status:'done'},{kind:'text',text:'Finished.',done:true}],diff:testChanges}],busy:false,transcriptView:'verbose',cwd:'/fixture',readingWidth,onTurnDiff(){}}));
+ let cardsAligned=true;const cardDiagnostics=[];
+ for(const readingWidth of [768,960,1280])for(const width of [460,1500]){
+  await show(railsFixture(readingWidth,width));
+  const content=document.querySelector('[data-response-content]')?.getBoundingClientRect();
+  const expected=Math.min(readingWidth,document.querySelector('.noa-agent-scroll').clientWidth-24);
+  const cards=[...document.querySelectorAll('.noa-turn-diff-card, [data-work-activity]')].map(node=>node.getBoundingClientRect());
+  const tool=document.querySelector('[data-tool-activity="rail-bash"] > button')?.getBoundingClientRect();
+  cardsAligned&&=!!content&&Math.abs(content.width-expected)<1&&cards.length===2&&cards.every(r=>Math.abs(r.left-content.left)<1&&Math.abs(r.right-content.right)<1)&&!!tool&&tool.left>=content.left&&Math.abs(tool.right-content.right)<1;
+  cardDiagnostics.push({readingWidth,width,expected,content:content?.toJSON(),cards:cards.map(r=>r.toJSON()),tool:tool?.toJSON()});
+ }
+ results.toolAndDiffCardsFollowTranscript=cardsAligned;
+ if(!cardsAligned)results.componentRailDiagnostics=cardDiagnostics;
+ const savedPreset=document.documentElement.dataset.appearancePreset;
+ document.documentElement.dataset.appearancePreset='system7';
+ let classicAligned=true;
+ for(const readingWidth of [768,960,1280]){
+  for(const width of [460,1500]){
+   await show(railsFixture(readingWidth,width));
+   const scroll=document.querySelector('.noa-agent-scroll');
+   const prose=document.querySelector('[data-response-content]')?.getBoundingClientRect();
+   const cards=[...document.querySelectorAll('.noa-turn-diff-card, [data-work-activity]')].map(node=>node.getBoundingClientRect());
+   classicAligned&&=!!prose&&cards.length===2&&Math.abs(prose.width-Math.min(readingWidth,scroll.clientWidth-24))<1&&cards.every(r=>Math.abs(r.left-prose.left)<1&&Math.abs(r.right-prose.right)<1);
+  }
+ }
+ results.system7UsesSharedConversationRail=classicAligned;
+ if(savedPreset===undefined)delete document.documentElement.dataset.appearancePreset;
+ else document.documentElement.dataset.appearancePreset=savedPreset;
+ const viewRequests=[];
+ const requestView=async envelope=>{viewRequests.push(envelope)};
+ const ProducerMode=({ready,focus,runtime})=>{useCodingFocusMode(ready,focus,runtime,requestView);return null};
+ for(const [ready,focus,runtime] of [[false,true,'first'],[true,true,'first'],[true,true,'first'],[true,false,'first'],[false,true,'second'],[true,true,'second']])await show(h(ProducerMode,{ready,focus,runtime}));
+ results.focusProducerModeFollowsSession=viewRequests.map(r=>r.settings.viewMode).join(',')==='focus,default,focus'&&viewRequests.every(r=>r.subtype==='apply_flag_settings');
+ let attempts=[],retryFailed;
+ const viewWithRetry=async envelope=>{attempts.push(envelope.settings.viewMode);if(attempts.length<3)throw Error('retry fixture')};
+ const retryMode=()=>{retryFailed=useCodingFocusMode(true,true,'retry',viewWithRetry).failed;return null};
+ await show(h(retryMode));await pause(680);
+ results.focusRetriesAfterRejectedRequest=attempts.join(',')==='focus,focus,focus'&&!retryFailed;
+ let permanentlyFailed=false,permanentAttempts=0;
+ const alwaysFail=async()=>{permanentAttempts++;throw Error('offline fixture')};
+ const failedMode=()=>{permanentlyFailed=useCodingFocusMode(true,true,'failed',alwaysFail).failed;return null};
+ await show(h(failedMode));await pause(680);
+ results.focusReportsExhaustedRetries=permanentAttempts===3&&permanentlyFailed;
+ let modeReady,confirmMode;
+ const heldModeRequest=()=>new Promise(resolve=>{confirmMode=resolve});
+ const ConfirmMode=()=>{modeReady=useCodingFocusMode(true,true,'held',heldModeRequest);return null};
+ await show(h(ConfirmMode));
+ const blockedBeforeAck=modeReady.pending&&!modeReady.canSend;
+ confirmMode();await pause();
+ results.focusGateWaitsForAcknowledgement=blockedBeforeAck&&modeReady.canSend&&!modeReady.pending;
+
+
+
+
  const multiple={...question,requestId:'multiple',input:{questions:[...question.input.questions,{question:'Which scope?',header:'Scope',options:[{label:'GUI',description:'Only GUI'}]}]}};let multiAnswer;await show(h(PermissionCard,{permission:multiple,onAnswer:(_p,_allow,_remember,input)=>{multiAnswer=input}}));results.questionOneAtATime=document.querySelectorAll('fieldset').length===1;setValue(document.querySelector('input[placeholder]'),'All checks');await pause();[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Next'))?.click();await pause();results.questionNext=document.body.textContent.includes('Which scope?')&&!document.body.textContent.includes('Which checks?');setValue(document.querySelector('input[placeholder]'),'GUI scope');await pause();document.querySelector('[aria-label="Previous question"]')?.click();await pause();results.questionPreviousRetains=document.querySelector('input[placeholder]')?.value==='All checks';[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith('Next'))?.click();await pause();document.querySelector('form[aria-label="Agent needs your input"]')?.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await pause();results.questionAnswersPreserved=multiAnswer?.answers?.['Which checks?']==='All checks'&&multiAnswer?.answers?.['Which scope?']==='GUI scope';
  await show(h('div',{className:'fixture-grid'},
  panel('Thought details',h('div',{style:{display:'flex',height:220}},h(MessageList,{turns:[{role:'assistant',id:'thought-preview',streaming:false,blocks:[{kind:'thinking',text:'Compare the current renderer state with the tool output before updating the view.',done:true}]}],busy:false,cwd:'/fixture',readingWidth:800}))),
@@ -334,13 +494,13 @@ const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], o
 if (!build.success) throw new Error(build.logs.join("\n"))
 const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "style.css"), readFileSync(join(gui, "dist/assets", cssFile)))
-writeFileSync(join(temporary, "index.html"), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="file://${join(gui, "dist/assets", cssFile)}"><style>body{margin:0;padding:28px;background:#f9f9f7;color:#2d2d2b;font:14px system-ui}#composer{display:block;width:100%;height:38px;margin-bottom:24px;border:1px solid #aaa;border-radius:8px;padding:8px}h2{font-size:15px;margin:0 0 20px}.fixture-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.fixture-panel{min-height:260px;border:1px solid #dfdfda;border-radius:16px;padding:24px;background:#fff}#root{min-height:0}</style><textarea id="composer" placeholder="Composer — approval should preserve typing focus"></textarea><div id="root"></div><script type="module" src="renderer.js"></script>`)
+writeFileSync(join(temporary, "index.html"), `<!doctype html><html lang="${applicationLang}"><meta charset="utf-8"><link rel="stylesheet" href="file://${join(gui, "dist/assets", cssFile)}"><style>body{margin:0;padding:28px;background:#f9f9f7;color:#2d2d2b;font:14px system-ui}#composer{display:block;width:100%;height:38px;margin-bottom:24px;border:1px solid #aaa;border-radius:8px;padding:8px}h2{font-size:15px;margin:0 0 20px}.fixture-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.fixture-panel{min-height:260px;border:1px solid #dfdfda;border-radius:16px;padding:24px;background:#fff}#root{min-height:0}</style><textarea id="composer" placeholder="Composer — approval should preserve typing focus"></textarea><div id="root"></div><script type="module" src="renderer.js"></script>`)
 const resultPath = join(output, "checks.json")
 const screenshotPath = join(output, "conversation.png")
 rmSync(resultPath, { force: true })
 const widgetPath = join(temporary, "widget.html")
 writeFileSync(widgetPath, readFileSync(join(gui, "public/widget.html")))
-writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});let result;if(process.env.NOA_FOOTER_ZOOM_ONLY==='1'){result={};for(const percent of [80,90,100,110]){win.webContents.setZoomFactor(percent/100);await win.webContents.executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');const checks=await win.webContents.executeJavaScript('window.runFooterChecks()');for(const [name,passed] of Object.entries(checks))result[percent+'% '+name]=passed;}}else{result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;}fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
+writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});let result;if(process.env.NOA_FOOTER_ZOOM_ONLY==='1'){result={};for(const percent of [80,90,100,110]){win.webContents.setZoomFactor(percent/100);await win.webContents.executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');const checks=await win.webContents.executeJavaScript('window.runFooterChecks()');for(const [name,passed] of Object.entries(checks))result[percent+'% '+name]=passed;}}else{result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;}fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
 const command = [electron, join(temporary, "main.cjs")]
 const child = Bun.spawn(command, { stdout: "ignore", stderr: "inherit" })
 const deadline = Date.now() + 60000

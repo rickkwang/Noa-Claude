@@ -4,6 +4,7 @@ import { feature } from 'bun:bundle'
 import { readFile, realpath, stat } from 'fs/promises'
 import { dirname } from 'path'
 import { buildPersonalSystemPrompt, clearPersonalPromptCache } from '../utils/personalPrompt.js'
+import { clearFocusModePromptSection } from '../utils/focusView.js'
 import { StructuredIO } from 'src/cli/structuredIO.js'
 import { RemoteIO } from 'src/cli/remoteIO.js'
 import {
@@ -4215,6 +4216,7 @@ function runHeadlessStreaming(
           // (loadPluginHooks, sandbox-adapter) about the change, which the
           // previous direct call skipped.
           settingsChangeDetector.notifyChange('flagSettings')
+          if ('viewMode' in incoming) clearFocusModePromptSection()
 
           if ('effortLevel' in incoming) {
             const effortValue = incoming.effortLevel === null ? null : parseEffortValue(incoming.effortLevel)

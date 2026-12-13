@@ -1,7 +1,8 @@
+import { useCodingFocusMode } from "./hooks/useCodingFocusMode"
 import { ElicitationCard } from "./components/ElicitationCard"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { readStorage, removeStorage, writeStorage } from "./lib/storage"
+import { readJsonStorage, readStorage, removeStorage, writeStorage } from "./lib/storage"
 import { isWindowResizing, onWindowResizeSettled, setDockMotionActive } from "./lib/windowResize"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { useEvent } from "./hooks/useEvent"
@@ -46,7 +47,7 @@ import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
 import { QueuedMessages } from "./components/QueuedMessages"
 import { DEFAULT_RIGHT_TABS, RightPanel, type PanelTab, type RightTab } from "./components/RightPanel"
-import { OverviewPanel } from "./components/OverviewPanel"
+import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./components/OverviewPanel"
 import { ResizeHandle } from "./components/ResizeHandle"
 import { usePanelWidth } from "./hooks/usePanelWidth"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./components/TerminalPanel"
@@ -153,7 +154,23 @@ function lastCodingProject(projects: ProjectInfo[]) {
 
 function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [settings, setSettings] = useAppSettings()
-  const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>({})
+  const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>(() => {
+    const raw = readJsonStorage<Record<string, unknown> | null>("noa-agent.sessionTranscriptViews", {})
+    return Object.fromEntries(Object.entries(raw ?? {}).filter((entry): entry is [string, AppSettings["appearance"]["transcriptView"]] =>
+      entry[1] === "normal" || entry[1] === "focus" || entry[1] === "thinking" || entry[1] === "verbose"))
+  })
+  useEffect(() => {
+    writeStorage("noa-agent.sessionTranscriptViews", JSON.stringify(sessionTranscriptViews))
+  }, [sessionTranscriptViews])
+  const setSessionTranscriptView = (id: string, view: AppSettings["appearance"]["transcriptView"]) => {
+    setSessionTranscriptViews(previous => {
+      const entries = Object.entries(previous).filter(([key]) => key !== id)
+      return Object.fromEntries([...entries.slice(-199), [id, view]])
+    })
+  }
+  const makeTranscriptViewDefault = (view: AppSettings["appearance"]["transcriptView"]) => {
+    setSettings(previous => ({ ...previous, appearance: { ...previous.appearance, transcriptView: view } }))
+  }
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance" | "personal">()
   const [page, setPage] = useState<"customize" | "schedule" | "briefings">()
@@ -383,6 +400,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (page === "customize" && state.connection === "ready") refreshMcp()
   }, [page, state.connection, refreshMcp])
   const transcriptView = (activeId ? sessionTranscriptViews[activeId] : undefined) ?? settings.appearance.transcriptView
+  const codingModeSync = useCodingFocusMode(state.connection === "ready" && appMode === "coding", transcriptView === "focus", session.runtimeId, request)
   useEffect(() => {
     fetchProjects().then(setProjects)
   }, [])
@@ -972,6 +990,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   // Retry resends the last prompt: the bridge has no regenerate call, so this is a new turn with the same content.
   function retryLast() {
+    if (appMode === "coding" && !codingModeSync.canSend) return
     const last = state.turns.findLast((turn) => turn.role === "user")
     if (!last) return
     const content = last.images?.length
@@ -1279,6 +1298,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   })
   async function sendComposer(content: UserContent) {
+    if (!queueEditId && appMode === "coding" && !codingModeSync.canSend) return false
     setStartupAligned(true)
     const steer = state.busy && settings.composer.followUpMode === "steer"
     if (queueEditId) {
@@ -1575,7 +1595,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (overviewDocked) setOverviewShown(true)
     else setOverviewPopover(session.key)
   }
-  const overviewDockInset = overviewDockedVisible ? 280 + 8 + 12 : 0
+  const overviewDockInset = overviewDockedVisible ? OVERVIEW_DOCK_INSET : 0
   const openOverview = () => { if (!overviewVisible) toggleOverview() }
   const openDiagnostics = () => { openOverview(); setShowDiagnostics(true) }
   // The composer remounts per session key, so a send that triggered the reconnect is handed to the next mount by key.
@@ -1977,7 +1997,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
-              onTranscriptViewChange={(view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view }))}
+              defaultTranscriptView={settings.appearance.transcriptView}
+              onMakeTranscriptViewDefault={makeTranscriptViewDefault}
+              onTranscriptViewChange={(view) => setSessionTranscriptView(activeId, view)}
               onFork={forkSession}
               resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
             onRename={
@@ -2085,7 +2107,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                     actions={activeId && <SessionActions
                       disabled={forkBlocked}
                       transcriptView={transcriptView}
-                      onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptViews(prev => ({ ...prev, [activeId]: view })) : undefined}
+                      defaultTranscriptView={settings.appearance.transcriptView}
+                      onMakeTranscriptViewDefault={makeTranscriptViewDefault}
+                      onTranscriptViewChange={appMode === "coding" ? (view) => setSessionTranscriptView(activeId, view) : undefined}
                       onFork={forkSession}
                       resolve={activeThread && !activeThread.status && !state.busy ? { resolved: !!activeThread.resolvedAt, onSelect: () => void resolveThread(activeThread.id, !activeThread.resolvedAt) } : undefined} />}
                     onRename={
@@ -2232,7 +2256,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             {/* With a conversation the composer floats over the list:
                 messages scroll beneath it and a gradient fades them out above the card. */}
             <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
-              <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ maxWidth: readingWidth }}>
+              <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${readingWidth}px` } as React.CSSProperties}>
+                {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect or switch views to retry.</p>}
+                {codingModeSync.pending && <p role="status" className="m-0 px-2 text-caption text-[var(--text-secondary)]">Switching transcript view…</p>}
                 {state.external && (
                   <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">
                     {state.external.status === "busy" ? "Working in a terminal" : "Open in a terminal"} (pid {state.external.pid}). Updates appear here; close it there to continue in this window.
@@ -2511,6 +2537,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   titlebar={pane.pos.row === 0}
                   focused={isFocused}
                   settings={settings}
+                  transcriptView={sessionTranscriptViews[pane.id] ?? settings.appearance.transcriptView}
                   projects={projects}
                   // A worktree task's list lives under its project, not under the worktree path.
                   sessions={sessionsByProject[pane.cwd] ?? Object.values(sessionsByProject).find((list) => list.some((item) => item.id === pane.id)) ?? []}

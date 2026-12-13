@@ -141,6 +141,7 @@ function loadLayout(): Layout {
 interface Drag { id: CardId; dy: number; to: number; from: number; height: number }
 // Docked cards sit 10px apart; the popover joins them with dividers.
 const DOCK_GAP = 10
+export const OVERVIEW_DOCK_INSET = 280 + 8 + 12
 
 // Floating overview, separate from the right column. The layer, panel, fade-in and dismissal follow
 // Claude's flat session-rail popover; cards sort by pointer drag (6px to start, 200ms shift) or by the

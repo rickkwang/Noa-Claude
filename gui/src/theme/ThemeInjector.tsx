@@ -85,6 +85,10 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
     const usesNeutralSidebarInk = !customInk && (resolved.presetId === 'noa' || resolved.presetId === 'claude');
     const neutralInk = isDark ? '255,255,255' : '0,0,0';
     const atDefaultContrast = raw === CONTRAST_DEFAULTS[variant];
+    const hasCustomSurface = (isDark ? settings.appearance.darkChromeTheme : settings.appearance.lightChromeTheme)?.surface;
+    root.style.setProperty('--coding-prose-ink', usesNeutralSidebarInk && atDefaultContrast && !hasCustomSurface
+      ? (isDark ? '#FFFFFFED' : '#000000E6')
+      : '');
     // Use the reference's neutral ink for the glyphs and secondary sidebar text only.
     if (usesNeutralSidebarInk) {
       // Keep Claude Code's exact alpha bytes at default contrast; custom contrast still follows the slider.
@@ -211,7 +215,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
   const textScale = uiFontSize / 14;
   const transcriptOffset = ({ small: -1, medium: 0, large: 2 } as Record<string, number>)[settings.appearance.transcriptTextSize] ?? 0;
   const transcriptTextSize = Math.min(18, Math.max(11, uiFontSize + transcriptOffset));
-  const codingProseSize = Math.min(18, transcriptTextSize + 1);
+  const codingProseSize = 15; // Coding prose follows the fixed tier; use desktop Zoom to scale it.
   const userMessageLineHeight = ({ 11: 16, 12: 17, 13: 18, 14: 18, 15: 22, 16: 24, 17: 26, 18: 28 } as Record<number, number>)[transcriptTextSize] ?? 18;
   const personalBubble = findPersonalBubblePreset(settings.personal?.bubblePreset);
   const personalBubbleTail = settings.personal?.bubbleTail ?? true;

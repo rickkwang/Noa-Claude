@@ -1,4 +1,5 @@
 import { CONTENT_SAME_AS_UI, SYSTEM_DEFAULT_FONT } from './fontFamily';
+import { outputWidthPresets } from '../theme/settings';
 import type { AppSettings, ThemeFontFace, ThemeFonts } from '../types';
 
 const LEGACY_STYLE_NAMES: Record<string, string> = {
@@ -33,6 +34,14 @@ function isDefaultFonts(fonts: ThemeFonts | undefined): boolean {
 export function migrateAppearance(raw: unknown): Partial<AppSettings['appearance']> {
   if (!raw || typeof raw !== 'object') return {};
   const saved = { ...(raw as Record<string, unknown>) };
+
+  // Preserve the selected width tier rather than leaving a legacy preset with no matching button.
+  switch (saved.maxWidth) {
+    case 680: saved.maxWidth = outputWidthPresets[0].width; break;
+    case 800:
+    case 880: saved.maxWidth = outputWidthPresets[1].width; break;
+    case 1040: saved.maxWidth = outputWidthPresets[2].width; break;
+  }
 
   if (!saved.fonts || typeof saved.fonts !== 'object') {
     const ui = typeof saved.fontFamily === 'string' ? saved.fontFamily : SYSTEM_DEFAULT_FONT;

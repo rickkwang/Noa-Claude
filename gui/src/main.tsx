@@ -15,6 +15,8 @@ if (navigator.userAgent.includes("Electron")) {
   if (navigator.platform.includes("Mac")) document.documentElement.dataset.nativeMacWindow = "true"
 }
 
+if (navigator.platform.startsWith("Linux")) document.documentElement.dataset.platformLinux = "true"
+
 trackScrollActivity()
 
 createRoot(document.getElementById("root")!).render(

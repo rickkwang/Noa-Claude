@@ -20,3 +20,10 @@ test("stored reduceMotion carries over to motion", () => {
 test("an explicit motion value wins over the legacy boolean", () => {
   expect(migrateAppearance({ reduceMotion: true, motion: "system" }).motion).toBe("system")
 })
+
+
+test("migrates legacy reading widths without changing the selected tier", () => {
+  for (const [from, to] of [[680, 768], [800, 960], [880, 960], [1040, 1280], [768, 768], [960, 960], [1280, 1280]]) {
+    expect(migrateAppearance({ maxWidth: from }).maxWidth).toBe(to)
+  }
+})

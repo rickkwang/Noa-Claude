@@ -18,7 +18,7 @@ import {
   resolveSemanticColors,
 } from "../../lib/themePalette"
 import { useIsDark } from "../../hooks/useIsDark"
-import { defaultSettings, isDefaultAppearance } from "../../theme/settings"
+import { defaultSettings, isDefaultAppearance, outputWidthPresets } from "../../theme/settings"
 import { useConfirm } from "../ConfirmDialog"
 import { NumberField, Row, Section, Segmented, Select, Slider, Toggle, actionButton, dangerButton, fieldInput, primaryButton, type SelectOption } from "./controls"
 
@@ -594,7 +594,7 @@ export function AppearancePage({
       </Section>
 
       <Section title="Layout">
-        <Row label="Transcript text size" description={fixedSize || "Size of message text, relative to the interface font size."}>
+        <Row label="Transcript text size" description={fixedSize || "Changes Personal message text. Use Zoom to scale the Coding conversation."}>
           {!classic && <Segmented
             value={appearance.transcriptTextSize}
             options={[
@@ -610,6 +610,7 @@ export function AppearancePage({
             value={appearance.transcriptView}
             options={[
               ["normal", "Normal"],
+              ["focus", "Focus"],
               ["thinking", "Thinking"],
               ["verbose", "Verbose"],
             ]}
@@ -619,11 +620,7 @@ export function AppearancePage({
         <Row label="Output width" description="Three reading widths for messages and input. Fits smaller windows automatically.">
           <Segmented
             value={String(appearance.maxWidth)}
-            options={[
-              ["680", "Compact"],
-              ["800", "Comfortable"],
-              ["1040", "Wide"],
-            ]}
+            options={outputWidthPresets.map(({ width, label }) => [String(width), label])}
             onChange={(maxWidth) => change({ maxWidth: Number(maxWidth) })}
           />
         </Row>

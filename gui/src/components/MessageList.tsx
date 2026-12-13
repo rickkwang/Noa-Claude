@@ -3,7 +3,7 @@ import { readStorage, writeStorage } from "../lib/storage"
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
-import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
 import type { ImageBlock, TurnDiff } from "../agent/protocol"
 import type { AppSettings } from "../types"
@@ -120,7 +120,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const measureObserver = useRef<ResizeObserver | null>(null)
   const pendingHeights = useRef(new Map<string, number>())
   const pendingAnchor = useRef<{ id: string; top: number; scrollTop: number } | undefined>(undefined)
-  const prependAnchor = useRef(false)
+  const historyAnchor = useRef<{ id: string; relativeTop: number; applied: boolean } | undefined>(undefined)
   const heightsRef = useRef(new Map(savedScroll?.heights))
   const offsetsRef = useRef(new Map<string, number>())
   const focusedTurn = useRef<string | undefined>(undefined)
@@ -198,14 +198,25 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!el) return
     const previousFirst = firstTurnRef.current
     const offset = layoutRef.current?.offsetTop ?? 0
-    if (previousFirst && previousFirst !== turns[0]?.id && offsetsRef.current.has(previousFirst) && !pinnedRef.current) {
-      el.scrollTop += offsetsRef.current.get(previousFirst)! + offset - previousLayoutOffset.current
-      prependAnchor.current = true
+    if (previousFirst && previousFirst !== turns[0]?.id && !pinnedRef.current && turns.some((turn) => turn.id === previousFirst)) {
+      const anchor = historyAnchor.current
+      const top = anchor && offsetsRef.current.get(anchor.id)
+      if (anchor && top !== undefined) {
+        // New rows initially use estimated heights; the measurement pass below keeps this same row fixed.
+        anchor.applied = true
+        el.scrollTop = top + offset - anchor.relativeTop
+      } else {
+        const previousTop = offsetsRef.current.get(previousFirst)
+        if (previousTop !== undefined) el.scrollTop += previousTop + offset - previousLayoutOffset.current
+      }
     }
     firstTurnRef.current = turns[0]?.id
     // Sending a prompt always brings the newest turn into view, wherever the list was scrolled.
     const prompt = turns.findLast((turn) => turn.role === "user")?.id
-    if (prompt !== undefined && lastPromptId.current !== undefined && prompt !== lastPromptId.current) pinnedRef.current = true
+    if (prompt !== undefined && lastPromptId.current !== undefined && prompt !== lastPromptId.current) {
+      pinnedRef.current = true
+      historyAnchor.current = undefined
+    }
     lastPromptId.current = prompt
     previousLayoutOffset.current = offset
     if (!restoredRef.current && savedScroll && !savedScroll.pinned) el.scrollTop = savedScroll.top
@@ -273,7 +284,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     pendingAnchor.current = undefined
     if (!el) return
     if (pinnedRef.current) el.scrollTop = el.scrollHeight
-    else if (anchor) {
+    else if (historyAnchor.current?.applied) {
+      const top = offsetsRef.current.get(historyAnchor.current.id)
+      if (top !== undefined) el.scrollTop = top + (layoutRef.current?.offsetTop ?? 0) - historyAnchor.current.relativeTop
+    } else if (anchor) {
       const row = el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(anchor.id)}"]`)
       if (row) el.scrollTop += row.getBoundingClientRect().top - anchor.top + el.scrollTop - anchor.scrollTop
     }
@@ -316,11 +330,27 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     setSelection({ text, left: Math.min(rect.left, window.innerWidth - 160), top: Math.min(rect.bottom + 8, window.innerHeight - 48) })
   }
 
+  function loadEarlierAtCurrentPosition() {
+    if (!onLoadEarlier || historyLoading) return
+    const el = scrollRef.current
+    if (el) {
+      const bounds = el.getBoundingClientRect()
+      const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
+        .map((row) => ({ id: row.dataset.virtualTurnId, bounds: row.getBoundingClientRect() }))
+        .filter((row) => row.bounds.bottom > bounds.top && row.bounds.top < bounds.bottom)
+      const row = rows.find((candidate) => candidate.bounds.top >= bounds.top) ?? rows[0]
+      historyAnchor.current = row?.id
+        ? { id: row.id, relativeTop: row.bounds.top - bounds.top, applied: false }
+        : undefined
+    }
+    onLoadEarlier()
+  }
+
   function onScroll() {
     setSelection(undefined)
     const el = scrollRef.current
     if (!el) return
-    if (el.scrollTop < 80 && historyBefore && !historyLoading) onLoadEarlier?.()
+    if (el.scrollTop < 80 && historyBefore && !historyLoading) loadEarlierAtCurrentPosition()
     const distance = (contentRef.current ? layoutBottom(contentRef.current, el) : el.scrollHeight) - el.scrollTop - el.clientHeight
     if (distance <= PIN_THRESHOLD) pinnedRef.current = true
     else if (userPointerDown.current || performance.now() - userScrollAt.current < USER_SCROLL_WINDOW_MS) pinnedRef.current = false
@@ -352,6 +382,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const el = scrollRef.current
     if (!el) return
     pinnedRef.current = true
+    historyAnchor.current = undefined
     el.scrollTop = el.scrollHeight
     setViewport({ top: el.scrollTop, height: el.clientHeight })
     setShowJump(false)
@@ -492,8 +523,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           if (rect.bottom > bounds.top && rect.top < bounds.bottom) visibleItems.push({ el: item, top: rect.top })
         }
         visibleItems.sort((a, b) => a.top - b.top)
-        const picked = (prependAnchor.current && visibleItems.find((item) => item.top >= bounds.top)) || visibleItems[0]
-        prependAnchor.current = false
+        const picked = visibleItems[0]
         if (picked?.el.dataset.virtualTurnId) pendingAnchor.current = { id: picked.el.dataset.virtualTurnId, top: picked.top, scrollTop: el.scrollTop }
       }
       for (const [key, height] of changes) heightsRef.current.set(key, height)
@@ -775,6 +805,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [layout, layoutOffset, viewport.top, viewport.height, railItems])
 
   function scrollToSegment(id: string, behavior: ScrollBehavior) {
+    historyAnchor.current = undefined
     const scroller = scrollRef.current
     const row = layout.find((candidate) => candidate.segment.id === id)
     if (!scroller || !row) return
@@ -829,8 +860,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     requestAnimationFrame(flash)
   }
 
-  const keyNavRef = useRef({ railItems, activeRailIds, historyBefore, onLoadEarlier, scrollToSegment })
-  keyNavRef.current = { railItems, activeRailIds, historyBefore, onLoadEarlier, scrollToSegment }
+  const keyNavRef = useRef({ railItems, activeRailIds, historyBefore, onLoadEarlier: onLoadEarlier ? loadEarlierAtCurrentPosition : undefined, scrollToSegment })
+  keyNavRef.current = { railItems, activeRailIds, historyBefore, onLoadEarlier: onLoadEarlier ? loadEarlierAtCurrentPosition : undefined, scrollToSegment }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented || !["ArrowUp", "ArrowDown"].includes(event.key)) return
@@ -990,10 +1021,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     <div
       ref={scrollRef}
       onScroll={onScroll}
-      onWheel={(event) => { pendingPrevious.current = undefined; if (event.deltaY < 0) userScrollAt.current = performance.now() }}
-      onTouchMove={() => { userScrollAt.current = performance.now() }}
-      onKeyDown={() => { userScrollAt.current = performance.now() }}
+      onWheel={(event) => { historyAnchor.current = undefined; pendingPrevious.current = undefined; if (event.deltaY < 0) userScrollAt.current = performance.now() }}
+      onTouchMove={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
+      onKeyDown={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
       onPointerDownCapture={(event) => {
+        historyAnchor.current = undefined
         pendingPrevious.current = undefined
         userScrollAt.current = performance.now()
         userPointerDown.current = event.button === 0
@@ -1010,9 +1042,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
-      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ maxWidth: readingWidth, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` }}>
+      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ "--noa-reading-measure": `${readingWidth}px`, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` } as CSSProperties}>
         {caption && <p className="m-0 self-center text-caption text-[var(--text-tertiary)]">{caption}</p>}
-        {!!historyBefore && <button type="button" disabled={historyLoading} onClick={onLoadEarlier} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
+        {!!historyBefore && <button type="button" disabled={historyLoading} onClick={loadEarlierAtCurrentPosition} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
           {visibleRows.map((row) => {
             const at = timeDividers?.get(row.segment.id)
@@ -1593,6 +1625,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
   transcriptView?: AppSettings["appearance"]["transcriptView"]
   onRemember?: (text: string) => void
 }) {
+  const isFocus = transcriptView === "focus"
   const isVerbose = transcriptView === "verbose"
   const showThinking = transcriptView === "thinking" || transcriptView === "verbose"
   const { runs, trackedTaskIds, hasActivity, finalTextIndex, lastActivityIndex } = useMemo(() => {
@@ -1708,7 +1741,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
   // Only the newest todo list stays expanded; earlier snapshots stay folded.
   const latestTodo = segment.blocks.findLast((block): block is ToolBlock => block.kind === "tool" && TODO_TOOLS.includes(block.name))
 
-  function renderStandalone(block: ToolBlock, index: number) {
+  function renderStandalone(block: ToolBlock, index: number | string) {
     return <ToolCard key={`standalone-${index}`} block={block} active={busy} defaultOpen={!!block.images?.length || block.name === "Agent" || block.name === "Task" || block.name === "Hook" || block.name === "ExitPlanMode" || block.name === "AskUserQuestion" || block === latestTodo} tasks={tasks} task={tasks?.find(task => task.id === block.id || task.toolUseId === block.id)} onStopTask={onStopTask} onOpenTask={onOpenTask} />
   }
 
@@ -1727,6 +1760,32 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
         />
       )
     : null
+
+  if (isFocus) {
+    // Keep prompts, the final reply and a single activity summary. Interactive or failed work
+    // must stay reachable, even if the user suppresses ordinary intermediate output.
+    const completed = !working && finalIndex >= 0 && (finalTextStarted || !!segment.error || interrupted)
+    const stepCount = segment.blocks.filter(block => block.kind === "tool").length
+    return (
+      <div data-focus-transcript="" className="group flex flex-col gap-3">
+        {(working || hasActivity || finalIndex > 0) && (
+          <WorkedFor durationMs={working ? workDivider?.durationMs : displayDuration} stepCount={stepCount} interrupted={interrupted} collapsed={false} live={working} />
+        )}
+        {runs.map((run, index) => {
+          if (run.kind === "text" && completed && index === finalIndex) return renderText(run, index)
+          if (run.kind === "status") return <StatusBlock key={index} block={run.block} />
+          if (run.kind === "standalone" && (run.block.status === "error" || ["AskUserQuestion", "ExitPlanMode", "ShowWidget"].includes(run.block.name))) return renderStandalone(run.block, index)
+          if (run.kind === "activity" || run.kind === "agents") {
+            return run.blocks.flatMap((block, offset) => block.kind === "tool" && block.status === "error" ? [renderStandalone(block, `${index}-${offset}`)] : [])
+          }
+          if (run.kind === "subagents" && working) return renderSubagents(run, index, true)
+          return null
+        })}
+        {turnDiff}
+        {segment.error && <AssistantError text={segment.error} />}
+      </div>
+    )
+  }
 
   if (canCollapse && activityCollapsed) {
     // Children sit in the same slots, with the same keys, as in the expanded view below, so toggling keeps the
@@ -1953,9 +2012,10 @@ function labelForTool(block: ToolBlock, now = Date.now(), threadTitle?: (id: str
   return elapsed === undefined ? base : `${base} for ${formatElapsed(elapsed)}`
 }
 
-function WorkedFor({ durationMs, count, interrupted, collapsed, live, onToggle }: {
+function WorkedFor({ durationMs, count, stepCount, interrupted, collapsed, live, onToggle }: {
   durationMs?: number
   count?: number
+  stepCount?: number
   interrupted?: boolean
   collapsed: boolean
   live?: boolean
@@ -1965,10 +2025,11 @@ function WorkedFor({ durationMs, count, interrupted, collapsed, live, onToggle }
     ? durationMs === undefined || durationMs < 1000 ? "Working" : `Working for ${formatDuration(durationMs)}`
     : durationMs !== undefined
       ? interrupted ? `You stopped after ${formatDuration(durationMs)}` : `Worked for ${formatDuration(durationMs)}`
+      : stepCount !== undefined && stepCount > 0 ? `${stepCount} ${stepCount === 1 ? "step" : "steps"}`
       : count !== undefined ? `${count} previous ${count === 1 ? "message" : "messages"}` : "Activity"
   if (!onToggle) {
     return (
-      <div className="flex w-full min-h-0 flex-col items-start gap-2 text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)]">
+      <div data-work-divider="" className="flex w-full min-h-0 flex-col items-start gap-2 text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)]">
         <span className="whitespace-nowrap">{label}</span>
         <span className="h-px w-full bg-[var(--divider-subtle)] opacity-65" aria-hidden="true" />
       </div>
@@ -1976,6 +2037,7 @@ function WorkedFor({ durationMs, count, interrupted, collapsed, live, onToggle }
   }
   return (
     <button
+      data-work-divider=""
       type="button"
       aria-expanded={!collapsed}
       onClick={onToggle}
@@ -2124,7 +2186,7 @@ export function UserBubble({
       className="noa-user-message-bubble noa-selectable relative min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-[10px] px-3 py-2 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
     >
       <span ref={fontRef} aria-hidden="true" className="pointer-events-none invisible absolute w-max whitespace-nowrap">Mm&#27721;</span>
-      <Markdown text={text} preserveUserText className={!fold || expanded ? undefined : `max-h-[16rem] overflow-hidden ${folded ? "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_3rem),transparent)]" : ""}`} />
+      <Markdown text={text} preserveUserText className={!fold || expanded ? undefined : `noa-user-message-clamped overflow-hidden ${folded ? "[mask-image:linear-gradient(to_bottom,black_calc(100%_-_3rem),transparent)]" : ""}`} />
       {fold && long && (
         <button
           type="button"

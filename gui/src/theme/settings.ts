@@ -11,12 +11,18 @@ const defaultFonts = (): ThemeFonts => ({
   code: SYSTEM_DEFAULT_FONT,
 })
 
+export const outputWidthPresets = [
+  { width: 768, label: 'Compact' },
+  { width: 960, label: 'Comfortable' },
+  { width: 1280, label: 'Wide' },
+] as const;
+
 export const defaultSettings: AppSettings = {
   appearance: {
     theme: 'system',
     fonts: defaultFonts(),
     contrast: { light: 45, dark: 60 },
-    maxWidth: 800,
+    maxWidth: outputWidthPresets[0].width,
     usePointerCursors: true,
     translucentSidebar: { light: false, dark: false },
     motion: 'system',

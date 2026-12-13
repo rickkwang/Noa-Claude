@@ -1,3 +1,4 @@
+import { useCodingFocusMode } from "../hooks/useCodingFocusMode"
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import { useAgent } from "../agent/useAgent"
 import { isSubagentTask } from "../agent/reducer"
@@ -15,7 +16,7 @@ import type { AppSettings } from "../types"
 import { Composer } from "./Composer"
 import { ElicitationCard } from "./ElicitationCard"
 import { MessageList } from "./MessageList"
-import { OverviewPanel } from "./OverviewPanel"
+import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./OverviewPanel"
 import { PermissionCard } from "./PermissionCard"
 import { QueuedMessages } from "./QueuedMessages"
 import { ResizeHandle } from "./ResizeHandle"
@@ -36,6 +37,7 @@ function SplitPaneView({
   titlebar,
   focused,
   settings,
+  transcriptView,
   projects,
   sessions,
   onSelectSession,
@@ -49,6 +51,7 @@ function SplitPaneView({
   titlebar: boolean
   focused: boolean
   settings: AppSettings
+  transcriptView: AppSettings["appearance"]["transcriptView"]
   projects: ProjectInfo[]
   sessions: SessionSummary[]
   onSelectSession: (cwd: string, id: string) => void
@@ -87,6 +90,8 @@ function SplitPaneView({
     defaultPermissionMode: settings.agent.permissionDefault === "inherit" ? undefined : settings.agent.permissionDefault,
     defaultOutputStyle: settings.agent.outputStyle,
   })
+
+  const codingModeSync = useCodingFocusMode(state.connection === "ready" && !personalMode, transcriptView === "focus", runtimeId, request)
 
   // Per-session right sidebar state (open, width share, tabs, active tab).
   const [sideState, setSideState] = useState(() => loadPaneSideState(id))
@@ -201,6 +206,7 @@ function SplitPaneView({
   const rightWidth = sideState.open && paneWidth > 0 ? rightMetrics.width : 0
   const overviewDocked = chatWide
   const overviewDockedVisible = overviewShown && overviewDocked
+  const overviewDockInset = overviewDockedVisible ? OVERVIEW_DOCK_INSET : 0
   const overviewVisible = overviewDockedVisible || (overviewPopover && !overviewDockedVisible)
   useEffect(() => {
     if (!overviewVisible) setShowDiagnostics(false)
@@ -308,7 +314,7 @@ function SplitPaneView({
   const footerRef = useRef<HTMLDivElement>(null)
   const footerHeight = useElementHeight(footerRef)
   const onSend = useEvent((content: UserContent) =>
-    sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined),
+    !personalMode && !codingModeSync.canSend ? Promise.resolve(false) : sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined),
   )
   const onCommand = useEvent((action: string, value?: string) => {
     if (action === "stop") interrupt()
@@ -398,7 +404,8 @@ function SplitPaneView({
           ref={chatRef}
           data-personal-conversation={personalMode || undefined}
           className="relative flex min-h-0 flex-1 flex-col"
-          style={{ "--composer-overlay": `${footerHeight}px` } as CSSProperties}
+          data-overview-docked={overviewDockInset ? true : undefined}
+          style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as CSSProperties}
         >
           {state.turns.length > 0 ? (
             <MessageList
@@ -420,7 +427,7 @@ function SplitPaneView({
               historyLoading={state.historyLoading}
               onLoadEarlier={loadEarlier}
               personalMode={personalMode}
-              transcriptView={settings.appearance.transcriptView}
+              transcriptView={transcriptView}
             />
           ) : showSkeleton ? (
             <div className="flex flex-1 flex-col gap-3 px-6 pt-6" aria-busy="true" aria-label="Loading conversation">
@@ -433,7 +440,9 @@ function SplitPaneView({
           )}
 
           <div ref={footerRef} className="noa-conversation-footer">
-            <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ maxWidth: settings.appearance.maxWidth }}>
+            <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${settings.appearance.maxWidth}px` } as CSSProperties}>
+              {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect to retry.</p>}
+              {codingModeSync.pending && <p role="status" className="m-0 px-2 text-caption text-[var(--text-secondary)]">Switching transcript view…</p>}
               {(state.permissions.length > 0 || state.elicitations.length > 0) && (
                 <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">
                   {state.permissions.map((permission) => (
