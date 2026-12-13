@@ -1,23 +1,25 @@
-import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react"
 import { fetchMemory, fetchMemoryTopic, fetchPersonalActivity, fetchSchedules, forgetMemory, getCachedPersonalActivity, getCachedSchedules, resetMemory, saveMemory, searchMemory, type MemoryFile, type PersonalActivity, type ProjectInfo, type ScheduledTask } from "../api"
-import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, Search, SquarePen, Trash2, User } from "../lib/icons"
+import { ArrowLeft, BookOpen, Brain, ChevronRight, Clock, MoreHorizontal, Search, SquarePen, Trash2, User } from "../lib/icons"
 import { useConfirm } from "./ConfirmDialog"
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
+import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
 import { PersonalConnectorsSection } from "./PersonalConnectorsSection"
 import { isScheduleRunActive, latestScheduleRun, nextLabel, scheduleProject, scheduleRunLabel } from "./SchedulePage"
-import { Segmented, actionButton, dangerButton, fieldInput, primaryButton } from "./settings/controls"
+import { Segmented, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
-const FILES: Record<MemoryFile["key"], { title: string; scope: string; icon: typeof BookOpen }> = {
-  identity: { title: "Identity", scope: "Name & vibe", icon: User },
-  soul: { title: "Soul", scope: "Persona & boundaries", icon: BookOpen },
-  user: { title: "About you", scope: "Personal profile", icon: User },
-  instructions: { title: "Instructions", scope: "All projects", icon: BookOpen },
-  memory: { title: "Memory", scope: "This workspace", icon: Brain },
+const FILE_TITLES: Record<MemoryFile["key"], string> = {
+  identity: "Identity",
+  soul: "Soul",
+  user: "About you",
+  instructions: "Instructions",
+  memory: "Memory",
 }
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 const OUTCOMES: Record<PersonalActivity["outcome"], string> = { auto: "Allowed by your settings", approved: "You approved", denied: "You declined", cancelled: "Cancelled before you answered", expired: "Request expired", sent: "Sent" }
+const SHORT_OUTCOMES: Record<PersonalActivity["outcome"], string> = { auto: "Allowed", approved: "Approved", denied: "Declined", cancelled: "Cancelled", expired: "Expired", sent: "Sent" }
 const edited = (time: number | null) => time === null ? "Not created" : `Edited ${new Date(time).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
 
 export function parsePersonalIdentity(content?: string): { name: string; tagline: string; vibe: string } {
@@ -47,48 +49,131 @@ type Draft = { content: string; revision: string }
 // An unsaved edit outlives the panel closing or the project changing.
 const draftKey = (file: MemoryFile) => `noa-memory-draft:${file.path}`
 
-function flattenGroupItems(children: ReactNode): ReactNode[] {
-  const result: ReactNode[] = []
-  for (const child of Children.toArray(children)) {
-    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
-      result.push(...flattenGroupItems(child.props.children))
-    } else {
-      result.push(child)
-    }
-  }
-  return result
+// Keep a consistent rhythm and hover surface, without outlining each row.
+function Group({ children }: { children: ReactNode }) {
+  return <div className="flex shrink-0 flex-col gap-0.5">{children}</div>
 }
 
-// A titled group of rows on the overview, with inset dividers and rounded inset hover surfaces.
-// 1px border + 4px card padding (p-1) + 8px row padding (px-2) keeps icons and dividers on the 13px column.
-function Group({ title, children }: { title?: string; children: ReactNode }) {
-  const items = flattenGroupItems(children)
+function Row({ icon: Icon, title, detail, trailing, hint, failed, ...button }: {
+  icon: typeof Clock; title: string; detail?: string; trailing?: string; hint?: string; failed?: boolean
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">) {
   return (
-    <section className="flex flex-col gap-2">
-      {title && <h3 className="pl-[13px] text-body font-medium text-[var(--text-primary)]">{title}</h3>}
-      <div className="flex shrink-0 flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-1">
-        {items.map((item, i) => (
-          <Fragment key={isValidElement(item) && item.key != null ? item.key : i}>
-            {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
-            {item}
-          </Fragment>
-        ))}
-      </div>
-    </section>
+    <button type="button" title={hint} {...button} className="flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
+      <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{title}</span>
+        {detail && <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{detail}</span>}
+      </span>
+      {trailing && <span className={`max-w-[45%] shrink-0 truncate text-caption tabular-nums ${failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{trailing}</span>}
+      <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+    </button>
   )
 }
 
-// A row without an icon keeps its title in the same column as the others.
-function Row({ icon: Icon, title, detail, failed, ...button }: { icon?: typeof Clock; title: string; detail?: string; failed?: boolean } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">) {
+const ACTIVITY_PREVIEW_SIZE = 8
+// Only routine, auto-allowed file and command requests collapse. Other events stay individually visible.
+function activityGroupTitle(title: string, count: number): string | undefined {
+  switch (title) {
+    case "Read a file?": return `${count} file reads or searches`
+    case "Run a command?": return `${count} command requests`
+    case "Change a file?": return `${count} file change requests`
+  }
+}
+
+function ProfileActivity({ activity }: { activity?: PersonalActivity[] }) {
+  const [expanded, setExpanded] = useState(false)
+  const moreId = useId()
+  const groups: PersonalActivity[][] = []
+  for (const entry of activity ?? []) {
+    const previous = groups.at(-1)
+    const first = previous?.[0]
+    if (previous && first?.outcome === "auto" && entry.outcome === "auto"
+      && entry.sessionId && first.sessionId === entry.sessionId
+      && first.title === entry.title && activityGroupTitle(entry.title, 2)) {
+      previous.push(entry)
+    } else {
+      groups.push([entry])
+    }
+  }
+  // Anchor each group to its oldest event so an incoming event won't close a group you're reading.
+  const keys = new Set<string>()
+  const rows = groups.slice().reverse().map((entries) => {
+    const oldest = entries[entries.length - 1]!
+    const base = JSON.stringify([oldest.at, oldest.sessionId, oldest.title, oldest.outcome])
+    let key = base
+    for (let i = 1; keys.has(key); i++) key = `${base}:${i}`
+    keys.add(key)
+    return { entries, key }
+  }).reverse()
+  const rowClass = "flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5"
+  const branchClass = "noa-profile-tree-branch space-y-2 pb-2 pe-2 ps-[34px] pt-1 text-caption leading-4 text-[var(--sidebar-text-muted)]"
+
+  const renderRow = ({ entries, key }: (typeof rows)[number]) => {
+    const entry = entries[0]!
+    const grouped = entries.length > 1
+    const time = new Date(entry.at).toLocaleString()
+    const title = grouped ? activityGroupTitle(entry.title, entries.length) : entry.title
+    const content = <>
+      <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
+      <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px]">{title}</span>
+      <span title={time} className={`shrink-0 text-caption ${entry.outcome === "denied" ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{SHORT_OUTCOMES[entry.outcome]}</span>
+    </>
+    if (!grouped && !entry.detail) {
+      return (
+        <div key={key} data-activity-row="" className={rowClass} title={`${OUTCOMES[entry.outcome]} · ${time}`}>
+          {content}<span className="w-3.5 shrink-0" />
+        </div>
+      )
+    }
+    return (
+      <details key={key} data-activity-row="" className="group/event">
+        <summary className={`${rowClass} cursor-pointer list-none hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden`}>
+          {content}<ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)] group-open/event:rotate-90" />
+        </summary>
+        {grouped ? (
+          <ul className={branchClass}>
+            {entries.map((item, index) => (
+              <li key={`${item.at}-${entries.length - index}`} className="space-y-0.5">
+                <div>{new Date(item.at).toLocaleString()}</div>
+                {item.detail && <p className="break-words">{item.detail}</p>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className={branchClass}>
+            <div>{OUTCOMES[entry.outcome]} · {time}</div>
+            <p className="break-words">{entry.detail}</p>
+          </div>
+        )}
+      </details>
+    )
+  }
+
   return (
-    <button type="button" {...button} className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
-      {Icon ? <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" /> : <span className="w-4 shrink-0" />}
-      <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className={`truncate text-chat-sm leading-[18px] ${detail ? "font-medium" : "text-[var(--sidebar-text-muted)]"}`}>{title}</span>
-        {detail && <span title={failed ? detail : undefined} className={`truncate text-caption leading-4 ${failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{detail}</span>}
-      </span>
-      <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
-    </button>
+    <div className="mt-3 px-[5px]" data-profile-activity="">
+      <Group>
+        {!rows.length && (
+          <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">{activity ? "No recent activity." : "Loading…"}</p>
+        )}
+        {rows.slice(0, ACTIVITY_PREVIEW_SIZE).map(renderRow)}
+        {rows.length > ACTIVITY_PREVIEW_SIZE && (
+          <>
+            <div id={moreId} className={expanded ? "flex flex-col gap-0.5" : "hidden"}>
+              {expanded && rows.slice(ACTIVITY_PREVIEW_SIZE).map(renderRow)}
+            </div>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={moreId}
+              className="flex min-h-9 cursor-pointer items-center rounded-lg pe-2 ps-[9px] text-left text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? "Show less" : "Show more"}
+            </button>
+          </>
+        )}
+      </Group>
+    </div>
   )
 }
 
@@ -104,6 +189,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   const [section, setSection] = useState<"identity" | "connectors" | "schedule" | "activity">("identity")
   const [activity, setActivity] = useState<PersonalActivity[] | undefined>(() => getCachedPersonalActivity())
   const [selected, setSelected] = useState<MemoryFile["key"]>()
+  const [memoryOpen, setMemoryOpen] = useState(false)
+  const [memoryMenu, setMemoryMenu] = useState<PopupMenuAnchor>()
+  const memoryMenuTrigger = useRef<HTMLButtonElement>(null)
+  const topicFromIndex = useRef(false)
   // The file the memory index linked to, while one is open.
   const [topic, setTopic] = useState<string>()
   const [topicFile, setTopicFile] = useState<MemoryFile>()
@@ -127,10 +216,14 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     setShownCwd(cwd)
     setFiles(undefined)
     setTopicFile(undefined)
-    show()
+    setQuery("")
+    setResults(undefined)
+    setImporting(undefined)
+    showOverview()
   }
   // Keys keep working after the control that had focus goes away with its view.
-  useEffect(() => { if (open && !root.current?.contains(document.activeElement)) root.current?.focus({ preventScroll: true }) }, [open, selected, topic, editing])
+  useEffect(() => { if (open && !root.current?.contains(document.activeElement)) root.current?.focus({ preventScroll: true }) }, [open, selected, topic, editing, memoryOpen])
+  useEffect(() => { if (!open || covered) setMemoryMenu(undefined) }, [open, covered])
   useEffect(() => {
     if (!open) return
     let stale = false
@@ -146,11 +239,12 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   // Searches as the query settles; an empty query shows the notes again.
   useEffect(() => {
     const q = query.trim()
-    if (!q) { setResults(undefined); return }
+    if (!open || !memoryOpen || !q) { setResults(undefined); return }
+    setResults(undefined)
     let stale = false
     const timer = setTimeout(() => void searchMemory(cwd, q).then((next) => { if (!stale) setResults(next) }, (e: Error) => { if (!stale) setError(e.message) }), 200)
     return () => { stale = true; clearTimeout(timer) }
-  }, [cwd, query, reloads])
+  }, [cwd, open, memoryOpen, query, reloads])
   // Scheduled tasks load before the first opening, so the rows below do not jump down; they run by the clock,
   // so an open profile keeps looking. A full-window page covering it may have changed them. A failed load keeps the
   // last list rather than reporting over the file being read or edited.
@@ -187,7 +281,19 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     setEditing(false)
     setSelected(next)
     setTopic(nextTopic)
+    if (!nextTopic) topicFromIndex.current = false
   }
+  function showOverview() {
+    setMemoryOpen(false)
+    setMemoryMenu(undefined)
+    show()
+  }
+  function backFromFile() {
+    if (topic && (!memoryOpen || topicFromIndex.current)) show("memory")
+    else if (memoryOpen) show()
+    else showOverview()
+  }
+
   const edit = (content: string) => {
     const next = { content, revision: draft?.revision ?? file!.revision }
     setDraft(next)
@@ -224,7 +330,8 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     if (!topic || !await confirm({ title: `Forget “${topic.replace(/\.md$/, "")}”?`, description: "The note and its line in the memory index are deleted.", confirmLabel: "Forget", danger: true })) return
     try {
       await forgetMemory(cwd, topic)
-      show("memory")
+      if (memoryOpen) show()
+      else show("memory")
       setReloads((count) => count + 1)
     } catch (e) { setError((e as Error).message) }
   }
@@ -238,7 +345,10 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   }
   const sendImport = async () => {
     if (!importing?.trim()) return
-    if (await onSendToAgent(importPrompt(importing))) setImporting(undefined)
+    if (await onSendToAgent(importPrompt(importing))) {
+      setImporting(undefined)
+      setError("")
+    } else setError("Couldn’t send the import. Try again.")
   }
 
   const identityFile = files?.find((entry) => entry.key === "identity")
@@ -264,15 +374,21 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       data-agent-profile=""
       aria-label={displayName}
       onKeyDown={(event) => {
-        if (event.key === "Escape") { event.stopPropagation(); onClose() }
+        if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
+          event.stopPropagation()
+          if (memoryMenu) setMemoryMenu(undefined)
+          else if (selected) backFromFile()
+          else if (memoryOpen) showOverview()
+          else onClose()
+        }
         else if (event.key === "s" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save() }
       }}
       className="noa-agent-profile flex h-full min-h-0 w-full flex-col bg-[var(--surface-page,#F9F9F7)] font-ui outline-none"
     >
       {/* The same strip as the right panel's, clear of the buttons fixed over this corner. */}
-      <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={() => show()} onClose={onClose} />
+      <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={showOverview} onClose={onClose} />
       {/* Hidden rather than removed while a file is open, so the avatar never reloads on the way back. */}
-      <div className={`noa-panel-body noa-profile-overview px-[7px] pt-2 pb-4 ${selected ? "hidden" : "flex flex-col"}`}>
+      <div className={`noa-panel-body noa-profile-overview px-[7px] pt-2 pb-4 ${selected || memoryOpen ? "hidden" : "flex flex-col"}`}>
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}
         <div className="flex items-center gap-3 pr-2 pl-[13px]">
           {avatar}
@@ -294,188 +410,104 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
         </div>
 
               {section === "identity" ? (
-                <div className="mt-4 flex flex-col gap-5">
-                  <Group title="Identity">
-                    <div className="flex flex-col gap-3 px-2 py-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 flex-col gap-1">
-                          <span className="truncate text-body font-medium text-[var(--text-primary)]">{displayName}</span>
-                          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">{identity.tagline}</span>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!identityFile}
-                          aria-label="Edit identity"
-                          title="Edit identity"
-                          onClick={() => show("identity")}
-                          className="noa-panel-button size-6 shrink-0 !p-0 disabled:opacity-50"
-                        >
-                          <SquarePen size={13} />
-                        </button>
-                      </div>
-                      <div className="flex flex-col gap-1 border-t border-[var(--divider-subtle)] pt-3">
-                        <span className="text-caption text-[var(--sidebar-text-muted)]">Vibe</span>
-                        <span className="text-chat-sm leading-[18px] text-[var(--text-primary)]">{identity.vibe}</span>
-                      </div>
-                    </div>
+                <div className="mt-3 px-[5px]" data-profile-identity="">
+                  <Group>
+                    <Row icon={User} title="Name & vibe" disabled={!identityFile} onClick={() => show("identity")} />
+                    <Row icon={BookOpen} title="Soul" hint="Persona and boundaries" disabled={!soulFile} data-memory-row="soul" onClick={() => show("soul")} />
+                    <Row icon={User} title="About you" disabled={!userFile} data-memory-row="user" onClick={() => show("user")} />
+                    <Row icon={Brain} title="Memory" trailing={topics.length ? String(topics.length) : undefined} data-memory-row="memory" disabled={!memoryEntry} onClick={() => { show(); setMemoryOpen(true) }} />
                   </Group>
-
-                  <Group title="Context">
-                    <Row
-                      disabled={!soulFile}
-                      data-memory-row="soul"
-                      icon={BookOpen}
-                      title="Soul"
-                      detail={`Persona & boundaries${soulFile ? ` · ${edited(soulFile.modifiedAt)}` : ""}`}
-                      onClick={() => show("soul")}
-                    />
-                    <Row
-                      disabled={!userFile}
-                      data-memory-row="user"
-                      icon={User}
-                      title="About you"
-                      detail={`Personal profile${userFile ? ` · ${edited(userFile.modifiedAt)}` : ""}`}
-                      onClick={() => show("user")}
-                    />
-                    <Row
-                      disabled={!memoryEntry}
-                      data-memory-row="memory"
-                      icon={Brain}
-                      title="Memory"
-                      detail={`Personal memory${memoryEntry ? ` · ${edited(memoryEntry.modifiedAt)}` : ""}`}
-                      onClick={() => show("memory")}
-                    />
-                  </Group>
-
-                  <section className="flex flex-col gap-2">
-                    <h3 className="pl-[13px] text-body font-medium text-[var(--text-primary)]">Memory notes</h3>
-                    {/* 12px plus the 1px border puts the icon and text on the 13px row icon and title columns. */}
-                    <label className="flex h-9 items-center gap-2.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] pr-3 pl-[12px] focus-within:border-[var(--accent-color)]">
-                      <Search size={16} className="shrink-0 text-[var(--sidebar-text-muted)]" />
-                      <input
-                        type="search"
-                        value={query}
-                        placeholder="Search memories"
-                        aria-label="Search memories"
-                        spellCheck={false}
-                        onChange={(event) => setQuery(event.target.value)}
-                        className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)] [&::-webkit-search-cancel-button]:hidden"
-                      />
-                    </label>
-                    <Group>
-                      {results ? (
-                        results.length === 0 ? (
-                          <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">No memories match.</div>
-                        ) : results.map((result) => (
-                          <Row
-                            key={result.name ?? "MEMORY.md"}
-                            icon={Brain}
-                            title={result.name?.replace(/\.md$/, "") ?? "Memory"}
-                            detail={result.matches[0]}
-                            onClick={() => show("memory", result.name)}
-                          />
-                        ))
-                      ) : topics.length === 0 ? (
-                        <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">Nothing remembered yet. Choose Remember this on a message, or import memory from another assistant.</div>
-                      ) : topics.map((entry) => (
-                        <Row
-                          key={entry.name}
-                          icon={Brain}
-                          title={entry.name.replace(/\.md$/, "")}
-                          detail={edited(entry.modifiedAt)}
-                          onClick={() => show("memory", entry.name)}
-                        />
-                      ))}
-                    </Group>
-
-                    {importing !== undefined ? (
-                      <div className="mt-1 flex flex-col gap-2">
-                        <textarea
-                          autoFocus
-                          value={importing}
-                          aria-label="Memory to import"
-                          placeholder="Paste what another assistant remembers about you."
-                          onChange={(event) => setImporting(event.target.value)}
-                          className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`}
-                        />
-                        <div className="flex justify-end gap-2">
-                          <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
-                          <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="mt-1 flex gap-2">
-                        <button type="button" className={actionButton} onClick={() => setImporting("")}>Import memory</button>
-                        <button type="button" className={dangerButton} onClick={() => void reset()}>Reset memory</button>
-                      </div>
-                    )}
-
-                    <p className="px-[13px] pt-1 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-                      Stored on this device. Relevant context is sent to your model provider.
-                    </p>
-                  </section>
                 </div>
               ) : section === "connectors" ? (
                 <PersonalConnectorsSection open={open && section === "connectors"} cwd={cwd} />
               ) : section === "activity" ? (
-                <div className="mt-4 flex flex-col gap-5">
-                  <Group title="Recent activity">
-                    {!activity?.length ? (
-                      <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">
-                        {activity ? "Nothing yet. Changes the agent makes for you, and the ones you decline, appear here." : "Loading…"}
-                      </div>
-                    ) : activity.map((entry, i) => (
-                      <div key={`${entry.at}-${i}`} data-activity-row="" className="flex flex-col gap-1 px-2 py-2.5">
-                        <span className="truncate text-chat-sm font-medium leading-[18px]">{entry.title}</span>
-                        <span className={`text-caption leading-4 ${entry.outcome === "denied" ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>
-                          {OUTCOMES[entry.outcome]} · {new Date(entry.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-                        </span>
-                        {entry.detail && <span title={entry.detail} className="line-clamp-2 break-words text-caption leading-4 text-[var(--sidebar-text-muted)]">{entry.detail}</span>}
-                      </div>
-                    ))}
-                  </Group>
-                  <p className="px-[13px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
-                    Actions you chose Always allow for run without asking. Remove them in Connectors to be asked again.
-                  </p>
-                </div>
+                <ProfileActivity activity={activity} />
               ) : (
-                <div className="mt-4 flex flex-col gap-5">
-                  <Group title="Scheduled tasks">
+                <div className="mt-3 px-[5px]" data-profile-schedule="">
+                  <Group>
                     {orderedSchedules.length === 0 ? (
-                      <div className="px-2 py-2.5 text-chat-sm text-[var(--sidebar-text-muted)]">
-                        No scheduled tasks yet. Create one to run daily summaries, briefings, or recurring checks automatically.
-                      </div>
+                      <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">No scheduled tasks.</p>
                     ) : (
                       orderedSchedules.map((task) => {
                         const latest = latestScheduleRun(task)
-                        const scheduleWhen = task.enabled && task.nextRunAt ? `next ${nextLabel(task.nextRunAt)}` : task.enabled && task.frequency.kind === "cron" ? "No possible run date" : task.enabled ? task.summary : "Paused"
-                        const detail = task.lastError
-                          ?? (latest && (isScheduleRunActive(latest) || latest.state === "failed")
-                            ? scheduleRunLabel(latest)
-                            : latest
-                              ? `${scheduleRunLabel(latest)} · ${scheduleWhen}`
-                              : scheduleWhen)
+                        const upcoming = task.enabled && task.nextRunAt ? nextLabel(task.nextRunAt) : task.enabled ? task.frequency.kind === "cron" ? "No next run" : "Scheduled" : "Paused"
+                        const running = latest && (isScheduleRunActive(latest) || latest.state === "failed")
                         return <Row
                           key={task.id}
+                          failed={!!task.lastError || latest?.state === "failed"}
                           data-schedule-row=""
                           icon={Clock}
                           title={task.name}
-                          failed={!!task.lastError || latest?.state === "failed"}
-                          detail={`${scheduleProject(projects, task.cwd)} · ${detail}`}
+                          trailing={task.lastError ? "Failed" : running ? scheduleRunLabel(latest) : upcoming}
+                          hint={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? task.summary}`}
                           onClick={onOpenSchedule}
                         />
                       })
                     )}
-                    <Row title="Manage all schedules" onClick={onOpenSchedule} />
+                    <Row icon={Clock} title="Manage schedules" onClick={onOpenSchedule} />
                   </Group>
                 </div>
               )}
       </div>
+      {memoryOpen && !selected && (
+        <>
+          <div className="noa-panel-toolbar noa-file-header">
+            <button type="button" className="noa-panel-button" aria-label="Back to profile" title="Back" onClick={showOverview}><ArrowLeft size={14} /></button>
+            <span className="noa-panel-title">Memory</span>
+            <button
+              ref={memoryMenuTrigger}
+              type="button"
+              className="noa-panel-button"
+              aria-label="Memory actions"
+              aria-haspopup="menu"
+              aria-expanded={!!memoryMenu}
+              onClick={(event) => setMemoryMenu(memoryMenu ? undefined : anchorBelow(event.currentTarget))}
+            ><MoreHorizontal size={16} /></button>
+            {memoryMenu && <PopupMenu anchor={memoryMenu} trigger={memoryMenuTrigger.current} label="Memory actions" minWidth={150} onClose={() => setMemoryMenu(undefined)} entries={[
+              { label: "Import memory", onSelect: () => { setImporting(""); setMemoryMenu(undefined) } },
+              { kind: "separator" },
+              { label: "Reset memory", danger: true, onSelect: () => { setMemoryMenu(undefined); void reset() } },
+            ]} />}
+          </div>
+          {error && <p className="noa-panel-error" role="alert">{error}</p>}
+          <div className="noa-panel-body flex flex-col gap-2 px-3 pb-4" data-profile-memory="">
+            {importing !== undefined ? (
+              <div className="flex flex-col gap-2">
+                <textarea autoFocus value={importing} aria-label="Memory to import" placeholder="Paste memory here." onChange={(event) => setImporting(event.target.value)} className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`} />
+                <div className="flex justify-end gap-2">
+                  <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
+                  <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
+                </div>
+              </div>
+            ) : <>
+              <label className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-default)] px-2 focus-within:border-[var(--accent-color)]">
+                <Search size={16} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                <input type="search" value={query} placeholder="Search memories" aria-label="Search memories" spellCheck={false} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)]" />
+              </label>
+              <Group>
+                {query.trim() ? (
+                  results === undefined ? <p className="px-2 py-1.5 text-caption text-[var(--sidebar-text-muted)]" role="status">Searching…</p> :
+                  results.length === 0 ? <p className="px-2 py-1.5 text-caption text-[var(--sidebar-text-muted)]">No matches.</p> :
+                  results.map((result) => (
+                    <Row key={result.name ?? "MEMORY.md"} icon={Brain} title={result.name?.replace(/\.md$/, "") ?? "Memory index"} detail={result.matches[0]} onClick={() => { topicFromIndex.current = false; show("memory", result.name) }} />
+                  ))
+                ) : <>
+                  <Row icon={BookOpen} title="Memory index" disabled={!memoryEntry} onClick={() => show("memory")} />
+                  {topics.map((entry) => (
+                    <Row key={entry.name} icon={Brain} title={entry.name.replace(/\.md$/, "")} hint={edited(entry.modifiedAt)} onClick={() => { topicFromIndex.current = false; show("memory", entry.name) }} />
+                  ))}
+                </>}
+              </Group>
+            </>}
+            <p className="px-2 text-caption leading-4 text-[var(--sidebar-text-muted)]">Stored on this device. Relevant context is sent to your model provider.</p>
+          </div>
+        </>
+      )}
       {selected && (
         <>
           <div className="noa-panel-toolbar noa-file-header">
-            <button type="button" className="noa-panel-button" aria-label={topic ? "Back to memory" : `Back to ${displayName}`} title="Back" onClick={() => show(topic ? "memory" : undefined)}><ArrowLeft size={14} /></button>
-            <span className="noa-panel-title">{topic ?? FILES[selected].title}</span>
+            <button type="button" className="noa-panel-button" aria-label={memoryOpen || topic ? "Back to memory" : `Back to ${displayName}`} title="Back" onClick={backFromFile}><ArrowLeft size={14} /></button>
+            <span className="noa-panel-title" title={file ? `${file.path}${file.target ? ` → ${file.target}` : ""}` : undefined}>{topic?.replace(/\.md$/, "") ?? (memoryOpen && selected === "memory" ? "Memory index" : FILE_TITLES[selected])}</span>
             {file && (editing ? <>
               <button type="button" className="noa-panel-button is-text" disabled={saving} onClick={discard}>{dirty ? "Discard" : "Cancel"}</button>
               <button type="button" className="noa-panel-button is-text is-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
@@ -484,13 +516,13 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
               <button type="button" className="noa-panel-button" aria-label="Edit file" title="Edit" onClick={() => setEditing(true)}><SquarePen size={14} /></button>
             </>)}
           </div>
-          {file && <p className="noa-panel-notice">{file.path}{file.target && ` → ${file.target}`}</p>}
           {error && <p className="noa-panel-error" role="alert">{error}</p>}
+          {!file && !error && <p className="noa-panel-notice" role="status">Loading…</p>}
           {file && (editing ? (
             <div className="noa-panel-body is-code">
               <textarea
                 autoFocus
-                aria-label={`Edit ${topic ?? FILES[selected].title.toLowerCase()}`}
+                aria-label={`Edit ${topic ?? FILE_TITLES[selected].toLowerCase()}`}
                 className="noa-file-editor"
                 value={draft?.content ?? file.content}
                 placeholder="This file does not exist yet. Saving creates it."
@@ -501,7 +533,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
             </div>
           ) : (
             <div className="noa-panel-body px-5 pb-4">
-              <OutputContext.Provider value={selected === "memory" ? { cwd: MEMORY_ROOT, onOpenFile: (path) => show("memory", path) } : {}}>
+              <OutputContext.Provider value={selected === "memory" ? { cwd: MEMORY_ROOT, onOpenFile: (path) => { if (!topic) topicFromIndex.current = true; show("memory", path) } } : {}}>
                 <Markdown text={readable(file.content)} className="text-chat-sm" />
               </OutputContext.Provider>
             </div>

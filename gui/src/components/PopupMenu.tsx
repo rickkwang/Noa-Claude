@@ -39,6 +39,7 @@ export function PopupMenu({
   label,
   onClose,
   trigger,
+  restoreFocusOnEscape = false,
   scrollable,
   minWidth,
   searchable,
@@ -50,6 +51,7 @@ export function PopupMenu({
   onClose: () => void
   // The button that opened the menu: pressing it again toggles the menu instead of reopening it.
   trigger?: Element | null
+  restoreFocusOnEscape?: boolean
   scrollable?: boolean
   minWidth?: number
   searchable?: boolean
@@ -127,6 +129,7 @@ export function PopupMenu({
         return
       }
       closeRef.current()
+      if (restoreFocusOnEscape && trigger instanceof HTMLElement) trigger.focus({ preventScroll: true })
     }
     const close = () => closeRef.current()
     window.addEventListener("pointerdown", press, true)
@@ -139,7 +142,7 @@ export function PopupMenu({
       window.removeEventListener("blur", close)
       window.removeEventListener("resize", close)
     }
-  }, [trigger, searchable])
+  }, [trigger, searchable, restoreFocusOnEscape])
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return

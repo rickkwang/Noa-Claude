@@ -15,6 +15,7 @@ import {createRoot} from ${source("node_modules/react-dom/client.js")};
 import {flushSync} from ${source("node_modules/react-dom/index.js")};
 import {App} from ${source("src/App.tsx")};
 import {Composer} from ${source("src/components/Composer.tsx")};
+import {AgentProfile} from ${source("src/components/AgentProfile.tsx")};
 import {useAgent} from ${source("src/agent/useAgent.ts")};
 import {useCodingFocusMode} from ${source("src/hooks/useCodingFocusMode.ts")};
 import {Markdown,OutputContext} from ${source("src/components/Markdown.tsx")};
@@ -481,6 +482,132 @@ window.runChecks=async()=>{
  results.system7UsesSharedConversationRail=classicAligned;
  if(savedPreset===undefined)delete document.documentElement.dataset.appearancePreset;
  else document.documentElement.dataset.appearancePreset=savedPreset;
+ // Personal profile: compact overview, then progressive disclosure for memory.
+ const profileFetch=window.fetch, files=['identity','soul','user','memory'].map(key=>({key,path:'/profile/'+key+'.md',revision:'v1',content:key==='identity'?'# Identity\\nName: Test Agent\\nVibe: Concise':key==='memory'?'Memory index body':'Fixture '+key,modifiedAt:100000,topics:key==='memory'?[{name:'project_notes.md',modifiedAt:100000}]:undefined}));
+ let resetRequests=0, sentImport='', openedSchedule=0;
+ const oldDesktop=window.noaDesktop, loginCalls=[];
+ window.noaDesktop={...oldDesktop,logins:async request=>{
+  loginCalls.push(request.action);return {logins:[]};
+ }};
+ const localAccess={read:'ask',write:'ask',allowedActions:[]};
+ const fixtureActivity=[
+   {title:'Fixture action',at:100000,outcome:'approved',detail:'Long details stay inside this row until expanded.'},
+   {title:'Read a file?',at:99999,outcome:'auto',sessionId:'one',detail:'First fixture read'},
+   {title:'Read a file?',at:99998,outcome:'auto',sessionId:'one',detail:'Second fixture read'},
+   {title:'Read a file?',at:99997,outcome:'approved',sessionId:'one',detail:'Manually approved'},
+   {title:'Read a file?',at:99996,outcome:'auto',sessionId:'two'},
+   {title:'Read a file?',at:99995,outcome:'auto',sessionId:'three'},
+   ...Array.from({length:8},(_,i)=>({title:'Posted to Briefings',outcome:'sent',at:99994-i})),
+ ];
+ const fixtureConnectors={platform:'darwin',mac:{calendar:localAccess,reminders:localAccess,notes:localAccess,mail:{read:'ask',draft:'ask',allowedActions:[]},messages:{read:'ask',send:'ask',allowedActions:[]},contacts:{read:'ask',allowedActions:[]},obsidian:{...localAccess,vaultPath:''}},mcpServers:[],browserSites:[],scheduleActions:[],toolAccess:{}};
+
+ window.fetch=async(input,opts)=>{
+  const url=new URL(String(input),location.href);
+  let body=[];
+  if(url.pathname==='/api/memory'){
+   if(opts?.method==='POST'&&JSON.parse(opts.body??'{}').action==='reset'){resetRequests++;body={ok:true}}
+   else if(url.searchParams.has('q'))body=[{name:'project_notes.md',matches:['Found fixture topic']}];
+   else if(url.searchParams.has('file'))body={...files[3],name:'project_notes.md',path:'/profile/project_notes.md',content:'Note content'};
+   else body=files;
+  }
+  if(url.pathname==='/api/personal/connectors')body=fixtureConnectors;
+  if(url.pathname==='/api/personal/activity')body=fixtureActivity;
+  return Response.json(body);
+ };
+ const profile=(width=330)=>h('div',{style:{width,height:660}},h(AgentProfile,{cwd:'/profile',projects:[],open:true,covered:false,refreshKey:0,avatar:h('span',{'data-profile-test-avatar':''},'Agent avatar'),agentName:'Test Agent',onClose(){},onEditAvatar(){},onOpenSchedule(){openedSchedule++},onSendToAgent:async text=>{sentImport=text;return true}}));
+ await show(profile());await pause();
+ let identityPanel=document.querySelector('[data-profile-identity]');
+ results.personalProfileOverviewIsCompact=identityPanel?.querySelectorAll('button').length===4&&!identityPanel.textContent.includes('Memory notes')&&!document.querySelector('[aria-label="Search memories"]');
+ const profileRow=(text,scope=document)=>[...scope?.querySelectorAll('button')??[]].find(b=>b.textContent.trim()===text);
+ profileRow('Name & vibe',identityPanel)?.click();await pause();
+ results.personalIdentityStillOpens=!!document.querySelector('[aria-label="Edit file"]');
+ document.querySelector('[aria-label="Back to Test Agent"]')?.click();await pause();
+ document.querySelector('[data-profile-identity] [data-memory-row="memory"]')?.click();await pause();
+ const mem=document.querySelector('[data-profile-memory]');
+ const index=profileRow('Memory index',mem);
+ const searchMem=mem?.querySelector('[aria-label="Search memories"]');
+ const topic=profileRow('project_notes',mem);
+ results.personalMemoryHasIndexSearchAndNotes=!!(index&&searchMem&&topic)&&!profileRow('Reset memory',mem);
+ index?.click();await pause();const indexStillReadable=document.body.textContent.includes('Memory index body');
+ document.querySelector('[aria-label="Back to memory"]')?.click();await pause();
+ const liveSearch=document.querySelector('[aria-label="Search memories"]');
+ if(liveSearch)setValue(liveSearch,'fixture');await pause(350);
+ const hit=[...document.querySelectorAll('[data-profile-memory] button')].find(b=>b.textContent.includes('Found fixture topic'));
+ hit?.click();await pause();
+ results.personalIndexAndSearchStillOpenNotes=indexStillReadable&&document.body.textContent.includes('Note content');
+ document.querySelector('[aria-label="Back to memory"]')?.click();await pause();
+ results.personalMemorySearchSurvivesBack=document.querySelector('[aria-label="Search memories"]')?.value==='fixture';
+ document.querySelector('[aria-label="Memory actions"]')?.click();await pause();
+ document.querySelector('[role="menu"]')&&profileRow('Import memory',document.querySelector('[role="menu"]'))?.click();await pause();
+ const importNote=document.querySelector('[aria-label="Memory to import"]');
+ if(importNote){Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(importNote,'Fixture note');importNote.dispatchEvent(new Event('input',{bubbles:true}));await pause();}
+ profileRow('Import',document.querySelector('[data-profile-memory]')??document)?.click();await pause();
+ document.querySelector('[aria-label="Memory actions"]')?.click();await pause();
+ document.querySelector('[role="menu"]')&&profileRow('Reset memory',document.querySelector('[role="menu"]'))?.click();await pause();
+ results.personalImportAndResetRemainAvailable=sentImport.includes('Fixture note')&&document.body.textContent.includes('Reset memory?')&&resetRequests===0;
+ profileRow('Cancel',document.querySelector('[role="dialog"]')??document)?.click();await pause();
+ document.querySelector('[aria-label="Back to profile"]')?.click();await pause();
+ profileRow('Connectors',document.querySelector('[data-agent-profile]'))?.click();await pause(250);
+ const connectorGroup=document.querySelector('[data-profile-connectors]');
+ const disclosure=[...connectorGroup?.querySelectorAll('summary')??[]].find(el=>el.textContent.trim()==='Agent actions');
+ const compactConnector=!!disclosure&&!connectorGroup.querySelector('details[open]');
+ disclosure?.click();await pause();
+ results.profileConnectorsKeepControlsBehindDisclosure=compactConnector&&!!connectorGroup.querySelector('details[open] [aria-label="Run commands access"]');
+ const treeBranch=disclosure?.nextElementSibling;
+ disclosure?.focus();
+ const withGuide=treeBranch&&getComputedStyle(treeBranch,'::before').content!=='none';
+ const controlRow=connectorGroup?.querySelector('[aria-label="Run commands access"]')?.parentElement;
+ const guideRight=treeBranch ? treeBranch.getBoundingClientRect().left+parseFloat(getComputedStyle(treeBranch,'::before').insetInlineStart)+1 : Infinity;
+ results.profileConnectorGuideStaysOutsideRow=!!(withGuide&&controlRow&&controlRow.getBoundingClientRect().left-guideRight>=4);
+ const website=[...connectorGroup?.querySelectorAll('summary')??[]].find(el=>el.textContent.trim()==='Website logins');
+ website?.click();await pause();
+ const loginCard=website?.parentElement;
+ const more=loginCard?.querySelector('[aria-label="Website login actions"]');
+ const compactLogins=!!profileRow('Add login',loginCard)&&!!more&&!loginCard.textContent.includes('Clear browser cookies');
+ more?.click();await pause();
+ const websiteMenu=()=>document.querySelector('[aria-label="Website login actions"][role="menu"]');
+ websiteMenu()?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+ await pause();
+ results.profileLoginMenuEscapeRestoresFocus=!websiteMenu()&&document.activeElement===more;
+ more?.click();await pause();
+ const loginMenu=websiteMenu();
+ const importAction=profileRow('Import from Chrome…',loginMenu);
+ const clearAction=profileRow('Clear browser cookies…',loginMenu);
+ clearAction?.click();await pause();
+ const clearDialog=document.querySelector('[role="dialog"]');
+ results.profileLoginActionsStayAvailableWithoutCrowding=compactLogins&&!!importAction&&!!clearAction&&!!clearDialog?.textContent.includes('Clear browser cookies?')&&loginCalls.join(',')==='list';
+ profileRow('Cancel',clearDialog)?.click();await pause();
+ const mcp=[...connectorGroup?.querySelectorAll('summary')??[]].find(el=>el.textContent.trim()==='MCP apps');
+ mcp?.click();await pause();
+ const mcpNote=mcp?.nextElementSibling;
+ const labelLeft=mcp?.querySelector('span')?.getBoundingClientRect().left;
+ const noteLeft=mcpNote ? mcpNote.getBoundingClientRect().left+parseFloat(getComputedStyle(mcpNote).paddingInlineStart) : Infinity;
+ results.profileMcpEmptyNoteAlignsWithHeading=!!mcpNote?.textContent.includes('No MCP apps.')&&Math.abs(labelLeft-noteLeft)<.2;
+
+ profileRow('Schedule',document.querySelector('[data-agent-profile]'))?.click();await pause();
+ profileRow('Manage schedules',document.querySelector('[data-profile-schedule]')??document)?.click();
+ results.profileScheduleKeepsManagementAction=openedSchedule===1;
+ profileRow('Activity',document.querySelector('[data-agent-profile]'))?.click();await pause(250);
+ const eventDetail=document.querySelector('[data-profile-activity] details');
+ const collapsedActivity=!!eventDetail&&!eventDetail.open&&eventDetail.querySelector('summary')?.textContent.includes('Approved');
+ eventDetail?.querySelector('summary')?.click();await pause();
+ results.profileActivityDetailsAreOptional=collapsedActivity&&eventDetail.open&&eventDetail.textContent.includes('Long details stay');
+ const activityPanel=document.querySelector('[data-profile-activity]');
+ const activityRows=()=>[...activityPanel?.querySelectorAll('[data-activity-row]')??[]];
+ const previewRows=activityRows();
+ const automatic=previewRows[1];
+ const summary=automatic?.querySelector('summary');
+ summary?.click();await pause();
+ results.profileActivityGroupsOnlyConsecutiveAutomaticActions=previewRows[0]?.textContent.includes('Fixture action')&&automatic?.open&&summary?.textContent.includes('2 file reads or searches')&&automatic.textContent.includes('First fixture read')&&automatic.textContent.includes('Second fixture read')&&previewRows[2]?.textContent.includes('Approved')&&previewRows[3]?.textContent.includes('Allowed')&&previewRows[4]?.textContent.includes('Allowed');
+ const toggle=profileRow('Show more',activityPanel);
+ const footerIsLast=()=>!!(toggle&&activityRows().at(-1)?.compareDocumentPosition(toggle)&Node.DOCUMENT_POSITION_FOLLOWING);
+ const initiallyCollapsed=previewRows.length===8&&toggle?.getAttribute('aria-expanded')==='false'&&footerIsLast();
+ toggle?.click();await pause();
+ const expandedAll=activityRows().length===13&&toggle?.textContent.trim()==='Show less'&&footerIsLast();
+ toggle?.click();await pause();
+ results.profileActivityExpandsAndCollapsesAtFooter=initiallyCollapsed&&expandedAll&&activityRows().length===8&&toggle?.textContent.trim()==='Show more';
+ await show(null);window.fetch=profileFetch;window.noaDesktop=oldDesktop;
+
  const viewRequests=[];
  const requestView=async envelope=>{viewRequests.push(envelope)};
  const ProducerMode=({ready,focus,runtime})=>{useCodingFocusMode(ready,focus,runtime,requestView);return null};
@@ -532,7 +659,7 @@ const screenshotPath = join(output, "conversation.png")
 rmSync(resultPath, { force: true })
 const widgetPath = join(temporary, "widget.html")
 writeFileSync(widgetPath, readFileSync(join(gui, "public/widget.html")))
-writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});let result;if(process.env.NOA_FOOTER_ZOOM_ONLY==='1'){result={};for(const percent of [80,90,100,110]){win.webContents.setZoomFactor(percent/100);await win.webContents.executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');const checks=await win.webContents.executeJavaScript('window.runFooterChecks()');for(const [name,passed] of Object.entries(checks))result[percent+'% '+name]=passed;}}else{result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;}fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
+writeFileSync(join(temporary, "main.cjs"), `const {app,BrowserWindow}=require('electron');const fs=require('fs');app.setPath('userData',${JSON.stringify(join(temporary,"profile"))});app.whenReady().then(async()=>{const win=new BrowserWindow({width:1440,height:1100,show:true,webPreferences:{sandbox:true,contextIsolation:true,backgroundThrottling:false}});let previewNetworkAttempted=false;win.webContents.session.webRequest.onBeforeRequest({urls:['https://noa-preview-test.invalid/*','file:///widget.html*']},(details,callback)=>{if(details.url.startsWith('file:///widget.html')){const suffix=details.url.slice('file:///widget.html'.length);callback({redirectURL:'file://${widgetPath}'+suffix});return}previewNetworkAttempted=true;callback({cancel:true})});try{await win.loadFile(${JSON.stringify(join(temporary,"index.html"))});let result;if(process.env.NOA_FOOTER_ZOOM_ONLY==='1'){result={};for(const percent of [80,90,100,110]){win.webContents.setZoomFactor(percent/100);await win.webContents.executeJavaScript('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');const checks=await win.webContents.executeJavaScript('window.runFooterChecks()');for(const [name,passed] of Object.entries(checks))result[percent+'% '+name]=passed;}}else{result=await win.webContents.executeJavaScript('window.runChecks()');result.codePreview=result.codePreview&&!previewNetworkAttempted;}fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify(result,null,2));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.quit()}catch(error){fs.writeFileSync(${JSON.stringify(resultPath)},JSON.stringify({error:error?.stack??String(error)}));fs.writeFileSync(${JSON.stringify(screenshotPath)},(await win.webContents.capturePage()).toPNG());app.exit(1)}});`)
 const command = [electron, join(temporary, "main.cjs")]
 const child = Bun.spawn(command, { stdout: "ignore", stderr: "inherit" })
 const deadline = Date.now() + 60000

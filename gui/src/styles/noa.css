@@ -4536,3 +4536,18 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 }
 /* Side columns open and close at once; every part of that layout move shares these two classes. */
 [data-appearance-preset="system7"] .noa-app-shell .duration-500.ease-in-out { transition: none; }
+
+/* Profile disclosures use a tree guide, not row separators. */
+.noa-profile-tree-branch {
+  position: relative;
+}
+/* Like the file tree, reveal guides when interacting with the list. */
+:is([data-profile-connectors], [data-profile-activity]):is(:hover, :focus-within) .noa-profile-tree-branch::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: 16px;
+  width: 1px;
+  background: var(--border-default);
+  pointer-events: none;
+}

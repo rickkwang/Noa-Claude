@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   fetchPersonalConnectors,
   getCachedPersonalConnectors,
@@ -8,9 +8,10 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
-import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, Plug, Plus, Terminal, Trash2, User } from "../lib/icons"
+import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, MoreHorizontal, Plug, Plus, Terminal, Trash2, User } from "../lib/icons"
 import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
+import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
 import { Segmented, Select, type SelectOption, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
 const SCHEDULE_ACTION_LABELS: Record<string, string> = {
@@ -45,6 +46,7 @@ const ACCESS_OPTIONS: SelectOption[] = [
 ]
 // Sending is approved per recipient on the card, never for everyone at once.
 const SEND_OPTIONS: SelectOption[] = [["ask", "Ask every time"], ["off", "Off"]]
+const connectorChildRow = "flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1"
 
 function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, secondKind: "write" | "draft" | "send" | undefined, configured = true): string {
   if (!configured) return "Not set"
@@ -98,35 +100,23 @@ export function splitShellArgs(input: string): string[] {
   return args
 }
 
-function flattenCardItems(children: ReactNode): ReactNode[] {
-  const result: ReactNode[] = []
-  for (const child of Children.toArray(children)) {
-    if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
-      result.push(...flattenCardItems(child.props.children))
-    } else {
-      result.push(child)
-    }
-  }
-  return result
-}
-
-function ConnectorCard({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  const items = flattenCardItems(children)
+function ConnectorCard({ icon: Icon = Plug, title, note, children }: { icon?: typeof Plug; title: string; note?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-[13px]">
-        <h3 className="text-body font-medium text-[var(--text-primary)]">{title}</h3>
-        {action}
+    <details data-profile-connector-group="" className="group/connector">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2.5 rounded-lg px-2 py-1.5 text-chat-sm text-[var(--text-primary)] hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden">
+        <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)] group-open/connector:rotate-90" />
+      </summary>
+      {note && (
+        <p className="mt-0.5 flex min-h-9 items-center pe-2 ps-[34px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
+          {note}
+        </p>
+      )}
+      <div className="noa-profile-tree-branch mb-2 mt-0.5 flex flex-col gap-0.5 ps-[22px]">
+        {children}
       </div>
-      <div className="flex shrink-0 flex-col rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-1">
-        {items.map((item, i) => (
-          <Fragment key={isValidElement(item) && item.key != null ? item.key : i}>
-            {i > 0 && <div aria-hidden="true" className="mx-2 my-1 h-px bg-[var(--divider-subtle)]" />}
-            {item}
-          </Fragment>
-        ))}
-      </div>
-    </section>
+    </details>
   )
 }
 
@@ -169,7 +159,7 @@ function MacConnectorRow({
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left transition-colors hover:bg-[var(--fill-hover)] ${
+        className={`${connectorChildRow} w-full cursor-pointer text-left transition-colors hover:bg-[var(--fill-hover)] ${
           expanded ? "bg-[var(--fill-hover)]" : ""
         }`}
       >
@@ -181,16 +171,16 @@ function MacConnectorRow({
           : <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />}
       </button>
       {expanded && (
-        <div className="flex flex-col gap-2.5 px-2 pt-2 pb-2.5 pl-[34px]">
+        <div className="noa-profile-tree-branch flex flex-col gap-2.5 pb-2.5 pe-2 ps-[34px] pt-2">
           {children}
           {showControls && (
             <>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-caption text-[var(--sidebar-text-muted)]">Read</span>
                 <Select compact value={read} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} read access`} onChange={(next) => onRead(next as ConnectorAccess)} />
               </div>
               {second !== undefined && onSecond && (
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
                   <Select compact value={second} options={secondOptions} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
                 </div>
@@ -214,6 +204,8 @@ const siteName = (origin: string) => URL.parse(origin)?.host ?? origin
 function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<typeof useConfirm>["confirm"] }) {
   const store = window.noaDesktop?.logins
   const [logins, setLogins] = useState<SavedLogin[]>()
+  const [menu, setMenu] = useState<PopupMenuAnchor>()
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [busy, setBusy] = useState(false)
@@ -256,99 +248,94 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
   const sites = [...new Set(scan?.found.map((login) => login.origin))]
 
   return (
-    <div className="flex flex-col">
-      <ConnectorCard
-        title="Website logins"
-        action={
+    <ConnectorCard icon={User} title="Website logins">
+      {logins?.map((login) => (
+        <div key={login.id} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
+          <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
+            <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
+          </div>
+          <Select compact value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={async (mode) => {
+            const next = mode as SavedLogin["mode"]
+            if (next === "auto" && login.mode !== "auto" && !await confirm({
+              title: `Sign in to ${siteName(login.origin)} automatically?`,
+              description: "Personal Agent will fill and submit this saved login on its site without asking first.",
+              confirmLabel: "Use automatically",
+            })) return
+            void call({ action: "set-mode", id: login.id, mode: next })
+          }} />
           <button
             type="button"
             disabled={busy}
+            aria-label={`Delete login for ${siteName(login.origin)}`}
+            title="Delete login"
             onClick={async () => {
-              if (!await confirm({ title: "Clear browser cookies?", description: "Sites in the built-in browser sign you out. Saved logins are kept.", confirmLabel: "Clear", danger: true })) return
-              if (await call({ action: "clear-cookies", cwd })) setNotice("Browser cookies cleared.")
+              if (await confirm({ title: `Delete the login for ${siteName(login.origin)}?`, confirmLabel: "Delete", danger: true })) void call({ action: "remove", id: login.id })
             }}
-            className="cursor-pointer text-caption text-[var(--sidebar-text-muted)] transition-colors enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
+            className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
           >
-            Clear cookies
+            <Trash2 size={13} />
           </button>
-        }
-      >
-        {logins?.length === 0 && !draft && (
-          <div className="px-2 py-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-            Agent sees site and username, never passwords.
+        </div>
+      ))}
+      {draft ? (
+        <form
+          className="flex flex-col gap-2 px-2 py-2.5"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (await call({ action: "add", ...draft, mode: "ask" })) setDraft(undefined)
+          }}
+        >
+          <p className="text-caption leading-4 text-[var(--sidebar-text-muted)]">The agent can see the site and username, not the password.</p>
+          <input autoFocus type="url" required value={draft.origin} placeholder="https://example.com" aria-label="Site" spellCheck={false} onChange={(e) => setDraft({ ...draft, origin: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+          <input type="text" value={draft.username} placeholder="Username or email" aria-label="Username" autoComplete="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, username: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+          <input type="password" required value={draft.password} placeholder="Password" aria-label="Password" autoComplete="new-password" onChange={(e) => setDraft({ ...draft, password: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
+          <div className="flex justify-end gap-2">
+            <button type="button" className={actionButton} onClick={() => setDraft(undefined)}>Cancel</button>
+            <button type="submit" className={primaryButton} disabled={busy}>Save</button>
           </div>
-        )}
-        {logins?.map((login) => (
-          <div key={login.id} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
-            <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
-              <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
-            </div>
-            <Select compact value={login.mode} options={LOGIN_MODES} disabled={busy} label={`${siteName(login.origin)} login use`} onChange={async (mode) => {
-              const next = mode as SavedLogin["mode"]
-              if (next === "auto" && login.mode !== "auto" && !await confirm({
-                title: `Sign in to ${siteName(login.origin)} automatically?`,
-                description: "Personal Agent will fill and submit this saved login on its site without asking first.",
-                confirmLabel: "Use automatically",
-              })) return
-              void call({ action: "set-mode", id: login.id, mode: next })
-            }} />
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={`Delete login for ${siteName(login.origin)}`}
-              title="Delete login"
-              onClick={async () => {
-                if (await confirm({ title: `Delete the login for ${siteName(login.origin)}?`, confirmLabel: "Delete", danger: true })) void call({ action: "remove", id: login.id })
-              }}
-              className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ))}
-        {draft ? (
-          <form
-            className="flex flex-col gap-2 px-2 py-2.5"
-            onSubmit={async (event) => {
-              event.preventDefault()
-              if (await call({ action: "add", ...draft, mode: "ask" })) setDraft(undefined)
+        </form>
+      ) : !scan && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setDraft({ origin: "", username: "", password: "" })}
+            className={`${connectorChildRow} min-w-0 flex-1 cursor-pointer text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40`}
+          >
+            <Plus size={16} className="shrink-0" />
+            <span>Add login</span>
+          </button>
+          <button
+            ref={menuTrigger}
+            type="button"
+            aria-label="Website login actions"
+            title="More actions"
+            aria-haspopup="menu"
+            aria-expanded={!!menu}
+            disabled={busy}
+            className="noa-panel-button me-2 size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)]"
+            onClick={(event) => {
+              const trigger = event.currentTarget
+              setMenu(menu ? undefined : { ...anchorBelow(trigger), left: trigger.getBoundingClientRect().right - 176 })
             }}
           >
-            <input autoFocus type="url" required value={draft.origin} placeholder="https://example.com" aria-label="Site" spellCheck={false} onChange={(e) => setDraft({ ...draft, origin: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
-            <input type="text" value={draft.username} placeholder="Username or email" aria-label="Username" autoComplete="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, username: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
-            <input type="password" required value={draft.password} placeholder="Password" aria-label="Password" autoComplete="new-password" onChange={(e) => setDraft({ ...draft, password: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
-            <div className="flex justify-end gap-2">
-              <button type="button" className={actionButton} onClick={() => setDraft(undefined)}>Cancel</button>
-              <button type="submit" className={primaryButton} disabled={busy}>Save</button>
-            </div>
-          </form>
-        ) : !scan && (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setDraft({ origin: "", username: "", password: "" })}
-              className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
-            >
-              <Plus size={16} className="shrink-0" />
-              <span>Add login</span>
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void startImport()}
-              className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40"
-            >
-              <Download size={16} className="shrink-0" />
-              <span>Import from Chrome…</span>
-            </button>
-          </>
-        )}
-      </ConnectorCard>
+            <MoreHorizontal size={16} />
+          </button>
+          {menu && (
+            <PopupMenu anchor={menu} trigger={menuTrigger.current} restoreFocusOnEscape label="Website login actions" minWidth={176} onClose={() => setMenu(undefined)} entries={[
+              { label: "Import from Chrome…", icon: Download, onSelect: () => void startImport() },
+              { label: "Clear browser cookies…", icon: Trash2, danger: true, onSelect: async () => {
+                if (!await confirm({ title: "Clear browser cookies?", description: "Sites in the built-in browser sign you out. Saved logins are kept.", confirmLabel: "Clear", danger: true })) return
+                if (await call({ action: "clear-cookies", cwd })) setNotice("Browser cookies cleared.")
+              } },
+            ]} />
+          )}
+        </div>
+      )}
       {scan && (
-        <div className="mt-2 flex flex-col gap-2 rounded-2xl border border-[var(--border-default)] px-3.5 py-3">
+        <div className="mt-2 flex flex-col gap-2 rounded-lg bg-[var(--fill-hover)] px-2 py-3">
           <span className="text-chat-sm font-medium">Choose sites to import</span>
           {sites.length === 0 && <span className="text-caption text-[var(--sidebar-text-muted)]">Chrome has no saved passwords.</span>}
           <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
@@ -369,7 +356,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             ))}
           </div>
           {scan.cookies && (
-            <label className="flex items-start gap-2 border-t border-[var(--divider-subtle)] pt-2 text-caption">
+            <label className="flex items-start gap-2 pt-2 text-caption">
               <input type="checkbox" checked={scan.copyCookies} onChange={(e) => setScan({ ...scan, copyCookies: e.target.checked })} />
               <span>Also copy Chrome’s cookies for the sites you picked, so you stay signed in to them.</span>
             </label>
@@ -381,9 +368,9 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
         </div>
       )}
       {(error || notice) && (
-        <p role={error ? "alert" : "status"} className={`px-[13px] pt-2 text-caption leading-4 ${error ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{error || notice}</p>
+        <p role={error ? "alert" : "status"} className={`px-2 pt-2 text-caption leading-4 ${error ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{error || notice}</p>
       )}
-    </div>
+    </ConnectorCard>
   )
 }
 
@@ -532,15 +519,15 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
   const isMac = state?.platform === "darwin"
 
   return (
-    <div className="mt-4 flex flex-col gap-5">
+    <div className="mt-3 flex flex-col gap-0.5 px-[5px]" data-profile-connectors="">
       {error && (
-        <p role="alert" className="px-[13px] text-caption text-[var(--text-danger)]">
+        <p role="alert" className="pe-2 ps-[34px] text-caption text-[var(--text-danger)]">
           {error}
         </p>
       )}
 
       {mac && (
-        <ConnectorCard title={isMac ? "Local apps" : "Local vault"}>
+        <ConnectorCard icon={Folder} title={isMac ? "Local apps" : "Local vault"}>
           {isMac && (
             <>
               <MacConnectorRow icon={Clock} {...row("calendar", "Calendar")} />
@@ -556,7 +543,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
             <input
               type="text"
               value={vaultDraft}
-              placeholder="Vault folder, e.g. ~/Documents/Obsidian"
+              placeholder="Vault folder"
               aria-label="Obsidian vault path"
               spellCheck={false}
               disabled={busy}
@@ -574,9 +561,9 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       )}
 
       {!!state?.browserSites.length && (
-        <ConnectorCard title="Browser sites">
+        <ConnectorCard icon={Globe} title="Browser sites">
           {state.browserSites.map((site) => (
-            <div key={site} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+            <div key={site} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{site}</span>
               <button
@@ -595,16 +582,16 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       )}
 
       {state && (
-        <ConnectorCard title="Agent actions">
+        <ConnectorCard icon={Terminal} title="Agent actions">
           {TOOL_ACTIONS.map(([name, label, Icon]) => (
-            <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+            <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label}</span>
               <Select compact value={state.toolAccess[name] ?? "ask"} options={TOOL_ACCESS} disabled={busy} label={`${label} access`} onChange={(next) => void setToolActionAccess(name, label, next as "allow" | "ask" | "deny")} />
             </div>
           ))}
           {Object.entries(state.toolAccess).filter(([name]) => !TOOL_ACTIONS.some(([known]) => known === name)).map(([name, access]) => (
-            <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+            <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{name} · {access === "allow" ? "always allowed" : "always denied"}</span>
               <button
@@ -623,11 +610,11 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       )}
 
       {!!state?.scheduleActions.length && (
-        <ConnectorCard title="Scheduled tasks">
+        <ConnectorCard icon={Clock} title="Scheduled tasks">
           {state.scheduleActions.map((name) => {
             const label = SCHEDULE_ACTION_LABELS[name] ?? name
             return (
-              <div key={name} className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]">
+              <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
                 <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
                 <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label} without asking</span>
                 <button
@@ -648,16 +635,11 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
 
       <WebsiteLogins cwd={cwd} confirm={confirm} />
 
-      <ConnectorCard title="MCP apps">
-        {state && state.mcpServers.length === 0 && !adding && (
-          <div className="px-2 py-2.5 text-caption leading-4 text-[var(--sidebar-text-muted)]">
-            Notion, Linear, GitHub, or any MCP server.
-          </div>
-        )}
+      <ConnectorCard title="MCP apps" note={state && state.mcpServers.length === 0 && !adding ? "No MCP apps." : undefined}>
         {state?.mcpServers.map((server) => (
           <div
             key={server.name}
-            className="flex items-center gap-2.5 rounded-[12px] px-2 py-2.5 transition-colors hover:bg-[var(--fill-hover)]"
+            className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}
           >
             <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -706,7 +688,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
               type="text"
               value={mcpName}
               onChange={(e) => setMcpName(e.target.value)}
-              placeholder="Server name (e.g. notion)"
+              placeholder="Server name"
               aria-label="MCP server name"
               spellCheck={false}
               required
@@ -737,7 +719,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
                   type="password"
                   value={mcpAuth}
                   onChange={(e) => setMcpAuth(e.target.value)}
-                  placeholder="Authorization header (optional, e.g. Bearer …)"
+                  placeholder="Authorization header (optional)"
                   aria-label="Authorization header"
                   spellCheck={false}
                   className={`${fieldInput} h-8 text-chat-sm`}
@@ -782,7 +764,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
           <button
             type="button"
             onClick={() => setAdding(true)}
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] px-2 py-2.5 text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+            className={`${connectorChildRow} w-full cursor-pointer text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]`}
           >
             <Plus size={16} className="shrink-0" />
             <span>Add MCP app</span>
