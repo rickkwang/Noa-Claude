@@ -80,8 +80,9 @@ describe('per-turn reminders', () => {
     }
   })
 
-  test('the Concise waiting variant keeps the concise rules', () => {
-    const concise = OUTPUT_STYLE_CONFIG.Concise!
-    expect(concise.waitingTurnReminder).toContain(concise.turnReminder!)
+  test('output styles do not instruct the agent to yield to background work', () => {
+    for (const config of Object.values(OUTPUT_STYLE_CONFIG)) {
+      expect(config?.turnReminder ?? '').not.toContain('end your turn')
+    }
   })
 })

@@ -27,11 +27,6 @@ export type OutputStyleConfig = {
    */
   turnReminder?: string
   /**
-   * Replaces turnReminder while a background shell or monitor started by the
-   * main thread is still running (see getOutputStyleAttachment).
-   */
-  waitingTurnReminder?: string
-  /**
    * If true, this output style will be automatically applied when the plugin is enabled.
    * Only applicable to plugin output styles.
    * When multiple plugins have forced output styles, only one is chosen (logged via debug).
@@ -69,13 +64,6 @@ const PROACTIVE_FEATURE_PROMPT = `The user chose continuous, autonomous executio
 const PROACTIVE_TURN_REMINDER =
   'Execute autonomously, minimize interruptions, prefer action over planning.'
 
-// Upstream port. The Concise waiting variant below reuses this sentence, so it
-// is kept as its own constant: re-verifying the Proactive port then updates both.
-const WAITING_FOR_BACKGROUND_TASK =
-  'If the only work left is waiting for a background task or monitor you started, end your turn now: you will be notified when it finishes or fires. Do not poll, sleep, or re-read its output while you wait.'
-
-const PROACTIVE_WAITING_TURN_REMINDER = `Execute autonomously and minimize interruptions. ${WAITING_FOR_BACKGROUND_TASK}`
-
 const CONCISE_FEATURE_PROMPT = `The user chose brevity over narration. You should:
 
 1. **Lead with the result** \u2014 Your first sentence answers "what happened" or "what's the answer." No preamble ("Let me...", "Now I'll...") and no closing recap of what you already said.
@@ -90,10 +78,9 @@ Where these rules conflict with more general communication or formatting guidanc
 const CONCISE_TURN_REMINDER =
   'Be concise: lead with the result, skip preamble and narration, keep only what the user needs.'
 
-// Noa-only, not upstream text: upstream ships a turnReminder for Concise and no
-// waiting variant, and none of the reminders below. They are in no ported
-// registry entry, so verify:ports does not cover them.
-const CONCISE_WAITING_TURN_REMINDER = `${CONCISE_TURN_REMINDER} ${WAITING_FOR_BACKGROUND_TASK}`
+// Noa-only, not upstream text: upstream ships a turnReminder for Concise, and
+// none of the reminders below. They are in no ported registry entry, so
+// verify:ports does not cover them.
 
 const EXPLANATORY_TURN_REMINDER =
   'Give brief insights about implementation choices as you work, specific to this codebase rather than general programming concepts, each in the starred Insight block the style requires.'
@@ -119,7 +106,6 @@ export const OUTPUT_STYLE_CONFIG: OutputStyles = {
 # Proactive Style Active
 ${PROACTIVE_FEATURE_PROMPT}`,
     turnReminder: PROACTIVE_TURN_REMINDER,
-    waitingTurnReminder: PROACTIVE_WAITING_TURN_REMINDER,
   },
   Concise: {
     name: 'Concise',
@@ -132,7 +118,6 @@ ${PROACTIVE_FEATURE_PROMPT}`,
 # Concise Style Active
 ${CONCISE_FEATURE_PROMPT}`,
     turnReminder: CONCISE_TURN_REMINDER,
-    waitingTurnReminder: CONCISE_WAITING_TURN_REMINDER,
   },
   Explanatory: {
     name: 'Explanatory',

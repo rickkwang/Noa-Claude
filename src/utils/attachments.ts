@@ -1369,7 +1369,7 @@ export async function getAttachments(
                 getOpenedFileFromIDE(ideSelection, toolUseContext),
               ),
               maybe('output_style', () =>
-                getOutputStyleAttachment(toolUseContext),
+                getOutputStyleAttachment(),
               ),
               maybe('diagnostics', async () =>
                 getDiagnosticAttachments(toolUseContext),
@@ -2003,9 +2003,7 @@ export async function getOutputStyleInstructionsAttachment(
   return [{ type: 'output_style_instructions', style: current }]
 }
 
-async function getOutputStyleAttachment(
-  toolUseContext: ToolUseContext,
-): Promise<Attachment[]> {
+async function getOutputStyleAttachment(): Promise<Attachment[]> {
   const settings = getSettings_DEPRECATED()
   const outputStyle = settings?.outputStyle || 'default'
 
@@ -2023,26 +2021,11 @@ async function getOutputStyleAttachment(
     return []
   }
 
-  // Swap in the waiting variant while a background shell or monitor started by
-  // a main-thread tool call is still running, so the model ends its turn
-  // instead of polling for the completion notification.
-  const waiting =
-    config.waitingTurnReminder !== undefined &&
-    Object.values(toolUseContext.getAppState().tasks ?? {}).some(
-      task =>
-        task.status === 'running' &&
-        task.toolUseId !== undefined &&
-        !('agentId' in task && task.agentId !== undefined) &&
-        ((task.type === 'local_bash' &&
-          (task.kind === 'monitor' || task.isBackgrounded)) ||
-          task.type === 'monitor_mcp'),
-    )
-
   return [
     {
       type: 'output_style',
       style: config.name,
-      turnReminder: waiting ? config.waitingTurnReminder : config.turnReminder,
+      turnReminder: config.turnReminder,
     },
   ]
 }
