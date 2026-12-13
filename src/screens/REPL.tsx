@@ -3671,7 +3671,7 @@ export function REPL({
       if (queryGuard.isActive || getMainThreadQueueLength() || focusedInputDialogRef.current !== undefined || inputValueRef.current.trim() || store.getState().viewingAgentTaskId || store.getState().toolPermissionContext.mode === 'plan') return;
       const prompt = consumeGoalWake({ goal: threadGoal, getAppState: store.getState, setAppState });
       if (!prompt) return;
-      enqueue({ mode: 'prompt', value: prompt, uuid: randomUUID(), priority: 'later', isMeta: true, skipSlashCommands: true, goalWake: { createdAt: threadGoal.createdAt, objective: threadGoal.objective } });
+      enqueue({ mode: 'prompt', value: prompt, uuid: randomUUID(), priority: 'later', isMeta: true, skipSlashCommands: true, goalWake: { createdAt: threadGoal.createdAt, objective: threadGoal.objective, waitForTaskId: threadGoal.waitForTaskId } });
     }, delay);
     return () => clearTimeout(timer);
   }, [threadGoal, isLoading, toolJSX, viewingAgentTaskId, inputValue, queuedCommands, store, setAppState, queryGuard, toolPermissionContext.mode]);

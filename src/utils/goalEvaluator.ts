@@ -25,6 +25,7 @@ const GOAL_EVALUATOR_PROMPT = `Evaluate whether the active thread goal is comple
 Return JSON only with:
 - achieved: true only if the objective is actually complete and no required work remains.
 - impossible: true only when the objective cannot be satisfied, rather than merely being unfinished or blocked temporarily.
+- blocked: true only when user input or authorization is required before any work can proceed.
 - reason: one concise sentence quoting the specific conversation text that shows the objective is met, or naming what is missing or blocking it. If the conversation has no clear evidence of completion, it is not achieved.
 
 Be conservative. Treat missing verification, unclear state, blocked work, or partial progress as not achieved.
@@ -67,6 +68,8 @@ const goalEvaluationSchema = lazySchema(() =>
   z.object({
     achieved: z.boolean(),
     impossible: z.boolean().optional(),
+    blocked: z.boolean().optional(),
+    waitForTaskId: z.string().optional(),
     reason: z.string(),
   }),
 )
@@ -282,7 +285,7 @@ export async function evaluateGoalCompletion({
       : ''
   const taskSummary = backgroundTasks.map(task => `- ${task.id}: ${task.description}`).join('\n')
   const taskBlock = backgroundTasks.length
-    ? `Running work started during this goal (${backgroundTasks.length} tasks):\n${taskSummary.slice(0, MAX_TASK_SUMMARY)}${taskSummary.length > MAX_TASK_SUMMARY ? '\n[task details truncated]' : ''}\nA running task alone does not mean the goal is unfinished: a service may be expected to remain running. Determine whether required work is still pending.\n`
+    ? `Running work started during this goal (${backgroundTasks.length} tasks):\n${taskSummary.slice(0, MAX_TASK_SUMMARY)}${taskSummary.length > MAX_TASK_SUMMARY ? '\n[task details truncated]' : ''}\nA running task alone does not mean the goal is unfinished: a service may be expected to remain running. Determine whether required work is still pending. If a listed running task is required and no independent work remains, set waitForTaskId to that task's ID.\n`
     : ''
   try {
     const ask = (fraction: number) => queryHaiku({
@@ -304,6 +307,8 @@ Decision:`,
           properties: {
             achieved: { type: 'boolean' },
             impossible: { type: 'boolean' },
+            blocked: { type: 'boolean', description: 'Requires user input or authorization before any work can proceed.' },
+            ...(backgroundTasks.length && { waitForTaskId: { type: 'string', description: 'ID of a required running task only when no independent work remains.' } }),
             reason: { type: 'string' },
           },
           required: ['achieved', 'reason'],
@@ -337,6 +342,8 @@ Decision:`,
       })
       return { evaluation: null, evaluatorMessage: response }
     }
+    const { impossible, blocked, waitForTaskId, achieved } = parsed.data
+    const waiting = !impossible && !blocked && waitForTaskId && !verifyResult?.code
     logGoalAudit({
       goal,
       action: 'evaluator_success',
@@ -345,8 +352,10 @@ Decision:`,
     return {
       evaluation: enforceGoalVerifyResult(
         {
-          achieved: parsed.data.achieved && !parsed.data.impossible,
-          impossible: parsed.data.impossible,
+          achieved: achieved && !impossible && !blocked && !waitForTaskId,
+          ...(blocked && !impossible && { blocked: true }),
+          ...(waiting && { waitForTaskId }),
+          impossible,
           reason: parsed.data.reason.trim() || 'No evaluator reason provided.',
         },
         verifyResult,

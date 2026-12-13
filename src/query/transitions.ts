@@ -56,6 +56,8 @@ export type Continue =
 export type Terminal =
   // failure: the turn ended without a usable result (goal pause/retry input).
   | { reason: 'completed'; failure?: ApiFailureCategory }
+  | { reason: 'goal_waiting'; taskId: string }
+  | { reason: 'goal_blocked' }
   | { reason: 'api_error'; failure: ApiFailureCategory }
   // Preempted before the API call: context over the hard blocking limit
   // with automatic compaction disabled.

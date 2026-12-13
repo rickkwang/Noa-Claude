@@ -19,6 +19,7 @@ export const GOAL_CONTINUATION_MARKER = '<!-- goal-auto-continue -->'
 export const GOAL_PAUSE_NOTICE_PREFIX = 'Goal paused: '
 export const GOAL_PAUSE_REASON = {
   unrecoverablePrefix: 'Unrecoverable ',
+  blockedPrefix: 'Blocked: ',
   retriesExhausted:
     'Automatic retries are exhausted or disabled; send a message to continue.',
   rateLimit: 'API rate limit; send a message once access resets to continue.',
@@ -29,6 +30,10 @@ export const GOAL_PAUSE_REASON = {
 
 export function unrecoverablePauseReason(kind: string): string {
   return `${GOAL_PAUSE_REASON.unrecoverablePrefix}${kind} error; fix the cause and use /goal resume.`
+}
+
+export function blockedPauseReason(reason: string): string {
+  return `${GOAL_PAUSE_REASON.blockedPrefix}${reason}`
 }
 
 export function formatGoalPausedReasonNotice(reason: string): string {
@@ -43,6 +48,7 @@ export function stopReasonForPauseReason(
   reason: string,
 ): ThreadGoalStopReason | null {
   if (reason.startsWith(GOAL_PAUSE_REASON.unrecoverablePrefix)) return 'unrecoverable_error'
+  if (reason.startsWith(GOAL_PAUSE_REASON.blockedPrefix)) return 'blocked'
   if (reason.startsWith('Automatic retries')) return 'retry_exhausted'
   if (reason.startsWith('API rate limit')) return 'rate_limit'
   if (reason.startsWith('The turn ended')) return 'turn_failed'

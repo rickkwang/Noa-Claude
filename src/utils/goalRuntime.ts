@@ -13,6 +13,7 @@ import {
   GOAL_CONTINUATION_MARKER,
   GOAL_CONTINUATION_REASON_PREFIX,
   GOAL_PAUSE_REASON,
+  blockedPauseReason,
   formatGoalAutoContinueNotice,
   formatGoalCompleteNotice,
   formatGoalPausedNotice,
@@ -23,6 +24,7 @@ import {
 export type GoalRuntimeEvaluation = {
   achieved: boolean
   impossible?: boolean
+  blocked?: boolean
   reason: string
 }
 
@@ -36,7 +38,7 @@ const MAX_IDLE_CHECK_INS = 3
 const GOAL_RETRY_DELAYS_MS = [60_000, 300_000, 900_000]
 const MAX_GOAL_RETRIES = GOAL_RETRY_DELAYS_MS.length
 // A failure that a new user prompt may fix; other paused goals wait for /goal resume.
-const PROMPT_RESUMABLE_STOP_REASONS = new Set(['rate_limit', 'retry_exhausted', 'turn_failed', 'no_progress'])
+const PROMPT_RESUMABLE_STOP_REASONS = new Set(['rate_limit', 'retry_exhausted', 'turn_failed', 'no_progress', 'blocked'])
 const MAX_NO_PROGRESS_TURNS = 3
 
 export function isSameGoal(a: ThreadGoal | undefined, b: ThreadGoal): boolean {
@@ -73,7 +75,7 @@ export function getGoalBackgroundTasks(state: AppState, goal: ThreadGoal) {
 }
 
 function backgroundCheckInPrompt(goal: ThreadGoal, state: AppState): string {
-  const tasks = getGoalBackgroundTasks(state, goal)
+  const tasks = getGoalBackgroundTasks(state, goal).filter(task => !goal.waitForTaskId || task.id === goal.waitForTaskId)
   const running = tasks.map(task => `- ${task.id}: ${task.description}`).join('\n')
   return `<!-- goal-wake -->\nGoal: ${goal.objective}\n\n${running
     ? `Background work is still running:\n${running}\nRead its output. Keep waiting if it is progressing; fix or stop tasks that are stuck.`
@@ -81,18 +83,19 @@ function backgroundCheckInPrompt(goal: ThreadGoal, state: AppState): string {
 }
 
 export function deferGoalForBackground({
-  goal, getAppState, setAppState, now = Date.now(),
+  goal, taskId, getAppState, setAppState, now = Date.now(),
 }: {
   goal: ThreadGoal
+  taskId: string
   getAppState: () => AppState
   setAppState: (updater: (prev: AppState) => AppState) => void
   now?: number
 }): { waiting: boolean; modelNotice: UserMessage | null; userNotice: Message | null } {
   const result = { waiting: false, modelNotice: null as UserMessage | null, userNotice: null as Message | null }
-  if (getGoalBackgroundTasks(getAppState(), goal).length === 0) {
+  if (!getGoalBackgroundTasks(getAppState(), goal).some(task => task.id === taskId)) {
     setAppState(prev => !isSameGoal(prev.goal, goal) || !prev.goal?.backgroundWaitingSince
       ? prev
-      : { ...prev, goal: { ...prev.goal, backgroundWaitingSince: null, nextCheckInAt: null, checkInCount: 0 } })
+      : { ...prev, goal: { ...prev.goal, waitForTaskId: null, backgroundWaitingSince: null, nextCheckInAt: null, checkInCount: 0 } })
     return result
   }
   result.waiting = true
@@ -100,8 +103,9 @@ export function deferGoalForBackground({
   setAppState(prev => {
     if (!isSameGoal(prev.goal, goal) || prev.goal?.status !== 'active') return prev
     const current = normalizeGoal(prev.goal)
-    const since = current.backgroundWaitingSince ?? now
-    const due = current.nextCheckInAt ?? (interval ? since + interval : null)
+    const sameTask = current.waitForTaskId === taskId
+    const since = sameTask ? current.backgroundWaitingSince ?? now : now
+    const due = (sameTask ? current.nextCheckInAt : null) ?? (interval ? since + interval : null)
     if (interval && due !== null && now >= due) {
       const advanced = advanceGoalAutoContinue({ goal: current, reason: 'Checking background work.', now })
       if (!advanced.shouldContinue) {
@@ -110,10 +114,10 @@ export function deferGoalForBackground({
       }
       const count = (current.checkInCount ?? 0) + 1
       result.modelNotice = createUserMessage({ content: backgroundCheckInPrompt(current, prev), isMeta: true })
-      return { ...prev, goal: { ...advanced.goal, backgroundWaitingSince: since, checkInCount: count, nextCheckInAt: now + interval * 2 ** Math.min(count, 2) } }
+      return { ...prev, goal: { ...advanced.goal, waitForTaskId: taskId, backgroundWaitingSince: since, checkInCount: count, nextCheckInAt: now + interval * 2 ** Math.min(count, 2) } }
     }
-    if (current.backgroundWaitingSince === since && current.nextCheckInAt === due) return prev
-    return { ...prev, goal: { ...current, backgroundWaitingSince: since, nextCheckInAt: due } }
+    if (current.waitForTaskId === taskId && current.backgroundWaitingSince === since && current.nextCheckInAt === due) return prev
+    return { ...prev, goal: { ...current, waitForTaskId: taskId, backgroundWaitingSince: since, nextCheckInAt: due } }
   })
   return result
 }
@@ -133,7 +137,7 @@ export function applyGoalTurnFailure({
   setAppState(prev => {
     if (!isSameGoal(prev.goal, goal) || prev.goal?.status !== 'active') return prev
     const current = normalizeGoal(prev.goal)
-    const reset = { retryAt: null, nextCheckInAt: null, backgroundWaitingSince: null }
+    const reset = { retryAt: null, nextCheckInAt: null, waitForTaskId: null, backgroundWaitingSince: null }
     // The host restores managed credentials itself, so retry as for an outage.
     const kind = category === 'auth' && managedAuth ? 'transient' : category
     const interval = checkInIntervalMs()
@@ -234,12 +238,20 @@ export function resetGoalAutoContinueForNewTurn({
     if (!prev.goal) return prev
     const current = normalizeGoal(prev.goal)
     if (resetWakeCounters && current.status === 'paused' && PROMPT_RESUMABLE_STOP_REASONS.has(current.stopReason ?? '')) {
-      return { ...prev, goal: { ...current, status: 'active', stopReason: null, lastEvaluatorReason: null, autoContinueTurns: 0, idleCheckInCount: 0, retryCount: 0, retryAt: null, noProgressTurns: 0, backgroundWaitingSince: null, nextCheckInAt: null, checkInCount: 0, updatedAt: Date.now() } }
+      return { ...prev, goal: { ...current, status: 'active', stopReason: null, lastEvaluatorReason: null, autoContinueTurns: 0, idleCheckInCount: 0, retryCount: 0, retryAt: null, noProgressTurns: 0, waitForTaskId: null, backgroundWaitingSince: null, nextCheckInAt: null, checkInCount: 0, updatedAt: Date.now() } }
     }
-    if (current.status !== 'active' || (current.autoContinueTurns === 0 && !resetWakeCounters)) {
+    if (current.status === 'active' && !resetWakeCounters && current.waitForTaskId) {
+      const dependency = prev.tasks[current.waitForTaskId]
+      if (dependency?.status === 'completed' || dependency?.status === 'failed' || dependency?.status === 'killed') {
+        const progress = dependency.status === 'completed'
+        return { ...prev, goal: { ...current, waitForTaskId: null, backgroundWaitingSince: null, nextCheckInAt: null,
+          ...(progress && { autoContinueTurns: 0, noProgressTurns: 0 }) } }
+      }
+    }
+    if (current.status !== 'active' || !resetWakeCounters) {
       return prev
     }
-    return { ...prev, goal: { ...current, autoContinueTurns: 0, ...(resetWakeCounters ? { idleCheckInCount: 0, retryCount: 0, retryAt: null, noProgressTurns: 0 } : {}) } }
+    return { ...prev, goal: { ...current, autoContinueTurns: 0, idleCheckInCount: 0, retryCount: 0, retryAt: null, noProgressTurns: 0, nextCheckInAt: null, waitForTaskId: null, backgroundWaitingSince: null } }
   })
 }
 
@@ -263,10 +275,13 @@ export function applyGoalRuntimeEvaluation({
     if (current.status !== 'active') return prev
 
     const noProgress = madeProgress ? 0 : (current.noProgressTurns ?? 0) + 1
-    if (evaluation.impossible || (!evaluation.achieved && noProgress >= MAX_NO_PROGRESS_TURNS)) {
-      const reason = evaluation.impossible ? evaluation.reason : GOAL_PAUSE_REASON.noProgress
+    if (evaluation.blocked || evaluation.impossible || (!evaluation.achieved && noProgress >= MAX_NO_PROGRESS_TURNS)) {
+      const stopReason = evaluation.impossible ? 'impossible' : evaluation.blocked ? 'blocked' : 'no_progress'
+      const reason = stopReason === 'impossible' ? evaluation.reason
+        : stopReason === 'blocked' ? blockedPauseReason(evaluation.reason)
+        : GOAL_PAUSE_REASON.noProgress
       decision = { action: 'stop', userNotice: createSystemMessage(formatGoalPausedReasonNotice(reason), 'warning') }
-      return { ...prev, goal: { ...current, status: 'paused', stopReason: evaluation.impossible ? 'impossible' : 'no_progress', lastEvaluatorReason: reason, retryAt: null, nextCheckInAt: null, updatedAt: now } }
+      return { ...prev, goal: { ...current, waitForTaskId: null, backgroundWaitingSince: null, status: 'paused', stopReason, lastEvaluatorReason: evaluation.blocked || evaluation.impossible ? evaluation.reason : reason, retryAt: null, nextCheckInAt: null, updatedAt: now } }
     }
 
     if (evaluation.achieved) {
@@ -291,11 +306,11 @@ export function applyGoalRuntimeEvaluation({
         action: 'complete',
         reason: evaluation.reason,
       })
-      return { ...prev, goal: { ...completed, retryAt: null, nextCheckInAt: null } }
+      return { ...prev, goal: { ...completed, waitForTaskId: null, backgroundWaitingSince: null, retryAt: null, nextCheckInAt: null } }
     }
 
     const advanced = advanceGoalAutoContinue({
-      goal: { ...current, noProgressTurns: noProgress, retryCount: 0, retryAt: null },
+      goal: { ...current, waitForTaskId: null, backgroundWaitingSince: null, nextCheckInAt: null, noProgressTurns: noProgress, retryCount: 0, retryAt: null },
       reason: evaluation.reason,
       now,
     })

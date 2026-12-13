@@ -307,7 +307,7 @@ export type QueuedCommand = {
   uuid?: UUID
   /** Durable background replies keep their UUID until recorded, rather than moving into the editable draft. */
   backgroundReply?: boolean
-  goalWake?: Pick<ThreadGoal, 'createdAt' | 'objective'>
+  goalWake?: Pick<ThreadGoal, 'createdAt' | 'objective' | 'waitForTaskId'>
   orphanedPermission?: OrphanedPermission
   /** Raw pasted contents including images. Images are resized at execution time. */
   pastedContents?: Record<number, PastedContent>

@@ -338,6 +338,7 @@ function applyGoalToolResult(
       outputGoal.stop_reason === 'retry_exhausted' ||
       outputGoal.stop_reason === 'turn_failed' ||
       outputGoal.stop_reason === 'impossible' ||
+      outputGoal.stop_reason === 'blocked' ||
       outputGoal.stop_reason === 'no_progress'
         ? outputGoal.stop_reason
         : null,

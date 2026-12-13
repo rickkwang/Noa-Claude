@@ -237,7 +237,7 @@ export function isDurableGoalChange(
 export function pauseGoal(goal: ThreadGoal, now: number): ThreadGoal | null {
   const current = normalizeGoal(goal)
   if (current.status !== 'active') return null
-  return { ...current, status: 'paused', updatedAt: now }
+  return { ...current, status: 'paused', waitForTaskId: null, nextCheckInAt: null, updatedAt: now }
 }
 
 export function resumeGoal(goal: ThreadGoal, now: number): ThreadGoal | null {
@@ -253,6 +253,7 @@ export function resumeGoal(goal: ThreadGoal, now: number): ThreadGoal | null {
     retryAt: null,
     idleCheckInCount: 0,
     noProgressTurns: 0,
+    waitForTaskId: null,
     backgroundWaitingSince: null,
     nextCheckInAt: null,
     checkInCount: 0,

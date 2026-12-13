@@ -2146,15 +2146,20 @@ async function* queryLoop(
         if (evaluation?.achieved && getGoalBackgroundTasks(toolUseContext.getAppState(), currentGoal).some(task => !evaluatorTasks.some(initial => initial.id === task.id))) {
           evaluation = { ...evaluation, achieved: false, reason: 'Background work started during evaluation; check it before completing the goal.' }
         }
-        if (evaluation && !evaluation.achieved && !evaluation.impossible) {
-          const background = deferGoalForBackground({ goal: currentGoal, getAppState: toolUseContext.getAppState, setAppState: toolUseContext.setAppState })
+        const waitingFor = evaluation?.waitForTaskId
+        if (
+          waitingFor && evaluation && !evaluation.achieved && !evaluation.impossible && !evaluation.blocked &&
+          evaluatorTasks.some(task => task.id === waitingFor) &&
+          getGoalBackgroundTasks(toolUseContext.getAppState(), currentGoal).some(task => task.id === waitingFor)
+        ) {
+          const background = deferGoalForBackground({ goal: currentGoal, taskId: waitingFor, getAppState: toolUseContext.getAppState, setAppState: toolUseContext.setAppState })
           if (background.waiting) {
             const accounting = accountEvaluatorUsage()
             if (accounting?.userNotice) yield accounting.userNotice
             if (background.userNotice) yield background.userNotice
             const latest = toolUseContext.getAppState().goal
             if (!isSameGoal(latest, currentGoal) || latest?.status !== 'active') return { reason: 'completed' }
-            if (!background.modelNotice) return { reason: 'completed' }
+            if (!background.modelNotice) return { reason: 'goal_waiting', taskId: waitingFor }
             const nextTurnCount = turnCount + 1
             if (maxTurns && nextTurnCount > maxTurns) {
               yield createAttachmentMessage({ type: 'max_turns_reached', maxTurns, turnCount: nextTurnCount })
@@ -2235,6 +2240,7 @@ async function* queryLoop(
           if (goalRuntimeDecision.userNotice) {
             yield goalRuntimeDecision.userNotice
           }
+          if (toolUseContext.getAppState().goal?.stopReason === 'blocked') return { reason: 'goal_blocked' }
           if (goalRuntimeDecision.action === 'continue') {
             if (toolUseContext.abortController.signal.aborted) {
               yield* yieldInterruptionNotice(toolUseContext, { toolUse: false })

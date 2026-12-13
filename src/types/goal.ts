@@ -11,6 +11,7 @@ export type ThreadGoalStopReason =
   | 'turn_failed'
   | 'impossible'
   | 'no_progress'
+  | 'blocked'
   | null
 
 export type ThreadGoal = {
@@ -27,6 +28,7 @@ export type ThreadGoal = {
   stopReason: ThreadGoalStopReason
   createdAt: number
   updatedAt: number
+  waitForTaskId?: string | null
   backgroundWaitingSince?: number | null
   nextCheckInAt?: number | null
   checkInCount?: number

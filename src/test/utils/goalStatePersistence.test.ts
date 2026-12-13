@@ -14,6 +14,7 @@ import { getSessionId } from '../../bootstrap/state.js'
 import { createThreadGoal } from '../../utils/goalState.js'
 import {
   GOAL_PAUSE_REASON,
+  blockedPauseReason,
   formatGoalPausedReasonNotice,
   unrecoverablePauseReason,
 } from '../../utils/goalNotices.js'
@@ -173,6 +174,7 @@ describe('pause notice replay on restore', () => {
     ['retries exhausted', GOAL_PAUSE_REASON.retriesExhausted, 'retry_exhausted'],
     ['turn failed', GOAL_PAUSE_REASON.turnFailed, 'turn_failed'],
     ['unrecoverable', unrecoverablePauseReason('auth'), 'unrecoverable_error'],
+    ['blocked', blockedPauseReason('Need user approval to deploy.'), 'blocked'],
     ['legacy retries exhausted', 'Automatic retries are exhausted or disabled; use /goal resume.', 'retry_exhausted'],
     ['legacy rate limit', 'API rate limit; wait for access to reset, then use /goal resume.', 'rate_limit'],
     ['legacy turn failed', 'The turn ended without a usable result; use /goal resume after fixing the cause.', 'turn_failed'],

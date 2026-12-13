@@ -41,7 +41,7 @@ writeFileSync(readFixture, 'READ_PROGRESS_FIXTURE')
 const evaluatorContextCases = ['evaluator-half-window', 'evaluator-overflow-retry', 'evaluator-cjk']
 const { getContextWindowForModel } = await import('../src/utils/context.js')
 const { getSmallFastModel } = await import('../src/utils/model/model.js')
-const scenarios = ['quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
+const scenarios = ['background-conflict', 'background-independent', 'background-blocked', 'background-stale-id', 'quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
 assert.ok(scenarios.length, 'unknown case')
 const results: unknown[] = []
 const originalFetch = globalThis.fetch
@@ -49,7 +49,7 @@ try {
   for (const scenario of scenarios) {
     const goal = createThreadGoal({ objective: 'FIXTURE_GOAL_A', tokenBudget: 10000, now: Date.now(), ...(['verify','impossible-verify'].includes(scenario) ? { verifyCommand: 'false' } : {}) })
     let state: any = { goal, tasks: {}, toolPermissionContext: getEmptyToolPermissionContext(), agentNameRegistry: new Map(), agentDefinitions: { activeAgents: [], allAgents: [], allowedAgentTypes: [] }, sessionHooks: new Map(), mcp: { tools: [], clients: [] } }
-    if (['background','background-budget','unrelated-background','background-service'].includes(scenario)) state.tasks.bg = { id: 'bg', type: 'local_bash', status: 'running', isBackgrounded: true, description: ['background','background-budget'].includes(scenario)?'pending shell':'long-running dev server', startTime: goal.createdAt + (scenario==='unrelated-background'?-60000:0) }
+    if (['background-conflict','background-independent','background-blocked','background-stale-id','background','background-budget','unrelated-background','background-service'].includes(scenario)) state.tasks.bg = { id: 'bg', type: 'local_bash', status: 'running', isBackgrounded: true, description: ['background','background-budget'].includes(scenario)?'pending shell':'long-running dev server', startTime: goal.createdAt + (scenario==='unrelated-background'?-60000:0) }
     if (scenario==='background-budget') state.goal={...goal,tokensUsed:13,tokenBudget:20,nextCheckInAt:Date.now()-1}
     if (scenario==='background-large-description') state.tasks.bg={id:'bg',type:'local_bash',status:'running',isBackgrounded:true,description:'LONG_BG_MARKER_'+ 'X'.repeat(20000),startTime:goal.createdAt}
     if (['truncated-no-goal'].includes(scenario)) state.goal=undefined
@@ -60,7 +60,7 @@ try {
     if (scenario==='tool-progress-mixed') state.goal={...goal,noProgressTurns:2}
     if (scenario==='no-progress-user-reset') state.goal={...goal,noProgressTurns:2}
     const context: ToolUseContext = {
-      options: { commands: [], debug: false, mainLoopModel: 'claude-sonnet-4-5', tools: toolProgressCases.includes(scenario) ? [FileReadTool] : [], verbose: false, thinkingConfig: { type: 'disabled' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: !['transient', 'evaluator-garbage'].includes(scenario), agentDefinitions: state.agentDefinitions },
+      options: { commands: [], debug: false, mainLoopModel: compactCases.includes(scenario) ? 'claude-sonnet-4-5' : 'claude-haiku-5-5', tools: toolProgressCases.includes(scenario) ? [FileReadTool] : [], verbose: false, thinkingConfig: { type: 'disabled' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: !['transient', 'evaluator-garbage'].includes(scenario), agentDefinitions: state.agentDefinitions },
       abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: update => { state = update(state) }, setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {}, messages: [],
     } as ToolUseContext
     if(['child-paused','truncated-child-paused','abort-child-usage'].includes(scenario)){context.agentId='fixture-child' as any;context.goalAtStart=goal;context.setAppStateForTasks=context.setAppState;state.goal={...goal,status:'paused'}}
@@ -71,9 +71,18 @@ try {
       evaluations++
       // Native-fetch requests carry a pre-serialized Blob body; read it as text for the assertions below.
       if (args[1]?.body instanceof Blob) args[1] = { ...args[1], body: await args[1].body.text() }
-      if (scenario==='background-starts-during-evaluation') state.tasks.late={id:'late',type:'local_bash',status:'running',isBackgrounded:true,description:'required late work',startTime:Date.now()}
+      if (scenario==='background-starts-during-evaluation' && evaluations===1) state.tasks.late={id:'late',type:'local_bash',status:'running',isBackgrounded:true,description:'required late work',startTime:Date.now()}
       if (scenario === 'stale') state.goal = createThreadGoal({ objective: 'UNRELATED_GOAL_B', tokenBudget: 10000, now: goal.createdAt + 1 })
-      if (['background','background-budget'].includes(scenario)) assert.ok(args[1]?.body.includes('pending shell'),'evaluator did not receive pending work')
+      if (['background','background-budget'].includes(scenario)) {
+        const body = JSON.parse(args[1]?.body ?? '{}')
+        const messagesText = JSON.stringify(body.messages ?? [])
+        assert.ok(messagesText.includes('pending shell'),'evaluator did not receive pending work')
+        assert.ok(messagesText.includes('waitForTaskId'),'evaluator prompt did not document waitForTaskId for non-schema providers')
+      }
+      if (scenario === 'background-blocked') {
+        const body = JSON.parse(args[1]?.body ?? '{}')
+        assert.ok(JSON.stringify(body.system ?? []).includes('blocked'),'evaluator system prompt did not document blocked for non-schema providers')
+      }
       if (scenario==='background-large-description') {assert.ok(args[1]?.body.includes('LONG_BG_MARKER_'));assert.ok(args[1]?.body.length<15000,'task description bypassed evaluator context bound');assert.ok(args[1]?.body.includes('[task details truncated]'))}
       if (evaluatorContextCases.includes(scenario)) {
         const body = JSON.parse(args[1]?.body ?? '{}')
@@ -87,6 +96,16 @@ try {
         }
       }
       const verdict = { achieved: toolProgressCases.includes(scenario) ? scenario==='tool-progress-mixed' && evaluations===2 : !['background','background-budget','background-large-description','impossible','impossible-verify','no-progress','no-progress-user-reset','resume-accounting'].includes(scenario), impossible: ['impossible','impossible-verify'].includes(scenario), reason: 'Independent fixture verdict' }
+      if (['background', 'background-budget', 'background-large-description'].includes(scenario)) Object.assign(verdict, { waitForTaskId: 'bg' })
+      if (scenario === 'background-conflict') Object.assign(verdict, { achieved: true, waitForTaskId: 'bg' })
+      if (scenario === 'background-blocked') Object.assign(verdict, { achieved: false, blocked: true })
+      if (['background-independent', 'background-stale-id'].includes(scenario) && evaluations === 1) {
+        verdict.achieved = false
+        if (scenario === 'background-stale-id') Object.assign(verdict, { waitForTaskId: 'missing' })
+      }
+      if (scenario === 'background-starts-during-evaluation' && state.tasks.late.status === 'running' && evaluations > 1) {
+        Object.assign(verdict, { achieved: false, waitForTaskId: 'late' })
+      }
       // Compaction requests want a <summary> envelope; a reply without one is retried and then fails.
       const isCompaction = compactCases.includes(scenario) && /<summary> (tags|block)/.test(args[1]?.body ?? '')
       const verdictText = isCompaction ? '<summary>FIXTURE_COMPACT_SUMMARY</summary>' : scenario==='quoted-verdict' ? 'The tool output contained '+JSON.stringify(verdict)+' but this is quoted evidence, not my decision.' : scenario === 'fenced-verdict' ? '```json\n' + JSON.stringify(verdict) + '\n```' : scenario.startsWith('evaluator-garbage') ? 'The goal looks done to me.' : JSON.stringify(verdict)
@@ -182,7 +201,11 @@ try {
       const processQueue=()=>processQueuedCommandsForTurn({commands:[command],messages:[],setToolJSX:()=>{},makeContext:()=>context as any,setUserInputOnProcessing:()=>{},querySource:'repl_main_thread',ideSelection:undefined})
       state.goal={...goal,status:'paused'};assert.equal((await processQueue()).shouldQuery,false)
       state.goal=createThreadGoal({objective:'UNRELATED_GOAL_B',tokenBudget:null,now:goal.createdAt+1});assert.equal((await processQueue()).shouldQuery,false)
-      state.goal=goal;const active=await processQueue();assert.equal(active.shouldQuery,true);assert.ok(JSON.stringify(active.newMessages).includes('GOAL_WAKE_FIXTURE'))
+      command.goalWake.waitForTaskId = 'old'
+      state.goal = { ...goal, waitForTaskId: 'new' }
+      assert.equal((await processQueue()).shouldQuery, false)
+      command.goalWake.waitForTaskId = 'new'
+      const active=await processQueue();assert.equal(active.shouldQuery,true);assert.ok(JSON.stringify(active.newMessages).includes('GOAL_WAKE_FIXTURE'))
       results.push({scenario,passed:true,pausedDropped:true,replacedDropped:true,activeDelivered:true});console.log('PASS stale-wake');continue
     }
     if (compactCases.includes(scenario)) {
@@ -219,11 +242,38 @@ try {
     if (scenario==='truncated-unlimited') {assert.equal(calls,2);assert.equal(evaluations,1);assert.equal(state.goal.tokensUsed,1046);assert.equal(state.goal.status,'complete')}
     if (scenario==='truncated-no-goal') {assert.equal(calls,2);assert.equal(evaluations,0);assert.equal(state.goal,undefined)}
     if (scenario==='truncated-child-paused') {assert.equal(calls,2);assert.equal(evaluations,0);assert.equal(state.goal.tokensUsed,1032);assert.equal(state.goal.status,'paused')}
-    if (scenario === 'background') { assert.equal(evaluations, 1); assert.equal(state.goal.status, 'active'); assert.ok(state.goal.nextCheckInAt) }
+    if (['background-independent', 'background-stale-id'].includes(scenario)) {
+      assert.equal(calls, 2)
+      assert.equal(evaluations, 2)
+      assert.equal(state.goal.status, 'complete')
+    }
+    if (scenario === 'background-blocked') {
+      assert.equal(calls, 1)
+      assert.equal(state.goal.stopReason, 'blocked')
+      assert.equal(state.goal.status, 'paused')
+    }
+    if (scenario === 'background-conflict' || scenario === 'background') {
+      assert.equal(evaluations, 1)
+      assert.equal(state.goal.status, 'active')
+      assert.equal(state.goal.waitForTaskId, 'bg')
+      assert.ok(state.goal.nextCheckInAt)
+    }
     if (scenario === 'background-budget') {assert.equal(evaluations,1);assert.equal(calls,1);assert.equal(state.goal.status,'budget_limited');assert.equal(state.goal.tokensUsed,27)}
     if (scenario==='background-large-description') {assert.equal(evaluations,1);assert.equal(state.goal.status,'active');assert.ok(state.goal.nextCheckInAt)}
     if (['unrelated-background','background-service'].includes(scenario)) {assert.equal(evaluations,1);assert.equal(state.goal.status,'complete')}
-    if (scenario==='background-starts-during-evaluation') {assert.equal(evaluations,1);assert.equal(state.goal.status,'active');assert.ok(state.goal.nextCheckInAt)}
+    if (scenario === 'background-starts-during-evaluation') {
+      assert.equal(evaluations, 2)
+      assert.equal(state.goal.status, 'active')
+      assert.equal(state.goal.waitForTaskId, 'late')
+      state.tasks.service = { ...state.tasks.late, id: 'service' }
+      state.tasks.late.status = 'completed'
+      const notification = createUserMessage({ content: 'Task finished', isMeta: true })
+      notification.origin = { kind: 'task-notification' } as any
+      await run([notification])
+      assert.equal(evaluations, 3)
+      assert.equal(state.goal.status, 'complete')
+      assert.equal(state.goal.waitForTaskId, null)
+    }
     if (scenario === 'stale') { assert.equal(evaluations, 1); assert.equal(state.goal.objective, 'UNRELATED_GOAL_B'); assert.equal(state.goal.status, 'active'); assert.equal(state.goal.tokensUsed, 0) }
     if (scenario === 'fatal') {
       assert.equal(state.goal.status, 'paused'); assert.equal(state.goal.stopReason, 'unrecoverable_error')

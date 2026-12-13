@@ -50,7 +50,10 @@ export async function processQueuedCommandsForTurn(
   const commands = params.commands.filter(command => {
     if (!command.goalWake) return true
     const goal = makeContext().getAppState().goal
-    return goal?.status === 'active' && goal.createdAt === command.goalWake.createdAt && goal.objective === command.goalWake.objective
+    return goal?.status === 'active' &&
+      goal.createdAt === command.goalWake.createdAt &&
+      goal.objective === command.goalWake.objective &&
+      goal.waitForTaskId === command.goalWake.waitForTaskId
   })
 
   const newMessages: Message[] = []
