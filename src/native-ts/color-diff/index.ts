@@ -27,59 +27,138 @@ import { basename, extname } from 'path'
 // registers every grammar at require time (tens of MB of heap, 100ms+ stall).
 type HLJSApi = typeof hljsNamespace
 let cachedHljs: HLJSApi | null = null
-function hljs(): HLJSApi {
-  if (cachedHljs) return cachedHljs
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require('highlight.js/lib/common')
-  // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
-  // in .default; under node CJS the module IS the API. Check at runtime.
-  const api: HLJSApi = 'default' in mod && mod.default ? mod.default : mod
-  const unwrap = (m: { default?: unknown }) => ('default' in m && m.default ? m.default : m)
-  // Static require() strings keep these grammars visible to the bundler.
-  /* eslint-disable @typescript-eslint/no-require-imports */
-  const extraLanguages: Array<[string, { default?: unknown }]> = [
-    // DevOps, build, shell & config
-    ['dockerfile', require('highlight.js/lib/languages/dockerfile')],
-    ['cmake', require('highlight.js/lib/languages/cmake')],
-    ['powershell', require('highlight.js/lib/languages/powershell')],
-    ['dos', require('highlight.js/lib/languages/dos')],
-    ['awk', require('highlight.js/lib/languages/awk')],
-    ['nginx', require('highlight.js/lib/languages/nginx')],
-    ['gradle', require('highlight.js/lib/languages/gradle')],
-    ['properties', require('highlight.js/lib/languages/properties')],
-    ['http', require('highlight.js/lib/languages/http')],
-    ['nix', require('highlight.js/lib/languages/nix')],
-    ['vim', require('highlight.js/lib/languages/vim')],
-    // Application, FP & IDL
-    ['elixir', require('highlight.js/lib/languages/elixir')],
-    ['erlang', require('highlight.js/lib/languages/erlang')],
-    ['scala', require('highlight.js/lib/languages/scala')],
-    ['haskell', require('highlight.js/lib/languages/haskell')],
-    ['ocaml', require('highlight.js/lib/languages/ocaml')],
-    ['fsharp', require('highlight.js/lib/languages/fsharp')],
-    ['clojure', require('highlight.js/lib/languages/clojure')],
-    ['lisp', require('highlight.js/lib/languages/lisp')],
-    ['scheme', require('highlight.js/lib/languages/scheme')],
-    ['groovy', require('highlight.js/lib/languages/groovy')],
-    ['dart', require('highlight.js/lib/languages/dart')],
-    ['protobuf', require('highlight.js/lib/languages/protobuf')],
-    // Systems, hardware & graphics
-    ['x86asm', require('highlight.js/lib/languages/x86asm')],
-    ['armasm', require('highlight.js/lib/languages/armasm')],
-    ['llvm', require('highlight.js/lib/languages/llvm')],
-    ['verilog', require('highlight.js/lib/languages/verilog')],
-    ['vhdl', require('highlight.js/lib/languages/vhdl')],
-    ['glsl', require('highlight.js/lib/languages/glsl')],
-    // Scientific & academic
-    ['latex', require('highlight.js/lib/languages/latex')],
-    ['julia', require('highlight.js/lib/languages/julia')],
-    ['fortran', require('highlight.js/lib/languages/fortran')],
-    ['matlab', require('highlight.js/lib/languages/matlab')],
-    ['prolog', require('highlight.js/lib/languages/prolog')],
-  ]
-  /* eslint-enable @typescript-eslint/no-require-imports */
-  for (const [name, m] of extraLanguages) api.registerLanguage(name, unwrap(m) as never)
-  cachedHljs = api
+const loadedExtraLanguages = new Set<string>()
+const unwrapHljsModule = (m: { default?: unknown }) =>
+  'default' in m && m.default ? m.default : m
+
+// Static require() strings keep these grammars visible to the bundler, while
+// deferring module evaluation and grammar registration until a diff actually
+// uses that language.
+/* eslint-disable @typescript-eslint/no-require-imports */
+const EXTRA_LANGUAGE_LOADERS: Record<string, () => { default?: unknown }> = {
+  // DevOps, build, shell & config
+  dockerfile: () => require('highlight.js/lib/languages/dockerfile'),
+  cmake: () => require('highlight.js/lib/languages/cmake'),
+  powershell: () => require('highlight.js/lib/languages/powershell'),
+  dos: () => require('highlight.js/lib/languages/dos'),
+  awk: () => require('highlight.js/lib/languages/awk'),
+  nginx: () => require('highlight.js/lib/languages/nginx'),
+  gradle: () => require('highlight.js/lib/languages/gradle'),
+  properties: () => require('highlight.js/lib/languages/properties'),
+  http: () => require('highlight.js/lib/languages/http'),
+  nix: () => require('highlight.js/lib/languages/nix'),
+  vim: () => require('highlight.js/lib/languages/vim'),
+  // Application, FP & IDL
+  elixir: () => require('highlight.js/lib/languages/elixir'),
+  erlang: () => require('highlight.js/lib/languages/erlang'),
+  scala: () => require('highlight.js/lib/languages/scala'),
+  haskell: () => require('highlight.js/lib/languages/haskell'),
+  ocaml: () => require('highlight.js/lib/languages/ocaml'),
+  fsharp: () => require('highlight.js/lib/languages/fsharp'),
+  clojure: () => require('highlight.js/lib/languages/clojure'),
+  lisp: () => require('highlight.js/lib/languages/lisp'),
+  scheme: () => require('highlight.js/lib/languages/scheme'),
+  groovy: () => require('highlight.js/lib/languages/groovy'),
+  dart: () => require('highlight.js/lib/languages/dart'),
+  protobuf: () => require('highlight.js/lib/languages/protobuf'),
+  // Systems, hardware & graphics
+  x86asm: () => require('highlight.js/lib/languages/x86asm'),
+  armasm: () => require('highlight.js/lib/languages/armasm'),
+  llvm: () => require('highlight.js/lib/languages/llvm'),
+  verilog: () => require('highlight.js/lib/languages/verilog'),
+  vhdl: () => require('highlight.js/lib/languages/vhdl'),
+  glsl: () => require('highlight.js/lib/languages/glsl'),
+  // Scientific & academic
+  latex: () => require('highlight.js/lib/languages/latex'),
+  julia: () => require('highlight.js/lib/languages/julia'),
+  fortran: () => require('highlight.js/lib/languages/fortran'),
+  matlab: () => require('highlight.js/lib/languages/matlab'),
+  prolog: () => require('highlight.js/lib/languages/prolog'),
+}
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+const EXTRA_LANGUAGE_ALIASES: Record<string, string> = {
+  docker: 'dockerfile',
+  'cmake.in': 'cmake',
+  ps: 'powershell',
+  ps1: 'powershell',
+  psm1: 'powershell',
+  psd1: 'powershell',
+  pwsh: 'powershell',
+  bat: 'dos',
+  cmd: 'dos',
+  nginxconf: 'nginx',
+  nixos: 'nix',
+  https: 'http',
+  ex: 'elixir',
+  exs: 'elixir',
+  erl: 'erlang',
+  hrl: 'erlang',
+  sc: 'scala',
+  hs: 'haskell',
+  ml: 'ocaml',
+  mli: 'ocaml',
+  fs: 'fsharp',
+  'f#': 'fsharp',
+  fsx: 'fsharp',
+  fsi: 'fsharp',
+  clj: 'clojure',
+  cljs: 'clojure',
+  cljc: 'clojure',
+  edn: 'clojure',
+  lsp: 'lisp',
+  el: 'lisp',
+  scm: 'scheme',
+  ss: 'scheme',
+  rkt: 'scheme',
+  gvy: 'groovy',
+  proto: 'protobuf',
+  asm: 'x86asm',
+  s: 'x86asm',
+  arm: 'armasm',
+  ll: 'llvm',
+  v: 'verilog',
+  sv: 'verilog',
+  svh: 'verilog',
+  vhd: 'vhdl',
+  vert: 'glsl',
+  frag: 'glsl',
+  tex: 'latex',
+  sty: 'latex',
+  cls: 'latex',
+  jl: 'julia',
+  f: 'fortran',
+  f90: 'fortran',
+  f95: 'fortran',
+  for: 'fortran',
+  m: 'matlab',
+  pro: 'prolog',
+}
+
+function hljs(lang?: string | null): HLJSApi {
+  if (!cachedHljs) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('highlight.js/lib/common')
+    // highlight.js uses `export =` (CJS). Under bun/ESM the interop wraps it
+    // in .default; under node CJS the module IS the API. Check at runtime.
+    cachedHljs = ('default' in mod && mod.default ? mod.default : mod) as HLJSApi
+  }
+  if (lang) {
+    const key = lang.toLowerCase()
+    const canonical = EXTRA_LANGUAGE_ALIASES[key] ?? key
+    if (!loadedExtraLanguages.has(canonical)) {
+      const loader = Object.prototype.hasOwnProperty.call(
+        EXTRA_LANGUAGE_LOADERS,
+        canonical,
+      )
+        ? EXTRA_LANGUAGE_LOADERS[canonical]
+        : undefined
+      if (loader) {
+        loadedExtraLanguages.add(canonical)
+        cachedHljs.registerLanguage(canonical, unwrapHljsModule(loader()) as never)
+      }
+    }
+  }
   return cachedHljs
 }
 
@@ -193,10 +272,21 @@ function asTerminalEscaped(
   dim: boolean,
 ): string {
   let out = dim ? RESET + DIM : RESET
+  let lastFg = ''
+  let lastBg = ''
   for (const [style, text] of blocks) {
-    out += colorToEscape(style.foreground, true, mode)
+    if (text.length === 0) continue
+    const fg = colorToEscape(style.foreground, true, mode)
+    if (fg !== lastFg) {
+      out += fg
+      lastFg = fg
+    }
     if (!skipBackground) {
-      out += colorToEscape(style.background, false, mode)
+      const bg = colorToEscape(style.background, false, mode)
+      if (bg !== lastBg) {
+        out += bg
+        lastBg = bg
+      }
     }
     out += text
   }
@@ -471,9 +561,9 @@ function detectLanguage(
   // Filename-based lookup (handles Dockerfile, Makefile, CMakeLists.txt, etc.)
   const stem = base.split('.')[0] ?? ''
   const byName = FILENAME_LANGS[base] ?? FILENAME_LANGS[stem]
-  if (byName && hljs().getLanguage(byName)) return byName
+  if (byName && hljs(byName).getLanguage(byName)) return byName
   if (ext) {
-    const lang = hljs().getLanguage(ext)
+    const lang = hljs(ext).getLanguage(ext)
     if (lang) return ext
   }
   // Shebang / first-line detection (strip UTF-8 BOM)
@@ -555,7 +645,7 @@ function highlightLine(
   }
   let result
   try {
-    result = hljs().highlight(code, {
+    result = hljs(state.lang).highlight(code, {
       language: state.lang,
       ignoreIllegals: true,
     })
@@ -587,32 +677,13 @@ type Range = { start: number; end: number }
 
 const CHANGE_THRESHOLD = 0.4
 
+const TOKENIZE_RE = /[\p{L}\p{N}_]+|\s+|./gu
+
 // Tokenize into word runs, whitespace runs, and single punctuation chars —
 // matches the Rust tokenize() which mirrors diffWordsWithSpace's splitting.
 function tokenize(text: string): string[] {
-  const tokens: string[] = []
-  let i = 0
-  while (i < text.length) {
-    const ch = text[i]!
-    if (/[\p{L}\p{N}_]/u.test(ch)) {
-      let j = i + 1
-      while (j < text.length && /[\p{L}\p{N}_]/u.test(text[j]!)) j++
-      tokens.push(text.slice(i, j))
-      i = j
-    } else if (/\s/.test(ch)) {
-      let j = i + 1
-      while (j < text.length && /\s/.test(text[j]!)) j++
-      tokens.push(text.slice(i, j))
-      i = j
-    } else {
-      // advance one codepoint (handle surrogate pairs)
-      const cp = text.codePointAt(i)!
-      const len = cp > 0xffff ? 2 : 1
-      tokens.push(text.slice(i, i + len))
-      i += len
-    }
-  }
-  return tokens
+  if (text.length === 0) return []
+  return text.match(TOKENIZE_RE) ?? []
 }
 
 function findAdjacentPairs(markers: Marker[]): [number, number][] {
@@ -704,17 +775,20 @@ function charWidth(ch: string): number {
 
 function wrapText(h: Highlight, width: number, theme: Theme): void {
   const newLines: Block[][] = []
+  const lineWidths: number[] = []
   for (const line of h.lines) {
-    const queue: Block[] = line.slice()
     let cur: Block[] = []
     let curW = 0
-    while (queue.length > 0) {
-      const [style, text] = queue.shift()!
-      const tw = stringWidth(text)
-      if (curW + tw <= width) {
-        cur.push([style, text])
-        curW += tw
-      } else {
+    for (let idx = 0; idx < line.length; idx++) {
+      const style = line[idx]![0]
+      let text = line[idx]![1]
+      while (text.length > 0) {
+        const tw = stringWidth(text)
+        if (curW + tw <= width) {
+          cur.push([style, text])
+          curW += tw
+          break
+        }
         const remaining = width - curW
         let bytePos = 0
         let accW = 0
@@ -731,11 +805,12 @@ function wrapText(h: Highlight, width: number, theme: Theme): void {
             // to guarantee forward progress (overflows, but prevents infinite loop)
             const firstCp = text.codePointAt(0)!
             bytePos = firstCp > 0xffff ? 2 : 1
+            accW = charWidth(text.slice(0, bytePos))
           } else {
             // Line has content and next char doesn't fit — finish this line,
-            // re-queue the whole block for a fresh line
+            // continue with the same block on a fresh line
             newLines.push(cur)
-            queue.unshift([style, text])
+            lineWidths.push(curW)
             cur = []
             curW = 0
             continue
@@ -743,12 +818,14 @@ function wrapText(h: Highlight, width: number, theme: Theme): void {
         }
         cur.push([style, text.slice(0, bytePos)])
         newLines.push(cur)
-        queue.unshift([style, text.slice(bytePos)])
+        lineWidths.push(curW + accW)
+        text = text.slice(bytePos)
         cur = []
         curW = 0
       }
     }
     newLines.push(cur)
+    lineWidths.push(curW)
   }
   h.lines = newLines
 
@@ -756,10 +833,10 @@ function wrapText(h: Highlight, width: number, theme: Theme): void {
   if (h.marker && h.marker !== ' ') {
     const bg = lineBackground(h.marker, theme)
     const padStyle: Style = { foreground: theme.foreground, background: bg }
-    for (const line of h.lines) {
-      const curW = line.reduce((s, [, t]) => s + stringWidth(t), 0)
+    for (let i = 0; i < h.lines.length; i++) {
+      const curW = lineWidths[i]!
       if (curW < width) {
-        line.push([padStyle, ' '.repeat(width - curW)])
+        h.lines[i]!.push([padStyle, ' '.repeat(width - curW)])
       }
     }
   }

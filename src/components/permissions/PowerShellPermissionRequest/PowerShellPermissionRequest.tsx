@@ -119,7 +119,6 @@ export function PowerShellPermissionRequest(props: PermissionRequestProps): Reac
       'yes-prefix-edited': 2,
       no: 3
     };
-    const toolNameForAnalytics = sanitizeToolNameForAnalytics(toolUseConfirm.tool.name) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS;
     if (value === 'yes-prefix-edited') {
       const trimmedPrefix = (editablePrefix ?? '').trim();
       if (!trimmedPrefix) {

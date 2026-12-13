@@ -116,8 +116,16 @@ function getTranscriptMessagePayload(
 // See: https://github.com/oven-sh/bun/issues/26168
 const VERSION = typeof MACRO !== 'undefined' ? MACRO.VERSION : 'unknown'
 
+/**
+ * Paths known to end with a trailing '\n' (or be empty) from our own appends,
+ * avoiding 4 synchronous syscalls (openSync/fstatSync/readSync/closeSync) on
+ * every flush. Invalidated on write error or external/tombstone modification.
+ */
+const knownNewlineTerminatedPaths = new Set<string>()
+
 /** Separate a crash-truncated record from the next append without discarding it. */
 function transcriptAppendPrefix(filePath: string): string {
+  if (knownNewlineTerminatedPaths.has(filePath)) return ''
   let fd: number | undefined
   try {
     fd = openSync(filePath, 'r')
@@ -979,9 +987,15 @@ class Project {
     try {
       fs.appendFileSync(filePath, prefix + content, { mode: 0o600 })
     } catch (error) {
+      knownNewlineTerminatedPaths.delete(filePath)
       fs.mkdirSync(dirname(filePath), { mode: 0o700 })
       const retryPrefix = getErrnoCode(error) === 'ENOENT' ? prefix : '\n'
       fs.appendFileSync(filePath, retryPrefix + content, { mode: 0o600 })
+    }
+    if (content.endsWith('\n')) {
+      knownNewlineTerminatedPaths.add(filePath)
+    } else {
+      knownNewlineTerminatedPaths.delete(filePath)
     }
     this.failedWritePaths.delete(filePath)
     for (const r of resolvers) r()
@@ -991,11 +1005,17 @@ class Project {
     try {
       await fsAppendFile(filePath, transcriptAppendPrefix(filePath) + data, { mode: 0o600 })
     } catch (error) {
+      knownNewlineTerminatedPaths.delete(filePath)
       // Directory may not exist — some NFS-like filesystems return
       // unexpected error codes, so don't discriminate on code.
       await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
       // A non-ENOENT failure may have appended part of a JSONL record.
       await fsAppendFile(filePath, (getErrnoCode(error) === 'ENOENT' ? '' : '\n') + data, { mode: 0o600 })
+    }
+    if (data.endsWith('\n')) {
+      knownNewlineTerminatedPaths.add(filePath)
+    } else {
+      knownNewlineTerminatedPaths.delete(filePath)
     }
   }
 
@@ -1045,7 +1065,9 @@ class Project {
       } catch (error) {
         // A failed append can leave a partial JSONL line; separate the retry.
         this.failedWritePaths.add(filePath)
-        this.writeQueues.set(filePath, [...batch.slice(committed), ...queue])
+        const currentQueue = this.writeQueues.get(filePath) ?? []
+        const remaining = currentQueue === queue ? queue : currentQueue
+        this.writeQueues.set(filePath, [...batch.slice(committed), ...remaining])
         failure ??= error
       }
     }
@@ -1268,10 +1290,38 @@ class Project {
         if (this.activeDrain) await this.activeDrain
         this.syncFlushQueuedWrites(filePath)
         this.writtenUnfinalized.delete(targetUuid)
+        knownNewlineTerminatedPaths.delete(filePath)
         const fd = openSync(filePath, 'r+')
         try {
           const { size } = fstatSync(fd)
           const needle = Buffer.from(JSON.stringify(targetUuid))
+          // Fast path: tombstones almost always target the last entry. Check
+          // the tail chunk first so removing the last entry is O(1) instead of
+          // synchronously scanning the entire transcript from byte 0.
+          if (size > LITE_READ_BUF_SIZE) {
+            const tailStart = size - LITE_READ_BUF_SIZE
+            const tailBuf = Buffer.allocUnsafe(LITE_READ_BUF_SIZE)
+            const tailBytes = readSync(fd, tailBuf, 0, LITE_READ_BUF_SIZE, tailStart)
+            if (tailBytes > 0) {
+              const tail = tailBuf.subarray(0, tailBytes)
+              let endIdx = tail.length
+              if (endIdx > 0 && tail[endIdx - 1] === 0x0a) endIdx--
+              const prevNl = tail.lastIndexOf(0x0a, endIdx - 1)
+              if (prevNl >= 0) {
+                const lastLine = tail.subarray(prevNl + 1, endIdx)
+                if (lastLine.includes(needle)) {
+                  try {
+                    if (jsonParse(lastLine.toString('utf8'))?.uuid === targetUuid) {
+                      ftruncateSync(fd, tailStart + prevNl + 1)
+                      return
+                    }
+                  } catch {
+                    // Fall through to full scan
+                  }
+                }
+              }
+            }
+          }
           const buffer = Buffer.allocUnsafe(LITE_READ_BUF_SIZE + needle.length - 1)
           const removals: { start: number; end: number }[] = []
           let lineStart = 0
@@ -2061,6 +2111,7 @@ export async function hydrateRemoteSession(
     // Replace local logs with remote logs. writeFile truncates, so no
     // unlink is needed; an empty remoteLogs array produces an empty file.
     const content = remoteLogs.map(e => jsonStringify(e) + '\n').join('')
+    knownNewlineTerminatedPaths.delete(sessionFile)
     await writeFile(sessionFile, content, { encoding: 'utf8', mode: 0o600 })
 
     logForDebugging(`Hydrated ${remoteLogs.length} entries from remote`)
@@ -2111,6 +2162,7 @@ export async function hydrateFromCCRv2InternalEvents(
 
     const sessionFile = getTranscriptPathForSession(sessionId)
     const fgContent = events.map(e => jsonStringify(e.payload) + '\n').join('')
+    knownNewlineTerminatedPaths.delete(sessionFile)
     await writeFile(sessionFile, fgContent, { encoding: 'utf8', mode: 0o600 })
 
     logForDebugging(
@@ -2144,6 +2196,7 @@ export async function hydrateFromCCRv2InternalEvents(
           const agentContent = entries
             .map(p => jsonStringify(p) + '\n')
             .join('')
+          knownNewlineTerminatedPaths.delete(agentFile)
           await writeFile(agentFile, agentContent, {
             encoding: 'utf8',
             mode: 0o600,
@@ -3190,9 +3243,11 @@ function appendEntryToFile(
   try {
     fs.appendFileSync(fullPath, line, { mode: 0o600 })
   } catch {
+    knownNewlineTerminatedPaths.delete(fullPath)
     fs.mkdirSync(dirname(fullPath), { mode: 0o700 })
     fs.appendFileSync(fullPath, line, { mode: 0o600 })
   }
+  knownNewlineTerminatedPaths.add(fullPath)
 }
 
 /**
@@ -3482,9 +3537,11 @@ export async function saveTitleAndAgentName(
   try {
     fs.appendFileSync(resolvedPath, combined, { mode: 0o600 })
   } catch {
+    knownNewlineTerminatedPaths.delete(resolvedPath)
     fs.mkdirSync(dirname(resolvedPath), { mode: 0o700 })
     fs.appendFileSync(resolvedPath, combined, { mode: 0o600 })
   }
+  knownNewlineTerminatedPaths.add(resolvedPath)
   if (sessionId === getSessionId()) {
     const project = getProject()
     project.currentSessionTitle = name

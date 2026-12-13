@@ -85,23 +85,8 @@ const DECL_KEYWORDS = new Set([
   'local',
 ])
 
-export const SHELL_KEYWORDS = new Set([
-  'if',
-  'then',
-  'elif',
-  'else',
-  'fi',
-  'while',
-  'until',
-  'for',
-  'in',
-  'do',
-  'done',
-  'case',
-  'esac',
-  'function',
-  'select',
-])
+import { SHELL_KEYWORDS } from './shellKeywords.js'
+export { SHELL_KEYWORDS }
 
 /**
  * Lexer state. Tracks both JS-string index (for charAt) and UTF-8 byte offset

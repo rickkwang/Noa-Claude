@@ -1,5 +1,10 @@
 // @ts-nocheck
-import { APIError, APIUserAbortError } from '@anthropic-ai/sdk'
+import {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+  APIUserAbortError,
+} from '@anthropic-ai/sdk'
 import { isDebugMode, logForDebugging } from '../../utils/debug.js'
 import { logError } from '../../utils/log.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -456,18 +461,21 @@ async function* openaiStreamToAnthropic(
   const decoder = new TextDecoder()
   let buffer = ''
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) {
+        buffer += decoder.decode()
+      } else {
+        buffer += decoder.decode(value, { stream: true })
+      }
+      const lines = done ? (buffer.trim() ? [buffer] : []) : buffer.split('\n')
+      buffer = done ? '' : (lines.pop() ?? '')
 
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-
-    for (const line of lines) {
-      const trimmed = line.trim()
-      // The space after `data:` is optional per the SSE spec; some providers
-      // (llama.cpp, vLLM builds) emit `data:{...}` with none.
+      for (const line of lines) {
+        const trimmed = line.trim()
+        // The space after `data:` is optional per the SSE spec; some providers
+        // (llama.cpp, vLLM builds) emit `data:{...}` with none.
       if (!trimmed.startsWith('data:')) continue
       const payload = trimmed.startsWith('data: ')
         ? trimmed.slice(6)
@@ -651,26 +659,17 @@ async function* openaiStreamToAnthropic(
         hasEmittedFinalUsage = true
       }
     }
-  }
-
-  // An aborted stream is incomplete; a message_stop would dress it up as done.
-  if (signal?.aborted) return
-
-  // Handle any leftover data in buffer (incomplete JSON from early disconnect)
-  const leftover = buffer.trim()
-  const leftoverPayload = leftover.startsWith('data: ')
-    ? leftover.slice(6)
-    : leftover.startsWith('data:')
-      ? leftover.slice(5)
-      : ''
-  if (leftoverPayload && leftoverPayload !== '[DONE]') {
-    try {
-      JSON.parse(leftoverPayload)
-    } catch {
-      // Incomplete JSON — log warning but don't crash
-      logError(new Error('[OpenAI Shim] Incomplete chunk in stream buffer, discarding'))
+      if (done) break
     }
+  } finally {
+    signal?.removeEventListener('abort', cancelReader)
+    reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
+
+  // An aborted stream or mid-stream disconnect without finish_reason is
+  // incomplete; emitting message_stop would mask truncation as a complete turn.
+  if (signal?.aborted || !hasProcessedFinishReason) return
 
   yield { type: 'message_stop' }
 }
@@ -678,6 +677,7 @@ async function* openaiStreamToAnthropic(
 class OpenAIShimStream {
   controller = new AbortController()
   private generator: AsyncGenerator<Record<string, unknown>>
+  private onUserAbort?: () => void
 
   constructor(
     response: Response,
@@ -689,6 +689,18 @@ class OpenAIShimStream {
     ) => AsyncGenerator<Record<string, unknown>>,
     private userSignal?: AbortSignal,
   ) {
+    if (userSignal) {
+      this.onUserAbort = () => {
+        if (!this.controller.signal.aborted) {
+          this.controller.abort(userSignal.reason)
+        }
+      }
+      if (userSignal.aborted) {
+        this.onUserAbort()
+      } else {
+        userSignal.addEventListener('abort', this.onUserAbort, { once: true })
+      }
+    }
     this.generator = convert(
       response,
       model,
@@ -706,6 +718,10 @@ class OpenAIShimStream {
       // as a bare "API Error".
       if (this.userSignal?.aborted) return
       throw error
+    } finally {
+      if (this.userSignal && this.onUserAbort) {
+        this.userSignal.removeEventListener('abort', this.onUserAbort)
+      }
     }
   }
 }
@@ -962,6 +978,20 @@ class OpenAIShimMessages {
         body: JSON.stringify(body),
         signal,
       })
+    } catch (error) {
+      if (options?.signal?.aborted) {
+        throw error
+      }
+      if (
+        timeoutController.signal.aborted ||
+        (error instanceof Error && error.name === 'TimeoutError')
+      ) {
+        throw new APIConnectionTimeoutError()
+      }
+      if (error instanceof APIError) {
+        throw error
+      }
+      throw new APIConnectionError({ cause: error as Error })
     } finally {
       clearTimeout(timeoutId)
     }

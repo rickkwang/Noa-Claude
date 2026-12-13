@@ -450,6 +450,9 @@ function roughTokenCountEstimationForContent(
   return totalTokens
 }
 
+const toolUseInputLenCache = new WeakMap<object, number>()
+const blockTokenCache = new WeakMap<object, number>()
+
 function roughTokenCountEstimationForBlock(
   block: string | Anthropic.ContentBlock | Anthropic.ContentBlockParam,
 ): number {
@@ -477,14 +480,25 @@ function roughTokenCountEstimationForBlock(
   }
   if (block.type === 'tool_use') {
     // input is the JSON the model generated — arbitrarily large (bash
-    // commands, Edit diffs, file contents).  Stringify once for the
-    // char count; the API re-serializes anyway so this is what it sees.
-    return roughTokenCountEstimation(
-      block.name +
-        jsonStringify(
-          ('originalInput' in block ? block.originalInput : block.input) ?? {},
-        ),
-    )
+    // commands, Edit diffs, file contents).  Stringify once and memoize the
+    // serialized byte length by the input object so repeated estimation passes
+    // in long sessions don't re-serialize every historical tool_use block.
+    const rawInput =
+      'originalInput' in block ? block.originalInput : block.input
+    let inputJsonLen: number
+    if (rawInput === undefined || rawInput === null) {
+      inputJsonLen = 2 // '{}'
+    } else if (typeof rawInput === 'object') {
+      let cached = toolUseInputLenCache.get(rawInput)
+      if (cached === undefined) {
+        cached = jsonStringify(rawInput).length
+        toolUseInputLenCache.set(rawInput, cached)
+      }
+      inputJsonLen = cached
+    } else {
+      inputJsonLen = jsonStringify(rawInput).length
+    }
+    return Math.round((block.name.length + inputJsonLen) / 4)
   }
   if (block.type === 'thinking') {
     return roughTokenCountEstimation(block.thinking)
@@ -496,6 +510,14 @@ function roughTokenCountEstimationForBlock(
   // text-like payloads (tool inputs, search results, no base64).
   // Stringify-length tracks the serialized form the API sees; the
   // key/bracket overhead is single-digit percent on real blocks.
+  if (typeof block === 'object' && block !== null) {
+    let cached = blockTokenCache.get(block)
+    if (cached === undefined) {
+      cached = roughTokenCountEstimation(jsonStringify(block))
+      blockTokenCache.set(block, cached)
+    }
+    return cached
+  }
   return roughTokenCountEstimation(jsonStringify(block))
 }
 

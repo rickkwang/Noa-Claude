@@ -56,13 +56,21 @@ export function reorderBidi(characters: ClusteredChar[]): ClusteredChar[] {
     return characters
   }
 
-  // Build a plain string from the clustered chars to run through bidi
-  const plainText = characters.map(c => c.value).join('')
-
-  // Check if there are any RTL characters — skip bidi if pure LTR
-  if (!hasRTLCharacters(plainText)) {
+  // Fast-path: scan clustered values directly for RTL characters before
+  // allocating a joined string (most terminal lines are pure LTR).
+  let hasRtl = false
+  for (let i = 0; i < characters.length; i++) {
+    if (hasRTLCharacters(characters[i]!.value)) {
+      hasRtl = true
+      break
+    }
+  }
+  if (!hasRtl) {
     return characters
   }
+
+  // Build a plain string from the clustered chars to run through bidi
+  const plainText = characters.map(c => c.value).join('')
 
   const bidi = getBidi()
   const { levels } = bidi.getEmbeddingLevels(plainText, 'auto')

@@ -101,6 +101,10 @@ export class StreamingToolExecutor {
       }
     }
     this.toolUseContext.setHasInterruptibleToolInProgress?.(false)
+    if (this.progressAvailableResolve) {
+      this.progressAvailableResolve()
+      this.progressAvailableResolve = undefined
+    }
   }
 
   /**
@@ -412,57 +416,82 @@ export class StreamingToolExecutor {
       // cancellation result on top of it: one tool_use id, one tool_result.
       let hasToolResult = false
 
-      for await (const update of generator) {
-        const isToolResult =
-          update.message.type === 'user' &&
-          Array.isArray(update.message.message.content) &&
-          update.message.message.content.some(_ => _.type === 'tool_result')
-        const isPermissionRejection =
-          isToolResult &&
-          update.message.type === 'user' &&
-          (update.message.toolDenialKind === 'user-rejected' ||
-            update.message.toolDenialKind === 'cancelled')
-        // A permission rejection aborts before yielding its authoritative result.
-        const abortReason = this.getAbortReason(tool)
-        if (
-          abortReason &&
-          !hasToolResult &&
-          (abortReason === 'streaming_fallback' || !isPermissionRejection)
-        ) {
-          messages.push(
-            this.createSyntheticErrorMessage(
-              tool.id,
-              abortReason,
-              tool.assistantMessage,
-            ),
-          )
-          break
-        }
+      try {
+        for await (const update of generator) {
+          const isToolResult =
+            update.message.type === 'user' &&
+            Array.isArray(update.message.message.content) &&
+            update.message.message.content.some(_ => _.type === 'tool_result')
+          const isPermissionRejection =
+            isToolResult &&
+            update.message.type === 'user' &&
+            (update.message.toolDenialKind === 'user-rejected' ||
+              update.message.toolDenialKind === 'cancelled')
+          // A permission rejection aborts before yielding its authoritative result.
+          const abortReason = this.getAbortReason(tool)
+          if (
+            abortReason &&
+            !hasToolResult &&
+            (abortReason === 'streaming_fallback' || !isPermissionRejection)
+          ) {
+            messages.push(
+              this.createSyntheticErrorMessage(
+                tool.id,
+                abortReason,
+                tool.assistantMessage,
+              ),
+            )
+            break
+          }
 
-        if (isToolResult) hasToolResult = true
+          if (isToolResult) hasToolResult = true
 
-        if (update.message) {
-          // Progress messages go to pendingProgress for immediate yielding
-          if (update.message.type === 'progress') {
-            tool.pendingProgress.push(update.message)
-            // Signal that progress is available
-            if (this.progressAvailableResolve) {
-              this.progressAvailableResolve()
-              this.progressAvailableResolve = undefined
+          if (update.message) {
+            // Progress messages go to pendingProgress for immediate yielding
+            if (update.message.type === 'progress') {
+              tool.pendingProgress.push(update.message)
+              // Signal that progress is available
+              if (this.progressAvailableResolve) {
+                this.progressAvailableResolve()
+                this.progressAvailableResolve = undefined
+              }
+            } else {
+              messages.push(update.message)
             }
-          } else {
-            messages.push(update.message)
+          }
+          if (update.contextModifier) {
+            contextModifiers.push(update.contextModifier.modifyContext)
           }
         }
-        if (update.contextModifier) {
-          contextModifiers.push(update.contextModifier.modifyContext)
+      } catch (error) {
+        logError(error)
+        if (!hasToolResult && !this.discarded) {
+          const errMsg =
+            error instanceof Error ? error.message : String(error)
+          messages.push(
+            createUserMessage({
+              content: [
+                {
+                  type: 'tool_result',
+                  content: `<tool_use_error>${errMsg}</tool_use_error>`,
+                  is_error: true,
+                  tool_use_id: tool.id,
+                },
+              ],
+              toolUseResult: errMsg,
+              sourceToolAssistantUUID: tool.assistantMessage.uuid,
+            }),
+          )
+        }
+      } finally {
+        tool.results = messages
+        tool.contextModifiers = contextModifiers
+        tool.status = 'completed'
+        if (!this.discarded) {
+          this.updateInterruptibleState()
+          this.applyPendingContextModifiers()
         }
       }
-      tool.results = messages
-      tool.contextModifiers = contextModifiers
-      tool.status = 'completed'
-      this.updateInterruptibleState()
-      this.applyPendingContextModifiers()
     }
 
     const promise = collectResults()
@@ -527,12 +556,22 @@ export class StreamingToolExecutor {
     }
 
     while (this.hasUnfinishedTools()) {
+      if (this.discarded) {
+        return
+      }
       await this.processQueue()
+      if (this.discarded) {
+        return
+      }
 
       let yieldedAny = false
       for (const result of this.getCompletedResults()) {
         yieldedAny = true
         yield result
+      }
+
+      if (this.discarded) {
+        return
       }
 
       // If we still have executing tools but nothing was yielded, wait for any

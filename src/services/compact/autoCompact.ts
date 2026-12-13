@@ -1230,6 +1230,15 @@ export async function autoCompactIfNeeded(
         largerModel,
       )
       if (outcome.kind === 'compacted') {
+        const pendingOverflow = takeOverflow({
+          messages,
+          agentId: toolUseContext.agentId,
+          mode: toolUseContext.getAppState().toolPermissionContext.mode,
+          canCompact,
+        })
+        if (pendingOverflow !== undefined) {
+          settleOverflow(toolUseContext.agentId, pendingOverflow, false)
+        }
         return {
           wasCompacted: true,
           compactionResult: outcome.result,
@@ -1532,6 +1541,9 @@ function finishRoutedCompaction(args: {
     return { wasCompacted: false, consecutiveFailures: failures }
   }
   if (outcome.kind === 'failed') {
+    if (aborted) {
+      return { wasCompacted: false, consecutiveFailures: failures }
+    }
     const nextFailures = (failures ?? 0) + 1
     if (nextFailures >= MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES) {
       logForDebugging(

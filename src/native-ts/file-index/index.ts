@@ -271,8 +271,13 @@ export class FileIndex {
       }
     }
 
-    // topK is ascending; reverse to descending (best first)
-    topK.sort((a, b) => b.fuzzScore - a.fuzzScore)
+    // topK is only sorted ascending once it reached `limit`; when fewer than
+    // `limit` files matched, it is still in traversal order and must be sorted.
+    if (topK.length === limit) {
+      topK.reverse()
+    } else {
+      topK.sort((a, b) => b.fuzzScore - a.fuzzScore)
+    }
 
     const matchCount = topK.length
     const denom = Math.max(matchCount, 1)

@@ -96,6 +96,7 @@ const bunJSONLParse: BunJSONLParseChunk | false = (() => {
 
 function parseJSONLBun<T>(data: string | Buffer): T[] {
   const parse = bunJSONLParse as BunJSONLParseChunk
+  const isString = typeof data === 'string'
   const len = data.length
   const result = parse(data)
   if (!result.error || result.done || result.read >= len) {
@@ -105,18 +106,28 @@ function parseJSONLBun<T>(data: string | Buffer): T[] {
   let values = result.values as T[]
   let offset = result.read
   while (offset < len) {
-    const newlineIndex =
-      typeof data === 'string'
-        ? data.indexOf('\n', offset)
-        : data.indexOf(0x0a, offset)
+    const newlineIndex = isString
+      ? (data as string).indexOf('\n', offset)
+      : (data as Buffer).indexOf(0x0a, offset)
     if (newlineIndex === -1) break
     offset = newlineIndex + 1
-    const next = parse(data, offset)
+    if (offset >= len) break
+    // Bun.JSONL.parseChunk ignores the offset argument for string inputs and
+    // always parses from index 0, so slice strings and advance relatively.
+    const next = isString
+      ? parse((data as string).slice(offset))
+      : parse(data, offset)
     if (next.values.length > 0) {
-      values = values.concat(next.values as T[])
+      for (const v of next.values) {
+        values.push(v as T)
+      }
     }
-    if (!next.error || next.done || next.read >= len) break
-    offset = next.read
+    const nextEnd = isString ? offset + next.read : next.read
+    if (!next.error || next.done || nextEnd >= len) break
+    // Guarantee monotonic progress so malformed lines can never loop forever.
+    if (nextEnd > offset) {
+      offset = nextEnd
+    }
   }
   return values
 }

@@ -71,6 +71,7 @@ import { detectCodeIndexingFromMcpServerName } from '../../utils/codeIndexing.js
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
 import {
+  AbortError,
   errorMessage,
   TelemetrySafeError_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
 } from '../../utils/errors.js'
@@ -1117,6 +1118,16 @@ export const connectToServer = memoize(
         )
       } catch (error) {
         const elapsed = Date.now() - connectStartTime
+        const cleanupFailedConnection = () => {
+          if (stderrHandler && (serverRef.type === 'stdio' || !serverRef.type)) {
+            const stdioTransport = transport as StdioClientTransport
+            stdioTransport.stderr?.off('data', stderrHandler)
+          }
+          if (inProcessServer) {
+            inProcessServer.close().catch(() => {})
+          }
+          transport.close().catch(() => {})
+        }
         // SSE-specific error logging
         if (serverRef.type === 'sse' && error instanceof Error) {
           logMCPDebug(
@@ -1131,6 +1142,7 @@ export const connectToServer = memoize(
           logMCPError(name, error)
 
           if (error instanceof UnauthorizedError) {
+            cleanupFailedConnection()
             return handleRemoteAuthFailure(name, serverRef, 'sse')
           }
         } else if (serverRef.type === 'http' && error instanceof Error) {
@@ -1147,6 +1159,7 @@ export const connectToServer = memoize(
           logMCPError(name, error)
 
           if (error instanceof UnauthorizedError) {
+            cleanupFailedConnection()
             return handleRemoteAuthFailure(name, serverRef, 'http')
           }
         } else if (
@@ -1162,6 +1175,7 @@ export const connectToServer = memoize(
           // StreamableHTTPError has a `code` property with the HTTP status
           const errorCode = (error as Error & { code?: number }).code
           if (errorCode === 401) {
+            cleanupFailedConnection()
             return handleRemoteAuthFailure(name, serverRef, 'claudeai-proxy')
           }
         } else if (
@@ -1169,10 +1183,7 @@ export const connectToServer = memoize(
           serverRef.type === 'ws-ide'
         ) {
         }
-        if (inProcessServer) {
-          inProcessServer.close().catch(() => {})
-        }
-        transport.close().catch(() => {})
+        cleanupFailedConnection()
         if (stderrOutput) {
           logMCPError(name, `Server stderr: ${stderrOutput}`)
         }
@@ -1447,7 +1458,7 @@ export const connectToServer = memoize(
         // For stdio transports, explicitly terminate the child process with proper signals
         // NOTE: StdioClientTransport.close() only sends an abort signal, but many MCP servers
         // (especially Docker containers) need explicit SIGINT/SIGTERM signals to trigger graceful shutdown
-        if (serverRef.type === 'stdio') {
+        if (serverRef.type === 'stdio' || !serverRef.type) {
           try {
             const stdioTransport = transport as StdioClientTransport
             const childPid = stdioTransport.pid
@@ -1643,15 +1654,18 @@ export async function clearServerCache(
   serverRef: ScopedMcpServerConfig,
 ): Promise<void> {
   const key = getServerCacheKey(name, serverRef)
+  const cached = connectToServer.cache.get(key)
 
-  try {
-    const wrappedClient = await connectToServer(name, serverRef)
+  if (cached) {
+    try {
+      const wrappedClient = await cached
 
-    if (wrappedClient.type === 'connected') {
-      await wrappedClient.cleanup()
+      if (wrappedClient.type === 'connected') {
+        await wrappedClient.cleanup()
+      }
+    } catch {
+      // Ignore errors - server might have failed to connect
     }
-  } catch {
-    // Ignore errors - server might have failed to connect
   }
 
   // Clear from cache (both connection and fetch caches so reconnect
@@ -2235,7 +2249,10 @@ export async function getMcpToolsCommandsAndResources(
 
   // Calculate transport counts for logging
   const totalServers = configEntries.length
-  const stdioCount = count(configEntries, ([_, c]) => c.type === 'stdio')
+  const stdioCount = count(
+    configEntries,
+    ([_, c]) => !c.type || c.type === 'stdio',
+  )
   const sseCount = count(configEntries, ([_, c]) => c.type === 'sse')
   const httpCount = count(configEntries, ([_, c]) => c.type === 'http')
   const sseIdeCount = count(configEntries, ([_, c]) => c.type === 'sse-ide')
@@ -3178,11 +3195,13 @@ async function callMCPTool({
       }
     }
 
-    // When the users hits esc, avoid logspew
-    if (!(e instanceof Error) || e.name !== 'AbortError') {
-      throw e
+    // Normalize user/signal aborts to our custom AbortError class so
+    // toolExecution.ts (`error instanceof AbortError`) marks the tool call as
+    // interrupted instead of logging an unexpected error or emitting empty data.
+    if (signal.aborted || (e instanceof Error && e.name === 'AbortError')) {
+      throw new AbortError()
     }
-    return { content: undefined }
+    throw e
   } finally {
     // Always clear intervals
     if (progressInterval !== undefined) {

@@ -364,6 +364,8 @@ export async function* withRetry<T>(
             )
           }
         }
+      } else if (!is529Error(error)) {
+        consecutive529Errors = 0
       }
 
       // Only retry if the error indicates we should
@@ -416,6 +418,14 @@ export async function* withRetry<T>(
             (retryContext.thinkingConfig.type === 'enabled'
               ? retryContext.thinkingConfig.budgetTokens
               : 0) + 1
+          if (minRequired > availableContext) {
+            logError(
+              new Error(
+                `availableContext ${availableContext} is less than minRequired ${minRequired} for thinking budget`,
+              ),
+            )
+            throw error
+          }
           const adjustedMaxTokens = Math.max(
             FLOOR_OUTPUT_TOKENS,
             availableContext,
@@ -718,7 +728,6 @@ const OVERAGE_DISABLED_REASON_HEADER =
   'anthropic-ratelimit-unified-overage-disabled-reason'
 const ORG_OVERAGE_DISABLED_REASONS = new Set([
   'org_spend_cap_reached',
-  'org_level_disabled_until',
 ])
 const OVERAGE_DISABLED_REASONS = new Set([
   ...ORG_OVERAGE_DISABLED_REASONS,

@@ -19,7 +19,7 @@
  * argv[0] against permission rules and flag allowlists. If no, ask the user.
  */
 
-import { SHELL_KEYWORDS } from './bashParser.js'
+import { SHELL_KEYWORDS } from './shellKeywords.js'
 import type { Node } from './parser.js'
 import { PARSE_ABORTED, parseCommandRaw } from './parser.js'
 

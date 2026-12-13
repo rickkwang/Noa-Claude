@@ -53,6 +53,19 @@ mkdirSync(join(runtimeRepo, "dist"), { recursive: true })
 for (const file of readdirSync(join(repo, "dist")).filter((name) => name === "main.js" || name === "main.js.meta.json")) {
   copyFileSync(join(repo, "dist", file), join(runtimeRepo, "dist", file))
 }
+if (existsSync(join(repo, "dist", "chunks"))) {
+  const metaPath = join(repo, "dist", "main.js.meta.json")
+  const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, "utf8")) : null
+  if (Array.isArray(meta?.chunks) && meta.chunks.length > 0) {
+    const targetChunksDir = join(runtimeRepo, "dist", "chunks")
+    mkdirSync(targetChunksDir, { recursive: true })
+    for (const chunkName of meta.chunks) {
+      copyFileSync(join(repo, "dist", "chunks", chunkName), join(targetChunksDir, chunkName))
+    }
+  } else {
+    copyFiltered(join(repo, "dist", "chunks"), join(runtimeRepo, "dist", "chunks"))
+  }
+}
 const install = spawnSync(bunPath(), ["install", "--production", "--frozen-lockfile", "--ignore-scripts"], { cwd: runtimeRepo, stdio: "inherit" })
 if (install.status !== 0) fail("production install of the repo runtime failed")
 

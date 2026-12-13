@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +13,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { basename, dirname, join, resolve, sep } from 'path'
 import type { BunPlugin } from 'bun'
 import { DEFAULT_FEATURES, getLauncherBootstrapCode } from './launcher-config.js'
 
@@ -43,7 +44,6 @@ const fullExperimentalFeatures = [
   'AGENT_MEMORY_SNAPSHOT',
   'AUTO_MODE',
   'AGENT_TRIGGERS',
-  'ALLOW_TEST_VERSIONS',
   'AUTO_THEME',
   'BASH_CLASSIFIER',
   'BUILTIN_EXPLORE_PLAN_AGENTS',
@@ -167,75 +167,88 @@ if (outDir !== '.') {
   mkdirSync(outDir, { recursive: true })
 }
 
-// ── Pre-process: replace feature() calls with boolean literals ──────────────
-// Bun.build() API does not support --feature CLI flags. We pre-process source
-// files to strip the bun:bundle import and replace feature('FLAG') with true/false.
-// Files are modified in-place before Bun.build() and restored in a finally block.
+// ── In-memory Bun plugin: replace feature() calls with boolean literals ──────
+// Bun.build() API does not support --feature CLI flags. Rewriting source files
+// on disk would risk corrupting src/ under concurrent builds or SIGKILL, so we
+// transform matching src/ modules purely in memory via onLoad.
 
 const featureCallRe = /\bfeature\(\s*['"](\w+)['"][,\s]*\)/gs
 const featureImportRe = /import\s*\{[^}]*\bfeature\b[^}]*\}\s*from\s*['"]bun:bundle['"];?\s*\n?/g
-const modifiedFiles = new Map<
-  string,
-  { contents: string; atime: Date; mtime: Date }
->()
+const srcRootDir = realpathSync(resolve(import.meta.dirname ?? '.', 'src'))
+const srcRootPrefix = srcRootDir + sep
+const transformedFeatureFiles = new Set<string>()
 
-function preProcessFeatureFlags(dir: string) {
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, ent.name)
-    if (ent.isDirectory()) {
-      preProcessFeatureFlags(full)
-      continue
-    }
-    if (!/\.(ts|tsx)$/.test(ent.name)) continue
-
-    const raw = readFileSync(full, 'utf-8')
-    if (!raw.includes('feature(')) continue
-
-    let contents = raw
-    contents = contents.replace(featureImportRe, '')
-    contents = contents.replace(featureCallRe, (_match, name) =>
-      String(featureFlags[name] ?? false),
-    )
-
-    if (contents !== raw) {
-      const stats = statSync(full)
-      modifiedFiles.set(full, {
-        contents: raw,
-        atime: stats.atime,
-        mtime: stats.mtime,
-      })
-      writeFileSync(full, contents)
-    }
+const cliEntryAbsPath = realpathSync(resolve('./src/entrypoints/cli.tsx'))
+const resolveCanonical = (p: string): string => {
+  try {
+    return realpathSync(p)
+  } catch {
+    return resolve(p)
   }
 }
 
-function restoreModifiedFiles() {
-  for (const [path, original] of modifiedFiles) {
-    writeFileSync(path, original.contents)
-    utimesSync(path, original.atime, original.mtime)
-  }
-  modifiedFiles.clear()
+const launcherBootstrapPlugin: BunPlugin = {
+  name: 'append-launcher-bootstrap',
+  setup(build) {
+    build.onLoad({ filter: /cli\.tsx$/ }, args => {
+      if (resolveCanonical(args.path) !== cliEntryAbsPath) return
+      let raw = readFileSync(args.path, 'utf-8')
+      if (raw.includes('feature(')) {
+        const replaced = raw
+          .replace(featureImportRe, '')
+          .replace(featureCallRe, (_match, name) =>
+            String(featureFlags[name] ?? false),
+          )
+        if (replaced !== raw) {
+          transformedFeatureFiles.add(args.path)
+          raw = replaced
+        }
+      }
+      return {
+        contents: raw + '\n' + getLauncherBootstrapCode(),
+        loader: 'tsx',
+      }
+    })
+  },
 }
 
-preProcessFeatureFlags(join(import.meta.dirname ?? '.', 'src'))
-const numModified = modifiedFiles.size
+const featureFlagsPlugin: BunPlugin = {
+  name: 'inline-feature-flags',
+  setup(build) {
+    build.onLoad({ filter: /\.(ts|tsx)$/ }, args => {
+      const canonical = resolveCanonical(args.path)
+      if (!canonical.startsWith(srcRootPrefix)) return
+      if (canonical === cliEntryAbsPath) return
+      const raw = readFileSync(args.path, 'utf-8')
+      if (!raw.includes('feature(')) return
+      const contents = raw
+        .replace(featureImportRe, '')
+        .replace(featureCallRe, (_match, name) =>
+          String(featureFlags[name] ?? false),
+        )
+      if (contents === raw) return
+      transformedFeatureFiles.add(args.path)
+      return {
+        contents,
+        loader: args.path.endsWith('.tsx') ? 'tsx' : 'ts',
+      }
+    })
+  },
+}
 
-// Staged code-split build (its entry chunk, and the directory holding every
-// chunk), consumed by the compile pass below. Declared up here so the finally
-// block and the signal handlers can clean it up when a build stops in between.
+// Staged code-split build directories, cleaned up in finally / signal handlers.
 let compileSource: string | null = null
 let compileSourceDir: string | null = null
-let minifyTmpDir: string | null = null
+let bundleStageDir: string | null = null
 
-// Restore source files on abrupt termination
+// Clean up temporary staging directories on abrupt termination
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
-    restoreModifiedFiles()
     if (compileSourceDir) {
       rmSync(compileSourceDir, { recursive: true, force: true })
     }
-    if (minifyTmpDir) {
-      rmSync(minifyTmpDir, { recursive: true, force: true })
+    if (bundleStageDir) {
+      rmSync(bundleStageDir, { recursive: true, force: true })
     }
     process.exit(signal === 'SIGINT' ? 130 : 143)
   })
@@ -381,20 +394,30 @@ const bundleOptions = {
   // such as verify import .md files expecting raw markdown text, so force
   // the text loader.
   loader: { '.md': 'text' },
-  plugins: [dedupeReactPlugin, stubPlugin],
+  plugins: [launcherBootstrapPlugin, featureFlagsPlugin, dedupeReactPlugin, stubPlugin],
 } satisfies Parameters<typeof Bun.build>[0]
 
+const chunkSubdir = dev ? 'chunks-dev' : 'chunks'
+const chunkOutDir = join(dirname(resolve(outfile)), chunkSubdir)
+
 try {
+  // Stage the code-split build into a temporary directory inside dist/ first:
+  // - Failed builds never corrupt the existing dist/main.js or dist/chunks/.
+  // - Content-hashed chunks are published into dist/chunks/ BEFORE atomically
+  //   renaming the new entry file into place, so concurrent builds and running
+  //   `noa` processes never lose chunks mid-flight.
+  bundleStageDir = mkdtempSync(join(dirname(resolve(outfile)), '.bundle-'))
   const result = await Bun.build({
     ...bundleOptions,
-    outdir: dirname(resolve(outfile)),
+    outdir: bundleStageDir,
+    splitting: true,
+    minify: !dev,
+    naming: {
+      entry: dev ? 'main-dev.js' : 'main.js',
+      chunk: `${chunkSubdir}/[name]-[hash].js`,
+    },
   })
 
-  // Bun.build throws an AggregateError on build errors instead of returning
-  // success: false, so this guard and its siblings below are defensive. They
-  // still throw rather than process.exit(), which would skip the finally block
-  // that undoes the in-place feature('X') rewrites and leave the source tree
-  // modified for the next build to read.
   if (!result.success) {
     console.error('Build failed:')
     for (const log of result.logs) {
@@ -403,40 +426,55 @@ try {
     throw new Error('Bundle build failed')
   }
 
-  // Bun.build writes to outdir, but we need a single outfile name.
-  // Find the output file and rename if needed.
   const outputFile = result.outputs.find(o => o.kind === 'entry-point')
   if (!outputFile) {
     throw new Error('No entry-point output found')
   }
 
-  // If the output path doesn't match our expected outfile, copy it
-  const actualPath = outputFile.path
+  mkdirSync(chunkOutDir, { recursive: true })
+  const chunks = result.outputs.filter(o => o.kind === 'chunk')
+  const emittedChunkNames = chunks.map(c => basename(c.path)).sort()
+  const activeChunkSet = new Set(emittedChunkNames)
+  for (const chunk of chunks) {
+    const dest = join(chunkOutDir, basename(chunk.path))
+    if (!existsSync(dest)) {
+      try {
+        renameSync(chunk.path, dest)
+      } catch {
+        copyFileSync(chunk.path, dest)
+      }
+    }
+  }
+
   const expectedPath = resolve(outfile)
-  if (actualPath !== expectedPath) {
-    renameSync(actualPath, expectedPath)
-  }
-
+  renameSync(outputFile.path, expectedPath)
   chmodSync(expectedPath, 0o755)
-  console.log(`Built ${outfile}`)
 
-  // Append the launcher bootstrap before optional binary compilation.
-  {
-    const content = readFileSync(expectedPath, 'utf-8')
-    writeFileSync(expectedPath, content + '\n' + getLauncherBootstrapCode())
-    console.log(`Build complete: ${outfile}`)
+  // Prune unreferenced chunks older than a 5-minute grace window so dist/chunks
+  // does not grow unbounded across builds while concurrent/recent processes
+  // keep their active chunks intact.
+  const staleCutoffMs = Date.now() - 5 * 60_000
+  for (const name of readdirSync(chunkOutDir)) {
+    if (activeChunkSet.has(name)) continue
+    const full = join(chunkOutDir, name)
+    try {
+      if (statSync(full).mtimeMs < staleCutoffMs) {
+        rmSync(full, { force: true })
+      }
+    } catch {
+      // Already removed by a concurrent build
+    }
   }
 
-  // The compile pass below is fed an unminified build: feeding Bun's minified
-  // output back through `compile: true` mis-hoists a binding, and the binary
-  // dies on the first real command with "Cannot access 'X' before
+  console.log(
+    `Build complete: ${outfile} (${(statSync(expectedPath).size / 1e3).toFixed(1)}KB entry + ${chunks.length} chunks)`,
+  )
+
+  // The compile pass below is fed an unminified split build: feeding Bun's
+  // minified output back through `compile: true` mis-hoists a binding, and the
+  // binary dies on the first real command with "Cannot access 'X' before
   // initialization" while `-h`/`--version` still work. Minifying inside the
   // compile pass instead produces a working binary of the same size.
-  //
-  // It is a second, code-split build rather than a copy of dist/main.js: in a
-  // single-file bundle a dynamic import only defers evaluation, so every launch
-  // still loads the whole bundle's bytecode (~65ms). Split, each import() is its
-  // own chunk with its own bytecode, and `--version` loads the bootstrap alone.
   if (compile) {
     compileSourceDir = mkdtempSync(join(outDir, '.compile-src-'))
     const splitResult = await Bun.build({
@@ -454,61 +492,7 @@ try {
     if (!splitEntry) {
       throw new Error('No split entry-point output found')
     }
-    writeFileSync(
-      splitEntry.path,
-      readFileSync(splitEntry.path, 'utf-8') + '\n' + getLauncherBootstrapCode(),
-    )
     compileSource = splitEntry.path
-  }
-
-  // Startup cost is dominated by JSC pre-parsing the bundle, and that scales
-  // with bytes: shrinking identifiers takes dist/main.js from ~25MB to ~13MB
-  // and ~55ms off every launch. Whitespace/syntax minification alone buys
-  // nothing measurable — the win is in the identifier table.
-  //
-  // It runs as a second pass rather than `minify: true` on the build above
-  // because getLauncherBootstrapCode() is appended after Pass 1 and calls bare
-  // `bootstrapCli()`, which minifying Pass 1 would rename before attachment.
-  //
-  // Dev builds stay unminified so stack traces keep their real names.
-  if (!dev) {
-    // Staged inside dist/ rather than os.tmpdir(): the rename below has to stay
-    // on one filesystem, and /tmp is a separate tmpfs mount on most Linux
-    // distributions (EXDEV).
-    minifyTmpDir = mkdtempSync(join(dirname(expectedPath), '.minify-'))
-    try {
-      const minifyResult = await Bun.build({
-        entrypoints: [expectedPath],
-        target: 'bun',
-        format: 'esm',
-        outdir: minifyTmpDir,
-        external: externals,
-        minify: true,
-      })
-
-      if (!minifyResult.success) {
-        for (const log of minifyResult.logs) {
-          console.error(log)
-        }
-        throw new Error('Minify pass failed')
-      }
-
-      const minifyOutput = minifyResult.outputs.find(o => o.kind === 'entry-point')
-      if (!minifyOutput) {
-        throw new Error('No minify output found')
-      }
-
-      renameSync(minifyOutput.path, expectedPath)
-      chmodSync(expectedPath, 0o755)
-      console.log(
-        `Minified ${outfile}: ${(statSync(expectedPath).size / 1e6).toFixed(1)}MB`,
-      )
-    } finally {
-      if (minifyTmpDir) {
-        rmSync(minifyTmpDir, { recursive: true, force: true })
-        minifyTmpDir = null
-      }
-    }
   }
 
   writeFileSync(
@@ -519,6 +503,7 @@ try {
         displayVersion: pkg.version,
         dev,
         buildTime,
+        chunks: emittedChunkNames,
       },
       null,
       2,
@@ -585,10 +570,11 @@ try {
     console.log(`Built standalone binary: ${cliOutfile}`)
   }
 } finally {
-  // Always restore source files, even if Bun.build() throws
-  restoreModifiedFiles()
   if (compileSourceDir) {
     rmSync(compileSourceDir, { recursive: true, force: true })
+  }
+  if (bundleStageDir) {
+    rmSync(bundleStageDir, { recursive: true, force: true })
   }
   if (wroteBundleMetadata) {
     const touchedAt = new Date()
@@ -598,8 +584,8 @@ try {
       }
     }
   }
-  if (numModified > 0) {
-    console.log(`  🔄 feature-flags: pre-processed ${numModified} files (restored)`)
+  if (transformedFeatureFiles.size > 0) {
+    console.log(`  🔄 feature-flags: inlined ${transformedFeatureFiles.size} files in memory`)
   }
   // A build without --compile leaves dist/cli behind at its old revision, and
   // nothing at run time detects that — anyone whose `noa` points at the binary

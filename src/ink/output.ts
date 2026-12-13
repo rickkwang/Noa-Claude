@@ -664,6 +664,14 @@ const ASCII_PRINTABLE = /^[\x20-\x7e]*$/
  * the caller can record it in screen.softWrap without re-walking the
  * line via stringWidth(). Caller computes the debug cell-count as end-x.
  */
+function isPurePrintableAscii(line: string): boolean {
+  for (let i = 0; i < line.length; i++) {
+    const code = line.charCodeAt(i)
+    if (code < 0x20 || code > 0x7e) return false
+  }
+  return true
+}
+
 function writeLineToScreen(
   screen: Screen,
   line: string,
@@ -673,17 +681,6 @@ function writeLineToScreen(
   stylePool: StylePool,
   charCache: Map<string, ClusteredChar[]>,
 ): number {
-  let characters = charCache.get(line)
-  if (!characters) {
-    characters = reorderBidi(
-      styledCharsWithGraphemeClustering(
-        styledCharsFromTokens(tokenize(line)),
-        stylePool,
-      ),
-    )
-    charCache.set(line, characters)
-  }
-
   let offsetX = x
 
   // Reused cell object for setCellAt calls. setCellAt reads the four fields
@@ -696,6 +693,30 @@ function writeLineToScreen(
     width: CellWidth
     hyperlink: string | undefined
   } = { char: ' ', styleId: stylePool.none, width: CellWidth.Narrow, hyperlink: undefined }
+
+  // Fast path: pure printable ASCII has no ANSI escapes, control chars,
+  // combining marks, wide glyphs, or RTL characters — write directly to the
+  // screen without ANSI tokenization, grapheme clustering, or charCache allocs.
+  if (isPurePrintableAscii(line)) {
+    const len = line.length
+    for (let i = 0; i < len; i++) {
+      scratchCell.char = line[i]!
+      setCellAt(screen, offsetX, y, scratchCell)
+      offsetX++
+    }
+    return offsetX
+  }
+
+  let characters = charCache.get(line)
+  if (!characters) {
+    characters = reorderBidi(
+      styledCharsWithGraphemeClustering(
+        styledCharsFromTokens(tokenize(line)),
+        stylePool,
+      ),
+    )
+    charCache.set(line, characters)
+  }
 
   for (let charIdx = 0; charIdx < characters.length; charIdx++) {
     const character = characters[charIdx]!
