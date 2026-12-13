@@ -10,6 +10,18 @@ Noa Claude — a local-first, multi-provider coding agent (React/Ink TUI + non-i
 - Resolve the user dir with `getClaudeConfigHomeDir()` (`src/utils/envUtils.ts`); never hardcode `~/.noa`.
 - Path-scoped rules in `.claude/rules/` load when you touch matching files; `docs/product-governance.md` is authoritative for the command surface.
 
+For tasks touching `gui/`, read and follow `gui/CLAUDE.md` before editing or verifying GUI code.
+
+## Path-scoped rules
+
+If your client does not load `.claude/rules/` automatically, check each rule's `paths` frontmatter against the files you plan to change. Read and apply every matching rule before editing; recheck if the file list changes. The frontmatter is the source of truth for which paths match.
+
+- Startup and launchers: [startup](.claude/rules/startup.md).
+- Model requests and compaction: [preserved thinking](.claude/rules/preserved-thinking.md), [prompt cache](.claude/rules/prompt-cache.md).
+- Skills and hooks: [skill hooks](.claude/rules/skill-hooks.md).
+- Task lifecycle and session storage: [task status](.claude/rules/task-status.md), [transcripts](.claude/rules/transcripts.md).
+- Test changes: [testing](.claude/rules/testing.md).
+
 ## Commit and push
 
 - Commit only when the user says "commit" in the current request; commit on `master`, no feature branches, and never push unless asked.

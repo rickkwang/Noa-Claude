@@ -4,6 +4,7 @@ paths:
   - "gui/tests/**"
   - "**/*.test.ts"
   - "scripts/e2e-*"
+  - "gui/scripts/e2e-*"
 ---
 
 # Tests

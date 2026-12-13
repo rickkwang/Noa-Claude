@@ -13,6 +13,7 @@ package-lock.json
 .env.*
 latest
 AGENTS.md
+!/AGENTS.md
 CLAUDE.local.md
 
 # eval artifacts (derived / bulk output)
