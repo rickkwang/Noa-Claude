@@ -270,7 +270,7 @@ export async function uninstall(
     writeToStdout(
       'Uninstall finished with errors. Inspect the messages above and clean up manually if needed.\n',
     )
-    await gracefulShutdown(1)
+    await gracefulShutdown(1, 'other', { skipSessionEndHooks: true })
     return
   }
 
@@ -292,5 +292,6 @@ export async function uninstall(
   writeToStdout(
     'If you added `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, remove it manually.\n',
   )
-  await gracefulShutdown(0)
+  // There is no session to end here, and the removed install no longer has the hook chunk.
+  await gracefulShutdown(0, 'other', { skipSessionEndHooks: true })
 }

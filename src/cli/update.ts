@@ -133,7 +133,8 @@ async function runCurlReinstall(autoConfirm: boolean): Promise<void> {
       resolve(1)
     })
   })
-  await gracefulShutdown(code)
+  // The installer may have already replaced this running copy's lazy chunks.
+  await gracefulShutdown(code, 'other', { skipSessionEndHooks: true })
 }
 
 export async function update(options: { yes?: boolean } = {}) {

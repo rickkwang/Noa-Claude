@@ -1,5 +1,28 @@
 # Release Notes
 
+## 1.32.0
+
+### CLI (v1.32.0)
+
+- Background work: goal waits are scoped to their own task and can show why progress is blocked. Waiting no longer injects repeated reminders into output styles. Use `/btw` to fork a side question into a background session without interrupting the main thread.
+- Memory: enabled automatic memory consolidation, bounded first-turn recall and past-context search. Memory writers coordinate their updates, failed memory requests are no longer treated as successes, and Insights can backfill missing analyses without fetching remote statistics.
+- Reviews and project rules: `/code-review` reads the base branch’s `REVIEW.md` and relevant path-scoped rules. Rule patterns are checked individually. Worktree cleanup keeps recent work and worktrees still needed for session recovery.
+- Provider and non-interactive fixes: corrected provider-specific prompt caching and model guidance, preserved tool images in Responses, delayed the claude.ai MCP wait until the first streaming turn, and accepted saved provider profiles in non-interactive runs. A failed `-p` command returns an error without discarding partial streamed output.
+- Reliability and performance: faster startup and request hot paths, cleaner cancellation, and less unused capture and queue work. Transcript persistence retains final usage and stop reasons and avoids duplicate entries. Session cleanup keeps selections as labels change and hides cleanup-only sessions from resume history.
+- Editing and prompts: better diagnostics for trailing-newline mismatches and ambiguous suffixes, less noisy repeated-read detection, and references to the first original file per turn in Edit/Write results. Auto mode reminds the agent to stop only processes it started.
+- Skills and setup: removed unused bundled commands and init recommendations, removed the `(bundled)` suffix, and added `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS`. Verification is opt-in with actual elapsed time and token signals.
+- Updates and uninstall: a successful `noa update --yes` or uninstall now returns the correct exit status even after its own runtime files have been swapped or removed.
+
+### Desktop app (gui-v1.32.0)
+
+- **Briefings:** related runs stack by schedule or source. Recent notices stay visible, history opens in batches, and actions that need a reply stay at the top. You can answer short questions inline, open the source or follow up, and clear read items with undo. Reading a notice does not mark unrelated scheduled runs as seen.
+- **Personal:** added opt-in proactive check-ins and quiet hours with tray controls. Unchanged check-ins can stay silent; Scheduled shows which runs notified, waited, failed or stayed quiet. One-time codes are masked in chat, and sourced browser reads reuse existing site permissions. Dispatched Coding threads appear under the reply that started them.
+- **Conversations:** added per-reply copy and remember actions, improved typing and handoff, source and quote rendering, and subagent/tool indicators. Fixed transient duplication, lost history, readiness lag and scroll jumps when switching sessions. Unsent drafts restore per folder and directory aliases resolve to the same project.
+- **Scheduled and projects:** past one-time schedules and task edits have clearer, version-bound confirmation; duplicate starts reuse the active run. Failed or blocked runs are easier to read, unattended runs stay out of chat history, and removing a project asks first.
+- **Appearance and settings:** added the System 7 theme, including the window frame without restarting. Refined Warm and Duet themes, font rendering, transcript sizing, zoom, sidebars, composer gutters and actionable hover areas across light and dark modes. Settings copy and the Personal profile are more compact.
+- **Responsiveness:** faster new and restored chats, Settings, Scheduled, side panels and context meters. Avoided duplicate workspace requests, repeated transcript reads, and redraws during window resize and docking.
+- Includes the CLI runtime of 1.32.0. The desktop app and `noa update` still update separately.
+
 ## 1.31.1
 
 - Fixed: moving a conversation to the background (← or `/bg`), or starting a session from the agents view it moved to, no longer stops the background session on the auto mode consent prompt when the conversation was in auto mode only by default; the background session resolves the same default.

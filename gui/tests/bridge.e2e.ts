@@ -50,6 +50,9 @@ for await (const line of createInterface({ input: process.stdin })) {
 }`,
 )
 mkdirSync(join(cwd, ".noa"))
+const metadataSkillDir = join(cwd, ".noa", "skills", "bridge-metadata-probe")
+mkdirSync(metadataSkillDir, { recursive: true })
+writeFileSync(join(metadataSkillDir, "SKILL.md"), "---\nname: bridge-metadata-probe\ndescription: Bridge metadata fixture\n---\nA local fixture.\n")
 writeFileSync(
   join(cwd, ".noa", "mcp.json"),
   JSON.stringify({ mcpServers: { fixture: { type: "stdio", command: process.execPath, args: [mcpScript] } } }),
@@ -926,7 +929,10 @@ try {
   assert.equal((await styled.request({ subtype: "get_settings" })).effective.outputStyle, "Explanatory")
   styled.socket.close()
   console.log("PASS a new chat starts with the outputStyle it was opened with")
-  assert.ok(init.commands.some((command: any) => command.source === "bundled" && typeof command.rawDescription === "string" && command.description !== command.rawDescription))
+  assert.ok(init.commands.some((command: any) => command.source === "bundled" && typeof command.rawDescription === "string" && command.description === command.rawDescription), "bundled skills have no UI suffix")
+  const metadataSkill = init.commands.find((command: any) => command.name === "bridge-metadata-probe")
+  assert.equal(metadataSkill?.rawDescription, "Bridge metadata fixture")
+  assert.notEqual(metadataSkill.description, metadataSkill.rawDescription, "project skills still expose the UI source annotation")
   console.log("PASS CLI hook enumeration reports restrictions and command descriptions separate source metadata")
 
   console.log("PASS settings expose CLI effective values, applied model, and configuration sources")

@@ -429,6 +429,8 @@ export async function gracefulShutdown(
     setAppState?: (f: (prev: AppState) => AppState) => void
     /** Printed to stderr after alt-screen exit, before forceExit. */
     finalMessage?: string
+    /** Maintenance commands may have replaced or removed their own lazy-loaded runtime. */
+    skipSessionEndHooks?: boolean
   },
 ): Promise<void> {
   if (shutdownInProgress) {
@@ -439,10 +441,8 @@ export async function gracefulShutdown(
   // Resolve the SessionEnd hook budget before arming the failsafe so the
   // failsafe can scale with it. Without this, a user-configured 10s hook
   // budget is silently truncated by the 5s failsafe (gh-32712 follow-up).
-  const { executeSessionEndHooks, getSessionEndHookTimeoutMs } = await import(
-    './hooks.js'
-  )
-  const sessionEndTimeoutMs = getSessionEndHookTimeoutMs()
+  const hooks = options?.skipSessionEndHooks ? undefined : await import('./hooks.js')
+  const sessionEndTimeoutMs = hooks?.getSessionEndHookTimeoutMs() ?? 0
 
   // Failsafe: guarantee process exits even if cleanup hangs (e.g., MCP connections).
   // Runs cleanupTerminalModes first so a hung cleanup doesn't leave the terminal dirty.
@@ -515,7 +515,7 @@ export async function gracefulShutdown(
   // overall execution via a single budget (CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS,
   // default 1.5s). hook.timeout in settings is respected up to this cap.
   try {
-    await executeSessionEndHooks(reason, {
+    await hooks?.executeSessionEndHooks(reason, {
       ...options,
       signal: AbortSignal.timeout(sessionEndTimeoutMs),
       timeoutMs: sessionEndTimeoutMs,
