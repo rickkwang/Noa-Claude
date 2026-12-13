@@ -4,13 +4,10 @@ import { registerBatchSkill } from './batch.js'
 import { registerDebugSkill } from './debug.js'
 import { registerFewerPermissionPromptsSkill } from './fewerPermissionPrompts.js'
 import { registerKeybindingsSkill } from './keybindings.js'
-import { registerRememberSkill } from './remember.js'
 import { registerRunSkill } from './run.js'
 import { registerSecurityReviewSkill } from './securityReview.js'
 import { registerSimplifySkill } from './simplify.js'
-import { registerSkillifySkill } from './skillify.js'
 import { registerUpdateConfigSkill } from './updateConfig.js'
-import { registerVerifySkill } from './verify.js'
 
 /**
  * Initialize all bundled skills.
@@ -24,11 +21,8 @@ import { registerVerifySkill } from './verify.js'
 export function initBundledSkills(): void {
   registerUpdateConfigSkill()
   registerKeybindingsSkill()
-  registerVerifySkill()
   registerDebugSkill()
   registerFewerPermissionPromptsSkill()
-  registerSkillifySkill()
-  registerRememberSkill()
   registerRunSkill()
   registerSecurityReviewSkill()
   registerSimplifySkill()
