@@ -10,7 +10,6 @@ export const PRODUCT_PROJECT_DIR = PRODUCT_PROJECT_DIR_NAME
 
 export const PRIMARY_PROJECT_INSTRUCTION_FILE = 'AGENTS.md'
 export const FALLBACK_PROJECT_INSTRUCTION_FILE = 'CLAUDE.md'
-export const PRODUCT_MEMORY_FILENAME = 'CLAUDE.md' // Legacy name, use PRIMARY_PROJECT_INSTRUCTION_FILE for new code
 export const PRODUCT_LAUNCH_CONFIG = 'launch.json'
 export const PRODUCT_SCHEDULED_TASKS_FILE = 'scheduled_tasks.json'
 export const PRODUCT_SCHEDULED_TASKS_LOCK = 'scheduled_tasks.lock'

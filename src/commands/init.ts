@@ -244,14 +244,7 @@ Act on each "yes" before moving on.
 
 Recap what was set up — which files were written and the key points included in each. Remind the user these files are a starting point: they should review and tweak them, and can run \`/init\` again anytime to re-scan.
 
-Then tell the user that you'll be introducing a few more suggestions for optimizing their codebase and Noa Claude setup based on what you found. Present these as a single, well-formatted to-do list where every item is relevant to this repo. Put the most impactful items first.
-
-When building the list, work through these checks and include only what applies:
-- If frontend code was detected (React, Vue, Svelte, etc.): \`/plugin install frontend-design@claude-plugins-official\` gives Noa Claude design principles and component patterns so it produces polished UI; \`/plugin install playwright@claude-plugins-official\` lets Noa Claude launch a real browser, screenshot what it built, and fix visual bugs itself.
-- If you found gaps in Phase 7 (missing GitHub CLI, missing linting) and the user said no: list them here with a one-line reason why each helps.
-- If tests are missing or sparse: suggest setting up a test framework so Noa Claude can verify its own changes.
-- To help you create skills and optimize existing skills using evals, Noa Claude has an official skill-creator plugin you can install. Install it with \`/plugin install skill-creator@claude-plugins-official\`, then run \`/skill-creator <skill-name>\` to create new skills or refine any existing skill. (Always include this one.)
-- Browse official plugins with \`/plugin\` — these bundle skills, agents, hooks, and MCP servers that you may find helpful. You can also create your own custom plugins to share them with others. (Always include this one.)`
+Mention only actionable gaps found during setup, such as missing test commands or GitHub CLI for a repository that uses GitHub. If the user declined an optional step, list it as not set up without asking again. If there are no remaining gaps, stop after the recap.`
 
 /**
  * NOA_CLAUDE_NEW_INIT (legacy: CLAUDE_CODE_NEW_INIT) selects the interview-style
