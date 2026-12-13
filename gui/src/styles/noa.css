@@ -2724,6 +2724,12 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   font-size: var(--coding-prose-size, 15px);
   line-height: 1.4;
 }
+/* The 15 px system glyphs sit low in the old 10/6 px text inset, even when the
+   flanking buttons are centered. Correct the first line without changing the row height. */
+:root:not([data-appearance-preset="system7"]) textarea.noa-coding-composer-text {
+  padding-block: 8.5px 7.5px;
+}
+
 .noa-output-markdown p { margin: 0 0 var(--output-space); }
 /* Any block before a paragraph leaves the same gap; a paragraph sits close to a list it introduces (its bottom margin). */
 .noa-output-markdown > * + p,
