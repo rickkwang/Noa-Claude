@@ -29,8 +29,6 @@
     "check:runtime": "bun ./scripts/check-runtime-health.mjs",
     "check:docs": "bun ./scripts/check-doc-consistency.mjs",
     "check:conventions": "bun ./scripts/check-source-conventions.mjs",
-    "verify:ports": "bun ./scripts/verify-ported-prompts.ts",
-    "verify:harness": "node ./scripts/verify-harness.mjs",
     "smoke:features": "bun ./scripts/smoke-features.mjs",
     "smoke:perf": "bun ./scripts/smoke-perf.mjs",
     "smoke:engine": "bun ./scripts/smoke-engineering.mjs",

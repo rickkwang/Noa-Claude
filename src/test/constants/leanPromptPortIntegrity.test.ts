@@ -14,8 +14,7 @@ import { getAskUserQuestionPrompt } from '../../tools/AskUserQuestionTool/prompt
 // key first.
 process.env.ANTHROPIC_API_KEY ??= 'sk-ant-test'
 
-// PROVIDER_ENV_KEYS and the subject/digest tables live in the registry so that
-// `verify:ports` checks exactly what this file pins — see the note there.
+// Use the same registry for provider keys and the subject/digest table.
 const originalProviderEnv = Object.fromEntries(
   PROVIDER_ENV_KEYS.map(k => [k, process.env[k]]),
 )

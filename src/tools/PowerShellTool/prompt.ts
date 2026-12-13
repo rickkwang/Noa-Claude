@@ -49,10 +49,8 @@ export function getSleepGuidance(): string | null {
  * editions but it can't tell which one it's targeting, so it either emits
  * pwsh-7 syntax on 5.1 (parser error → exit 1) or needlessly avoids && on 7.
  *
- * Ported verbatim from upstream. Exported so verify:ports can byte-diff
- * each branch: the whole description is assembled behind an async edition probe
- * that returns null off Windows, so the branches are unreachable from a
- * rendered prompt on the machines this is verified from.
+ * Ported verbatim from upstream. Exported for direct comparison of each
+ * branch because the async edition probe returns null off Windows.
  */
 export function getEditionSection(edition: PowerShellEdition | null): string {
   if (edition === 'desktop') {
@@ -85,8 +83,8 @@ export function getEditionSection(edition: PowerShellEdition | null): string {
  * behind upstream's `tengu_brass_sled` GrowthBook gate, which defaults off.
  * Noa resolves GB gates to their in-code defaults, so it renders empty.
  *
- * Split from getPrompt() so verify:ports and the digest test can render a
- * chosen edition without the async system probe.
+ * Split from getPrompt() so verification can render a chosen edition
+ * without the async system probe.
  */
 export function renderPrompt(
   edition: PowerShellEdition | null,

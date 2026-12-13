@@ -44,3 +44,8 @@ CLAUDE.local.md
 # Desktop packaging outputs (gui/)
 gui/release/
 gui/release-runtime/
+
+# Local-only comparison tools
+/scripts/verify-ported-prompts.ts
+/scripts/verify-harness.mjs
+/docs/upstream-binary.md

@@ -2,17 +2,9 @@
  * The single registry of ported prompt strings: for each one, how to render it
  * and the digest it must hash to.
  *
- * Two things check these ports, and they used to keep separate lists:
- * `leanPromptPortIntegrity.test.ts` hashes each string, and `verify:ports`
- * byte-diffs it against an upstream binary. Only the first is enforced (a test
- * goes red); registering with the second was a manual step guarded by a comment.
- * So a port could be digest-pinned and never actually verified — which is what
- * happened, and is why six transcription errors in `anti_verbosity` and
- * `AUTONOMY_SECTION` survived behind green digests. A digest hashes whatever
- * shipped; only the binary knows whether that was right.
- *
- * With one list, adding an entry here reaches both checks and the drift is gone
- * by construction.
+ * The integrity test hashes the registered strings to detect drift. A digest
+ * pins the shipped text, not its fidelity to the reference, so check intentional
+ * changes against the reference before updating a pin.
  *
  * What this still does NOT catch: a port that is never registered at all. The
  * PowerShell description sat unregistered in both lists for exactly that reason.
@@ -228,9 +220,8 @@ export function buildPortedSubjects(): Record<string, string> {
  * parenthetical restyled into em-dash asides, likewise certified. Diff against
  * the binary, not just against what is already in the file.
  *
- * `bun run verify:ports` does that diff against a real binary when one is on
- * the machine. Run it when adding a port or bumping the reference version; a
- * digest alone cannot tell a faithful transcription from a confident wrong one.
+ * Review against the reference when adding a port or changing the reference
+ * version; the digest alone does not establish a faithful transcription.
  */
 export const PORTED_DIGESTS: Record<string, string> = {
   PRONOUNS_SECTION: '3fcd2b200896a716',
@@ -255,8 +246,7 @@ export const PORTED_DIGESTS: Record<string, string> = {
   // Registered late: this port shipped pinned by neither the digests here nor
   // the substring assertions in leanPromptPortIntegrity, which is the exact
   // "never registered at all" gap described at the top of this file. The digest
-  // certifies what currently ships — run `verify:ports` against a binary to
-  // confirm the transcription itself.
+  // pins what currently ships; compare with the reference for fidelity.
   SECURITY_POLICY: '10591efdcea75a16',
   'WebFetch.LEAN_DESCRIPTION': '28495ef9c5abd0ed',
   'TodoWrite lean': '863d3a2d90b3c43e',

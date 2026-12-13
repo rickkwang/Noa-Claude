@@ -50,8 +50,8 @@ These insights should be included in the conversation, not in the codebase. You 
 
 // Proactive and Concise are verbatim ports from upstream Claude Code.
 // Both are registered in src/test/constants/portedPromptRegistry.ts (digest-
-// pinned, and byte-checked by verify:ports): a digest failure means the text was
-// reworded, so re-verify against upstream rather than refreshing the digest.
+// pinned): review any digest failure against the reference rather than
+// blindly refreshing the digest.
 const PROACTIVE_FEATURE_PROMPT = `The user chose continuous, autonomous execution. You should:
 
 1. **Execute immediately** \u2014 Start implementing right away. Make reasonable assumptions and proceed on low-risk work.
@@ -79,8 +79,7 @@ const CONCISE_TURN_REMINDER =
   'Be concise: lead with the result, skip preamble and narration, keep only what the user needs.'
 
 // Noa-only, not upstream text: upstream ships a turnReminder for Concise, and
-// none of the reminders below. They are in no ported registry entry, so
-// verify:ports does not cover them.
+// none of the reminders below. They are not part of the ported registry.
 
 const EXPLANATORY_TURN_REMINDER =
   'Give brief insights about implementation choices as you work, specific to this codebase rather than general programming concepts, each in the starred Insight block the style requires.'

@@ -317,7 +317,7 @@ When the conversation grows long, some or all of the current context is summariz
  * The last paragraph's parenthetical is upstream's: "(such as restarts,
  * deletes, or config edits)". It shipped once as an em-dash aside, which the
  * digest then certified — the same failure mode as the collapsed newlines, and
- * the reason verify:ports exists. Don't re-style it.
+ * why a digest alone does not prove fidelity to the reference. Don't re-style it.
  *
  * Upstream gates it on the model alone — `fable_5_mitigations` or an env
  * override — behind a growthbook flag that defaults on. This fork adds a second

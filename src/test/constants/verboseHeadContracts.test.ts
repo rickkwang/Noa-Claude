@@ -118,7 +118,7 @@ describe('both tiers defer to a configured output style', () => {
 })
 
 // The verbose head sections are verbatim ports, pinned by digest in
-// portedPromptRegistry.ts and byte-checked against upstream by verify:ports.
+// portedPromptRegistry.ts.
 // Only the one deliberate deviation is asserted here.
 describe('the system section avoids duplicating context management', () => {
   // Upstream's closing compaction claim is the single intentional deviation in
