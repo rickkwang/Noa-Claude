@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, normalize, sep as pathSep } from 'path'
 import type { ToolUseContext } from '../Tool.js'
 import type { Command } from '../types/command.js'
 import type { EffortValue } from '../utils/effort.js'
+import { isEnvTruthy } from '../utils/envUtils.js'
 import { logForDebugging } from '../utils/debug.js'
 import { getBundledSkillsRoot } from '../utils/permissions/filesystem.js'
 import type { HooksSettings } from '../utils/settings/types.js'
@@ -119,11 +120,18 @@ export function registerBundledSkill(definition: BundledSkillDefinition): void {
   bundledSkills.push(command)
 }
 
+export function isBundledSkillsDisabled(): boolean {
+  return isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BUNDLED_SKILLS)
+}
+
 /**
  * Get all registered bundled skills.
  * Returns a copy to prevent external mutation.
  */
 export function getBundledSkills(): Command[] {
+  if (isBundledSkillsDisabled()) {
+    return []
+  }
   return [...bundledSkills]
 }
 

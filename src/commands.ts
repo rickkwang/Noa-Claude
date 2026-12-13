@@ -74,7 +74,10 @@ import {
   clearSkillCaches,
   getDynamicSkills,
 } from './skills/loadSkillsDir.js'
-import { getBundledSkills } from './skills/bundledSkills.js'
+import {
+  getBundledSkills,
+  isBundledSkillsDisabled,
+} from './skills/bundledSkills.js'
 import { getBuiltinPluginSkillCommands } from './plugins/builtinPlugins.js'
 import {
   getPluginCommands,
@@ -358,9 +361,11 @@ export async function getCommands(cwd: string): Promise<Command[]> {
     command.type !== 'prompt' ||
     command.source === 'builtin' ||
     command.source === 'bundled'
+  const bundledDisabled = isBundledSkillsDisabled()
   const exposed = (command: Command) =>
-    !personal ||
-    (PERSONAL_COMMANDS.has(command.name) && isBuiltInOrBundled(command))
+    (!bundledDisabled || command.source !== 'bundled') &&
+    (!personal ||
+      (PERSONAL_COMMANDS.has(command.name) && isBuiltInOrBundled(command)))
 
   // Get dynamic skills discovered during file operations (skipped in Personal sessions)
   const dynamicSkills = personal ? [] : getDynamicSkills()
@@ -588,12 +593,12 @@ export function formatDescriptionWithSource(cmd: Command): string {
     return `${cmd.description} (plugin)`
   }
 
-  if (cmd.source === 'builtin' || cmd.source === 'mcp') {
+  if (
+    cmd.source === 'builtin' ||
+    cmd.source === 'mcp' ||
+    cmd.source === 'bundled'
+  ) {
     return cmd.description
-  }
-
-  if (cmd.source === 'bundled') {
-    return `${cmd.description} (bundled)`
   }
 
   return `${cmd.description} (${getSettingSourceName(cmd.source)})`
