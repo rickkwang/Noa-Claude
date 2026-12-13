@@ -220,12 +220,15 @@ window.runChecks=async()=>{
    const prose=response.querySelector('.noa-output-markdown p').getBoundingClientRect();
    const expectedContent=Math.min(width,scroll.clientWidth-24);
    const columnWidth=column.getBoundingClientRect().width,expectedColumn=expectedContent+16;
+   const pane=scroll.getBoundingClientRect();
+   const composerGapDelta=(card.left-pane.left)-(pane.right-card.right);
+   const transcriptGapDelta=(bounds.left-pane.left)-(pane.right-bounds.right);
    const bubble=column.querySelector('[data-user-message-bubble]')?.getBoundingClientRect();
    const question=document.querySelector('form[aria-label="Agent needs your input"]')?.getBoundingClientRect();
-   return {left:prose.left-card.left,right:bounds.right-card.right,columnWidth,expectedColumn,actual:bounds.width,expected:expectedContent,composerWidth:card.width,fits:response.scrollWidth<=response.clientWidth+1,bubbleAligned:!!bubble&&Math.abs(bubble.right-card.right)<1,questionAligned:!!question&&Math.abs(question.left-card.left)<=1.1&&Math.abs(question.right-card.right)<=1.1};
+   return {left:prose.left-card.left,right:bounds.right-card.right,columnWidth,expectedColumn,actual:bounds.width,expected:expectedContent,composerWidth:card.width,composerGapDelta,transcriptGapDelta,fits:response.scrollWidth<=response.clientWidth+1,bubbleAligned:!!bubble&&Math.abs(bubble.right-card.right)<1,questionAligned:!!question&&Math.abs(question.left-card.left)<=1.1&&Math.abs(question.right-card.right)<=1.1};
  };
  const matchesOutputWidth=m=>Math.abs(m.columnWidth-m.expectedColumn)<1&&Math.abs(m.actual-m.expected)<1&&Math.abs(m.composerWidth-m.expected)<1;
- let layoutAligned=true,widthPresets=true,ancillaryAligned=true;const layoutDiagnostics=[];
+ let layoutAligned=true,widthPresets=true,ancillaryAligned=true,guttersEven=true;const layoutDiagnostics=[];
  for(const [width,label] of [[768,'Compact'],[960,'Comfortable'],[1280,'Wide']]){
   clickLayoutButton('button','Settings');await pause();
   clickLayoutButton('[aria-label="Settings"] nav button','Appearance');await pause();
@@ -238,11 +241,12 @@ window.runChecks=async()=>{
    layoutAligned&&=Math.abs(measured.left)<1&&Math.abs(measured.right)<1&&measured.fits;
    widthPresets&&=matchesOutputWidth(measured)&&JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===width;
    ancillaryAligned&&=measured.bubbleAligned&&measured.questionAligned;
+   guttersEven&&=Math.abs(measured.composerGapDelta)<=1.1&&Math.abs(measured.transcriptGapDelta)<=1;
    layoutDiagnostics.push({width,viewportWidth,...measured});
   }
   shell.style.removeProperty('width');
  }
- results.conversationColumnAlignment=layoutAligned;results.conversationWidthPresets=widthPresets;results.sentBubbleAndApprovalFollowComposer=ancillaryAligned;
+ results.conversationColumnAlignment=layoutAligned;results.conversationWidthPresets=widthPresets;results.sentBubbleAndApprovalFollowComposer=ancillaryAligned;results.codingConversationHasEvenOuterGutters=guttersEven;
  const replyContent=document.querySelector('[data-response-content]');
  const replyShell=replyContent.closest('[data-response]');
  const rail=replyShell.closest('[data-virtual-turn-id]');
@@ -251,9 +255,20 @@ window.runChecks=async()=>{
  const heading=document.querySelector('[data-response-content] h2');
  results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-28.125)<.1&&Math.abs(parseFloat(getComputedStyle(heading.nextElementSibling).marginTop)-7.5)<.1;
  results.conversationHeadingMetrics=!!heading&&getComputedStyle(heading).fontSize==='17px'&&getComputedStyle(heading).lineHeight==='24px';
- if(!layoutAligned||!widthPresets||!ancillaryAligned)results.conversationLayoutDiagnostics=layoutDiagnostics;
+ if(!layoutAligned||!widthPresets||!ancillaryAligned||!guttersEven)results.conversationLayoutDiagnostics=layoutDiagnostics;
  await show(null);await show(h(App));await pause(250);
  results.conversationWidthRestored=JSON.parse(localStorage.getItem('noa-agent.appearance')).maxWidth===1280&&matchesOutputWidth(measureReadingLayout(1280));
+ let textSizeSettingsWork=true;
+ for(const [label,px] of [['Small',14],['Large',17],['Medium',15]]){
+  clickLayoutButton('button','Settings');await pause();
+  clickLayoutButton('[aria-label="Settings"] nav button','Appearance');await pause();
+  clickLayoutButton('[data-settings-label="Transcript text size"] button',label);await pause();
+  document.querySelector('[aria-label="Back to app"]').click();await pause();
+  const messageSizes=['[data-response-content] .noa-output-markdown','[data-user-message-bubble] > .noa-output-markdown','textarea[aria-label="Task instruction"]'].map(q=>getComputedStyle(document.querySelector(q)).fontSize);
+  textSizeSettingsWork&&=messageSizes.every(size=>size===px+'px')&&JSON.parse(localStorage.getItem('noa-agent.appearance')).transcriptTextSize===label.toLowerCase();
+ }
+ results.transcriptSizeSettingsApplyToExistingCodingConversation=textSizeSettingsWork;
+
  const populatedInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  emptyLayoutHistory=true;await show(null);await show(h(App));await pause(250);const emptyInput=document.querySelector('[aria-label="Task instruction"]').getBoundingClientRect();
  results.conversationInputStableOnFirstReply=Math.abs(populatedInput.left-emptyInput.left)<1&&Math.abs(populatedInput.width-emptyInput.width)<1;
@@ -357,14 +372,31 @@ window.runChecks=async()=>{
  });
  results.codingProseFontUnchanged=codingProse.every(node=>node&&getComputedStyle(node).fontFamily===getComputedStyle(document.body).fontFamily&&getComputedStyle(node.querySelector('strong')).fontWeight==='600'&&getComputedStyle(node).webkitFontSmoothing==='antialiased');
  results.codingProseDisablesFontSynthesis=codingProse.every(node=>node&&getComputedStyle(node).fontSynthesis==='none'&&getComputedStyle(node.querySelector('strong')).fontSynthesis==='none');
- let settingsIndependent=true;
- for(const transcriptTextSize of ['small','medium','large']){
+ let settingsFollowTier=true;
+ for(const [transcriptTextSize,size] of [['small',14],['medium',15],['large',17]]){
   const fixtureSettings={...defaultSettings,appearance:{...defaultSettings.appearance,transcriptTextSize}};
   await show(h('div',{style:{display:'flex',height:320}},h(ThemeInjector,{settings:fixtureSettings}),h(MessageList,{turns:[{role:'user',id:'tier-fixed-user',text:'Body'},{role:'assistant',id:'tier-fixed-assistant',streaming:false,blocks:[{kind:'text',text:'Reply',done:true}]}],busy:false,cwd:'/fixture',readingWidth:768}),h('textarea',{className:'noa-coding-composer-text'})));
-  const rendered=[...document.querySelectorAll('.noa-output-markdown,.noa-coding-composer-text')];
-  settingsIndependent&&=rendered.length===3&&rendered.every(el=>getComputedStyle(el).fontSize==='15px');
+  const rendered=[...document.querySelectorAll('.noa-output-markdown,textarea.noa-coding-composer-text')];
+  settingsFollowTier&&=rendered.length===3&&rendered.every(el=>getComputedStyle(el).fontSize===size+'px');
  }
- results.codingProseAndInputIgnorePersonalTextSize=settingsIndependent;
+ results.codingProseAndInputFollowTranscriptSize=settingsFollowTier;
+ const draftText=['alpha beta gamma','second line','third line','fourth line'].join(String.fromCharCode(10));
+ const editableSizeFixture=(tier,width)=>h('div',{style:{width}},h(ThemeInjector,{settings:{...defaultSettings,appearance:{...defaultSettings.appearance,transcriptTextSize:tier}}}),h(Composer,{...previewProps,draftKey:'font-resize-draft-'+width}));
+ let draftResizes=true;
+ for(const width of [320,560]){
+  await show(editableSizeFixture('small',width));
+  const field=document.querySelector('textarea[aria-label="Task instruction"]');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,draftText);
+  field.dispatchEvent(new Event('input',{bubbles:true}));await pause();
+  field.focus();field.setSelectionRange(7,12);
+  const smallHeight=field.clientHeight;
+  await show(editableSizeFixture('large',width));
+  draftResizes&&=field.clientHeight>smallHeight&&field.scrollHeight-field.clientHeight<=1&&field.selectionStart===7&&field.selectionEnd===12&&field.value===draftText;
+  await show(editableSizeFixture('small',width));
+  draftResizes&&=Math.abs(field.clientHeight-smallHeight)<=1&&field.selectionStart===7&&field.selectionEnd===12&&field.value===draftText;
+ }
+ results.existingDraftRefitsWhenTextSizeChanges=draftResizes;
+
  await show(proseFixture());
  codingProse.splice(0,codingProse.length,document.querySelector('[data-user-message-bubble] > .noa-output-markdown'),document.querySelector('.noa-response-text > .noa-output-markdown'));
  const originalLang=document.documentElement.lang;

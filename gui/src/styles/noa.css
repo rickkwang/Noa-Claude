@@ -1868,6 +1868,14 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 }
 .noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: var(--noa-conversation-edge-inset, 0.5px); padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
+/* Mirror the transcript's scrollbar reserve so the composer and messages
+   share the center of the visible Coding pane, not the space left of the track. */
+.noa-conversation-footer:not([data-personal-conversation] *) {
+  inset-inline-start: var(--noa-scrollbar-strip);
+}
+.noa-conversation-footer-flow:not([data-personal-conversation] *) {
+  padding-inline: var(--noa-scrollbar-strip);
+}
 [data-personal-conversation] {
   --noa-conversation-padding: 8px;
   --noa-conversation-edge-inset: 0.5px;
@@ -2137,6 +2145,9 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   overflow-anchor: none;
   scrollbar-gutter: stable;
 }
+.noa-agent-scroll:not([data-personal-chat]) {
+  scrollbar-gutter: stable both-edges;
+}
 @keyframes noa-turn-in { from { opacity: 0; transform: translateY(3px); } }
 @media (prefers-reduced-motion: reduce) {
   .noa-turn-item { animation: none; }
@@ -2242,7 +2253,7 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   --font-text-md-line-height: calc(var(--font-text-md-size) * 1.625);
 }
 :root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) {
-  --text-body: 14px;
+  --text-body: calc(var(--coding-prose-size, 15px) - 1px);
   --font-text-md-size: var(--coding-prose-size, 15px);
   --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
 }
@@ -2724,10 +2735,11 @@ body.noa-session-dragging * { cursor: grabbing !important; }
   font-size: var(--coding-prose-size, 15px);
   line-height: 1.4;
 }
-/* The 15 px system glyphs sit low in the old 10/6 px text inset, even when the
-   flanking buttons are centered. Correct the first line without changing the row height. */
+/* Keep the text ink aligned to the flanking buttons as transcript size changes.
+   An equal and opposite inset preserves the total vertical padding. */
 :root:not([data-appearance-preset="system7"]) textarea.noa-coding-composer-text {
-  padding-block: 8.5px 7.5px;
+  --noa-composer-optical-offset: calc((var(--coding-prose-size, 15px) - 15px) * .4);
+  padding-block: calc(8.5px - var(--noa-composer-optical-offset)) calc(7.5px + var(--noa-composer-optical-offset));
 }
 
 .noa-output-markdown p { margin: 0 0 var(--output-space); }

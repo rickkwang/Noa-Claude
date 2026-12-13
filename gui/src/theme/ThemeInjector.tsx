@@ -215,7 +215,7 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
   const textScale = uiFontSize / 14;
   const transcriptOffset = ({ small: -1, medium: 0, large: 2 } as Record<string, number>)[settings.appearance.transcriptTextSize] ?? 0;
   const transcriptTextSize = Math.min(18, Math.max(11, uiFontSize + transcriptOffset));
-  const codingProseSize = 15; // Coding prose follows the fixed tier; use desktop Zoom to scale it.
+  const codingProseSize = 15 + transcriptOffset; // Medium matches the reference prose size; independent of UI font size.
   const userMessageLineHeight = ({ 11: 16, 12: 17, 13: 18, 14: 18, 15: 22, 16: 24, 17: 26, 18: 28 } as Record<number, number>)[transcriptTextSize] ?? 18;
   const personalBubble = findPersonalBubblePreset(settings.personal?.bubblePreset);
   const personalBubbleTail = settings.personal?.bubbleTail ?? true;

@@ -326,6 +326,7 @@ export const Composer = memo(function Composer({
   const [menuDismissed, setMenuDismissed] = useState(false)
   const [browserSearch, setBrowserSearch] = useState("")
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const textareaMetricsRef = useRef<HTMLSpanElement>(null)
 
   // The draft is saved shortly after typing pauses rather than on every keystroke. A pending save
   // is flushed when the draft key changes, on unmount, and when the window is closed.
@@ -567,10 +568,9 @@ export const Composer = memo(function Composer({
 
   // Grow the textarea with its content, up to the CSS max-height. Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
-  const lineHeightRef = useRef<number | undefined>(undefined)
-  const lastTextareaWidthRef = useRef<number>(0)
-  const syncHeightRef = useRef<(fromResize?: boolean) => void>(() => {})
-  syncHeightRef.current = (fromResize = false) => {
+  const editorTypography = `text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] ${personalMode ? "" : "noa-coding-composer-text"}`
+  const syncHeightRef = useRef<() => void>(() => {})
+  syncHeightRef.current = () => {
     const el = textareaRef.current
     if (!el) return
     if (!text) {
@@ -578,30 +578,33 @@ export const Composer = memo(function Composer({
       setMultiline((prev) => (prev ? false : prev))
       return
     }
-    if (fromResize) {
-      const nextWidth = el.clientWidth
-      if (nextWidth === lastTextareaWidthRef.current) return
-      lastTextareaWidthRef.current = nextWidth
-    }
+    const scrollTop = el.scrollTop
     el.style.height = "auto"
     const h = el.scrollHeight
     el.style.height = `${h}px`
-    const lineHeight = (lineHeightRef.current ??= parseFloat(getComputedStyle(el).lineHeight) || 20)
+    if (scrollTop) el.scrollTop = scrollTop
+    const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20
     const nextMultiline = h > lineHeight * 1.6 + 20
     setMultiline((prev) => (prev === nextMultiline ? prev : nextMultiline))
   }
   useEffect(() => {
-    syncHeightRef.current(false)
+    syncHeightRef.current()
   }, [text])
   useEffect(() => {
     const el = textareaRef.current
-    if (!el) return
-    lastTextareaWidthRef.current = el.clientWidth
+    const metrics = textareaMetricsRef.current
+    if (!el || !metrics) return
+    let lastWidth = el.clientWidth
     let raf = 0
-    const observer = new ResizeObserver(() => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; syncHeightRef.current(true) })
+    const observer = new ResizeObserver((entries) => {
+      const width = el.clientWidth
+      if (width === lastWidth && !entries.some(entry => entry.target === metrics)) return
+      lastWidth = width
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; syncHeightRef.current() })
     })
     observer.observe(el)
+    // The textarea itself has a fixed measured height, so a font change need not resize it.
+    observer.observe(metrics)
     return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [])
 
@@ -1098,9 +1101,10 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade w-full min-h-[38px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[10px] pb-[6px] text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${personalMode ? "" : "noa-coding-composer-text"} ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade w-full min-h-[38px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[10px] pb-[6px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
             />
-            {!systemCaret && <ComposerCaret textareaRef={textareaRef} value={text} disabled={!!readOnly && disabled} />}
+            <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
+            {!systemCaret && <ComposerCaret textareaRef={textareaRef} metricsRef={textareaMetricsRef} value={text} disabled={!!readOnly && disabled} />}
           </div>
           <button
             type="button"

@@ -594,7 +594,7 @@ export function AppearancePage({
       </Section>
 
       <Section title="Layout">
-        <Row label="Transcript text size" description={fixedSize || "Changes Personal message text. Use Zoom to scale the Coding conversation."}>
+        <Row label="Transcript text size" description={fixedSize || "Changes message and input text without zooming the interface."}>
           {!classic && <Segmented
             value={appearance.transcriptTextSize}
             options={[

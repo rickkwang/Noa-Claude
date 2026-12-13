@@ -18,7 +18,7 @@ const BLINK_DELAY = 500
  * hidden by the caller (caret-color: transparent); this measures the caret position in an
  * offscreen copy of the text that wraps exactly like the textarea.
  */
-export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: RefObject<HTMLTextAreaElement | null>; value: string; disabled?: boolean }) {
+export function ComposerCaret({ textareaRef, metricsRef, value, disabled }: { textareaRef: RefObject<HTMLTextAreaElement | null>; metricsRef?: RefObject<HTMLSpanElement | null>; value: string; disabled?: boolean }) {
   const caretRef = useRef<HTMLDivElement>(null)
   const state = useRef<{ mirror?: HTMLDivElement; signature?: string; measureKey?: string; last?: { x: number; y: number }; frame?: number; blink?: number; trailAt: number; reduced: boolean }>({ trailAt: 0, reduced: false })
 
@@ -132,6 +132,7 @@ export function ComposerCaret({ textareaRef, value, disabled }: { textareaRef: R
     const onSelection = () => { if (document.activeElement === textarea) schedule() }
     const observer = new ResizeObserver(onResize)
     observer.observe(textarea)
+    if (metricsRef?.current) observer.observe(metricsRef.current)
     motion.addEventListener("change", onMotion)
     document.addEventListener("selectionchange", onSelection)
     window.addEventListener("focus", resync)
