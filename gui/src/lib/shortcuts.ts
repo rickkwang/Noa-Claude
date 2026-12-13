@@ -133,7 +133,7 @@ export function composerShortcutRows(
         : {
             label: 'Run instruction',
             keys: [mod, 'Enter'],
-            description: `Enter sends single-line prompts; ${mod} Enter sends multiline prompts.`,
+            description: "Enter sends single-line prompts.",
           };
   const newLineRow: ComposerShortcutRow = {
     label: 'New line',

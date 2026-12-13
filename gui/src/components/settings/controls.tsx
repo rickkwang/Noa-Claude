@@ -35,13 +35,16 @@ export function Section({ title, children }: { title?: string; children: ReactNo
   )
 }
 
+export const settingsRowFrame = "flex min-h-12 items-center justify-between gap-6 px-4 py-2.5"
+export const settingsRowLabel = "text-chat-sm leading-[18px] font-medium"
+
 export function Row({ label, description, icon, children }: { label: string; description?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
   return (
-    <div data-settings-label={label} className="flex items-center justify-between gap-6 px-4 py-3">
+    <div data-settings-label={label} className={settingsRowFrame}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {icon}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-chat-sm leading-[18px] font-medium">{label}</span>
+          <span className={settingsRowLabel}>{label}</span>
           {description && <span className="min-w-0 text-caption leading-4 text-pretty break-words text-[var(--sidebar-text-muted)]">{description}</span>}
         </div>
       </div>

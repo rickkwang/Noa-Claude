@@ -126,14 +126,14 @@ export function GeneralPage({
         </Row>
       </Section>
       <Section title="Chat">
-        <Row label="Default output style" description="Used for new chats. Follow Noa settings uses outputStyle.">
+        <Row label="Default output style" description="For new chats.">
           <Select
             value={settings.agent.outputStyle}
             options={[["inherit", "Follow Noa settings"], ...outputStyleOptions(settings.agent.outputStyle === "inherit" ? undefined : settings.agent.outputStyle)]}
             onChange={(outputStyle) => onChange({ ...settings, agent: { ...settings.agent, outputStyle } })}
           />
         </Row>
-        <Row label="Send shortcut" description="Which keys send a prompt.">
+        <Row label="Send shortcut">
           <Select
             value={settings.composer.sendShortcut}
             options={[
@@ -149,7 +149,7 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Follow-up behavior" description="Messages sent while Noa runs are queued or steer the current run.">
+        <Row label="Follow-up behavior" description="For messages sent during a run.">
           <Segmented
             value={settings.composer.followUpMode}
             options={[
@@ -164,7 +164,7 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Show context window usage" description="Show the context meter in the composer.">
+        <Row label="Show context window usage" description="In the composer.">
           <Toggle
             checked={settings.composer.showContextUsage}
             onChange={(showContextUsage) =>
@@ -172,13 +172,13 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Use system caret" description="Use the native caret in the composer instead of the animated one.">
+        <Row label="Use system caret" description="Replaces the animated caret.">
           <Toggle
             checked={settings.composer.systemCaret}
             onChange={(systemCaret) => onChange({ ...settings, composer: { ...settings.composer, systemCaret } })}
           />
         </Row>
-        <Row label="Composer mascot" description="Show an interactive mascot above the Coding Agent input box before a session starts.">
+        <Row label="Composer mascot" description="Shown before a Coding Agent session starts.">
           <Select
             value={settings.composer.mascot}
             options={[
@@ -195,11 +195,11 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Streaming sound" description="Play soft synthesized notes while a reply streams in.">
+        <Row label="Streaming sound">
           <Toggle checked={sound.enabled} onChange={(enabled) => setSound({ enabled })} />
         </Row>
         {sound.enabled && (
-          <Row label="Sound preset" description={sound.preset === "classic" ? "Warm triangle wave with a light reverb." : "Soft sine wave with an airy reverb."}>
+          <Row label="Sound preset">
             <div className="flex items-center gap-2">
               <button type="button" className={actionButton} onClick={() => previewStreamSound()}>Preview</button>
               <Segmented
@@ -217,7 +217,7 @@ export function GeneralPage({
         )}
       </Section>
       <Section title="Terminal">
-        <Row label="Default terminal location" description="Choose where the terminal shortcut opens terminal tabs.">
+        <Row label="Default terminal location">
           <Select
             value={settings.terminal.defaultLocation}
             options={[
@@ -229,7 +229,7 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Terminal font" description="An installed font, such as a Nerd Font. Empty uses the code font.">
+        <Row label="Terminal font" description="Blank uses the code font.">
           <div className="flex shrink-0 items-center gap-1.5">
             <TextField
               value={settings.terminal.fontFamily}
@@ -286,7 +286,7 @@ export function GeneralPage({
         </Row>
       </Section>
       <Section title="Notifications">
-        <Row label="Turn notifications" description="When to notify that a turn finished.">
+        <Row label="Turn notifications">
           <Select
             value={settings.notifications.turnMode}
             label="Turn notifications"
@@ -305,7 +305,7 @@ export function GeneralPage({
         </Row>
         <Row
           label="Notification sound"
-          description={`Sound played with desktop notifications.${notificationsDisabled ? " (Desktop notifications are currently off.)" : ""}`}
+          description={notificationsDisabled ? "Desktop notifications are off." : undefined}
         >
           <div className="flex shrink-0 items-center gap-2">
             {previewNotificationSound && (
@@ -336,19 +336,19 @@ export function GeneralPage({
             />
           </div>
         </Row>
-        <Row label="Permission requests" description="Notify when a tool needs your approval.">
+        <Row label="Permission requests">
           <Toggle
             checked={settings.notifications.permissions}
             onChange={(permissions) => onChange({ ...settings, notifications: { ...settings.notifications, permissions } })}
           />
         </Row>
-        <Row label="Questions" description="Notify when Noa or an MCP server asks you for input.">
+        <Row label="Questions" description="Includes requests from MCP servers.">
           <Toggle
             checked={settings.notifications.questions}
             onChange={(questions) => onChange({ ...settings, notifications: { ...settings.notifications, questions } })}
           />
         </Row>
-        <Row label="Dock badge" description="Show a dot on the Dock icon while a notification is waiting.">
+        <Row label="Dock badge" description="For unread notifications.">
           <Toggle
             checked={settings.notifications.dot}
             onChange={(dot) => onChange({ ...settings, notifications: { ...settings.notifications, dot } })}

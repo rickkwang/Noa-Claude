@@ -123,7 +123,7 @@ export function PersonalPage({
         <div
           data-personal-chat=""
           aria-label="Personal chat bubble preview"
-          className="flex flex-col gap-2 bg-[var(--surface-page,#F9F9F7)] px-5 py-4"
+          className="flex flex-col gap-2 bg-[var(--surface-page,#F9F9F7)] px-4 py-4"
         >
           <div className="flex justify-start">
             <div className="noa-personal-received text-[length:var(--font-text-md-size)] leading-[calc(var(--font-text-md-size)+6px)]">
@@ -143,12 +143,7 @@ export function PersonalPage({
         </div>
 
         <div data-settings-label="Bubble color" className="noa-bubble-palette flex flex-col gap-3 px-4 py-3">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-chat-sm leading-[18px] font-medium">Bubble color</span>
-            <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">
-              Color for your sent messages in Personal Agent chats. Adapts automatically between light and dark mode.
-            </span>
-          </div>
+          <span className="text-chat-sm leading-[18px] font-medium">Bubble color</span>
           <div role="radiogroup" aria-label="Bubble color" className="noa-bubble-palette-grid">
             {PERSONAL_BUBBLE_PRESETS.map((preset) => {
               const selected = preset.id === activePreset.id
@@ -181,11 +176,9 @@ export function PersonalPage({
           </div>
         </div>
 
-        <Row
-          label="Bubble tail"
-          description="Show a subtle corner tail on sent messages."
-        >
+        <Row label="Bubble tail">
           <Toggle
+            label="Bubble tail"
             checked={personal.bubbleTail}
             onChange={(bubbleTail) => update({ bubbleTail })}
           />
@@ -195,7 +188,7 @@ export function PersonalPage({
       <Section title="Proactive">
         <Row
           label="Proactive check-ins"
-          description={proactiveError ?? "At 9, 12, 15, 18 and 21 while Noa is running, Personal looks over your memory, recent chats and connected apps, and messages you in Briefings only when something needs you. Each check-in is a full agent run that sends what it reads, including mail and messages, to your Personal model. See and edit it under Schedule in your agent's profile."}
+          description={proactiveError ?? "While Noa is open, checks flag important updates in Briefings. What they read, including memory, chats, mail and messages, goes to your Personal model. Manage in Schedule."}
         >
           {proactive !== undefined && <Toggle label="Proactive check-ins" checked={proactive} onChange={toggleProactive} />}
         </Row>
@@ -204,8 +197,8 @@ export function PersonalPage({
           description={
             quietNote ??
             (quietHours?.active
-              ? `Quiet hours are active until ${quietHours.end}. Scheduled runs and Briefings will arrive after they end.`
-              : "Pause Personal scheduled runs, Briefings delivery, and background notifications during these hours. Anything queued arrives once they end.")
+              ? `Paused until ${quietHours.end}. Queued runs and Briefings resume then.`
+              : "Pauses scheduled runs, Briefings and background notifications.")
           }
         >
           {quietHours !== undefined && (
@@ -247,10 +240,10 @@ export function PersonalPage({
 
       <AvatarSection darkTheme={isDark} />
 
-      <div data-settings-label="Reset Personal Agent settings" className="flex items-center justify-between gap-4 px-1">
+      <div data-settings-label="Reset Personal Agent settings" className="flex items-center justify-between gap-4 px-[17px]">
         <div className="flex flex-col gap-0.5">
           <span className="text-chat-sm leading-[18px] font-medium">Reset Personal Agent settings</span>
-          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">Restore the default bubble color and style.</span>
+          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">Resets bubble color and tail only.</span>
         </div>
         <button
           type="button"

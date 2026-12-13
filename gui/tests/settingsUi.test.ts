@@ -75,14 +75,12 @@ describe("composer shortcut rows", () => {
       { label: "New line", keys: ["Enter"] },
     ])
 
-    expect(composerShortcutRows("modifier-enter-multiline", false).slice(0, 2)).toEqual([
-      {
-        label: "Run instruction",
-        keys: ["Ctrl", "Enter"],
-        description: "Enter sends single-line prompts; Ctrl Enter sends multiline prompts.",
-      },
-      { label: "New line", keys: ["Shift", "Enter"] },
-    ])
+    for (const [mac, modifier] of [[true, "⌘"], [false, "Ctrl"]] as const) {
+      const [send, newline] = composerShortcutRows("modifier-enter-multiline", mac)
+      expect(send).toMatchObject({ label: "Run instruction", keys: [modifier, "Enter"] })
+      expect(send.description).toMatch(/Enter.*single-line/i)
+      expect(newline).toEqual({ label: "New line", keys: ["Shift", "Enter"] })
+    }
   })
 })
 

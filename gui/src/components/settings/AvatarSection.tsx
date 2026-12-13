@@ -29,9 +29,9 @@ export function AvatarSection({ darkTheme }: { darkTheme: boolean }) {
         label="Muse avatar"
         icon={imported && <img src={`/api/avatar/still${dark ? "_dark" : ""}.webp?v=${avatar.version}`} alt="" className={`size-10 shrink-0 rounded-full border border-[var(--border-default)] object-cover ${dark ? "bg-black" : "bg-white"}`} />}
         description={error ? <span role="alert" className="text-[var(--text-danger)]">{error}</span>
-          : imported ? `Shown in Personal Agent, with ${avatar.clips} of 3 animations. Import again after changing it in Muse.`
-            : avatar && !avatar.museAvailable ? "Create an avatar in the Muse desktop app, then import it here."
-              : "Use the animated avatar you created in the Muse desktop app."}
+          : imported ? `${avatar.clips} of 3 animations imported.`
+            : avatar && !avatar.museAvailable ? "Create an avatar in Muse first."
+              : undefined}
       >
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className={actionButton} disabled={pending || !avatar?.museAvailable} onClick={() => void run("POST")}>

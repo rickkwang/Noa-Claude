@@ -266,6 +266,14 @@ function ProviderForm({
   )
 }
 
+const providerSetupHints: Readonly<Partial<Record<string, string>>> = {
+  kimi: "Coding plan",
+  moonshot: "Open Platform API",
+  glm: "Coding plan",
+  github: "Uses a GitHub token",
+  "azure-openai": "Requires an Azure deployment",
+}
+
 export function ProvidersPage({
   providers,
   busy,
@@ -404,13 +412,13 @@ export function ProvidersPage({
       </Section>
       {providers.some((p) => p.active && p.id !== "__anthropic__") && busy && (
         <p className="-mt-6 text-caption text-[var(--sidebar-text-muted)]">
-          While a turn is running, edits to the provider in use are saved but only reach this chat after you switch away and back.
+          Edits saved during a turn apply after you switch away and back.
         </p>
       )}
       <Section title="Available providers">
         {available.map((entry) => (
           <div key={entry.type}>
-            <Row label={entry.label} description={entry.description} icon={<ProviderIcon type={entry.type} size={16} />}>
+            <Row label={entry.label} description={entry.keyless ? "Local · No API key" : providerSetupHints[entry.type]} icon={<ProviderIcon type={entry.type} size={16} />}>
               <button type="button" className={actionButton} aria-expanded={open === `new:${entry.type}`} onClick={() => void toggle(`new:${entry.type}`)}>
                 Set up
               </button>

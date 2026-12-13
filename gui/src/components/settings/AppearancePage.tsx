@@ -104,7 +104,7 @@ function DesktopZoomRow() {
   }, [bridge])
   if (!bridge) return null
   return (
-    <Row label="Zoom" description={failed ? "Could not save or read the window zoom." : "Scale the entire app. Text sizes below can still be adjusted separately."}>
+    <Row label="Zoom" description={failed ? "Could not save or read the window zoom." : "Scales the whole app."}>
       <Select
         label="Zoom"
         value={String(percent ?? "")}
@@ -145,7 +145,7 @@ export function AppearancePage({
   const resolvedTheme = resolveChromeTheme(appearance, isDark)
   const classic = resolvedTheme.presetId === 'system7'
   // Its bitmap type has a single text size, set in noa.css, so the size settings belong to the other themes.
-  const fixedSize = classic && "This theme has one fixed text size. Your setting is kept for other themes."
+  const fixedSize = classic ? "Fixed in this theme." : undefined
   const resolvedCodeThemeId = resolveCodeThemeId(appearance, isDark)
   const resolvedCodeColors = resolveCodeTheme(resolvedCodeThemeId, variant).colors
   const resolvedSemantics = resolveSemanticColors(appearance, isDark)
@@ -421,7 +421,7 @@ export function AppearancePage({
 
       <Section title="Visual style">
         <DesktopZoomRow />
-        <Row label="Mode" description="Follow the system or pick a fixed appearance.">
+        <Row label="Mode">
           <Segmented
             value={appearance.theme}
             options={[
@@ -432,7 +432,7 @@ export function AppearancePage({
             onChange={(theme) => change({ theme: theme as Theme })}
           />
         </Row>
-        <Row label="Theme" description={`Visual style for ${variant} mode; light and dark keep separate presets.${supportsSidebarTranslucency() ? " Switching to or from System 7 replaces the window, which reloads the app." : ""}`}>
+        <Row label="Theme" description={`Light and dark use separate presets.${supportsSidebarTranslucency() ? " Switching to or from System 7 reloads the window." : ""}`}>
           <Select
             value={resolvedTheme.presetId}
             options={presetOptions}
@@ -441,7 +441,7 @@ export function AppearancePage({
             onChange={selectPreset}
           />
         </Row>
-        <Row label="Code theme" description={`Syntax highlighting theme for ${variant} mode.`}>
+        <Row label="Code theme" description={`For ${variant} mode.`}>
           <Select
             value={resolvedCodeThemeId}
             options={codeThemeOptions}
@@ -452,7 +452,7 @@ export function AppearancePage({
             onChange={updateCodeTheme}
           />
         </Row>
-        <Row label="Accent" description={`Accent color for ${variant} mode.`}>
+        <Row label="Accent">
           <div className="flex shrink-0 items-center gap-2">
             <ColorSwatchPill
               ariaLabel="Accent color"
@@ -468,7 +468,7 @@ export function AppearancePage({
             )}
           </div>
         </Row>
-        <Row label="Semantic colors" description={`Diff added, diff removed, and skill highlight colors for ${variant} mode.`}>
+        <Row label="Semantic colors" description={`For ${variant} mode.`}>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {(
               [
@@ -493,7 +493,7 @@ export function AppearancePage({
           </div>
         </Row>
         <div>
-          <Row label="Share theme" description="Export or import a Codex-compatible theme string.">
+          <Row label="Share theme" description="Codex-compatible theme string.">
             <div className="flex shrink-0 items-center gap-2">
               <button type="button" className={actionButton} onClick={() => void copyTheme()}>
                 {copiedTheme ? "Copied" : "Export"}
@@ -537,7 +537,7 @@ export function AppearancePage({
           )}
         </div>
         {supportsSidebarTranslucency() && (
-          <Row label="Translucent sidebar" description={classic ? "This theme uses an opaque sidebar. Your translucency preference is kept for other themes." : "Let the desktop material show behind the sidebar, in both light and dark."}>
+          <Row label="Translucent sidebar" description={classic ? "Fixed in this theme." : undefined}>
             <Toggle
               label="Translucent sidebar"
               checked={!classic && translucent}
@@ -546,7 +546,7 @@ export function AppearancePage({
             />
           </Row>
         )}
-        <Row label="Contrast" description="Divider and border contrast for the active theme; light and dark keep separate values.">
+        <Row label="Contrast" description={`Borders and dividers in ${variant} mode.`}>
           <Slider
             label="Contrast"
             value={contrast}
@@ -556,13 +556,13 @@ export function AppearancePage({
       </Section>
 
       <Section title="Text">
-        <Row label="UI font" description={classic ? "This theme uses its own interface typeface. Your choice is kept for other themes." : "Typeface for the interface."}>
+        <Row label="UI font" description={classic ? "Fixed in this theme." : undefined}>
           {fontPair({ role: "ui", label: "UI font", family: fonts.ui, face: fonts.uiFace, options: uiFamilyOptions })}
         </Row>
-        <Row label="Content font" description="Typeface for messages and page content.">
+        <Row label="Content font" description="Messages and page content.">
           {fontPair({ role: "content", label: "Content font", family: fonts.content, face: fonts.contentFace, options: contentFamilyOptions })}
         </Row>
-        <Row label="Response font" description="Typeface for assistant replies.">
+        <Row label="Response font" description="Assistant replies only.">
           <Select
             value={appearance.responseFont ?? CONTENT_SAME_AS_UI}
             options={responseFamilyOptions}
@@ -572,10 +572,10 @@ export function AppearancePage({
             onChange={(responseFont) => change({ responseFont })}
           />
         </Row>
-        <Row label="Code font" description="Typeface for code blocks and diffs.">
+        <Row label="Code font">
           {fontPair({ role: "code", label: "Code font", family: fonts.code, face: fonts.codeFace, options: codeFamilyOptions })}
         </Row>
-        <Row label="Serif font" description="Typeface for page titles and the new task heading.">
+        <Row label="Serif font" description="Page and new task headings.">
           <Select
             value={appearance.serifFont ?? SYSTEM_DEFAULT_FONT}
             options={serifFamilyOptions}
@@ -585,16 +585,16 @@ export function AppearancePage({
             onChange={(serifFont) => change({ serifFont })}
           />
         </Row>
-        <Row label="UI font size" description={fixedSize || "Base size for interface text (11–16 px)."}>
+        <Row label="UI font size" description={fixedSize}>
           {!classic && <NumberField label="UI font size" value={appearance.uiFontSize} min={11} max={16} onChange={(uiFontSize) => change({ uiFontSize })} />}
         </Row>
-        <Row label="Code font size" description={fixedSize || "Size for code blocks (8–24 px)."}>
+        <Row label="Code font size" description={fixedSize}>
           {!classic && <NumberField label="Code font size" value={appearance.codeFontSize} min={8} max={24} onChange={(codeFontSize) => change({ codeFontSize })} />}
         </Row>
       </Section>
 
       <Section title="Layout">
-        <Row label="Transcript text size" description={fixedSize || "Changes message and input text without zooming the interface."}>
+        <Row label="Transcript text size" description={fixedSize ?? "Messages and input only."}>
           {!classic && <Segmented
             value={appearance.transcriptTextSize}
             options={[
@@ -605,7 +605,7 @@ export function AppearancePage({
             onChange={(transcriptTextSize) => change({ transcriptTextSize: transcriptTextSize as AppSettings["appearance"]["transcriptTextSize"] })}
           />}
         </Row>
-        <Row label="Default transcript view" description="The view sessions open in. Picking a view from a session’s menu changes only that session.">
+        <Row label="Default transcript view" description="Per-chat view changes stay in that chat.">
           <Segmented
             value={appearance.transcriptView}
             options={[
@@ -617,14 +617,14 @@ export function AppearancePage({
             onChange={(transcriptView) => change({ transcriptView: transcriptView as AppSettings["appearance"]["transcriptView"] })}
           />
         </Row>
-        <Row label="Output width" description="Three reading widths for messages and input. Fits smaller windows automatically.">
+        <Row label="Output width" description="Applies to messages and input.">
           <Segmented
             value={String(appearance.maxWidth)}
             options={outputWidthPresets.map(({ width, label }) => [String(width), label])}
             onChange={(maxWidth) => change({ maxWidth: Number(maxWidth) })}
           />
         </Row>
-        <Row label="Reduce motion" description="System follows your computer's setting. Reduced turns off transitions and animations.">
+        <Row label="Reduce motion" description="Reduced disables animations and transitions.">
           <Segmented
             value={appearance.motion}
             options={[
@@ -634,16 +634,13 @@ export function AppearancePage({
             onChange={(motion) => change({ motion: motion as AppSettings["appearance"]["motion"] })}
           />
         </Row>
-        <Row label="Pointer cursors" description="Show a pointer over clickable controls.">
-          <Toggle checked={appearance.usePointerCursors} onChange={(usePointerCursors) => change({ usePointerCursors })} />
+        <Row label="Pointer cursors">
+          <Toggle label="Pointer cursors" checked={appearance.usePointerCursors} onChange={(usePointerCursors) => change({ usePointerCursors })} />
         </Row>
       </Section>
 
       <div data-settings-label="Reset appearance" className="flex items-center justify-between gap-4 px-1">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-chat-sm leading-[18px] font-medium">Reset appearance</span>
-          <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">Restore the default fonts, colors, and layout.</span>
-        </div>
+        <span className="text-chat-sm leading-[18px] font-medium">Reset appearance</span>
         <button
           type="button"
           disabled={isDefault}

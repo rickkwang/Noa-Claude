@@ -4,10 +4,11 @@ import type { PermissionMode } from "../../agent/protocol"
 import { Check, ChevronDown } from "../../lib/icons"
 import { findModel } from "../../lib/models"
 import { outputStyleDescription, outputStyleOptions } from "../../lib/outputStyles"
-import { Row, Section, Select, actionButton } from "./controls"
+import { Row, Section, Select, actionButton, settingsRowFrame, settingsRowLabel } from "./controls"
 import { permissionOptions } from "./GeneralPage"
 
 // Pages that show the connected CLI's state: configuration, hooks and MCP servers.
+const settingsSummary = `${settingsRowFrame} cursor-pointer list-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35`
 
 export const sourceLabels: Record<string, string> = {
   bundled: "Bundled",
@@ -73,7 +74,7 @@ export function ConfigurationPage({
   return (
     <>
       <Section title="Current chat">
-        <Row label="Model" description="Choose the model for this chat.">
+        <Row label="Model">
           <Select
             value={activeModel?.value ?? agent.model ?? ""}
             options={modelOptions}
@@ -81,7 +82,7 @@ export function ConfigurationPage({
             onChange={onModel}
           />
         </Row>
-        <Row label="Reasoning effort" description="Use a level supported by the current model.">
+        <Row label="Reasoning effort">
           <Select
             value={agent.effort ?? "default"}
             options={effortOptions}
@@ -89,7 +90,7 @@ export function ConfigurationPage({
             onChange={(value) => onEffort(value === "default" ? null : value)}
           />
         </Row>
-        <Row label="Output style" description={outputStyleDescription(agent.outputStyle) ?? "Applies to this chat."}>
+        <Row label="Output style" description={outputStyleDescription(agent.outputStyle)}>
           <Select
             value={agent.outputStyle ?? "default"}
             options={outputStyleOptions(agent.outputStyle)}
@@ -99,7 +100,7 @@ export function ConfigurationPage({
         </Row>
         <Row
           label="Current permissions"
-          description="Applies to this chat. Managed policies and model restrictions still apply."
+          description="Subject to managed policies and model limits."
         >
           <Select
             value={agent.permissionMode ?? "default"}
@@ -154,14 +155,14 @@ export function ConfigurationPage({
             const label = { allow: "Allow", ask: "Ask", deny: "Deny" }[kind]
             return rules.length ? (
               <details key={kind} data-permission-kind={kind} className="group">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
-                  <span className="font-medium">{label}</span>
+                <summary className={settingsSummary}>
+                  <span className={settingsRowLabel}>{label}</span>
                   <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                     {rules.length} {rules.length === 1 ? "rule" : "rules"}
                     <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
-                <ul className="noa-selectable m-0 max-h-64 list-none overflow-y-auto border-t border-[var(--divider-subtle)] px-4 py-1 font-mono text-caption leading-5">
+                <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
                   {rules.map((rule, index) => (
                     <li
                       key={index}
@@ -173,7 +174,9 @@ export function ConfigurationPage({
                 </ul>
               </details>
             ) : (
-              <Row key={kind} label={label} description="No configured rules" />
+              <Row key={kind} label={label}>
+                <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">0 rules</span>
+              </Row>
             )
           })
         )}
@@ -182,14 +185,14 @@ export function ConfigurationPage({
         <Section title="Auto mode">
           {autoModeDenials.length > 0 ? (
             <details data-auto-mode-denials className="group" open>
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
-                <span className="font-medium">Recent blocks in this chat</span>
+              <summary className={settingsSummary}>
+                <span className={settingsRowLabel}>Recent blocks in this chat</span>
                 <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                   {autoModeDenials.length} {autoModeDenials.length === 1 ? "block" : "blocks"}
                   <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
                 </span>
               </summary>
-              <ul className="noa-selectable m-0 max-h-64 list-none overflow-y-auto border-t border-[var(--divider-subtle)] px-4 py-1 text-caption leading-5">
+              <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 text-caption leading-5">
                 {autoModeDenials.map((denial) => (
                   <li
                     key={denial.id}
@@ -225,14 +228,14 @@ export function ConfigurationPage({
               if (!rules.length) return null
               return (
                 <details key={kind} data-auto-mode-kind={kind} className="group">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
-                    <span className="font-medium">{label}</span>
+                  <summary className={settingsSummary}>
+                    <span className={settingsRowLabel}>{label}</span>
                     <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                       {rules.length} {rules.length === 1 ? "rule" : "rules"}
                       <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
                     </span>
                   </summary>
-                  <ul className="noa-selectable m-0 max-h-64 list-none overflow-y-auto border-t border-[var(--divider-subtle)] px-4 py-1 font-mono text-caption leading-5">
+                  <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
                     {rules.map((rule, index) => (
                       <li
                         key={index}
@@ -248,7 +251,7 @@ export function ConfigurationPage({
           ) : agent.cliSettings ? (
             <Row
               label="Classifier rules"
-              description="Using built-in defaults (customize in settings.json under autoMode)"
+              description="Built-in defaults. Customize under autoMode in settings.json."
             />
           ) : null}
         </Section>
@@ -343,7 +346,7 @@ export function HooksPage({ agent }: { agent: AgentState }) {
       {hooks?.restricted && (
         <Row
           label="Custom hooks restricted"
-          description="Some hooks are hidden or disabled by your current settings, policy, or safe mode."
+          description="Settings, policy or safe mode may hide or disable hooks."
         />
       )}
       {!hooks ? (
@@ -355,14 +358,14 @@ export function HooksPage({ agent }: { agent: AgentState }) {
       ) : (
         hooks.items.map((hook, index) => (
           <details key={index} className="group">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-3 text-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35">
-              <span className="font-medium">{hook.event}</span>
+            <summary className={settingsSummary}>
+              <span className={settingsRowLabel}>{hook.event}</span>
               <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                 {sourceLabels[hook.source] ?? hook.source} · {hook.type}
                 <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
               </span>
             </summary>
-            <div className="border-t border-[var(--divider-subtle)] px-4 py-3 text-caption text-[var(--sidebar-text-muted)]">
+            <div className="mx-4 ps-3 pb-3 text-caption text-[var(--sidebar-text-muted)]">
               {hook.matcher && <p>Matcher: {hook.matcher}</p>}
               {hook.timeout !== undefined && <p>Timeout: {hook.timeout}s</p>}
               <pre className="noa-selectable m-0 mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-mono">

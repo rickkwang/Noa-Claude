@@ -2285,13 +2285,13 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 .noa-user-message-bubble .noa-output-markdown li > :is(ul, ol) { margin-block: .25em; }
 .noa-user-message-bubble .noa-output-markdown li::marker { font-weight: normal; }
 
-/* Personal chats read at the interface text size, like a messaging app, rather than the transcript size. */
+/* Conversation and bubble previews use the same transcript size as the composer. */
 :is([data-personal-chat], [data-personal-conversation]) {
   --personal-sent-fill: #feceba;
   --personal-sent-text: #2c1810;
 }
 [data-personal-chat] {
-  --transcript-text-size: var(--font-ui-size, 13px);
+  --font-text-md-size: var(--transcript-text-size, var(--text-body));
   --personal-received-fill: color-mix(in srgb, var(--text-primary) 5%, transparent);
   --personal-received-text: #1f1f1f;
   --personal-action-text: #727272;

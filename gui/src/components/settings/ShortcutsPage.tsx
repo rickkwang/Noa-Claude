@@ -146,7 +146,7 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
           role="status"
           className={`text-caption ${status?.danger ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}
         >
-          {status?.text || (recording ? "Press a shortcut with a modifier key. Esc cancels, Delete clears." : "")}
+          {status?.text || (recording ? "Press keys with a modifier. Esc cancels · Delete clears." : "")}
         </span>
         <button
           type="button"
