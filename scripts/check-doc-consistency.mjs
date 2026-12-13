@@ -384,9 +384,12 @@ for (const name of trackedFiles && existsSync(rulesDirectory) ? readdirSync(rule
     continue
   }
   // The loader decides with the `ignore` package (src/utils/claudemd.ts), so match with it too.
-  const matcher = ignore().add(paths)
-  if (!trackedFiles.some(file => matcher.ignores(file))) {
-    failures.push(`Rule ${name} matches no tracked file: ${paths.join(', ')}`)
+  const groups = paths.some(path => path.startsWith('!')) ? [paths] : paths.map(path => [path])
+  for (const group of groups) {
+    const matcher = ignore().add(group)
+    if (!trackedFiles.some(file => matcher.ignores(file))) {
+      failures.push(`Rule ${name} matches no tracked file: ${group.join(', ')}`)
+    }
   }
 }
 
