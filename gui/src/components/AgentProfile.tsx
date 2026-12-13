@@ -430,15 +430,17 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     ) : (
                       orderedSchedules.map((task) => {
                         const latest = latestScheduleRun(task)
-                        const upcoming = task.enabled && task.nextRunAt ? nextLabel(task.nextRunAt) : task.enabled ? task.frequency.kind === "cron" ? "No next run" : "Scheduled" : "Paused"
-                        const running = latest && (isScheduleRunActive(latest) || latest.state === "failed")
+                        const paused = task.autoPaused && !task.enabled
+                        const failed = !paused && (!!task.lastError || latest?.state === "failed")
+                        const upcoming = task.enabled && task.nextRunAt ? nextLabel(task.nextRunAt) : task.enabled ? task.frequency.kind === "cron" ? "No next run" : "Scheduled" : task.frequency.kind === "manual" ? "Manual" : "Off"
+                        const running = latest && isScheduleRunActive(latest)
                         return <Row
                           key={task.id}
-                          failed={!!task.lastError || latest?.state === "failed"}
+                          failed={failed}
                           data-schedule-row=""
                           icon={Clock}
                           title={task.name}
-                          trailing={task.lastError ? "Failed" : running ? scheduleRunLabel(latest) : upcoming}
+                          trailing={paused ? "Paused" : failed ? "Failed" : running ? scheduleRunLabel(latest) : upcoming}
                           hint={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? task.summary}`}
                           onClick={onOpenSchedule}
                         />

@@ -100,14 +100,13 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
   }
   threads.delete(info.sessionId)
   try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
-  const reply = lastReply(tracked.cwd, info.sessionId)?.replace(/\s+/g, " ").trim() ?? ""
+  const reply = lastReply(tracked.cwd, info.sessionId)?.trim().split(/\n\s*\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? ""
   const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
   queuePersonalUpdate({
     sessionId: info.sessionId,
-    title: `Coding · ${tracked.project}`,
-    message: info.failed
-      ? `Failed in "${title}"${snippet ? `: ${snippet}` : "."}`
-      : `Finished "${title}"${snippet ? `: ${snippet}` : "."}`,
+    title: title === "Coding thread" ? `Coding · ${tracked.project}` : title,
+    result: info.failed ? "failed" : "completed",
+    message: snippet || (info.failed ? "The run did not complete." : "The run finished."),
   })
 }
 

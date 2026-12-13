@@ -210,6 +210,11 @@ export function listSchedules(): ScheduleView[] {
   return readStore().map(view).sort((a, b) => a.name.localeCompare(b.name))
 }
 
+// Older entries can be linked by their exact run ID while that run is still in history.
+export function briefingScheduleIds(): Map<string, string> {
+  return new Map(readStore().flatMap((task) => (task.runs ?? []).flatMap((run) => run.sessionId ? [[run.sessionId, task.id] as const] : [])))
+}
+
 let cliRoot = ""
 let allowedFolder: (cwd: string) => boolean = () => false
 
@@ -238,7 +243,7 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   }
   const save = (patch: Partial<ScheduleTask>) => writeStore(tasks.map(t => t === task ? { ...t, ...patch } : t))
   const personal = isPersonalCwd(task.cwd)
-  const existingRun = task.runs?.find(run => active(run) && run.sessionId && (personal || !!run.cwd && isPersonalCwd(run.cwd)))
+  const existingRun = task.runs?.find(run => active(run) && run.sessionId && (manual || personal || !!run.cwd && isPersonalCwd(run.cwd)))
   if (existingRun?.sessionId) {
     if (!manual) {
       save({ lastFiredAt: now, runs: withRun(task, { id: crypto.randomUUID(), trigger: "schedule", startedAt: now, finishedAt: now, state: "skipped", error: "A previous run is still active." }) })
@@ -354,6 +359,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
     if (enteredWaiting && isPersonalCwd(task.cwd)) {
       queuePersonalUpdate({
         sessionId,
+        scheduleId: task.id,
         title: task.name,
         message: `Scheduled task "${task.name}" is waiting for your approval to continue.`,
         waiting: true,
@@ -363,7 +369,9 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
       markPersonalRunUnread(sessionId)
       queuePersonalUpdate({
         sessionId,
+        scheduleId: task.id,
         title: task.name,
+        result: "failed",
         message: `Scheduled task "${task.name}" failed${event.error ? `: ${event.error.slice(0, 500)}` : "."}`,
       })
     }
@@ -423,11 +431,12 @@ export function markScheduleSeen(sessionId: string): void {
   } catch (error) { console.error(`Could not mark scheduled run seen: ${String(error)}`) }
 }
 
-// Viewing the Briefings feed counts as seeing Personal scheduled runs so they do not falsely auto-pause.
-export function markPersonalSchedulesSeen(): void {
+// Per-notice reads only acknowledge the matching latest run; a bulk seen action still acknowledges the feed.
+export function markPersonalSchedulesSeen(sessionIds?: ReadonlySet<string>): void {
   try {
     const initial = readStore()
     const unread = (task: ScheduleTask) => (task.unreadRuns ?? 0) > 0 && isPersonalCwd(task.cwd)
+      && (!sessionIds || !!task.lastSessionId && sessionIds.has(task.lastSessionId))
     if (!initial.some(unread)) return
     withScheduleLock(() => {
       const tasks = readStore()
@@ -496,7 +505,7 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   allowedFolder = allowed
   runHooks.seen = markScheduleSeen
   personalUpdateHooks.queued = markPersonalRunUnread
-  personalUpdateHooks.isScheduledRun = (sessionId) => readStore().some(task => task.runs?.some(run => run.sessionId === sessionId))
+  personalUpdateHooks.scheduleId = (sessionId) => readStore().find(task => task.runs?.some(run => run.sessionId === sessionId))?.id
   const tick = () => {
     const now = Date.now()
     const quiet = isInQuietHours()
@@ -719,7 +728,7 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const updated = (result.body as ScheduleView[]).find((t) => t.id === target.id)
     // The user hears about a stop they did not approve from the bridge, not from the model's own wording.
-    if (selfStop) queuePersonalUpdate({ sessionId: sessionId!, title: target.name, message: `Turned off "${target.name}": its run found that what it was watching is done or no longer needed. You can turn it back on in Scheduled.` })
+    if (selfStop) queuePersonalUpdate({ sessionId: sessionId!, scheduleId: target.id, title: target.name, message: `Turned off "${target.name}": its run found that what it was watching is done or no longer needed. You can turn it back on in Scheduled.` })
     return updated ? `Updated “${updated.name}”: ${updated.summary}${updated.enabled ? "" : " (off)"}.` : "Updated."
   }
   if (approve && name === "delete_scheduled_task") {

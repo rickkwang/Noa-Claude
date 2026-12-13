@@ -24,7 +24,7 @@ import {
   openCoordinator,
   messageCoordinator,
   fetchPersonalUpdates,
-  markPersonalUpdatesSeen,
+  changePersonalBriefings,
   answerPersonalUpdate,
   setThreadReminder,
   setThreadResolved,
@@ -32,6 +32,7 @@ import {
   type ProjectInfo,
   type SessionSummary,
 } from "./api"
+import { briefingText, partitionBriefings } from "./lib/briefings"
 import { greetingFor } from "./lib/mascotGreeting"
 import { AgentAvatar, type AvatarClip } from "./components/AgentAvatar"
 import { AgentProfile, parsePersonalIdentity } from "./components/AgentProfile"
@@ -203,7 +204,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const regularProjects = useMemo(() => projects.filter((project) => project.kind !== "personal"), [projects])
   const appMode = personalProject ? (session.cwd === personalProject.path ? "personal" : "coding") : startupMode
   const [personalUpdates, setPersonalUpdates] = useState<PersonalUpdate[]>([])
-  const [personalUpdatesSeenAt, setPersonalUpdatesSeenAt] = useState(0)
   const [personalUnreadCount, setPersonalUnreadCount] = useState(0)
   // Until the startup session matches the saved mode, it is provisional: nothing about it is remembered.
   const [startupAligned, setStartupAligned] = useState(false)
@@ -214,7 +214,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       if (request !== personalRefresh.current || !Array.isArray(data?.updates)) return
       // A waiting notice can resolve in place without changing its ID or unread count.
       setPersonalUpdates(previous => JSON.stringify(previous) === JSON.stringify(data.updates) ? previous : data.updates)
-      setPersonalUpdatesSeenAt(data.lastSeenAt)
       setPersonalUnreadCount(data.unreadCount)
     }, () => {})
   })
@@ -1142,18 +1141,28 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (!personalProject || !items.length) return
     setPage(undefined)
     newSession(personalProject.path)
-    const lines = items.map((item) => `- **${item.title}**: ${item.message.replace(/\s*\n\s*/g, " · ")}`).join("\n")
+    const lines = items.map((item) => {
+      const { title, message } = briefingText(item)
+      return `- **${title}**: ${message.replace(/\s*\n\s*/g, " · ")}`
+    }).join("\n")
     setPrefill({ text: `Please summarize these briefings and highlight anything that needs my attention:\n\n${lines}`, key: Date.now() })
   })
   const briefingsOpen = page === "briefings"
-  useEffect(() => {
-    if (!briefingsOpen || personalUnreadCount <= 0) return
-    void markPersonalUpdatesSeen().then((data) => {
+  const [briefingsToolbarHost, setBriefingsToolbarHost] = useState<HTMLSpanElement | null>(null)
+  const briefingGroups = briefingsOpen ? partitionBriefings(personalUpdates) : undefined
+  const briefingsToSummarize = briefingGroups ? [...briefingGroups.pending, ...briefingGroups.recent] : []
+  const briefingWrites = useRef<Promise<unknown>>(Promise.resolve())
+  const updatePersonalBriefings = useEvent((action: "read" | "shelve" | "shelve-read" | "restore", ids: string[]) => {
+    const work = briefingWrites.current.then(async () => {
+      const data = await changePersonalBriefings(action, ids)
       personalRefresh.current++
       setPersonalUpdates(data.updates)
       setPersonalUnreadCount(data.unreadCount)
-    }, () => {})
-  }, [briefingsOpen, personalUnreadCount])
+      return data.changedIds
+    })
+    briefingWrites.current = work.catch(() => {})
+    return work
+  })
   const activeThread = coordinatorId && !inCoordinator ? sessionsByProject[projectCwd]?.find((item) => item.id === activeId) : undefined
   // Keyed by the titles themselves, so a session list refresh that changes no title keeps the transcript's context stable.
   const threadTitlesKey = inCoordinator ? JSON.stringify((sessionsByProject[projectCwd] ?? []).map((item) => [item.id, item.title])) : ""
@@ -1813,7 +1822,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onOpenCoordinator={sidebarOpenCoordinator}
               briefingsOpen={briefingsOpen}
               personalUnreadCount={personalUnreadCount}
-              onOpenBriefings={sidebarOpenBriefings}
+              onOpenBriefings={personalProject ? sidebarOpenBriefings : undefined}
               onDeleteSession={sidebarDeleteSession}
               onRenameSession={sidebarRenameSession}
               onForkSession={sidebarForkSession}
@@ -1977,18 +1986,23 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         center={briefingsOpen && !splitActive ? (
           <SessionTitle
             title="Briefings"
-            actions={personalUpdates.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const unread = personalUpdates.filter((item) => item.at > personalUpdatesSeenAt && !item.resolved)
-                  summarizePersonalUpdates((unread.length > 0 ? unread : personalUpdates).slice(-10))
-                }}
-                className="inline-flex h-7 items-center rounded-md px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
-              >
-                {personalUpdates.some((item) => item.at > personalUpdatesSeenAt && !item.resolved) ? "Summarize new" : "Summarize recent"}
-              </button>
-            )}
+            actions={
+              <>
+                {briefingsToSummarize.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const unread = briefingsToSummarize.filter((item) => !item.read && !item.resolved)
+                      summarizePersonalUpdates((unread.length > 0 ? unread : briefingsToSummarize).slice(0, 10))
+                    }}
+                    className="inline-flex h-7 items-center rounded-md px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    {personalUnreadCount > 0 ? "Summarize new" : "Summarize recent"}
+                  </button>
+                )}
+                <span ref={setBriefingsToolbarHost} className="inline-flex items-center" />
+              </>
+            }
           />
         ) : customizeOpen || splitActive || appMode === "personal" ? undefined : (
           <SessionTitle
@@ -2249,7 +2263,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onAddProject={() => setAddingProject(true)}
                 onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
                 briefings={personalUpdates}
-                briefingsSeenAt={personalUpdatesSeenAt}
                 onOpenBriefing={openPersonalRelayedThread}
               />
             )}
@@ -2674,7 +2687,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             <ErrorBoundary title="This page couldn't render" resetKey={page}>
               <BriefingsPage
                 updates={personalUpdates}
-                lastSeenAt={personalUpdatesSeenAt}
+                toolbarHost={briefingsToolbarHost}
+                onUpdate={updatePersonalBriefings}
                 readingWidth={readingWidth}
                 avatar={<AgentAvatar {...avatar} clip="idle" visible={!profileOpen} onOpen={() => { setPage(undefined); setProfile("open") }} />}
                 onOpenThread={openPersonalRelayedThread}

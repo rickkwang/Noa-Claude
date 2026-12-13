@@ -95,6 +95,33 @@ export function latestScheduleRun(task: ScheduledTask): ScheduleRun | undefined 
 export const scheduleRunLabel = (run: ScheduleRun) =>
   run.state === "succeeded" && run.outcome ? (run.outcome === "quiet" ? "Checked, nothing to report" : "Sent to Briefings") : RUN_LABELS[run.state]
 
+function scheduleRowStatus(task: ScheduledTask, run: ScheduleRun | undefined, openRun: (cwd: string, id: string) => void) {
+  if (task.autoPaused && !task.enabled) return task.lastError ?? "Paused"
+  if (task.lastError && task.lastError !== run?.error) return <span className="text-[var(--text-danger)]">{task.lastError}</span>
+  if (!run) {
+    if (task.lastSessionId && task.lastRunAt) {
+      const id = task.lastSessionId
+      return (
+        <button type="button" onClick={() => openRun(task.cwd, id)} className="cursor-pointer underline-offset-2 hover:underline">
+          Prior result · {ago(task.lastRunAt)}
+        </button>
+      )
+    }
+    if (!task.enabled && task.frequency.kind !== "manual") return "Off"
+    if (task.enabled && !task.nextRunAt && task.frequency.kind === "cron") return "No possible run date"
+    return task.summary
+  }
+  const label = scheduleRunLabel(run)
+  const reason = run.error ?? run.note
+  const sessionId = run.sessionId
+  const status = sessionId ? (
+    <button type="button" onClick={() => openRun(run.cwd ?? task.cwd, sessionId)} className="cursor-pointer text-left underline-offset-2 hover:underline">
+      {label}
+    </button>
+  ) : label
+  return <>{status}{reason ? ` · ${reason}` : !isScheduleRunActive(run) ? ` · ${ago(run.startedAt)}` : ""}{!task.enabled && task.frequency.kind !== "manual" && !isScheduleRunActive(run) ? " · Off" : ""}</>
+}
+
 export const scheduleProject = (projects: ProjectInfo[], cwd: string) => projects.find((project) => project.path === cwd || project.sources.includes(cwd))?.name ?? cwd.split("/").pop() ?? cwd
 
 // A native select with the chevron drawn over it; `width` sizes the wrapper and the select fills it.
@@ -263,7 +290,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
         <div className="flex flex-col gap-2">
           <span className={fieldLabel}>What should run on a schedule?</span>
           <PromptBox label="What should run on a schedule?" value={compose.request} onChange={(request) => setCompose({ ...compose, request })} placeholder="Every weekday morning, review yesterday’s commits and list anything risky." cwd={compose.cwd} onCwd={(cwd) => setCompose({ ...compose, cwd })} projects={usable} projectName={projectName} />
-          <span className="text-caption text-[var(--sidebar-text-muted)]">Claude asks anything it still needs, then sets the task up.</span>
+          <span className="text-caption text-[var(--sidebar-text-muted)]">Noa asks for any missing details before setting up the task.</span>
         </div>
         {error && <p role="alert" className="m-0 text-chat-sm text-[var(--text-danger)]">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
@@ -388,36 +415,8 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                   label={task.name}
                   description={
                     <>
-                      {task.summary} · {projectName(task.cwd)}
-                      {task.enabled && task.nextRunAt ? ` · next ${nextLabel(task.nextRunAt)}` : task.enabled && task.frequency.kind === "cron" ? " · No possible run date. Edit the schedule." : task.frequency.kind !== "manual" && !task.enabled ? " · off" : ""}
-                      {task.lastError && task.lastError !== latest?.error && <span className="text-[var(--text-danger)]"> · {task.lastError}</span>}
-                      {latest && (
-                        <>
-                          {" · "}
-                          {latest.sessionId ? (
-                            <button
-                              type="button"
-                              onClick={() => onOpenTask(latest.cwd ?? task.cwd, latest.sessionId!)}
-                              className={`cursor-pointer underline-offset-2 hover:underline ${
-                                latest.state === "failed"
-                                  ? "text-[var(--text-danger)]"
-                                  : isScheduleRunActive(latest)
-                                    ? "font-medium text-[var(--text-primary)]"
-                                    : "hover:text-[var(--text-primary)]"
-                              }`}
-                            >
-                              {scheduleRunLabel(latest)}{!isScheduleRunActive(latest) ? ` ${ago(latest.startedAt)}` : ""}
-                            </button>
-                          ) : (
-                            <span className={latest.state === "failed" ? "text-[var(--text-danger)]" : undefined}>
-                              {scheduleRunLabel(latest)}{!isScheduleRunActive(latest) ? ` ${ago(latest.startedAt)}` : ""}
-                            </span>
-                          )}
-                        </>
-                      )}
-                      {!latest && task.lastRunAt && !task.lastError && task.lastSessionId && (
-                        <> · <button type="button" className="cursor-pointer underline-offset-2 hover:text-[var(--text-primary)] hover:underline" onClick={() => onOpenTask(task.cwd, task.lastSessionId!)}>Result unknown · {ago(task.lastRunAt)}</button></>
-                      )}
+                      {scheduleRowStatus(task, latest, onOpenTask)}
+                      {task.enabled && task.nextRunAt && <> · Next {nextLabel(task.nextRunAt)}</>}
                     </>
                   }
                 >
@@ -485,7 +484,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
           label={`Actions for ${menu.task.name}`}
           onClose={() => setMenu(undefined)}
           entries={[
-            { label: "Run now", onSelect: () => run(menu.task) },
+            { label: "Run now", disabled: !!(tasks?.find((task) => task.id === menu.task.id) ?? menu.task).runs?.some(isScheduleRunActive), onSelect: () => run(menu.task) },
             { label: "Edit", onSelect: () => setDraft(fromTask(menu.task)) },
             { label: "Duplicate", onSelect: () => { mutate(scheduleAction({ action: "duplicate", id: menu.task.id, expectedRevision: menu.task.revision })) } },
             { kind: "separator" },

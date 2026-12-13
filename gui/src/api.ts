@@ -423,12 +423,16 @@ export type PersonalConnectorsRequest =
 export interface PersonalUpdate {
   id: string
   sessionId: string
+  scheduleId?: string
   title: string
   message: string
   at: number
   // Set on a run's "waiting for you" notice; resolved once the run stops waiting.
   waiting?: boolean
+  result?: "reported" | "completed" | "failed"
   resolved?: boolean
+  read?: boolean
+  shelved?: boolean
   // Options the user can pick with one click, the one the agent recommends, and the one the user picked.
   choices?: string[]
   recommended?: number
@@ -455,8 +459,9 @@ export const fetchPersonalConnectors = personalConnectorsResource.fetch
 export const prefetchPersonalConnectors = personalConnectorsResource.prefetch
 export const updatePersonalConnectors = (request: PersonalConnectorsRequest) =>
   apiFetch<PersonalConnectorsState>("/api/personal/connectors", jsonInit(request)).then(personalConnectorsResource.set)
-export const fetchPersonalUpdates = (limit = 200) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
-export const markPersonalUpdatesSeen = (at?: number) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "mark-seen", ...(at !== undefined && { at }) }))
+export const fetchPersonalUpdates = (limit = 500) => apiFetch<PersonalUpdatesState>(`/api/personal/updates?limit=${limit}`, undefined, "Could not load updates")
+export const changePersonalBriefings = (action: "read" | "shelve" | "shelve-read" | "restore", ids: string[]) =>
+  apiFetch<PersonalUpdatesState & { changedIds: string[] }>("/api/personal/updates", jsonInit({ action, ids }), "Could not update Briefings")
 export const answerPersonalUpdate = (id: string, choice: string) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "answer", id, choice }), "Could not send your choice")
 const quietHoursResource = cachedResource(() => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours"))
 export const getCachedQuietHours = quietHoursResource.get

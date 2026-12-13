@@ -1,3 +1,4 @@
+import { briefingText, needsBriefingInput, partitionBriefings } from "../lib/briefings"
 import { useState } from "react"
 import type { PersonalUpdate, ProjectInfo } from "../api"
 import { CalendarCheck, ChevronDown, Clock, Edit2, Globe, MessageCircle } from "../lib/icons"
@@ -43,19 +44,6 @@ function relativeTime(ms: number): string {
   return `${Math.round(mins / 1440)}d ago`
 }
 
-// Reads the notices the server words itself (server/personalCoding.ts, server/schedule.ts); any other message came from the chat named in the title.
-function briefingRow(update: PersonalUpdate) {
-  const thread = update.message.match(/^(?:Finished|Failed in|Needs your input \([^)]*\) in) "(.*?)"[:.]/s)?.[1]
-  const scheduled = update.message.startsWith(`Scheduled task "${update.title}" `)
-  const failed = thread !== undefined ? update.message.startsWith("Failed in ") : scheduled && !update.waiting
-  return {
-    // Older notices can quote the dispatch envelope of a thread that had no title yet.
-    label: thread?.startsWith("<personal-agent-dispatch") ? "Coding thread" : thread ?? update.title,
-    scheduled,
-    failed,
-  }
-}
-
 export function EmptyState({
   cwd,
   projects,
@@ -65,7 +53,6 @@ export function EmptyState({
   onAddProject,
   onQuickPrompt,
   briefings = [],
-  briefingsSeenAt = 0,
   onOpenBriefing,
 }: {
   cwd: string
@@ -76,7 +63,6 @@ export function EmptyState({
   onAddProject: () => void
   onQuickPrompt?: (text: string) => void
   briefings?: PersonalUpdate[]
-  briefingsSeenAt?: number
   onOpenBriefing?: (sessionId: string) => void
 }) {
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -88,10 +74,9 @@ export function EmptyState({
   const project = projects.find((item) => item.path === cwd)
   const isPersonal = appMode === "personal" || project?.kind === "personal"
   const name = project?.name ?? (cwd.split("/").filter(Boolean).pop() ?? cwd)
-  // The latest few, with any that still wait for the user first.
-  const waits = (update: PersonalUpdate) => !!update.waiting && !update.resolved
-  const recent = [...briefings].sort((a, b) => Number(waits(b)) - Number(waits(a)) || b.at - a.at).slice(0, 3)
-  const pendingCount = briefings.filter((update) => !update.resolved && (update.waiting || update.at > briefingsSeenAt)).length
+  const grouped = isPersonal ? partitionBriefings(briefings) : { pending: [], recent: [] }
+  const recent = [...grouped.pending, ...grouped.recent].slice(0, 3)
+  const pendingCount = [...grouped.pending, ...grouped.recent].filter((update) => !update.read && !update.resolved).length
   if (isPersonal) {
     return (
       <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-3 overflow-y-auto px-6 py-4 font-ui">
@@ -123,17 +108,17 @@ export function EmptyState({
                 </button>
               </div>
               {!briefingsFolded && recent.map((update) => {
-                const { label, scheduled, failed } = briefingRow(update)
-                const unread = update.at > briefingsSeenAt && !update.resolved
-                const Icon = scheduled ? Clock : MessageCircle
+                const { title, message, failed } = briefingText(update)
+                const unread = !update.read && !update.resolved
+                const Icon = update.result === "reported" || update.message.startsWith(`Scheduled task "${update.title}" `) ? Clock : MessageCircle
                 return (
                   <div key={update.id}>
-                    <button type="button" onClick={() => onOpenBriefing(update.sessionId)} title={update.message}>
+                    <button type="button" onClick={() => onOpenBriefing(update.sessionId)} title={message}>
                       <Icon size={16} className="shrink-0" />
-                      <span className={`min-w-0 truncate ${unread ? "font-medium" : ""}`}>{label}</span>
+                      <span className={`min-w-0 truncate ${unread ? "font-medium" : ""}`}>{title}</span>
                       {unread && <span className="sr-only">Unread</span>}
                       <span className={`shrink-0 ${failed ? "text-[var(--text-danger)]" : "noa-start-card-detail"}`}>
-                        {failed ? "Failed" : waits(update) ? "Needs input" : relativeTime(update.at)}
+                        {failed ? "Failed" : needsBriefingInput(update) ? "Needs input" : relativeTime(update.at)}
                       </span>
                     </button>
                   </div>

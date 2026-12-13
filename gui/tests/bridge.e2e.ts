@@ -397,6 +397,44 @@ try {
     body: JSON.stringify({ path: cwd }),
   })
   if (process.env.NOA_GUI_BROWSER_FIXTURE === "1") {
+    if (process.env.NOA_GUI_BRIEFINGS_FIXTURE === "1") {
+      const avatarDir = join(config, "avatar")
+      mkdirSync(avatarDir)
+      writeFileSync(join(avatarDir, "still.webp"), readFileSync(join(import.meta.dir, "../src/assets/activity-icons/code-thinking.webp")))
+      const base = `http://127.0.0.1:${port}`
+      const projects = await (await fetch(`${base}/api/projects`)).json() as { kind?: string; path: string }[]
+      const personal = projects.find((project) => project.kind === "personal")!.path
+      const now = Date.now()
+      const oldest = { id: "old-choice", sessionId: crypto.randomUUID(), title: "Travel plans", message: "Which date works?", at: now - 4 * 86_400_000, choices: ["Tuesday", "Friday"] }
+      const stale = { id: "stale-wait", sessionId: crypto.randomUUID(), title: "Stale approval", message: "Old approval notice", at: now - 4 * 86_400_000 + 1_000, waiting: true }
+      const newer = Array.from({ length: 510 }, (_, index) => ({ id: `note-${index}`, sessionId: crypto.randomUUID(), title: index === 509 ? "Weekly memory review" : "Briefing", message: index === 509 ? "The run ended without a reply." : `Routine update ${index}`, at: now - 3 * 86_400_000 + index }))
+      const result = { id: "latest-result", sessionId: crypto.randomUUID(), title: "Weekly summary", message: "No spelling errors in `README.md`. The only issues are small formatting and consistency nits. No files were changed during this check.", at: now - 10, result: "completed" }
+      const reminder = { id: "recent-reminder", sessionId: crypto.randomUUID(), title: "Desk reminder", message: "Charge your laptop before turning in.", at: now - 86_400_000 }
+      const failed = { id: "quota-run", sessionId: crypto.randomUUID(), scheduleId: "fixture-routine", title: "Weekly project check", message: 'Failed in "<personal-agent-dispatch>": API Error (subscription_sharing_usage_limit_exceeded)', at: now - 4_000, result: "failed" }
+      const earlierFailures = [1, 2].map((index) => ({ ...failed, id: `quota-earlier-${index}`, sessionId: crypto.randomUUID(), at: failed.at - index * 3_600_000 }))
+      const transcripts = join(config, "projects", personal.replace(/[^a-zA-Z0-9]/g, "-"))
+      mkdirSync(transcripts, { recursive: true })
+      for (const update of [oldest, result, failed]) {
+        const first = { type: "user", uuid: crypto.randomUUID(), parentUuid: null, sessionId: update.sessionId, cwd: personal, timestamp: new Date(now).toISOString(), message: { role: "user", content: `Source chat for ${update.title}` } }
+        writeFileSync(join(transcripts, `${update.sessionId}.jsonl`), JSON.stringify(first) + "\n")
+      }
+      writeFileSync(join(personal, "updates.jsonl"), [oldest, stale, ...newer, reminder, ...earlierFailures.reverse(), failed, result].map((row) => JSON.stringify(row)).join("\n") + "\n")
+      const file = join(config, "gui-schedules.json")
+      const tasks = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).tasks : []
+      const unreadSchedule = (name: string, sessionId: string) => ({
+        id: crypto.randomUUID(), name, prompt: "Summarize the workspace", cwd: personal,
+        frequency: { kind: "daily", time: "09:30" }, enabled: false, createdAt: now,
+        lastSessionId: sessionId, unreadRuns: 2,
+      })
+      writeFileSync(file, JSON.stringify({ tasks: [...tasks,
+        unreadSchedule("Visible scheduled notice", failed.sessionId),
+        unreadSchedule("Older scheduled notice", newer[200]!.sessionId), {
+        id: crypto.randomUUID(), name: "Weekly digest", prompt: "Summarize the workspace", cwd: personal,
+        frequency: { kind: "daily", time: "09:30" }, enabled: false, autoPaused: true, createdAt: now,
+        lastError: "Paused after 3 unread runs to save usage.",
+        runs: [{ id: crypto.randomUUID(), trigger: "schedule", startedAt: now - 1_000, finishedAt: now - 900, state: "skipped", note: "Nothing changed since the last check." }],
+      }] }))
+    }
     console.log(`BROWSER_FIXTURE http://127.0.0.1:${port}/?cwd=${encodeURIComponent(cwd)}`)
     process.on("SIGTERM", () => {
       bridge.kill("SIGTERM")
@@ -531,6 +569,8 @@ try {
   assert.equal(await touchRun.state(), "waiting", "A command that changes files still asks in the background")
   const briefingFor = async (sessionId: string) => ((await (await fetch(`${base}/api/personal/updates`)).json()) as { updates: any[] }).updates.filter((u) => u.sessionId === sessionId)
   await wait(async () => (await briefingFor(touchRun.started.sessionId)).some((u) => u.waiting && u.resolved === false), "the waiting run posts an open Briefings notice")
+  const duplicateRun = await scheduleAction({ action: "run", id: touchRun.task.id })
+  assert.equal(duplicateRun.sessionId, touchRun.started.sessionId, "Run now reuses the active scheduled run")
   const touchChat = connect(crypto.randomUUID(), touchRun.started.sessionId, touchRun.started.cwd)
   const touchCard = () => touchChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Run a command?") as any
   await wait(() => !!touchCard(), "the background command shows its card")
@@ -544,6 +584,8 @@ try {
   const twiceRun = await runInBackground("GUI_SEND_TWICE", "Twice")
   await wait(async () => (await twiceRun.state()) === "succeeded", "the double-send run finishes")
   assert.deepEqual((await briefingFor(twiceRun.started.sessionId)).map((u) => u.message), ["Twice briefing"], "a scheduled run posts at most one Briefings message")
+  assert.equal((await briefingFor(twiceRun.started.sessionId))[0]?.result, "reported")
+  assert.equal((await briefingFor(twiceRun.started.sessionId))[0]?.scheduleId, twiceRun.task.id, "a posted result retains its actual scheduled task ID")
   assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("already posted to Briefings")), "the second send is refused back to the model")
   await scheduleAction({ action: "delete", id: twiceRun.task.id, expectedRevision: twiceRun.task.revision })
   console.log("PASS waiting Briefings notices resolve when the run stops waiting, and a scheduled run posts at most one message")

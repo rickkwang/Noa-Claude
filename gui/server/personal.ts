@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import { canonicalCwd, configHome } from "./sessions"
+import { canonicalCwd, configHome, SESSION_ID, transcriptPath } from "./sessions"
 
 const DEFAULT_IDENTITY_MD = `# Identity
 
@@ -80,6 +80,8 @@ type PersonalState = {
   sessionModels?: Record<string, string>
   provider?: string
   lastSeenUpdatesAt?: number
+  readBriefings?: string[]
+  shelvedBriefings?: string[]
   quietHours?: QuietHoursConfig
   // The option the user picked on a Briefings entry that offered choices, by entry id.
   briefingAnswers?: Record<string, string>
@@ -357,9 +359,11 @@ export function listPersonalActivity(limit = 200): PersonalActivity[] {
 export interface PersonalUpdate {
   id: string
   sessionId: string
+  scheduleId?: string
   title: string
   // Posted because the run stopped to wait for the user; stale once it no longer waits.
   waiting?: boolean
+  result?: "reported" | "completed" | "failed"
   message: string
   at: number
   // Options the user can pick with one click, and which one the agent recommends.
@@ -371,13 +375,17 @@ const UPDATES_KEEP = 500
 const UPDATES_TRIM_INTERVAL = 50
 let updatesWritesSinceTrim = 0
 
+export function personalBriefingSourceExists(id: string): boolean {
+  return SESSION_ID.test(id) && existsSync(transcriptPath(personalDir(), id))
+}
+
 function updatesPath(): string {
   return join(personalDir(), "updates.jsonl")
 }
 
 // Returns false when the entry could not be written, so the caller keeps it queued instead of losing it.
 // An id already in the feed is a no-op, so retrying a partly delivered batch never duplicates an entry.
-export function appendPersonalUpdate(entry: PersonalUpdate): boolean {
+export function appendPersonalUpdate(entry: PersonalUpdate, waitingSessions: () => ReadonlySet<string> = () => new Set()): boolean {
   try {
     ensurePersonalWorkspace()
     const file = updatesPath()
@@ -387,7 +395,17 @@ export function appendPersonalUpdate(entry: PersonalUpdate): boolean {
     if (++updatesWritesSinceTrim >= UPDATES_TRIM_INTERVAL) {
       updatesWritesSinceTrim = 0
       const all = readFileSync(file, "utf8").split("\n").filter(Boolean)
-      if (all.length > UPDATES_KEEP * 2) writeFileAtomic(file, `${all.slice(-UPDATES_KEEP).join("\n")}\n`)
+      if (all.length > UPDATES_KEEP * 2) {
+        const waiting = waitingSessions()
+        const answers = personalBriefingAnswers()
+        const latest = new Map<string, string>()
+        const entries = all.flatMap((line) => parsePersonalUpdate(line) ?? [])
+        for (const update of entries) latest.set(update.sessionId, update.id)
+        const kept = entries.filter((update, index) => index >= entries.length - UPDATES_KEEP
+          || (!!update.choices?.length && answers[update.id] === undefined && personalBriefingSourceExists(update.sessionId))
+          || (!!update.waiting && waiting.has(update.sessionId) && latest.get(update.sessionId) === update.id))
+        writeFileAtomic(file, kept.map((update) => JSON.stringify(update)).join("\n") + "\n")
+      }
     }
     return true
   } catch (error) {
@@ -396,23 +414,38 @@ export function appendPersonalUpdate(entry: PersonalUpdate): boolean {
   }
 }
 
-export function listPersonalUpdates(limit = 200): PersonalUpdate[] {
+function parsePersonalUpdate(line: string): PersonalUpdate | undefined {
+  try { return JSON.parse(line) ?? undefined } catch { return undefined }
+}
+
+export function listPersonalUpdates(limit?: number): PersonalUpdate[] {
   let lines: string[]
   try { lines = readFileSync(updatesPath(), "utf8").split("\n").filter(Boolean) } catch { return [] }
-  return lines.slice(-limit).flatMap((line) => {
-    try { return [JSON.parse(line) as PersonalUpdate] } catch { return [] }
-  })
+  return (limit === undefined ? lines : lines.slice(-limit)).flatMap((line) => parsePersonalUpdate(line) ?? [])
 }
 
-export function personalUpdatesState(limit = 200): { updates: PersonalUpdate[]; lastSeenAt: number; unreadCount: number } {
-  const updates = listPersonalUpdates(limit)
-  const rawSeen = readPersonalState().lastSeenUpdatesAt
-  const lastSeenAt = typeof rawSeen === "number" && Number.isFinite(rawSeen) ? rawSeen : 0
-  const unreadCount = updates.filter((item) => item.at > lastSeenAt).length
-  return { updates, lastSeenAt, unreadCount }
+export function personalBriefingView() {
+  const state = readPersonalState()
+  return {
+    lastSeenAt: typeof state.lastSeenUpdatesAt === "number" && Number.isFinite(state.lastSeenUpdatesAt) ? state.lastSeenUpdatesAt : 0,
+    read: new Set(state.readBriefings ?? []),
+    shelved: new Set(state.shelvedBriefings ?? []),
+  }
 }
 
-const ANSWERS_KEEP = 200
+export function updatePersonalBriefingView(action: "read" | "shelve" | "restore", ids: string[], entries: PersonalUpdate[]): void {
+  if (!ids.length) return
+  ensurePersonalWorkspace()
+  const state = readPersonalState()
+  const key = action === "read" ? "readBriefings" : "shelvedBriefings"
+  const valid = new Set(entries.map((entry) => entry.id))
+  const next = new Set((state[key] ?? []).filter((id) => valid.has(id)))
+  for (const id of ids) {
+    if (action === "restore") next.delete(id)
+    else next.add(id)
+  }
+  writePersonalState({ ...state, [key]: [...next] })
+}
 
 export function personalBriefingAnswers(): Record<string, string> {
   const answers = readPersonalState().briefingAnswers
@@ -422,8 +455,12 @@ export function personalBriefingAnswers(): Record<string, string> {
 export function savePersonalBriefingAnswer(id: string, choice: string): void {
   ensurePersonalWorkspace()
   const state = readPersonalState()
-  const entries = Object.entries({ ...personalBriefingAnswers(), [id]: choice })
-  writePersonalState({ ...state, briefingAnswers: Object.fromEntries(entries.slice(-ANSWERS_KEEP)) })
+  const answers = state.briefingAnswers ?? {}
+  const kept = listPersonalUpdates().flatMap((entry) => {
+    const answer = answers[entry.id]
+    return answer === undefined ? [] : [[entry.id, answer] as const]
+  })
+  writePersonalState({ ...state, briefingAnswers: { ...Object.fromEntries(kept), [id]: choice } })
 }
 
 export function markPersonalUpdatesSeen(at = Date.now()): void {

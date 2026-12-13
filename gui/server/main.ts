@@ -1,4 +1,5 @@
 // Local HTTP and WebSocket bridge for the Noa CLI.
+import { needsBriefingInput, partitionBriefings } from "../src/lib/briefings"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import { promisify } from "node:util"
@@ -12,7 +13,7 @@ import { memoryRequest } from "./memory"
 import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
-import { initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
+import { briefingScheduleIds, initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
 import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, sendToSession, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
@@ -23,7 +24,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent, flushPersonalUpdates } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalDir, personalQuietHoursState, personalUpdatesState, savePersonalBriefingAnswer, setPersonalQuietHours, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalBriefingSourceExists, personalDir, personalQuietHoursState, personalBriefingView, savePersonalBriefingAnswer, setPersonalQuietHours, updatePersonalBriefingView, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -197,17 +198,30 @@ cwdRoutes["/terminal"] = {
 // Briefings entries whose picked choice is still being handed to their chat.
 const answeringBriefings = new Set<string>()
 
-// A waiting briefing is resolved once its run no longer waits or the same run has posted since; resolved ones never count as unread.
-function briefingsState(limit?: number) {
-  const state = personalUpdatesState(limit)
+// Actionable entries live independently of the history window and the unread marker.
+function briefingsState(limit = 500, entries = listPersonalUpdates()) {
+  const { lastSeenAt, read, shelved } = personalBriefingView()
   const waiting = new Set(listAgentRuns().filter((run) => run.waiting && run.sessionId).map((run) => run.sessionId))
-  const latest = new Map(state.updates.map((update) => [update.sessionId, update.id]))
+  const latest = new Map(entries.map((update) => [update.sessionId, update.id]))
   const answers = personalBriefingAnswers()
-  const updates = state.updates.map((update): PersonalUpdate & { resolved?: boolean; answer?: string } =>
-    update.waiting ? { ...update, resolved: !waiting.has(update.sessionId) || latest.get(update.sessionId) !== update.id }
-      : answers[update.id] !== undefined ? { ...update, answer: answers[update.id], resolved: true }
-        : update)
-  return { ...state, updates, unreadCount: updates.filter((update) => update.at > state.lastSeenAt && !update.resolved).length }
+  const scheduleIds = briefingScheduleIds()
+  const history: Array<PersonalUpdate & { resolved?: boolean; answer?: string }> = []
+  const pending: typeof history = []
+  for (const entry of entries) {
+    const scheduleId = entry.scheduleId ?? scheduleIds.get(entry.sessionId)
+    const update = scheduleId && !entry.scheduleId ? { ...entry, scheduleId } : entry
+    const answer = answers[update.id]
+    if (answer !== undefined) history.push({ ...update, resolved: true, answer })
+    else if (update.waiting) {
+      if (waiting.has(update.sessionId) && latest.get(update.sessionId) === update.id) pending.push({ ...update, resolved: false })
+      else history.push({ ...update, resolved: true })
+    } else if (update.choices?.length && personalBriefingSourceExists(update.sessionId)) pending.push(update)
+    else history.push(update.choices?.length ? { ...update, resolved: true } : update)
+  }
+  const visibleHistory = history.slice(-limit).map((update) => ({ ...update, read: update.at <= lastSeenAt || read.has(update.id), shelved: shelved.has(update.id) }))
+  const updates = [...visibleHistory, ...pending.map((update) => ({ ...update, read: update.at <= lastSeenAt || read.has(update.id), shelved: false }))].sort((a, b) => a.at - b.at)
+  const shown = partitionBriefings(updates)
+  return { updates, lastSeenAt, unreadCount: [...shown.pending, ...shown.recent].filter((update) => !update.read && !update.resolved).length }
 }
 
 cwdRoutes["/api/sessions"] = {
@@ -458,26 +472,46 @@ Bun.serve<BridgeSocketData>({
     }
     if (url.pathname === "/api/personal/updates") {
       if (req.method === "GET") {
-        const limit = Number(url.searchParams.get("limit")) || 200
+        const limit = Number(url.searchParams.get("limit")) || 500
         return json(briefingsState(Math.min(500, Math.max(1, limit))))
       }
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
-      const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown; id?: unknown; choice?: unknown } | null
+      const body = await req.json().catch(() => null) as { action?: unknown; at?: unknown; id?: unknown; ids?: unknown; choice?: unknown } | null
       // A pick on an entry's choices goes to the chat that posted it, as the user's own message.
       if (body?.action === "answer") {
-        const update = listPersonalUpdates(500).find((item) => item.id === body.id)
-        if (!update?.choices || typeof body.choice !== "string" || !update.choices.includes(body.choice)) return json({ error: "This choice is no longer available." }, 404)
+        const update = listPersonalUpdates().find((item) => item.id === body.id)
+        if (!update?.choices || !personalBriefingSourceExists(update.sessionId) || typeof body.choice !== "string" || !update.choices.includes(body.choice)) return json({ error: "This choice is no longer available." }, 404)
         if (personalBriefingAnswers()[update.id] !== undefined || answeringBriefings.has(update.id)) return json({ error: "This was already answered." }, 409)
         answeringBriefings.add(update.id)
         try {
           await sendToSession({ cwd: personalDir(), sessionId: update.sessionId }, body.choice, REPO_ROOT)
+          savePersonalBriefingAnswer(update.id, body.choice)
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 500)
         } finally {
           answeringBriefings.delete(update.id)
         }
-        savePersonalBriefingAnswer(update.id, body.choice)
         return json(briefingsState())
+      }
+      if (body?.action === "read" || body?.action === "shelve" || body?.action === "shelve-read" || body?.action === "restore") {
+        if (!Array.isArray(body.ids) || body.ids.length > 500 || body.ids.some((id) => typeof id !== "string")) {
+          return json({ error: "Expected a list of briefing IDs." }, 400)
+        }
+        const entries = listPersonalUpdates()
+        const wanted = new Set(body.ids)
+        const ids = briefingsState(Infinity, entries).updates.flatMap((entry) => {
+          if (!wanted.has(entry.id)) return []
+          if (body.action === "read") return entry.read ? [] : [entry.id]
+          if (body.action === "restore") return entry.shelved ? [entry.id] : []
+          if (entry.shelved || needsBriefingInput(entry)) return []
+          return body.action !== "shelve-read" || entry.read ? [entry.id] : []
+        })
+        updatePersonalBriefingView(body.action === "shelve-read" ? "shelve" : body.action, ids, entries)
+        if (body.action === "read" && ids.length > 0) {
+          const changed = new Set(ids)
+          markPersonalSchedulesSeen(new Set(entries.filter((entry) => changed.has(entry.id)).map((entry) => entry.sessionId)))
+        }
+        return json({ ...briefingsState(500, entries), changedIds: ids })
       }
       if (body?.action !== "mark-seen") return json({ error: "Expected action: mark-seen" }, 400)
       markPersonalUpdatesSeen(typeof body.at === "number" && Number.isFinite(body.at) ? body.at : Date.now())

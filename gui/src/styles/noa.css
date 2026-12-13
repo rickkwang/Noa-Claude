@@ -2673,6 +2673,222 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 [data-reduce-motion="true"] .noa-personal-typing-label,
 [data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
+.noa-briefing-frame { --briefing-avatar-space: 0px; }
+.noa-briefing-frame:has(> [data-agent-avatar]:not(.invisible)) { --briefing-avatar-space: 46px; }
+.noa-briefing-scroll { padding-block-start: calc(18px + var(--briefing-avatar-space)); overflow-anchor: none; }
+/* Leave the top inset in place, but don't let the floating portrait overlap scrolled notices. */
+.noa-briefing-frame[data-scrolled] > [data-agent-avatar] { visibility: hidden; opacity: 0; }
+.noa-briefing-panel {
+  --briefing-inset: 16px;
+  --briefing-block-inset: 12px;
+  --briefing-radius: 12px;
+  --briefing-glyph-size: 17px;
+  --briefing-glyph-gap: 16px;
+  --briefing-copy-line: 18px;
+  --briefing-copy-gap: 2px;
+  --briefing-glyph-midpoint: calc((3 * var(--briefing-copy-line) + var(--briefing-copy-gap)) / 2);
+  --briefing-gutter: calc(var(--briefing-glyph-size) + var(--briefing-glyph-gap));
+  --briefing-disclosure-width: 13px;
+  --briefing-end-gap: 6px;
+  --briefing-end-inset: calc(var(--briefing-inset) + var(--briefing-disclosure-width) + var(--briefing-end-gap) + 1px);
+  width: 100%; max-width: 620px; margin-inline: auto; display: flex; flex-direction: column; gap: 12px;
+}
+.noa-briefing-section-label { display: flex; align-items: center; gap: var(--briefing-glyph-gap); margin: 0; padding-inline: calc(var(--briefing-inset) + 1px); line-height: 17px; font-size: var(--text-caption, 11px); font-weight: 500; color: var(--text-secondary); }
+.noa-briefing-capybara { flex: 0 0 var(--briefing-glyph-size); width: var(--briefing-glyph-size); height: var(--briefing-glyph-size); color: color-mix(in srgb, var(--text-secondary) 60%, var(--accent-color)); }
+.noa-briefing-fallback-toolbar { display: flex; justify-content: flex-end; }
+.noa-briefing-toolbar-action { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 6px; color: var(--text-tertiary); cursor: pointer; }
+.noa-briefing-toolbar-action:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: var(--fill-hover); }
+.noa-briefing-toolbar-action:disabled { opacity: .5; cursor: default; }
+.noa-briefing-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.noa-briefing-controls { padding-inline: 1px; }
+.noa-briefing-history:has(.noa-briefing-history-toggle) { margin-block-start: 6px; gap: 10px; }
+.noa-briefing-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-inline-start: -6px;
+  padding-inline: 6px;
+  border-radius: 6px;
+  color: var(--text-tertiary);
+  font-size: var(--text-caption, 11px);
+  line-height: 16px;
+  cursor: pointer;
+}
+.noa-briefing-history-toggle:is(:hover, :focus-visible) { background: var(--quiet-card-hover); color: var(--text-primary); }
+.noa-briefing-history-toggle:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+.noa-briefing-history-toggle[aria-expanded="true"] > svg { rotate: 180deg; }
+.noa-briefing-older {
+  --quiet-card-line: rgba(0, 0, 0, .08);
+  --briefing-glyph-midpoint: calc(var(--briefing-copy-line) + var(--briefing-copy-gap) / 2);
+  gap: 10px;
+}
+[data-theme="dark"] .noa-briefing-older { --quiet-card-line: rgba(255, 255, 255, .08); }
+.noa-briefing-older .noa-briefing-card-summary { -webkit-line-clamp: 1; }
+.noa-briefing-card {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--quiet-card-line);
+  border-radius: var(--briefing-radius);
+}
+.noa-briefing-card-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  padding: var(--briefing-block-inset) var(--briefing-inset);
+  text-align: left;
+}
+.noa-briefing-card:has(> :is(.noa-briefing-card-body, .noa-briefing-compact)) > .noa-briefing-card-header { padding-block-end: 4px; }
+.noa-briefing-card-copy { position: relative; display: flex; flex-direction: column; gap: var(--briefing-copy-gap); min-width: 0; padding-inline-start: var(--briefing-gutter); }
+.noa-briefing-card-title { display: flex; align-items: center; min-width: 0; font-size: var(--text-chat-sm, 13px); font-weight: 500; line-height: var(--briefing-copy-line); color: var(--text-primary); }
+.noa-briefing-glyph {
+  --briefing-glyph-wash: color-mix(in srgb, currentColor 34%, transparent);
+  position: absolute;
+  inset-inline-start: 0;
+  /* Expanded text can keep growing without pulling the glyph into the middle of the card. */
+  inset-block-start: var(--briefing-glyph-center, min(50%, var(--briefing-glyph-midpoint)));
+  translate: 0 -50%;
+  width: var(--briefing-glyph-size);
+  height: var(--briefing-glyph-size);
+  color: #7a527a;
+}
+.noa-briefing-card-header:has(+ .noa-briefing-card-body) { --briefing-glyph-center: calc(var(--briefing-copy-line) + 2px); }
+.noa-briefing-card-header:has(+ .noa-briefing-compact) { --briefing-glyph-center: calc(var(--briefing-copy-line) + 3.5px); }
+.noa-briefing-glyph::before, .noa-briefing-glyph::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.noa-briefing-glyph::before { background: var(--briefing-glyph-wash); mask: var(--briefing-glyph-wash-image) center / contain no-repeat; }
+.noa-briefing-glyph::after { background: currentColor; mask: var(--briefing-glyph-line-image) center / contain no-repeat; }
+.noa-briefing-glyph[data-kind="stack"] { color: #966047; }
+.noa-briefing-glyph[data-kind="coding"] { color: #466b91; }
+.noa-briefing-glyph[data-kind="routine"] { color: #876137; }
+[data-theme="dark"] .noa-briefing-glyph { color: #c8a8d2; }
+[data-theme="dark"] .noa-briefing-glyph[data-kind="stack"] { color: #d8a18a; }
+[data-theme="dark"] .noa-briefing-glyph[data-kind="coding"] { color: #a5c7e8; }
+[data-theme="dark"] .noa-briefing-glyph[data-kind="routine"] { color: #d8b583; }
+.noa-briefing-card-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-chat-sm, 13px);
+  line-height: var(--briefing-copy-line);
+  color: var(--text-secondary);
+}
+.noa-briefing-card-end { display: inline-flex; align-items: center; gap: var(--briefing-end-gap); line-height: 18px; color: var(--text-tertiary); font-size: var(--text-caption, 11px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.noa-briefing-card-end {
+  padding: 3px 6px;
+  margin: -3px -6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.noa-briefing-card-end:is(:hover, :focus-visible) { background: var(--quiet-card-hover); color: var(--text-primary); }
+button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+.noa-briefing-disclosure { flex: 0 0 var(--briefing-disclosure-width); width: var(--briefing-disclosure-width); line-height: 0; }
+.noa-briefing-align-end { margin-inline-end: calc(var(--briefing-disclosure-width) + var(--briefing-end-gap)); }
+.noa-briefing-group-action { margin-inline-end: var(--briefing-end-inset); }
+.noa-briefing-more { padding: 1px 5px; border-radius: 6px; background: var(--fill-hover); }
+.noa-briefing-card-body { padding: 0 var(--briefing-inset) var(--briefing-block-inset) calc(var(--briefing-inset) + var(--briefing-gutter)); font-size: var(--text-chat-sm, 13px); color: var(--text-primary); overflow-wrap: anywhere; }
+.noa-briefing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; padding: 0 var(--briefing-inset) var(--briefing-block-inset) calc(var(--briefing-inset) + var(--briefing-gutter)); }
+.noa-briefing-card-body > .noa-output-markdown {
+  --font-text-md-size: var(--text-chat-sm, 13px);
+  --font-text-md-line-height: var(--briefing-copy-line);
+  color: var(--text-secondary);
+}
+.noa-briefing-card-body > .noa-output-markdown :not(pre) > code {
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  background: none;
+}
+.noa-briefing-card-copy > .noa-briefing-inline-detail { padding: 0; }
+.noa-briefing-inline-detail > .noa-output-markdown > :first-child { margin-block-start: 0; }
+.noa-briefing-inline-detail > .noa-output-markdown > :last-child { margin-block-end: 0; }
+.noa-briefing-card-header:has(.noa-briefing-inline-detail) { padding-block-end: 6px; }
+.noa-briefing-detail-actions { gap: 4px 14px; }
+.noa-briefing-detail-actions > button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding-inline: 6px;
+  margin-inline-end: -6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-caption, 11px);
+  line-height: 16px;
+  cursor: pointer;
+}
+.noa-briefing-detail-actions > button:not(:last-child) { margin-inline-start: -6px; }
+.noa-briefing-detail-actions > .noa-briefing-align-end { margin-inline-end: calc(var(--briefing-disclosure-width) + var(--briefing-end-gap) - 6px); }
+.noa-briefing-detail-actions > button:is(:hover, :focus-visible):not(:disabled) { background: var(--quiet-card-hover); color: var(--text-primary); }
+.noa-briefing-detail-actions > button:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+.noa-briefing-detail-actions > button:disabled { opacity: .5; cursor: default; }
+.noa-briefing-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 0 var(--briefing-inset) var(--briefing-block-inset) calc(var(--briefing-inset) + var(--briefing-gutter));
+}
+.noa-briefing-compact > :is(.noa-briefing-card-body, .noa-briefing-actions) { padding: 0; min-width: 0; }
+.noa-briefing-compact > .noa-briefing-actions { flex: 0 1 auto; gap: 6px; }
+.noa-briefing-compact .noa-output-markdown > p {
+  margin-block: 0;
+}
+.noa-briefing-choice { border: 1px solid var(--border-default); border-radius: 7px; padding: 4px 8px; font-size: var(--text-caption, 11px); cursor: pointer; color: var(--text-primary); }
+.noa-briefing-choice:hover { background: var(--fill-hover); }
+.noa-briefing-choice:disabled { opacity: .55; cursor: default; }
+.noa-briefing-compact .noa-briefing-choice {
+  min-height: 24px;
+  padding: 3px 10px;
+  border-color: transparent;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  font-weight: 500;
+  line-height: 16px;
+}
+.noa-briefing-compact .noa-briefing-choice:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
+.noa-briefing-compact .noa-briefing-choice:active:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 16%, transparent); }
+.noa-briefing-compact .noa-briefing-choice:focus-visible { outline: 2px solid var(--accent-color); outline-offset: 1px; }
+@media (forced-colors: active) {
+  .noa-briefing-compact .noa-briefing-choice { border-color: ButtonText; }
+}
+.noa-briefing-stack { --briefing-stack-depth: 4px; position: relative; isolation: isolate; padding-bottom: var(--briefing-stack-depth); }
+/* Only draw the exposed lip so the rear outline never shows through the transparent front card. */
+.noa-briefing-stack::before { content: ""; position: absolute; z-index: -1; inset: 7px 5px 0; border-radius: var(--briefing-radius); border: 1px solid var(--quiet-card-line); clip-path: inset(calc(100% - var(--briefing-stack-depth)) 0 0); }
+.noa-briefing-group { display: flex; flex-direction: column; gap: 5px; }
+.noa-briefing-group-content { display: flex; flex-direction: column; gap: 2px; margin-inline-start: calc(var(--briefing-inset) + 7px); padding-inline-start: calc(var(--briefing-gutter) - 7px); }
+.noa-briefing-card.noa-briefing-nested { --briefing-gutter: 0px; background: none; border-color: transparent; border-radius: 8px; }
+.noa-briefing-nested :is(.noa-briefing-card-header, .noa-briefing-card-body, .noa-briefing-actions) { padding-inline-start: 0; }
+.noa-briefing-nested .noa-briefing-card-header { padding-block: 6px; }
+.noa-briefing-nested .noa-briefing-card-summary { -webkit-line-clamp: 1; }
+.noa-briefing-nested::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(-7px - var(--briefing-glyph-gap));
+  inset-block-start: 3px;
+  inline-size: 9px;
+  block-size: 12px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+  border-block-end: 1px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+  border-end-start-radius: 6px;
+  pointer-events: none;
+}
+.noa-briefing-card-header[data-unread] .noa-briefing-card-summary { color: var(--text-primary); }
+@media (max-width: 600px) {
+  .noa-briefing-panel { --briefing-inset: 12px; --briefing-block-inset: 10px; --briefing-end-gap: 4px; }
+  .noa-briefing-card-header { gap: 8px; }
+}
+
+@media (forced-colors: active) {
+  .noa-briefing-card:not(.noa-briefing-nested) { border-color: CanvasText; }
+}
+
 /* Actions show beside the message on hover instead of taking a row under it. */
 [data-personal-chat] .group\/message { position: relative; anchor-scope: --personal-bubble; }
 [data-personal-chat] .noa-user-message-bubble { anchor-name: --personal-bubble; }
@@ -3517,15 +3733,17 @@ input[type="number"]::-webkit-inner-spin-button {
 
 /* Personal start page cards: neutral ink at fixed tiers, filled with the page color. Each row sits in a padded cell,
    so its highlight is a rounded block clear of the dividers. */
+:is(.noa-start-card, .noa-briefing-panel) { --quiet-card-line: rgba(0, 0, 0, .12); --quiet-card-hover: rgba(0, 0, 0, .05); }
+[data-theme="dark"] :is(.noa-start-card, .noa-briefing-panel) { --quiet-card-line: rgba(255, 255, 255, .12); --quiet-card-hover: rgba(255, 255, 255, .075); }
 .noa-start-card {
-  --start-ink: rgba(0, 0, 0, .9); --start-detail: rgba(0, 0, 0, .6); --start-line: rgba(0, 0, 0, .08); --start-hover: rgba(0, 0, 0, .05);
-  width: 320px; max-width: 100%; border: 1px solid var(--start-line); border-radius: 12px; color: var(--start-ink); font-size: var(--text-body); line-height: 20px;
+  --start-ink: rgba(0, 0, 0, .9); --start-detail: rgba(0, 0, 0, .6); --start-divider: rgba(0, 0, 0, .08);
+  width: 320px; max-width: 100%; border: 1px solid var(--quiet-card-line); border-radius: 12px; color: var(--start-ink); font-size: var(--text-body); line-height: 20px;
 }
-[data-theme="dark"] .noa-start-card { --start-ink: rgba(255, 255, 255, .93); --start-detail: rgba(255, 255, 255, .57); --start-line: rgba(255, 255, 255, .08); --start-hover: rgba(255, 255, 255, .075); }
+[data-theme="dark"] .noa-start-card { --start-ink: rgba(255, 255, 255, .93); --start-detail: rgba(255, 255, 255, .57); --start-divider: rgba(255, 255, 255, .08); }
 .noa-start-card > div { padding: 4px; }
-.noa-start-card > div + div { border-top: 1px solid var(--start-line); }
+.noa-start-card > div + div { border-top: 1px solid var(--start-divider); }
 .noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px; text-align: start; cursor: pointer; }
-.noa-start-card button:is(:hover, :focus-visible) { background: var(--start-hover); }
+.noa-start-card button:is(:hover, :focus-visible) { background: var(--quiet-card-hover); }
 .noa-start-card-detail { color: var(--start-detail); }
 
 /* Split view: drop overlay, focus dimming, pane drag grip, and resize handles. */
@@ -4441,7 +4659,11 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
     scroll-padding-top: var(--main-top);
   }
   & .h-11[aria-hidden] + div .noa-agent-scroll { padding-top: var(--classic-band, 44px); }
-  & [data-personal-briefings-page] .overflow-y-auto { padding-top: calc(var(--main-top) + 8px); }
+  & .noa-briefing-scroll { padding-top: calc(var(--main-top) + 8px); }
+  & .noa-briefing-frame:has(> [data-agent-avatar]:not(.invisible)) > .noa-briefing-scroll { padding-top: calc(var(--main-top) + 26px); }
+  & .noa-briefing-panel { --briefing-radius: 0px; --quiet-card-line: var(--divider-subtle); --quiet-card-hover: var(--fill-hover); }
+  & .noa-briefing-older { --quiet-card-line: var(--divider-subtle); }
+  & .noa-briefing-compact .noa-briefing-choice { border-color: var(--divider-subtle); border-radius: 0; }
   & [data-personal-briefings-page] [data-agent-avatar] { translate: 0 var(--classic-band, 44px); }
   & .noa-app-shell [data-customize-page] { top: 0; border-top-width: 0; }
   & .noa-app-shell[data-customize-open] [data-titlebar] { background: transparent; pointer-events: none; & button { pointer-events: auto; } }
