@@ -1,7 +1,4 @@
-// Leaf module: imports only envUtils so both the request path
-// (services/api/claude.ts) and the doctor diagnostic (utils/promptCache1h.ts)
-// can read the 1h-TTL opt-in without pulling in the
-// claude.ts <-> claudeAiLimits.ts import cycle.
+import { getAPIProvider, isThirdPartyModelProvider } from './model/providers.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { getInitialSettings } from './settings/settings.js'
 
@@ -28,12 +25,6 @@ export const PROMPT_CACHE_1H_DEFAULT_SOURCES = [
 /**
  * Local opt-in for the 1-hour prompt-cache TTL.
  *
- * The allowlist `should1hCacheTTL` reads is a GrowthBook config, and GrowthBook
- * is hard-disabled in this fork (both override paths are additionally
- * `USER_TYPE === 'ant'`-gated), so off Bedrock the 1h TTL could not fire at
- * all. This makes the lever reachable without reintroducing a remote-config
- * dependency.
- *
  * **Off by default; whether it pays depends on the user's rhythm.** A 1h cache
  * write bills at 2x input against 1.25x for the 5-minute entry, so switching
  * every write to the long TTL only pays when more than 60% of a session's
@@ -48,10 +39,7 @@ export const PROMPT_CACHE_1H_DEFAULT_SOURCES = [
  * PROMPT_CACHE_1H_DEFAULT_SOURCES}, `0`/`false`/`off` → hard off, outranking
  * `ENABLE_PROMPT_CACHING_1H_BEDROCK`), or a comma-separated query-source
  * pattern list for finer control (`repl_main_thread*,agent:*`; a trailing `*`
- * is a prefix match, matching the GrowthBook config's shape).
- *
- * @returns the patterns to match against, or undefined when unset (callers
- * then fall through to the existing eligibility + allowlist path).
+ * is a prefix match).
  */
 export function getPromptCache1hEnvAllowlist(): string[] | undefined {
   const raw =
@@ -96,7 +84,7 @@ const MAIN_CONVERSATION_SOURCES = [
 /**
  * `promptCacheTtl` / `subagentPromptCacheTtl` settings, consulted only when
  * the env opt-in is unset. Main-conversation sources use the former, every
- * other source the latter. undefined = unset (fall through to automatic).
+ * other source the latter. undefined = unset.
  */
 export function getPromptCacheTtlSetting(
   querySource: string | undefined,
@@ -106,4 +94,37 @@ export function getPromptCacheTtlSetting(
   return matchAllowlist(querySource, MAIN_CONVERSATION_SOURCES)
     ? settings.promptCacheTtl
     : settings.subagentPromptCacheTtl
+}
+
+export function getPromptCache1hPolicy(querySource?: string) {
+  if (isThirdPartyModelProvider()) {
+    return { enabled: false, reason: 'third_party_endpoint' }
+  }
+  const patterns = getPromptCache1hEnvAllowlist()
+  if (patterns !== undefined) {
+    if (!patterns.length) return { enabled: false, reason: 'disabled_env' }
+    if (querySource === undefined) {
+      return { enabled: false, reason: 'missing_query_source' }
+    }
+    const enabled = matchAllowlist(querySource, patterns)
+    return { enabled, reason: enabled ? 'enabled_env' : 'allowlist_miss' }
+  }
+
+  const ttl = getPromptCacheTtlSetting(querySource)
+  if (ttl !== undefined) {
+    const enabled = ttl === '1h'
+    return { enabled, reason: enabled ? 'enabled_setting' : 'disabled_setting' }
+  }
+
+  if (
+    getAPIProvider() === 'bedrock' &&
+    isEnvTruthy(process.env.ENABLE_PROMPT_CACHING_1H_BEDROCK)
+  ) {
+    return { enabled: true, reason: 'enabled_bedrock_env' }
+  }
+  return { enabled: false, reason: 'default' }
+}
+
+export function should1hCacheTTL(querySource?: string): boolean {
+  return getPromptCache1hPolicy(querySource).enabled
 }

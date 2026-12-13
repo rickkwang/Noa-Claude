@@ -51,6 +51,7 @@ export function logAPIError({
 }
 
 export function logAPISuccessAndDuration({
+  enablePromptCaching,
   start,
   startIncludingRetries,
   usage,
@@ -59,6 +60,7 @@ export function logAPISuccessAndDuration({
   start: number
   startIncludingRetries: number
   usage: NonNullableUsage
+  enablePromptCaching: boolean
   querySource: string
 }): void {
   const now = Date.now()
@@ -66,14 +68,13 @@ export function logAPISuccessAndDuration({
 
   setLastApiCompletionTimestamp(now)
   if (querySource?.startsWith('repl_main_thread')) {
-    setLastMainThreadCacheState({
-      completedAt: now,
-      querySource,
-      promptTokens:
-        usage.input_tokens +
-        (usage.cache_read_input_tokens ?? 0) +
-        (usage.cache_creation_input_tokens ?? 0),
-    })
+    const cachedTokens =
+      (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+    setLastMainThreadCacheState(
+      enablePromptCaching && cachedTokens > 0
+        ? { completedAt: now, querySource, promptTokens: usage.input_tokens + cachedTokens }
+        : null,
+    )
   }
 
   const teleportInfo = getTeleportedSessionInfo()

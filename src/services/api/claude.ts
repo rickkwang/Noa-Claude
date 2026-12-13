@@ -25,7 +25,6 @@ import { randomUUID } from 'crypto'
 import {
   getAPIProvider,
   isDirectFirstParty,
-  isFirstPartyAnthropicBaseUrl,
   isThirdPartyModelProvider,
 } from 'src/utils/model/providers.js'
 import {
@@ -77,11 +76,8 @@ import { getInitialSettings } from '../../utils/settings/settings.js'
 import { createMessageThreadRequest } from './messageThreads.js'
 import { errorMessage } from '../../utils/errors.js'
 import { computeFingerprintFromMessages } from '../../utils/fingerprint.js'
-import {
-  getPromptCache1hEnvAllowlist,
-  getPromptCacheTtlSetting,
-  matchAllowlist,
-} from '../../utils/promptCache1hEnv.js'
+import { getPromptCachingEnabled } from '../../utils/promptCache1h.js'
+import { should1hCacheTTL } from '../../utils/promptCache1hEnv.js'
 import { captureAPIRequest, logError } from '../../utils/log.js'
 import {
   createAssistantAPIErrorMessage,
@@ -94,11 +90,8 @@ import {
   stripToolReferenceBlocksFromUserMessage,
 } from '../../utils/messages.js'
 import {
-  getDefaultOpusModel,
-  getDefaultSonnetModel,
   getSmallFastModel,
   isNonCustomOpusModel,
-  isSameModel,
 } from '../../utils/model/model.js'
 import {
   asSystemPrompt,
@@ -126,14 +119,10 @@ import {
 import {
   getAfkModeHeaderLatched,
   getFastModeHeaderLatched,
-  getPromptCache1hAllowlist,
-  getPromptCache1hEligible,
   getSessionId,
   setAfkModeHeaderLatched,
   setFastModeHeaderLatched,
   setLastMainRequestId,
-  setPromptCache1hAllowlist,
-  setPromptCache1hEligible,
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
@@ -464,31 +453,6 @@ export function getExtraBodyParams(
   return result
 }
 
-export function getPromptCachingEnabled(model: string): boolean {
-  // Global disable takes precedence
-  if (isEnvTruthy(process.env.DISABLE_PROMPT_CACHING)) return false
-
-  if (
-    isEnvTruthy(process.env.DISABLE_PROMPT_CACHING_HAIKU) &&
-    isSameModel(model, getSmallFastModel())
-  ) {
-    return false
-  }
-  if (
-    isEnvTruthy(process.env.DISABLE_PROMPT_CACHING_SONNET) &&
-    isSameModel(model, getDefaultSonnetModel())
-  ) {
-    return false
-  }
-  if (
-    isEnvTruthy(process.env.DISABLE_PROMPT_CACHING_OPUS) &&
-    isSameModel(model, getDefaultOpusModel())
-  ) {
-    return false
-  }
-  return true
-}
-
 export function getCacheControl({
   scope,
   querySource,
@@ -505,87 +469,6 @@ export function getCacheControl({
     ...(should1hCacheTTL(querySource) && { ttl: '1h' }),
     ...(scope === 'global' && { scope }),
   }
-}
-
-/**
- * Determines if 1h TTL should be used for prompt caching.
- *
- * Applied when either:
- * 0. NOA_CLAUDE_PROMPT_CACHE_1H opts in locally (see
- *    getPromptCache1hEnvAllowlist — this is the only path that can fire off
- *    Bedrock in this fork, and it is off by default because a 1h write bills
- *    at 2x against the 5-minute entry's 1.25x), or
- * 1. User is eligible (ant or subscriber within rate limits), AND
- * 2. The query source matches a pattern in the GrowthBook allowlist
- *
- * GrowthBook config shape: { allowlist: string[] }
- * Patterns support trailing '*' for prefix matching.
- * Examples:
- * - { allowlist: ["repl_main_thread*", "sdk"] } — main thread + SDK only
- * - { allowlist: ["repl_main_thread*", "sdk", "agent:*"] } — also subagents
- * - { allowlist: ["*"] } — all sources
- *
- * The allowlist is cached in STATE for session stability — prevents mixed
- * TTLs when GrowthBook's disk cache updates mid-request.
- */
-export function should1hCacheTTL(querySource?: QuerySource): boolean {
-  // Local opt-in first: it is the more direct statement, so an explicit `off`
-  // can turn the Bedrock env var back off. The GrowthBook allowlist consulted
-  // below is unreachable in this fork (GrowthBook hard-disabled, both override
-  // paths ant-only), so without this branch the 1h TTL never fires off Bedrock.
-  const envAllowlist = getPromptCache1hEnvAllowlist()
-  if (envAllowlist !== undefined) {
-    // Anthropic-compatible third parties (Kimi, MiniMax, …) share the
-    // firstParty provider but not its cache pricing or `ttl` support, and the
-    // opt-in lives in global settings that follow every provider profile.
-    if (getAPIProvider() === 'firstParty' && !isFirstPartyAnthropicBaseUrl()) {
-      return false
-    }
-    return (
-      querySource !== undefined && matchAllowlist(querySource, envAllowlist)
-    )
-  }
-
-  const ttlSetting = getPromptCacheTtlSetting(querySource)
-  if (ttlSetting !== undefined) {
-    return (
-      ttlSetting === '1h' &&
-      !(getAPIProvider() === 'firstParty' && !isFirstPartyAnthropicBaseUrl())
-    )
-  }
-
-  // 3P Bedrock users get 1h TTL when opted in via env var — they manage their own billing
-  // No GrowthBook gating needed since 3P users don't have GrowthBook configured
-  if (
-    getAPIProvider() === 'bedrock' &&
-    isEnvTruthy(process.env.ENABLE_PROMPT_CACHING_1H_BEDROCK)
-  ) {
-    return true
-  }
-
-  // Latch eligibility in bootstrap state for session stability — prevents
-  // mid-session overage flips from changing the cache_control TTL, which
-  // would bust the server-side prompt cache (~20K tokens per flip).
-  let userEligible = getPromptCache1hEligible()
-  if (userEligible === null) {
-    userEligible =
-      (isClaudeAISubscriber() && !currentLimits.isUsingOverage)
-    setPromptCache1hEligible(userEligible)
-  }
-  if (!userEligible) return false
-
-  // Cache allowlist in bootstrap state for session stability — prevents mixed
-  // TTLs when GrowthBook's disk cache updates mid-request
-  let allowlist = getPromptCache1hAllowlist()
-  if (allowlist === null) {
-    const config = ({} as {
-      allowlist?: string[]
-    })
-    allowlist = config.allowlist ?? []
-    setPromptCache1hAllowlist(allowlist)
-  }
-
-  return querySource !== undefined && matchAllowlist(querySource, allowlist)
 }
 
 /**
@@ -1899,10 +1782,7 @@ async function* queryModelAttempt(
         // Generate and track client request ID so timeouts (which return no
         // server request ID) can still be correlated with server logs.
         // First-party only — 3P providers don't log it (inc-4029 class).
-        clientRequestId =
-          getAPIProvider() === 'firstParty' && isFirstPartyAnthropicBaseUrl()
-            ? randomUUID()
-            : undefined
+        clientRequestId = isDirectFirstParty() ? randomUUID() : undefined
 
         // Use raw stream instead of BetaMessageStream to avoid O(n²) partial JSON parsing
         // BetaMessageStream calls partialParse() on every input_json_delta, which we don't need
@@ -2819,6 +2699,7 @@ async function* queryModelAttempt(
   }
 
   logAPISuccessAndDuration({
+    enablePromptCaching,
     start,
     startIncludingRetries,
     usage,

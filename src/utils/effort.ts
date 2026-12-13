@@ -2,7 +2,11 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { getInitialSettings, getSettingsForSource } from './settings/settings.js'
 import { getEnabledSettingSources } from './settings/constants.js'
-import { getAPIProvider, isFirstPartyAnthropicBaseUrl } from './model/providers.js'
+import {
+  getAPIProvider,
+  isFirstPartyAnthropicBaseUrl,
+  isThirdPartyAnthropicCompatibleProvider,
+} from './model/providers.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import {
   DEEPSEEK_EFFORT_LEVELS,
@@ -179,7 +183,7 @@ function getGptResponsesEffort(
  * no profile declaration to read.
  */
 function getAnthropicEndpointEffortLevels(): EffortLevel[] | undefined {
-  if (getAPIProvider() !== 'firstParty' || isFirstPartyAnthropicBaseUrl()) {
+  if (!isThirdPartyAnthropicCompatibleProvider()) {
     return undefined
   }
   let host: string

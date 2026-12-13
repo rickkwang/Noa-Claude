@@ -28,6 +28,7 @@ import type { Message } from '../types/message.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
 import {
   cloudProviderSupportsEagerInputStreaming,
+  modelEnforcesThinkingPrefixBinding,
   modelSupportsStructuredOutputs,
   shouldUseGlobalCacheScope,
 } from './betas.js'
@@ -35,10 +36,11 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
 import { createUserMessage, wrapInSystemReminder } from './messages.js'
+import { isDirectFirstParty } from './model/providers.js'
 import {
-  getAPIProvider,
-  isFirstPartyAnthropicBaseUrl,
-} from './model/providers.js'
+  SCHEDULE_WAKEUP_TOOL_NAME,
+  wakeupCacheWindow,
+} from '../tools/ScheduleWakeupTool/prompt.js'
 import {
   getFileReadIgnorePatterns,
   normalizePatternsToPath,
@@ -224,9 +226,7 @@ export async function toolToAPISchema(
   const eagerInputStreaming =
     !isEnvDefinedFalsy(fgtsOverride) &&
     (isEnvTruthy(fgtsOverride) ||
-      (getAPIProvider() === 'firstParty' &&
-        isFirstPartyAnthropicBaseUrl() &&
-        (true)) ||
+      isDirectFirstParty() ||
       (options.model !== undefined &&
         cloudProviderSupportsEagerInputStreaming(options.model)))
   const cacheKey =
@@ -235,7 +235,12 @@ export async function toolToAPISchema(
       : tool.name) +
     leanSuffix +
     (supportsStructuredOutputs ? ':X' : '') +
-    (eagerInputStreaming ? ':E' : '')
+    (eagerInputStreaming ? ':E' : '') +
+    // A TTL change must not rewrite tools bound to previously sent thinking.
+    (tool.name === SCHEDULE_WAKEUP_TOOL_NAME &&
+    !(options.model && modelEnforcesThinkingPrefixBinding(options.model))
+      ? `:${wakeupCacheWindow(options.model)}`
+      : '')
   const cache = getToolSchemaCache()
   const cacheGeneration = getToolSchemaCacheGeneration()
   let base = cache.get(cacheKey)

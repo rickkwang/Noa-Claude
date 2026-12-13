@@ -578,8 +578,7 @@ function buildFetch(
   const inner = fetchOverride ?? globalThis.fetch
   // Only send to the first-party API — Bedrock/Vertex/Foundry don't log it
   // and unknown headers risk rejection by strict proxies (inc-4029 class).
-  const injectClientRequestId =
-    getAPIProvider() === 'firstParty' && isFirstPartyAnthropicBaseUrl()
+  const injectClientRequestId = isDirectFirstParty()
   // Bun's native HTTP client prints "Decompression error: …" straight to fd 2
   // when a compressed body is truncated or corrupt (flaky third-party
   // endpoints, capture proxies that keep Content-Encoding after decoding).

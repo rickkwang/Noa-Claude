@@ -205,14 +205,10 @@ export async function getDoctorDiagnostic(): Promise<DiagnosticInfo> {
   const warnings = await detectConfigurationIssues(installationType)
   const promptCacheDiag = getPromptCache1hDiagnostic(getQuerySourceForREPL())
 
-  // Note: allowlist-driven warnings are intentionally suppressed here: the
-  // 1h-cache allowlist is a feature gate end users can't change, so surfacing
-  // it only produces actionless noise.
-
   if (promptCacheDiag.reason === 'prompt_caching_disabled') {
     warnings.push({
       issue:
-        'Prompt cache 1h is disabled by environment/model switch; requests will fall back to 5m TTL',
+        'Prompt caching is disabled for the current model by an environment variable.',
       fix: 'Unset DISABLE_PROMPT_CACHING* environment variables if this is unintended.',
     })
   }

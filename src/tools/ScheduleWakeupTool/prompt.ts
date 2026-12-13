@@ -1,4 +1,6 @@
-import { should1hCacheTTL } from '../../services/api/claude.js'
+import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
+import { getPromptCache1hDiagnostic } from '../../utils/promptCache1h.js'
+import { getQuerySourceForREPL } from '../../utils/promptCategory.js'
 
 export const SCHEDULE_WAKEUP_TOOL_NAME = 'ScheduleWakeup'
 
@@ -38,12 +40,25 @@ Match the delay to what you're actually waiting for:
 
 Don't think in cache windows — think about what you're actually waiting for.`
 
+const DELAY_GENERIC = `## Picking delaySeconds
+
+Match the delay to how fast the external state changes. Use 1200s–1800s for idle checks. The runtime clamps delays to [60, 3600].`
+
 const REASON = `## The reason field
 
 One short sentence on what you chose and why. It is shown back to the user. "watching CI run" beats "waiting." The user reads this to understand what you're doing without having to predict your cadence in advance — make it specific.`
 
-export function buildScheduleWakeupPrompt(): string {
-  const oneHour =
-    should1hCacheTTL('repl_main_thread') && should1hCacheTTL('sdk')
-  return `${INTRO}\n\n${oneHour ? DELAY_1H : DELAY_5M}\n\n${REASON}\n`
+export function wakeupCacheWindow(model?: string) {
+  const source = getIsNonInteractiveSession() ? 'sdk' : getQuerySourceForREPL()
+  const policy = getPromptCache1hDiagnostic(source, model)
+  if (policy.reason === 'third_party_endpoint' || policy.reason === 'prompt_caching_disabled') {
+    return 'unknown'
+  }
+  return policy.enabled ? '1h' : '5m'
+}
+
+export function buildScheduleWakeupPrompt(model?: string): string {
+  const window = wakeupCacheWindow(model)
+  const delay = window === '1h' ? DELAY_1H : window === '5m' ? DELAY_5M : DELAY_GENERIC
+  return `${INTRO}\n\n${delay}\n\n${REASON}\n`
 }

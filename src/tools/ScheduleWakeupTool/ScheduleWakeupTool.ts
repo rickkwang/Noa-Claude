@@ -83,8 +83,8 @@ export const ScheduleWakeupTool = buildTool({
   async description() {
     return SCHEDULE_WAKEUP_DESCRIPTION
   },
-  async prompt() {
-    return buildScheduleWakeupPrompt()
+  async prompt({ model }) {
+    return buildScheduleWakeupPrompt(model)
   },
   async validateInput(input): Promise<ValidationResult> {
     if (input.stop === true) return { result: true }

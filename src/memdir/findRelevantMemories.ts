@@ -2,10 +2,7 @@
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { getDefaultSonnetModel } from '../utils/model/model.js'
-import {
-  getAPIProvider,
-  isThirdPartyAnthropicCompatibleProvider,
-} from '../utils/model/providers.js'
+import { isDirectFirstParty } from '../utils/model/providers.js'
 import { modelSupportsStructuredOutputs } from '../utils/betas.js'
 import { sideQuery } from '../utils/sideQuery.js'
 import { jsonParse } from '../utils/slowOperations.js'
@@ -73,10 +70,7 @@ export function resolveMemorySelectorModel(
   if (process.env.ANTHROPIC_DEFAULT_SONNET_MODEL) {
     return getDefaultSonnetModel()
   }
-  if (
-    getAPIProvider() === 'firstParty' &&
-    !isThirdPartyAnthropicCompatibleProvider()
-  ) {
+  if (isDirectFirstParty()) {
     return getDefaultSonnetModel()
   }
   return sessionModel || getDefaultSonnetModel()
