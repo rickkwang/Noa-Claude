@@ -1525,7 +1525,7 @@ function PersonalMessageGroup({
         <div data-bubble-references="" className="noa-bubble-references">
           {references.map((chip) => (
             <span key={chip.label} className="noa-bubble-ref-chip">
-              <span aria-hidden="true">{chip.glyph}</span>
+              <span aria-hidden="true" className="noa-bubble-ref-glyph">{chip.glyph}</span>
               <span>{chip.label}</span>
             </span>
           ))}
