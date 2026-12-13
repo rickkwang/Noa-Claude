@@ -51,13 +51,12 @@ function logOperation(operation: QueueOperation, content?: string): void {
 // Within the same priority, commands are processed FIFO.
 // ============================================================================
 
-const commandQueue: QueuedCommand[] = []
-/** Frozen snapshot — recreated on every mutation for useSyncExternalStore. */
-let snapshot: readonly QueuedCommand[] = Object.freeze([])
+let commandQueue: QueuedCommand[] = []
+let snapshot: readonly QueuedCommand[] | undefined
 const queueChanged = createSignal()
 
 function notifySubscribers(): void {
-  snapshot = Object.freeze([...commandQueue])
+  snapshot = undefined
   queueChanged.emit()
 }
 
@@ -77,7 +76,7 @@ export const subscribeToCommandQueue = queueChanged.subscribe
  * Returns a frozen array that only changes reference on mutation.
  */
 export function getCommandQueueSnapshot(): readonly QueuedCommand[] {
-  return snapshot
+  return (snapshot ??= Object.freeze([...commandQueue]))
 }
 
 // ============================================================================
@@ -115,17 +114,6 @@ export function getMainThreadQueueLength(): number {
  */
 export function hasCommandsInQueue(): boolean {
   return commandQueue.length > 0
-}
-
-/**
- * Trigger a re-check by notifying subscribers.
- * Use after async processing completes to ensure remaining commands
- * are picked up by useSyncExternalStore consumers.
- */
-export function recheckCommandQueue(): void {
-  if (commandQueue.length > 0) {
-    notifySubscribers()
-  }
 }
 
 // ============================================================================
@@ -248,8 +236,7 @@ export function dequeueAllMatching(
   if (matched.length === 0) {
     return []
   }
-  commandQueue.length = 0
-  commandQueue.push(...remaining)
+  commandQueue = remaining
   notifySubscribers()
   for (const _cmd of matched) {
     logOperation('dequeue')
@@ -287,14 +274,10 @@ export function remove(commandsToRemove: QueuedCommand[]): void {
     return
   }
 
-  const before = commandQueue.length
-  for (let i = commandQueue.length - 1; i >= 0; i--) {
-    if (commandsToRemove.includes(commandQueue[i]!)) {
-      commandQueue.splice(i, 1)
-    }
-  }
-
-  if (commandQueue.length !== before) {
+  const targets = new Set(commandsToRemove)
+  const remaining = commandQueue.filter(cmd => !targets.has(cmd))
+  if (remaining.length !== commandQueue.length) {
+    commandQueue = remaining
     notifySubscribers()
   }
 
@@ -311,13 +294,16 @@ export function removeByFilter(
   predicate: (cmd: QueuedCommand) => boolean,
 ): QueuedCommand[] {
   const removed: QueuedCommand[] = []
+  const remaining: QueuedCommand[] = []
   for (let i = commandQueue.length - 1; i >= 0; i--) {
-    if (predicate(commandQueue[i]!)) {
-      removed.unshift(commandQueue.splice(i, 1)[0]!)
-    }
+    const cmd = commandQueue[i]!
+    if (predicate(cmd)) removed.push(cmd)
+    else remaining.push(cmd)
   }
 
   if (removed.length > 0) {
+    commandQueue = remaining.reverse()
+    removed.reverse()
     notifySubscribers()
     for (const _cmd of removed) {
       logOperation('remove')
@@ -350,9 +336,7 @@ export function clearCommandQueue(): void {
   if (commandQueue.length === 0) {
     return
   }
-  for (let i = commandQueue.length - 1; i >= 0; i--) {
-    if (!commandQueue[i]!.backgroundReply) commandQueue.splice(i, 1)
-  }
+  commandQueue = commandQueue.filter(cmd => cmd.backgroundReply)
   notifySubscribers()
 }
 
@@ -506,8 +490,7 @@ export function popAllEditable(
   }
 
   // Replace queue contents with only the non-editable commands
-  commandQueue.length = 0
-  commandQueue.push(...nonEditable)
+  commandQueue = nonEditable
   notifySubscribers()
 
   return { text: newInput, cursorOffset, images }

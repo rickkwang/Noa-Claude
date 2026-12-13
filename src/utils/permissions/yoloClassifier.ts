@@ -12,7 +12,6 @@ import {
   getCachedClaudeMdContent,
   getSessionId,
   recordAutoModeClassifierCall,
-  setLastClassifierRequests,
 } from '../../bootstrap/state.js'
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import { getCacheControl } from '../../services/api/claude.js'
@@ -1414,7 +1413,6 @@ async function classifyYoloActionXml(
   let stage1DurationMs: number | undefined
   let stage1RequestId: string | undefined
   let stage1MsgId: string | undefined
-  let stage1Opts: Parameters<typeof sideQuery>[0] | undefined
   let stage1ParseFailure = false
   // Stage 1 produced no verdict because the API safeguard refused it, not
   // because the answer was malformed. Read again after stage 2 to decide
@@ -1454,7 +1452,7 @@ async function classifyYoloActionXml(
       ]
       // In fast-only mode, relax max_tokens and drop stop_sequences so the
       // response can carry a <reason> tag (system prompt already asks for it).
-      stage1Opts = {
+      const stage1Opts: Parameters<typeof sideQuery>[0] = {
         model,
         max_tokens: (mode === 'fast' ? 256 : 64) + thinkingPadding,
         system: systemBlocks,
@@ -1509,7 +1507,6 @@ async function classifyYoloActionXml(
       }
 
       void maybeDumpAutoMode(stage1Opts, stage1Raw, stage1Start, 'stage1')
-      setLastClassifierRequests([stage1Opts])
 
       // If stage 1 says allow, return immediately (fast path)
       if (stage1Block === false) {
@@ -1635,9 +1632,6 @@ async function classifyYoloActionXml(
       : stage2Usage
 
     void maybeDumpAutoMode(stage2Opts, stage2Raw, stage2Start, 'stage2')
-    setLastClassifierRequests(
-      stage1Opts ? [stage1Opts, stage2Opts] : [stage2Opts],
-    )
 
     if (stage2Block === null) {
       const stage2FailureMode = classifyFailureKind(stage2Raw)

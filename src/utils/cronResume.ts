@@ -70,12 +70,14 @@ export function stopSessionCronTasks(
   ids: string[],
   setMessages: (update: (messages: Message[]) => Message[]) => void,
 ): Message[] | undefined {
-  const tasks = getSessionCronTasks().filter(task => ids.includes(task.id))
+  const requested = new Set(ids)
+  const tasks = getSessionCronTasks().filter(task => requested.has(task.id))
   if (!tasks.length) return
   const stoppedIds = tasks.map(task => task.id)
+  const stopped = new Set(stoppedIds)
   const stoppedLoopAt = tasks.some(task => task.kind === 'loop') ? Date.now() : undefined
   removeSessionCronTasks(stoppedIds)
-  removeByFilter(command => command.scheduledTaskId !== undefined && stoppedIds.includes(command.scheduledTaskId))
+  removeByFilter(command => command.scheduledTaskId !== undefined && stopped.has(command.scheduledTaskId))
   let updated: Message[] | undefined
   setMessages(messages => {
     const carry = createSessionCronCarry(messages, stoppedIds, stoppedLoopAt)!

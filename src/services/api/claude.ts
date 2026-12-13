@@ -78,7 +78,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { computeFingerprintFromMessages } from '../../utils/fingerprint.js'
 import { getPromptCachingEnabled } from '../../utils/promptCache1h.js'
 import { should1hCacheTTL } from '../../utils/promptCache1hEnv.js'
-import { captureAPIRequest, logError } from '../../utils/log.js'
+import { logError } from '../../utils/log.js'
 import {
   createAssistantAPIErrorMessage,
   createUserMessage,
@@ -882,7 +882,6 @@ export async function* executeNonStreamingRequest(
   },
   paramsFromContext: (context: RetryContext) => BetaMessageStreamParams,
   onAttempt: (attempt: number, start: number, maxOutputTokens: number) => void,
-  captureRequest: (params: BetaMessageStreamParams) => void,
   /**
    * Request ID of the failed streaming attempt this fallback is recovering
    * from. Emitted in tengu_nonstreaming_fallback_error for funnel correlation.
@@ -901,7 +900,6 @@ export async function* executeNonStreamingRequest(
     async (anthropic, attempt, context) => {
       const start = Date.now()
       const retryParams = paramsFromContext(context)
-      captureRequest(retryParams)
       onAttempt(attempt, start, retryParams.max_tokens)
 
       const adjustedParams = adjustParamsForNonStreaming(
@@ -1795,7 +1793,6 @@ async function* queryModelAttempt(
         let result
         for (;;) {
           const requestParams = messageThreadRequest.prepare(params, threadEnvironment)
-          captureAPIRequest(requestParams, options.querySource)
           try {
             const createParams = { ...requestParams, stream: true }
             const preSerializedBody =
@@ -2445,7 +2442,6 @@ async function* queryModelAttempt(
         (_attempt, _startTime, tokens) => {
           maxOutputTokens = tokens
         },
-        params => captureAPIRequest(params, options.querySource),
         streamRequestId,
       )
 
@@ -2542,7 +2538,6 @@ async function* queryModelAttempt(
           (_attempt, _startTime, tokens) => {
             maxOutputTokens = tokens
           },
-          params => captureAPIRequest(params, options.querySource),
           failedRequestId,
         )
 
