@@ -10,7 +10,7 @@ import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isInQuietHours, isPersonalCwd, personalDir } from "./personal"
 import { flushPersonalUpdates, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
-import { allowScheduleAction, readScheduleActions } from "./personalConnectors"
+import { allowScheduleAction, canReadMacInBackground, readScheduleActions } from "./personalConnectors"
 import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
 
@@ -62,6 +62,7 @@ export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "
   revision: string
   runs?: ScheduleRun[]
   cron: string
+  mailWatchBlocked?: true
   // Human reading of the frequency, and when the task fires next (epoch ms; unset for manual or off).
   summary: string
   nextRunAt?: number
@@ -200,10 +201,11 @@ function scheduleRevision(task: ScheduleTask): string {
 }
 
 function view(task: ScheduleTask): ScheduleView {
+  const mailWatchBlocked = task.enabled && task.frequency.kind === "mail" && !canReadMacInBackground("mail")
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
   const { mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
-  return { ...shown, revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
+  return { ...shown, ...(mailWatchBlocked && { mailWatchBlocked: true }), revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
 export function listSchedules(): ScheduleView[] {
@@ -292,6 +294,9 @@ function runPrompt(task: ScheduleTask, manual: boolean, mail?: MailSummary[]): s
   if (!isPersonalCwd(task.cwd)) return task.prompt
   const parts = [task.prompt]
   if (!manual) parts.push(UNATTENDED_RUN)
+  if (!manual && task.id === PROACTIVE_TASK_ID) {
+    parts.push("For this automatic check-in, use only connectors with read access set to Always allow. If a connector requires approval or is unavailable, skip it and continue with other sources.")
+  }
   const previous = task.runs?.find((item) => item.state === "succeeded" && item.sessionId)
   const reply = previous?.sessionId ? lastReply(task.cwd, previous.sessionId)?.trim() : undefined
   if (previous && reply) {
@@ -384,6 +389,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
       mode: task.mode,
       model: task.model,
       scheduledRun: report,
+      ...(!manual && task.id === PROACTIVE_TASK_ID && { automaticCheckIn: true }),
       scheduledAllowedSites: task.allowedSites,
       onAllowScheduledSite: (origin) => allowScheduledTaskSite(id, origin),
       synthetic: isPersonalCwd(task.cwd),
@@ -543,7 +549,7 @@ This chat sets up a scheduled task in Noa. Each run of a scheduled task starts a
 - Never use CronCreate or another scheduling tool for this: only tasks made with create_scheduled_task appear in Noa's Scheduled page and run from it.`
 const FREQUENCY_SCHEMA = {
   type: "object",
-  description: "When the task runs. kind manual: only on Run now. hourly: on the hour. daily/weekdays: at time (HH:MM, 24-hour, local). weekly: at time on weekday (0 = Sunday). cron: a 5-field cron expression in local time. once: a single run at at (YYYY-MM-DDTHH:MM, local), then off. mail (Personal only): when new unread inbox mail's sender or subject contains match (empty matches any); needs Mail reading on and Mail open.",
+  description: "When the task runs. kind manual: only on Run now. hourly: on the hour. daily/weekdays: at time (HH:MM, 24-hour, local). weekly: at time on weekday (0 = Sunday). cron: a 5-field cron expression in local time. once: a single run at at (YYYY-MM-DDTHH:MM, local), then off. mail (Personal only): when new unread inbox mail's sender or subject contains match (empty matches any); needs Mail read access set to Always allow and Mail open.",
   properties: { kind: { enum: ["manual", "hourly", "daily", "weekdays", "weekly", "cron", "once", "mail"] }, time: { type: "string" }, weekday: { type: "integer" }, cron: { type: "string" }, at: { type: "string" }, match: { type: "string" } },
   required: ["kind"],
 }
@@ -644,6 +650,8 @@ function findPersonalTask(args: any): ScheduleView {
   return match
 }
 
+const MAIL_WATCH_BLOCKED = "Not monitoring: Mail read access needs to be set to Always allow."
+
 // An approval card shows a valid schedule as words instead of raw JSON.
 function describeFrequency(frequency: Frequency | undefined): unknown {
   if (!frequency || frequencyError(frequency)) return frequency
@@ -663,13 +671,13 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
   const personal = isPersonalCwd(cwd)
   if (name === "list_scheduled_tasks") {
     const tasks = listSchedules().filter((t) => isPersonalCwd(t.cwd) === personal)
-    return tasks.length ? tasks.map((t) => `- [${t.id}] ${t.name} (${t.summary}${t.enabled ? "" : ", off"})${personal ? "" : ` in ${t.cwd}`}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
+    return tasks.length ? tasks.map((t) => `- [${t.id}] ${t.name} (${t.summary}${t.mailWatchBlocked ? `, ${MAIL_WATCH_BLOCKED}` : t.enabled ? "" : ", off"})${personal ? "" : ` in ${t.cwd}`}: ${t.prompt}`).join("\n") : "No scheduled tasks yet."
   }
   if (personal && name === "get_schedule_runs") {
     const task = findPersonalTask(args)
     const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit) || 5)))
     const statusParts = [
-      task.enabled ? "enabled" : task.autoPaused ? "auto-paused" : "disabled",
+      task.mailWatchBlocked ? MAIL_WATCH_BLOCKED : task.enabled ? "enabled" : task.autoPaused ? "auto-paused" : "disabled",
       task.summary,
       ...(task.nextRunAt ? [`next: ${new Date(task.nextRunAt).toISOString()}`] : []),
       ...(task.unreadRuns ? [`unread: ${task.unreadRuns}`] : []),

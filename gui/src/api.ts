@@ -324,6 +324,7 @@ export interface ScheduleRun {
 
 export interface ScheduledTask {
   revision: string
+  mailWatchBlocked?: true
   id: string
   name: string
   prompt: string

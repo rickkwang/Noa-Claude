@@ -440,8 +440,8 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                           data-schedule-row=""
                           icon={Clock}
                           title={task.name}
-                          trailing={paused ? "Paused" : failed ? "Failed" : running ? scheduleRunLabel(latest) : upcoming}
-                          hint={`${scheduleProject(projects, task.cwd)} · ${task.lastError ?? task.summary}`}
+                          trailing={task.mailWatchBlocked ? "Not monitoring" : paused ? "Paused" : failed ? "Failed" : running ? scheduleRunLabel(latest) : upcoming}
+                          hint={`${scheduleProject(projects, task.cwd)} · ${task.mailWatchBlocked ? "Set Mail read access to Always allow" : task.lastError ?? task.summary}`}
                           onClick={onOpenSchedule}
                         />
                       })

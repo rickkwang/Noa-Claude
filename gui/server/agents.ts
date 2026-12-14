@@ -119,6 +119,7 @@ interface AgentRun {
   // Personal runs log their connector changes to the activity list.
   personal?: boolean
   scheduledRun?: (status: ScheduledRunEvent) => void
+  automaticCheckIn?: true
   scheduledWebReadAll?: boolean
   scheduledAllowedSites?: Set<string>
   onAllowScheduledSite?: (origin: string) => void
@@ -878,13 +879,14 @@ interface SpawnOptions {
   // Started with no window, so no client sends initialize; the bridge does, and later clients share the answer.
   headless?: boolean
   scheduledRun?: (event: ScheduledRunEvent) => void
+  automaticCheckIn?: true
   scheduledAllowedSites?: string[]
   onAllowScheduledSite?: (origin: string) => void
 }
 export interface SessionToolServer {
   server: string
   appendSystemPrompt?: string
-  mcp: (message: { id?: string | number; method: string; params?: any }, approve: ApproveAction) => Promise<unknown>
+  mcp: (message: { id?: string | number; method: string; params?: any }, approve: ApproveAction, automaticCheckIn?: boolean) => Promise<unknown>
 }
 type SessionToolProvider = (cwd: string, sessionId: string) => SessionToolServer | undefined
 const sessionToolProviders: SessionToolProvider[] = []
@@ -1024,6 +1026,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     turnCounter: 0,
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
+    automaticCheckIn: opts.automaticCheckIn,
     ...(opts.scheduledAllowedSites?.length && { scheduledAllowedSites: new Set(opts.scheduledAllowedSites) }),
     onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
@@ -1213,7 +1216,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const tools = current.sessionId ? runHooks.tools?.(current.sessionId) : undefined
       if (tools && request.server_name === tools.server) return void tools.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       const extra = resolveExtraToolServers(current.cwd, current.sessionId ?? "").find((item) => item.server === request.server_name)
-      if (extra) return void extra.mcp(request.message, (title, input, options) => approveHostAction(current, title, input, message.request_id, options)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
+      if (extra) return void extra.mcp(request.message, (title, input, options) => approveHostAction(current, title, input, message.request_id, options), Boolean(current.automaticCheckIn && current.scheduledRun)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       return
@@ -1614,13 +1617,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
     const model = target.model?.trim() || undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, automaticCheckIn: target.automaticCheckIn, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")

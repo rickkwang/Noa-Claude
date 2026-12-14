@@ -165,6 +165,10 @@ export function readMacConnectors(): MacConnectorConfig {
   return normalizeMacConfig(parsed.mac ?? parsed)
 }
 
+export function canReadMacInBackground(connector: keyof MacConnectorConfig): boolean {
+  return readMacConnectors()[connector].read === "allow"
+}
+
 export function writeMacConnectors(next: MacConnectorConfig): MacConnectorConfig {
   const normalized = normalizeMacConfig(next)
   writeConnectorsFile({ mac: normalized })

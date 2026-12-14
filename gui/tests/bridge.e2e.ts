@@ -76,6 +76,8 @@ const observedModels = new Set<string>()
 let calls = 0
 let personalScheduleId = ""
 let scheduleListing: string | undefined
+let permissionProbeTask = ""
+const permissionProbeResults = new Map<string, string>()
 let followUpReceipt: string | undefined
 const followUpDate = new Date(Date.now() + 24 * 60 * 60 * 1000)
 const followUpAt = new Date(followUpDate.getTime() - followUpDate.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
@@ -129,6 +131,22 @@ const provider = Bun.serve({
           input: scheduleList ? {} : scheduleUpdate ? { id: personalScheduleId, prompt: "GUI_PERSONAL_REVISED", enabled: false } : { id: personalScheduleId },
         }
       : undefined
+    const probeInput = body.messages?.some((message: any) => message.role === "user" && JSON.stringify(message.content).includes("GUI_CHECK_IN_PERMISSION"))
+    const probeAutomatic = body.messages?.some((message: any) => message.role === "user" && JSON.stringify(message.content).includes("This is an automated run of a scheduled task."))
+    let permissionProbe
+    if (probeInput) {
+      if (!hasResult) {
+        permissionProbe = { type: "tool_use", id: "permission-read", name: "mcp__personal_mac__obsidian_read", input: { path: "background-permission.md" } }
+      } else if (last.some((block: any) => block.tool_use_id === "permission-read")) {
+        permissionProbeResults.set(probeAutomatic ? "automatic" : "manual", JSON.stringify(last))
+        if (probeAutomatic) permissionProbe = { type: "tool_use", id: "permission-list", name: "mcp__noa_schedule__list_scheduled_tasks", input: {} }
+      } else if (last.some((block: any) => block.tool_use_id === "permission-list")) {
+        permissionProbeResults.set("list", JSON.stringify(last))
+        permissionProbe = { type: "tool_use", id: "permission-status", name: "mcp__noa_schedule__get_schedule_runs", input: { id: permissionProbeTask } }
+      } else if (last.some((block: any) => block.tool_use_id === "permission-status")) {
+        permissionProbeResults.set("status", JSON.stringify(last))
+      }
+    }
     const question = !hasResult && JSON.stringify(last).includes("GUI_QUESTION")
     const mcp = !hasResult && JSON.stringify(last).includes("GUI_MCP_FORM")
     const background =
@@ -190,7 +208,7 @@ const provider = Bun.serve({
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
+    const block = permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -845,6 +863,37 @@ try {
     const tasks = await scheduleAction({ action: "proactive", enabled })
     assert.equal(tasks.find((task: any) => task.id === "personal-proactive-check-in").enabled, enabled)
   }
+  // Use an Obsidian fixture for the connector approval boundary on both macOS and Linux.
+  // Turn other readers off before firing an actual automatic tick, so no real data is accessed.
+  for (const connector of ["calendar", "reminders", "notes", "mail", "messages", "contacts"])
+    assert.equal((await connectors({ action: "set-mac", connector, patch: { read: "off" } })).status, 200)
+  assert.equal((await connectors({ action: "set-mac", connector: "obsidian", patch: { read: "ask" } })).status, 200)
+  writeFileSync(join(vault, "background-permission.md"), "SYNTHETIC_APPROVAL_READ")
+  const mailWatch = (await scheduleAction({ action: "create", name: "Watching fixture mail", prompt: "Check synthetic mail", cwd: personal.cwd, frequency: { kind: "mail", match: "" } })).find((task: any) => task.name === "Watching fixture mail")
+  permissionProbeTask = mailWatch.id
+  const checkInId = "personal-proactive-check-in"
+  const checkInState = async () => (await (await fetch(`${base}/api/schedule`)).json() as any[]).find(task => task.id === checkInId)
+  await scheduleAction({ ...onceRequest, action: "update", id: checkInId, expectedRevision: (await checkInState()).revision, enabled: true, runIfPast: true, name: "Proactive fixture", cwd: personal.cwd, prompt: "GUI_CHECK_IN_PERMISSION" })
+  await wait(async () => ["succeeded", "waiting", "failed"].includes((await checkInState()).runs?.[0]?.state), "the automatic permission probe settles", 45000)
+  const checkIn = await checkInState()
+  assert.equal(checkIn.runs[0].state, "succeeded", "An automatic check-in must not wait for a read approval")
+  assert.match(permissionProbeResults.get("automatic")!, /not approved for automatic check-ins/)
+  assert.doesNotMatch(permissionProbeResults.get("automatic")!, /SYNTHETIC_APPROVAL_READ/)
+  assert.match(permissionProbeResults.get("list")!, /Watching fixture mail .*Not monitoring/)
+  assert.match(permissionProbeResults.get("status")!, /Not monitoring: Mail read access needs to be set to Always allow/)
+  const manualCheckIn = await scheduleAction({ action: "run", id: checkInId })
+  const manualProbe = connect(crypto.randomUUID(), manualCheckIn.sessionId, manualCheckIn.cwd)
+  const readCard = () => manualProbe.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Read an Obsidian note?") as any
+  await wait(() => !!readCard(), "Run now still asks for the connector read")
+  manualProbe.send({ type: "control_response", response: { subtype: "success", request_id: readCard().message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: [] } } })
+  await wait(async () => (await checkInState()).runs[0].state === "succeeded", "the user-approved manual read completes")
+  assert.match(permissionProbeResults.get("manual")!, /SYNTHETIC_APPROVAL_READ/)
+  manualProbe.socket.close()
+  await scheduleAction({ action: "delete", id: checkInId, expectedRevision: (await checkInState()).revision })
+  await scheduleAction({ action: "delete", id: mailWatch.id, expectedRevision: mailWatch.revision })
+  assert.equal((await connectors({ action: "set-mac", connector: "obsidian", patch: { read: "allow" } })).status, 200)
+  console.log("PASS automatic check-ins skip unapproved reads, Run now still asks, and both chat tools report blocked mail monitoring")
+
   assert.equal(sawPreviousRun, false)
   await scheduleAction({ action: "run", id: onceId })
   await wait(() => sawPreviousRun, "the next run receives the previous run's reply")

@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { runMacHelper } from "./macNativeHelper"
 import { isPersonalCwd, personalMemoryDir } from "./personal"
-import { expandHomePath, readMacConnectors, rememberMacApproval, type MacConnectorConfig } from "./personalConnectors"
+import { canReadMacInBackground, expandHomePath, readMacConnectors, rememberMacApproval, type MacConnectorConfig } from "./personalConnectors"
 
 const SERVER = "personal_mac"
 const OSASCRIPT_TIMEOUT_MS = 30_000
@@ -947,20 +947,20 @@ end run`
   return { count: messages.length, messages }
 }
 
-// Unread inbox messages for mail-triggered tasks; undefined when Mail reading is off or Mail is not open,
-// so polling never launches Mail.
+// Only an explicit read grant allows polling, and polling never launches Mail.
 export async function unreadInboxForTriggers(): Promise<{ id: string; subject: string; sender: string; date: string }[] | undefined> {
-  if (process.platform !== "darwin" || readMacConnectors().mail.read === "off") return undefined
-  if ((await runAppleScript(`return application "Mail" is running`)).trim() !== "true") return undefined
-  return (await mailList({ unreadOnly: true, limit: 50 })).messages.flatMap(({ id, subject, sender, date }) => id ? [{ id, subject: subject ?? "", sender: sender ?? "", date: date ?? "" }] : [])
+  if (process.platform !== "darwin" || !canReadMacInBackground("mail")) return undefined
+  if ((await runAppleScript(`return application "Mail" is running`)).trim() !== "true" || !canReadMacInBackground("mail")) return undefined
+  const { messages } = await mailList({ unreadOnly: true, limit: 50 })
+  if (!canReadMacInBackground("mail")) return undefined
+  return messages.flatMap(({ id, subject, sender, date }) => id ? [{ id, subject: subject ?? "", sender: sender ?? "", date: date ?? "" }] : [])
 }
 
 // What the Proactive check-in looks at, as a hash that changes when any of it does: today's and tomorrow's events
 // and open reminders (and which of them fall within three hours, so an approaching one counts as a change), unread
-// mail while Mail is open, unread messages, and the open-loops memory file. Sources that are off add nothing; one
+// mail while Mail is open, unread messages, and the open-loops memory file. Sources without a read grant add nothing; one
 // that cannot be read adds a marker, so it never looks unchanged by accident.
 export async function checkInSnapshot(now = Date.now()): Promise<string> {
-  const cfg = readMacConnectors()
   const soon = (iso?: string) => {
     const at = iso ? Date.parse(iso) : NaN
     return at >= now && at <= now + 3 * 3_600_000 ? "soon" : ""
@@ -970,10 +970,10 @@ export async function checkInSnapshot(now = Date.now()): Promise<string> {
     try { parts.push(`${label}:${(await read()).sort().join("\n")}`) } catch { parts.push(`${label}:unreadable:${now}`) }
   }
   if (process.platform === "darwin") {
-    if (cfg.calendar.read !== "off") await add("calendar", async () => (await calendarListEvents({ daysAhead: 1 })).events.map((ev) => [ev.uid, ev.title, ev.start, ev.end, soon(ev.start)].join("\t")))
-    if (cfg.reminders.read !== "off") await add("reminders", async () => (await remindersList({ limit: 100 })).reminders.map((r) => [r.id, r.title, r.due, soon(r.due)].join("\t")))
-    if (cfg.mail.read !== "off") await add("mail", async () => (await unreadInboxForTriggers())?.map((item) => item.id) ?? [])
-    if (cfg.messages.read !== "off") {
+    if (canReadMacInBackground("calendar")) await add("calendar", async () => (await calendarListEvents({ daysAhead: 1 })).events.map((ev) => [ev.uid, ev.title, ev.start, ev.end, soon(ev.start)].join("\t")))
+    if (canReadMacInBackground("reminders")) await add("reminders", async () => (await remindersList({ limit: 100 })).reminders.map((r) => [r.id, r.title, r.due, soon(r.due)].join("\t")))
+    if (canReadMacInBackground("mail")) await add("mail", async () => (await unreadInboxForTriggers())?.map((item) => item.id) ?? [])
+    if (canReadMacInBackground("messages")) {
       await add("messages", () => {
         const db = openMessagesDb()
         try {
@@ -1855,7 +1855,7 @@ export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) 
   return { ok: true, path: relative(vaultReal, full), mode }
 }
 
-async function callMacTool(name: string, args: Record<string, unknown>, approve: ApproveAction) {
+async function callMacTool(name: string, args: Record<string, unknown>, approve: ApproveAction, automaticCheckIn?: boolean) {
   const cfg = readMacConnectors()
   const enabledNames = new Set(enabledMacTools(cfg).map((t) => t.name))
   if (!enabledNames.has(name)) {
@@ -1865,6 +1865,9 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     }
   }
   const [connector, kind, approvalTitle] = TOOL_ACCESS[name]!
+  if (automaticCheckIn && kind === "read" && toolAccess(cfg, name) !== "allow") {
+    throw new Error("This connector is not approved for automatic check-ins. Skip it and continue with other sources.")
+  }
   // "Always allow" on a Messages send covers only that chat or address, never every recipient.
   const sendTo = name === "mac_messages_send"
     ? (typeof args.chatId === "string" && args.chatId.trim() ? `chat:${args.chatId.trim()}` : `to:${String(args.to ?? "").trim().toLowerCase()}`)
@@ -1913,6 +1916,9 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     default:
       return { content: [{ type: "text", text: `Unknown connector tool: ${name}` }], isError: true }
   }
+  if (automaticCheckIn && kind === "read" && !canReadMacInBackground(connector)) {
+    throw new Error("Read access changed during the check-in. Skip this connector and continue.")
+  }
   return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] }
 }
 
@@ -1925,7 +1931,7 @@ export function initPersonalMac(): void {
     return {
       server: SERVER,
       appendSystemPrompt: buildMacPrompt(cfg),
-      mcp: async (message, approve) => {
+      mcp: async (message, approve, automaticCheckIn) => {
         const id = message.id ?? 0
         if (message.id === undefined) return { jsonrpc: "2.0", id: 0, result: {} }
         if (message.method === "initialize") {
@@ -1945,7 +1951,7 @@ export function initPersonalMac(): void {
         }
         if (message.method === "tools/call") {
           try {
-            const result = await callMacTool(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>, approve)
+            const result = await callMacTool(String(message.params?.name), (message.params?.arguments ?? {}) as Record<string, unknown>, approve, automaticCheckIn)
             return { jsonrpc: "2.0", id, result }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

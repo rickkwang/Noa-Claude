@@ -49,7 +49,7 @@ function schedulePreview(draft: Draft): string {
     if (Number.isNaN(at)) return "Choose a date and time."
     return at <= Date.now() ? "This time has passed. Choose a future time or confirm a run when enabling this task." : `Runs ${nextLabel(at)}, then turns off.`
   }
-  if (draft.kind === "mail") return "Checks every 2 minutes while Mail is open and Mail reading is on in Connectors. Runs once per new unread message whose sender or subject contains this text; leave it empty for any new mail."
+  if (draft.kind === "mail") return "Checks every 2 minutes while Mail is open and Mail read access is set to Always allow in Connectors. Runs once per new unread message whose sender or subject contains this text; leave it empty for any new mail."
   if (draft.kind === "hourly") return "Runs at the start of every hour."
   if (draft.kind === "cron") return "Five fields: minute, hour, day of month, month, day of week. Uses this computer’s time zone."
   const [hour, minute] = draft.time.split(":").map(Number)
@@ -96,6 +96,7 @@ export const scheduleRunLabel = (run: ScheduleRun) =>
   run.state === "succeeded" && run.outcome ? (run.outcome === "quiet" ? "Checked, nothing to report" : "Sent to Briefings") : RUN_LABELS[run.state]
 
 function scheduleRowStatus(task: ScheduledTask, run: ScheduleRun | undefined, openRun: (cwd: string, id: string) => void) {
+  if (task.mailWatchBlocked) return "Not monitoring · Set Mail read access to Always allow"
   if (task.autoPaused && !task.enabled) return task.lastError ?? "Paused"
   if (task.lastError && task.lastError !== run?.error) return <span className="text-[var(--text-danger)]">{task.lastError}</span>
   if (!run) {
