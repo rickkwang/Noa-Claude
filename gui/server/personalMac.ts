@@ -408,7 +408,7 @@ export function buildMacPrompt(cfg: MacConnectorConfig, platform = process.platf
     lines.push("For Apple Messages, 1:1 chats store phone numbers or emails rather than contact names — if looking up a person by name finds no chat, check mac_contacts_search (if enabled) or ask for their phone/email.")
   }
   lines.push("The app asks the user for approval itself when a setting requires it. Still confirm details in chat before creating or changing anything the user did not clearly ask for.")
-  lines.push("Reach these apps only through these tools, never with shell commands or scripts. If the user asks for an app or action that is currently off (such as Apple Messages / iMessage, Mail, Contacts, or Obsidian), do not say you cannot access it — concisely tell them which connector and permission to turn on in Profile → Connectors (and for Messages reading, note that Full Disk Access is also needed in macOS System Settings); don't look for another way in.")
+  lines.push("Reach these apps only through these tools, never with shell commands or scripts. If the user asks for an app or action that is off, tell them which connector and permission to turn on in Profile → Connectors (Messages reading also needs Full Disk Access in macOS System Settings) instead of looking for another way in.")
   return lines.join("\n")
 }
 

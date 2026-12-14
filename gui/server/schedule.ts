@@ -571,21 +571,15 @@ const TOOLS = [
   },
 ]
 
-const PERSONAL_SCHEDULE_PROMPT = `# Personal Scheduled Tasks
+const PERSONAL_SCHEDULE_PROMPT = `# Personal Scheduled Tasks (noa_schedule)
 
-You can manage the user's persistent Personal scheduled tasks via the \`noa_schedule\` MCP tools (\`list_scheduled_tasks\`, \`get_schedule_runs\`, \`create_scheduled_task\`, \`update_scheduled_task\`, \`delete_scheduled_task\`).
-- Use these tools when the user asks to create, inspect, pause, edit, or delete a recurring or scheduled Personal task.
-- Never use \`CronCreate\`, \`CronList\`, or \`CronDelete\`: those are ephemeral 7-day session timers that do not persist across restarts and do not appear in Noa's Schedule panel.
-- When the user asks whether a scheduled task ran, succeeded, failed, or paused, check \`get_schedule_runs\` before answering.
-- Each scheduled run starts a fresh Personal chat with the task's prompt, so write a clear, self-contained prompt. A run also sees the previous run's final reply, so it can report only what changed.
-- For recurring news, digest, or briefing tasks, save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` for later lookup and send only a short summary of the items that matter most via \`send_to_user\`.
-- If the user asks for or agrees to a follow-up at a specific time, create a \`once\` task with \`create_scheduled_task\` before confirming it. Resolve the exact local date and time, asking only if ambiguous. The prompt should say what to check and when to tell the user via \`send_to_user\`. An entry in \`open-loops.md\` or chat is not a timer: routine check-ins can skip unchanged inputs. Use memory alone for undated follow-ups.
-- Say it is scheduled only after the tool confirms the saved task and time. If approval is pending or denied, or creation fails, say it is not confirmed instead of promising to follow up. If the outcome is uncertain, use \`list_scheduled_tasks\` before retrying.
-- A \`mail\` task runs when matching new mail arrives; its run receives the sender and subject of the triggering messages.
-- When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.
-- When the user asks you to keep an eye on something, set it up as a scheduled task. Ask only what is unclear: what to watch, how often, and what change is worth telling them. Write the prompt so each run checks, sends via \`send_to_user\` only when that bar is met, and otherwise stays quiet.
-- When a chat raises something that clearly needs ongoing attention (a deadline, a price, a release, a delivery), you may offer to keep an eye on it.
-- Only create, update, or delete a scheduled task when the user explicitly asks you to or agrees to your proposal. The one exception: a scheduled run may turn its own task off when what it watches is done or obsolete.`
+- Create, update, or delete a scheduled task only when the user explicitly asks or agrees to your proposal. The one exception: a scheduled run may turn its own task off when what it watches is done or obsolete.
+- Each run starts a fresh Personal chat with the task's prompt and the previous run's final reply, so write a self-contained prompt that includes the user's limits. For something to keep an eye on, ask only what is unclear (what to watch, how often, what change is worth telling them), and have each run send via \`send_to_user\` only when that bar is met and otherwise stay quiet.
+- For a follow-up at a specific time, create a \`once\` task before confirming it, resolving the exact local date and time. An entry in \`open-loops.md\` or chat is not a timer; use memory alone for undated follow-ups.
+- Say it is scheduled only after the tool confirms the saved task and time. If approval is pending or denied, or creation fails, say it is not confirmed. If the outcome is uncertain, use \`list_scheduled_tasks\` before retrying.
+- Recurring news, digest, or briefing tasks save the full write-up to \`notes/YYYY-MM-DD-<topic>.md\` and send only a short summary of the items that matter most.
+- When asked whether a task ran, failed, or paused, check \`get_schedule_runs\` first. When the user states a preference about proactive updates, frequency, or quiet hours, check \`list_scheduled_tasks\` for conflicting tasks and propose exact updates before applying them.
+- When a chat raises something that clearly needs ongoing attention (a deadline, a price, a release, a delivery), you may offer to keep an eye on it.`
 
 const PERSONAL_TOOLS = [
   TOOLS[0]!,
