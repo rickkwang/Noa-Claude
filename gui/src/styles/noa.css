@@ -2720,7 +2720,7 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 [data-personal-chat] .noa-conversation-column { row-gap: 8px; }
 .noa-briefing-frame { --briefing-avatar-space: 0px; }
 .noa-briefing-frame:has(> [data-agent-avatar]:not(.invisible)) { --briefing-avatar-space: 46px; }
-.noa-briefing-scroll { padding-block-start: calc(18px + var(--briefing-avatar-space)); overflow-anchor: none; }
+.noa-briefing-scroll { padding-block-start: calc(var(--briefing-top-inset, 18px) + var(--briefing-avatar-space)); overflow-anchor: none; }
 /* Leave the top inset in place, but don't let the floating portrait overlap scrolled notices. */
 .noa-briefing-frame[data-scrolled] > [data-agent-avatar] { visibility: hidden; opacity: 0; }
 .noa-briefing-panel {
@@ -2763,6 +2763,20 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 .noa-briefing-history-toggle:is(:hover, :focus-visible) { background: var(--quiet-card-hover); color: var(--text-primary); }
 .noa-briefing-history-toggle:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -1px; }
 .noa-briefing-history-toggle[aria-expanded="true"] > svg { rotate: 180deg; }
+/* The quiet state shares the portrait's axis; expanding history leaves the header in place. */
+.noa-briefing-frame[data-briefing-quiet] { --briefing-top-inset: 12px; }
+.noa-briefing-empty { display: grid; justify-items: center; gap: 8px; text-align: center; font-size: var(--text-body); }
+.noa-briefing-frame[data-briefing-quiet] .noa-briefing-controls { flex-direction: column; align-items: center; row-gap: 6px; }
+.noa-briefing-frame[data-briefing-quiet] .noa-briefing-history { margin-block-start: 4px; }
+.noa-briefing-frame[data-briefing-quiet] .noa-briefing-history > [role="alert"] { text-align: center; }
+.noa-briefing-frame[data-briefing-quiet] .noa-briefing-history-toggle {
+  min-height: 26px;
+  margin-inline-start: 0;
+  padding-inline: 10px;
+  border: 1px solid var(--divider-subtle);
+  color: var(--text-secondary);
+}
+.noa-briefing-frame[data-briefing-quiet] .noa-briefing-history-toggle:hover { color: var(--text-primary); }
 .noa-briefing-older {
   --quiet-card-line: rgba(0, 0, 0, .08);
   --briefing-glyph-midpoint: calc(var(--briefing-copy-line) + var(--briefing-copy-gap) / 2);

@@ -59,7 +59,8 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
   const [choiceErrors, setChoiceErrors] = useState<Record<string, string>>({})
   const scrollRef = useRef<HTMLDivElement>(null)
   const [scrolled, setScrolled] = useState(false)
-  const { pending, recentGroups, olderGroups } = partitionBriefings(updates, now)
+  const { pending, recentGroups, older, olderGroups } = partitionBriefings(updates, now)
+  const quiet = pending.length === 0 && recentGroups.length === 0
   const visibleOlder = olderGroups.slice(0, olderCount)
   const readRecent = recentGroups.flatMap((group) => group.items.filter((item) => item.read).map((item) => item.id))
   const visible = [...recentGroups, ...visibleOlder].flatMap((group) => group.key === openGroup ? group.items : group.items.slice(0, 1))
@@ -232,7 +233,7 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
   return (
     <div data-personal-briefings-page="" data-personal-chat="" aria-label="Briefings" className="flex h-full flex-col font-ui">
       <div className="h-11 shrink-0" />
-      <div data-scrolled={scrolled ? "" : undefined} className="noa-briefing-frame relative flex min-h-0 flex-1 flex-col">
+      <div data-scrolled={scrolled ? "" : undefined} data-briefing-quiet={quiet ? "" : undefined} className="noa-briefing-frame relative flex min-h-0 flex-1 flex-col">
         {avatar}
         <div ref={scrollRef} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 12)} className="noa-briefing-scroll flex-1 overflow-y-auto px-6 pb-6 [scrollbar-gutter:stable_both-edges]">
           <div className="noa-briefing-panel" style={readingWidth ? { maxWidth: Math.min(620, readingWidth) } : undefined}>
@@ -250,20 +251,21 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
                 {pending.map((item) => renderNotice(item, true))}
               </section>
             )}
-            {!updates.length && (
-              <div className="flex min-h-[40vh] flex-col items-center justify-center gap-2 text-center">
-                <p className="m-0 font-medium text-[var(--text-secondary)]">No notifications yet.</p>
-                <button type="button" onClick={onNewChat} className={textAction}>New chat</button>
+            {quiet && (
+              <div className="noa-briefing-empty">
+                <p role="status" className="m-0 font-medium text-[var(--text-primary)]">
+                  {older.length ? "You’re caught up." : "No notifications yet."}
+                </p>
+                {!older.length && <button type="button" onClick={onNewChat} className="noa-briefing-history-toggle">New chat</button>}
               </div>
             )}
-            {!pending.length && !recentGroups.length && !!olderGroups.length && !olderCount && <p className="m-0 px-1 text-body text-[var(--text-secondary)]">You’re caught up.</p>}
             {!!recentGroups.length && <div data-briefings-recent="" className="noa-briefing-list">{recentGroups.map(renderGroup)}</div>}
             {(olderGroups.length > 0 || undo.length > 0 || error) && (
               <div className="noa-briefing-list noa-briefing-history">
                 <div data-briefings-controls="" className="noa-briefing-controls flex flex-wrap items-center gap-x-4">
                   {!!olderGroups.length && (
-                    <button type="button" aria-expanded={olderCount > 0} aria-controls="briefing-older" className="noa-briefing-history-toggle" onClick={() => setOlderCount(olderCount ? 0 : HISTORY_BATCH)}>
-                      <span className="noa-briefing-history-label">Earlier</span>
+                    <button type="button" aria-expanded={olderCount > 0} aria-controls="briefing-older" aria-label={quiet ? `Earlier notifications (${older.length})` : undefined} className="noa-briefing-history-toggle" onClick={() => setOlderCount(olderCount ? 0 : HISTORY_BATCH)}>
+                      <span className="noa-briefing-history-label">Earlier{quiet && <span className="ms-1.5 tabular-nums opacity-70">{older.length}</span>}</span>
                       <ChevronDown size={12} aria-hidden="true" />
                     </button>
                   )}
