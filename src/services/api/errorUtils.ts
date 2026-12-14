@@ -232,7 +232,10 @@ export function formatAPIError(error: APIError): string {
     }
   }
 
-  if (error.message === 'Connection error.') {
+  if (
+    error.message === 'Connection error.' ||
+    /^Connection to \S+ failed: /.test(error.message)
+  ) {
     // If we have a code but it's not SSL, include it for debugging
     if (connectionDetails?.code) {
       return `Unable to connect to API (${connectionDetails.code})`
@@ -263,8 +266,8 @@ export function formatAPIError(error: APIError): string {
     return `${error.message} ${cause.message}`
   }
 
-  // The SDK message is "<status> <raw JSON body>"; show the API's own message.
-  const nestedMessage = error.status !== undefined && error.message.includes('{')
+  // The SDK appends the request ID, path and error type; show only the API's own message.
+  const nestedMessage = error.status !== undefined
     ? extractNestedErrorMessage(error)
     : null
   if (nestedMessage) return `${error.status} ${nestedMessage}`

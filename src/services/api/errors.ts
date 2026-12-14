@@ -120,31 +120,38 @@ export function parsePromptTooLongTokenCounts(rawMessage: string): {
  * context length is …", error code context_length_exceeded) so reactive
  * compact can fire on every backend.
  */
-function isContextOverflowErrorMessage(
-  message: string,
-  status?: number,
-): boolean {
-  const lower = message.toLowerCase()
+function isContextOverflowError(error: Error): boolean {
+  const lower = error.message.toLowerCase()
   return (
     lower.includes('prompt is too long') ||
     lower.includes('input is too long for requested model') ||
-    (status === 413 && lower.includes('context window')) ||
+    (error instanceof APIError &&
+      error.status === 413 &&
+      lower.includes('context window')) ||
     lower.includes('maximum context length') ||
-    lower.includes('context_length_exceeded')
+    lower.includes('context_length_exceeded') ||
+    // The SDK leaves the body's error code out of the message.
+    error.error?.error?.code === 'context_length_exceeded'
   )
 }
 
 /**
- * Bedrock's bare overflow, "400 Input is too long.", as plain text or a JSON
- * body. Unlike "input is too long for requested model" it does not say
- * whether tokens or request bytes overflowed, so the caller checks for media.
+ * Bedrock's bare overflow, "400 Input is too long.", as plain text (the SDK
+ * may append " (path: …, type: …)") or a JSON body. Unlike "input is too long
+ * for requested model" it does not say whether tokens or request bytes
+ * overflowed, so the caller checks for media.
  */
-function isBareInputTooLongError(message: string): boolean {
-  const body = message.trim().replace(/^400 /, '')
+function isBareInputTooLongError(error: Error): boolean {
+  const body = error.message.trim().replace(/^400 /, '')
+  if (
+    body.includes('policy_blocked') ||
+    error.error?.error?.code === 'policy_blocked'
+  ) {
+    return false
+  }
   return body.startsWith('{')
-    ? /"message":\s*"input is too long\.?"/i.test(body) &&
-        !body.includes('"policy_blocked"')
-    : /^input is too long\.?$/i.test(body)
+    ? /"message":\s*"input is too long\.?"/i.test(body)
+    : /^input is too long\.?(?: \(|$)/i.test(body)
 }
 
 function hasMediaBlocks(messages: (UserMessage | AssistantMessage)[]): boolean {
@@ -493,7 +500,7 @@ export function getAssistantMessageFromError(
   else if (error instanceof APIError) {
     if (error.status === 403 && message.error === 'rate_limit') category = 'rate_limit'
     else if (error.status === 402 || error.message.includes('Your credit balance is too low') || isLongContextCreditsError(error.message)) category = 'credit'
-    else if (isContextOverflowErrorMessage(error.message) || isBareInputTooLongError(error.message) || error.status === 413) category = 'context'
+    else if (isContextOverflowError(error) || isBareInputTooLongError(error) || error.status === 413) category = 'context'
     else if (error.status === 401 || error.status === 403) category = 'auth'
     else if (error.status === 404 || error.message.toLowerCase().includes('invalid model name')) category = 'model'
     else if (error.status === 429) category = 'rate_limit'
@@ -638,9 +645,9 @@ function mapAssistantMessageFromError(
         error: 'rate_limit',
       })
     }
-    // SDK's APIError.makeMessage prepends "429 " and JSON-stringifies the body
-    // when there's no top-level .message — extract the inner error.message.
-    const stripped = error.message.replace(/^429\s+/, '')
+    // SDK's APIError.makeMessage prepends "429 " and JSON-stringifies a body
+    // without an error message — extract a message from anywhere inside it.
+    const stripped = formatAPIError(error).replace(/^429\s+/, '')
     const innerMessage = stripped.match(/"message"\s*:\s*"([^"]*)"/)?.[1]
     const detail = innerMessage || stripped
     return createAssistantAPIErrorMessage({
@@ -651,13 +658,7 @@ function mapAssistantMessageFromError(
 
   // Handle prompt too long errors (Vertex returns 413, direct API returns 400,
   // OpenAI-compatible endpoints say "maximum context length is …")
-  if (
-    error instanceof Error &&
-    isContextOverflowErrorMessage(
-      error.message,
-      error instanceof APIError ? error.status : undefined,
-    )
-  ) {
+  if (error instanceof Error && isContextOverflowError(error)) {
     // Content stays generic (UI matches on exact string). The raw error with
     // token counts goes into errorDetails — reactive compact's retry loop
     // parses the gap from there via getPromptTooLongTokenGap.
@@ -674,7 +675,7 @@ function mapAssistantMessageFromError(
   if (
     error instanceof Error &&
     (!(error instanceof APIError) || error.status === 400) &&
-    isBareInputTooLongError(error.message)
+    isBareInputTooLongError(error)
   ) {
     if (options?.messagesForAPI && !hasMediaBlocks(options.messagesForAPI)) {
       return createAssistantAPIErrorMessage({
@@ -1210,8 +1211,7 @@ export function classifyAPIError(error: unknown): string {
   // Server overload (529)
   if (
     error instanceof APIError &&
-    (error.status === 529 ||
-      error.message?.includes('"type":"overloaded_error"'))
+    (error.status === 529 || error.type === 'overloaded_error')
   ) {
     return 'server_overload'
   }
@@ -1381,10 +1381,7 @@ export function classifyAPIError(error: unknown): string {
 export function categorizeRetryableAPIError(
   error: APIError,
 ): SDKAssistantMessageError {
-  if (
-    error.status === 529 ||
-    error.message?.includes('"type":"overloaded_error"')
-  ) {
+  if (error.status === 529 || error.type === 'overloaded_error') {
     return 'rate_limit'
   }
   if (error.status === 429) {

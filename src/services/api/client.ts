@@ -222,6 +222,9 @@ export async function getAnthropicClient({
     defaultHeaders,
     maxRetries,
     timeout: parseInt(process.env.API_TIMEOUT_MS || String(600 * 1000), 10),
+    // claude.ts has its own configurable watchdog (streamWatchdog.ts); the SDK's
+    // fixed 5-minute limit would override a longer or disabled one.
+    streamIdleTimeout: null,
     dangerouslyAllowBrowser: true,
     fetchOptions: getProxyFetchOptions({
       forAnthropicAPI: true,
@@ -347,8 +350,8 @@ export async function getAnthropicClient({
     const googleAuth = isEnvTruthy(process.env.CLAUDE_CODE_SKIP_VERTEX_AUTH)
       ? ({
           // Mock GoogleAuth for testing/proxy scenarios
-          // vertex-sdk calls .get() on the result, so it must be a Headers.
-          getClient: () => ({
+          // vertex-sdk calls .catch() on the promise and .get() on the headers.
+          getClient: async () => ({
             getRequestHeaders: () => new Headers(),
           }),
         } as unknown as GoogleAuth)

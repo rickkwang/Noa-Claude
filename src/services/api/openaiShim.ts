@@ -1027,7 +1027,7 @@ class OpenAIShimMessages {
       // and losing those fields.
       throw new APIError(
         response.status,
-        { message, error: { type: 'api_error', message: classification } },
+        { error: { type: 'api_error', message } },
         message,
         // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
         new globalThis.Headers(response.headers),

@@ -1,14 +1,15 @@
 import Anthropic, { APIConnectionError } from '@anthropic-ai/sdk'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { getAssistantMessageFromError } from '../../../services/api/errors.js'
 import { formatAPIError } from '../../../services/api/errorUtils.js'
-import { withRetry } from '../../../services/api/withRetry.js'
+import { is529Error, withRetry } from '../../../services/api/withRetry.js'
 
 // vertex-sdk and bedrock-sdk wrap credential failures in an APIConnectionError
 // whose `cause` is the original error. withRetry must still see them as cloud
 // auth errors, which rebuild the client (fresh credentials) before retrying;
 // a plain connection error retries on the same client.
 
-const ENV_KEYS = ['CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_BEDROCK'] as const
+const ENV_KEYS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_BEDROCK'] as const
 const original = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
 
 beforeEach(() => {
@@ -92,3 +93,69 @@ describe('formatAPIError for wrapped cloud credential errors', () => {
   })
 })
 
+// Errors thrown by a real SDK client, so a change in the SDK's message format
+// or error fields shows up here.
+describe('errors as the SDK throws them', () => {
+  async function errorFrom(fetch: () => Promise<Response>, stream = false): Promise<any> {
+    const client = new Anthropic({ apiKey: 'test', baseURL: 'http://127.0.0.1:9', maxRetries: 0, fetch })
+    try {
+      const result = await client.messages.create({
+        model: 'test',
+        max_tokens: 1,
+        messages: [{ role: 'user', content: 'hi' }],
+        stream,
+      })
+      for await (const _ of result as AsyncIterable<unknown>);
+    } catch (error) {
+      return error
+    }
+  }
+  const body = (type: string, message: string, code?: string) =>
+    JSON.stringify({ type: 'error', error: { type, message, code }, request_id: 'req_1' })
+  const badRequest = (message: string, code?: string) =>
+    errorFrom(
+      async () =>
+        new Response(body('invalid_request_error', message, code), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+
+  test('an overload sent inside a 200 stream counts as a 529', async () => {
+    const error = await errorFrom(
+      async () =>
+        new Response(`event: error\ndata: ${body('overloaded_error', 'Overloaded')}\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+      true,
+    )
+    expect(error.status).toBeUndefined()
+    expect(is529Error(error)).toBe(true)
+  })
+
+  test('formatAPIError shows only the API message', async () => {
+    expect(formatAPIError(await badRequest('bad field'))).toBe('400 bad field')
+  })
+
+  test.each([
+    ['Your input exceeds the context window of this model.', 'context_length_exceeded', 'context'],
+    ['Input is too long.', undefined, 'context'],
+    ['Input is too long.', 'policy_blocked', 'other'],
+  ])('a 400 "%s" with code %s is a %s failure', async (message, code, category) => {
+    process.env.ANTHROPIC_API_KEY = 'test'
+    const result = getAssistantMessageFromError(await badRequest(message, code), 'test', {
+      messagesForAPI: [],
+    })
+    expect(result).toMatchObject({
+      apiFailureCategory: category,
+      message: { content: [{ text: category === 'context' ? 'Prompt is too long' : `API Error: 400 ${message}` }] },
+    })
+  })
+
+  test('formatAPIError names the code of a failed connection', async () => {
+    const error = await errorFrom(async () => {
+      throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })
+    })
+    expect(formatAPIError(error)).toBe('Unable to connect to API (ECONNREFUSED)')
+  })
+})

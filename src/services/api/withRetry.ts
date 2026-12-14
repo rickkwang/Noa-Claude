@@ -636,11 +636,11 @@ export function is529Error(error: unknown): boolean {
     return false
   }
 
-  // Check for 529 status code or overloaded error in message
+  // Check for 529 status code or overloaded error type
   return (
     error.status === 529 ||
     // See below: the SDK sometimes fails to properly pass the 529 status code during streaming
-    (error.message?.includes('"type":"overloaded_error"') ?? false)
+    error.type === 'overloaded_error'
   )
 }
 
@@ -808,10 +808,10 @@ function shouldRetry(error: APIError): boolean {
     return true
   }
 
-  // Check for overloaded errors first by examining the message content
+  // Check for overloaded errors first by examining the error type
   // The SDK sometimes fails to properly pass the 529 status code during streaming,
-  // so we need to check the error message directly
-  if (error.message?.includes('"type":"overloaded_error"')) {
+  // so we need to check the type directly
+  if (error.type === 'overloaded_error') {
     return true
   }
 
