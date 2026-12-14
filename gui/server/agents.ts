@@ -137,15 +137,20 @@ interface AgentRun {
   initializeWaiters: Map<ServerWebSocket<SocketData>, string>
   historyReady: Promise<void>
   exited: boolean
+  // The task's history is still loading; whoever started this CLI attaches or sends right after.
+  loadingHistory?: boolean
   restarting?: boolean
   sessionAction?: { requestId: string; rewind: boolean; filesFrom?: string; release: () => void }
 }
 const runs = new Map<string, AgentRun>()
 const workspaceOperations = new Map<string, Promise<void>>()
 
+// CLIs nobody uses any more: their stdin is closed and they exit once their background work is saved.
+const closingRuns = new Set<AgentRun>()
+
 const PERSONAL_JOURNAL_FOLD_THRESHOLD = 160
 function isRunIdle(run: AgentRun): boolean {
-  return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.exited
+  return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.loadingHistory && !closingRuns.has(run) && !run.exited
 }
 
 function currentInitEnvelope(run: AgentRun): Envelope | undefined {
@@ -199,8 +204,11 @@ function foldPersonalJournal(run: AgentRun): void {
 
 function reclaimIfIdle(run: AgentRun): void {
   if (!isRunIdle(run)) return
-  run.proc.kill()
   runs.delete(run.id)
+  closingRuns.add(run)
+  // End of input rather than a signal: the CLI first finishes saving memories from the last turns (up to 60s).
+  run.proc.stdin.end()
+  setTimeout(() => run.proc.kill(), 90_000).unref()
 }
 
 // Serialize snapshots and mutations within one workspace, never across projects.
@@ -1057,6 +1065,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (opts.resume) {
     const current = run
     const resumeId = opts.resume
+    current.loadingHistory = true
     current.historyReady = loadHistory(run.cwd, resumeId)
       .then((items) => {
         if (!items) throw new Error("Task history not found")
@@ -1074,6 +1083,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         emit(current, { kind: "log", text: `Cannot restore task: ${String(error)}` })
         current.proc.kill()
       })
+      .finally(() => { current.loadingHistory = false })
   }
   runs.set(run.id, run)
   const current = run
@@ -1309,6 +1319,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     }
     const interrupted = current.busy
     current.exited = true
+    closingRuns.delete(current)
     finishScheduledRun(current, current.scheduledCancelled ? { state: "cancelled" } : current.scheduledError
       ? { state: "failed", error: current.scheduledError }
       : { state: "interrupted", error: `Agent exited before the run finished (code ${code}).` })
@@ -1699,7 +1710,7 @@ export function listAgentRuns() {
 // Stops the idle CLI process holding a task so its files can be deleted; false while the task is still working.
 export async function releaseSessionRuns(cwd: string, sessionId?: string, runtimeId?: string): Promise<boolean> {
   const owner = canonicalCwd(cwd)
-  const held = [...runs.values()].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
+  const held = [...runs.values(), ...closingRuns].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
   if (held.some((run) => run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)) return false
   for (const run of held) {
     run.restarting = true
@@ -1711,7 +1722,7 @@ export async function releaseSessionRuns(cwd: string, sessionId?: string, runtim
   return true
 }
 function shutdown() {
-  for (const run of runs.values()) {
+  for (const run of [...runs.values(), ...closingRuns]) {
     if (!run.exited) run.proc.kill()
   }
 }

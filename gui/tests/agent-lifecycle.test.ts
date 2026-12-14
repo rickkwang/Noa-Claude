@@ -27,15 +27,15 @@ test("queue moves use visible indexes while a message is starting", async () => 
 })
 
 test("a detached background task keeps its agent alive until its terminal event", () => {
-  let killed = 0
+  let closed = 0
   const socket: any = { data: {}, send: () => {} }
-  const run: any = { id: "fixture", clients: new Set([socket]), journal: [], queue: [], waiting: new Set(), initializeWaiters: new Map(), busy: false, exited: false, proc: { kill: () => { killed++ } } }
+  const run: any = { id: "fixture", clients: new Set([socket]), journal: [], queue: [], waiting: new Set(), initializeWaiters: new Map(), busy: false, exited: false, proc: { stdin: { end: () => { closed++ } }, kill: () => {} } }
   socket.data.run = run
   emit(run, { kind: "agent", message: { type: "system", subtype: "task_started", task_id: "background" } })
   detachAgent(socket)
-  expect(killed).toBe(0)
+  expect(closed).toBe(0)
   emit(run, { kind: "agent", message: { type: "system", subtype: "task_notification", task_id: "background", status: "completed" } })
-  expect(killed).toBe(1)
+  expect(closed).toBe(1)
 })
 
 test("live changes clear when a file returns to its original contents", async () => {

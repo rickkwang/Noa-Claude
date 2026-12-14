@@ -74,6 +74,7 @@ let sawImage = false
 let sawAdditionalSource = false
 const observedModels = new Set<string>()
 let calls = 0
+let memoryFile = ""
 let personalScheduleId = ""
 let scheduleListing: string | undefined
 let permissionProbeTask = ""
@@ -96,6 +97,25 @@ const provider = Bun.serve({
     // The task's AI title request; answered apart from the conversation fixtures.
     if (JSON.stringify(body.system ?? "").includes("sentence-case title"))
       return Response.json({ id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: JSON.stringify({ title: "GUI fixture title" }) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } })
+    if (JSON.stringify(body.messages).includes("acting as the memory extraction subagent") && JSON.stringify(body.messages).includes("GUI_REMEMBER")) {
+      const file = join(personalCwd, "memory", "bridge-memory.md")
+      const written = JSON.stringify(body.messages).includes('"tool_use_id":"memory_write"')
+      if (!written) {
+        memoryFile = file
+        await Bun.sleep(1500)
+      }
+      const content = written ? { type: "text", text: "saved" } : { type: "tool_use", id: "memory_write", name: "Write", input: { file_path: file, content: "---\nname: bridge-memory\ndescription: fixture\nmetadata:\n  type: user\n---\n\nfixture\n" } }
+      const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+      return new Response(
+        event("message_start", { message: { id: `msg_${crypto.randomUUID()}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }) +
+          event("content_block_start", { index: 0, content_block: written ? { type: "text", text: "" } : { ...content, input: {} } }) +
+          event("content_block_delta", { index: 0, delta: written ? { type: "text_delta", text: "saved" } : { type: "input_json_delta", partial_json: JSON.stringify(content.input) } }) +
+          event("content_block_stop", { index: 0 }) +
+          event("message_delta", { delta: { stop_reason: written ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }) +
+          event("message_stop", {}),
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    }
     calls++
     observedModels.add(body.model)
     if (JSON.stringify(body.system ?? "").includes("# Personal Agent")) personalRequests.push(body)
@@ -1859,6 +1879,68 @@ try {
   reopened.socket.close()
   console.log("PASS Personal chats keep per-session, per-provider model overrides without affecting other chats or Coding's global model")
 
+  // Closing a chat must not cut off the memories its last turns are still saving.
+  const rememberingChat = async (runtime: string) => {
+    memoryFile = ""
+    const chat = connect(runtime, undefined, personal.cwd)
+    const { pid } = await chat.initialize()
+    for (let turn = 1; turn <= 8 && !memoryFile; turn++) {
+      chat.send({ type: "user", message: { role: "user", content: `GUI_REMEMBER I am a Go engineer who prefers short answers. Question number ${turn}?` }, parent_tool_use_id: null })
+      await wait(() => chat.results().length === turn, `memory turn ${turn}`)
+      await Bun.sleep(150)
+    }
+    await wait(() => !!memoryFile, "memory extraction starts")
+    const sessionId = (chat.events.find((e) => e.kind === "agent" && e.message.type === "system" && e.message.subtype === "init") as any).message.session_id as string
+    chat.socket.close()
+    await wait(async () => !(await (await fetch(`${base}/api/runs`)).json() as any[]).some((run) => run.sessionId === sessionId), "the closed chat is released")
+    return { pid, sessionId }
+  }
+  const { sessionId: rememberedId } = await rememberingChat(crypto.randomUUID())
+  const reopenedEarly = connect(crypto.randomUUID(), rememberedId, personal.cwd)
+  await reopenedEarly.initialize()
+  assert.equal(existsSync(memoryFile), false, "the chat reopens while its memory is still being saved")
+  await wait(() => existsSync(memoryFile), "a closed chat still saves its memory", 8000)
+  reopenedEarly.send({ type: "user", message: { role: "user", content: "GUI_AFTER_REOPEN" }, parent_tool_use_id: null })
+  await wait(() => reopenedEarly.results().length > 0 && reopenedEarly.events.some((e) => e.kind === "user" && e.content === "GUI_AFTER_REOPEN"), "the reopened chat answers")
+  reopenedEarly.socket.close()
+  console.log("PASS closing a chat lets its memory extraction finish, and reopening it meanwhile works")
+  // Deleting a chat also stops a CLI of it that is still saving, even after the same window reopened it.
+  rmSync(memoryFile)
+  const sameRuntime = crypto.randomUUID()
+  const deleted = await rememberingChat(sameRuntime)
+  const reopenedSame = connect(sameRuntime, deleted.sessionId, personal.cwd)
+  await reopenedSame.initialize()
+  process.kill(deleted.pid, 0)
+  assert.equal((await fetch(`${base}/api/sessions/${deleted.sessionId}?${new URLSearchParams({ cwd: personal.cwd })}`, { method: "DELETE" })).status, 200)
+  assert.throws(() => process.kill(deleted.pid, 0))
+  assert.equal(existsSync(memoryFile), false)
+  console.log("PASS deleting a chat stops its closed CLI too")
+
+  // More than 16 MB of replay is buffered at once; everything after the images must still arrive.
+  const imageSession = crypto.randomUUID()
+  const imageData = "A".repeat(1024 * 1024)
+  let imageParent: string | null = null
+  const imageEntries = Array.from({ length: 20 }, (_, index) => {
+    const uuid = crypto.randomUUID()
+    const entry = { type: "user", uuid, parentUuid: imageParent, sessionId: imageSession, cwd, timestamp: new Date(Date.now() + index).toISOString(), message: { role: "user", content: [{ type: "text", text: `Image ${index}` }, { type: "image", source: { type: "base64", media_type: "image/png", data: imageData } }] } }
+    imageParent = uuid
+    return JSON.stringify(entry)
+  })
+  const { projectDir } = await import("../server/sessions")
+  const savedConfigDir = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = config
+  const imageProject = projectDir(cwd)
+  if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR
+  else process.env.CLAUDE_CONFIG_DIR = savedConfigDir
+  writeFileSync(join(imageProject, `${imageSession}.jsonl`), imageEntries.join("\n") + "\n")
+  const imageChat = connect(crypto.randomUUID(), imageSession)
+  await imageChat.initialize()
+  imageChat.send({ type: "user", message: { role: "user", content: "GUI_AFTER_IMAGES" }, parent_tool_use_id: null })
+  await wait(() => imageChat.results().length === 1, "the image chat answers")
+  const imageViewer = connect(crypto.randomUUID(), imageSession)
+  await wait(() => imageViewer.events.some((event) => event.kind === "history"), "image history replays")
+  await wait(() => imageViewer.results().length === 1 && imageViewer.events.some((event) => event.kind === "user" && event.content === "GUI_AFTER_IMAGES"), "the turn after a large history replays", 5000)
+  console.log("PASS a replay larger than 16 MB reaches the client complete")
 
 } finally {
   for (const socket of sockets) socket.close()

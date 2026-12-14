@@ -301,6 +301,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     // Coalesce the server's initial `attached` journal replay into one animation frame so switching
     // back to a running session commits cached-preview replacement + all replayed turns/tools atomically.
     let replayFrame: number | undefined
+    let replayTimer: ReturnType<typeof setTimeout> | undefined
     let replayQueue: Envelope[] | null = null
 
     const processEnvelope = (envelope: Envelope, batchDeltas: boolean) => {
@@ -447,6 +448,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       cancelledHydrate = true
       if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
       replayFrame = undefined
+      clearTimeout(replayTimer)
       const queued = replayQueue
       replayQueue = null
       if (!queued || !isCurrent()) return
@@ -466,6 +468,9 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
         if (envelope.mode) modeRef.current = envelope.mode
         replayQueue = []
         replayFrame ??= requestAnimationFrame(flushReplay)
+        // A hidden window gets no frames, and the held startup reply would time out.
+        clearTimeout(replayTimer)
+        replayTimer = setTimeout(flushReplay, 100)
         return
       }
       if (replayQueue) {
@@ -632,6 +637,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       requestsRef.current.clear()
       cancelledHydrate = true
       if (replayFrame !== undefined) cancelAnimationFrame(replayFrame)
+      clearTimeout(replayTimer)
       replayQueue = null
       if (deltaFrame !== undefined) cancelAnimationFrame(deltaFrame)
       pendingDeltas = []

@@ -552,6 +552,9 @@ Bun.serve<BridgeSocketData>({
   },
   websocket: {
     maxPayloadLength: 32 * 1024 * 1024,
+    // Past the default 16 MB of unsent data Bun drops messages silently, which lost part of a replayed chat with images.
+    backpressureLimit: 1024 * 1024 * 1024,
+    closeOnBackpressureLimit: true,
     open(ws) {
       if (isHostBridge(ws)) attachHostBridge(ws)
       else if (isTerminal(ws)) attachTerminal(ws)
