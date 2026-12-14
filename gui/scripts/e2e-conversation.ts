@@ -2,6 +2,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import electron from "electron"
+import { viteGlob } from "./viteGlob"
 
 const gui = resolve(process.argv[2] ?? join(import.meta.dir, ".."))
 const output = resolve(process.argv[3] ?? mkdtempSync(join(tmpdir(), "noa-conversation-checks-")))
@@ -678,7 +679,7 @@ window.runChecks=async()=>{
 };
 `;
 writeFileSync(join(temporary, "renderer.ts"), renderer)
-const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, define: { "process.env.NODE_ENV": '"production"' } })
+const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, plugins: [viteGlob], define: { "process.env.NODE_ENV": '"production"' } })
 if (!build.success) throw new Error(build.logs.join("\n"))
 const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "style.css"), readFileSync(join(gui, "dist/assets", cssFile)))

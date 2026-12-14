@@ -22,7 +22,7 @@ app.whenReady().then(async () => {
   const run = (js) => win.webContents.executeJavaScript(js)
   const wait = async (js, label) => {
     for (let n = 0; n < 200; n++) {
-      if (await run(js)) return
+      if (await run("!!(" + js + ")")) return
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     throw Error("Timed out: " + label)

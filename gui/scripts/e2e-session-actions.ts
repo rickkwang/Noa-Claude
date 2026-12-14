@@ -37,8 +37,19 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 50))
     }
   }
-  const click = label => evaluate(label => document.querySelector('[aria-label=' + JSON.stringify(label) + ']').click(), label)
-  const textButton = text => evaluate(text => [...document.querySelectorAll('button')].find(element => element.textContent.trim() === text).click(), text)
+  // Clicking a disabled button does nothing, so wait until the button is there and enabled.
+  const click = async label => {
+    await wait(label => { const button = document.querySelector('[aria-label=' + JSON.stringify(label) + ']'); return !!button && !button.disabled }, label)
+    await evaluate(label => document.querySelector('[aria-label=' + JSON.stringify(label) + ']').click(), label)
+  }
+  const rewind = async index => {
+    await wait(index => [...document.querySelectorAll('[data-rewind]')].at(index)?.disabled === false, index)
+    await evaluate(index => [...document.querySelectorAll('[data-rewind]')].at(index).click(), index)
+  }
+  const textButton = async text => {
+    await wait(text => { const button = [...document.querySelectorAll('button')].find(element => element.textContent.trim() === text); return !!button && !button.disabled }, text)
+    await evaluate(text => [...document.querySelectorAll('button')].find(element => element.textContent.trim() === text).click(), text)
+  }
   const capture = async name => { await run('Promise.all([...document.querySelectorAll(".noa-confirm-dialog")].flatMap(element => element.getAnimations()).filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))'); await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); fs.writeFileSync(output + '/' + name + '.png', (await win.webContents.capturePage()).toPNG()) }
   const send = async text => {
     await evaluate(text => { const e=document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,text); e.dispatchEvent(new Event('input',{bubbles:true})) }, text)
@@ -190,7 +201,7 @@ app.whenReady().then(async () => {
     console.log('PASS the task menu lists Open in, Open in split view, Pin, Rename, Fork and Delete with letter keys, and R renames the task in place')
     await wait(() => [...document.querySelectorAll('[data-rewind]')].filter(button => !button.disabled).length === 2)
     // No files changed after the message, so rewinding needs no choice: it happens at once.
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_REMOVE')
     if (await evaluate(() => !!document.querySelector('[role=dialog]'))) throw new Error('Rewind without file changes opened a dialog')
     await wait(() => [...document.querySelectorAll('[data-virtual-turn-id]')].every(element => !element.textContent.includes('GUI_SESSION_REMOVE')))
@@ -216,10 +227,10 @@ app.whenReady().then(async () => {
     if (await evaluate(() => /Rewound|Rewind undone/.test(document.body.textContent))) throw new Error('An undone rewind left a marker after reload')
     console.log('PASS an undone rewind stays undone after reload and leaves no marker')
     // Rewinding twice before sending, then undoing, brings back the conversation as it was before both.
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_REMOVE')
     await wait(() => ![...document.querySelectorAll('[data-virtual-turn-id]')].some(element => element.textContent.includes('GUI_SESSION_REMOVE')) && document.body.textContent.includes('Rewound to here'))
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(0).click())
+    await rewind(0)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_KEEP' && ![...document.querySelectorAll('[data-virtual-turn-id]')].some(element => element.textContent.includes('GUI_SESSION_KEEP')))
     await wait(() => [...document.querySelectorAll('button')].some(element => element.textContent.trim() === 'Undo rewind' && !element.disabled))
     await textButton('Undo rewind')
@@ -229,7 +240,7 @@ app.whenReady().then(async () => {
     if (await evaluate(() => /Rewound/.test(document.body.textContent))) throw new Error('Undoing two rewinds left a marker after reload')
     console.log('PASS one undo takes back every rewind since the last send, and it survives reload')
     // Rewinding again after an undo works like the first time.
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_REMOVE')
     await wait(() => ![...document.querySelectorAll('[data-virtual-turn-id]')].some(element => element.textContent.includes('GUI_SESSION_REMOVE')) && document.body.textContent.includes('Rewound to here'))
     console.log('PASS rewinding again after an undo works')
@@ -248,11 +259,11 @@ app.whenReady().then(async () => {
     await wait(() => { const buttons = [...document.querySelectorAll('[data-rewind]')]; return buttons.length === 2 && buttons.every(button => !button.disabled) })
     await draft('GUI_SESSION_DRAFT')
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_DRAFT')
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_AFTER_REWIND\n\nGUI_SESSION_DRAFT')
     await capture('rewind-keeps-draft')
     await wait(() => { const buttons = [...document.querySelectorAll('[data-rewind]')]; return buttons.length === 1 && !buttons[0].disabled })
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(0).click())
+    await rewind(0)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_KEEP\n\nGUI_SESSION_DRAFT')
     await wait(() => [...document.querySelectorAll('button')].some(element => element.textContent.trim() === 'Undo rewind' && !element.disabled))
     await textButton('Undo rewind')
@@ -260,7 +271,7 @@ app.whenReady().then(async () => {
     console.log('PASS a rewound message joins the draft, a further rewind swaps it, and undo leaves the draft')
     // Rewinding the message sent right after an earlier rewind puts two markers side by side; only one shows.
     await draft('')
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_AFTER_REWIND' && document.body.textContent.includes('Rewound to here'))
     const markers = () => evaluate(() => document.body.textContent.match(/Rewound/g)?.length ?? 0)
     if (await markers() !== 1) throw new Error('Rewinding to the same point twice showed ' + await markers() + ' markers')
@@ -275,7 +286,7 @@ app.whenReady().then(async () => {
     await wait(() => [...document.querySelectorAll('button')].some(element => element.textContent.trim() === 'Allow once'))
     await textButton('Allow once')
     await wait(() => !!document.querySelector('[aria-label="Task actions"]') && !document.querySelector('[aria-label="Task actions"]').disabled && !document.querySelector('[aria-label="Stop (Esc)"]') && [...document.querySelectorAll('[data-rewind]')].every(button => !button.disabled))
-    await evaluate(() => [...document.querySelectorAll('[data-rewind]')].at(-1).click())
+    await rewind(-1)
     await wait(() => !!document.querySelector('[role=dialog] [role=radiogroup]'))
     await textButton('Files only')
     await textButton('Restore files')

@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import electron from "electron"
+import { viteGlob } from "./viteGlob"
 
 const gui = resolve(import.meta.dir, "..")
 const output = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "noa-split-view-")))
@@ -120,7 +121,7 @@ window.runChecks=async()=>{
 };
 `
 writeFileSync(join(temporary, "renderer.ts"), renderer)
-const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["electron"], define: { "process.env.NODE_ENV": '"production"' } })
+const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["electron"], plugins: [viteGlob], define: { "process.env.NODE_ENV": '"production"' } })
 if (!build.success) throw new Error(build.logs.join("\n"))
 const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "index.html"), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="file://${join(gui, "dist/assets", cssFile)}"><style>html,body,#root{margin:0;height:100%}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)

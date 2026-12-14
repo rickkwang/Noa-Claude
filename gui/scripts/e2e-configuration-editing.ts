@@ -37,7 +37,13 @@ app.whenReady().then(async () => {
       await new Promise(resolve => setTimeout(resolve, 40))
     }
   }
-  const clickText = text => evaluate(text => [...document.querySelectorAll('button')].find(element => element.getClientRects().length && (element.textContent.trim() === text || element.getAttribute('aria-label') === text)).click(), text)
+  // Clicking a disabled button does nothing, so wait until the app accepts the click.
+  const clickText = text => wait(text => {
+    const button = [...document.querySelectorAll('button')].find(element => element.getClientRects().length && (element.textContent.trim() === text || element.getAttribute('aria-label') === text))
+    if (!button || button.disabled) return false
+    button.click()
+    return true
+  }, text)
   const fill = (label, value) => evaluate((label, value) => { const e=document.querySelector('[aria-label=' + JSON.stringify(label) + ']'); Object.getOwnPropertyDescriptor(e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(e, value); e.dispatchEvent(new Event('input', {bubbles:true})) }, label, value)
   const field = label => evaluate(label => document.querySelector('[aria-label=' + JSON.stringify(label) + ']')?.value, label)
   const capture = async name => { await run('Promise.all([...document.querySelectorAll(".noa-confirm-dialog")].flatMap(element => element.getAnimations()).filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {})))'); await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))'); fs.writeFileSync(output + '/' + name + '.png', (await win.webContents.capturePage()).toPNG()) }
