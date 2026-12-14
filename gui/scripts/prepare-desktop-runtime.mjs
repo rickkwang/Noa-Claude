@@ -160,6 +160,13 @@ if (process.platform === "darwin") {
     { stdio: "inherit" },
   )
   if (compiled.status !== 0) fail("compiling noa-mac-helper failed")
+  // The updater helper must run from the macOS 12 bridge as well as newer builds.
+  const swap = spawnSync("clang", [
+    "-O2", "-arch", "arm64", "-mmacosx-version-min=12.0", "-Wall", "-Wextra", "-Werror",
+    join(gui, "electron", "native", "noa-update-swap.c"), "-o", join(helperDir, "noa-update-swap"),
+  ], { stdio: "inherit" })
+  if (swap.status !== 0) fail("compiling noa-update-swap failed")
+
 }
 
 function sizeOf(path) {

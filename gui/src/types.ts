@@ -137,6 +137,7 @@ declare global {
       updates?: {
         getState: () => Promise<AppUpdateState | undefined>;
         install: () => Promise<void>;
+        confirmLaunch?: () => void;
         subscribe: (listener: (state: AppUpdateState) => void) => () => void;
       };
       preview?: {

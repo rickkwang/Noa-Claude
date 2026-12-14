@@ -1,11 +1,12 @@
 // Checks GitHub Releases for a newer desktop build. It only reports the release; installing it is
 // macUpdateInstaller.cjs's job. Desktop releases are tagged
-// gui-v<version>, which the CLI installer ignores (it accepts only vX.Y.Z tags).
+// gui-macos13-v<version> so old clients cannot discover an incompatible build.
+// The CLI installer accepts only vX.Y.Z tags.
 const http = require('http')
 const https = require('https')
 
 const RELEASES_URL = 'https://api.github.com/repos/rickkwang/Noa-Claude/releases?per_page=50'
-const TAG_PREFIX = 'gui-v'
+const TAG_PATTERN = /^gui-(?:macos(\d+)-)?v(\d+\.\d+\.\d+)$/
 const TIMEOUT_MS = 10000
 
 function parseVersion(text) {
@@ -20,16 +21,18 @@ function isNewer(candidate, current) {
   return false
 }
 
-// Picks the newest published, non-draft, non-prerelease gui-v release.
-function pickLatest(releases) {
+// Picks the newest stable desktop release supported by the given macOS major.
+function pickLatest(releases, macOSMajor = Infinity) {
   let best = null
   for (const release of Array.isArray(releases) ? releases : []) {
     if (release?.draft || release?.prerelease) continue
     const tag = String(release?.tag_name ?? '')
-    if (!tag.startsWith(TAG_PREFIX)) continue
-    const version = parseVersion(tag.slice(TAG_PREFIX.length))
-    if (!version) continue
-    if (!best || isNewer(version, best.version)) best = { version, release }
+    const match = TAG_PATTERN.exec(tag)
+    if (!match) continue
+    const minimumMacOS = Number(match[1] ?? 0)
+    if (minimumMacOS > macOSMajor) continue
+    const version = parseVersion(match[2])
+    if (!best || isNewer(version, best.version)) best = { version, release, tag, minimumMacOS }
   }
   if (!best) return null
   const assets = best.release.assets ?? []
@@ -37,9 +40,11 @@ function pickLatest(releases) {
   const version = best.version.join('.')
   return {
     version,
+    tag: best.tag,
+    minimumMacOS: best.minimumMacOS,
     url: dmg?.browser_download_url ?? best.release.html_url,
     // electron-updater reads latest-mac.yml from the folder that holds this release's assets.
-    feedUrl: dmg?.browser_download_url ? new URL('.', dmg.browser_download_url).href : `https://github.com/rickkwang/Noa-Claude/releases/tag/${TAG_PREFIX}${version}`,
+    feedUrl: dmg?.browser_download_url ? new URL('.', dmg.browser_download_url).href : `https://github.com/rickkwang/Noa-Claude/releases/download/${best.tag}/`,
     notes: best.release.html_url,
   }
 }
@@ -70,13 +75,15 @@ function fetchJson(url) {
   })
 }
 
-// Resolves to { version, url, feedUrl, notes } when a newer build exists, otherwise null.
-async function checkForUpdate(currentVersion, feedUrl = process.env.NOA_UPDATE_FEED || RELEASES_URL) {
+async function checkForUpdate(currentVersion, { macOSMajor = Infinity, feedUrl = process.env.NOA_UPDATE_FEED || RELEASES_URL } = {}) {
   const current = parseVersion(currentVersion)
   if (!current) throw new Error(`Unrecognized app version: ${currentVersion}`)
-  const latest = pickLatest(await fetchJson(feedUrl))
-  if (!latest) return null
-  return isNewer(parseVersion(latest.version), current) ? latest : null
+  const releases = await fetchJson(feedUrl)
+  const compatible = pickLatest(releases, macOSMajor)
+  if (compatible && isNewer(parseVersion(compatible.version), current)) return compatible
+  const latest = pickLatest(releases)
+  if (!latest || !isNewer(parseVersion(latest.version), current)) return null
+  return { ...latest, requiresNewerMacOS: true }
 }
 
 module.exports = { checkForUpdate, pickLatest, isNewer, parseVersion }

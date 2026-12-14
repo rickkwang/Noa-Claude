@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('noaDesktop', {
   updates: {
     getState: () => ipcRenderer.invoke('noa:update-state'),
     install: () => ipcRenderer.invoke('noa:update-install'),
+    confirmLaunch: () => ipcRenderer.send('noa:confirm-update-launch'),
     subscribe: (listener) => {
       const receive = (_event, state) => listener(state)
       ipcRenderer.on('noa:update-state', receive)

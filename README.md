@@ -86,19 +86,21 @@ If `~/.local/bin` is not on your `PATH`, the installer prints the line to add �
 
 Keep your config directory outside the installation directory. Install, update, and ordinary uninstall refuse a config directory inside the installation directory; move it outside first to preserve your settings and history.
 
-## Desktop App (macOS, Apple silicon)
+## Desktop App (macOS 13+, Apple silicon)
 
-Download `Noa-Agent-<version>-arm64.dmg` from the latest `gui-v*` release on [GitHub Releases](https://github.com/rickkwang/Noa-Claude/releases), open it, and drag **Noa Agent** into Applications.
+Download `Noa-Agent-<version>-arm64.dmg` from the latest `gui-macos13-v*` release on [GitHub Releases](https://github.com/rickkwang/Noa-Claude/releases), open it, and drag **Noa Agent** into Applications.
 
 The app is signed with a self-signed certificate, not an Apple Developer ID, and is not notarized. On first launch macOS may say it cannot be opened: go to System Settings → Privacy & Security and click **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/Noa Agent.app"` once.
 
-Updates: the app checks GitHub Releases shortly after launch and every 15 minutes. A newer `gui-v*` release downloads in the background, with its progress next to **Settings** at the bottom of the sidebar; the download's SHA-512 is checked against the release metadata, and a verified download is kept across restarts. **Update** then asks to confirm, quits (stopping running tasks), replaces the app and reopens it. Nothing installs until you confirm. If the install fails, the old app is kept and the release page opens. **Noa Agent → Check for Updates…** runs the check on demand. Set `DISABLE_UPDATES=1` to turn checks off.
+Updates: the app checks GitHub Releases shortly after launch and every 15 minutes. A newer compatible desktop release downloads in the background, with its progress next to **Settings** at the bottom of the sidebar; the download's SHA-512 is checked against the release metadata, and a verified download is kept across restarts. **Update** then asks to confirm, quits (stopping running tasks), replaces the app and reopens it. Nothing installs until you confirm. The previous app is kept until the new workspace confirms startup. If the update cannot launch, crashes during startup, or does not become ready, the updater restores and reopens the previous app. If you quit during the startup check, it restores the previous app without reopening it. The app is exchanged atomically, and the next launch can recover an interrupted update. **Noa Agent → Check for Updates…** runs the check on demand. Set `DISABLE_UPDATES=1` to turn checks off.
 
 The desktop app supports conversation forks, confirmed conversation/file rewind, and scoped permission-rule and MCP-server editing through the CLI.
 
+On macOS 12, keep the last compatible build from the legacy `gui-v*` releases. If your installed app cannot see newer releases after you upgrade macOS, install the latest desktop DMG once.
+
 Development notes for the desktop app are in [docs/desktop-gui.md](docs/desktop-gui.md).
 
-The app bundles its own copy of the CLI runtime, so the app and `noa update` update separately. Each version is published as both `vX.Y.Z` (CLI) and `gui-vX.Y.Z` (desktop) with the same number, so the two stay in step when both are updated.
+The app bundles its own copy of the CLI runtime, so the app and `noa update` update separately. Each version is published as both `vX.Y.Z` (CLI) and `gui-macos13-vX.Y.Z` (desktop) with the same number, so the two stay in step when both are updated.
 
 Uninstall: quit the app and drag it from Applications to the Trash. To also remove its window state and browser profile, delete `~/Library/Application Support/Noa Agent`. Your CLI configuration and credentials in `~/.noa` are shared with the `noa` CLI and are not removed.
 

@@ -14,7 +14,7 @@ const { createWindowState } = require('./windowState.cjs')
 const { registerPreview } = require('./preview.cjs')
 const { createLogins } = require('./logins.cjs')
 const { checkForUpdate } = require('./updateCheck.cjs')
-const { prepareMacUpdate, pruneStagedUpdates } = require('./macUpdateInstaller.cjs')
+const { prepareMacUpdate, pruneStagedUpdates, getLaunchTrial, acknowledgeLaunchTrial, cancelLaunchTrial, resumeInterruptedMacUpdate } = require('./macUpdateInstaller.cjs')
 const { autoUpdater } = require('electron-updater')
 
 // A packaged app keeps the bridge and UI beside the repo runtime in Resources (see scripts/prepare-desktop-runtime.mjs).
@@ -33,6 +33,7 @@ let hostBridgeWs = null
 let keepInTray = process.platform === 'darwin' && process.env.NOA_DISABLE_TRAY !== '1'
 let windowState = null
 let quitting = false
+let userQuitRequested = false
 // A verified update, staged while the app runs; its install script starts at quit only once the user chose Update.
 let pendingInstall = null
 let installRequested = false
@@ -141,6 +142,8 @@ ipcMain.handle('noa:set-zoom', (event, percent) => {
 const UPDATE_TEST_VERSION = app.isPackaged ? undefined : process.env.NOA_UPDATE_TEST_VERSION
 const UPDATES_ENABLED = (app.isPackaged || !!UPDATE_TEST_VERSION) && process.env.DISABLE_UPDATES !== '1'
 const UPDATE_RECHECK_MS = 15 * 60 * 1000
+const launchTrial = process.platform === 'darwin' ? getLaunchTrial(app.getVersion()) : null
+let launchAcknowledged = false
 // electron-updater only reads the release metadata; macUpdateInstaller downloads, verifies and swaps the app.
 autoUpdater.autoDownload = false
 autoUpdater.autoInstallOnAppQuit = false
@@ -159,20 +162,31 @@ function showDialog(options) {
 // install once it is verified. The release metadata (latest-mac.yml, with the zip sha512) is read by
 // electron-updater from that release.
 async function runUpdateCheck() {
-  const update = await checkForUpdate(UPDATE_TEST_VERSION || app.getVersion())
+  const options = process.platform === 'darwin' ? { macOSMajor: Number(process.getSystemVersion().split('.')[0]) || 0 } : {}
+  const update = await checkForUpdate(UPDATE_TEST_VERSION || app.getVersion(), options)
   if (!update) {
     // Nothing newer: any staged update is installed or superseded.
     await pruneStagedUpdates(app)
     return { status: 'up-to-date' }
   }
   const { version } = update
-  setUpdateState({ status: 'downloading', version, percent: 0 })
+  if (update.requiresNewerMacOS) {
+    await pruneStagedUpdates(app)
+    return { status: 'requires-newer-macos', version, minimumMacOS: update.minimumMacOS }
+  }
   try {
     autoUpdater.setFeedURL({ provider: 'generic', url: update.feedUrl })
-    const { updateInfo } = await autoUpdater.checkForUpdates()
+    // We use the selected release's metadata even in dev, where electron-updater compares
+    // against the checkout's version rather than UPDATE_TEST_VERSION.
+    const result = await autoUpdater.checkForUpdates()
+    if (result?.updateInfo?.version !== version || (!UPDATE_TEST_VERSION && !result.isUpdateAvailable)) {
+      throw new Error('Update metadata does not match the selected release or the update is unavailable.')
+    }
+    setUpdateState({ status: 'downloading', version, percent: 0 })
     pendingInstall = await prepareMacUpdate({
       app,
-      updateInfo,
+      updateInfo: result.updateInfo,
+      releaseTag: update.tag,
       onProgress: (percent) => { if (percent !== updateState.percent) setUpdateState({ status: 'downloading', version, percent }) },
     })
     setUpdateState({ status: 'ready', version })
@@ -185,7 +199,8 @@ async function runUpdateCheck() {
 }
 
 async function checkForUpdates({ manual }) {
-  if (updateState.status === 'installing') return
+  // The installer may still be writing logs or restoring the old app.
+  if (updateState.status === 'installing' || (launchTrial && fs.existsSync(launchTrial))) return
   if (updateState.status === 'ready') {
     if (manual) void showDialog({ type: 'info', message: `Noa Agent ${updateState.version} is ready to install.`, detail: 'Use the Update button next to Settings.', buttons: ['OK'] })
     return
@@ -212,6 +227,8 @@ async function checkForUpdates({ manual }) {
   if (!manual) return
   if (result.status === 'up-to-date') {
     void showDialog({ type: 'info', message: 'Noa Agent is up to date', detail: `Version ${app.getVersion()} is the latest release.`, buttons: ['OK'] })
+  } else if (result.status === 'requires-newer-macos') {
+    void showDialog({ type: 'info', message: `Noa Agent ${result.version} requires macOS ${result.minimumMacOS} or later.`, detail: 'Your current version will stay installed.', buttons: ['OK'] })
   } else {
     void showDialog({ type: 'info', message: `Noa Agent ${result.version} is ready to install.`, detail: 'Use the Update button next to Settings.', buttons: ['OK'] })
   }
@@ -233,7 +250,7 @@ function buildMenu() {
           { role: 'hideOthers' },
           { role: 'unhide' },
           { type: 'separator' },
-          { role: 'quit' },
+          { label: `Quit ${app.name}`, accelerator: 'Command+Q', click: () => { void requestQuit(true) } },
         ],
       }] : []),
       { role: 'editMenu' },
@@ -481,6 +498,7 @@ function buildWindow(bounds, square, show) {
     else {
       if (replacing?.previous === w) cancelReplace()
       quitting = false
+      userQuitRequested = false
       // Keeping the edits cancels an update's quit too; offer the update again instead of leaving it installing.
       if (installRequested) {
         installRequested = false
@@ -510,7 +528,9 @@ function buildWindow(bounds, square, show) {
     }
     if (!quitting && bridge) {
       event.preventDefault()
-      void requestQuit()
+      void requestQuit(true)
+    } else if (!quitting) {
+      userQuitRequested = true
     }
   })
   w.on('focus', () => {
@@ -597,6 +617,13 @@ ipcMain.handle('noa:file-info', async (event, filePath) => {
   return { directory: false, thumbnail: image && !image.isEmpty() ? image.toDataURL() : undefined }
 })
 ipcMain.handle('noa:update-state', (event) => (win && event.sender === win.webContents ? updateState : undefined))
+// Only the main frame of the active local workspace can acknowledge a trial launch.
+ipcMain.on('noa:confirm-update-launch', (event) => {
+  if (!launchTrial || launchAcknowledged || quitting || !bridge || !win || win.isDestroyed()) return
+  if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
+      !isSameOrigin(event.senderFrame?.url, windowOrigin)) return
+  launchAcknowledged = acknowledgeLaunchTrial(launchTrial)
+})
 // The renderer has already asked the user to confirm, and that prompt says running tasks stop,
 // so the quit skips the running-task check.
 ipcMain.handle('noa:update-install', (event) => {
@@ -620,10 +647,16 @@ ipcMain.handle('noa:select-project-directory', async (event) =>
   (await selectProjectDirectories(event, false))[0],
 )
 
-async function requestQuit() {
+async function requestQuit(userInitiated = false) {
   if (checkingQuit) return
   checkingQuit = true
   try {
+    if (!bridge) {
+      userQuitRequested = userInitiated
+      quitting = true
+      app.quit()
+      return
+    }
     let detail
     try {
       const response = await fetch(`http://127.0.0.1:${bridgePort}/api/runs`, {
@@ -645,6 +678,7 @@ async function requestQuit() {
         buttons: ['Keep open', 'Quit and discard'], defaultId: 0, cancelId: 0,
       })).response !== 1) return
     }
+    userQuitRequested = userInitiated
     quitting = true
     app.quit()
   } finally {
@@ -794,7 +828,7 @@ function updateTrayMenu() {
       },
     },
     { type: 'separator' },
-    { label: 'Quit Noa Agent', click: () => { void requestQuit() } },
+    { label: 'Quit Noa Agent', click: () => { void requestQuit(true) } },
   )
   tray.setContextMenu(Menu.buildFromTemplate(items))
 }
@@ -836,6 +870,10 @@ function connectHostBridge(port) {
 }
 
 if (primaryInstance) app.whenReady().then(async () => {
+  if (process.platform === 'darwin' && app.isPackaged && !launchTrial && resumeInterruptedMacUpdate(app)) {
+    app.exit(0)
+    return
+  }
   zoomPercent = readZoom()
   buildMenu()
   setupTray()
@@ -885,4 +923,5 @@ app.on('will-quit', () => {
   vite?.kill('SIGTERM')
   if (installRequested) pendingInstall?.launch()
   else pendingInstall?.discard()
+  if (userQuitRequested && launchTrial && fs.existsSync(launchTrial)) cancelLaunchTrial(launchTrial)
 })

@@ -154,6 +154,14 @@ function lastCodingProject(projects: ProjectInfo[]) {
 }
 
 function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
+  // Workspace only mounts after the local bridge has answered /api/info. Give the
+  // committed renderer a short probation period before confirming a trial launch.
+  useEffect(() => {
+    if (!window.noaDesktop?.updates?.confirmLaunch) return
+    const timer = window.setTimeout(() => window.noaDesktop?.updates?.confirmLaunch?.(), 3000)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   const [settings, setSettings] = useAppSettings()
   const [sessionTranscriptViews, setSessionTranscriptViews] = useState<Record<string, AppSettings["appearance"]["transcriptView"]>>(() => {
     const raw = readJsonStorage<Record<string, unknown> | null>("noa-agent.sessionTranscriptViews", {})

@@ -169,6 +169,41 @@ Before tagging a release:
 4. Commit the release changes, create the tag, and verify `git show <tag>:install.sh` resolves.
 5. Publish the GitHub Release for that existing tag — an unpublished tag is invisible to the installer, which reads `/releases`, not `/tags`.
 
+For a desktop release, before publishing the signed candidate ZIP, run
+`bun gui/scripts/e2e-mac-update.mjs <previous-app> <candidate-zip> <candidate-version> <release-tag>`
+on macOS. The check copies the previous app to a temporary location, verifies a normal
+replacement and the minimum supported macOS version, rejects a corrupt download,
+and checks that failure to launch, an early crash, a startup timeout, and a stale
+readiness signal all restore and relaunch the old signed bundle without touching
+settings. The macOS 12-compatible swap helper exchanges complete app bundles
+in one filesystem operation. Its persistent journal distinguishes interruption
+before the swap, before readiness, and after committing the update. If the main
+app cannot launch after an interruption, opening the adjacent Previous Version
+bundle starts the same recovery. Test deliberate
+quit (restore without reopening) and copy failure (reopen the untouched app).
+The installer retains the backup until the running candidate confirms
+that the local bridge and workspace have started. The test uses simulated
+candidates for those failures; also smoke-test the signed candidate with an
+isolated profile. Rollback restores the app bundle, not user data or settings.
+
+Use `gui-macos13-v<version>` for releases requiring macOS 13; never publish them as
+`gui-v<version>`. Existing updaters only read the legacy prefix and cannot protect
+against a higher OS floor. Keep the last macOS 12 release available. To make the
+transition fully in-app, ship one final signed Electron 43 bridge under the legacy
+prefix (macOS 12 floor, with the new release selector), then publish the Electron 45
+build under the new prefix with a higher version. From the matching release
+revision, run `bun run build` at the repository root to rebuild the bundled CLI,
+then build the signed packages with `bun run --cwd gui desktop:release <release-tag>`. On a branch, the desktop
+workflow can build either profile; on a tag it selects the profile from the tag.
+Both use the same build script and verify the packaged app's version, macOS
+floor, and Electron binary before making artifacts available. Use a distinct output
+directory as the second argument when staging both builds locally so their
+`latest-mac.yml` files do not overwrite each other. The bridge's manual update check
+explains the new OS requirement without removing or replacing the installed app.
+The hop into this bridge is still installed by the original updater; the
+readiness-gated rollback protects updates initiated from the bridge onward.
+Without a bridge, users on an older app install the new DMG once after upgrading macOS.
+
 ## Desktop GUI development surface
 
 The new-task environment row shows “This computer” as a static label. Cloud execution is unavailable in Noa Claude, so there is no “Work in” menu.
