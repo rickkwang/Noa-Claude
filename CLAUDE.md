@@ -24,10 +24,10 @@ If your client does not load `.claude/rules/` automatically, check each rule's `
 
 ## Commit and push
 
-- Commit only when the user says "commit" in the current request; commit on `master`, no feature branches, and never push unless asked.
-- Commit messages must not describe work as an upstream port.
-- Chain commit and push with `&&`; if the commit fails, stop and ask.
-- Before pushing, check `git status` for an unexpected ahead state and that `git log origin/master..HEAD` holds only commits you were asked to push.
-- Pushing to `master` bypasses the required `ci-ok` check: say so first, then check `ci-ok` on the pushed commit instead of calling the push CI-green.
+- Commit only when the user requests a commit in the current task. Do not push or open a pull request unless asked.
+- Changes to `master` go through a pull request and the required `ci-ok` check; do not push directly to `master`. Use a scoped branch when preparing an authorized pull request. A solo maintainer does not need a second reviewer.
+- Commit messages must not describe work as an upstream port. If a commit fails, stop before pushing.
+- Before pushing, inspect the working tree and the commits relative to the target branch. Push only the changes authorized for that pull request.
+- Release only from the merged commit after verifying `ci-ok` for that exact revision.
 
-**Why:** an unauthorized commit, an unwanted feature branch, and a push that carried another session's unreviewed commit.
+**Why:** avoid carrying unrelated work or shipping a revision that did not pass CI.
