@@ -58,6 +58,7 @@ import { abandonSideChat, askSideChat, clearSideChat, moveSideChat, pumpSideChat
 import { useAppSettings } from "./hooks/useAppSettings"
 import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
+import { LibraryPage } from "./components/LibraryPage"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
 import TopBar, { type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
@@ -182,7 +183,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance" | "personal">()
-  const [page, setPage] = useState<"customize" | "schedule" | "briefings">()
+  const [page, setPage] = useState<"customize" | "schedule" | "briefings" | "library">()
   // Either full-window page.
   const customizeOpen = page !== undefined
   const [settingsSignIn, setSettingsSignIn] = useState(false)
@@ -1769,6 +1770,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const sidebarSettings = useEvent(() => setSettingsOpen(true))
   const sidebarCustomize = useEvent(() => setPage("customize"))
   const sidebarSchedule = useEvent(() => setPage("schedule"))
+  const sidebarLibrary = useEvent(() => setPage("library"))
   const selectPaneSession = useEvent((cwd: string, id: string) => showTask(cwd, id))
   const renamePaneSession = useEvent(renameTask)
   const closePaneSession = useEvent((cwd: string, id: string) => { clearPaneSideOpen(id); setSplit((layout) => removePane(layout, { cwd, id })) })
@@ -1845,6 +1847,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               customizeOpen={page === "customize"}
               onSchedule={sidebarSchedule}
               scheduleOpen={page === "schedule"}
+              onLibrary={sidebarLibrary}
+              libraryOpen={page === "library"}
             />
           </HoldWhileResizing>
         </div>
@@ -2713,7 +2717,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
             <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
               <ErrorBoundary title="This page couldn't render" resetKey={page}>
-                {page === "schedule" ? (
+                {page === "library" ? (
+                  <LibraryPage
+                    key={appMode}
+                    mode={appMode}
+                    projects={projects}
+                    sessions={sessionsByProject}
+                    onOpenChat={sidebarSelect}
+                  />
+                ) : page === "schedule" ? (
                   <SchedulePage projects={projects} activeCwd={session.cwd} onOpenTask={(dir, id) => { setPage(undefined); selectSession(dir, id) }} />
                 ) : (
                   <CustomizePage

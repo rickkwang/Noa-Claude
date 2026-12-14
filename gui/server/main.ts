@@ -256,10 +256,13 @@ cwdRoutes["/api/session-history"] = {
   async handler({ cwd, url }) {
     const id = url.searchParams.get("id") ?? ""
     if (!id) return json({ error: "Missing session id" }, 400)
+    const cursor = url.searchParams.get("before")
+    const before = cursor === null ? undefined : Number(cursor)
+    if (cursor !== null && (!/^\d+$/.test(cursor) || !Number.isSafeInteger(before))) return json({ error: "Invalid history cursor" }, 400)
     const items = await loadHistory(cwd, id)
     if (!items) return json({ items: [], before: 0 })
     const contextUsage = getHistoryContextUsage(cwd, id)
-    return json({ ...historyPage(items), ...(contextUsage ? { contextUsage } : {}) })
+    return json({ ...historyPage(items, before), ...(contextUsage ? { contextUsage } : {}) })
   },
 }
 

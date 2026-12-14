@@ -475,14 +475,21 @@ body {
   color: var(--sidebar-text, #52514E);
 }
 
+/* An eight-pixel gap from the 20px icon box to the label on every sidebar text row. */
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-sidebar-surface :is([data-sidebar-nav-row], [data-sidebar-project-row], [data-sidebar-settings-row]),
+  [data-sidebar-project-drag]
+) {
+  column-gap: 8px;
+  & > svg:first-child { width: 20px; height: 20px; margin-inline: 0; }
+}
+
 /* Keep the panel's own palette, but separate label, glyph, and selection roles. The rest
    of the app still reads the original theme tokens, and System 7 keeps its own chrome. */
 :root:not([data-appearance-preset="system7"]) .noa-sidebar-surface {
   --sidebar-text: var(--sidebar-primary-ink, var(--text-primary));
   --sidebar-text-muted: var(--sidebar-secondary-ink, var(--text-secondary));
-  /* Claude's 28px icon slot centres a 20px SVG, then leaves a 4px column gap:
-     the SVG-to-label gap is 8px. Noa's SVG has an inline end margin of -1px. */
-  & :is([data-sidebar-nav-row], [data-sidebar-project-row]) { column-gap: 9px; }
+
   & [data-sidebar-section-label] { color: var(--sidebar-text-muted); }
   & > [data-sidebar-nav-row] > svg { color: var(--sidebar-glyph-ink, var(--sidebar-text)); }
   & [data-sidebar-project-row] > svg { color: var(--sidebar-glyph-ink, var(--sidebar-folder-ink, var(--sidebar-text))); }
@@ -2092,6 +2099,12 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   opacity: 0.7;
   box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 }
+/* The floating project outline doesn't add a pixel to the copied row's inset. */
+.noa-drag-overlay[data-sidebar-project-drag] {
+  border: 0;
+  outline: 1px solid var(--divider-subtle);
+  outline-offset: -1px;
+}
 .noa-drop-indicator::before,
 .noa-drop-indicator::after { content: ""; position: absolute; border-radius: 9999px; }
 .noa-drop-indicator::before { top: -1px; left: 8px; right: 8px; height: 2px; background: var(--accent-color); }
@@ -2138,6 +2151,52 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 @media (prefers-reduced-motion: reduce) {
   .noa-turn-item { animation: none; }
 }
+
+/* Library shares the workspace's neutral rows and avoids permanent list dividers. */
+.noa-library-control {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-body);
+}
+.noa-library-search:focus-within { border-color: var(--border-strong); }
+button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+.noa-library-row {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--text-primary);
+  font-size: var(--text-body);
+}
+.noa-library-row:hover, .noa-library-row:focus-visible { background: var(--fill-hover); }
+.noa-library-row-meta { max-width: 38%; color: var(--text-tertiary); font-size: var(--text-caption); }
+.noa-library-empty { display: grid; justify-items: center; gap: 8px; padding: 64px 14px; text-align: center; color: var(--text-tertiary); font-size: var(--text-body); }
+.noa-library-empty strong { color: var(--text-primary); font-weight: 500; }
+.noa-library-empty p { margin: 0; }
+.noa-library-preview {
+  inset: 0;
+  width: min(680px, calc(100vw - 40px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 12px 42px rgb(0 0 0 / 18%);
+}
+.noa-library-preview::backdrop { background: rgb(0 0 0 / 24%); }
 
 /* ── Image lightbox ──
    The image rides a CSS transform (translate then scale); zoom re-anchors around the pointer. Panning

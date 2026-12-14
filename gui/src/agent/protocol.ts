@@ -212,6 +212,7 @@ export interface TurnDiffFile {
   additions: number
   deletions: number
   binary?: boolean
+  deleted?: boolean
   tooLarge?: boolean
 }
 

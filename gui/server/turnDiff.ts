@@ -116,7 +116,17 @@ export async function captureTree(cwd: string, forcePaths?: string[]): Promise<T
 
 function parseNumstat(raw: string, display: (path: string) => string): TurnDiffFile[] {
   const files: TurnDiffFile[] = []
-  for (const record of raw.split("\0")) {
+  const deleted = new Set<string>()
+  const records = raw.split("\0")
+  let i = 0
+  // With --no-renames, each raw record has exactly one NUL-delimited path.
+  while (records[i]?.startsWith(":")) {
+    const header = records[i++]!
+    const path = records[i++]!
+    if (header.endsWith(" D")) deleted.add(path)
+  }
+  for (; i < records.length; i++) {
+    const record = records[i]!
     const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(record)
     if (!match) continue
     const binary = match[1] === "-"
@@ -130,6 +140,7 @@ function parseNumstat(raw: string, display: (path: string) => string): TurnDiffF
       additions,
       deletions,
       binary: binary || undefined,
+      ...(deleted.has(patchPath) && { deleted: true }),
       tooLarge: !binary && additions + deletions > MAX_FILE_LINES ? true : undefined,
     })
   }
@@ -183,7 +194,7 @@ export async function collectDiff(cwd: string, collector: ChangeCollector): Prom
     if (current === original) continue
     const display = relative(cwd, path).split("\\").join("/")
     if ((original && binary(original)) || (current && binary(current))) {
-      files.push({ path: display, additions: 0, deletions: 0, binary: true })
+      files.push({ path: display, additions: 0, deletions: 0, binary: true, ...(current === null && { deleted: true }) })
       continue
     }
     const changes = diffLines(original ?? "", current ?? "")
@@ -195,6 +206,7 @@ export async function collectDiff(cwd: string, collector: ChangeCollector): Prom
       path: display,
       additions: added,
       deletions: removed,
+      ...(current === null && { deleted: true }),
       tooLarge: added + removed > MAX_FILE_LINES ? true : undefined,
     })
     if (added + removed <= MAX_FILE_LINES)
@@ -242,7 +254,7 @@ export async function diffTrees(cwd: string, before: TreeSnapshot, after: TreeSn
     GIT_ALTERNATE_OBJECT_DIRECTORIES: [before.objects, after.objects, before.repoObjects].join(delimiter),
   }
   const [numstat, patch] = await Promise.all([
-    git(cwd, ["diff-tree", "--no-commit-id", "-r", "--numstat", "-z", "--no-renames", before.tree, after.tree, ...pathspec], env),
+    git(cwd, ["diff-tree", "--no-commit-id", "-r", "--raw", "--numstat", "-z", "--no-renames", before.tree, after.tree, ...pathspec], env),
     git(cwd, ["diff-tree", "--no-commit-id", "-r", "-p", "--binary", "--no-renames", before.tree, after.tree, ...pathspec], env),
   ])
   const display = (path: string) =>

@@ -10,13 +10,12 @@ import { ComposerCaret } from "./ComposerCaret"
 import { ComposerMascots } from "./ComposerMascots"
 import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
-import { Check, Edit2, FileText, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
+import { Check, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
 import { Lightbox } from "./Lightbox"
 import { useConfirm } from "./ConfirmDialog"
 import { EnvironmentMenu } from "./EnvironmentMenu"
 import {
   ComposerChevronIcon,
-  ComposerFolderIcon,
   ComposerPlusIcon,
   ComposerReturnIcon,
   ComposerStopIcon,
@@ -1162,7 +1161,7 @@ export const Composer = memo(function Composer({
               align="left"
               label={
                 <>
-                  <ComposerFolderIcon />
+                  <Folder className="shrink-0" />
                   <span className="noa-agent-project-label min-w-0 truncate">{(worktreeOf ?? cwd).split("/").pop() || "/"}</span>
                 </>
               }

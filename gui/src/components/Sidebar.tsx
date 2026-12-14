@@ -24,12 +24,12 @@ import {
   ChevronRight,
   Newspaper,
   Folder,
+  FolderOpen,
   FolderPlus,
   MoreHorizontal,
   Settings,
   SidebarCompose,
-  SidebarFolder,
-  SidebarFolderOpen,
+  SidebarLibrary,
   SidebarSchedule,
   SidebarSearch,
   SidebarSliders,
@@ -139,6 +139,8 @@ interface SidebarProps {
   // `target` is an editor type, or "finder" to reveal the task's folder.
   onOpenSessionIn: (cwd: string, target: string) => void
   onSearch: () => void
+  onLibrary?: () => void
+  libraryOpen?: boolean
   onSettings: () => void
   onCustomize: () => void
   customizeOpen?: boolean
@@ -153,6 +155,36 @@ interface SidebarProps {
   onOpenInSplit?: (cwd: string, id: string) => void
   // Split-view menu actions for a task that is already open in a split pane.
   splitMenuFor?: (cwd: string, id: string) => { moves: { label: string; onSelect: () => void }[]; onClose: () => void } | undefined
+}
+
+function SidebarDestination({ label, active, icon, onOpen, prefetch, customize }: {
+  label: string
+  active: boolean
+  icon: ReactNode
+  onOpen: () => void
+  prefetch?: () => void
+  customize?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={active ? "page" : undefined}
+      data-sidebar-nav-row
+      data-customize-nav={customize || undefined}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onClick={onOpen}
+      className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${active ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
+    >
+      {icon}
+      <span data-sidebar-destination-label className="min-w-0 truncate font-ui">{label}</span>
+    </button>
+  )
+}
+
+function prefetchCustomize() {
+  prefetchPlugins()
+  prefetchSkillsState()
 }
 
 // Noa's sidebar: search, a Projects toolbar, then one collapsible group per project folder.
@@ -179,6 +211,8 @@ function SidebarView({
   onForkSession,
   onOpenSessionIn,
   onSearch,
+  onLibrary,
+  libraryOpen = false,
   onSettings,
   onCustomize,
   customizeOpen = false,
@@ -407,6 +441,8 @@ function SidebarView({
       offsetX: event.clientX - rect.left,
       offsetY: event.clientY - rect.top,
       moved: false,
+      projectOpen: kind === "project" && event.currentTarget.getAttribute("aria-expanded") === "true",
+      projectInset: kind === "project" ? getComputedStyle(event.currentTarget).paddingInlineStart : undefined,
     }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
@@ -467,6 +503,8 @@ function SidebarView({
         path: currentStart.path,
         id: currentStart.id,
         label: currentStart.label,
+        projectOpen: currentStart.projectOpen,
+        projectInset: currentStart.projectInset,
         left: pt.x - currentStart.offsetX,
         top: pt.y - currentStart.offsetY,
       })
@@ -580,7 +618,7 @@ function SidebarView({
         className="noa-sidebar-search noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
         <SidebarSearch className="-mx-px shrink-0" />
-        Search
+        <span className="truncate">Search</span>
       </button>
 
       {appMode === "personal" && onOpenBriefings && (
@@ -612,42 +650,22 @@ function SidebarView({
         className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body"
       >
         <SidebarCompose className="-mx-px shrink-0" />
-        {appMode === "personal" ? "New chat" : "New task"}
+        <span className="truncate">{appMode === "personal" ? "New chat" : "New task"}</span>
       </button>
+
+      {onLibrary && (
+        <SidebarDestination label="Library" active={libraryOpen} onOpen={onLibrary} icon={<SidebarLibrary className="-mx-px shrink-0" />} />
+      )}
 
       {appMode === "coding" && (
         <>
-          <button
-            type="button"
-            aria-current={scheduleOpen ? "page" : undefined}
-            onPointerEnter={prefetchSchedules}
-            onFocus={prefetchSchedules}
-            onClick={onSchedule}
-            data-sidebar-nav-row
-            className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${scheduleOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
-          >
-            <SidebarSchedule className="-mx-px shrink-0" />
-            Scheduled
-          </button>
-
-          <button
-            type="button"
-            data-customize-nav
-            data-sidebar-nav-row
-            aria-current={customizeOpen ? "page" : undefined}
-            onPointerEnter={() => { prefetchPlugins(); prefetchSkillsState() }}
-            onFocus={() => { prefetchPlugins(); prefetchSkillsState() }}
-            onClick={onCustomize}
-            className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${customizeOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
-          >
-            <SidebarSliders className="-mx-px shrink-0" />
-            Customize
-          </button>
+          <SidebarDestination label="Scheduled" active={scheduleOpen} onOpen={onSchedule} prefetch={prefetchSchedules} icon={<SidebarSchedule className="-mx-px shrink-0" />} />
+          <SidebarDestination label="Customize" active={customizeOpen} onOpen={onCustomize} prefetch={prefetchCustomize} customize icon={<SidebarSliders className="-mx-px shrink-0" />} />
         </>
       )}
 
       <div className="noa-sidebar-scroll noa-sidebar-scroll-fade group/tree flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-        <div className="pb-2">
+        <div className={appMode === "coding" ? "pb-2 pt-1.5" : "pb-2"}>
           {pinnedSessions.length > 0 && (
             <section aria-label="Pinned" data-sidebar-text-list className="mb-2">
               <div data-sidebar-section-heading className="h-[30px] flex items-center pl-[10px] pr-2">
@@ -898,7 +916,7 @@ function SidebarView({
             </div>
           </Collapsible>
           {regularProjects.length > 0 && (
-            <section aria-label="Recents" data-sidebar-text-list className="mt-2">
+            <section aria-label="Recents" data-sidebar-text-list className="mt-3">
               <div data-sidebar-section-heading className="group/recents h-[30px] flex items-center pl-[10px] pr-3 gap-0.5">
                 <button
                   type="button"
@@ -1081,8 +1099,8 @@ function IconButton({
 
 // "session" is a pinned task (reorderable), "task" any other task (split view only).
 type DragKind = "session" | "project" | "task"
-type DragStart = { kind: DragKind; path: string; cwd: string; id: string; label: string; x: number; y: number; offsetX: number; offsetY: number; moved: boolean }
-type DragState = { kind: DragKind; path: string; id: string; label: string; left: number; top: number }
+type DragStart = { kind: DragKind; path: string; cwd: string; id: string; label: string; x: number; y: number; offsetX: number; offsetY: number; moved: boolean; projectOpen?: boolean; projectInset?: string }
+type DragState = { kind: DragKind; path: string; id: string; label: string; left: number; top: number; projectOpen?: boolean; projectInset?: string }
 
 // The drop indicator: a 2px accent rule with a hollow ring at its start, on the edge being dropped onto.
 function DropIndicator({ edge, indented, className }: { edge: "before" | "after"; indented?: boolean; className: string }) {
@@ -1100,10 +1118,11 @@ function DragOverlay({ drag }: { drag: DragState }) {
   return createPortal(
     <div
       aria-hidden="true"
+      data-sidebar-project-drag={drag.kind === "project" ? "" : undefined}
       className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-[30px] max-w-80 items-center gap-2 overflow-hidden rounded-lg font-ui text-body"
-      style={{ left: drag.left, top: drag.top, paddingLeft: drag.kind === "project" ? 7 : 8, paddingRight: 12 }}
+      style={{ left: drag.left, top: drag.top, paddingInlineStart: drag.projectInset ?? 8, paddingRight: 12 }}
     >
-      {drag.kind === "project" && <SidebarFolder className="-mx-px shrink-0" />}
+      {drag.kind === "project" && (drag.projectOpen ? <FolderOpen className="-mx-px shrink-0" /> : <Folder className="-mx-px shrink-0" />)}
       <span className="min-w-0 truncate">{drag.label}</span>
     </div>,
     document.body,
@@ -1169,9 +1188,9 @@ function ProjectRow({
         className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-[30px] items-center gap-[7px] pl-[6px] pr-1 mx-2 rounded-lg cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
       >
         {open ? (
-          <SidebarFolderOpen className="-mx-px shrink-0" />
+          <FolderOpen className="-mx-px shrink-0" />
         ) : (
-          <SidebarFolder className="-mx-px shrink-0" />
+          <Folder className="-mx-px shrink-0" />
         )}
         <span
           className={`min-w-0 flex-1 truncate text-body ${project.missing ? "text-[var(--sidebar-text-muted,#898781)] line-through" : ""}`}

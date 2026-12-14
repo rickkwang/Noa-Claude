@@ -1,3 +1,4 @@
+import { WorkspacePageTitle } from "./WorkspacePageTitle"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { fetchSchedules, getCachedSchedules, scheduleAction, startScheduleTask, type ProjectInfo, type ScheduleFrequency, type ScheduleRun, type ScheduledTask } from "../api"
 import { ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Filter, Folder, MessageCircle, MoreHorizontal, Search, Settings } from "../lib/icons"
@@ -377,7 +378,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   return (
     <>
       <div className="flex items-center justify-between gap-4">
-        <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">Scheduled</h1>
+        <WorkspacePageTitle>Scheduled</WorkspacePageTitle>
         <div className="flex items-center gap-1">
           {(tasks?.length ?? 0) > 0 && (
             <>
