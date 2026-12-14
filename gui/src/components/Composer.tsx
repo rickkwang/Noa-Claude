@@ -570,7 +570,7 @@ export const Composer = memo(function Composer({
 
   // Grow the textarea with its content, up to the CSS max-height. Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
-  const editorTypography = `text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] ${personalMode ? "" : "noa-coding-composer-text"}`
+  const editorTypography = "text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] noa-composer-editor-text"
   const syncHeightRef = useRef<() => void>(() => {})
   syncHeightRef.current = () => {
     const el = textareaRef.current
@@ -1121,7 +1121,7 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade w-full min-h-[38px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[10px] pb-[6px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
             />
             <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
             {!systemCaret && <ComposerCaret textareaRef={textareaRef} metricsRef={textareaMetricsRef} value={text} disabled={!!readOnly && disabled} />}

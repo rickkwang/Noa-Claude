@@ -122,29 +122,39 @@
   --noa-composer-edge-action-center: calc(var(--noa-composer-edge-action-inset) + 23px / 2);
 }
 .noa-agent-footer { container: noa-agent-footer / inline-size; }
+:root:not([data-appearance-preset="system7"]) .noa-agent-footer { min-height: 24px; }
 .noa-agent-mode-icon { display: none; }
 /* Match the compact Coding controls without changing Personal or bitmap themes. */
 :root:not([data-appearance-preset="system7"]) [data-coding-footer] {
   --noa-footer-inline-inset: 10px;
   --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - 24px / 2 - var(--noa-footer-inline-inset));
-  min-height: 24px;
   padding-inline: var(--noa-footer-inline-inset);
   column-gap: 4px;
 
-  & [data-footer-group] { column-gap: 4px; }
-  /* Put the 24px footer icons on the same vertical axes as the input's 23px actions. */
-  & [data-footer-group="project"] {
+  & [data-footer-group] {
     --noa-footer-project-min: 50px;
+    --noa-footer-project-max: min(196px, 32cqi);
     --noa-footer-branch-min: 33px;
-    margin-inline-start: var(--noa-footer-rail-offset);
+    column-gap: 4px;
   }
+  /* Put the 24px footer icons on the same vertical axes as the input's 23px actions. */
+  & [data-footer-group="project"] { margin-inline-start: var(--noa-footer-rail-offset); }
   /* Don't let flex shrink the group under the combined width of its buttons or the model overlaps Branch. */
   & [data-footer-group="project"]:has([data-footer-control="project"]) {
     min-width: calc(var(--noa-footer-project-min) + var(--noa-footer-branch-min) + 4px);
   }
+  /* A branch label may grow after the Git scan; truncate it before shifting the send-side controls. */
+  &:has([data-footer-picker="branch"]) [data-footer-group="options"] {
+    flex-shrink: 0;
+    max-width: calc(100% - var(--noa-footer-project-max) - var(--noa-footer-branch-min) - 8px);
+  }
   & .noa-composer-context { margin-inline-end: var(--noa-footer-rail-offset); }
   & [data-footer-picker] { min-width: 0; }
-  & [data-footer-picker="project"] { min-width: var(--noa-footer-project-min); }
+  & [data-footer-picker="project"] {
+    flex-shrink: 0;
+    min-width: var(--noa-footer-project-min);
+    max-width: var(--noa-footer-project-max);
+  }
   & [data-footer-picker="branch"]:has(.noa-agent-branch-label) { min-width: var(--noa-footer-branch-min); }
   & [data-footer-picker="model"] { min-width: 24px; }
   & [data-footer-picker="mode"] { flex: none; }
@@ -155,6 +165,7 @@
     line-height: 19px;
   }
   & :is([data-footer-control="context"], [data-icon-only]) { width: 24px; }
+  & .noa-agent-branch-icon { width: 24px; }
   & [data-footer-control="project"] { padding-inline-start: 4px; }
   & [data-footer-control="model"] { overflow: hidden; }
   & .noa-agent-effort-label { overflow: hidden; text-overflow: ellipsis; }
@@ -223,7 +234,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] .noa-agent-mode-icon { display: block; }
 }
 @container noa-agent-footer (max-width: 360px) {
-  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group="project"] { --noa-footer-project-min: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-project-min: 24px; --noa-footer-project-max: 24px; }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="project"] {
     width: 24px;
     justify-content: center;
@@ -236,7 +247,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   .noa-agent-footer:not([data-coding-footer]) .noa-agent-model-name { max-width: 110px; }
 }
 @container noa-agent-footer (max-width: 290px) {
-  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group="project"] { --noa-footer-branch-min: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-branch-min: 24px; }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="branch"] {
     width: 24px;
     padding-inline: 0;
@@ -1838,26 +1849,13 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 /* Floating composer: the page colour ramps in over 32px above the card so text dissolves instead of being cut.
    Its bottom-left corner is clipped to the surface's radius so the sidebar corner notch stays visible, and it
    starts half a pixel in so it does not paint over the surface's left hairline. */
-/* The reading-width preference limits both columns. */
-.noa-conversation-column {
-  width: calc(100% - 32px);
-  max-width: var(--noa-reading-measure, none);
-  margin-inline: auto;
-}
 :root { --noa-composer-gutter: 8px; --noa-composer-text-inset: 39px; }
-.noa-transcript-column {
-  padding-inline: var(--noa-conversation-padding, calc(var(--noa-composer-gutter) + var(--noa-composer-text-inset))) var(--noa-conversation-padding, 20px);
-}
-.noa-composer-column { padding-inline: var(--noa-conversation-padding, var(--noa-composer-gutter)); }
-/* One content column for the Coding transcript and composer. All message children
-   inherit its rails, including tool cards, edit summaries and sent-message bubbles. */
-:is(
-  .noa-agent-scroll:not([data-personal-chat]) .noa-transcript-column,
-  .noa-composer-column:not([data-personal-conversation] *)
-) {
-  --noa-column-gutter: var(--noa-conversation-padding, var(--noa-composer-gutter));
+/* Both transcripts and composers share one reading width and content rail. */
+.noa-conversation-column {
+  --noa-column-gutter: var(--noa-composer-gutter);
   width: calc(100% - 8px);
   max-width: calc(var(--noa-reading-measure) + 2 * var(--noa-column-gutter));
+  margin-inline: auto;
   padding-inline: var(--noa-column-gutter);
 }
 /* Tool hover/focus hit areas should not bleed outside the shared chat column. */
@@ -1866,21 +1864,16 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   margin-inline: 0;
   padding-inline: 0 4px;
 }
-.noa-conversation-footer { position: absolute; inset-inline: 0 calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; margin-left: var(--noa-conversation-edge-inset, 0.5px); padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
+.noa-conversation-footer { position: absolute; inset-inline: var(--noa-scrollbar-strip) calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
-/* Mirror the transcript's scrollbar reserve so the composer and messages
-   share the center of the visible Coding pane, not the space left of the track. */
-.noa-conversation-footer:not([data-personal-conversation] *) {
-  inset-inline-start: var(--noa-scrollbar-strip);
-}
-.noa-conversation-footer-flow:not([data-personal-conversation] *) {
+:is(.noa-conversation-footer, .noa-conversation-footer-flow) { margin-inline-start: var(--noa-conversation-edge-inset, 0.5px); }
+/* Match the floating composer's scrollbar insets when there is no transcript. */
+.noa-conversation-footer-flow {
   padding-inline: var(--noa-scrollbar-strip);
 }
 [data-personal-conversation] {
-  --noa-conversation-padding: 8px;
   --noa-conversation-edge-inset: 0.5px;
 }
-[data-personal-conversation] .noa-agent-scroll[data-personal-chat] { padding-left: var(--noa-conversation-edge-inset); }
 /* The last message sits 16px above the input card, so the fade above the card is 16px too. */
 [data-personal-conversation] > .noa-conversation-footer {
   padding-top: 16px;
@@ -1893,10 +1886,6 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 [data-personal-conversation] > .noa-empty-state {
   margin-left: var(--noa-conversation-edge-inset);
   scrollbar-gutter: stable;
-}
-[data-personal-conversation] > .noa-conversation-footer-flow {
-  margin-left: var(--noa-conversation-edge-inset);
-  margin-right: var(--noa-scrollbar-strip);
 }
 /* Loading shimmer: a stable base with a narrow highlight band that sweeps on a cadence. */
 .noa-shimmer {
@@ -2143,9 +2132,6 @@ body.noa-session-dragging * { cursor: grabbing !important; }
 }
 .noa-agent-scroll {
   overflow-anchor: none;
-  scrollbar-gutter: stable;
-}
-.noa-agent-scroll:not([data-personal-chat]) {
   scrollbar-gutter: stable both-edges;
 }
 @keyframes noa-turn-in { from { opacity: 0; transform: translateY(3px); } }
@@ -2954,15 +2940,15 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
   margin-block-start: .75em;
 }
 .noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 1.5; }
-:root:not([data-appearance-preset="system7"]) :is(.noa-coding-composer-text, .noa-appearance-prose-preview) {
+:root:not([data-appearance-preset="system7"]) :is(.noa-composer-editor-text, .noa-appearance-prose-preview) {
   font-size: var(--coding-prose-size, 15px);
   line-height: 1.4;
 }
 /* Keep the text ink aligned to the flanking buttons as transcript size changes.
    An equal and opposite inset preserves the total vertical padding. */
-:root:not([data-appearance-preset="system7"]) textarea.noa-coding-composer-text {
+:root:not([data-appearance-preset="system7"]) textarea.noa-composer-editor-text {
   --noa-composer-optical-offset: calc((var(--coding-prose-size, 15px) - 15px) * .4);
-  padding-block: calc(8.5px - var(--noa-composer-optical-offset)) calc(7.5px + var(--noa-composer-optical-offset));
+  padding-block: calc(9.5px - var(--noa-composer-optical-offset)) calc(8.5px + var(--noa-composer-optical-offset));
 }
 
 .noa-output-markdown p { margin: 0 0 var(--output-space); }

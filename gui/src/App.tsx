@@ -303,6 +303,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [editDraft, setEditDraft] = useState<{ text: string; images: ImageAttachment[]; key: number; silent?: boolean }>()
   const [queueEditId, setQueueEditId] = useState<string>()
   const [changes, setChanges] = useState<{ count: number; additions: number; deletions: number; branch: string; files: { path: string; additions: number; deletions: number; binary: boolean }[] }>()
+  const branchByProject = useRef(new Map<string, string>())
   const [turnDiff, setTurnDiff] = useState<{ diff: TurnDiff; path?: string; key: number }>()
   const [pendingDiffAction, setPendingDiffAction] = useState<number>()
   // The right panel's open tools, remembered per viewer; terminals and the New tab are not.
@@ -445,14 +446,17 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       .then(async (r) => {
         if (!r.ok) return
         const body = await r.json()
-        if (!cancelled)
-          setChanges({
-            count: body.files.length,
-            additions: body.additions,
-            deletions: body.deletions,
-            branch: body.branch,
-            files: body.files,
-          })
+        if (cancelled) return
+        // Keep the last branch for this directory visible while its next Git scan runs.
+        if (typeof body.branch === "string" && body.branch) branchByProject.current.set(session.cwd, body.branch)
+        else branchByProject.current.delete(session.cwd)
+        setChanges({
+          count: body.files.length,
+          additions: body.additions,
+          deletions: body.deletions,
+          branch: body.branch,
+          files: body.files,
+        })
       })
       .catch(() => {})
     return () => {
@@ -2374,7 +2378,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   cwd={session.cwd}
                   projects={projects}
                   onProject={composerEvents.onProject}
-                  branch={changes?.branch}
+                  branch={branchByProject.current.get(session.cwd)}
                   onBranchChange={composerEvents.onBranchChange}
                   worktreeOf={worktreeOf}
                   onWorktree={composerEvents.onWorktree}

@@ -102,6 +102,35 @@ window.runFooterChecks=async()=>{
  results.compactFooterRingAlignsWithSend=contextAligned;
  await renderFooter(660,true);
  results.personalFooterUnaffected=!document.querySelector('[data-coding-footer]')&&getComputedStyle(document.querySelector('[aria-label="Model and reasoning effort"]')).fontSize==='12px';
+ const frame=(width,newTask,personalMode)=>h('div',{style:{position:'relative',display:'flex',flexDirection:'column',width,height:180},'data-personal-conversation':personalMode||undefined,'data-composer-fixture':''},
+   !newTask&&h(MessageList,{turns:[{role:'user',id:'composer-rail-'+personalMode,text:'Same message rail'}],busy:false,readingWidth:768,personalMode}),
+   h('div',{className:newTask?'noa-conversation-footer-flow':'noa-conversation-footer'},
+     h('div',{className:'noa-conversation-column noa-composer-column',style:{'--noa-reading-measure':'768px'}},
+       h(Composer,{...props,newTask,personalMode,draftKey:'frame-'+newTask+'-'+personalMode}))));
+ let composerParity=true, messageRailParity=true;
+ for(const width of [440,1050])for(const newTask of [true,false]){
+   await show(h('div',null,frame(width,newTask,false),frame(width,newTask,true)));
+   const frames=[...document.querySelectorAll('[data-composer-fixture]')].map(pane=>{
+     const card=pane.querySelector('.noa-agent-input').getBoundingClientRect();
+     const editor=getComputedStyle(pane.querySelector('textarea'));
+     return [card.left-pane.getBoundingClientRect().left,card.top-pane.getBoundingClientRect().top,card.width,card.height,editor.fontSize,editor.lineHeight,editor.paddingTop,editor.paddingBottom];
+   });
+   composerParity&&=inside(document.querySelector('[data-composer-fixture]').getBoundingClientRect(),document.querySelector('.noa-agent-input').getBoundingClientRect())&&frames[0].every((value,i)=>typeof value==="number"?Math.abs(value-frames[1][i])<.1:value===frames[1][i]);
+   if(!newTask)messageRailParity&&=[...document.querySelectorAll('[data-composer-fixture]')].every(pane=>{
+     const card=pane.querySelector('.noa-agent-input').getBoundingClientRect();
+     const row=pane.querySelector('[data-virtual-turn-id]').getBoundingClientRect();
+     const bubble=pane.querySelector('[data-user-message-bubble]');
+     const tail=parseFloat(getComputedStyle(bubble,'::after').right)||0;
+     // Scrollbar gutters round to device pixels at fractional zoom.
+     return Math.abs(row.left-card.left)<=1&&Math.abs(row.right-card.right)<=1&&Math.abs(bubble.getBoundingClientRect().right-tail-card.right)<=1;
+   });
+ }
+ results.personalAndCodingShareComposerFrame=composerParity;
+ results.personalAndCodingMessagesFollowComposerRail=messageRailParity;
+ await renderFooter(660,false,{branch:undefined});
+ const branchIcon=control('branch').querySelector('svg'), branchLeft=branchIcon.getBoundingClientRect().left;
+ await renderFooter(660,false,{branch});
+ results.branchIconStaysPutWhenLabelLoads=control('branch').querySelector('svg')===branchIcon&&Math.abs(branchIcon.getBoundingClientRect().left-branchLeft)<.1;
  await show(null);
  return results;
 };
@@ -376,8 +405,8 @@ window.runChecks=async()=>{
  let settingsFollowTier=true;
  for(const [transcriptTextSize,size] of [['small',14],['medium',15],['large',17]]){
   const fixtureSettings={...defaultSettings,appearance:{...defaultSettings.appearance,transcriptTextSize}};
-  await show(h('div',{style:{display:'flex',height:320}},h(ThemeInjector,{settings:fixtureSettings}),h(MessageList,{turns:[{role:'user',id:'tier-fixed-user',text:'Body'},{role:'assistant',id:'tier-fixed-assistant',streaming:false,blocks:[{kind:'text',text:'Reply',done:true}]}],busy:false,cwd:'/fixture',readingWidth:768}),h('textarea',{className:'noa-coding-composer-text'})));
-  const rendered=[...document.querySelectorAll('.noa-output-markdown,textarea.noa-coding-composer-text')];
+  await show(h('div',{style:{display:'flex',height:320}},h(ThemeInjector,{settings:fixtureSettings}),h(MessageList,{turns:[{role:'user',id:'tier-fixed-user',text:'Body'},{role:'assistant',id:'tier-fixed-assistant',streaming:false,blocks:[{kind:'text',text:'Reply',done:true}]}],busy:false,cwd:'/fixture',readingWidth:768}),h('textarea',{className:'noa-composer-editor-text'})));
+  const rendered=[...document.querySelectorAll('.noa-output-markdown,textarea.noa-composer-editor-text')];
   settingsFollowTier&&=rendered.length===3&&rendered.every(el=>getComputedStyle(el).fontSize===size+'px');
  }
  results.codingProseAndInputFollowTranscriptSize=settingsFollowTier;

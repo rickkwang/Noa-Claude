@@ -137,9 +137,12 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
         aria-label="Configure local environment"
         aria-expanded={open}
         title={branch ? `Branch: ${branch}` : "Configure local environment"}
-        className={`flex h-[23px] items-center justify-center gap-1 rounded-[6px] text-[12px] leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "px-[7.5px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
+        className={`flex h-[23px] items-center rounded-[6px] text-[12px] leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "pe-[9px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
       >
-        {branch ? <><ComposerBranchIcon className="size-3.5 shrink-0" /><span className="noa-agent-branch-label min-w-0 truncate">{branch}</span></> : <ComposerBranchIcon className="size-3.5 shrink-0" />}
+        <span className="noa-agent-branch-icon grid w-[23px] shrink-0 place-items-center">
+          <ComposerBranchIcon className="size-3.5" />
+        </span>
+        {branch && <span className="noa-agent-branch-label min-w-0 truncate">{branch}</span>}
       </button>
       {open && (
         <div
