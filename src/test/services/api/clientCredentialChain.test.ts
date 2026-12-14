@@ -22,6 +22,7 @@ const ENV_KEYS = [
   'ANTHROPIC_AUTH_TOKEN',
   'ANTHROPIC_PROFILE',
   'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_CUSTOM_HEADERS',
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',
   'CLAUDE_CODE_USE_FOUNDRY',
@@ -127,6 +128,28 @@ describe('SDK default credential chain', () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test'
     const client = await getAnthropicClient({ maxRetries: 0 })
     expect(client).toBeInstanceOf(NoaAnthropic)
+  })
+
+  // On a custom endpoint the variable picks the header, as gateways document it.
+  test.each([
+    [{ ANTHROPIC_API_KEY: 'key' }, 'key', null],
+    [{ ANTHROPIC_AUTH_TOKEN: 'token' }, null, 'Bearer token'],
+    [{ ANTHROPIC_API_KEY: 'key', ANTHROPIC_CUSTOM_HEADERS: 'x-api-key: custom' }, 'custom', null],
+    [{ ANTHROPIC_API_KEY: 'key', ANTHROPIC_CUSTOM_HEADERS: 'authorization: custom' }, 'key', 'custom'],
+    [{ ANTHROPIC_API_KEY: 'key', ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }, null, 'Bearer key'],
+  ])('%o sends x-api-key %p and authorization %p', async (env, apiKey, authorization) => {
+    Object.assign(process.env, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }, env)
+    let sent: Headers | undefined
+    const client = await getAnthropicClient({
+      maxRetries: 0,
+      fetchOverride: async (_url, init) => {
+        sent = new Headers(init?.headers)
+        return new Response('{}', { headers: { 'content-type': 'application/json' } })
+      },
+    })
+    await client.messages.create(request)
+    expect(sent!.get('x-api-key')).toBe(apiKey)
+    expect(sent!.get('authorization')).toBe(authorization)
   })
 
   // Foundry sends its own auth headers, so local credentials never reach it;

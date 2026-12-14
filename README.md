@@ -175,7 +175,7 @@ Noa ships first-party support for multiple backends:
 | Google Vertex | `ANTHROPIC_VERTEX_PROJECT_ID` + region vars | `CLAUDE_CODE_USE_VERTEX=1` |
 | Microsoft Foundry | `ANTHROPIC_FOUNDRY_RESOURCE` + `ANTHROPIC_FOUNDRY_API_KEY` | `CLAUDE_CODE_USE_FOUNDRY=1` |
 
-Provider profiles enable saved configurations for providers like Kimi, MiniMax, DeepSeek, and other Anthropic-compatible endpoints using Bearer token auth (`ANTHROPIC_AUTH_TOKEN`).
+Provider profiles enable saved configurations for providers like Kimi, MiniMax, DeepSeek, and other Anthropic-compatible endpoints using Bearer token auth (`ANTHROPIC_AUTH_TOKEN`). With a custom `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` is sent as `X-Api-Key` and `ANTHROPIC_AUTH_TOKEN` as `Authorization: Bearer`; set the one your gateway expects.
 
 To use a ChatGPT plan instead of an API key, run `/login` → provider setup → **ChatGPT**. It signs in through the browser ([Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)), stores the tokens in `~/.noa/chatgpt-auth.json`, and sends requests to the OpenAI Responses API (`store: false`, encrypted reasoning replayed across tool calls).
 

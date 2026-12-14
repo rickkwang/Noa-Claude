@@ -162,7 +162,7 @@ export async function getAnthropicClient({
   const remoteSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID
   const clientApp = process.env.CLAUDE_AGENT_SDK_CLIENT_APP
   const customHeaders = getCustomHeaders()
-  const defaultHeaders: { [key: string]: string } = openAICompatible
+  const defaultHeaders: { [key: string]: string | null } = openAICompatible
     ? {
         'User-Agent': getNoaUserAgent(),
         ...customHeaders,
@@ -484,6 +484,13 @@ export async function getAnthropicClient({
     : useThirdPartyAuthToken
       ? resolvedAuthToken
       : undefined
+  // The SDK sends API keys as Bearer. Gateways expect ANTHROPIC_API_KEY in
+  // X-Api-Key and ANTHROPIC_AUTH_TOKEN in Authorization, so keep that split.
+  if (thirdPartyAnthropicCompatible && resolvedKey) {
+    const set = new Headers(defaultHeaders)
+    if (!set.has('x-api-key')) defaultHeaders['X-Api-Key'] = resolvedKey
+    if (!set.has('authorization')) defaultHeaders.Authorization = null
+  }
   const resolvedBaseURL = process.env.ANTHROPIC_BASE_URL || undefined
   const debugStderr = isDebugToStdErr()
 
