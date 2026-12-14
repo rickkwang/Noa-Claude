@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 const gui = fileURLToPath(new URL('../', import.meta.url))
 const guiPackage = JSON.parse(readFileSync(join(gui, 'package.json'), 'utf8'))
 
+// The oldest macOS the bundled Bun (1.3.9) was run on; recheck when its version changes.
+const BUN_MINIMUM_VERIFIED = '12.0'
+
 export function releaseProfile(request, version) {
   assert.match(version, /^\d+\.\d+\.\d+$/, 'Use a stable desktop version')
   const bridge = { tag: `gui-v${version}`, version, minimum: '12.0', electron: '43.9.2' }
@@ -43,6 +46,20 @@ export function verifyReleaseBundle(app, profile) {
     assert.ok(deployment, `Missing arm64 deployment target in ${binary}`)
     assert.equal(osVersion(deployment), osVersion(profile.minimum),
       `The binary deployment target in ${binary} must match ${profile.tag}`)
+  }
+  // The bridge and every session run these, so each must start on the oldest macOS the bundle accepts.
+  const resources = join(app, 'Contents/Resources')
+  for (const name of ['bun/bun', 'rg/rg', 'mac-helper/noa-mac-helper', 'mac-helper/noa-update-swap']) {
+    const binary = join(resources, name)
+    const libraries = execFileSync('/usr/bin/otool', ['-arch', 'arm64', '-L', binary], { encoding: 'utf8' })
+      .split('\n').slice(1).map((line) => line.trim().split(' ')[0]).filter(Boolean)
+    const foreign = libraries.filter((library) => !/^\/(usr\/lib|System)\//.test(library))
+    assert.deepEqual(foreign, [], `${name} must load only macOS libraries`)
+    // Bun declares macOS 13 but is not stopped from running on older versions.
+    const deployment = name === 'bun/bun' ? BUN_MINIMUM_VERIFIED
+      : /^\s*minos\s+([\d.]+)\s*$/m.exec(execFileSync('/usr/bin/otool', ['-arch', 'arm64', '-l', binary], { encoding: 'utf8' }))?.[1]
+    assert.ok(deployment, `Missing arm64 deployment target in ${name}`)
+    assert.ok(Number(deployment) <= Number(profile.minimum), `${name} needs macOS ${deployment}; ${profile.tag} accepts ${profile.minimum}`)
   }
   console.log(`Verified ${profile.tag}: macOS ${minimum}, Electron ${frameworkVersion}`)
 }

@@ -130,10 +130,10 @@ mkdirSync(bunDir, { recursive: true })
 copyFileSync(bunPath(), join(bunDir, "bun"))
 
 // ripgrep: file search runs `rg` from PATH, and Electron puts this directory first (electron/main.cjs),
-// so the app never depends on a Homebrew install. Pinned to the version CI uses, checked against its SHA-256.
-const RG_VERSION = "14.1.1"
+// so the app never depends on a Homebrew install. The 14.x arm64 builds link Homebrew's pcre2; 15.x does not.
+const RG_VERSION = "15.1.0"
 const RG_NAME = `ripgrep-${RG_VERSION}-aarch64-apple-darwin`
-const RG_SHA256 = "24ad76777745fbff131c8fbc466742b011f925bfa4fffa2ded6def23b5b937be"
+const RG_SHA256 = "378e973289176ca0c6054054ee7f631a065874a352bf43f0fa60ef079b6ba715"
 const rgDir = join(staging, "rg")
 mkdirSync(rgDir, { recursive: true })
 const rgArchive = join(staging, `${RG_NAME}.tar.gz`)
@@ -156,11 +156,11 @@ if (process.platform === "darwin") {
   const helperOut = join(helperDir, "noa-mac-helper")
   const compiled = spawnSync(
     "swiftc",
-    ["-O", "-target", "arm64-apple-macosx13.0", "-framework", "EventKit", "-framework", "Contacts", helperSrc, "-o", helperOut],
+    ["-O", "-target", "arm64-apple-macosx12.0", "-framework", "EventKit", "-framework", "Contacts", helperSrc, "-o", helperOut],
     { stdio: "inherit" },
   )
   if (compiled.status !== 0) fail("compiling noa-mac-helper failed")
-  // The updater helper must run from the macOS 12 bridge as well as newer builds.
+  // Both helpers must run from the macOS 12 bridge as well as newer builds.
   const swap = spawnSync("clang", [
     "-O2", "-arch", "arm64", "-mmacosx-version-min=12.0", "-Wall", "-Wextra", "-Werror",
     join(gui, "electron", "native", "noa-update-swap.c"), "-o", join(helperDir, "noa-update-swap"),

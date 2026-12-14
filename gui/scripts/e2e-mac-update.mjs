@@ -63,14 +63,15 @@ async function runReplacement(update, mode, test) {
 set -eu
 trial="\${1#--noa-update-trial=}"
 printf '%s\\n' "$$" > "$NOA_E2E_LAUNCH_LOG"
+umask > "$NOA_E2E_LAUNCH_LOG.umask"
 case "$NOA_E2E_MODE" in
-  healthy|interrupted-after-commit)
+  healthy|interrupted-after-commit|cleanup-after-commit)
     sleep 0.3
     printf '%s\\n' "$$" > "$trial/temporary"
     /bin/mv "$trial/temporary" "$trial/ready"
     exec /bin/sleep 1
     ;;
-  crash) sleep 0.3; exit 42 ;;
+  crash|cleanup-after-rollback) sleep 0.3; exit 42 ;;
   cancelled) printf '%s\\n' "$$" > "$trial/cancelled"; exit 0 ;;
   hung) exec /bin/sleep 30 ;;
   stale-pid) printf '%s\\n' 1 > "$trial/ready"; exec /bin/sleep 30 ;;
@@ -99,6 +100,11 @@ esac
   if (mode === "interrupted-before-swap") safe = safe.replace(`\n${exchange}\n`, `\nexit 77\n${exchange}\n`)
   if (mode === "interrupted-after-swap") safe = safe.replace(`\n${exchange}\n`, `\n${exchange}\nexit 77\n`)
   if (mode === "interrupted-after-commit") safe = safe.replace(commit, `${commit}\n    exit 77`)
+  if (mode.startsWith("cleanup-")) {
+    const remove = '/bin/rm -rf "$BACKUP_APP"'
+    assert.ok(safe.includes(remove))
+    safe = safe.replace(remove, "/usr/bin/false")
+  }
   await writeFile(script, safe)
   const execute = (...args) => {
     const run = spawnSync("/bin/bash", [script, ...args], {
@@ -110,13 +116,16 @@ esac
     if (run.error) throw run.error
     return run.status
   }
-  const recover = async () => {
+  const saveReceipt = async () => {
     const candidates = (await readdir(dirname(test.target))).filter((name) => /\(Previous Version \d+\)\.app$/.test(name))
     assert.equal(candidates.length, 1)
     const backupAppPath = join(dirname(test.target), candidates[0])
     await writeFile(join(transaction, "receipt.json"), JSON.stringify({
       version: candidateVersion, releaseTag, targetAppPath: test.target, backupAppPath,
     }))
+  }
+  const recover = async () => {
+    await saveReceipt()
     // Restart must run bundled recovery logic, not a cached script.
     await writeFile(script, "#!/bin/bash\nexit 91\n")
     let recoveredSource
@@ -132,7 +141,7 @@ esac
     if (run.error) throw run.error
     return run.status
   }
-  return { status: execute(), recover, launchLog, openLog, transaction }
+  return { status: execute(), recover, saveReceipt, launchLog, openLog, transaction }
 }
 
 async function stageValid(test) {
@@ -183,6 +192,7 @@ try {
   assert.equal(versionOf(success.target), candidateVersion)
   assert.ok(existsSync(installed.launchLog))
   assert.equal(existsSync(installed.openLog), false)
+  assert.equal(Number.parseInt(await readFile(`${installed.launchLog}.umask`, "utf8"), 8), process.umask(), "the new app must keep the user's umask")
   assert.match(await readFile(valid.logPath, "utf8"), /confirmed readiness/)
   verifyReleaseBundle(success.target, profile)
   if (profile.minimum === "13.0") await verifyCompatibilityFeed(13)
@@ -242,6 +252,20 @@ try {
     execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", test.target], { stdio: "pipe" })
     assert.equal(await readFile(join(test.profile, "settings.json"), "utf8"), "{}\n")
     console.log(`PASS ${mode}: install path stays present and restart recovers the correct signed bundle`)
+  }
+
+  for (const mode of ["cleanup-after-commit", "cleanup-after-rollback"]) {
+    const test = await fixture(mode)
+    const staged = await stageValid(test)
+    const committed = mode === "cleanup-after-commit"
+    const blocked = await runReplacement(staged, mode, test)
+    assert.equal(blocked.status, committed ? 0 : 32, await readFile(staged.logPath, "utf8"))
+    await blocked.saveReceipt()
+    assert.ok(existsSync(join(blocked.transaction, "manual")))
+    assert.ok((await stageValid(test)).isStaged())
+    assert.equal(versionOf(test.target), committed ? candidateVersion : originalVersion)
+    assert.deepEqual((await readdir(dirname(test.target))).filter(name => name.endsWith(".app")), [basename(test.target)])
+    console.log(`PASS ${mode}: a failed cleanup is finished later and does not block the next update`)
   }
 } finally {
   https.get = originalGet

@@ -277,7 +277,10 @@ app.setName('Noa Agent')
 // Keep this shell's profile apart from the Noa note app, which uses the default "Noa" folder.
 app.setPath('userData', path.join(app.getPath('appData'), 'Noa Agent'))
 const primaryInstance = app.requestSingleInstanceLock()
-if (!primaryInstance) app.quit()
+if (!primaryInstance) {
+  quitting = true
+  app.quit()
+}
 app.on('second-instance', () => {
   if (win?.isMinimized()) win.restore()
   win?.focus()
@@ -357,6 +360,7 @@ async function startBridge() {
     bridge = null
     if (!quitting) {
       dialog.showErrorBox('Noa Agent stopped', `The local bridge exited (code ${code ?? 'null'}).`)
+      quitting = true
       app.quit()
     }
   })
@@ -889,6 +893,7 @@ if (primaryInstance) app.whenReady().then(async () => {
     }
   } catch (err) {
     dialog.showErrorBox('Noa Agent could not start', String(err.message ?? err))
+    quitting = true
     app.quit()
   }
 })
@@ -905,9 +910,11 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   if (!quitting && win && bridge) {
     event.preventDefault()
-    void requestQuit()
+    void requestQuit(true)
     return
   }
+  // The app's own quits set `quitting` first, so this one came from the Dock or the system.
+  if (!quitting) userQuitRequested = true
   quitting = true
 })
 
@@ -921,7 +928,13 @@ app.on('will-quit', () => {
   tray = null
   bridge?.kill('SIGTERM')
   vite?.kill('SIGTERM')
-  if (installRequested) pendingInstall?.launch()
-  else pendingInstall?.discard()
+  if (installRequested) {
+    try {
+      pendingInstall?.launch()
+    } catch (err) {
+      dialog.showErrorBox('Could not install the update', `${err.message ?? err}\n\nNoa Agent will reopen without it.`)
+      app.relaunch()
+    }
+  } else pendingInstall?.discard()
   if (userQuitRequested && launchTrial && fs.existsSync(launchTrial)) cancelLaunchTrial(launchTrial)
 })

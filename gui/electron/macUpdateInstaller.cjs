@@ -278,7 +278,6 @@ const cancelLaunchTrial = (dir) => writeLaunchSignal(dir, 'cancelled');
 function buildInstallScript({ sourceAppPath, targetAppPath, backupAppPath, extractDir, zipPath, logPath, appPid, releasePageUrl, version, executableName, transactionDir, swapTool = path.join(transactionDir, 'swap') }) {
   return `#!/bin/bash
 set -euo pipefail
-umask 077
 
 SOURCE_APP=${shellQuote(sourceAppPath)}
 TARGET_APP=${shellQuote(targetAppPath)}
@@ -555,6 +554,36 @@ function resumeInterruptedMacUpdate(app, { swapTool = packagedSwapTool(), startR
   }
 }
 
+// A finished update whose cleanup failed must not block every later one. Returns false while it is still
+// unclear which bundle is the good one.
+async function clearSettledTransaction(dir, targetAppPath) {
+  if (!fs.existsSync(path.join(dir, 'manual')) || installScriptIsRunning(path.join(dir, 'install.sh'), dir)) return false;
+  try {
+    const { targetAppPath: updatedAppPath, backupAppPath } = JSON.parse(fs.readFileSync(path.join(dir, 'receipt.json'), 'utf8'));
+    if (updatedAppPath !== targetAppPath) return false;
+    const bundleId = (bundle) => {
+      const stat = fs.statSync(bundle, { bigint: true, throwIfNoEntry: false });
+      return stat && `${stat.dev}:${stat.ino}`;
+    };
+    const bundles = path.join(dir, 'bundles');
+    if (fs.existsSync(bundles)) {
+      const [oldId, newId] = fs.readFileSync(bundles, 'utf8').trim().split(' ');
+      const committed = fs.existsSync(path.join(dir, 'committed'));
+      if (bundleId(targetAppPath) !== (committed ? newId : oldId)) return false;
+      if (bundleId(backupAppPath) === (committed ? oldId : newId)) {
+        // Left beside the app if macOS refuses again; its name is unique, so it cannot clash with a later update.
+        await fs.promises.rm(backupAppPath, { recursive: true, force: true })
+          .catch((error) => console.warn(`Could not remove ${backupAppPath}:`, error.message));
+      }
+    }
+    await fs.promises.rm(dir, { recursive: true, force: true });
+    return true;
+  } catch (error) {
+    console.warn('Could not clear the previous desktop update:', error.message);
+    return false;
+  }
+}
+
 function packagedSwapTool() {
   return path.join(process.resourcesPath ?? '', 'mac-helper', 'noa-update-swap');
 }
@@ -606,7 +635,9 @@ async function prepareMacUpdate({ app, updateInfo, releaseTag, onProgress, swapT
   const releasePageUrl = getReleasePageUrl(version, releaseTag);
   const targetAppPath = getInstallTargetAppPath(app);
   const transactionDir = updateTransactionDir(app);
-  if (fs.existsSync(transactionDir)) throw new Error('Finish recovering the previous desktop update before preparing another.');
+  if (fs.existsSync(transactionDir) && !await clearSettledTransaction(transactionDir, targetAppPath)) {
+    throw new Error(`The previous desktop update did not finish. Download the latest version and replace the app, then delete ${transactionDir}.`);
+  }
   if (app.isPackaged !== false) fs.accessSync(swapTool, fs.constants.X_OK);
   assertWritableInstallTarget(targetAppPath);
 
