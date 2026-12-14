@@ -208,7 +208,6 @@ const TOOL_ACTIONS: Record<string, [action: string, title: string]> = {
   Bash: ["commands", "Run a command?"],
   Edit: ["files", "Change a file?"],
   Write: ["files", "Change a file?"],
-  NotebookEdit: ["files", "Change a file?"],
   Read: ["reading", "Read a file?"],
   Glob: ["reading", "Read a file?"],
   Grep: ["reading", "Read a file?"],
