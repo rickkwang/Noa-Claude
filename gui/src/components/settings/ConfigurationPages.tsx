@@ -4,8 +4,19 @@ import type { PermissionMode } from "../../agent/protocol"
 import { Check, ChevronDown } from "../../lib/icons"
 import { findModel } from "../../lib/models"
 import { outputStyleDescription, outputStyleOptions } from "../../lib/outputStyles"
-import { Row, Section, Select, actionButton, settingsRowFrame, settingsRowLabel } from "./controls"
-import { permissionOptions } from "./GeneralPage"
+import { Row, Section, Select, Toggle, actionButton, settingsRowFrame, settingsRowLabel } from "./controls"
+import type { AppSettings } from "../../types"
+import { useConfirm } from "../ConfirmDialog"
+
+type DefaultMode = AppSettings["agent"]["permissionDefault"]
+
+const permissionOptions: [DefaultMode, string][] = [
+  ["inherit", "Follow Noa settings"],
+  ["auto", "Auto"],
+  ["default", "Manual"],
+  ["acceptEdits", "Accept edits"],
+  ["plan", "Plan"],
+]
 
 // Pages that show the connected CLI's state: configuration, hooks and MCP servers.
 const settingsSummary = `${settingsRowFrame} cursor-pointer list-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-color)]/35`
@@ -41,18 +52,26 @@ export function RefreshBar({ agent }: { agent: AgentState }) {
 
 export function ConfigurationPage({
   agent,
+  settings,
+  onChange,
   onModel,
   onEffort,
   onOutputStyle,
   onMode,
 }: {
   agent: AgentState
+  settings: AppSettings
+  onChange: (settings: AppSettings) => void
   onModel: (model: string) => void
   onEffort: (effort: string | null) => void
   onOutputStyle: (style: string) => void
   onMode: (mode: PermissionMode) => void
 }) {
   const disconnected = agent.connection !== "ready"
+  const { confirm, dialog } = useConfirm()
+  const permissionMode = settings.agent.permissionDefault
+  const setPermission = (permissionDefault: DefaultMode) =>
+    onChange({ ...settings, agent: { ...settings.agent, permissionDefault } })
   // Mirrors the composer: permission mode and effort may change mid-turn; the model and output
   // style may not, since a switch appends transcript messages or rewrites the system prompt.
   const locked = disconnected || agent.busy
@@ -116,6 +135,43 @@ export function ConfigurationPage({
             ]}
             disabled={disconnected}
             onChange={(value) => onMode(value as PermissionMode)}
+          />
+        </Row>
+      </Section>
+      <Section title="Defaults & access">
+        <Row
+          label="Default permissions"
+          description="Noa reads and edits files in its workspace and asks before going further. Follow Noa settings uses permissions.defaultMode."
+        >
+          <Select
+            value={permissionMode}
+            options={permissionOptions.filter(([mode]) => mode !== "auto" || activeModel?.supportsAutoMode !== false || permissionMode === "auto")}
+            onChange={(value) => setPermission(value as DefaultMode)}
+          />
+        </Row>
+        <Row
+          label="Bypass permissions"
+          description="Show Bypass permissions in the permissions menu. It lets Noa edit any file and use the network without approval."
+        >
+          <Toggle
+            label="Show Bypass permissions in the menu"
+            checked={settings.composer.showFullAccess}
+            onChange={async (showFullAccess) => {
+              if (showFullAccess && !(await confirm({
+                title: "Make Bypass permissions available?",
+                description: "When selected, Noa can access the internet and read and edit files without asking for approval, including potentially destructive commands. Turning this on adds Bypass permissions to the permissions menu. It does not turn Bypass permissions on.",
+                confirmLabel: "Confirm",
+                danger: true,
+              }))) return
+              onChange({ ...settings, composer: { ...settings.composer, showFullAccess } })
+            }}
+          />
+        </Row>
+        <Row label="Default output style" description="For new chats.">
+          <Select
+            value={settings.agent.outputStyle}
+            options={[["inherit", "Follow Noa settings"], ...outputStyleOptions(settings.agent.outputStyle === "inherit" ? undefined : settings.agent.outputStyle)]}
+            onChange={(outputStyle) => onChange({ ...settings, agent: { ...settings.agent, outputStyle } })}
           />
         </Row>
       </Section>
@@ -256,6 +312,7 @@ export function ConfigurationPage({
           ) : null}
         </Section>
       )}
+      {dialog}
     </>
   )
 }

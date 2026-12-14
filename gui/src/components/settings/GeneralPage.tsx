@@ -1,23 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import type { AppSettings } from "../../types"
-import type { AccountInfo, ModelInfo } from "../../agent/protocol"
+import type { AccountInfo } from "../../agent/protocol"
 import { ChevronDown } from "../../lib/icons"
 import { getCachedFontFamilies, loadFontFamilies } from "../../lib/localFonts"
-import { outputStyleOptions } from "../../lib/outputStyles"
 import { previewStreamSound } from "../../lib/streamSound"
-import { useConfirm } from "../ConfirmDialog"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "../PopupMenu"
 import { actionButton, Row, Section, Segmented, Select, Slider, TextField, Toggle } from "./controls"
-
-type DefaultMode = AppSettings["agent"]["permissionDefault"]
-
-export const permissionOptions: [DefaultMode, string][] = [
-  ["inherit", "Follow Noa settings"],
-  ["auto", "Auto"],
-  ["default", "Manual"],
-  ["acceptEdits", "Accept edits"],
-  ["plan", "Plan"],
-]
 
 function providerDisplayName(provider: string): string {
   const labels: Record<string, string> = {
@@ -33,17 +21,14 @@ function providerDisplayName(provider: string): string {
 export function GeneralPage({
   settings,
   account,
-  activeModel,
   onChange,
   onSignIn,
 }: {
   settings: AppSettings
   account?: AccountInfo
-  activeModel?: ModelInfo
   onChange: (settings: AppSettings) => void
   onSignIn: () => void
 }) {
-  const { confirm, dialog } = useConfirm()
   const [monoFonts, setMonoFonts] = useState<string[]>(() =>
     (getCachedFontFamilies() ?? []).filter((f) => f.monospaced).map((f) => f.family),
   )
@@ -59,14 +44,10 @@ export function GeneralPage({
       .catch(() => { if (!cancelled) setMonoFonts([]) })
     return () => { cancelled = true }
   }, [])
-  const permissionMode = settings.agent.permissionDefault
-  const modifierLabel = navigator.platform.includes("Mac") ? "⌘" : "Ctrl"
   const providerLabel = account?.apiProvider ? providerDisplayName(account.apiProvider) : undefined
   const sound = settings.composer.streamSound
   const setSound = (next: Partial<typeof sound>) =>
     onChange({ ...settings, composer: { ...settings.composer, streamSound: { ...sound, ...next } } })
-  const setPermission = (permissionDefault: DefaultMode) =>
-    onChange({ ...settings, agent: { ...settings.agent, permissionDefault } })
   const notificationsDisabled =
     settings.notifications.turnMode === "off" &&
     !settings.notifications.permissions &&
@@ -96,59 +77,7 @@ export function GeneralPage({
           </button>
         </Row>
       </Section>
-      <Section title="Permissions">
-        <Row
-          label="Default permissions"
-          description="Noa reads and edits files in its workspace and asks before going further. Follow Noa settings uses permissions.defaultMode."
-        >
-          <Select
-            value={permissionMode}
-            options={permissionOptions.filter(([mode]) => mode !== "auto" || activeModel?.supportsAutoMode !== false || permissionMode === "auto")}
-            onChange={(value) => setPermission(value as DefaultMode)}
-          />
-        </Row>
-        <Row
-          label="Bypass permissions"
-          description="Show Bypass permissions in the permissions menu. It lets Noa edit any file and use the network without approval."
-        >
-          <Toggle
-            checked={settings.composer.showFullAccess}
-            onChange={async (showFullAccess) => {
-              if (showFullAccess && !(await confirm({
-                title: "Make Bypass permissions available?",
-                description: "When selected, Noa can access the internet and read and edit files without asking for approval, including potentially destructive commands. Turning this on adds Bypass permissions to the permissions menu. It does not turn Bypass permissions on.",
-                confirmLabel: "Confirm",
-                danger: true,
-              }))) return
-              onChange({ ...settings, composer: { ...settings.composer, showFullAccess } })
-            }}
-          />
-        </Row>
-      </Section>
       <Section title="Chat">
-        <Row label="Default output style" description="For new chats.">
-          <Select
-            value={settings.agent.outputStyle}
-            options={[["inherit", "Follow Noa settings"], ...outputStyleOptions(settings.agent.outputStyle === "inherit" ? undefined : settings.agent.outputStyle)]}
-            onChange={(outputStyle) => onChange({ ...settings, agent: { ...settings.agent, outputStyle } })}
-          />
-        </Row>
-        <Row label="Send shortcut">
-          <Select
-            value={settings.composer.sendShortcut}
-            options={[
-              ["enter", "Enter"],
-              ["modifier-enter", `${modifierLabel} Enter`],
-              ["modifier-enter-multiline", `${modifierLabel} Enter when multiline`],
-            ]}
-            onChange={(value) =>
-              onChange({
-                ...settings,
-                composer: { ...settings.composer, sendShortcut: value as AppSettings["composer"]["sendShortcut"] },
-              })
-            }
-          />
-        </Row>
         <Row label="Follow-up behavior" description="For messages sent during a run.">
           <Segmented
             value={settings.composer.followUpMode}
@@ -164,39 +93,8 @@ export function GeneralPage({
             }
           />
         </Row>
-        <Row label="Show context window usage" description="In the composer.">
-          <Toggle
-            checked={settings.composer.showContextUsage}
-            onChange={(showContextUsage) =>
-              onChange({ ...settings, composer: { ...settings.composer, showContextUsage } })
-            }
-          />
-        </Row>
-        <Row label="Use system caret" description="Replaces the animated caret.">
-          <Toggle
-            checked={settings.composer.systemCaret}
-            onChange={(systemCaret) => onChange({ ...settings, composer: { ...settings.composer, systemCaret } })}
-          />
-        </Row>
-        <Row label="Composer mascot" description="Shown before a Coding Agent session starts.">
-          <Select
-            value={settings.composer.mascot}
-            options={[
-              ["clawd", "Clawd"],
-              ["clippy", "Clippy"],
-              ["rocky", "Rocky"],
-              ["none", "Off"],
-            ]}
-            onChange={(mascot) =>
-              onChange({
-                ...settings,
-                composer: { ...settings.composer, mascot: mascot as AppSettings["composer"]["mascot"] },
-              })
-            }
-          />
-        </Row>
         <Row label="Streaming sound">
-          <Toggle checked={sound.enabled} onChange={(enabled) => setSound({ enabled })} />
+          <Toggle label="Streaming sound" checked={sound.enabled} onChange={(enabled) => setSound({ enabled })} />
         </Row>
         {sound.enabled && (
           <Row label="Sound preset">
@@ -338,24 +236,26 @@ export function GeneralPage({
         </Row>
         <Row label="Permission requests">
           <Toggle
+            label="Permission requests"
             checked={settings.notifications.permissions}
             onChange={(permissions) => onChange({ ...settings, notifications: { ...settings.notifications, permissions } })}
           />
         </Row>
         <Row label="Questions" description="Includes requests from MCP servers.">
           <Toggle
+            label="Questions"
             checked={settings.notifications.questions}
             onChange={(questions) => onChange({ ...settings, notifications: { ...settings.notifications, questions } })}
           />
         </Row>
         <Row label="Dock badge" description="For unread notifications.">
           <Toggle
+            label="Dock badge"
             checked={settings.notifications.dot}
             onChange={(dot) => onChange({ ...settings, notifications: { ...settings.notifications, dot } })}
           />
         </Row>
       </Section>
-      {dialog}
     </>
   )
 }

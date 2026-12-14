@@ -10,7 +10,7 @@ import {
   formatBinding,
   type ShortcutId,
 } from "../../lib/shortcuts"
-import { Row, Section, actionButton } from "./controls"
+import { Row, Section, Select, actionButton } from "./controls"
 
 function Keys({ keys }: { keys: string[] }) {
   return (
@@ -31,6 +31,7 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
   const [recording, setRecording] = useState<ShortcutId | null>(null)
   const [status, setStatus] = useState<{ text: string; danger?: boolean } | null>(null)
   const bindings = settings.shortcuts
+  const modifierLabel = navigator.platform.includes("Mac") ? "⌘" : "Ctrl"
   const composerRows = composerShortcutRows(settings.composer.sendShortcut)
 
   function update(id: ShortcutId, binding: string) {
@@ -134,6 +135,22 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
       </Section>
 
       <Section title="Composer & navigation">
+        <Row label="Send shortcut">
+          <Select
+            value={settings.composer.sendShortcut}
+            options={[
+              ["enter", "Enter"],
+              ["modifier-enter", `${modifierLabel} Enter`],
+              ["modifier-enter-multiline", `${modifierLabel} Enter when multiline`],
+            ]}
+            onChange={(value) =>
+              onChange({
+                ...settings,
+                composer: { ...settings.composer, sendShortcut: value as AppSettings["composer"]["sendShortcut"] },
+              })
+            }
+          />
+        </Row>
         {composerRows.map((row) => (
           <Row key={row.label} label={row.label} description={row.description}>
             <Keys keys={row.keys} />

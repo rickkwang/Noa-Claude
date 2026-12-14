@@ -174,7 +174,12 @@ export function AppearancePage({
     activeChrome?.semanticColors &&
       (activeChrome.semanticColors.diffAdded || activeChrome.semanticColors.diffRemoved || activeChrome.semanticColors.skill),
   )
+  const { showContextUsage, systemCaret, mascot } = defaultSettings.composer
+  const composerDefaults = { showContextUsage, systemCaret, mascot }
   const isDefault = isDefaultAppearance(appearance)
+    && settings.composer.showContextUsage === showContextUsage
+    && settings.composer.systemCaret === systemCaret
+    && settings.composer.mascot === mascot
 
   const selectPreset = (presetId: string) => {
     const pairedCodeThemeId = getPresetDefaultCodeThemeId(presetId, variant)
@@ -639,6 +644,42 @@ export function AppearancePage({
         </Row>
       </Section>
 
+      <Section title="Composer">
+        <Row label="Show context window usage" description="In the composer.">
+          <Toggle
+            label="Show context window usage"
+            checked={settings.composer.showContextUsage}
+            onChange={(showContextUsage) =>
+              onChange({ ...settings, composer: { ...settings.composer, showContextUsage } })
+            }
+          />
+        </Row>
+        <Row label="Use system caret" description="Replaces the animated caret.">
+          <Toggle
+            label="Use system caret"
+            checked={settings.composer.systemCaret}
+            onChange={(systemCaret) => onChange({ ...settings, composer: { ...settings.composer, systemCaret } })}
+          />
+        </Row>
+        <Row label="Composer mascot" description="Shown before a Coding Agent session starts.">
+          <Select
+            value={settings.composer.mascot}
+            options={[
+              ["clawd", "Clawd"],
+              ["clippy", "Clippy"],
+              ["rocky", "Rocky"],
+              ["none", "Off"],
+            ]}
+            onChange={(mascot) =>
+              onChange({
+                ...settings,
+                composer: { ...settings.composer, mascot: mascot as AppSettings["composer"]["mascot"] },
+              })
+            }
+          />
+        </Row>
+      </Section>
+
       <div data-settings-label="Reset appearance" className="flex items-center justify-between gap-4 px-1">
         <span className="text-chat-sm leading-[18px] font-medium">Reset appearance</span>
         <button
@@ -648,11 +689,15 @@ export function AppearancePage({
           onClick={async () => {
             if (await confirm({
               title: "Reset appearance to defaults?",
-              description: "This restores the default light and dark themes, custom colors, fonts, and layout.",
+              description: "Restores default themes, colors, fonts, layout, and composer appearance.",
               confirmLabel: "Reset",
               danger: true,
             })) {
-              onChange({ ...settings, appearance: { ...defaultSettings.appearance } })
+              onChange({
+                ...settings,
+                appearance: { ...defaultSettings.appearance },
+                composer: { ...settings.composer, ...composerDefaults },
+              })
             }
           }}
         >

@@ -167,7 +167,7 @@ function ProviderForm({
       </label>
       <div className="flex flex-col gap-1.5 text-chat-sm">
         <div className="flex items-center justify-between">
-          <span>Default model</span>
+          <span>Provider default model</span>
           <button
             type="button"
             className={actionButton}
@@ -178,7 +178,7 @@ function ProviderForm({
           </button>
         </div>
         <input
-          aria-label="Default model"
+          aria-label="Provider default model"
           className={`${fieldInput} h-8`}
           value={draft.model}
           spellCheck={false}

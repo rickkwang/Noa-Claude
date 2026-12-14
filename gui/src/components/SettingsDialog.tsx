@@ -4,7 +4,6 @@ import type { AppSettings } from "../types"
 import type { AgentState } from "../agent/reducer"
 import type { PermissionMode, AccountInfo, ControlRequest } from "../agent/protocol"
 import { ArrowLeft, Check, Cloud, Keyboard, List, MessageCircle, Palette, Plug, RefreshCcw, Search, Settings, SlidersHorizontal, X } from "../lib/icons"
-import { findModel } from "../lib/models"
 import type { ProviderDraft } from "../lib/providerCatalog"
 import { supportsSidebarTranslucency } from "../lib/translucency"
 import { useActionFeedback } from "../hooks/useActionFeedback"
@@ -164,7 +163,6 @@ export function SettingsDialog({
     setQuery("")
   }
   const disconnected = agent.connection !== "ready"
-  const activeModel = findModel(agent.models, agent.model)
   const [refreshResult, runRefresh] = useActionFeedback()
   // The configuration, hooks and MCP pages share one Refresh button; its result belongs to the page it ran on.
   const [refreshedPage, setRefreshedPage] = useState(page)
@@ -401,7 +399,6 @@ export function SettingsDialog({
             <GeneralPage
               settings={settings}
               account={account}
-              activeModel={activeModel}
               onChange={onChange}
               onSignIn={() => {
                 setAuthOpen(true)
@@ -425,7 +422,7 @@ export function SettingsDialog({
             <RefreshBar agent={agent} />
           )}
           {visitedPages.has("configuration") && (
-            <div style={{ display: page === "configuration" ? "contents" : "none" }}><ConfigurationPage agent={agent} onModel={onModel} onEffort={onEffort} onOutputStyle={onOutputStyle} onMode={onMode} /><ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} /></div>
+            <div style={{ display: page === "configuration" ? "contents" : "none" }}><ConfigurationPage agent={agent} settings={settings} onChange={onChange} onModel={onModel} onEffort={onEffort} onOutputStyle={onOutputStyle} onMode={onMode} /><ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} /></div>
           )}
           {visitedPages.has("providers") && (
             <div style={{ display: page === "providers" ? "contents" : "none" }}>
