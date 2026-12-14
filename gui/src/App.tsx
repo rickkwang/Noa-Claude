@@ -60,7 +60,7 @@ import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./h
 import { Sidebar } from "./components/Sidebar"
 import { LibraryPage } from "./components/LibraryPage"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
-import TopBar, { type AppMode } from "./components/TopBar"
+import TopBar, { TITLEBAR_ACTION_ICON_SIZE, type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
 import { CustomizePage } from "./components/CustomizePage"
@@ -507,7 +507,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       aria-label="Right panel"
       aria-pressed={columnToggled}
     >
-      {columnToggled ? <SidebarOpen size={16} style={{ transform: "scaleX(-1)" }} /> : <SidebarClosed size={16} style={{ transform: "scaleX(-1)" }} />}
+      {columnToggled ? <SidebarOpen size={TITLEBAR_ACTION_ICON_SIZE} style={{ transform: "scaleX(-1)" }} /> : <SidebarClosed size={TITLEBAR_ACTION_ICON_SIZE} style={{ transform: "scaleX(-1)" }} />}
     </button>
   )
 
@@ -2050,7 +2050,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           className="noa-titlebar-actions absolute right-[15px] top-[10px] z-40"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             {appMode === "personal" && (
               <button
                 type="button"
@@ -2072,7 +2072,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               data-overview-toggle=""
               aria-pressed={overviewVisible}
             >
-              <ListDetails size={16} />
+              <ListDetails size={TITLEBAR_ACTION_ICON_SIZE} />
             </button>
             {panelToggle}
           </div>
@@ -2155,7 +2155,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 </div>
               </div>
               <div
-                className="noa-pane-actions pointer-events-auto flex shrink-0 items-center gap-0.5"
+                className="noa-pane-actions pointer-events-auto flex shrink-0 items-center gap-1"
                 style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
               >
                 <button
@@ -2167,7 +2167,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   data-overview-toggle=""
                   aria-pressed={overviewVisible}
                 >
-                  <ListDetails size={16} />
+                  <ListDetails size={TITLEBAR_ACTION_ICON_SIZE} />
                 </button>
                 {!rightOpen && (
                   <>

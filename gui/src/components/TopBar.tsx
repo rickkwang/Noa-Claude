@@ -5,6 +5,9 @@ import { Segmented } from "./settings/controls"
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 
+export const TITLEBAR_ACTION_ICON_SIZE = 18
+const TITLEBAR_MODE_ICON_SIZE = 17
+
 export type AppMode = "coding" | "personal"
 
 interface TopBarProps {
@@ -34,8 +37,8 @@ interface TopBarProps {
 
 function CodingModeIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-      <PixelIcon name="code" size={15} box={20} small />
+    <svg width={TITLEBAR_MODE_ICON_SIZE} height={TITLEBAR_MODE_ICON_SIZE} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <PixelIcon name="code" size={TITLEBAR_MODE_ICON_SIZE} box={20} small />
       <path d="M14.18 13.94Q14.004 14.117 13.75 14.117Q13.497 14.117 13.321 13.941Q13.123 13.765 13.123 13.501Q13.123 13.237 13.32 13.06L16.38 10L13.32 6.94Q13.123 6.764 13.123 6.5Q13.123 6.237 13.321 6.06Q13.497 5.883 13.75 5.883Q14.003 5.883 14.18 6.06L17.68 9.56Q17.877 9.736 17.877 10Q17.877 10.263 17.68 10.44ZM9.613 16.107Q9.57 16.349 9.362 16.501Q9.155 16.653 8.893 16.613Q8.651 16.57 8.499 16.362Q8.347 16.155 8.387 15.893L10.387 3.893Q10.43 3.651 10.638 3.499Q10.845 3.347 11.107 3.387Q11.349 3.43 11.501 3.638Q11.653 3.845 11.613 4.107ZM6.68 13.06Q6.877 13.236 6.877 13.5Q6.877 13.763 6.679 13.94Q6.503 14.117 6.25 14.117Q5.997 14.117 5.82 13.94L2.32 10.44Q2.123 10.264 2.123 10Q2.123 9.737 2.32 9.56L5.82 6.06Q5.996 5.883 6.25 5.883Q6.503 5.883 6.679 6.059Q6.877 6.235 6.877 6.499Q6.877 6.763 6.68 6.94L3.62 10Z" />
     </svg>
   )
@@ -62,11 +65,11 @@ export default function TopBar({
   const buttonClass =
     "flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-colors text-[var(--icon-ink,#52514E)] hover:text-[var(--text-primary,#2D2D2B)] hover:bg-[var(--fill-hover)]"
   const modePill = (
-    <div style={noDragRegion}>
+    <div className="[&>.noa-segmented]:gap-0.5" style={noDragRegion}>
       <Segmented
         value={appMode}
         options={[
-          ["personal", "Personal Agent", <TitlebarChats key="personal" size={15} />],
+          ["personal", "Personal Agent", <TitlebarChats key="personal" size={TITLEBAR_MODE_ICON_SIZE} />],
           ["coding", "Coding Agent", <CodingModeIcon key="coding" />],
         ]}
         onChange={(next) => onAppMode(next as AppMode)}
@@ -82,7 +85,7 @@ export default function TopBar({
       <div aria-hidden="true" className="absolute inset-y-0 left-0 z-0" style={{ ...dragRegion, right: rightWidth }} />
       <div className="flex min-w-0 items-center justify-start pl-[var(--noa-titlebar-inset)] pr-4">
         <div
-          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-1"
+          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-1.5"
           style={{ ...noDragRegion, transform: "translateY(var(--noa-titlebar-lift, 0px))" }}
         >
           <button
@@ -92,7 +95,7 @@ export default function TopBar({
             aria-label="Toggle sidebar"
             aria-pressed={sidebarOpen}
           >
-            {sidebarOpen ? <SidebarOpen size={16} /> : <SidebarClosed size={16} />}
+            {sidebarOpen ? <SidebarOpen size={TITLEBAR_ACTION_ICON_SIZE} /> : <SidebarClosed size={TITLEBAR_ACTION_ICON_SIZE} />}
           </button>
           <button
             type="button"
@@ -102,7 +105,7 @@ export default function TopBar({
             title="Back"
             aria-label="Back"
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size={TITLEBAR_ACTION_ICON_SIZE} />
           </button>
           <button
             type="button"
@@ -112,7 +115,7 @@ export default function TopBar({
             title="Forward"
             aria-label="Forward"
           >
-            <ArrowRight size={16} />
+            <ArrowRight size={TITLEBAR_ACTION_ICON_SIZE} />
           </button>
         </div>
       </div>
