@@ -449,7 +449,7 @@ body {
 }
 
 /* Only the sidebar rail shares an axis with a native control. Keep the rest of the sidebar and the
-   composer in the usual zoomed coordinate system. The 16px icon with -1px margin centres 7px into the row content. */
+   composer in the usual zoomed coordinate system. The 20px icon with its -3px start margin centres 7px into the row content. */
 :root[data-native-mac-window="true"]:not([data-square-window="true"], [data-appearance-preset="system7"]) .noa-sidebar-surface {
   --noa-sidebar-rail: calc(var(--noa-native-control-center) / var(--noa-zoom-factor, 1));
   --noa-sidebar-text-edge: calc(var(--noa-sidebar-rail) - 7px);
@@ -483,6 +483,10 @@ body {
   column-gap: 8px;
   & > svg:first-child { width: 20px; height: 20px; margin-inline: 0; }
 }
+:root[data-native-mac-window="true"]:not([data-square-window="true"], [data-appearance-preset="system7"]) :is(
+  .noa-sidebar-surface :is([data-sidebar-nav-row], [data-sidebar-project-row], [data-sidebar-settings-row]),
+  [data-sidebar-project-drag]
+) > svg:first-child { margin-inline-start: -3px; }
 
 /* Keep the panel's own palette, but separate label, glyph, and selection roles. The rest
    of the app still reads the original theme tokens, and System 7 keeps its own chrome. */
