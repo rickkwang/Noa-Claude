@@ -203,10 +203,11 @@ const provider = Bun.serve({
     const vaultWrite = !hasResult && vaultNote
       ? { type: "tool_use", id: `vault_${calls}`, name: "mcp__personal_mac__obsidian_write", input: { path: "fixture.md", content: vaultNote, mode: "overwrite" } }
       : undefined
-    // GUI_SEND_TWICE keeps calling send_to_user until it has two results, to probe the one-message-per-run cap.
-    const sendTwice = JSON.stringify(body.messages).includes("GUI_SEND_TWICE") && JSON.stringify(body.messages).split('"tool_use_id":"send_').length - 1 < 2
+    // GUI_SEND_TWICE first asks for a decision without choices, which is refused, then sends twice to probe the one-message-per-run cap.
+    const sendResults = JSON.stringify(body.messages).split('"tool_use_id":"send_').length - 1
+    const sendTwice = JSON.stringify(body.messages).includes("GUI_SEND_TWICE") && sendResults < 3
     const personalTool = (!hasResult && JSON.stringify(last).includes("GUI_SEND_TO_USER")) || sendTwice
-      ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: sendTwice ? "Twice briefing" : "Routine news GUI_VAULT_WRITE_RELAYED" } }
+      ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: sendTwice ? "Twice briefing" : "Routine news GUI_VAULT_WRITE_RELAYED", needs_decision: sendTwice && sendResults === 0 } }
       : !hasResult && JSON.stringify(last).includes("GUI_SEARCH_CHATS")
         ? { type: "tool_use", id: `search_${calls}`, name: "mcp__personal_agent__search_chats", input: { query: "gui_vault_write_one" } }
         : undefined
@@ -628,6 +629,7 @@ try {
   assert.equal((await briefingFor(twiceRun.started.sessionId))[0]?.result, "reported")
   assert.equal((await briefingFor(twiceRun.started.sessionId))[0]?.scheduleId, twiceRun.task.id, "a posted result retains its actual scheduled task ID")
   assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("already posted to Briefings")), "the second send is refused back to the model")
+  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("send it again with the options in choices")), "a decision without choices is refused, and the refusal does not use up the run's one message")
   await scheduleAction({ action: "delete", id: twiceRun.task.id, expectedRevision: twiceRun.task.revision })
   console.log("PASS waiting Briefings notices resolve when the run stops waiting, and a scheduled run posts at most one message")
 
@@ -693,6 +695,16 @@ try {
   assert.match(JSON.stringify(chatRequests.at(-1).messages), /Current local time: /)
   personalChat.socket.close()
   console.log("PASS the Personal local time rides on user turns, so the system prompt stays cacheable")
+
+  const personalTools = (chatRequests[0].tools ?? []) as { name: string; description?: string }[]
+  assert.ok(personalTools.some((tool) => tool.name === "Bash"))
+  const codingTools = /^(Agent|ListAgents|SendMessage|Skill|ScheduleWakeup|Cron\w+|(Enter|Exit)(PlanMode|Worktree)|NotebookEdit)$/m
+  assert.deepEqual(personalTools.filter((tool) => codingTools.test(tool.name)), [], "Personal chats get no coding workflow tools")
+  assert.doesNotMatch(JSON.stringify(personalTools), /Committing changes with git|End git commit messages/)
+  // Deferred tools reach the model as one name per line.
+  const reminders = chatRequests[0].messages.flatMap((message: any) => Array.isArray(message.content) ? message.content.map((block: any) => String(block.text ?? "")) : [String(message.content)])
+  assert.ok(!reminders.some((text: string) => text.includes("ToolSearch") && codingTools.test(text)), "Personal chats are not offered coding workflow tools")
+  console.log("PASS Personal chats get no coding workflow tools or git instructions")
 
   const vault = join(directory, "vault")
   mkdirSync(vault)

@@ -38,15 +38,16 @@ const MAX_CHOICES = 4
 const MAX_CHOICE_CHARS = 80
 const SEND_TOOL = {
   name: "send_to_user",
-  description: "Post a concise update to the user's Briefings feed, where they will see it without waking another chat. Use only when the user is not watching this chat (for example in a scheduled run) and something genuinely needs their attention or the task asks you to tell them. When moving forward needs the user's decision, add `choices`: the user picks one with a click and it arrives in this chat as their message.",
+  description: "Post a concise update to the user's Briefings feed, where they will see it without waking another chat. Use only when the user is not watching this chat (for example in a scheduled run) and something genuinely needs their attention or the task asks you to tell them. When moving forward needs the user's decision, set `needs_decision` and add `choices`: the user picks one with a click and it arrives in this chat as their message.",
   inputSchema: {
     type: "object",
     properties: {
       message: { type: "string", description: "The update, written for the user, self-contained and concise" },
-      choices: { type: "array", items: { type: "string" }, minItems: 2, maxItems: MAX_CHOICES, description: `Optional: 2 to ${MAX_CHOICES} short options, each a complete action in the user's language (under ${MAX_CHOICE_CHARS} characters)` },
+      needs_decision: { type: "boolean", description: "Whether the user has to pick between options before this can move forward, such as two clashing events. If true, choices is required" },
+      choices: { type: "array", items: { type: "string" }, minItems: 2, maxItems: MAX_CHOICES, description: `2 to ${MAX_CHOICES} short options, each a complete action in the user's language (under ${MAX_CHOICE_CHARS} characters)` },
       recommended: { type: "number", description: "Optional: the index in choices of the option you recommend" },
     },
-    required: ["message"],
+    required: ["message", "needs_decision"],
   },
 }
 
@@ -168,6 +169,9 @@ function sendToUser(sessionId: string, args: Record<string, unknown>): string {
   const message = typeof args.message === "string" ? args.message.trim() : ""
   if (!message) throw new Error("message is required.")
   if (message.length > MAX_MESSAGE_CHARS) throw new Error(`Keep the message under ${MAX_MESSAGE_CHARS} characters.`)
+  // Asked on every update because models skip optional choices and describe the options in prose instead.
+  if (typeof args.needs_decision !== "boolean") throw new Error("needs_decision is required: true when the user has to pick between options, otherwise false.")
+  if (args.needs_decision && args.choices === undefined) throw new Error("This update needs the user's decision, so send it again with the options in choices and the one you recommend in recommended.")
   let choices: string[] | undefined
   let recommended: number | undefined
   if (args.choices !== undefined) {

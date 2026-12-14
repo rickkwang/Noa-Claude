@@ -264,7 +264,9 @@ const CONNECTOR_STORES = [
 // as read-only. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
 export function personalCliSettings(): Record<string, unknown> {
-  if (process.platform !== "darwin") return { permissions: { ask: ["Bash"] } }
+  // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
+  const includeGitInstructions = false
+  if (process.platform !== "darwin") return { includeGitInstructions, permissions: { ask: ["Bash"] } }
   const home = homedir()
   // Permission rules require `//` for filesystem-root absolute paths (single `/` is settings-relative).
   // `join(home, ...)` already starts with `/`, so prepending `/` produces `//Users/...`.
@@ -281,6 +283,7 @@ export function personalCliSettings(): Record<string, unknown> {
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
+    includeGitInstructions,
     permissions: { ask: ["Bash"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
     sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
   }

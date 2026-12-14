@@ -981,9 +981,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
-    // Personal schedules live in the GUI store via noa_schedule, never CLI session-local CronCreate.
+    // Personal schedules live in the GUI store via noa_schedule, never in the CLI's session-local timers.
+    // Coding workflow tools stay out too: a subagent would start from a coding prompt without the Personal rules.
     // Refuses direct Mac app scripting; on macOS the sandbox also keeps any other interpreter from reaching other apps.
-    args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "Bash(osascript:*)")
+    args.push("--disallowedTools", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "Agent", "ListAgents", "SendMessage", "Skill", "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree", "NotebookEdit", "Bash(osascript:*)")
     const mcpConfig = personalMcpConfigPath()
     if (mcpConfig) args.push("--mcp-config", mcpConfig)
   }
