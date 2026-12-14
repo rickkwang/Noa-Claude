@@ -2279,7 +2279,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
               <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${readingWidth}px` } as React.CSSProperties}>
                 {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect or switch views to retry.</p>}
-                {codingModeSync.pending && <p role="status" className="m-0 px-2 text-caption text-[var(--text-secondary)]">Switching transcript view…</p>}
                 {state.external && (
                   <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">
                     {state.external.status === "busy" ? "Working in a terminal" : "Open in a terminal"} (pid {state.external.pid}). Updates appear here; close it there to continue in this window.
@@ -2397,6 +2396,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   mode={state.permissionMode}
                   commands={state.commands}
                   onSend={composerEvents.onSend}
+                  viewSync={codingModeSync.failed ? "failed" : codingModeSync.pending ? "pending" : undefined}
                   onReconnect={composerEvents.onReconnect}
                   sendOnConnect={sendOnConnectKey === session.key}
                   onCommand={composerEvents.onCommand}

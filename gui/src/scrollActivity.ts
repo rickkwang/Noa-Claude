@@ -5,7 +5,7 @@ const INPUT_WINDOW_MS = 250
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "])
 
 export function trackScrollActivity() {
-  const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>()
+  const scrolling = new WeakMap<HTMLElement, { hideAt: number }>()
   let lastInput = 0
   let draggingThumb = false
   const markInput = () => { lastInput = performance.now() }
@@ -27,11 +27,28 @@ export function trackScrollActivity() {
   document.addEventListener("pointermove", (event) => { if (draggingThumb && event.buttons === 0) stopDrag() }, { capture: true, passive: true })
   // Scroll events do not bubble, so listen in the capture phase.
   document.addEventListener("scroll", (event) => {
-    if (!draggingThumb && performance.now() - lastInput > INPUT_WINDOW_MS) return
+    const now = performance.now()
+    if (!draggingThumb && now - lastInput > INPUT_WINDOW_MS) return
     const target = event.target === document ? document.documentElement : event.target
     if (!(target instanceof HTMLElement)) return
+    const active = scrolling.get(target)
+    if (active) {
+      active.hideAt = now + HIDE_AFTER_MS
+      return
+    }
+    const state = { hideAt: now + HIDE_AFTER_MS }
+    scrolling.set(target, state)
     target.setAttribute("data-scrolling", "")
-    clearTimeout(timers.get(target))
-    timers.set(target, setTimeout(() => target.removeAttribute("data-scrolling"), HIDE_AFTER_MS))
+    // Keep one hide check per active scroller instead of rearming it on every event.
+    const hide = () => {
+      const remaining = state.hideAt - performance.now()
+      if (remaining > 0) {
+        setTimeout(hide, Math.ceil(remaining))
+      } else {
+        scrolling.delete(target)
+        target.removeAttribute("data-scrolling")
+      }
+    }
+    setTimeout(hide, HIDE_AFTER_MS)
   }, true)
 }

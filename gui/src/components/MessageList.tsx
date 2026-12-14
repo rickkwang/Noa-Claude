@@ -2,6 +2,7 @@ import type { SessionSummary } from "../api"
 import { readStorage, writeStorage } from "../lib/storage"
 import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
+import { useEvent } from "../hooks/useEvent"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
 import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
@@ -783,28 +784,23 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     return items
   }, [segments, personalMode, pendingPersonalReplies])
-  // Every user message crossing the viewport is active, marking the whole
-  // visible range; when none is visible, the prompt the reader has passed stays lit.
-  const activeRailIds = useMemo<string[]>(() => {
-    const railTop = viewport.top
-    const railBottom = viewport.top + (viewport.height || 800)
-    const ids: string[] = []
-    for (const row of layout) {
-      if (row.segment.role !== "user") continue
-      const top = row.top + layoutOffset
-      if (top < railBottom && top + row.height > railTop + 16) ids.push(row.segment.id)
-    }
-    if (!ids.length) {
-      let passed = railItems[0]?.id
-      for (const row of layout) {
-        if (row.segment.role === "user" && row.top + layoutOffset <= railTop + 16) passed = row.segment.id
-      }
-      if (passed) ids.push(passed)
-    }
-    return ids
-  }, [layout, layoutOffset, viewport.top, viewport.height, railItems])
+  // Look up the visible prompt range without scanning the history on every scroll frame.
+  const promptRows = useMemo(() => layout.filter(row => row.segment.role === "user"), [layout])
+  const railTop = viewport.top - layoutOffset + 16
+  const railBottom = viewport.top - layoutOffset + (viewport.height || 800)
+  let railStart = firstRailRow(promptRows, row => row.top + row.height > railTop)
+  let railEnd = firstRailRow(promptRows, row => row.top >= railBottom)
+  if (railStart >= railEnd && promptRows.length) {
+    // In a long answer, keep the most recent prompt (or the very first one) lit.
+    railStart = Math.max(0, firstRailRow(promptRows, row => row.top > railTop) - 1)
+    railEnd = railStart + 1
+  }
+  const activeRailIds = useMemo(
+    () => promptRows.slice(railStart, railEnd).map(row => row.segment.id),
+    [promptRows, railStart, railEnd],
+  )
 
-  function scrollToSegment(id: string, behavior: ScrollBehavior) {
+  const scrollToSegment = useEvent((id: string, behavior: ScrollBehavior) => {
     historyAnchor.current = undefined
     const scroller = scrollRef.current
     const row = layout.find((candidate) => candidate.segment.id === id)
@@ -858,7 +854,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (performance.now() < deadline) requestAnimationFrame(flash)
     }
     requestAnimationFrame(flash)
-  }
+  })
 
   const keyNavRef = useRef({ railItems, activeRailIds, historyBefore, onLoadEarlier: onLoadEarlier ? loadEarlierAtCurrentPosition : undefined, scrollToSegment })
   keyNavRef.current = { railItems, activeRailIds, historyBefore, onLoadEarlier: onLoadEarlier ? loadEarlierAtCurrentPosition : undefined, scrollToSegment }
@@ -1218,6 +1214,16 @@ function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: num
     rows.push({ segment, index, top, height })
   }
   return rows
+}
+
+function firstRailRow(rows: TurnLayoutRow[], matches: (row: TurnLayoutRow) => boolean): number {
+  let low = 0, high = rows.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (matches(rows[mid]!)) high = mid
+    else low = mid + 1
+  }
+  return low
 }
 
 function visibleTurnRange(

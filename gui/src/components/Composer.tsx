@@ -76,6 +76,7 @@ interface ComposerProps {
   mode?: PermissionMode
   commands: SlashCommand[]
   onSend: (content: UserContent) => Promise<boolean>
+  viewSync?: "pending" | "failed"
   /** Restarts a closed session; a send made while closed reconnects first. */
   onReconnect?: () => void
   /** Mounted by a send-triggered reconnect: hold that send until the new session is ready. */
@@ -155,6 +156,7 @@ export const Composer = memo(function Composer({
   mode,
   commands,
   onSend,
+  viewSync,
   onReconnect,
   sendOnConnect,
   onCommand,
@@ -618,11 +620,22 @@ export const Composer = memo(function Composer({
       if (connection === "closed") setAttachmentError("Noa didn’t start, so your message wasn’t sent.")
     }
     // Wait for attachments still being read, or submit() would return early and drop the held send.
-    else if (!disabled && !loadingImages && imagesLoaded) { setSendWhenReady(false); submit() }
+    else if (!disabled && !loadingImages && imagesLoaded) { setSendWhenReady(false); submit(true) }
   }, [sendWhenReady, connection, disabled, forking, loadingImages, imagesLoaded])
 
   const empty = !text.trim() && !images.length && !files.length
   const sending = useRef(false)
+  const [waitingForView, setWaitingForView] = useState(false)
+  const deferredSend = useRef<(() => Promise<void>) | null>(null)
+  useEffect(() => {
+    const run = deferredSend.current
+    if (!run || (viewSync === "pending" && connection === "ready" && !readOnly && !editDraft?.queued)) return
+    deferredSend.current = null
+    setWaitingForView(false)
+    if (!viewSync && connection === "ready" && !readOnly && !editDraft?.queued) void run()
+    else sending.current = false
+  }, [viewSync, connection, readOnly, editDraft?.queued])
+  const sendWaiting = sendWhenReady || waitingForView
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -642,26 +655,34 @@ export const Composer = memo(function Composer({
     latestDraft.current = updated
     setText(next)
   }
-  async function send(submit: () => Promise<boolean> | void, accepted: () => void) {
-    if (sending.current) return
+  function send(submit: () => Promise<boolean> | void, accepted: () => void) {
+    if (sending.current || (viewSync === "failed" && !editDraft?.queued)) return
     sending.current = true
     persistDraft({ key: draftKey, text })
-    let confirmed: boolean | void
-    try {
-      confirmed = await submit()
-    } finally {
-      sending.current = false
-    }
-    if (confirmed === false) {
-      if (mounted.current) {
-        setAttachmentError("Noa did not confirm this message. Check the conversation before resending.")
+    const run = async () => {
+      let confirmed: boolean | void
+      try {
+        confirmed = await submit()
+      } finally {
+        sending.current = false
       }
-      return
+      if (confirmed === false) {
+        if (mounted.current) {
+          setAttachmentError("Noa did not confirm this message. Check the conversation before resending.")
+        }
+        return
+      }
+      if (mounted.current) setAttachmentError(undefined)
+      accepted()
     }
-    if (mounted.current) setAttachmentError(undefined)
-    accepted()
+    if (viewSync === "pending" && !editDraft?.queued) {
+      // Keep the payload the user submitted, not whatever they type while waiting.
+      deferredSend.current = run
+      setWaitingForView(true)
+    } else void run()
   }
-  function submit() {
+  function submit(held = false) {
+    if (waitingForView || (sendWhenReady && !held)) return
     const trimmed = text.trim()
     if (!trimmed && !images.length && !files.length) return
     if (disabled) {
@@ -992,7 +1013,6 @@ export const Composer = memo(function Composer({
             ))}
           </div>
         )}
-        {sendWhenReady && <p className="m-0 px-3 pt-2 text-caption text-[var(--sidebar-text-muted)]">Sends when Noa is ready…</p>}
         {attachmentError && <p role="alert" className="m-0 px-3 pt-2 text-caption text-[#C24444]">{attachmentError}</p>}
         {references.length > 0 && (
           <div className="flex flex-wrap gap-1 px-2 pb-1.5 pt-2">
@@ -1108,10 +1128,11 @@ export const Composer = memo(function Composer({
           </div>
           <button
             type="button"
-            onClick={busy && !editDraft?.queued && empty ? onInterrupt : submit}
-            disabled={(!busy || editDraft?.queued) && (connection === "closed" && !onReconnect || forking || !!readOnly && disabled || sendWhenReady || loadingImages || !imagesLoaded || empty)}
-            aria-label={editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send now" : "Send next") : followUpMode === "steer" ? "Steer" : "Queue message") : (personalMode ? "Send message" : "Run task")}
-            title={editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send without interrupting" : "Send after this reply") : followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn") : (personalMode ? "Send message" : "Run task")}
+            onClick={busy && !editDraft?.queued && empty && !sendWaiting ? onInterrupt : () => submit()}
+            disabled={sendWaiting || ((!busy || editDraft?.queued) && (connection === "closed" && !onReconnect || forking || !!readOnly && disabled || loadingImages || !imagesLoaded || empty))}
+            aria-busy={sendWaiting || undefined}
+            aria-label={sendWaiting ? "Waiting to send" : editDraft?.queued ? "Save queued message" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send now" : "Send next") : followUpMode === "steer" ? "Steer" : "Queue message") : (personalMode ? "Send message" : "Run task")}
+            title={sendWaiting ? "Sends when Noa is ready" : editDraft?.queued ? "Save queued message; queue stays paused" : busy && empty ? "Stop (Esc)" : busy ? (personalMode ? (followUpMode === "steer" ? "Send without interrupting" : "Send after this reply") : followUpMode === "steer" ? "Submit without interrupting the model" : "Queue after the current turn") : (personalMode ? "Send message" : "Run task")}
             data-action={busy && empty ? "stop" : busy ? followUpMode : "send"}
             className={`noa-primary-action absolute right-[var(--noa-composer-edge-action-inset)] z-10 flex size-[23px] shrink-0 items-center justify-center rounded-[6px] transition-[background-color,color,opacity,transform] noa-press ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"} ${
               busy && !editDraft?.queued && !empty
@@ -1119,7 +1140,9 @@ export const Composer = memo(function Composer({
                 : "bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)] disabled:opacity-60"
             }`}
           >
-            {busy && !editDraft?.queued && empty
+            {sendWaiting
+              ? <span aria-hidden="true" className="size-3 rounded-full border border-current border-r-transparent motion-safe:animate-spin" />
+              : busy && !editDraft?.queued && empty
               ? <ComposerStopIcon />
               : busy && !editDraft?.queued ? followUpMode === "steer" ? <Steer size={16} /> : <Queue size={16} /> : (
                 <ComposerReturnIcon />

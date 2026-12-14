@@ -442,7 +442,6 @@ function SplitPaneView({
           <div ref={footerRef} className="noa-conversation-footer">
             <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${settings.appearance.maxWidth}px` } as CSSProperties}>
               {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect to retry.</p>}
-              {codingModeSync.pending && <p role="status" className="m-0 px-2 text-caption text-[var(--text-secondary)]">Switching transcript view…</p>}
               {(state.permissions.length > 0 || state.elicitations.length > 0) && (
                 <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">
                   {state.permissions.map((permission) => (
@@ -517,6 +516,7 @@ function SplitPaneView({
                 mode={state.permissionMode}
                 commands={state.commands}
                 onSend={onSend}
+                viewSync={codingModeSync.failed ? "failed" : codingModeSync.pending ? "pending" : undefined}
                 onCommand={onCommand}
                 onInterrupt={interrupt}
                 onModel={setModel}
