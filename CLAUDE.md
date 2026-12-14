@@ -12,8 +12,8 @@ Noa Claude — a local-first, multi-provider coding agent (React/Ink TUI + non-i
 
 ## Commit and push
 
-- Commit only when the user requests a commit in the current task. Do not push or open a pull request unless asked.
+- Commit only when the user requests a commit in the current task. Do not push unless asked.
 - Commit only your own changes. When a file also holds uncommitted edits you did not make, stage only your hunks and leave the rest uncommitted.
-- `master` takes changes only through a pull request with a green `ci-ok`. Prepare an authorized pull request on a scoped branch, and before pushing check that its commits carry only the authorized changes. A solo maintainer does not need a second reviewer.
+- Work goes straight to `master`, without pull requests. GitHub accepts a push there only for a commit whose `ci-ok` is green, so run CI first with `git push origin master:develop`, push `master` once it passes, then delete the remote `develop`. Before pushing, check that the outgoing commits carry only the authorized changes.
 - Commit messages must not describe work as an upstream port. If a commit fails, stop before pushing.
-- Release only from the merged commit after verifying `ci-ok` for that exact revision.
+- Release only from a commit on `origin/master` after verifying `ci-ok` for that exact revision.
