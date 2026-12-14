@@ -651,11 +651,16 @@ export function deleteSession(cwd: string, id: string): void {
   sessionSummaryCaches.get(dir)?.delete(file)
 }
 
-async function conversationChain(file: string, includeSidechain = false, acrossCompactions = false): Promise<Entry[]> {
+async function conversationChain(file: string, includeSidechain = false, acrossCompactions = false, recordedOrder?: Map<string, number>): Promise<Entry[]> {
   // Load the CLI's recovery rules, including compact/snip and orphaned tool results.
   const modulePath = "../../src/utils/sessionStorage"
   const { loadTranscriptFile, buildConversationChain } = await import(modulePath)
   const { messages, leafUuids } = await loadTranscriptFile(file, { asRecorded: acrossCompactions }) as { messages: Map<string, Entry>; leafUuids: Set<string> }
+  if (recordedOrder) {
+    // Map iteration follows the file, not its parent chain. Negative ranks sort before live events.
+    let index = -Number.MAX_SAFE_INTEGER
+    for (const id of messages.keys()) recordedOrder.set(id, index++)
+  }
   let hasUuid = false
   for (const entry of messages.values()) if (entry.uuid) { hasUuid = true; break }
   if (!hasUuid) return readEntries(file)
@@ -682,7 +687,7 @@ async function conversationChain(file: string, includeSidechain = false, acrossC
 // History items use the same shapes as live stream-json messages, so the
 // client feeds them through the same reducer.
 export type HistoryItem =
-  | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number }
+  | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
   | { kind: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
   | { kind: "compaction"; trigger: "manual" | "auto" }
   | { kind: "rewind"; filesRestored?: boolean; at?: number }
@@ -690,6 +695,8 @@ export type HistoryItem =
   | {
       kind: "agent"
       messageId?: string
+      deliveryOrder?: number
+      blockDelivery?: { sentAt?: number; deliveryOrder?: number }[]
       at?: number
       message: AgentMessage
     }
@@ -899,7 +906,9 @@ export async function fileContainsText(file: string, needle: string, chunkSize =
 
 async function loadHistoryUncached(cwd: string, id: string, file: string): Promise<{ items: HistoryItem[]; contextUsage?: ContextUsage } | null> {
   // Personal chats run indefinitely, so their view spans every compaction instead of stopping at the latest one.
-  const entries = await conversationChain(file, false, isPersonalCwd(cwd))
+  const personal = isPersonalCwd(cwd)
+  const recordedOrder = personal ? new Map<string, number>() : undefined
+  const entries = await conversationChain(file, false, personal, recordedOrder)
   // A rewind that was later undone left no cut; only rescan the file if any rewind entry exists.
   const undoneRewinds = new Set<string>()
   if (entries.some((e) => e.type === "system" && e.rewindMetadata) && await fileContainsText(file, "rewindUndoMetadata")) {
@@ -988,6 +997,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
   let recordIndex = 0
   for (const entry of entries) {
     const userId = entry.uuid ?? `${id}:user:${recordIndex}`
+    const deliveryOrder = recordedOrder ? recordedOrder.get(userId) ?? recordIndex - Number.MAX_SAFE_INTEGER : undefined
     recordIndex++
     if (entry.isSidechain) continue
     try {
@@ -1018,10 +1028,10 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       else if (entry.content.startsWith("/") && !isGuiCommandEntry(entry)) {
         if (currentUserMessageId === undefined) turnNumber++
         currentUserMessageId = entry.uuid ?? currentUserMessageId
-        items.push({ kind: "user", id: userId, text: entry.content, sentAt: entryTime(entry) })
+        items.push({ kind: "user", id: userId, text: entry.content, sentAt: entryTime(entry), deliveryOrder })
       }
       // The terminal records some commands as a breadcrumb here rather than as a user entry.
-      else if (!output && commandLine(entry.content) && !isGuiCommandEntry(entry)) items.push({ kind: "user", id: userId, text: commandLine(entry.content)!, sentAt: entryTime(entry) })
+      else if (!output && commandLine(entry.content) && !isGuiCommandEntry(entry)) items.push({ kind: "user", id: userId, text: commandLine(entry.content)!, sentAt: entryTime(entry), deliveryOrder })
       continue
     }
 
@@ -1044,13 +1054,17 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       // The transcript stores one entry per content block; merge them back into one message.
       if (last?.kind === "agent" && last.message.type === "assistant" && messageId && last.messageId === messageId) {
         const content = last.message.message.content
+        const at = entryTime(entry)
+        last.blockDelivery ??= content.map(() => ({ sentAt: last.at, deliveryOrder: last.deliveryOrder }))
+        last.blockDelivery.push(...blocks.map(() => ({ sentAt: at, deliveryOrder })))
         content.push(...blocks)
-        last.at = entryTime(entry) ?? last.at
+        last.at = at ?? last.at
       } else {
         items.push({
           kind: "agent",
           messageId,
           at: entryTime(entry),
+          deliveryOrder,
           message: { type: "assistant", message: { content: [...blocks] }, parent_tool_use_id: null },
         })
       }
@@ -1084,7 +1098,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       if (currentUserMessageId !== undefined) flushTurnDiff()
       if (currentUserMessageId === undefined) turnNumber++
       currentUserMessageId = entry.uuid ?? currentUserMessageId
-      items.push({ kind: "user", id: userId, sentAt: entryTime(entry), text: text ?? "", images: Array.isArray(content) ? images : undefined })
+      items.push({ kind: "user", id: userId, sentAt: entryTime(entry), deliveryOrder, text: text ?? "", images: Array.isArray(content) ? images : undefined })
       continue
     }
 

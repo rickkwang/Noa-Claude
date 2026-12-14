@@ -34,8 +34,9 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
-import { animatePersonalReceive, animatePersonalSend, isReducedMotion, landsOnTyping } from "./personalSendMotion"
+import { animatePersonalReceive, animatePersonalSend, isReducedMotion } from "./personalSendMotion"
 import { isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../lib/personalBubbles"
+import { personalTimeline, type PersonalTimelineTurn } from "../lib/personalTimeline"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
 import { LiveDiffSummary, TurnDiffCard } from "./TurnDiffCard"
@@ -436,7 +437,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const stableTurnDiff = useCallback((diff: TurnDiff, path?: string) => handlers.current.onTurnDiff?.(diff, path), [])
   const stableTurnDiffAction = useCallback((diff: TurnDiff, action: "undo" | "reapply") => handlers.current.onTurnDiffAction?.(diff, action), [])
   const segmentCache = useRef<SegmentCache>(new Map())
-  const segments = useMemo(() => groupTurns(turns, segmentCache.current), [turns])
+  const segments = useMemo(() => groupTurns(personalMode ? personalTimeline(turns) : turns, segmentCache.current), [turns, personalMode])
   useEffect(() => {
     if (heightsRef.current.size <= segments.length + 32) return
     const active = new Set(segments.map((segment) => segment.id))
@@ -694,7 +695,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const rect = bubble.getBoundingClientRect()
     workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height }
   }, [])
-  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; origin?: DOMRect; held: HTMLElement[]; timer: number }>(undefined)
+  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; origin?: DOMRect; continuation?: boolean; timer: number }>(undefined)
   useEffect(() => () => {
     if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
     if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
@@ -719,28 +720,17 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const fromIndex = sameReply ? seenReply.current.count : 0
       seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
       const wasPending = wasPendingReplies.current.has(visibleReply.id)
+      const continuation = Boolean(visibleReply.continuationOf)
       if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
       if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
       if (!workingEl) workingOrigin.current = undefined
-      if (!isReducedMotion() && wasPending && !isHydratingMount) {
-        if (pendingReceive.current) {
-          window.clearTimeout(pendingReceive.current.timer)
-          for (const row of pendingReceive.current.held) row.style.removeProperty("translate")
-          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-personal-source], [data-virtual-turn-id="${cssEscape(pendingReceive.current.id)}"] [data-bubble-references]`)) {
-            revealHeldReply(node)
-          }
-        }
+      if (!isReducedMotion() && (wasPending || continuation) && !isHydratingMount && !historyLoading) {
+        if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
         const id = visibleReply.id
         const timer = window.setTimeout(() => {
-          const pending = pendingReceive.current
-          if (pending?.id !== id) return
-          pendingReceive.current = undefined
-          for (const row of pending.held) row.style.removeProperty("translate")
-          for (const node of el.querySelectorAll<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] .noa-personal-received, [data-virtual-turn-id="${cssEscape(id)}"] [data-personal-source], [data-virtual-turn-id="${cssEscape(id)}"] [data-bubble-references]`)) {
-            revealHeldReply(node)
-          }
+          if (pendingReceive.current?.id === id) pendingReceive.current = undefined
         }, 500)
-        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, origin, held: [], timer }
+        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, origin: continuation ? undefined : origin, continuation, timer }
       }
     } else if (visibleReply && !sameReply) {
       seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
@@ -749,39 +739,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!pending) return
     const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
     const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
-    const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received:not([data-inter-bubble-dots])")] : []
+    const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
     const bubbles = allBubbles.slice(pending.fromIndex)
     const sources = pending.fromIndex === 0 && row
       ? [...row.querySelectorAll<HTMLElement>("[data-personal-source], [data-bubble-references]")]
       : []
     const others = rows.filter((item) => item !== row)
     const shift = el.scrollTop - pending.scrollTop
-    for (const item of pending.held) item.style.removeProperty("translate")
-    if (!row || !heightsRef.current.has(pending.id)) {
-      for (const node of [...bubbles, ...sources]) node.style.visibility = "hidden"
-      // A reply that will grow out of the typing bubble holds as that empty bubble, so the swap shows no blank frame.
-      const first = bubbles[0]
-      const firstRect = first?.getBoundingClientRect()
-      const canMorphFirst = !!first && !first.hasAttribute("data-emoji-only")
-      if (canMorphFirst && firstRect && pending.fromIndex === 0 && pending.origin && landsOnTyping(firstRect, pending.origin, shift)) {
-        // Cancel the row's fade/slide entrance immediately so the held bubble doesn't blink from opacity 0.
-        for (const animation of row!.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
-        const radius = getComputedStyle(first).borderTopLeftRadius
-        first.style.removeProperty("visibility")
-        if (firstRect.width < pending.origin.width) Object.assign(first.style, { width: `${pending.origin.width}px`, overflow: "clip" })
-        else first.style.clipPath = `inset(0px calc(100% - ${pending.origin.width}px) calc(100% - ${pending.origin.height}px) 0px round ${radius})`
-        first.dataset.replyHold = ""
-      }
-      for (const item of others) item.style.translate = `0px ${shift}px`
-      pending.held = others
-      return
-    }
+    // A late bubble has no typing origin to measure. Animate it before its first paint.
+    if (!row || (!pending.continuation && !heightsRef.current.has(pending.id))) return
     pendingReceive.current = undefined
     window.clearTimeout(pending.timer)
-    for (const node of [...bubbles, ...sources]) revealHeldReply(node)
     if (!bubbles.length) return
     for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
-    animatePersonalReceive(bubbles, others.map((element) => ({ element, offset: shift })), { origin: pending.origin, sources })
+    animatePersonalReceive(bubbles, pending.continuation ? [] : others.map((element) => ({ element, offset: shift })), { origin: pending.origin, sources })
   })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
@@ -790,7 +761,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (let index = 0; index < segments.length; index++) {
       const segment = segments[index]!
       if (segment.role !== "user") continue
-      const reply = segments[index + 1]
+      const reply = nextPromptReply(segments, index)
       let preview = ""
       if (reply?.role === "assistant" && !pendingPersonalReplies.has(reply.id)) {
         const blocks = personalMode ? personalReplyContent(reply, reply.interrupted).blocks : reply.blocks
@@ -942,7 +913,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (segment.role === "user") {
       const { text: prose, paths } = splitReferences(segment.text)
       const { quote: leadingQuote, body: displayProse } = personalMode ? splitLeadingQuote(prose) : { quote: undefined, body: prose }
-      const nextSeg = segments[index + 1]
+      const nextSeg = nextPromptReply(segments, index)
       const unanswered = personalMode && index === lastUserIndex && (
         !nextSeg || (nextSeg.role === "assistant" && pendingPersonalReplies.has(nextSeg.id))
       )
@@ -1001,14 +972,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       }
       const key = (lines?: { title?: string; id?: string }[]) => lines?.map((line) => line.id ?? line.title).join("\n") ?? ""
       // Only the first of consecutive updates from the same source names it.
-      const own = sourcesAt(index)
+      const own = segment.continuationOf ? undefined : sourcesAt(index)
       const sources = own?.length && segments[index - 2]?.role === "assistant" && key(sourcesAt(index - 2)) === key(own) ? undefined : own
       const live = inFlightPersonalReplies.has(segment.id)
       return (
         <PersonalReply
           segment={segment}
           live={live}
-          paceNew={!isHydratingMount && wasPendingReplies.current.has(segment.id)}
           interrupted={interrupted}
           sources={sources}
           onOpenThread={onOpenThread}
@@ -1071,12 +1041,17 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         {caption && <p className="m-0 self-center text-caption text-[var(--text-tertiary)]">{caption}</p>}
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={loadEarlierAtCurrentPosition} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
-          {visibleRows.map((row) => {
+          {visibleRows.map((row, index) => {
             const at = timeDividers?.get(row.segment.id)
+            const previous = visibleRows[index - 1]
+            const joinsPrevious = personalMode && at === undefined
+              && previous?.segment.role === "assistant" && row.segment.role === "assistant"
+              && Boolean(previous.segment.continuationOf || row.segment.continuationOf)
+              && Math.abs(row.top - previous.top - previous.height - personalTurnGap(previous.segment, row.segment)) < 0.01
             if (isHydratingMount) settledTurnIds.current.add(row.segment.id)
             const settledTurn = settledTurnIds.current.has(row.segment.id)
             return (
-              <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn}>
+              <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn} joinsPrevious={joinsPrevious}>
                 <ErrorBoundary resetKey={row.segment.id}>
                   <div className="noa-turn-item noa-virtual-turn" {...(settledTurn ? { "data-settled": "" } : undefined)}>
                     {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-[12px] leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
@@ -1183,6 +1158,8 @@ type AssistantSegmentData = {
   interrupted?: boolean
   error?: string
   incomplete?: boolean
+  continuationOf?: string
+  hasContinuation?: boolean
   diff?: TurnDiff
 }
 type Segment = Extract<Turn, { role: "user" }> | AssistantSegmentData
@@ -1194,10 +1171,11 @@ type TurnLayoutRow = {
   height: number
 }
 
-function VirtualTurnRow({ id, top, observe, children }: {
+function VirtualTurnRow({ id, top, observe, joinsPrevious, children }: {
   id: string
   top: number
   observe: (element: HTMLElement) => () => void
+  joinsPrevious?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -1207,7 +1185,7 @@ function VirtualTurnRow({ id, top, observe, children }: {
     return observe(element)
   }, [id, observe])
   return (
-    <div ref={ref} data-virtual-turn-id={id} className="absolute inset-x-0" style={{ top }}>
+    <div ref={ref} data-virtual-turn-id={id} data-joins-personal-reply={joinsPrevious || undefined} className="absolute inset-x-0" style={{ top }}>
       {children}
     </div>
   )
@@ -1218,13 +1196,6 @@ function layoutBottom(content: HTMLElement, scroller: HTMLElement): number {
   return content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop
 }
 
-function revealHeldReply(node: HTMLElement) {
-  node.style.removeProperty("visibility")
-  node.style.removeProperty("clip-path")
-  node.style.removeProperty("width")
-  node.style.removeProperty("overflow")
-  delete node.dataset.replyHold
-}
 
 // Personal chats keep messages from one side close together and leave more room where the speaker changes.
 function personalTurnGap(previous: Segment, next: Segment): number {
@@ -1284,6 +1255,12 @@ function visibleTurnRange(
   }
 }
 
+function nextPromptReply(segments: Segment[], index: number): Segment | undefined {
+  let next = segments[index + 1]
+  while (next?.role === "assistant" && next.continuationOf) next = segments[++index + 1]
+  return next?.role === "assistant" ? next : undefined
+}
+
 function earliest(a: number | undefined, b: number | undefined): number | undefined {
   if (a === undefined) return b
   if (b === undefined) return a
@@ -1292,13 +1269,13 @@ function earliest(a: number | undefined, b: number | undefined): number | undefi
 
 // Consecutive assistant turns after one user message form one reply. A segment
 // whose source turns are all unchanged is reused, so memoized rows skip rendering.
-type SegmentCache = Map<string, { sources: Turn[]; segment: AssistantSegmentData }>
+type SegmentCache = Map<string, { sources: PersonalTimelineTurn[]; segment: AssistantSegmentData }>
 
 function isMarker(turn: Extract<Turn, { role: "assistant" }>) {
   return turn.blocks.length > 0 && turn.blocks.every(block => block.kind === "rewind")
 }
 
-function groupTurns(turns: Turn[], cache: SegmentCache): Segment[] {
+function groupTurns(turns: PersonalTimelineTurn[], cache: SegmentCache): Segment[] {
   const segments: Segment[] = []
   const next: SegmentCache = new Map()
   for (let i = 0; i < turns.length;) {
@@ -1311,7 +1288,7 @@ function groupTurns(turns: Turn[], cache: SegmentCache): Segment[] {
     if (!isMarker(first)) {
       while (i < turns.length) {
         const turn = turns[i]!
-        if (turn.role === "user" || isMarker(turn)) break
+        if (turn.role === "user" || isMarker(turn) || turn.continuationOf !== first.continuationOf) break
         group.push(turn)
         i++
       }
@@ -1327,12 +1304,13 @@ function groupTurns(turns: Turn[], cache: SegmentCache): Segment[] {
   return segments
 }
 
-function mergeAssistantTurns(group: Extract<Turn, { role: "assistant" }>[]): AssistantSegmentData {
+function mergeAssistantTurns(group: Extract<PersonalTimelineTurn, { role: "assistant" }>[]): AssistantSegmentData {
   const first = group[0]!
   if (group.length === 1) return first
-  const segment: AssistantSegmentData = { role: "assistant", id: first.id, blocks: [], streaming: false }
+  const segment: AssistantSegmentData = { role: "assistant", id: first.id, blocks: [], streaming: false, continuationOf: first.continuationOf }
   for (const turn of group) {
     for (const block of turn.blocks) segment.blocks.push(block)
+    segment.hasContinuation ||= turn.hasContinuation
     segment.streaming ||= turn.streaming
     segment.startedAt = earliest(segment.startedAt, turn.startedAt)
     segment.durationMs = turn.durationMs ?? segment.durationMs
@@ -1395,7 +1373,7 @@ function personalReplyContent(segment: AssistantSegmentData, interrupted?: boole
     return live || complete
   })
   const tool = segment.blocks[lastCall]
-  const toolStatus = !live && complete && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
+  const toolStatus = !live && complete && !segment.hasContinuation && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
   const receipt = toolStatus === "done" ? "Done." : toolStatus === "error" ? "The action couldn’t be completed." : undefined
   return { blocks, links, receipt: links.size && toolStatus === "done" ? undefined : receipt, receiptAt: receipt && tool?.kind === "tool" ? tool.sentAt : undefined }
 }
@@ -1465,98 +1443,45 @@ function personalReplyReferences(blocks: Block[]): PersonalRefChip[] {
   return chips
 }
 
-const INTER_BUBBLE_DOTS_DELAY_MS = 260
-const INTER_BUBBLE_TYPING_MIN_MS = 520
-const INTER_BUBBLE_TYPING_MAX_MS = 1150
-const INTER_BUBBLE_TYPING_PER_CHAR_MS = 8
-
 function PersonalMessageGroup({
   messages,
-  paceNew,
   live,
   references,
   source,
   onRemember,
+  firstGroup,
+  lastGroup,
 }: {
   messages: string[]
-  paceNew: boolean
   live: boolean
+  firstGroup: boolean
+  lastGroup: boolean
   references?: PersonalRefChip[]
   source?: ReactNode
   onRemember?: (text: string) => void
 }) {
-  const pacingActive = useRef(paceNew && messages.length > 1 && !isReducedMotion())
-  const [shownCount, setShownCount] = useState(() => (pacingActive.current ? 1 : messages.length))
-  const [showingDots, setShowingDots] = useState(false)
-  const pacedIndices = useRef(new Set<number>())
-
-  const totalMessages = messages.length
-  const nextMessage = messages[shownCount] ?? ""
-
-  useEffect(() => {
-    if (!pacingActive.current) {
-      setShownCount(totalMessages)
-      setShowingDots(false)
-      return
-    }
-    if (shownCount >= totalMessages) {
-      setShowingDots(false)
-      pacingActive.current = false
-      return
-    }
-    const typingMs = Math.round(Math.min(
-      INTER_BUBBLE_TYPING_MAX_MS,
-      Math.max(INTER_BUBBLE_TYPING_MIN_MS, INTER_BUBBLE_TYPING_MIN_MS + nextMessage.length * INTER_BUBBLE_TYPING_PER_CHAR_MS),
-    ))
-    const showDotsTimer = window.setTimeout(() => setShowingDots(true), INTER_BUBBLE_DOTS_DELAY_MS)
-    const revealTimer = window.setTimeout(() => {
-      setShowingDots(false)
-      setShownCount((c) => {
-        const next = Math.min(totalMessages, c + 1)
-        if (next > c) pacedIndices.current.add(next - 1)
-        return next
-      })
-    }, INTER_BUBBLE_DOTS_DELAY_MS + typingMs)
-    return () => {
-      window.clearTimeout(showDotsTimer)
-      window.clearTimeout(revealTimer)
-    }
-  }, [shownCount, totalMessages, nextMessage])
-
-  const effectiveShown = pacingActive.current ? shownCount : totalMessages
-  const visibleMessages = messages.slice(0, effectiveShown)
-  const settled = effectiveShown >= totalMessages
-
   return (
     <div data-response className="noa-personal-reply flex w-fit min-w-0 flex-col items-start">
       <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
-        {visibleMessages.map((message, index) => {
+        {messages.map((message, index) => {
           const card = contextCardFor(message)
           const emojiOnly = !card && isEmojiOnlyMessage(message)
-          const pacedEnter = pacedIndices.current.has(index)
           return (
             <div key={index} className="noa-personal-bubble-row relative flex w-fit max-w-full items-end">
               <div
                 {...(emojiOnly ? { "data-emoji-only": "" } : undefined)}
-                className={`noa-personal-received noa-response-text${pacedEnter ? " noa-personal-bubble-enter" : ""}`}
+                data-personal-join-head={firstGroup && index === 0 && !card && !emojiOnly || undefined}
+                data-personal-join-tail={lastGroup && index === messages.length - 1 && !card && !emojiOnly || undefined}
+                className="noa-personal-received noa-response-text"
               >
                 {card ?? <Markdown text={message} />}
               </div>
-              {!live && settled && <MessageActions text={message} personalMode onRemember={onRemember ? () => onRemember(message) : undefined} />}
+              {!live && <MessageActions text={message} personalMode onRemember={onRemember ? () => onRemember(message) : undefined} />}
             </div>
           )
         })}
-        {showingDots && (
-          <div data-inter-bubble-dots="" className="noa-personal-received noa-personal-dots-inline noa-personal-bubble-enter" aria-hidden="true">
-            <span className="noa-personal-typing-dots">
-              <span />
-              <span />
-              <span />
-            </span>
-          </div>
-        )}
       </div>
-      {settled && !!references?.length && (
+      {!!references?.length && (
         <div data-bubble-references="" className="noa-bubble-references">
           {references.map((chip) => (
             <span key={chip.label} className="noa-bubble-ref-chip">
@@ -1566,15 +1491,14 @@ function PersonalMessageGroup({
           ))}
         </div>
       )}
-      {settled && source}
+      {source}
     </div>
   )
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, live = false, paceNew = false, interrupted, sources, onOpenThread, onRemember }: {
+const PersonalReply = memo(function PersonalReply({ segment, live = false, interrupted, sources, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
   live?: boolean
-  paceNew?: boolean
   interrupted?: boolean
   // Threads whose update this reply answers.
   sources?: { title?: string; id?: string }[]
@@ -1586,7 +1510,6 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, paceN
   const items: ReactNode[] = []
   if (links.size && onOpenThread) items.push(<PersonalThreadLinks key="threads" links={links} onOpen={onOpenThread} />)
   let messages: string[] = []
-  let usedHeader = false
   // The source sits right under the first bubble, aligned with its text.
   let source: ReactNode = !!sources?.length && (
     <p data-personal-source="" className="m-0 ps-3 text-caption text-[var(--text-tertiary)]">
@@ -1598,16 +1521,15 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, paceN
   function addMessageGroup(isFinalGroup: boolean) {
     if (!messages.length) return
     const groupMessages = messages
-    const attachHeader = !usedHeader
-    usedHeader = true
     const groupSource = source
     source = false
     items.push(
       <PersonalMessageGroup
         key={items.length}
         messages={groupMessages}
-        paceNew={paceNew && attachHeader}
         live={live}
+        firstGroup={!items.length}
+        lastGroup={isFinalGroup && !references.length && !groupSource && !receipt && !segment.error}
         references={isFinalGroup ? references : undefined}
         source={groupSource}
         onRemember={onRemember}

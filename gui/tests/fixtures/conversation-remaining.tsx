@@ -796,3 +796,130 @@ window.checkTurnDiffHighlight = (hovered: boolean) => {
   }
   return Object.fromEntries(Object.entries(checks).map(([key, value]) => [`${hovered ? "hover" : "rest"}${key}`, value]))
 }
+
+window.runPersonalDeliveryChecks = async () => {
+  let state = initialState
+  const origin = Date.now() - 200
+  const dispatch = (action: Parameters<typeof reducer>[1]) => { state = reducer(state, action) }
+  const user = (id: string, text: string, ms: number) => dispatch({ type: "user-sent", id, text, sentAt: origin + ms })
+  const agent = (message: any, ms: number) => dispatch({ type: "agent", message: { ...message, parent_tool_use_id: null }, at: origin + ms })
+  const stream = (event: any, ms: number) => agent({ type: "stream_event", event }, ms)
+  const textBlock = (id: string, index: number, text: string, ms: number) => {
+    stream({ type: "content_block_start", index, content_block: { type: "text", text: "" } }, ms - 2)
+    agent({ type: "assistant", message: { id, content: [{ type: "text", text }] } }, ms - 1)
+    stream({ type: "content_block_stop", index }, ms)
+  }
+  const result = (text: string, ms: number) => agent({ type: "result", subtype: "success", result: text, duration_ms: 10, total_cost_usd: 0 }, ms)
+  const paint = (key = "live") => show(<><ThemeInjector settings={{ ...defaultSettings, appearance: { ...defaultSettings.appearance, theme: visualTheme } }} /><div style={{ display: "flex", height: 690 }}><MessageList key={key} turns={state.turns} busy={state.busy} activePromptId={state.activePromptId} readingWidth={620} personalMode /></div></>)
+  const visible = () => [...document.querySelectorAll<HTMLElement>("[data-user-message-bubble] > .noa-output-markdown, .noa-personal-bubble-row > .noa-personal-received")]
+    .filter(el => getComputedStyle(el).visibility === "visible").map(el => el.textContent?.trim())
+  const hasExtraLabel = () => [...document.querySelectorAll("[data-virtual-turn-id]")].some(row => row.textContent?.includes("Reply to:"))
+  const snapshots: string[][] = []
+  const snapshot = () => { const seen = visible(); snapshots.push(seen.map(value => value ?? "")); return seen.join("|") }
+  window.personalDeliverySnapshots = snapshots
+  const first = ["First paragraph.", "Second paragraph.", "Third paragraph.", "Fourth paragraph."]
+  user("personal-one", "First prompt", 5)
+  stream({ type: "message_start", message: { id: "answer-one" } }, 6)
+  await paint()
+  textBlock("answer-one", 0, first.join("\n\n"), 10)
+  await paint()
+  const allAtOnce = snapshot() === ["First prompt", ...first].join("|")
+  user("personal-two", "Second prompt", 30)
+  await paint()
+  const beforeLate = snapshot() === ["First prompt", ...first, "Second prompt"].join("|")
+  textBlock("answer-one", 1, "Late continuation.", 30)
+  await paint()
+  const afterSecondPrompt = snapshot() === ["First prompt", ...first, "Second prompt", "Late continuation."].join("|")
+    && !hasExtraLabel()
+  stream({ type: "message_stop" }, 41)
+  result("Late continuation.", 42)
+  await paint()
+  const noDuplicate = visible().filter(text => text === "Late continuation.").length === 1
+  const completed = { ...state, turns: state.turns }
+  agent({ type: "assistant", message: { id: "answer-two", content: [{ type: "text", text: "Second answer." }] } }, 50)
+  await paint()
+  const liveOrder = snapshot() === ["First prompt", ...first, "Second prompt", "Late continuation.", "Second answer."].join("|")
+
+  // Start the second model message before the first delivers extra text. It must keep its own stream.
+  state = { ...completed, turns: completed.turns.map(turn => turn.role === "assistant" && turn.messageId === "answer-one"
+    ? { ...turn, blocks: turn.blocks.filter(block => block.kind !== "text" || block.text !== "Late continuation.") } : turn) }
+  stream({ type: "message_start", message: { id: "answer-two" } }, 45)
+  textBlock("answer-two", 0, "Second answer.", 50)
+  agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: first.join("\n\n") }, { type: "text", text: "Late continuation." }] } }, 60)
+  await paint("overlap")
+  const lateAtBottom = snapshot() === ["First prompt", ...first, "Second prompt", "Second answer.", "Late continuation."].join("|")
+    && !hasExtraLabel()
+  const newerStreamIntact = state.turns.at(-1)?.id === "answer-two" && state.turns.at(-1)?.role === "assistant"
+    && state.turns.some(turn => turn.role === "assistant" && turn.id === "answer-two" && turn.streaming)
+  stream({ type: "message_stop" }, 61)
+  agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: "After both answers." }] } }, 68)
+  await paint("overlap")
+  const afterBoth = snapshot() === ["First prompt", ...first, "Second prompt", "Second answer.", "Late continuation.", "After both answers."].join("|")
+    && !hasExtraLabel()
+
+  const lateBubble = [...document.querySelectorAll<HTMLElement>(".noa-personal-bubble-row > .noa-personal-received")].at(-1)!
+  const entranceMotion = lateBubble.getAnimations().some(animation => animation.effect instanceof KeyframeEffect
+    && animation.effect.getKeyframes().some(frame => typeof frame.transform === "string" && frame.transform.startsWith("scale(")))
+  const lateEntranceHonorsMotionPreference = entranceMotion !== matchMedia("(prefers-reduced-motion: reduce)").matches
+
+  dispatch({ type: "history", items: data.personalDeliveryHistory })
+  await paint("reloaded")
+  await window.capturePersonalDelivery?.("reply-order")
+  const reloadKeepsOrder = snapshot() === ["First prompt", ...first, "Second prompt", "Second answer.", "Late continuation."].join("|")
+    && !hasExtraLabel()
+  const bubbles = [...document.querySelectorAll<HTMLElement>(".noa-personal-bubble-row > .noa-personal-received")]
+  const adjoining = bubbles.slice(-2).map(el => getComputedStyle(el))
+  const lateBubblesShareInnerCorners = adjoining[0]?.borderBottomLeftRadius === "6px" && adjoining[1]?.borderTopLeftRadius === "6px"
+    && adjoining.every(style => parseFloat(style.borderBottomRightRadius) > 6)
+  const earlierGroupDoesNotCrossAUserMessage = parseFloat(getComputedStyle(bubbles[3]!).borderBottomLeftRadius) > 6
+  state = initialState
+  user("fallback-one", "First prompt", 5)
+  stream({ type: "message_start", message: { id: "fallback-answer-one" } }, 6)
+  textBlock("fallback-answer-one", 0, "First progress.", 30)
+  user("fallback-two", "Second prompt", 30)
+  result("Final answer for the second prompt.", 40)
+  await paint("only-final-result")
+  const preservesFinalResultAfterSteering = snapshot() === [
+    "First prompt", "First progress.", "Second prompt", "Final answer for the second prompt.",
+  ].join("|")
+  return { allAtOnce, beforeLate, afterSecondPrompt, noDuplicate, liveOrder, lateAtBottom, newerStreamIntact, afterBoth, reloadKeepsOrder,
+    lateEntranceHonorsMotionPreference, lateBubblesShareInnerCorners, earlierGroupDoesNotCrossAUserMessage, preservesFinalResultAfterSteering }
+}
+
+window.runPermissionOptionsChecks = async () => {
+  const results: Record<string, boolean> = {}
+  const button = '[aria-label="Approval options"]'
+  const choices = ["Allow all web reads in this chat", "Always allow example.com"]
+  for (const theme of ["light", "dark", "system7"] as const) {
+    let chosen: string | undefined
+    const permission = { requestId: theme, toolUseId: theme, toolName: "Personal Agent", input: {}, suggestions: choices.map(label => ({ label })) }
+    const appearance = { ...defaultSettings.appearance, theme: theme === "system7" ? "light" as const : theme }
+    await show(<><ThemeInjector settings={{ ...defaultSettings, appearance }} /><div style={{ position: "fixed", inset: "auto 24px 48px" }}><PermissionCard key={theme} permission={permission} onAnswer={(_request, _allow, _remember, _replies, updated) => {
+      chosen = (updated?.[0] as { label?: string } | undefined)?.label
+    }} /></div></>)
+    await new Promise(requestAnimationFrame)
+    if (theme === "system7") document.documentElement.dataset.appearancePreset = "system7"
+    document.querySelector<HTMLButtonElement>(button)!.click()
+    await new Promise(requestAnimationFrame)
+    const menu = document.querySelector<HTMLElement>('[role="menu"]:popover-open')!
+    if (!menu) { results[theme] = false; continue }
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    const first = items[0]!
+    first.focus()
+    await new Promise(resolve => setTimeout(resolve, 130))
+    const outer = getComputedStyle(menu), inner = getComputedStyle(first)
+    const expected = document.createElement("span")
+    expected.style.backgroundColor = theme === "system7" ? "#000" : "var(--noa-popover-highlight)"
+    menu.append(expected)
+    const background = getComputedStyle(expected).backgroundColor
+    expected.remove()
+    const insetLeft = first.getBoundingClientRect().left - menu.getBoundingClientRect().left
+    const insetRight = menu.getBoundingClientRect().right - first.getBoundingClientRect().right
+    const matchingStyle = inner.backgroundColor === background && Math.abs(insetLeft - insetRight) < 1
+      && (theme === "system7" ? inner.borderTopLeftRadius === "0px" : parseFloat(inner.borderTopLeftRadius) === parseFloat(outer.borderTopLeftRadius) - parseFloat(outer.paddingLeft))
+    await window.capturePersonalDelivery?.(`permissions-${theme}`)
+    items.at(-1)!.click()
+    results[theme] = items.length === 3 && chosen === choices[1] && matchingStyle
+  }
+  return results
+}

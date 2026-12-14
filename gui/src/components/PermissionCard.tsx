@@ -253,14 +253,14 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
             popover="manual"
             role="menu"
             style={{ position: "fixed", inset: "auto" }}
-            className={`noa-floating-panel m-0 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption text-[var(--text-primary)] shadow-[var(--menu-shadow)]`}
+            className={`noa-floating-panel noa-permission-options m-0 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption text-[var(--text-primary)] shadow-[var(--menu-shadow)]`}
           >
             <button
               type="button"
               role="menuitem"
               disabled={!!submitting}
               onClick={() => answer(true, false)}
-              className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+              className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
             >
               {primaryAllowLabel}
             </button>
@@ -272,7 +272,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                   role="menuitem"
                   disabled={!!submitting}
                   onClick={() => answer(true, true, [choice])}
-                  className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                  className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
                 >
                   {submitting === "remember" ? "Allowing…" : choice.label}
                 </button>
@@ -283,7 +283,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                 role="menuitem"
                 disabled={!!submitting}
                 onClick={() => answer(true, true)}
-                className="block w-full rounded px-2 py-1.5 text-left hover:bg-[var(--fill-hover)] disabled:opacity-40"
+                className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
               >
                 {submitting === "remember" ? "Allowing…" : rememberLabel}
               </button>

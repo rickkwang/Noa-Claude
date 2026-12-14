@@ -288,7 +288,7 @@ export function emit(run: AgentRun, envelope: Envelope) {
       const starts = tail.filter(entry => entry.kind === "agent" && entry.message.type === "stream_event" && entry.message.parent_tool_use_id === parent && entry.message.event.type === "content_block_start").length
       const confirmed = tail.flatMap(entry => entry.kind === "agent" && entry.message.type === "assistant" && entry.message.parent_tool_use_id === parent && entry.message.message.id === id ? entry.message.message.content : []).length
       // Only discard deltas after this model message is complete and canonical blocks exist.
-      if (starts > 0 && confirmed >= starts) {
+      if (starts > 0 && confirmed >= starts && !(run.personal && tail.some(entry => entry.kind === "user"))) {
         let write = start
         for (const entry of tail) {
           if (entry.kind === "agent" && entry.message.type === "stream_event" && entry.message.parent_tool_use_id === parent) continue
@@ -631,7 +631,7 @@ async function startNextSerialized(run: AgentRun) {
   }
   run.scheduledRun?.({ state: "running" })
   emit(run, queueEnvelope(run))
-  emit(run, { kind: "user", id: next.id, content: next.content, at: next.at ?? Date.now(), ...(next.synthetic && { synthetic: true }) })
+  emit(run, { kind: "user", id: next.id, content: next.content, at: run.personal ? Date.now() : next.at ?? Date.now(), ...(next.synthetic && { synthetic: true }) })
   if (!next.synthetic) requestSessionTitle(run, next.content)
 }
 
@@ -1279,7 +1279,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
     trackTurnResult(current, message)
     trackWebSources(current, message)
-    if (message.type === "assistant" || message.type === "user" || message.type === "result") {
+    if (message.type === "assistant" || message.type === "user" || message.type === "result"
+      || (current.personal && message.type === "stream_event" && (message.event.type === "content_block_stop" || message.event.type === "message_stop"))) {
       emit(current, { kind: "agent", message, at: Date.now() })
     } else emit(current, { kind: "agent", message })
     if (message.type === "control_request") runHooks.waiting?.(runInfo(current))
@@ -1666,7 +1667,7 @@ function steerQueued(run: AgentRun, id: string) {
   }
   run.queue.splice(index, 1)
   emit(run, queueEnvelope(run))
-  emit(run, { kind: "user", id: item.id, content: item.content, at: item.at ?? Date.now(), ...(item.synthetic && { synthetic: true }) })
+  emit(run, { kind: "user", id: item.id, content: item.content, at: run.personal ? Date.now() : item.at ?? Date.now(), ...(item.synthetic && { synthetic: true }) })
 }
 
 export function detachAgent(ws: ServerWebSocket<SocketData>) {

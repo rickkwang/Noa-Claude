@@ -12,10 +12,6 @@ const MAKE_ROOM: KeyframeAnimationOptions = { duration: 170, easing: "cubic-bezi
 const RECEIVE_DURATION_MS = 320
 const RECEIVE_OVERSHOOT_PX = 2
 const RECEIVE_OFFSET_Y = 10
-const RECEIVE_GAP_BASE_MS = 40
-const RECEIVE_GAP_PER_CHAR_MS = 0.15
-const RECEIVE_GAP_MAX_MS = 60
-const RECEIVE_TOTAL_DELAY_CAP_MS = 160
 const MORPH_DURATION_MS = 240
 const MORPH_EASING = "cubic-bezier(.22, 1, .36, 1)"
 
@@ -60,22 +56,6 @@ export function shouldRefuseSendFlight(input: {
   if (input.text.length > SEND_FLIGHT_MAX_CHARS || input.target.height > SEND_FLIGHT_MAX_HEIGHT_PX) return "tooLong"
   if (RTL_RE.test(input.text)) return "rightToLeft"
   return null
-}
-
-// Natural texting cadence for multi-bubble replies: bubble 0 lands immediately, and each
-// follow-up bubble waits proportionally to the previous bubble's length so the user reads in rhythm.
-export function computeBubbleRevealDelays(charCounts: number[], reducedMotion = false): number[] {
-  if (!charCounts.length) return []
-  if (reducedMotion) return charCounts.map(() => 0)
-  const delays = [0]
-  let elapsed = 0
-  for (let i = 1; i < charCounts.length; i++) {
-    const prevChars = Math.max(0, charCounts[i - 1] ?? 0)
-    const gap = Math.round(Math.min(RECEIVE_GAP_MAX_MS, Math.max(RECEIVE_GAP_BASE_MS, RECEIVE_GAP_BASE_MS + prevChars * RECEIVE_GAP_PER_CHAR_MS)))
-    elapsed = Math.min(RECEIVE_TOTAL_DELAY_CAP_MS, elapsed + gap)
-    delays.push(elapsed)
-  }
-  return delays
 }
 
 // Damped spring from 0 to 100, played over the time it takes to settle and sampled into a CSS linear() easing.
@@ -250,8 +230,6 @@ export function animatePersonalReceive(
   const decay = -Math.log(overshoot)
   const dampingRatio = decay / Math.hypot(Math.PI, decay)
   const easing = springEasing(dampingRatio, RECEIVE_DURATION_MS)
-  const delays = computeBubbleRevealDelays(bubbles.map((bubble) => (bubble.textContent ?? "").trim().length), isReducedMotion())
-  let lastDelay = 0
   bubbles.forEach((bubble, index) => {
     if (morph && index === 0) return
     const rect = index === 0 ? firstRect : bubble.getBoundingClientRect()
@@ -259,19 +237,17 @@ export function animatePersonalReceive(
     const tall = Math.min(1, Math.max(0, (rect.height - 56) / 220))
     const scale = 0.92 + tall * 0.065
     const offsetY = index === 0 ? baseOffsetY : Math.round(RECEIVE_OFFSET_Y * (1 - tall * 0.25))
-    const delay = delays[index] ?? 0
-    lastDelay = delay
     bubble.style.transformOrigin = "0% 100%"
     const pop = bubble.animate(
       [
         { translate: `0px ${offsetY}px`, transform: `scale(${scale.toFixed(3)})` },
         { translate: "0px 0px", transform: "scale(1)" },
       ],
-      { duration: RECEIVE_DURATION_MS, delay, easing, fill: "both" },
+      { duration: RECEIVE_DURATION_MS, easing, fill: "both" },
     )
     const fade = bubble.animate(
       [{ opacity: 0 }, { opacity: 1 }],
-      { duration: Math.round(RECEIVE_DURATION_MS * 0.38), delay, easing: "ease-out", fill: "both" },
+      { duration: Math.round(RECEIVE_DURATION_MS * 0.38), easing: "ease-out", fill: "both" },
     )
     void pop.finished.catch(() => {}).finally(() => {
       pop.cancel()
@@ -282,7 +258,7 @@ export function animatePersonalReceive(
   for (const source of options.sources ?? []) {
     const fade = source.animate(
       [{ opacity: 0, translate: "0px 4px" }, { opacity: 1, translate: "0px 0px" }],
-      { duration: 180, delay: lastDelay + 60, easing: "ease-out", fill: "both" },
+      { duration: 180, easing: "ease-out", fill: "both" },
     )
     void fade.finished.catch(() => {}).finally(() => fade.cancel())
   }

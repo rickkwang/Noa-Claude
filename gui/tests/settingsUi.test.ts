@@ -5,7 +5,7 @@ import { composerShortcutRows } from "../src/lib/shortcuts"
 import { buildSettingsSearchIndex, filterSettingsSearch } from "../src/components/settings/searchIndex"
 import { defaultSettings, isDefaultAppearance } from "../src/theme/settings"
 import { DEFAULT_PERSONAL_BUBBLE_PRESET, PERSONAL_BUBBLE_PRESETS, findPersonalBubblePreset, isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../src/lib/personalBubbles"
-import { computeBubbleRevealDelays, shouldRefuseSendFlight } from "../src/components/personalSendMotion"
+import { shouldRefuseSendFlight } from "../src/components/personalSendMotion"
 import { THEME_PRESETS } from "../src/lib/themePalette"
 import { getCachedFontFamilies, loadFontFamilies, resetLocalFontsCache } from "../src/lib/localFonts"
 
@@ -174,16 +174,6 @@ describe("personal agent settings", () => {
     expect(isEmojiOnlyMessage("ok 👍")).toBe(false)
     expect(isEmojiOnlyMessage("123")).toBe(false)
     expect(isEmojiOnlyMessage("")).toBe(false)
-  })
-
-  test("computes character-paced reveal delays and respects reduced motion", () => {
-    expect(computeBubbleRevealDelays([10])).toEqual([0])
-    const delays = computeBubbleRevealDelays([20, 120, 40])
-    expect(delays[0]).toBe(0)
-    expect(delays[1]).toBeGreaterThanOrEqual(40)
-    expect(delays[2]).toBeGreaterThan(delays[1]!)
-    expect(delays[2]! - delays[1]!).toBeGreaterThan(delays[1]! - delays[0]!)
-    expect(computeBubbleRevealDelays([20, 120, 40], true)).toEqual([0, 0, 0])
   })
 
   test("includes Duet and Warm global theme presets", () => {

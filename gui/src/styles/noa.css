@@ -2466,6 +2466,13 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 [data-response-content] > .noa-personal-bubble-row:has(> .noa-personal-received:not([data-emoji-only])) + .noa-personal-bubble-row > .noa-personal-received:not([data-emoji-only]) {
   border-top-left-radius: 6px;
 }
+/* Late replies can have a separate virtual row but still share the visible bubble seam. */
+[data-virtual-turn-id]:has([data-personal-join-tail]):has(+ [data-joins-personal-reply] [data-personal-join-head]) [data-personal-join-tail] {
+  border-bottom-left-radius: 6px;
+}
+[data-virtual-turn-id]:has([data-personal-join-tail]) + [data-joins-personal-reply] [data-personal-join-head] {
+  border-top-left-radius: 6px;
+}
 /* Unanswered outgoing user bubble softens uniformly (including its tail) until the assistant replies. */
 [data-personal-chat] .noa-user-message-bubble[data-unanswered]:not([data-emoji-only]):not([data-bubble-editing]) {
   opacity: 0.76;
@@ -2507,23 +2514,6 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   font-size: 14px;
   line-height: 1;
 }
-.noa-personal-dots-inline {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 13px;
-}
-.noa-personal-bubble-enter {
-  animation: noa-personal-bubble-in 210ms cubic-bezier(.22, 1, .36, 1) both;
-}
-@keyframes noa-personal-bubble-in {
-  from { opacity: 0; transform: translateY(5px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .noa-personal-bubble-enter { animation: none; }
-}
-[data-reduce-motion="true"] .noa-personal-bubble-enter { animation: none; }
 /* Standalone 1-3 emoji messages render enlarged without a bubble shell or tail. */
 [data-personal-chat] .noa-user-message-bubble[data-emoji-only],
 .noa-personal-received[data-emoji-only] {
@@ -2727,7 +2717,6 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   animation: noa-typing-glyph 2.6s ease-in-out infinite;
 }
 /* A reply waiting to be measured holds as the empty typing bubble it will grow out of. */
-.noa-personal-received[data-reply-hold] > * { opacity: 0; }
 .noa-personal-typing-glyph {
   display: inline-flex;
   align-items: center;
@@ -4954,7 +4943,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 }
 :root:not([data-appearance-preset="system7"]) :is(
   .noa-approval-item, .noa-model-picker-option, .noa-context-menu:not(.noa-popup-menu) [role="menuitem"],
-  .noa-customize-menu > [role="menuitem"]
+  .noa-customize-menu > [role="menuitem"], .noa-permission-options > [role="menuitem"]
 ) {
   border-radius: var(--compact-menu-item-radius);
 }
@@ -4975,13 +4964,17 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 /* Share the highlight paint without changing what each menu marks as active. */
 :root:not([data-appearance-preset="system7"]) :is(
   .noa-slash-option.is-selected,
-  .noa-customize-menu > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible),
+  :is(.noa-customize-menu, .noa-permission-options) > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible),
   .noa-floating-panel .noa-model-picker-option:not(:disabled):hover,
   .noa-approval-menu .noa-approval-item:not(:disabled, .is-danger):is([aria-pressed="true"], :hover, :focus-visible),
   .noa-context-menu .noa-context-menu-entry > :is(button, [role="menuitem"]):not(:disabled, [data-danger]):is(:hover, :focus-visible, [aria-expanded="true"]),
   [data-footer-popover="project"] [aria-pressed]:is([aria-pressed="true"], :hover)
 ) {
   background-color: var(--noa-popover-highlight);
+}
+[data-appearance-preset="system7"] .noa-permission-options > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible) {
+  background-color: #000;
+  color: #fff;
 }
 /* Menu labels use the configured UI face at body size, with a consistent leading icon slot. */
 :root:not([data-appearance-preset="system7"]) :is(

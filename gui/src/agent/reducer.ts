@@ -54,12 +54,12 @@ export type Block =
   | NoticeBlock
   | SubagentBlock
   // startedAt marks text produced in this session; history and replays carry none.
-  | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number }
+  | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number; deliveryOrder?: number }
   | { kind: "thinking"; text: string; done: boolean; startedAt?: number; streamIndex?: number }
   | ToolBlock
 
 export type Turn =
-  | { role: "user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number }
+  | { role: "user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
   | {
       role: "assistant"
       id: string
@@ -138,6 +138,8 @@ export interface AgentState {
   contextError?: string
   contextUpdatedAt?: number
   turns: Turn[]
+  // Order within the live event log, including events that share a timestamp.
+  deliveryOrder?: number
   // True while `turns` is only an optimistic preview loaded from historyCache before live replay/history arrives.
   hydratedFromCache?: boolean
   historyBefore?: number
@@ -286,7 +288,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
       const append = (turn: Turn) => indexTurn(draftTurns.push(turn) - 1)
       for (const item of action.items) {
         if (item.kind === "user") {
-          append({ role: "user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt })
+          append({ role: "user", id: item.id ?? crypto.randomUUID(), text: item.text, images: item.images, sentAt: item.sentAt, deliveryOrder: item.deliveryOrder })
           continue
         }
         if (item.kind === "rewind") {
@@ -307,8 +309,10 @@ export function reducer(state: AgentState, action: Action): AgentState {
               }))) continue
             }
             const blocks: Block[] = []
-            for (const block of content) {
-              if (block.type === "text") blocks.push({ kind: "text", text: block.text, done: true, sentAt: item.at })
+            for (const [i, block] of m.message.content.entries()) {
+              if (block.type === "text") blocks.push({ kind: "text", text: block.text, done: true, ...(
+                item.blockDelivery ? item.blockDelivery[i] : { sentAt: item.at, deliveryOrder: item.deliveryOrder }
+              ) })
               else if (block.type === "thinking") blocks.push({ kind: "thinking", text: block.thinking, done: true })
               else if (block.type === "tool_use") {
                 const loc = toolIndex.get(block.id)
@@ -332,9 +336,10 @@ export function reducer(state: AgentState, action: Action): AgentState {
                 })
               }
             }
-            let id = msgId || crypto.randomUUID()
-            for (let suffix = draftTurns.length; turnIds.has(id); suffix++) id = `${msgId}:${suffix}`
-            append({ role: "assistant", id, messageId: msgId, blocks, streaming: false })
+            const sourceMessageId = msgId ?? item.messageId
+            let id = sourceMessageId || crypto.randomUUID()
+            for (let suffix = draftTurns.length; turnIds.has(id); suffix++) id = `${sourceMessageId}:${suffix}`
+            append({ role: "assistant", id, messageId: sourceMessageId, blocks, streaming: false })
             continue
           }
           if (m.type === "user" && typeof m.message.content !== "string") {
@@ -479,9 +484,11 @@ export function reducer(state: AgentState, action: Action): AgentState {
       const fromCache = Boolean(state.hydratedFromCache)
       const prior = fromCache ? [] : (state.busy ? state.turns : closeStreaming(state.turns))
       const duplicate = !action.synthetic && prior.some((turn) => turn.role === "user" && turn.id === action.id)
+      const deliveryOrder = (state.deliveryOrder ?? 0) + 1
       return {
         ...state,
         hydratedFromCache: false,
+        deliveryOrder,
         busy: true,
         activePromptId: !fromCache && state.busy ? (state.activePromptId ?? action.id) : action.id,
         stopping: false,
@@ -491,7 +498,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
         tasks: fromCache ? [] : state.tasks,
         // A synthetic trigger (e.g. Personal scheduled task) starts the turn without showing a user bubble.
         // A message sent while the agent is busy is a steer: the in-flight message keeps streaming above it.
-        turns: action.synthetic || duplicate ? prior : [...prior, userTurn(action.id, action.content ?? action.text ?? "", action.sentAt)],
+        turns: action.synthetic || duplicate ? prior : [...prior, userTurn(action.id, action.content ?? action.text ?? "", action.sentAt, deliveryOrder)],
       }
     }
     case "history-user":
@@ -600,12 +607,16 @@ export function reducer(state: AgentState, action: Action): AgentState {
       for (const message of action.messages) next = reducer(next, { type: "agent", message })
       return next
     }
-    case "agent":
-      return applyAgentMessage(state, action.message, action.at)
+    case "agent": {
+      if (action.at === undefined) return applyAgentMessage(state, action.message)
+      const deliveryOrder = (state.deliveryOrder ?? 0) + 1
+      const next = applyAgentMessage(state, action.message, action.at, deliveryOrder)
+      return next === state ? state : { ...next, deliveryOrder }
+    }
   }
 }
 
-function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): AgentState {
+function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number, deliveryOrder?: number): AgentState {
   if ("parent_tool_use_id" in m && m.parent_tool_use_id) {
     const id = m.parent_tool_use_id
     const task = state.tasks.find((t) => t.id === id || t.toolUseId === id) ?? { id, toolUseId: id, description: "Subagent", status: "running" as const, turns: [] }
@@ -695,11 +706,11 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): Age
     }
 
     case "stream_event": {
-      let turns = applyStreamEvent(settleRetry(state.turns), m.event)
+      let turns = applyStreamEvent(settleRetry(state.turns), m.event, at, deliveryOrder)
       const index = streamingIndex(turns)
       const turn = index === -1 ? undefined : turns[index] as Extract<Turn, { role: "assistant" }>
       if (m.event.type === "content_block_stop" && turn?.pendingAssistant)
-        turns = finalizeAssistant(turns, turn.pendingAssistant.content, turn.pendingAssistant.messageId, turn.pendingAssistant.at)
+        turns = finalizeAssistant(turns, turn.pendingAssistant.content, turn.pendingAssistant.messageId, at ?? turn.pendingAssistant.at, deliveryOrder)
       return { ...state, turns }
     }
 
@@ -716,7 +727,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): Age
           blocks: turn.blocks.map(prior => block.type === "tool_use" && prior.kind === "tool" && prior.id === block.id ? { ...prior, input: block.input, partialJson: "" } : prior),
         }) }
       }
-      return { ...state, turns: finalizeAssistant(turns, m.message.content, m.message.id, at) }
+      return { ...state, turns: finalizeAssistant(turns, m.message.content, m.message.id, at, deliveryOrder) }
     }
 
     case "user":
@@ -725,7 +736,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number): Age
 
     case "result": {
       const error = m.is_error && !state.stopping ? m.errors?.join("\n") || m.result || `Agent failed (${m.subtype})` : undefined
-      const turns = stampTurn(settlePending(completeResult(state.turns, m.result, at), "stopped"), m.duration_ms, state.stopping, error)
+      const turns = stampTurn(settlePending(completeResult(state.turns, m.result, at, deliveryOrder, state.activePromptId), "stopped"), m.duration_ms, state.stopping, error)
       return {
         ...state,
         busy: false,
@@ -794,12 +805,12 @@ function isStreamBlock(block: Block): boolean {
   return block.kind === "text" || block.kind === "thinking" || (block.kind === "tool" && block.name !== "Hook")
 }
 
-function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
+function applyStreamEvent(turns: Turn[], event: StreamEvent, at?: number, deliveryOrder?: number): Turn[] {
   let index = streamingIndex(turns)
   let next = turns
 
   if (event.type === "message_start") return [...closeStreaming(turns), { role: "assistant", id: stableAssistantId(turns, event.message.id), messageId: event.message.id, blocks: [], streaming: true, startedAt: Date.now() }]
-  if (event.type === "message_stop") return closeStreaming(turns)
+  if (event.type === "message_stop") return closeStreaming(turns, at, deliveryOrder)
 
   if (event.type === "content_block_start") {
     const block = event.content_block
@@ -863,7 +874,7 @@ function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
     }
     const last = blocks[lastIndex]
     const nextBlocks = last && (last.kind === "thinking" || last.kind === "text")
-      ? (() => { const copy = blocks.slice(); copy[lastIndex] = { ...last, done: true }; return copy })()
+      ? (() => { const copy = blocks.slice(); copy[lastIndex] = last.kind === "text" ? { ...last, done: true, sentAt: last.sentAt ?? at, deliveryOrder: last.deliveryOrder ?? deliveryOrder } : { ...last, done: true }; return copy })()
       : blocks
     const nextTurns = next.slice()
     nextTurns[index] = { ...currentTurn, blocks: nextBlocks, stoppedStreamIndex: event.index }
@@ -875,12 +886,28 @@ function applyStreamEvent(turns: Turn[], event: StreamEvent): Turn[] {
 
 // The complete assistant message is authoritative: it replaces whatever the
 // stream accumulated, and keeps tool results that already arrived.
-function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: string, at?: number): Turn[] {
+function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: string, at?: number, deliveryOrder?: number): Turn[] {
   content = content.filter(block => block.type === "text" || block.type === "thinking" || block.type === "tool_use")
   if (!content.length) return turns
   const index = streamingIndex(turns)
-  // A redelivered message must not append a second copy of blocks already shown.
-  if (index === -1 && messageId && content.length > 0 && content.every(block => hasDelivered(turns, messageId, block))) return turns
+  const open = turns[index]
+  if (messageId && (index === -1 || (open?.role === "assistant" && open.messageId && open.messageId !== messageId))) {
+    const prior = turns.findLastIndex(turn => turn.role === "assistant" && turn.messageId === messageId)
+    if (prior !== -1) {
+      // A late canonical block must not replace a newer stream or duplicate text already delivered.
+      const unseen = content.filter(block => !hasDelivered(turns, messageId, block))
+      if (!unseen.length) return turns
+      if (index !== -1) {
+        const original = turns[prior] as Extract<Turn, { role: "assistant" }>
+        const [extra] = finalizeAssistant([], unseen, messageId, at, deliveryOrder)
+        if (extra?.role !== "assistant") return turns
+        const next = turns.slice()
+        next[prior] = { ...original, blocks: [...original.blocks, ...extra.blocks] }
+        return next
+      }
+      content = unseen
+    }
+  }
   const currentBlocks = index !== -1 ? (turns[index] as Extract<Turn, { role: "assistant" }>).blocks : []
   const currentTurn = index !== -1 ? turns[index] as Extract<Turn, { role: "assistant" }> : undefined
   const single = messageId && currentTurn?.messageId === messageId && content.length === 1 ? content[0]! : undefined
@@ -893,7 +920,7 @@ function finalizeAssistant(turns: Turn[], content: ContentBlock[], messageId?: s
   let blockIndex = 0
   const blocks: Block[] = content.flatMap((block): Block[] => {
     const prior = streamedBlocks[blockIndex++]
-    if (block.type === "text") return [{ kind: "text", text: block.text, done: true, streamIndex: prior && "streamIndex" in prior ? prior.streamIndex : undefined, startedAt: prior?.kind === "text" ? prior.startedAt : undefined, sentAt: at }]
+    if (block.type === "text") return [{ kind: "text", text: block.text, done: true, streamIndex: prior && "streamIndex" in prior ? prior.streamIndex : undefined, startedAt: prior?.kind === "text" ? prior.startedAt : undefined, sentAt: (prior?.kind === "text" ? prior.sentAt : undefined) ?? at, deliveryOrder: (prior?.kind === "text" ? prior.deliveryOrder : undefined) ?? deliveryOrder }]
     if (block.type === "thinking") return [{
       kind: "thinking",
       text: block.thinking,
@@ -1054,7 +1081,7 @@ function settlePending(turns: Turn[], status: "unknown" | "stopped", stampEndedA
   return next
 }
 
-function closeStreaming(turns: Turn[]): Turn[] {
+function closeStreaming(turns: Turn[], at?: number, deliveryOrder?: number): Turn[] {
   const index = streamingIndex(turns)
   if (index === -1) return turns
   const next = [...turns]
@@ -1065,7 +1092,7 @@ function closeStreaming(turns: Turn[]): Turn[] {
     pendingAssistant: undefined,
     stoppedStreamIndex: undefined,
     blocks: turn.blocks.map((b) =>
-      b.kind === "thinking" || b.kind === "text" ? { ...b, done: true } : b,
+      b.kind === "text" ? { ...b, done: true, sentAt: b.sentAt ?? at, deliveryOrder: b.deliveryOrder ?? deliveryOrder } : b.kind === "thinking" ? { ...b, done: true } : b,
     ),
   }
   return next
@@ -1162,15 +1189,24 @@ function splitToolContent(content: unknown, toolUseResult?: unknown): {
   }
 }
 
-function userTurn(id: string, content: UserContent, sentAt?: number): Turn {
-  return { role: "user", id, sentAt, text: typeof content === "string" ? content : content.filter((b) => b.type === "text").map((b) => b.text).join("\n"), images: typeof content === "string" ? undefined : content.filter((b): b is ImageBlock => b.type === "image") }
+function userTurn(id: string, content: UserContent, sentAt?: number, deliveryOrder?: number): Turn {
+  return { role: "user", id, sentAt, deliveryOrder, text: typeof content === "string" ? content : content.filter((b) => b.type === "text").map((b) => b.text).join("\n"), images: typeof content === "string" ? undefined : content.filter((b): b is ImageBlock => b.type === "image") }
 }
 
-function completeResult(turns: Turn[], result?: string, at?: number): Turn[] {
-  const closed = closeStreaming(turns)
+function completeResult(turns: Turn[], result?: string, at?: number, deliveryOrder?: number, activePromptId?: string): Turn[] {
+  const closed = closeStreaming(turns, at, deliveryOrder)
   if (!result?.trim()) return closed
-  let lastUser = closed.length - 1
-  while (lastUser >= 0 && closed[lastUser]?.role !== "user") lastUser--
-  const hasAnswer = closed.slice(lastUser + 1).some((turn) => turn.role === "assistant" && turn.blocks.some((block) => block.kind === "text" && block.text.trim()))
-  return hasAnswer ? closed : [...closed, { role: "assistant", id: crypto.randomUUID(), blocks: [{ kind: "text", text: result, done: true, sentAt: at }], streaming: false }]
+  const boundary = closed.findLastIndex(turn => turn.role === "user")
+  const active = closed.findLastIndex(turn => turn.role === "user" && turn.id === activePromptId)
+  const beforeSteer = active >= 0 && active < boundary ? closed.slice(active + 1, boundary) : []
+  const earlierIds = new Set(beforeSteer.flatMap(turn => turn.role === "assistant" && turn.messageId ? [turn.messageId] : []))
+  const replies = closed.slice(boundary + 1).filter((turn): turn is Extract<Turn, { role: "assistant" }> => turn.role === "assistant")
+  const hasAnswer = replies.some(turn => !earlierIds.has(turn.messageId ?? "") && turn.blocks.some(block => block.kind === "text" && block.text.trim()))
+  // A result can be the only final answer after steering. Ignore old progress text unless
+  // this payload actually repeats the last reply sent in the same run.
+  const priorText = [...beforeSteer, ...replies.filter(turn => earlierIds.has(turn.messageId ?? ""))]
+    .flatMap(turn => turn.role === "assistant" ? turn.blocks : [])
+    .findLast(block => block.kind === "text" && block.text.trim())
+  if (hasAnswer || (priorText?.kind === "text" && priorText.text.trim() === result.trim())) return closed
+  return [...closed, { role: "assistant", id: crypto.randomUUID(), blocks: [{ kind: "text", text: result, done: true, sentAt: at, deliveryOrder }], streaming: false }]
 }

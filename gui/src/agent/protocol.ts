@@ -317,7 +317,7 @@ export type ControlRequest =
 
 // Shape of the bridge's /api/sessions/:id response.
 export type HistoryItem =
-  | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number }
+  | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
   | { kind: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
   | { kind: "compaction"; trigger: "manual" | "auto" }
   | { kind: "rewind"; filesRestored?: boolean; at?: number }
@@ -325,6 +325,8 @@ export type HistoryItem =
   | {
       kind: "agent"
       messageId?: string
+      deliveryOrder?: number
+      blockDelivery?: { sentAt?: number; deliveryOrder?: number }[]
       at?: number
       message: AgentMessage
     }
