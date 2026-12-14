@@ -344,6 +344,29 @@ export function checkDangerousRemovalInHiddenCommands(
   return null
 }
 
+/** The same guard for parsed commands: quotes are resolved and an earlier `cd` moves the base directory. */
+export function checkDangerousRemovalInCommands(
+  commands: (string | string[])[],
+  cwd: string,
+  toolPermissionContext: ToolPermissionContext,
+): PermissionResult | null {
+  let dir = cwd
+  for (const command of commands) {
+    const [baseCmd, ...args] =
+      typeof command === 'string'
+        ? parseCommandArguments(stripSafeWrappers(command))
+        : stripWrappersFromArgv(command)
+    if (baseCmd === 'cd') {
+      const target = args.find(arg => !/^-./.test(arg)) ?? '~'
+      if (target !== '-') dir = resolve(dir, expandTilde(target))
+    }
+    if (baseCmd !== 'rm' && baseCmd !== 'rmdir') continue
+    const result = checkDangerousRemovalPaths(baseCmd, args, dir, toolPermissionContext)
+    if (result.behavior !== 'passthrough') return result
+  }
+  return null
+}
+
 const CMDSUB = '__CMDSUB__'
 /** A variable the command itself assigns from something not known statically. */
 const UNKNOWN_VALUE = '__UNKNOWN__'

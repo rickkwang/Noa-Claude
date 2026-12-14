@@ -71,6 +71,7 @@ import {
 } from './bashSecurity.js'
 import { checkPermissionMode } from './modeValidation.js'
 import {
+  checkDangerousRemovalInCommands,
   checkDangerousRemovalInHiddenCommands,
   checkDangerousRemovalThroughExpansion,
   checkPathConstraints,
@@ -1270,6 +1271,7 @@ export async function checkCommandAndSuggestRules(
 function checkSandboxAutoAllow(
   input: z.infer<typeof BashTool.inputSchema>,
   toolPermissionContext: ToolPermissionContext,
+  astCommands: SimpleCommand[] | undefined,
 ): PermissionResult {
   const command = input.command.trim()
 
@@ -1346,6 +1348,15 @@ function checkSandboxAutoAllow(
       },
     }
   }
+  // The sandbox leaves the workspace writable, so it does not contain `rm -rf .`.
+  const removal =
+    checkDangerousRemovalInCommands(
+      astCommands?.map(c => c.argv) ?? subcommands,
+      getCwd(),
+      toolPermissionContext,
+    ) ?? checkHiddenDangerousRemoval(input, toolPermissionContext, false)
+  if (removal !== null) return removal
+
   // No explicit rules, so auto-allow with sandbox
 
   return {
@@ -1883,6 +1894,7 @@ export async function bashToolHasPermission(
     const sandboxAutoAllowResult = checkSandboxAutoAllow(
       input,
       appState.toolPermissionContext,
+      astCommands,
     )
     if (sandboxAutoAllowResult.behavior !== 'passthrough') {
       return sandboxAutoAllowResult

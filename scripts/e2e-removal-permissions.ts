@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 
@@ -15,6 +15,9 @@ const { getEmptyToolPermissionContext } = await import('../src/Tool.js')
 const { hasPermissionsToUseTool } = await import('../src/utils/permissions/permissions.js')
 const { BashTool } = await import('../src/tools/BashTool/BashTool.js')
 const { createAssistantMessage } = await import('../src/utils/messages.js')
+const { SandboxManager } = await import('../src/utils/sandbox/sandbox-adapter.js')
+const { resetSettingsCache } = await import('../src/utils/settings/settingsCache.js')
+mkdirSync(process.env.CLAUDE_CONFIG_DIR!, { recursive: true })
 const dangerous = [
   '/usr/bin/sudo -iu root rm -rf /', '/usr/bin/env -S "rm -rf /"',
   'sudo -iu root rm -rf "$HOME"', 'sudo -Hu root rm -rf "$HOME"',
@@ -56,6 +59,18 @@ try {
       }
     }
   }
+  // Sandbox auto-allow skips the prompt for ordinary commands, but the workspace stays writable inside the sandbox.
+  writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true } }))
+  resetSettingsCache()
+  assert.ok(SandboxManager.isSandboxingEnabled(), 'this check needs a platform with sandbox support')
+  const sandboxed: any = { getAppState: () => ({ toolPermissionContext: getEmptyToolPermissionContext() }), abortController: new AbortController(), options: { isNonInteractiveSession: false, tools: [BashTool] }, messages: [] }
+  for (const [command, behavior] of [['rm -rf .', 'ask'], ['rm -rf "."', 'ask'], ["rm -rf '..'", 'ask'], [`rm -rf "${process.cwd()}"`, 'ask'], [`cd .. && rm -rf ${basename(process.cwd())}`, 'ask'], ['cd src && rm -rf build', 'allow'], ['echo hi && rm -rf ..', 'ask'], ['rm -rf ~', 'ask'], ['rm -rf build', 'allow'], ['echo "rm -rf ."', 'allow']] as const) {
+    const result = await hasPermissionsToUseTool(BashTool, { command }, sandboxed, createAssistantMessage({ content: 'Permission fixture' }), 'fixture')
+    observed.push({ mode: 'sandbox', command, result })
+    assert.equal(result.behavior, behavior, `sandbox: ${command}`)
+    if (behavior === 'ask') assert.equal(result.decisionReason?.type, 'safetyCheck', `sandbox: ${command}`)
+  }
+  writeFileSync(join(artifacts, 'results.json'), JSON.stringify(observed, null, 2))
   passed = true
   console.log(`PASS ${observed.length} permission decisions; no shell command executed`)
 } finally {
