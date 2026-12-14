@@ -84,7 +84,7 @@ export function EmptyState({
           {personalGreeting(userName)}
         </h1>
         {onQuickPrompt && (
-          <div role="group" aria-label="Suggestions" className="noa-start-card">
+          <div role="group" aria-label="Suggestions" className="noa-start-card noa-start-suggestions">
             {PERSONAL_PROMPTS.map(({ icon: Icon, label, hint, text }) => (
               <div key={label}>
                 <button type="button" onClick={() => onQuickPrompt(text)}>

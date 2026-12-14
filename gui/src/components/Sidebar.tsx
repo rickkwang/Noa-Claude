@@ -22,7 +22,7 @@ import type { AppMode } from "./TopBar"
 import {
   ArrowUpDown,
   ChevronRight,
-  Newspaper,
+  SidebarBriefings,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -630,7 +630,7 @@ function SidebarView({
           onClick={onOpenBriefings}
           className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
         >
-          <Newspaper className="-mx-px shrink-0" />
+          <SidebarBriefings className="-mx-px shrink-0" />
           <span className="truncate">Briefings</span>
           {personalUnreadCount > 0 && (
             <span

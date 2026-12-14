@@ -40,6 +40,7 @@ function CommandIcon({ command, size = 16 }: { command: ComposerCommand; size?: 
 
 export function SlashCommandMenu({
   items,
+  compact,
   index,
   title,
   query,
@@ -51,6 +52,7 @@ export function SlashCommandMenu({
   onKeyDown,
 }: {
   items: ComposerCommand[]
+  compact: boolean
   index: number
   title?: string
   query?: string
@@ -66,7 +68,7 @@ export function SlashCommandMenu({
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" })
   }, [index])
   return (
-    <div data-state={closing ? "closing" : "open"} className="noa-slash-menu noa-floating-panel absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-panel bg-[var(--bg-card)]">
+    <div data-compact-commands={compact || undefined} data-state={closing ? "closing" : "open"} className="noa-slash-menu noa-floating-panel absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-panel bg-[var(--bg-card)]">
       {title && onQuery ? (
         <div className="flex h-9 items-center gap-2 px-3 text-[var(--sidebar-text-muted)]">
           <VectorIcon name="search" size={15} className="shrink-0" />
@@ -116,11 +118,11 @@ export function SlashCommandMenu({
                 className={`noa-slash-option flex w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-left text-[13px] leading-[18px] ${i === index ? "is-selected" : ""} ${command.disabled ? "opacity-40" : ""}`}
               >
                 <CommandIcon command={command} />
-                <span className={`${command.description ? "max-w-[60%] flex-none" : "min-w-0 flex-1"} truncate`}>
+                <span className={`${command.description ? "max-w-[60%] flex-none" : "min-w-0 flex-1"} noa-slash-command-label truncate`}>
                   {command.name}
                 </span>
                 {command.description ? (
-                  <span className="min-w-0 flex-1 truncate text-[var(--sidebar-text-muted)]">
+                  <span className="noa-slash-command-description min-w-0 flex-1 truncate text-[var(--sidebar-text-muted)]">
                     {command.description}
                   </span>
                 ) : null}

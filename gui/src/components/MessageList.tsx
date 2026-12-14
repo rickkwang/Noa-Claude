@@ -107,6 +107,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   useEffect(() => { setInlineEditId(undefined) }, [sessionId])
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
+  const transcriptRef = useRef<HTMLDivElement>(null)
+  const quoteButtonRef = useRef<HTMLButtonElement>(null)
   const scrollKey = sessionId ? `${cwd}:${sessionId}` : undefined
   const savedScroll = scrollKey ? scrollPositions.get(scrollKey) : undefined
   const pinnedRef = useRef(savedScroll?.pinned ?? true)
@@ -320,15 +322,42 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [scrollKey])
 
+  const quoteOpen = selection !== undefined
+  useEffect(() => {
+    if (!quoteOpen) return
+    const dismissOutside = (event: Event) => {
+      const button = quoteButtonRef.current
+      if (button && !event.composedPath().includes(button)) setSelection(undefined)
+    }
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelection(undefined)
+    }
+    document.addEventListener("pointerdown", dismissOutside, true)
+    document.addEventListener("focusin", dismissOutside, true)
+    document.addEventListener("keydown", dismissOnEscape, true)
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true)
+      document.removeEventListener("focusin", dismissOutside, true)
+      document.removeEventListener("keydown", dismissOnEscape, true)
+    }
+  }, [quoteOpen])
+
   function captureSelection() {
     const selected = window.getSelection()
-    if (!onQuote || !selected || selected.isCollapsed || !selected.rangeCount) { setSelection(undefined); return }
+    const transcript = transcriptRef.current
+    if (!onQuote || !transcript || !selected || selected.isCollapsed || !selected.rangeCount) { setSelection(undefined); return }
     const node = selected.anchorNode?.parentElement?.closest("[data-response-content]")
     if (!node || !node.contains(selected.focusNode)) { setSelection(undefined); return }
     const text = selected.toString()
     if (!text.trim()) { setSelection(undefined); return }
     const rect = selected.getRangeAt(0).getBoundingClientRect()
-    setSelection({ text, left: Math.min(rect.left, window.innerWidth - 160), top: Math.min(rect.bottom + 8, window.innerHeight - 48) })
+    // Stay in the transcript's stacking context when its pane is hidden or covered.
+    const bounds = transcript.getBoundingClientRect()
+    setSelection({
+      text,
+      left: Math.max(0, Math.min(rect.left - bounds.left, bounds.width - 160)),
+      top: Math.max(0, Math.min(rect.bottom - bounds.top + 8, bounds.height - 48)),
+    })
   }
 
   function loadEarlierAtCurrentPosition() {
@@ -1013,7 +1042,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const rewindMarkers = useMemo(() => ({ live: lastBlock?.kind === "rewind" ? lastBlock : undefined, blocked: rewindBlocked, onUndo: onUndoRewind }), [lastBlock, rewindBlocked, onUndoRewind])
 
   return (
-    <RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div className="noa-transcript relative flex min-h-0 flex-1 flex-col">
+    <RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div ref={transcriptRef} className="noa-transcript relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
       onScroll={onScroll}
@@ -1093,7 +1122,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         {busy && <span className="noa-scroll-bottom-dots" aria-hidden="true"><span /><span /><span /></span>}
         <ArrowDown size={14} className={busy ? "noa-scroll-bottom-arrow" : undefined} />
       </button>
-      {selection && <button type="button" className="fixed z-50 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2 text-caption shadow-lg" style={{ left: selection.left, top: selection.top }} onMouseDown={event => event.preventDefault()} onClick={() => { onQuote?.(selection.text); window.getSelection()?.removeAllRanges(); setSelection(undefined) }}>Quote selection</button>}
+      {selection && <button ref={quoteButtonRef} type="button" className="noa-quote-popover absolute z-50 whitespace-nowrap rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2 text-caption shadow-lg" style={{ left: selection.left, top: selection.top }} onMouseDown={event => event.preventDefault()} onClick={() => { onQuote?.(selection.text); window.getSelection()?.removeAllRanges(); setSelection(undefined) }}>Quote selection</button>}
       {preview && <Lightbox items={preview.items} index={preview.index} onIndex={(index) => setPreview({ ...preview, index })} onClose={() => setPreview(undefined)} />}
     </div></OutputContext></RewindMarkerContext>
   )

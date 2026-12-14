@@ -933,6 +933,7 @@ export const Composer = memo(function Composer({
       {slashMenuPresence.mounted && (
         <SlashCommandMenu
           items={menuItems}
+          compact={!!slash && !browserOpen && !submenu}
           index={menuIndex}
           title={menuTitle}
           query={slashQuery}
@@ -1708,7 +1709,10 @@ function Picker({
               {modelPicker && item.active && <Check size={16} aria-hidden="true" />}
             </span>
             {item.description && (
-              <span className={item.icon || menuTitle ? "noa-approval-desc" : `break-words text-caption text-[var(--sidebar-text-muted,#898781)]${modelPicker ? " mt-0.5" : ""}`}>
+              <span
+                title={footerControl === "project" ? item.description : undefined}
+                className={item.icon || menuTitle ? "noa-approval-desc" : `break-words text-caption text-[var(--sidebar-text-muted,#898781)]${footerControl === "project" ? " noa-project-menu-path" : ""}${modelPicker ? " mt-0.5" : ""}`}
+              >
                 {item.description}
               </span>
             )}

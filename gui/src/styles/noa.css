@@ -15,6 +15,16 @@
 :root {
   --menu-radius: 20px;
   --menu-popover-radius: 16px;
+  --compact-menu-radius: 14px;
+  --compact-menu-inset: 6px;
+  --compact-menu-item-radius: calc(var(--compact-menu-radius) - var(--compact-menu-inset));
+  --compact-menu-item-padding: 5px 8px;
+  --noa-popover-edge: var(--border-default);
+  --noa-popover-highlight: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --noa-popover-shadow: 0 0 0 1px var(--noa-popover-edge), 0 8px 24px #0000001f, 0 2px 6px #00000014;
+  --noa-menu-icon-size: 20px;
+  --noa-menu-icon-gap: 8px;
+  --noa-menu-line-height: calc(var(--text-body) + 6px);
   --menu-item-radius: 12px;
   --menu-item-padding: 4px 10px;
   --menu-shadow: 0 0 0 .5px var(--border-default), 0 20px 25px -5px rgba(0, 0, 0, .1), 0 8px 10px -6px rgba(0, 0, 0, .1);
@@ -127,6 +137,7 @@
 /* Match the compact Coding controls without changing Personal or bitmap themes. */
 :root:not([data-appearance-preset="system7"]) [data-coding-footer] {
   --noa-footer-inline-inset: 10px;
+  --noa-footer-icon-label-gap: 6px;
   --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - 24px / 2 - var(--noa-footer-inline-inset));
   padding-inline: var(--noa-footer-inline-inset);
   column-gap: 4px;
@@ -166,7 +177,15 @@
   }
   & :is([data-footer-control="context"], [data-icon-only]) { width: 24px; }
   & .noa-agent-branch-icon { width: 24px; }
-  & [data-footer-control="project"] { padding-inline-start: 4px; }
+  & [data-footer-control="project"] {
+    padding-inline-start: 4px;
+    column-gap: var(--noa-footer-icon-label-gap);
+  }
+  & [data-footer-control="project"] > svg:last-child { margin-inline-start: 2px; }
+  /* The 14px branch glyph is centered in a 24px slot, giving it 5px before the label. */
+  & .noa-agent-branch-label { margin-inline-start: calc(var(--noa-footer-icon-label-gap) - 5px); }
+  /* Align the folder outline, not the SVG box, to the optical center of the label. */
+  & [data-footer-control="project"] > svg:first-child { transform: translateY(-1px); }
   & [data-footer-control="model"] { overflow: hidden; }
   & .noa-agent-effort-label { overflow: hidden; text-overflow: ellipsis; }
   & :is(.noa-agent-project-label, .noa-agent-branch-label) { max-width: 20ch; }
@@ -455,7 +474,10 @@ body {
   --noa-sidebar-text-edge: calc(var(--noa-sidebar-rail) - 7px);
   --noa-sidebar-row-inset: clamp(0px, var(--noa-sidebar-text-edge), 8px);
 
-  & > [data-sidebar-titlebar-band] { min-height: calc(40px / var(--noa-zoom-factor, 1)); }
+  & > [data-sidebar-titlebar-band] {
+    min-height: calc(40px / var(--noa-zoom-factor, 1));
+    margin-block-end: calc(4px / var(--noa-zoom-factor, 1));
+  }
   & > button.noa-sidebar-tree-row, & [data-sidebar-project-row] {
     margin-inline-start: var(--noa-sidebar-row-inset);
     padding-inline-start: calc(var(--noa-sidebar-text-edge) - var(--noa-sidebar-row-inset));
@@ -795,10 +817,20 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 @keyframes noa-floating-out {
   to { opacity: 0; scale: .98; }
 }
-/* Menus and popovers: 12px corners and, in light mode, a white sheet that lifts off the page. !important because
-   the page-surface token (--surface-page) is set per theme in ThemeInjector. */
 .noa-floating-panel.rounded-panel { border-radius: 12px; }
-:root:not([data-theme="dark"]) .noa-floating-panel.rounded-panel { background-color: var(--bg-card, #FFFFFF) !important; }
+:root:not([data-appearance-preset="system7"]) [data-footer-popover="project"].noa-floating-panel.rounded-panel {
+  padding-block: var(--compact-menu-inset);
+  & > div { display: grid; gap: 4px; }
+  & > div > div { min-width: 0; }
+  & > div > div > button {
+    border-radius: var(--compact-menu-item-radius);
+    padding: 4px 10px;
+    font-size: var(--text-body);
+    line-height: var(--noa-menu-line-height);
+  }
+  & > div > div > button > span:first-child { font-weight: 400; }
+  & .noa-project-menu-path { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .noa-floating-panel.rounded-dialog {
   box-shadow: var(--shadow-dialog);
 }
@@ -819,6 +851,7 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
   animation: noa-floating-in 120ms cubic-bezier(.19,1,.22,1);
 }
 [data-theme="dark"] .noa-approval-menu { background-color: color-mix(in srgb, var(--bg-primary) 91%, var(--text-primary)); }
+
 .noa-approval-title {
   display: flex;
   align-items: center;
@@ -1213,12 +1246,10 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
   width: 256px;
   padding: 4px;
 }
-/* Dropdown cards: 20px radius, half-pixel ring plus a soft xl shadow, vertical padding 8px. */
+/* The effort view keeps its own layout within the menu shell. */
 .noa-model-picker.noa-floating-panel.rounded-panel {
-  border-radius: var(--menu-popover-radius);
   border: 0;
   padding-block: 8px;
-  box-shadow: var(--menu-shadow);
 }
 .noa-model-picker-controls {
   position: relative;
@@ -1457,10 +1488,6 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
 @media (prefers-reduced-motion: reduce) {
   .noa-model-picker-views[data-ready="true"], .noa-model-picker-views[data-ready="true"] * { transition: none; }
 }
-.noa-model-picker.rounded-panel { border-radius: var(--menu-popover-radius); }
-:root:not([data-theme="dark"]) .noa-model-picker.noa-floating-panel.rounded-panel { background-color: var(--effort-menu) !important;
-  box-shadow: var(--menu-shadow);
-}
 /* The panel pads 4px; the list reaches its edge so the scrollbar sits flush, and restores that inset for rows. */
 .noa-model-picker-list { max-height: 316px; overflow-y: auto; margin: 0 -4px; padding: 0 4px 4px; }
 .noa-model-picker-option {
@@ -1637,14 +1664,11 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-context-menu-separator { height: 1px; margin: 4px; background: var(--divider-subtle); }
 .noa-context-menu.is-submenu { position: absolute; left: calc(100% + 2px); top: -4px; }
 .noa-context-menu.is-submenu[data-flip] { left: auto; right: calc(100% + 2px); }
-/* PopupMenu: 4px gutter, 16px radius, 220px minimum width, rows padded 5px 8px
-   at 13px with a 1.4286 line height, 12px row radius, 6px icon gap, 12px after the label, section labels and
-   separators padded 4px 8px in the 50% ink, a 0.5px ring plus a large shadow, and an opaque surface. */
-/* A 6px gutter inside a 14px card leaves 8px item corners that follow the card's. */
+/* Compact menus share their outer inset and nested corner radii. */
 .noa-context-menu.noa-popup-menu {
   min-width: 220px;
-  padding: 6px;
-  border-radius: 14px;
+  padding: var(--compact-menu-inset);
+  border-radius: var(--compact-menu-radius);
   background: var(--surface-page, #F9F9F7);
   box-shadow: 0 0 0 0.5px var(--border-default), 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
   font-size: 13px;
@@ -1681,7 +1705,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 }
 .noa-popup-menu-scroll:not(.is-searchable) { scrollbar-width: none; }
 .noa-popup-menu-scroll:not(.is-searchable)::-webkit-scrollbar { display: none; }
-.noa-popup-menu .noa-context-menu-entry > button { display: flex; width: 100%; max-width: none; min-height: 28px; align-items: center; font-size: 12px; line-height: calc(1.25 / 0.875); gap: 6px; padding: 5px 8px; border-radius: 8px; color: var(--text-primary); text-align: left; white-space: nowrap; }
+.noa-popup-menu .noa-context-menu-entry > button { display: flex; width: 100%; max-width: none; min-height: 28px; align-items: center; font-size: 12px; line-height: calc(1.25 / 0.875); gap: 6px; padding: var(--compact-menu-item-padding); border-radius: var(--compact-menu-item-radius); color: var(--text-primary); text-align: left; white-space: nowrap; }
 .noa-popup-menu .noa-context-menu-entry > button:hover,
 .noa-popup-menu .noa-context-menu-entry > button:focus-visible,
 .noa-popup-menu .noa-context-menu-entry > button[aria-expanded="true"] { background: color-mix(in srgb, var(--text-primary) 5%, transparent); outline: none; }
@@ -2053,10 +2077,19 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-file-row.is-deleted .noa-file-name { text-decoration: line-through; }
 .noa-git-mark { color: var(--git-tone); }
 
-.noa-slash-menu.noa-floating-panel.rounded-panel {
-  border-radius: var(--menu-popover-radius);
-  border: 1px solid var(--border-default);
-  box-shadow: none;
+/* Command suggestions are a compact list anchored above the input, not a full-width palette. */
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu:has(> .noa-slash-list) {
+  inset-inline-end: auto;
+  width: min(512px, 100%);
+}
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu > :is(.noa-slash-list, #noa-file-mentions) {
+  padding-block: var(--compact-menu-inset);
+}
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu > .noa-slash-list {
+  max-height: min(384px, 55vh);
+}
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu .noa-slash-option {
+  border-radius: var(--compact-menu-item-radius);
 }
 .noa-slash-option.is-selected {
   background: color-mix(in srgb, var(--text-primary) 7.5%, transparent);
@@ -2068,7 +2101,38 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-slash-list {
   overscroll-behavior: contain;
 }
-/* Thumb floats 2px off the card edge; the 8px track doubles as the right inset, mirrored by the left padding. */
+/* The scrollbar fits inside the 6px gutter, rather than adding a second layer of padding. */
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-slash-list, :where(#noa-file-mentions), .noa-model-picker-list, .noa-popup-menu-scroll.is-searchable,
+  [data-footer-popover="branch"] [role="menu"], [data-footer-popover="project"]
+) {
+  scrollbar-gutter: stable both-edges;
+  padding-inline: 0;
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-slash-list, :where(#noa-file-mentions), .noa-model-picker-list, .noa-popup-menu-scroll.is-searchable,
+  [data-footer-popover="branch"] [role="menu"], [data-footer-popover="project"]
+)::-webkit-scrollbar {
+  width: var(--compact-menu-inset);
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-popup-menu-scroll.is-searchable, [data-footer-popover="branch"] [role="menu"]
+) {
+  margin-inline: calc(0px - var(--compact-menu-inset));
+}
+/* Both scroll edges recede independently, leaving the scrollbar and the unscrolled list intact. */
+@keyframes noa-menu-bottom-fade { from { --bottom-fade: 12px; } to { --bottom-fade: 0px; } }
+@supports (animation-timeline: scroll()) {
+  :root:not([data-appearance-preset="system7"]) .noa-slash-list {
+    --edge-fade-distance: 12px;
+    mask: linear-gradient(to bottom, transparent, #000 var(--top-fade) calc(100% - var(--bottom-fade)), transparent),
+          linear-gradient(#000, #000) right / var(--noa-scrollbar-strip) 100% no-repeat;
+    animation: noa-edge-fade linear both, noa-menu-bottom-fade linear both;
+    animation-timeline: scroll(self y), scroll(self y);
+    animation-range: 0px 12px, calc(100% - 12px) 100%;
+  }
+}
+/* Thumb spacing stays inside the track. */
 .noa-slash-list::-webkit-scrollbar-thumb,
 .noa-model-picker-list::-webkit-scrollbar-thumb { border-width: 2px; }
 
@@ -3116,9 +3180,8 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
 }
 
 /* Chromium drops the native window material behind any backdrop-filter layer, so with a
-   translucent sidebar the whole sidebar turns opaque while a dialog is open. Use opaque
-   surfaces there instead of blurring. */
-html[data-translucent-sidebar="enabled"] .noa-project-dialog__panel { backdrop-filter: none !important; --project-surface: var(--bg-card, rgb(255 255 255)); }
+   translucent sidebar the whole sidebar turns opaque while a blurred scrim is open. */
+html[data-translucent-sidebar="enabled"] .noa-project-dialog__panel { --project-surface: var(--bg-card, rgb(255 255 255)); }
 html[data-translucent-sidebar="enabled"][data-theme="dark"] .noa-project-dialog__panel { --project-surface: var(--bg-card, rgb(24 24 24)); }
 html[data-translucent-sidebar="enabled"] .noa-confirm-scrim { backdrop-filter: none; }
 [data-theme="dark"] .noa-project-dialog {
@@ -3145,7 +3208,6 @@ html[data-translucent-sidebar="enabled"] .noa-confirm-scrim { backdrop-filter: n
   box-shadow:
     0 0 0 0.5px var(--project-border),
     0 4px 8px -2px rgb(0 0 0 / 10%);
-  backdrop-filter: blur(24px) !important;
   font-weight: inherit;
   line-height: 1.5;
   text-align: start;
@@ -3808,6 +3870,9 @@ input[type="number"]::-webkit-inner-spin-button {
 .noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px; text-align: start; cursor: pointer; }
 .noa-start-card button:is(:hover, :focus-visible) { background: var(--quiet-card-hover); }
 .noa-start-card-detail { color: var(--start-detail); }
+.noa-start-suggestions { width: 368px; }
+.noa-start-suggestions button { padding-inline: 10px; }
+.noa-start-suggestions button > .noa-start-card-detail { flex: 1; margin-inline-start: 4px; text-align: end; }
 
 /* Split view: drop overlay, focus dimming, pane drag grip, and resize handles. */
 .noa-split-drop {
@@ -4842,4 +4907,119 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   width: 1px;
   background: var(--border-default);
   pointer-events: none;
+}
+
+
+/* A typed slash is quick selection; the fuller command browser keeps its illustrations and descriptions. */
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu[data-compact-commands] {
+  width: min(272px, 100%);
+
+  & > .noa-slash-list { scrollbar-width: none; scrollbar-gutter: auto; padding-inline: var(--compact-menu-inset); }
+  & .noa-slash-option { min-height: 28px; }
+  & .noa-slash-option > svg { display: none; }
+  & .noa-slash-command-label { flex: 1; min-width: 0; max-width: none; }
+  & .noa-slash-command-description {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The same outer treatment for menus, previews and dialogs; their content layouts stay independent. */
+:root[data-theme="dark"] {
+  --noa-popover-edge: color-mix(in srgb, var(--border-default) 50%, transparent);
+  --noa-popover-highlight: color-mix(in srgb, var(--text-primary) 15%, transparent);
+  --noa-popover-shadow: 0 0 0 1px var(--noa-popover-edge), 0 8px 24px #00000052, 0 2px 6px #0003;
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-floating-panel:not([role="status"]), .noa-approval-menu, .noa-session-card, .noa-message-rail-card,
+  .noa-confirm-dialog, .noa-search-dialog, .noa-project-dialog__panel, .noa-library-preview, .noa-content-preview,
+  .noa-overview, .noa-quote-popover
+) {
+  border-radius: var(--compact-menu-radius);
+  corner-shape: round;
+  background-color: var(--bg-card);
+  box-shadow: var(--noa-popover-shadow);
+}
+/* List menus share the content gutter; previews keep their own spacing. */
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-floating-panel[role="menu"], .noa-review-menu-content, .noa-model-picker.noa-floating-panel.rounded-panel, .noa-approval-menu
+) {
+  padding: var(--compact-menu-inset);
+}
+:root:not([data-appearance-preset="system7"]) .noa-model-picker-list {
+  margin-inline: calc(0px - var(--compact-menu-inset));
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-approval-item, .noa-model-picker-option, .noa-context-menu:not(.noa-popup-menu) [role="menuitem"],
+  .noa-customize-menu > [role="menuitem"]
+) {
+  border-radius: var(--compact-menu-item-radius);
+}
+/* Fade the Add menu in place so the glyphs and text never rasterize at an intermediate scale. */
+@keyframes noa-add-menu-in { from { opacity: 0; } }
+@keyframes noa-add-menu-out { to { opacity: 0; } }
+:root:not([data-appearance-preset="system7"]) .noa-agent-input .noa-approval-menu {
+  margin-block-end: 14px;
+  animation: noa-add-menu-in 120ms var(--ease-out);
+  &[data-state="closing"] { animation: noa-add-menu-out 90ms ease-out forwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-appearance-preset="system7"]) .noa-agent-input .noa-approval-menu,
+  :root:not([data-appearance-preset="system7"]) .noa-agent-input .noa-approval-menu[data-state="closing"] {
+    animation: none;
+  }
+}
+/* Share the highlight paint without changing what each menu marks as active. */
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-slash-option.is-selected,
+  .noa-customize-menu > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible),
+  .noa-floating-panel .noa-model-picker-option:not(:disabled):hover,
+  .noa-approval-menu .noa-approval-item:not(:disabled, .is-danger):is([aria-pressed="true"], :hover, :focus-visible),
+  .noa-context-menu .noa-context-menu-entry > :is(button, [role="menuitem"]):not(:disabled, [data-danger]):is(:hover, :focus-visible, [aria-expanded="true"]),
+  [data-footer-popover="project"] [aria-pressed]:is([aria-pressed="true"], :hover)
+) {
+  background-color: var(--noa-popover-highlight);
+}
+/* Menu labels use the configured UI face at body size, with a consistent leading icon slot. */
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-approval-item, .noa-popup-menu .noa-context-menu-entry > button,
+  .noa-context-menu [role="menuitem"], .noa-model-picker-option-label,
+  .noa-slash-menu .noa-slash-option, .noa-review-menu-content > .noa-panel-button,
+  .noa-customize-menu > [role="menuitem"]
+) {
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--noa-menu-line-height);
+  font-weight: 400;
+}
+:root:not([data-appearance-preset="system7"]) .noa-customize-menu > [role="menuitem"] {
+  height: auto;
+  min-height: 28px;
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-approval-item, .noa-popup-menu .noa-context-menu-entry > button, .noa-slash-menu .noa-slash-option,
+  .noa-customize-menu > [role="menuitem"]
+) {
+  gap: var(--noa-menu-icon-gap);
+  padding: 4px 10px;
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-approval-icon, .noa-approval-icon svg, .noa-popup-menu-icon, .noa-slash-menu .noa-slash-option > svg:first-child
+) {
+  width: var(--noa-menu-icon-size);
+  height: var(--noa-menu-icon-size);
+}
+:root:not([data-appearance-preset="system7"]) :is(.noa-approval-title, .noa-popup-menu-heading, .noa-review-menu-label) {
+  padding-inline: 10px;
+  font-size: calc(var(--text-body) - 1px);
+  line-height: calc(var(--text-body) + 3px);
+}
+:root:not([data-appearance-preset="system7"]) :is(
+  .noa-confirm-dialog, .noa-search-dialog, .noa-project-dialog__panel, .noa-library-preview, .noa-content-preview,
+  .noa-quote-popover
+) {
+  border: 0;
 }
