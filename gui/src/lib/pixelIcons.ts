@@ -158,9 +158,9 @@ export function iconImage(name: string, size: number, box: number) {
 
 // Goes first inside an icon's <svg>; noa.css shows it under the System 7 preset and hides the shapes after it. An icon
 // with a colour bitmap keeps its 1-bit drawing next, for places where the bitmaps would sit among 1-bit icons.
-export function pixelMarkup(name: string, size: number, box: number): string {
-  const image = iconImage(name, size, box)
+export function pixelMarkup(name: string, size: number, box: number, small?: boolean): string {
+  const image = small ? undefined : iconImage(name, size, box)
   const bitmap = image ? `<image class="noa-pixel-icon" ${Object.entries(image).map(([key, value]) => `${key}="${value}"`).join(" ")}/>` : ""
   const d = PIXEL_ICONS[name]
-  return bitmap + (d ? `<path class="noa-pixel-icon" fill="currentColor" stroke="none" transform="${pixelTransform(size, box)}" d="${d}"/>` : "")
+  return bitmap + (d ? `<path class="noa-pixel-icon" fill="currentColor" stroke="none" transform="${pixelTransform(size, box, small)}" d="${d}"/>` : "")
 }

@@ -10,11 +10,11 @@ type IconProps = { size?: number; className?: string; style?: CSSProperties };
 
 // Both drawings of an icon, the System 7 one first. React re-parses innerHTML whenever this object's identity changes,
 // so each icon builds it once per size.
-function iconHtml(name: string, body: string, box: number) {
+function iconHtml(name: string, body: string, box: number, smallPixel?: boolean) {
   const bySize = new Map<number, { __html: string }>();
   return (size: number) => {
     let html = bySize.get(size);
-    if (!html) bySize.set(size, html = { __html: pixelMarkup(name, size, box) + body });
+    if (!html) bySize.set(size, html = { __html: pixelMarkup(name, size, box, smallPixel) + body });
     return html;
   };
 }
@@ -29,9 +29,9 @@ export function PixelIcon({ name, size = 16, box = 16, small }: { name: string; 
 }
 
 // Vector icons carry their own viewBox; the size defaults to 16px to match the glyphs.
-function vectorIcon(name: VectorIconName, pixel = name) {
+function vectorIcon(name: VectorIconName, pixel: string = name, smallPixel?: boolean) {
   const { viewBox, body } = vectorIcons[name];
-  const html = iconHtml(pixel, body, Number(viewBox.split(' ')[2]));
+  const html = iconHtml(pixel, body, Number(viewBox.split(' ')[2]), smallPixel);
   return function VectorGlyph({ size = 16, className, style }: IconProps) {
     return (
       <svg
@@ -169,7 +169,6 @@ export const RefreshCcw = glyph("arrows-clockwise-rotate-lg");
 export const RotateCcw = glyph("arrow-rotate-counterclockwise");
 export const Search = glyph("magnifying-glass-md");
 export const MessageCircle = vectorIcon("chat-bubble");
-export const ChatStyle = vectorIcon("chat-style", "chat-bubble");
 export const Gauge = vectorIcon("gauge");
 export const Keyboard = glyph("keyboard");
 export const Settings = glyph("gear");
@@ -186,4 +185,5 @@ export const PaneThreads = vectorIcon("pane-threads");
 export const PaneTerminal = vectorIcon("pane-terminal");
 export const PaneBrowser = vectorIcon("pane-browser");
 export const PaneSideChat = vectorIcon("pane-side-chat");
+export const TitlebarChats = vectorIcon("pane-side-chat", "pane-side-chat", true);
 export const PaneSubagents = vectorIcon("pane-subagents");
