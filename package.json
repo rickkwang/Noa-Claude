@@ -69,7 +69,7 @@
     "@aws-sdk/client-bedrock": "^3.700.0",
     "@aws-sdk/client-bedrock-runtime": "^3.700.0",
     "@aws-sdk/client-sts": "^3.1022.0",
-    "@azure/identity": "^4.13.1",
+    "@azure/identity": "^4.14.1",
     "@commander-js/extra-typings": "^14.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.18.0",
@@ -103,7 +103,7 @@
     "react": "19.2.6",
     "react-reconciler": "0.33.0",
     "semver": "^7.7.4",
-    "sharp": "^0.33.0",
+    "sharp": "^0.35.6",
     "shell-quote": "^1.8.3",
     "signal-exit": "^4.1.0",
     "stack-utils": "^2.0.6",
@@ -117,7 +117,7 @@
     "ws": "^8.20.0",
     "xss": "^1.0.15",
     "yaml": "^2.8.3",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bun": "^1.1.14",
