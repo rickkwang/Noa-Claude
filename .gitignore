@@ -33,6 +33,10 @@ CLAUDE.local.md
 
 # local settings and generated worktrees
 **/.noa/settings.local.json
+**/.noa/.credentials.json
+**/.noa/chatgpt-auth.json
+**/.noa/provider-profiles.json
+**/.noa/personal/connectors.json
 **/.noa/personal/mcp.json
 **/.claude/settings.local.json
 **/.noa/worktrees/
