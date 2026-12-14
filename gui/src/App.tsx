@@ -107,6 +107,8 @@ import { ListDetails, SidebarClosed, SidebarOpen, User, X } from "./lib/icons"
 
 // Noa's default layout widths.
 const SIDEBAR_DEFAULT_WIDTH = 340
+const RIGHT_PANEL_DEFAULT_WIDTH = 280
+const RIGHT_PANEL_MIN_WIDTH = 240
 const DAY_MS = 864e5
 // Keeps a subtree's last render while a pane or the window is being resized. Nothing inside depends on the widths,
 // and re-rendering the sidebar, transcript and right panel on every drag frame made resizing stutter.
@@ -1396,27 +1398,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }),
   }
   const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, 240, 520)
-  const filesOnly = usePanelWidth("noa-agent.filesOnlyWidth", 280, 220, 320)
+  // Keep the existing Files width preference, but share it across all right panel tabs.
+  const rightPanel = usePanelWidth("noa-agent.filesOnlyWidth", RIGHT_PANEL_DEFAULT_WIDTH, RIGHT_PANEL_MIN_WIDTH, Infinity)
   const [filePreviewCwd, setFilePreviewCwd] = useState<string>()
   const onFilePreviewChange = useCallback((cwd: string, selected: boolean) => {
     setFilePreviewCwd(selected ? cwd : undefined)
   }, [])
-  const [rightRatio, setRightRatio] = useState<number | null>(() => {
-    try {
-      const saved = localStorage.getItem("noa-agent.rightPanelWidthRatio")
-      if (saved === null) return null
-      const ratio = Number(saved)
-      return Number.isFinite(ratio) && ratio >= 0 && ratio <= 1 ? ratio : null
-    } catch { return null }
-  })
-  useEffect(() => {
-    try {
-      if (rightRatio !== null) localStorage.setItem("noa-agent.rightPanelWidthRatio", String(rightRatio))
-    } catch { /* Storage unavailable. */ }
-  }, [rightRatio])
   // Dragging follows the pointer, so the column's width transition is off while a handle is held.
   const [resizing, setResizing] = useState(false)
-  const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight })
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
   const [windowResizing, setWindowResizing] = useState(false)
   const resizeNeedsLiveWidthRef = useRef(false)
   useEffect(() => {
@@ -1424,10 +1414,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     let raf = 0
     let wasClamped = window.innerWidth < sidebar.width + 360
     const syncSize = () => {
-      const w = window.innerWidth
-      const h = window.innerHeight
-      wasClamped = w < sidebar.width + 360
-      setWindowSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }))
+      const width = window.innerWidth
+      wasClamped = width < sidebar.width + 360
+      setWindowWidth(width)
     }
     const resize = () => {
       setWindowResizing((prev) => (prev ? prev : true))
@@ -1497,21 +1486,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // Closed panes keep their content width while the outer edge slides away.
   const filesPanel = !columnProfile && !splitActive && rightTab === "files"
   const filesOnlyPanel = filesPanel && filePreviewCwd !== session.cwd
-  const rightMin = filesOnlyPanel ? 220 : filesPanel ? 260 : 320
-  const chatMin = filesPanel ? 400 : 352
-  const sidebarTarget = Math.round(Math.max(240, Math.min(sidebar.width, windowSize.width - (outerRightOpen ? rightMin + chatMin : 352))))
+  const chatMin = 352
+  const sidebarTarget = Math.round(Math.max(240, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
   const sidebarWidth = sidebarOpen ? sidebarTarget : 0
-  const workspaceWidth = windowSize.width - sidebarWidth
-  const rightMax = Math.max(rightMin, workspaceWidth - chatMin)
-  const rightWindowMax = Math.max(320, windowSize.width - 352)
-  const rightDefault = Math.max(320, Math.min(windowSize.height * 1.6, windowSize.width - 500), Math.min(640, rightWindowMax))
-  const defaultRatio = rightWindowMax === 320 ? 0 : Math.max(0, Math.min(1, (rightDefault - 320) / (rightWindowMax - 320)))
-  useEffect(() => {
-    if (rightRatio === null && rightWindowMax > 320) setRightRatio(defaultRatio)
-  }, [rightRatio, rightWindowMax, defaultRatio])
-  const rightDesired = Math.round(320 + (rightRatio ?? defaultRatio) * (rightWindowMax - 320))
-  const rightTarget = Math.min(filesOnlyPanel ? filesOnly.width : rightDesired, rightMax)
-  const resizableRight = rightMax > (filesOnlyPanel ? rightMin : 320)
+  const workspaceWidth = windowWidth - sidebarWidth
+  const rightMax = Math.max(RIGHT_PANEL_MIN_WIDTH, workspaceWidth - chatMin)
+  const rightTarget = Math.min(rightPanel.width, rightMax)
+  const resizableRight = rightMax > RIGHT_PANEL_MIN_WIDTH
   const [personalAgentName, setPersonalAgentName] = useState("Noa")
   useEffect(() => {
     const personalPath = personalProject?.path
@@ -1867,12 +1848,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           label="Resize right panel"
           grow={-1}
           width={rightWidth}
-          defaultWidth={filesOnlyPanel ? 280 : rightDefault}
-          onResize={(width) => {
-            const clamped = Math.min(width, rightMax)
-            if (filesOnlyPanel) { filesOnly.set(clamped); return }
-            setRightRatio(rightWindowMax === 320 ? 0 : Math.max(0, Math.min(1, (clamped - 320) / (rightWindowMax - 320))))
-          }}
+          defaultWidth={RIGHT_PANEL_DEFAULT_WIDTH}
+          onResize={(width) => rightPanel.set(Math.min(width, rightMax))}
           onDraggingChange={setResizing}
           style={{ top: 44, right: rightWidth - 4, zIndex: 40 }}
         />

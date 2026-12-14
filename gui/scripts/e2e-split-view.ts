@@ -1,5 +1,5 @@
 // Mounts the full App in Electron with a mocked bridge and drives split view: pane focus, the split shortcuts,
-// pane drag, closing the main pane, parking columns the window can't fit, deleting or opening tasks while panes are
+// pane drag, resizing the outer right panel, parking columns the window can't fit, deleting or opening tasks while panes are
 // parked, and closing panes whose task no longer exists.
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -32,7 +32,8 @@ window.fetch=async(input,init)=>{const url=new URL(String(input),location.href);
  else if(p==='/api/session-history')body={items:[]};
  else if(p==='/api/personal/updates')body={updates:[],lastSeenAt:0,unreadCount:0};
  else if(p==='/api/runs')body=[];
- else if(p==='/api/files')body={entries:[]};
+ else if(p==='/api/files')body={entries:[{name:'README.md',path:'README.md',directory:false}]};
+ else if(p==='/api/file')body={kind:'text',content:'Fixture readme',revision:'1'};
  else if(p==='/api/changes')body={files:[],additions:0,deletions:0,branch:'main',isGit:true};
  else if(p==='/api/worktree')body={origin:null};
  else if(p==='/api/editors')body={editors:[]};
@@ -71,6 +72,56 @@ window.runChecks=async()=>{
  await resize(1800);
  // Runs first: a task once shown in a split pane remembers its own panel state for the rest of the app run.
  await check('rightPanelStaysOpenAcrossTaskSwitch',async()=>{await mount('A',[]);mainToggle().click();await wait(()=>mainToggle().getAttribute('aria-pressed')==='true');row('Task B').click();await wait(()=>main()==='B');await pause(200);const afterB=mainToggle().getAttribute('aria-pressed');row('Task A').click();await wait(()=>main()==='A');await pause(200);const afterA=mainToggle().getAttribute('aria-pressed');return (afterB==='true'&&afterA==='true')||'after B '+afterB+' after A '+afterA});
+ await check('outerRightPanelResizesWithoutTabJumps',async()=>{
+  await mount('A',[]);
+  if(mainToggle().getAttribute('aria-pressed')!=='true')mainToggle().click();
+  const panel=document.querySelector('[data-right-panel-container]');
+  const width=()=>Math.round(panel.getBoundingClientRect().width);
+  const active=()=>panel.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab||'';
+  const expect=async(fn,label)=>{if(!await wait(fn))throw Error(label)};
+  await expect(()=>active()==='files'&&mainToggle().getAttribute('aria-pressed')==='true','Files did not open');
+  await pause(550);
+  const start=width(), handle=document.querySelector('[aria-label="Resize right panel"]');
+  if(!handle)throw Error('Right resize handle unavailable');
+  const drag=async delta=>{
+   const start=point(handle);
+   handle.setPointerCapture=()=>{}; // Synthetic drag events already target the captured handle.
+   handle.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,...start}));
+   await frames();
+   const moved={bubbles:true,button:0,clientX:start.clientX+delta,clientY:start.clientY};
+   handle.dispatchEvent(new PointerEvent('pointermove',moved));
+   await frames();
+   await frames();
+   handle.dispatchEvent(new PointerEvent('pointerup',moved));
+   await frames();
+   return width();
+  };
+  const grown=await drag(-140);
+  const finalWidth=await drag(36);
+  const unchanged=async(label)=>{
+   for(let frame=0;frame<8;frame++){await frames();if(width()!==finalWidth)throw Error(label+' changed '+finalWidth+' to '+width()+' after Files resized '+start+' -> '+grown+' -> '+finalWidth)}
+  };
+  for(const [tool,key] of [['Terminal','terminal:'],['Threads','threads']]){
+   const add=()=>panel.querySelector('[aria-label="New tab"]');
+   await expect(add,'New tab button missing before '+tool);add().click();
+   const item=()=>[...document.querySelectorAll('[role="menuitem"]')].find(b=>b.textContent.trim().startsWith(tool));
+   await expect(item,tool+' menu item missing');item().click();
+   await expect(()=>active().startsWith(key),tool+' did not open');
+   await unchanged(tool);
+  }
+  const filesTab=panel.querySelector('[role="tab"][data-tab="files"]');
+  if(filesTab)filesTab.click();
+  else {
+   const more=()=>panel.querySelector('[aria-label="More tabs"]');
+   await expect(more,'Files tab and overflow button missing');more().click();
+   await expect(()=>menuItem('Files'),'Files missing from overflow menu');menuItem('Files').click();
+  }
+  await expect(()=>active()==='files','Files did not reopen');await unchanged('Files');
+  const file=()=>panel.querySelector('[data-tree-path="README.md"]');
+  await expect(file,'Fixture file missing');file().click();
+  await expect(()=>panel.textContent.includes('Fixture readme'),'Preview did not open');await unchanged('File preview');
+  return (grown===start+140&&finalWidth===grown-36)||'Files width '+start+' -> '+grown+' -> '+finalWidth;
+ });
  // The stored layout still lists B, which is now the main task: B steps aside and C, D are the visible panes.
  await check('hiddenMain_clickFocusesClickedPane',async()=>{await mount('B',[['B',1,0],['C',1,1],['D',2,0]]);if(shown()!=='CD')return 'shown '+shown();await focusPane('D');return focused()==='D'||'focused '+focused()});
  await check('hiddenMain_closeShortcutClosesFocusedPane',async()=>{await mount('B',[['B',1,0],['C',1,1],['D',2,0]]);await focusPane('C');if(focused()!=='C')return 'focused '+focused();press('KeyW',splitMod);await frames();return shown()==='D'||'shown '+shown()});
