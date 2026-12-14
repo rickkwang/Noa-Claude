@@ -244,6 +244,10 @@ export async function getAnthropicClient({
 
     const bedrockArgs: ConstructorParameters<typeof AnthropicBedrock>[0] = {
       ...ARGS,
+      // Bedrock rejects the SDK's default 2026-10-21 for models below 4.7,
+      // which include the default Sonnet and Haiku. The SDK moves this header
+      // into the body's anthropic_version.
+      defaultHeaders: { ...defaultHeaders, 'anthropic-version': 'bedrock-2023-05-31' },
       awsRegion,
       ...(isEnvTruthy(process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH) && {
         skipAuth: true,

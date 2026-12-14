@@ -1,5 +1,6 @@
 import Anthropic, { APIConnectionError } from '@anthropic-ai/sdk'
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { getAnthropicClient } from '../../../services/api/client.js'
 import { getAssistantMessageFromError } from '../../../services/api/errors.js'
 import { formatAPIError } from '../../../services/api/errorUtils.js'
 import { is529Error, withRetry } from '../../../services/api/withRetry.js'
@@ -9,7 +10,12 @@ import { is529Error, withRetry } from '../../../services/api/withRetry.js'
 // auth errors, which rebuild the client (fresh credentials) before retrying;
 // a plain connection error retries on the same client.
 
-const ENV_KEYS = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_BEDROCK'] as const
+const ENV_KEYS = [
+  'ANTHROPIC_API_KEY',
+  'CLAUDE_CODE_USE_VERTEX',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_SKIP_BEDROCK_AUTH',
+] as const
 const original = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
 
 beforeEach(() => {
@@ -158,4 +164,30 @@ describe('errors as the SDK throws them', () => {
     })
     expect(formatAPIError(error)).toBe('Unable to connect to API (ECONNREFUSED)')
   })
+})
+
+// bedrock-sdk once pulled in a second SDK copy, whose errors failed every
+// instanceof check here.
+test('Bedrock sends its own API version and throws errors withRetry recognizes', async () => {
+  process.env.CLAUDE_CODE_USE_BEDROCK = '1'
+  process.env.CLAUDE_CODE_SKIP_BEDROCK_AUTH = '1'
+  const versions: unknown[] = []
+  const errorFrom = async (status: number): Promise<unknown> => {
+    const client = await getAnthropicClient({
+      maxRetries: 0,
+      fetchOverride: async (_url, init) => {
+        versions.push(JSON.parse(String(init?.body)).anthropic_version)
+        return new Response('{"message":"rejected"}', {
+          status,
+          headers: { 'content-type': 'application/json' },
+        })
+      },
+    })
+    return client.messages
+      .create({ model: 'test', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] })
+      .then(() => undefined, (error: unknown) => error)
+  }
+  expect(is529Error(await errorFrom(529))).toBe(true)
+  expect(await clientsBuiltAfterOneFailure(await errorFrom(403))).toBe(2)
+  expect(versions).toEqual(['bedrock-2023-05-31', 'bedrock-2023-05-31'])
 })
