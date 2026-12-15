@@ -1825,10 +1825,11 @@ export function REPL({
     // Suppress interrupt dialogs while user is actively typing
     if (isPromptInputActive) return undefined;
     if (sandboxPermissionRequestQueue[0]) return 'sandbox-permission';
-    if (heldPeerMessages[0]) return 'peer-message';
 
     // Permission/interactive dialogs (show unless blocked by toolJSX)
     const allowDialogsWithAnimation = !toolJSX || toolJSX.shouldContinueAnimation;
+    // A held peer message waits for an open command such as /config, which would otherwise take its keys.
+    if (allowDialogsWithAnimation && heldPeerMessages[0]) return 'peer-message';
     if (allowDialogsWithAnimation && toolUseConfirmQueue[0]) return 'tool-permission';
     if (allowDialogsWithAnimation && promptQueue[0]) return 'prompt';
     // Worker sandbox permission prompts (network access) from swarm workers

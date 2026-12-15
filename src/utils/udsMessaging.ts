@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto'
+import { readFileSync } from 'fs'
 import { chmod, lstat, mkdir, readdir, readFile, unlink, writeFile } from 'fs/promises'
 import { connect, createServer, type Server, type Socket } from 'net'
 import { basename, join } from 'path'
@@ -14,8 +15,8 @@ import { enqueue, hasCommandsInQueue } from './messageQueueManager.js'
 import { formatRelativeTimeAgo } from './format.js'
 import { truncateToWidth } from './truncate.js'
 import { settingsChangeDetector } from './settings/changeDetector.js'
-import { getEnabledSettingSources } from './settings/constants.js'
-import { getSettingsForSource, updateSettingsForSource } from './settings/settings.js'
+import { getEnabledSettingSources, isSettingSourceEnabled, type SettingSource } from './settings/constants.js'
+import { getSettingsFilePathForSource, getSettingsForSource, parseSettingsFile, updateSettingsForSource } from './settings/settings.js'
 
 // Local cross-session messaging, wire-compatible with the peer protocol v1:
 // each session listens on <socketsDir>/<pid>.sock, publishes a token in
@@ -36,7 +37,9 @@ export type Peer = {
   startedAt: number
   updatedAt: number
 }
-export type HoldCause = 'explicit-setting' | 'mode-mismatch' | 'no-mode-asserted'
+export type HoldCause = 'explicit-setting' | 'invalid-setting' | 'mode-mismatch' | 'no-mode-asserted'
+// The cause, with a "hold" setting told apart by the source that sets it.
+type HoldReason = HoldCause | 'repo-setting' | 'managed-setting'
 export type HeldPeerMessage = {
   id: string
   from: string
@@ -47,6 +50,7 @@ export type HeldPeerMessage = {
   envelope: string
   msgId: string
   cause: HoldCause
+  reason: HoldReason
 }
 export type PeerNoteLevel = 'info' | 'warning'
 
@@ -76,8 +80,8 @@ function currentMode(): PeerMode {
   return modeOverride ?? (getSessionBypassPermissionsMode() ? 'bypass' : 'prompting')
 }
 let sendsSinceHumanTurn = 0
-// Sessions that asked us for one idle notice, keyed by their reply address.
-const idleSubscribers = new Map<string, { msgId: string; expires: number }>()
+// Idle notices sessions asked us for, one per request, keyed by the request's msg_id.
+const idleSubscribers = new Map<string, { address: string; expires: number }>()
 // Our own outstanding sends and idle subscriptions, for correlating notices.
 type Outstanding = { name: string; to: string; kind: 'message' | 'idle' }
 const outstanding = new Map<string, Outstanding & { timer: ReturnType<typeof setTimeout> }>()
@@ -88,10 +92,10 @@ function track(msgId: string, entry: Outstanding, ttl = entry.kind === 'idle' ? 
   timer.unref?.()
   outstanding.set(msgId, { ...entry, timer })
 }
-// When this session last finished a turn, while it has not started another.
-let lastTurnEnd: { at: number; detail?: string } | undefined
+// When this session last finished a turn (or started, before its first one), while it has not started another.
+let lastTurnEnd: { at: number; detail?: string } | undefined = { at: Date.now() }
 let alwaysDeliverInSession = false
-const held: (HeldPeerMessage & { timer: ReturnType<typeof setTimeout> | undefined; messageUuid: string })[] = []
+const held: (HeldPeerMessage & { timer: ReturnType<typeof setTimeout>; messageUuid: string })[] = []
 const heldListeners = new Set<() => void>()
 let heldSnapshot: readonly HeldPeerMessage[] = []
 
@@ -185,7 +189,7 @@ export async function startUdsMessaging(path: string, _options: { isExplicit: bo
     process.env.CLAUDE_CODE_MESSAGING_TOKEN = token
     registerCleanup(stopUdsMessaging)
     // "Always deliver" chosen in another session reaches this one through the user's settings.
-    settingsChangeDetector.subscribe(releaseAccepted)
+    settingsChangeDetector.subscribe(applyInboundSetting)
     logForDebugging(`[uds-messaging] Listening: ${path}`)
   } catch (e) {
     logForDebugging(`[uds-messaging] Failed to start: ${errorMessage(e)}`)
@@ -206,8 +210,8 @@ async function stopUdsMessaging(): Promise<void> {
   const subscribers = [...idleSubscribers]
   idleSubscribers.clear()
   const sends = discardHeldPeerMessages()
-  for (const [address, sub] of subscribers) {
-    sends.push(sendControl(address, { action: 'peer_idle_notice', orig_msg_id: sub.msgId, state: 'exited', finished_at: Date.now() }))
+  for (const [msgId, sub] of subscribers) {
+    sends.push(sendControl(sub.address, { action: 'peer_idle_notice', orig_msg_id: msgId, state: 'exited', finished_at: Date.now() }))
   }
   await Promise.all(sends)
   server?.close()
@@ -295,7 +299,7 @@ function handleFrame(frame: Record<string, unknown>): void {
       notifyPeerNote(`A process claiming the address ${from} asked to be told when this session is next idle — it will get one automated status notice; a one-line status detail is included only if that address is registered to the same process in the session registry (a same-user process can register itself).`, 'info')
       // Already idle: the notice goes now.
       if (lastTurnEnd && !hasCommandsInQueue()) sendIdleNotice(from, msgId)
-      else idleSubscribers.set(from, { msgId, expires: Date.now() + IDLE_SUBSCRIPTION_MS })
+      else idleSubscribers.set(msgId, { address: from, expires: Date.now() + IDLE_SUBSCRIPTION_MS })
     })
     return
   }
@@ -305,6 +309,7 @@ function handleFrame(frame: Record<string, unknown>): void {
 function admitMessage(frame: Record<string, unknown>, content: string, match: RegExpExecArray): void {
   const fromMode = match[3] as PeerMode | undefined
   const policy = inboundPolicy(fromMode)
+  const cause = policy === 'accept' || policy === 'refuse' ? 'mode-mismatch' : policy
   const message: HeldPeerMessage = {
     id: randomUUID(),
     from: match[1]!,
@@ -314,7 +319,8 @@ function admitMessage(frame: Record<string, unknown>, content: string, match: Re
     body: match[4]!,
     envelope: content,
     msgId: typeof frame.msg_id === 'string' ? frame.msg_id : randomUUID(),
-    cause: policy === 'accept' || policy === 'refuse' ? 'mode-mismatch' : policy,
+    cause,
+    reason: cause === 'explicit-setting' ? holdSettingSource() : cause,
   }
   if (policy === 'accept') deliver(message)
   else if (policy === 'refuse') void sendStatus(message, 'refused', 'The recipient session does not accept messages from other sessions.')
@@ -324,8 +330,8 @@ function admitMessage(frame: Record<string, unknown>, content: string, match: Re
 function handleNotice(frame: Record<string, unknown>): void {
   if (frame.action === 'peer_message_status' || frame.action === 'peer_idle_notice') {
     const orig = typeof frame.orig_msg_id === 'string' ? outstanding.get(frame.orig_msg_id) : undefined
-    if (!orig) {
-      logForDebugging(`[uds-messaging] ${String(frame.action)} dropped: no outstanding send matches`)
+    if (!orig || frame.from !== orig.to) {
+      logForDebugging(`[uds-messaging] ${String(frame.action)} dropped: no outstanding send to its sender matches`)
       return
     }
     const text = frame.action === 'peer_message_status' ? statusNotice(orig.to, frame) : idleNotice(orig.name, frame)
@@ -374,20 +380,43 @@ function inboundPolicy(fromMode: PeerMode | undefined): 'accept' | 'refuse' | Ho
   const setting = inboundSetting()
   if (setting === 'refuse') return 'refuse'
   if (setting === 'hold') return 'explicit-setting'
+  if (setting === 'invalid') return 'invalid-setting'
   // Paused while this session runs commands without asking.
   if (alwaysDeliverInSession && currentMode() !== 'bypass') return 'accept'
-  const trusted = [getSettingsForSource('userSettings'), getSettingsForSource('policySettings')]
+  const trusted = [isSettingSourceEnabled('userSettings') ? getSettingsForSource('userSettings') : null, getSettingsForSource('policySettings')]
   if (trusted.some(s => s?.crossSessionInbound === 'accept')) return 'accept'
   if (!fromMode) return currentMode() === 'bypass' ? 'no-mode-asserted' : 'accept'
   return fromMode === currentMode() ? 'accept' : 'mode-mismatch'
 }
 
-/** The strictest "refuse" or "hold" any settings source sets, so a repository cannot loosen the user's choice. */
-function inboundSetting(): 'refuse' | 'hold' | undefined {
+/**
+ * The strictest "refuse" or "hold" any settings source sets, so a repository cannot loosen the user's choice.
+ * A file that fails validation is ignored whole, so one that mentions the setting holds rather than letting its choice lapse.
+ */
+function inboundSetting(): 'refuse' | 'hold' | 'invalid' | undefined {
   const values = getEnabledSettingSources().map(source => getSettingsForSource(source)?.crossSessionInbound)
   if (values.includes('refuse')) return 'refuse'
   if (values.includes('hold')) return 'hold'
+  if (getEnabledSettingSources().some(hasInvalidInboundSetting)) return 'invalid'
   return undefined
+}
+
+/** Which source's "hold" to name: managed policy first, then the user's own, else the repository's. */
+function holdSettingSource(): 'explicit-setting' | 'repo-setting' | 'managed-setting' {
+  const holds = (source: SettingSource) => isSettingSourceEnabled(source) && getSettingsForSource(source)?.crossSessionInbound === 'hold'
+  if (holds('policySettings')) return 'managed-setting'
+  if (holds('userSettings') || holds('flagSettings')) return 'explicit-setting'
+  return 'repo-setting'
+}
+
+function hasInvalidInboundSetting(source: SettingSource): boolean {
+  const path = getSettingsFilePathForSource(source)
+  if (!path || parseSettingsFile(path).settings) return false
+  try {
+    return readFileSync(path, 'utf8').includes('crossSessionInbound')
+  } catch {
+    return false
+  }
 }
 
 export function formatPeerMessage(envelope: string, midTurn: boolean): string {
@@ -408,16 +437,33 @@ function deliver(message: HeldPeerMessage): void {
 }
 
 // Why a message was held: the dialog's sentence, then the transcript note's.
-export const HOLD_REASONS: Record<HoldCause, [string, string]> = {
+export const HOLD_REASONS: Record<HoldReason, [string, string]> = {
   'mode-mismatch': [
     'The sending session\'s permission mode class doesn\'t match this session\'s, so it wasn\'t delivered automatically.',
     'The sending session\'s permission mode class doesn\'t match this session\'s. Review it below, or set "crossSessionInbound" to "accept".',
   ],
   'explicit-setting': ['Your "crossSessionInbound" setting is "hold".', 'Your "crossSessionInbound" setting is "hold". Review it below.'],
+  'repo-setting': [
+    'This repository\'s settings set "crossSessionInbound" to "hold" (your own "accept" cannot override a repo tightening).',
+    'This repository\'s settings set "crossSessionInbound" to "hold" (a repo may only tighten, so your own "accept" cannot override it); remove the repo setting or exclude it with --setting-sources.',
+  ],
+  'managed-setting': [
+    'Your organization\'s managed settings set "crossSessionInbound" to "hold".',
+    'Your organization\'s managed settings set "crossSessionInbound" to "hold" (your own "accept" cannot override managed policy); ask your admin to change it.',
+  ],
+  'invalid-setting': [
+    'A settings file has an unrecognized "crossSessionInbound" value (see the settings warning), so messages are held while it is present.',
+    'A settings file has an unrecognized "crossSessionInbound" value (the settings warning names the file); messages are held while it is present. Review it below.',
+  ],
   'no-mode-asserted': [
     'The sender did not attest its permission mode, and this session bypasses permission prompts.',
     'The sender did not attest its permission mode, and this session bypasses permission prompts. Review it below, or set "crossSessionInbound" to "accept".',
   ],
+}
+
+/** Whether "always deliver" would deliver messages held for this cause; a standing setting keeps holding them. */
+export function holdCanDeliver(cause: HoldCause): boolean {
+  return cause !== 'explicit-setting' && cause !== 'invalid-setting'
 }
 
 export function describePeerSender(message: HeldPeerMessage): string {
@@ -434,24 +480,21 @@ function previewOf(body: string): string {
 
 function hold(message: HeldPeerMessage, cause: HoldCause): void {
   const entry = { ...message, messageUuid: randomUUID() }
-  // A session with no one to answer the dialog (print mode) lets it expire.
-  const timer = heldListeners.size
-    ? undefined
-    : setTimeout(() => {
-        if (!removeHeld(message.id)) return
-        void sendStatus(message, 'expired', 'Your held message expired without approval and was not delivered to the recipient\'s Claude session.')
-        noteDropped(entry, 'it waited too long', 'expired')
-      }, HOLD_EXPIRY_MS)
-  timer?.unref?.()
+  const timer = setTimeout(() => {
+    if (!removeHeld(message.id)) return
+    void sendStatus(message, 'expired', 'Your held message expired without approval and was not delivered to the recipient\'s Claude session.')
+    noteDropped(entry, 'it waited too long', 'expired')
+  }, HOLD_EXPIRY_MS)
+  timer.unref?.()
   held.push({ ...entry, timer })
   publishHeld()
   void sendStatus(message, 'held', 'Your message is held for the recipient user\'s approval before it reaches their Claude session (permission-mode parity).')
-  const canDeliver = cause !== 'explicit-setting'
+  const canDeliver = holdCanDeliver(cause)
   if (peerHoldSink) {
     emitHold(entry, { state: 'held', cause, can_deliver: canDeliver, ...(canDeliver && { always_scope: 'mine' }), session_class: currentMode(), verified_pid: message.pid })
     return
   }
-  notifyPeerNote(`Held peer message — from ${describePeerSender(message)}; preview: ${previewOf(message.body)} — not delivered to Claude (${held.length} held). ${HOLD_REASONS[cause][1]}`, 'warning')
+  notifyPeerNote(`Held peer message — from ${describePeerSender(message)}; preview: ${previewOf(message.body)} — not delivered to Claude (${held.length} held). ${HOLD_REASONS[message.reason][1]}`, 'warning')
 }
 
 let peerHoldSink: ((event: Record<string, unknown>) => void) | undefined
@@ -537,14 +580,14 @@ export function isPeerAlwaysDeliverOn(): boolean {
 /** Delivery without review for the rest of this session; turning it on releases what is held. */
 export function setPeerAlwaysDeliver(on: boolean): void {
   alwaysDeliverInSession = on
-  if (on) releaseAllHeld()
+  if (on && !inboundSetting()) releaseAllHeld()
   if (on && currentMode() === 'bypass') notePaused()
 }
 
 /** Delivery without review in every session, through the user's settings. */
 export function setPeerAlwaysDeliverEverywhere(): void {
   updateSettingsForSource('userSettings', { crossSessionInbound: 'accept' })
-  releaseAllHeld()
+  if (!inboundSetting()) releaseAllHeld()
 }
 
 function releaseAllHeld(): void {
@@ -557,8 +600,19 @@ function releaseAllHeld(): void {
   if (released.length) noteReleased(released.length)
 }
 
-/** Delivers the held messages that the current settings would now accept. */
-function releaseAccepted(): void {
+/** Applies a settings change to what is held: "refuse" drops it all, else what is now accepted is delivered. */
+export function applyInboundSetting(): void {
+  if (inboundSetting() === 'refuse') {
+    const dropped = held.splice(0)
+    if (!dropped.length) return
+    publishHeld()
+    for (const message of dropped) {
+      clearTimeout(message.timer)
+      noteDropped(message, 'this session no longer accepts messages from other sessions', 'refused')
+      void sendStatus(message, 'refused', 'The recipient session does not accept messages from other sessions.')
+    }
+    return
+  }
   const accepted = held.filter(m => inboundPolicy(m.fromMode) === 'accept')
   if (!accepted.length) return
   for (const message of accepted) {
@@ -580,9 +634,9 @@ export function notifyPeersIdle(detail: string | undefined): void {
   lastTurnEnd = { at: now, ...(detail?.trim() && { detail: truncateToWidth(detail.trim().split('\n')[0]!, 200) }) }
   const subscribers = [...idleSubscribers]
   idleSubscribers.clear()
-  for (const [address, sub] of subscribers) {
+  for (const [msgId, sub] of subscribers) {
     if (sub.expires < now) continue
-    sendIdleNotice(address, sub.msgId)
+    sendIdleNotice(sub.address, msgId)
   }
 }
 

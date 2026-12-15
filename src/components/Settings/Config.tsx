@@ -37,7 +37,7 @@ import { useIsInsideModal } from '../../context/modalContext.js';
 import { SearchBox } from '../SearchBox.js';
 import { isSupportedTerminal, hasAccessToIDEExtensionDiffFeature } from '../../utils/ide.js';
 import { getInitialSettings, getSettingsForSource, updateSettingsForSource } from '../../utils/settings/settings.js';
-import { isPeerAlwaysDeliverOn, setPeerAlwaysDeliver } from '../../utils/udsMessaging.js';
+import { applyInboundSetting, isPeerAlwaysDeliverOn, setPeerAlwaysDeliver } from '../../utils/udsMessaging.js';
 import { getIsRemoteMode, getUserMsgOptIn, setUserMsgOptIn } from '../../bootstrap/state.js';
 import { isAgentViewDisabled } from '../../utils/background/gate.js';
 import { DEFAULT_OUTPUT_STYLE_NAME } from 'src/constants/outputStyles.js';
@@ -730,6 +730,8 @@ export function Config({
       updateSettingsForSource('userSettings', {
         crossSessionInbound
       });
+      // The change detector skips this session's own write.
+      applyInboundSetting();
       setSettingsData(prev => ({
         ...prev,
         crossSessionInbound

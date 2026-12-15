@@ -2026,9 +2026,6 @@ function runHeadlessStreaming(
       // into a single follow-up turn instead of N separate turns.
       const drainCommandQueue = async () => {
         while (!sessionEnded && (command = dequeue(isMainThread))) {
-          if (command.mode === 'prompt' && command.origin?.kind !== 'peer') {
-            resetPeerSendBudget()
-          }
           if (
             command.mode !== 'prompt' &&
             command.mode !== 'orphaned-permission' &&
@@ -4588,6 +4585,8 @@ function runHeadlessStreaming(
         trackReceivedMessageUuid(message.uuid)
       }
 
+      // Only input from the host starts a new budget for sends to other sessions.
+      if (!message.isSynthetic) resetPeerSendBudget()
       enqueue({
         mode: 'prompt' as const,
         value: message.message.content,

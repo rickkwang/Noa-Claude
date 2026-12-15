@@ -5,7 +5,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { useRegisterKeybindingContext } from '../../keybindings/KeybindingContext.js';
 import { useKeybinding } from '../../keybindings/useKeybinding.js';
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js';
-import { describePeerSender, HOLD_REASONS, type HeldPeerMessage, setPeerAlwaysDeliver, setPeerAlwaysDeliverEverywhere } from '../../utils/udsMessaging.js';
+import { describePeerSender, holdCanDeliver, HOLD_REASONS, type HeldPeerMessage, setPeerAlwaysDeliver, setPeerAlwaysDeliverEverywhere } from '../../utils/udsMessaging.js';
 import { Select } from '../CustomSelect/select.js';
 import { PermissionDialog } from './PermissionDialog.js';
 
@@ -19,8 +19,9 @@ export function PeerMessageHoldDialog({ message, onResolve }: {
   const [view, setView] = useState<'held' | 'always' | 'everywhere'>('held');
   const { columns } = useTerminalSize();
   const alwaysShortcut = useShortcutDisplay('heldMessage:alwaysDeliver', 'HeldMessage', 'ctrl+x a');
-  useRegisterKeybindingContext('HeldMessage', view === 'held');
-  useKeybinding('heldMessage:alwaysDeliver', () => setView('always'), { context: 'HeldMessage', isActive: view === 'held' });
+  const canAlways = holdCanDeliver(message.cause);
+  useRegisterKeybindingContext('HeldMessage', view === 'held' && canAlways);
+  useKeybinding('heldMessage:alwaysDeliver', () => setView('always'), { context: 'HeldMessage', isActive: view === 'held' && canAlways });
   const rule = <Text color="subtle">{'╌'.repeat(Math.max(columns, 1))}</Text>;
   const lines = message.body.split('\n');
 
@@ -56,7 +57,7 @@ export function PeerMessageHoldDialog({ message, onResolve }: {
       <Box flexDirection="column">
         <Box flexDirection="column" paddingX={1} gap={1} marginTop={1}>
           <Text>Another Claude session sent a message: from {describePeerSender(message)}</Text>
-          <Text dimColor>{HOLD_REASONS[message.cause][0]}</Text>
+          <Text dimColor>{HOLD_REASONS[message.reason][0]}</Text>
           <Text dimColor>Message body (this is what will be delivered):</Text>
         </Box>
         {rule}
@@ -65,13 +66,13 @@ export function PeerMessageHoldDialog({ message, onResolve }: {
         </Box>
         {rule}
         <Box flexDirection="column" paddingX={1}>
-          <Text dimColor>Deliver by default: /config → Messages from your other sessions</Text>
+          <Text dimColor>To deliver by default, see /config.</Text>
           <Select key="held" hideIndexes options={[
           { label: 'Deny — drop it and tell the sender it was declined', value: 'no' },
           { label: 'Deliver this message to Claude', value: 'yes' },
         ]} onChange={(value: string) => onResolve(value === 'yes')} onCancel={() => onResolve(false)} />
           <Box marginTop={1}>
-            <Text dimColor>{alwaysShortcut} to always deliver › · esc to cancel</Text>
+            <Text dimColor>{canAlways ? `${alwaysShortcut} to always deliver › · ` : ''}esc to cancel</Text>
           </Box>
         </Box>
       </Box>
