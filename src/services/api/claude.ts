@@ -21,6 +21,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { Stream } from '@anthropic-ai/sdk/streaming.mjs'
+import { isOfficialGeminiChatEndpoint } from './openaiCompatibleHelpers.js'
 import { randomUUID } from 'crypto'
 import {
   getAPIProvider,
@@ -1250,7 +1251,10 @@ async function* queryModelAttempt(
   // Instrumentation: Track message count before normalization
 
   queryCheckpoint('query_message_normalization_start')
-  let messagesForAPI = normalizeMessagesForAPI(messages, filteredTools)
+  let messagesForAPI = normalizeMessagesForAPI(
+    messages, filteredTools,
+    getAPIProvider() === 'openaiCompatible' && isOfficialGeminiChatEndpoint(process.env.OPENAI_BASE_URL),
+  )
   queryCheckpoint('query_message_normalization_end')
 
   // Model-specific post-processing: strip tool-search-specific fields if the

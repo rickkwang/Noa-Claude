@@ -23,6 +23,7 @@ import {
   switchToAnthropicAccount,
   type ProviderProfile,
 } from '../../utils/providerProfile.js';
+import { kimiCodeModelNotice } from '../../utils/model/providerModels.js';
 import { onProviderSwitch } from '../../utils/providerSwitch.js';
 
 // Sentinel row for "stop routing through a profile". Without it the picker only
@@ -271,6 +272,7 @@ function ProviderPicker({
         profile.id === activeProfile?.id ? ' [active]' : ''
       }`,
       value: profile.id,
+      description: profile.type === 'kimi' ? kimiCodeModelNotice(profile.baseUrl, profile.model) : undefined,
     })),
     ...(!oauthAccount && activeProfile
       ? [{ label: 'None (clear the active provider)', value: NO_PROVIDER_VALUE }]

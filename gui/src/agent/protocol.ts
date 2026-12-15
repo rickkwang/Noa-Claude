@@ -80,6 +80,7 @@ export interface ProviderInfo {
   active: boolean
   baseUrl?: string
   model?: string
+  modelNotice?: string
   models?: string[]
   hasKey?: boolean
 }

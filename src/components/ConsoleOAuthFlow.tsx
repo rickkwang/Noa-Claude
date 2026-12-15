@@ -12,8 +12,9 @@ import { OAuthService } from '../services/oauth/index.js';
 import { getOauthAccountInfo, validateForceLoginOrg } from '../utils/auth.js';
 import { isBareMode } from '../utils/envUtils.js';
 import { logError } from '../utils/log.js';
-import { discoverProviderModelNames } from '../utils/model/openaiModelDiscovery.js';
+import { discoverProviderModelCatalog, discoverProviderModelNames } from '../utils/model/openaiModelDiscovery.js';
 import { loginWithChatGPT } from '../services/api/chatgptAuth.js';
+import { kimiCodeModelNotice } from '../utils/model/providerModels.js';
 import { renderModelName } from '../utils/model/model.js';
 import {
   addProviderProfile,
@@ -102,14 +103,6 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o'
 }, {
-  value: 'github',
-  name: 'GitHub Models',
-  description: 'GitHub Models API endpoint',
-  type: 'github',
-  profileName: 'GitHub Models',
-  baseUrl: 'https://models.inference.ai.dev/api',
-  model: 'gpt-4o'
-}, {
   value: 'chatgpt',
   name: 'ChatGPT',
   description: 'ChatGPT plan via Sign in with ChatGPT (no API key)',
@@ -127,11 +120,19 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   model: 'gpt-4o'
 }, {
   value: 'kimi',
-  name: 'Kimi Code',
-  description: 'Kimi For Coding Anthropic-compatible endpoint',
+  name: 'Kimi Code (China)',
+  description: 'Kimi Code subscription for China',
   type: 'kimi',
-  profileName: 'Kimi Code',
+  profileName: 'Kimi Code (China)',
   baseUrl: 'https://api.kimi.com/coding',
+  model: 'kimi-for-coding'
+}, {
+  value: 'kimi-international',
+  name: 'Kimi Code (International)',
+  description: 'Kimi Code subscription outside China',
+  type: 'kimi',
+  profileName: 'Kimi Code (International)',
+  baseUrl: 'https://api.kimi.ai/coding',
   model: 'kimi-for-coding'
 }, {
   value: 'moonshot',
@@ -140,6 +141,14 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   type: 'moonshot',
   profileName: 'Moonshot CN',
   baseUrl: 'https://api.moonshot.cn/v1',
+  model: 'kimi-k2.6'
+}, {
+  value: 'moonshot-international',
+  name: 'Moonshot (International)',
+  description: 'Kimi API platform outside China',
+  type: 'moonshot',
+  profileName: 'Moonshot (International)',
+  baseUrl: 'https://api.moonshot.ai/v1',
   model: 'kimi-k2.6'
 }, {
   value: 'deepseek',
@@ -156,7 +165,7 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   type: 'gemini',
   profileName: 'Google Gemini',
   baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-  model: 'gemini-2.5-pro'
+  model: 'gemini-3.8-flash'
 }, {
   value: 'together',
   name: 'Together AI',
@@ -172,7 +181,7 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   type: 'groq',
   profileName: 'Groq',
   baseUrl: 'https://api.groq.com/openai/v1',
-  model: 'llama-3.3-70b-versatile'
+  model: 'openai/gpt-oss-120b'
 }, {
   value: 'mistral',
   name: 'Mistral',
@@ -183,19 +192,51 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   model: 'mistral-large-latest'
 }, {
   value: 'minimax',
-  name: 'MiniMax',
+  name: 'MiniMax (China)',
   description: 'MiniMax Anthropic-compatible endpoint (China)',
   type: 'minimax',
-  profileName: 'MiniMax',
+  profileName: 'MiniMax (China)',
   baseUrl: 'https://api.minimaxi.com/anthropic',
   model: 'MiniMax-M4'
 }, {
+  value: 'minimax-international',
+  name: 'MiniMax (International)',
+  description: 'MiniMax Anthropic-compatible endpoint outside China',
+  type: 'minimax',
+  profileName: 'MiniMax (International)',
+  baseUrl: 'https://api.minimax.io/anthropic',
+  model: 'MiniMax-M4'
+}, {
   value: 'glm',
-  name: 'Z.AI GLM',
-  description: 'Z.AI GLM Coding Plan (China)',
+  name: 'GLM Coding Plan (BigModel)',
+  description: 'Coding Plan quota for BigModel accounts',
   type: 'glm',
-  profileName: 'Z.AI GLM',
+  profileName: 'GLM Coding Plan (BigModel)',
   baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4',
+  model: 'glm-5.3'
+}, {
+  value: 'glm-coding-international',
+  name: 'GLM Coding Plan (Z.ai)',
+  description: 'Coding Plan quota for international Z.ai accounts',
+  type: 'glm',
+  profileName: 'GLM Coding Plan (Z.ai)',
+  baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+  model: 'glm-5.3-flash'
+}, {
+  value: 'glm-api-china',
+  name: 'GLM API (BigModel)',
+  description: 'General API billed to your BigModel account balance',
+  type: 'glm',
+  profileName: 'GLM API (BigModel)',
+  baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+  model: 'glm-5.3'
+}, {
+  value: 'glm-api-international',
+  name: 'GLM API (Z.ai)',
+  description: 'General API billed to your Z.ai account balance',
+  type: 'glm',
+  profileName: 'GLM API (Z.ai)',
+  baseUrl: 'https://api.z.ai/api/paas/v4',
   model: 'glm-5.3'
 }, {
   value: 'azure-openai',
@@ -203,8 +244,8 @@ const PLATFORM_PRESETS: PlatformPreset[] = [{
   description: 'Azure OpenAI endpoint (model=deployment name)',
   type: 'azure-openai',
   profileName: 'Azure OpenAI',
-  baseUrl: 'https://YOUR-RESOURCE.openai.azure.com/openai/deployments/YOUR-DEPLOYMENT',
-  model: 'YOUR-DEPLOYMENT'
+  baseUrl: 'https://YOUR-RESOURCE.openai.azure.com/openai/v1',
+  model: ''
 }, {
   value: 'openrouter',
   name: 'OpenRouter',
@@ -235,6 +276,7 @@ async function activateProviderPreset(value: string, overrides?: {
   baseUrl?: string;
   model?: string;
   models?: string[];
+  detectedContextWindows?: Record<string, number>;
   apiKey?: string;
 }): Promise<{
   presetName: string;
@@ -261,6 +303,7 @@ async function activateProviderPreset(value: string, overrides?: {
       baseUrl: nextBaseUrl,
       model: nextModel,
       models: nextModels,
+      detectedContextWindows: overrides?.detectedContextWindows,
       apiKey: nextApiKey || undefined
     });
     profileId = existing.id;
@@ -271,6 +314,7 @@ async function activateProviderPreset(value: string, overrides?: {
       baseUrl: nextBaseUrl,
       model: nextModel,
       models: nextModels,
+      detectedContextWindows: overrides?.detectedContextWindows,
       apiKey: nextApiKey || undefined
     });
     profileId = created.id;
@@ -327,6 +371,7 @@ function ProviderSetupWizard({
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [detectedContextWindows, setDetectedContextWindows] = useState<Record<string, number>>();
   const [discoveryStatus, setDiscoveryStatus] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
   const [cursorOffset, setCursorOffset] = useState(0);
@@ -391,6 +436,7 @@ function ProviderSetupWizard({
     setModel(preset.model);
     setApiKey('');
     setDiscoveredModels([]);
+    setDetectedContextWindows(undefined);
     setDiscoveryStatus(null);
     setInputValue(preset.profileName);
     setFormError(null);
@@ -456,6 +502,7 @@ function ProviderSetupWizard({
       baseUrl,
       model: nextModel,
       models: discoveredModels,
+      detectedContextWindows,
       apiKey: (nextApiKey ?? apiKey) || undefined
     }).then(result => {
       // Under --bare the apply above is a no-op by design — the profile is
@@ -472,14 +519,23 @@ function ProviderSetupWizard({
   };
   const discoverModelsAndContinue = (nextApiKey?: string) => {
     if (!selectedPreset) return;
+    setDetectedContextWindows(undefined);
+    if (selectedPreset.type === 'azure-openai') {
+      setDiscoveryStatus(null);
+      setDiscoveredModels([]);
+      setInputValue(model);
+      setStep('model');
+      return;
+    }
     setSaving(true);
     setDiscoveryStatus('Fetching available models…');
     setDiscoveredModels([]);
-    void discoverProviderModelNames({
+    void discoverProviderModelCatalog({
       type: selectedPreset.type,
       baseUrl,
       apiKey: nextApiKey
-    }).then(names => {
+    }).then(({ names, detectedContextWindows }) => {
+      setDetectedContextWindows(detectedContextWindows);
       if (names.length > 0) {
         setDiscoveredModels(names);
         setDiscoveryStatus(null);
@@ -519,6 +575,10 @@ function ProviderSetupWizard({
         setFormError('Base URL must be a valid http(s) address.');
         return;
       }
+      if (selectedPreset.type === 'azure-openai' && /your-resource/i.test(next)) {
+        setFormError('Replace YOUR-RESOURCE with your Azure resource name.');
+        return;
+      }
       setFormError(null);
       setBaseUrl(next);
       setInputValue(apiKey);
@@ -543,17 +603,24 @@ function ProviderSetupWizard({
     if (step === 'model') {
       const next = value || model || selectedPreset.model;
       if (!next) {
-        setFormError('Model is required.');
+        setFormError(selectedPreset.type === 'azure-openai' ? 'Azure deployment name is required.' : 'Model is required.');
         return;
       }
       activateSelectedProvider(next);
     }
   };
+  const azureDeploymentStep = selectedPreset?.type === 'azure-openai' && step === 'model';
+  const kimiNotice = selectedPreset?.type === 'kimi' && step === 'model'
+    ? kimiCodeModelNotice(baseUrl, inputValue || model)
+    : undefined;
   const modelOptions = [
-    ...discoveredModels.map(name => ({
-      label: <Text>{renderModelName(name)}</Text>,
-      value: name
-    })),
+    ...discoveredModels.map(name => {
+      const notice = selectedPreset?.type === 'kimi' ? kimiCodeModelNotice(baseUrl, name) : undefined;
+      return {
+        label: <Text>{renderModelName(name)}{notice ? <Text color="warning"> · {notice}</Text> : null}</Text>,
+        value: name
+      };
+    }),
     {
       label: <Text dimColor>Enter manually</Text>,
       value: '__manual__'
@@ -611,15 +678,16 @@ function ProviderSetupWizard({
           </Box>
         </Box> : <Box flexDirection="column" gap={1}>
           <Text color="remember" bold={true}>Create provider profile</Text>
-          <Text dimColor={true}>{PROVIDER_FORM_STEPS.find(_ => _.key === step)?.helpText ?? ''}</Text>
+          <Text dimColor={true}>{azureDeploymentStep ? 'Enter the deployment name from Azure, not the underlying model ID.' : PROVIDER_FORM_STEPS.find(_ => _.key === step)?.helpText ?? ''}</Text>
           <Text dimColor={true}>Provider type: {selectedPreset?.type === 'anthropic' || selectedPreset?.type === 'kimi' || selectedPreset?.type === 'minimax' ? 'Anthropic-compatible API' : 'OpenAI-compatible API'}</Text>
-          <Text dimColor={true}>Step {step === 'name' ? '1' : step === 'baseUrl' ? '2' : step === 'apiKey' ? '3' : '4'} of 4: {PROVIDER_FORM_STEPS.find(_ => _.key === step)?.label ?? ''}</Text>
+          <Text dimColor={true}>Step {step === 'name' ? '1' : step === 'baseUrl' ? '2' : step === 'apiKey' ? '3' : '4'} of 4: {azureDeploymentStep ? 'Deployment name' : PROVIDER_FORM_STEPS.find(_ => _.key === step)?.label ?? ''}</Text>
           <Box>
             <Text>&gt; </Text>
-            <TextInput value={inputValue} onChange={setInputValue} onSubmit={submitStep} onExit={handleStepBack} focus={true} showCursor={true} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} columns={inputColumns} placeholder={PROVIDER_FORM_STEPS.find(_ => _.key === step)?.placeholder} mask={step === 'apiKey' ? '*' : undefined} />
+            <TextInput value={inputValue} onChange={setInputValue} onSubmit={submitStep} onExit={handleStepBack} focus={true} showCursor={true} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} columns={inputColumns} placeholder={azureDeploymentStep ? 'e.g. my-production-deployment' : PROVIDER_FORM_STEPS.find(_ => _.key === step)?.placeholder} mask={step === 'apiKey' ? '*' : undefined} />
           </Box>
           {formError ? <Text color="error">{formError}</Text> : null}
           {discoveryStatus ? <Text dimColor={true}>{discoveryStatus}</Text> : null}
+          {kimiNotice ? <Text color="warning">{kimiNotice}</Text> : null}
           <Text dimColor={true}>Press Enter to continue. Press Esc to go back.</Text>
         </Box>}
       {saving && <Box>

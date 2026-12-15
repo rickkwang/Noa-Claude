@@ -78,6 +78,7 @@ import {
   type HookPermissionDecisionAttachment,
   memoryHeader,
 } from './attachments.js'
+import type { GeminiToolThoughtSignature } from '../services/api/openaiCompatibleHelpers.js'
 import { quote } from './bash/shellQuote.js'
 import { formatNumber, formatTokens } from './format.js'
 import { getPewterLedgerVariant } from './planModeV2.js'
@@ -2076,6 +2077,7 @@ export function getPdfSourceDigest(block: unknown): string | undefined {
 export function normalizeMessagesForAPI(
   messages: Message[],
   tools: Tools = [],
+  preserveGeminiToolSignatures = false,
 ): (UserMessage | AssistantMessage)[] {
   // Build set of available tool names and O(1) lookup map (including aliases)
   const availableToolNames = new Set<string>()
@@ -2340,9 +2342,12 @@ export function normalizeMessagesForAPI(
             const block = origContent[bi]!
             if (block.type === 'tool_use') {
               const hasOriginalInput = 'originalInput' in block
-              const { originalInput, ...apiBlock } = block as BetaToolUseBlock & {
+              const { originalInput, geminiToolThoughtSignature, ...apiBlock } = block as BetaToolUseBlock & {
                 originalInput?: BetaToolUseBlock['input']
+                geminiToolThoughtSignature?: GeminiToolThoughtSignature
               }
+              const geminiMetadata = preserveGeminiToolSignatures && geminiToolThoughtSignature
+                ? { geminiToolThoughtSignature } : {}
               const tool = toolByName.get(block.name)
               const normalizedInput = hasOriginalInput
                 ? originalInput
@@ -2357,6 +2362,7 @@ export function normalizeMessagesForAPI(
               if (toolSearchEnabled) {
                 if (
                   !hasOriginalInput &&
+                  (preserveGeminiToolSignatures || geminiToolThoughtSignature === undefined) &&
                   canonicalName === block.name &&
                   normalizedInput === block.input
                 ) {
@@ -2365,6 +2371,7 @@ export function normalizeMessagesForAPI(
                   contentChanged = true
                   mappedContent[bi] = {
                     ...apiBlock,
+                    ...geminiMetadata,
                     name: canonicalName,
                     input: normalizedInput,
                   }
@@ -2385,6 +2392,7 @@ export function normalizeMessagesForAPI(
                   mappedContent[bi] = {
                     type: 'tool_use' as const,
                     id: block.id,
+                    ...geminiMetadata,
                     name: canonicalName,
                     input: normalizedInput,
                   }

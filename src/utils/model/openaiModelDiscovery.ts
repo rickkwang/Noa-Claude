@@ -1,8 +1,9 @@
 import axios from 'axios'
 import { logForDebugging } from '../debug.js'
 import { DISCOVERED_MODEL_DESCRIPTION, type ModelOption } from './modelOptions.js'
-import { getOpenAIModelDiscoveryBaseUrl, getOpenAIModelDiscoveryScope } from './providerModels.js'
+import { getOpenAIModelDiscoveryBaseUrl, getOpenAIModelDiscoveryScope, isKimiCodeEndpoint } from './providerModels.js'
 import { getAPIProvider } from './providers.js'
+import { azureOpenAIEndpoint } from '../../services/api/openaiCompatibleHelpers.js'
 import type { ProviderType } from '../providerProfile.js'
 
 const DISCOVERY_TIMEOUT_MS = 5000
@@ -12,6 +13,7 @@ type OpenAIModelsResponse = {
     id?: string | null
     context_length?: number
     max_input_tokens?: number
+    limit?: { context?: unknown }
   }>
   // Sign in with ChatGPT lists the account's models here instead.
   models?: Array<{
@@ -52,48 +54,10 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, '')
 }
 
-function isAzureOpenAIBaseUrl(baseUrl: string): boolean {
-  try {
-    const hostname = new URL(baseUrl).hostname.toLowerCase()
-    return (
-      hostname.endsWith('.openai.azure.com') ||
-      hostname.endsWith('.cognitiveservices.azure.com')
-    )
-  } catch {
-    return false
-  }
-}
-
 function getModelListUrls(baseUrl: string): string[] {
-  if (isAzureOpenAIBaseUrl(baseUrl)) {
-    // Azure OpenAI uses a different endpoint structure for model discovery.
-    // Standard OpenAI /v1/models is not available on deployment-scoped URLs.
-    return []
-  }
-
-  const primary = baseUrl.endsWith('/v1')
-    ? `${baseUrl}/models`
-    : `${baseUrl}/v1/models`
+  const primary = baseUrl.endsWith('/v1') ? `${baseUrl}/models` : `${baseUrl}/v1/models`
   const secondary = `${baseUrl}/models`
-
-  const apiVersion = readTrimmedEnv('OPENAI_API_VERSION')
-  const addApiVersion =
-    apiVersion && isAzureOpenAIBaseUrl(baseUrl)
-      ? (url: string): string => {
-          try {
-            const parsed = new URL(url)
-            parsed.searchParams.set('api-version', apiVersion)
-            return parsed.toString()
-          } catch {
-            return url
-          }
-        }
-      : (url: string): string => url
-
-  if (primary === secondary) {
-    return [addApiVersion(primary)]
-  }
-  return [addApiVersion(primary), addApiVersion(secondary)]
+  return primary === secondary ? [primary] : [primary, secondary]
 }
 
 async function getChatGPTAuthHeaders(): Promise<Record<string, string>> {
@@ -104,18 +68,9 @@ async function getChatGPTAuthHeaders(): Promise<Record<string, string>> {
 }
 
 function getOpenAIAuthHeaders(
-  baseUrl: string,
   apiKey = readTrimmedEnv('OPENAI_API_KEY'),
 ): Record<string, string> {
-  if (!apiKey) return {}
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${apiKey}`,
-  }
-  if (isAzureOpenAIBaseUrl(baseUrl)) {
-    headers['api-key'] = apiKey
-  }
-  return headers
+  return apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
 }
 
 function getAnthropicModelListUrls(baseUrl: string): string[] {
@@ -292,11 +247,13 @@ export async function discoverOpenAICompatibleCatalog(): Promise<
   }
 
   const baseUrl = getOpenAIModelDiscoveryBaseUrl()
+  // Azure's data-plane catalogue lists base models, not the user's deployments.
+  if (azureOpenAIEndpoint(baseUrl)) return { options: [] }
   const scope = getOpenAIModelDiscoveryScope(baseUrl)
   const headers =
     process.env.NOA_CLAUDE_OPENAI_AUTH === 'chatgpt'
       ? await getChatGPTAuthHeaders()
-      : getOpenAIAuthHeaders(baseUrl)
+      : getOpenAIAuthHeaders()
   const catalog = await fetchOpenAIModels(getModelListUrls(baseUrl), headers)
   let names = catalog.names
   if (names.length === 0) {
@@ -318,12 +275,53 @@ export async function discoverOpenAICompatibleCatalog(): Promise<
   }
 }
 
+export async function discoverProviderModelCatalog(
+  request: ProviderModelDiscoveryRequest,
+): Promise<{ names: string[]; detectedContextWindows?: Record<string, number> }> {
+  if (request.type !== 'kimi' || !isKimiCodeEndpoint(request.baseUrl)) {
+    return { names: await discoverProviderModelNames(request) }
+  }
+  const { apiKey, baseUrl } = request
+  if (!apiKey) return { names: ['kimi-for-coding'] }
+
+  for (const url of getAnthropicModelListUrls(baseUrl)) {
+    try {
+      const response = await axios.get<OpenAIModelsResponse>(url, {
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+        timeout: DISCOVERY_TIMEOUT_MS,
+        maxRedirects: 0,
+      })
+      const entries = response.data?.data
+      if (!Array.isArray(entries)) continue
+      const names = uniqueModelNames(entries.flatMap(model =>
+        typeof model?.id === 'string' ? [normalizeKimiCodeModelName(model.id)] : [],
+      ))
+      if (!names.length) continue
+      const detectedContextWindows: Record<string, number> = {}
+      for (const model of entries) {
+        const id = typeof model?.id === 'string' ? model.id.trim().toLowerCase() : ''
+        if (id !== 'k3.1-pro' && id !== 'k3.1-pro-highspeed') continue
+        const context = model.limit?.context
+        // Ignore unexpected values rather than overestimating the account limit.
+        if (context === 262_144 || context === 1_048_576) {
+          detectedContextWindows[id] = Math.min(detectedContextWindows[id] ?? context, context)
+        }
+      }
+      return { names, detectedContextWindows }
+    } catch {
+      // If discovery is unavailable, leave cached account limits intact.
+    }
+  }
+  return { names: ['kimi-for-coding'] }
+}
+
 export async function discoverProviderModelNames({
   type,
   baseUrl,
   apiKey,
 }: ProviderModelDiscoveryRequest): Promise<string[]> {
   const normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+  if (type === 'azure-openai' || azureOpenAIEndpoint(normalizedBaseUrl)) return []
   switch (type) {
     case 'anthropic':
     case 'minimax':
@@ -362,14 +360,13 @@ export async function discoverProviderModelNames({
     case 'glm':
     case 'together':
     case 'groq':
-    case 'azure-openai':
     case 'openrouter':
     case 'lmstudio':
     case 'mimo': {
       const headers =
         type === 'gemini' && apiKey
           ? { 'x-goog-api-key': apiKey }
-          : getOpenAIAuthHeaders(normalizedBaseUrl, apiKey)
+          : getOpenAIAuthHeaders(apiKey ?? '')
       let { names } = await fetchOpenAIModels(
         getModelListUrls(normalizedBaseUrl),
         headers,

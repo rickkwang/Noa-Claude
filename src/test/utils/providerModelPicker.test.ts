@@ -11,6 +11,7 @@ import {
   PROVIDER_MODELS_ENV_KEY,
   getActiveProviderContextWindow,
   getActiveProviderModelNames,
+  kimiCodeModelNotice,
   serializeProviderContextWindows,
   serializeProviderList,
 } from '../../utils/model/providerModels.js'
@@ -61,6 +62,69 @@ describe('provider profile model catalogue', () => {
     // The single default still pins the tier aliases — subagent lookups depend
     // on it resolving to something the endpoint serves.
     expect(env.ANTHROPIC_MODEL).toBe('kimi-for-coding')
+  })
+
+  test('Gemini Flash advertises its real limits and supported effort levels', async () => {
+    Object.assign(process.env, buildProviderEnv(profile({
+      type: 'gemini',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+      model: 'gemini-3.8-flash',
+    })))
+    const { getSupportedEffortLevelsForModel } = await import('../../utils/effort.js')
+    const { getModelMaxOutputTokens } = await import('../../utils/context.js')
+    expect(getSupportedEffortLevelsForModel('gemini-3.8-flash')).toEqual(['low', 'medium', 'high'])
+    expect(getActiveProviderContextWindow('gemini-3.8-flash')).toBe(1_048_576)
+    expect(getModelMaxOutputTokens('gemini-3.8-flash').upperLimit).toBe(65_536)
+  })
+
+  test('only documented always-thinking Kimi and MiniMax models are locked in both regions', async () => {
+    const { modelThinkingCannotBeDisabled } = await import('../../utils/thinking.js')
+    for (const baseUrl of ['https://api.minimax.io/anthropic', 'https://api.minimaxi.com/anthropic']) {
+      Object.assign(process.env, buildProviderEnv(profile({ type: 'minimax', baseUrl, model: 'MiniMax-M4' })))
+      expect(modelThinkingCannotBeDisabled('MiniMax-M4')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('MiniMax-M4[1m]')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('MiniMax-M4-Highspeed')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('MiniMax-M3.1-Flash')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('MiniMax-M3')).toBe(false)
+    }
+    for (const baseUrl of ['https://api.kimi.com/coding', 'https://api.kimi.ai/coding']) {
+      Object.assign(process.env, buildProviderEnv(profile({ type: 'kimi', baseUrl, model: 'k3.1-pro' })))
+      expect(modelThinkingCannotBeDisabled('k3.1-pro[1m]')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('k3.1-pro-highspeed')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('kimi-for-coding')).toBe(false)
+      expect(modelThinkingCannotBeDisabled('MiniMax-M4')).toBe(false)
+    }
+  })
+
+  test('Kimi notice is limited to the two retired IDs and flips at the official deadline', () => {
+    const before = Date.parse('2026-12-18T11:59:59Z')
+    const after = Date.parse('2026-12-18T12:00:00Z')
+    expect(kimiCodeModelNotice('https://api.kimi.com/coding', 'k3[1m]', before)).toMatch(/^Retires/)
+    expect(kimiCodeModelNotice('https://api.kimi.ai/coding/v1/', 'k3-256k', after)).toMatch(/^Retired/)
+    expect(kimiCodeModelNotice('https://api.kimi.ai/coding', 'kimi-for-coding', after)).toBeUndefined()
+    expect(kimiCodeModelNotice('https://gateway.example.test/v1', 'k3', before)).toBeUndefined()
+  })
+
+  test('Azure picker exposes a configured deployment instead of Claude or discovered base models', () => {
+    clearProviderFlags()
+    delete process.env[PROVIDER_MODELS_ENV_KEY]
+    Object.assign(process.env, buildProviderEnv(profile({
+      type: 'azure-openai', baseUrl: 'https://example.openai.azure.com/openai/v1', model: 'team-production',
+    })))
+    const options = getModelOptions()
+    expect(options.find(option => option.value === null)?.description).toBe('team-production · Provider default')
+    expect(options.every(option => option.value === null || option.value === 'team-production')).toBe(true)
+  })
+
+  test('known OpenAI Key models receive effort defaults only on the official endpoint', () => {
+    for (const baseUrl of ['https://api.openai.com/v1', 'https://third-party.example/v1']) {
+      const env = buildProviderEnv(profile({ type: 'openai', baseUrl, model: 'gpt-6.3-astra' }))
+      if (baseUrl.includes('api.openai.com')) {
+        expect(env[PROVIDER_EFFORT_LEVELS_ENV_KEY]).toContain('gpt-6.3-astra=low:medium:high:xhigh:max')
+      } else {
+        expect(env[PROVIDER_EFFORT_LEVELS_ENV_KEY]).toBeUndefined()
+      }
+    }
   })
 
   test('a deepseek profile declares the ladder its models document', () => {
@@ -394,14 +458,21 @@ describe('context window for provider profile models', () => {
     process.env = { ...SAVED }
   })
 
-  test('k3 reports the 1M window its endpoint documents, not the 200k default', async () => {
+  test('K3.1 Pro defaults to 256K and uses the discovered limit unless explicitly overridden', async () => {
     applyKimiEnv()
     const { getContextWindowForModel } = await import('../../utils/context.js')
 
-    expect(getContextWindowForModel('k3')).toBe(1_048_576)
+    expect(getContextWindowForModel('k3')).toBe(262_144)
+    expect(getContextWindowForModel('k3.1-pro')).toBe(262_144)
+    applyKimiEnv({ detectedContextWindows: { 'k3.1-pro': 1_048_576 } })
+    expect(getContextWindowForModel('k3.1-pro')).toBe(1_048_576)
+    applyKimiEnv({ detectedContextWindows: { 'k3.1-pro': 1_048_576 }, contextWindows: { 'k3.1-pro': 262_144 } })
+    expect(getContextWindowForModel('k3.1-pro')).toBe(262_144)
+    expect(getContextWindowForModel('k3.1-pro-highspeed')).toBe(1_048_576)
+    expect(getContextWindowForModel('k3.1-pro[1m]')).toBe(1_000_000)
   })
 
-  test('the 256k models report 256k, not k3 window and not the 200k default', async () => {
+  test('the 256k models report 256k, rather than the generic 200K default', async () => {
     applyKimiEnv()
     const { getContextWindowForModel } = await import('../../utils/context.js')
 
@@ -429,7 +500,7 @@ describe('context window for provider profile models', () => {
     const { getContextWindowForModel } = await import('../../utils/context.js')
 
     expect(getContextWindowForModel('k3-256k')).toBe(131_072)
-    expect(getContextWindowForModel('k3')).toBe(1_048_576)
+    expect(getContextWindowForModel('k3')).toBe(262_144)
   })
 
   test('CLAUDE_CODE_DISABLE_1M_CONTEXT still caps a declared window', async () => {

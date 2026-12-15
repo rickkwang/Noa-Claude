@@ -299,3 +299,27 @@ export function getActiveProviderMaxOutputTokens(
   }
   return { default: Math.min(defaultTokens, upperLimit), upperLimit }
 }
+
+const KIMI_K3_RETIREMENT_MS = Date.parse('2026-12-18T12:00:00Z')
+
+export function isKimiCodeEndpoint(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false
+  try {
+    const url = new URL(baseUrl)
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      !url.search && !url.hash && ['api.kimi.com', 'api.kimi.ai'].includes(url.hostname) &&
+      /^\/coding(?:\/v1)?\/?$/.test(url.pathname)
+  } catch {
+    return false
+  }
+}
+
+export function kimiCodeModelNotice(
+  baseUrl: string | undefined,
+  model: string | undefined,
+  now = Date.now(),
+): string | undefined {
+  if (!isKimiCodeEndpoint(baseUrl) || !model || !/^k3(?:-256k)?(?:\[1m\])?$/i.test(model.trim())) return
+  const status = now < KIMI_K3_RETIREMENT_MS ? 'Retires' : 'Retired'
+  return `${status} Dec 18, 12:00 UTC. Switch to K3.1 Pro or another available model.`
+}

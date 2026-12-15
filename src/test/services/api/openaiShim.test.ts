@@ -3,19 +3,25 @@ import { APIUserAbortError } from '@anthropic-ai/sdk'
 import { getAttributionHeader } from '../../../constants/system.js'
 import { getAnthropicClient } from '../../../services/api/client.js'
 import { createOpenAIShimClient } from '../../../services/api/openaiShim.js'
+import {
+  createAssistantMessage, createUserMessage, normalizeMessagesForAPI,
+} from '../../../utils/messages.js'
+import { buildCompactSummaryMessages } from '../../../services/compact/compact.js'
 import { PROVIDER_EFFORT_LEVELS_ENV_KEY } from '../../../utils/model/providerModels.js'
 
 type CapturedRequest = {
   url: string
   body: Record<string, unknown>
+  headers?: Headers
 }
 
-function captureClient() {
+function captureClient(baseURL = 'https://api.example.test/v1') {
   const captured: CapturedRequest[] = []
   const fetchOverride = (async (url: string, init: RequestInit) => {
     captured.push({
       url: typeof url === 'string' ? url : String(url),
       body: JSON.parse(String(init.body ?? '{}')),
+      headers: new Headers(init.headers),
     })
     // Minimal non-streaming OpenAI response shape.
     return new Response(
@@ -36,7 +42,7 @@ function captureClient() {
 
   const client = createOpenAIShimClient({
     apiKey: 'test-key',
-    baseURL: 'https://api.example.test/v1',
+    baseURL,
     defaultHeaders: {},
     timeoutMs: 1000,
     fetchOverride,
@@ -843,6 +849,120 @@ describe('openaiShim reasoning_content translation', () => {
   })
 })
 
+describe('provider-specific wire contracts', () => {
+  test('DeepSeek replays same-host plain-turn reasoning on tool-enabled requests only', async () => {
+    const { client, captured } = captureClient('https://api.deepseek.com/v1')
+    const messages = [
+      { role: 'user', content: 'Earlier question' },
+      { role: 'assistant', content: [
+        { type: 'thinking', thinking: 'real chain', signature: 'openai-chat-reasoning:api.deepseek.com' },
+        { type: 'thinking', thinking: 'wrong endpoint', signature: 'openai-chat-reasoning:api.example.test' },
+        { type: 'text', text: 'Earlier answer' },
+      ] },
+      { role: 'user', content: 'Now use a tool' },
+    ]
+    const model = 'deepseek-flash'
+    await client.messages.create({ model, messages })
+    await client.messages.create({ model, messages, tools: [{ name: 'Read', input_schema: { type: 'object' } }] })
+    const prior = (request: CapturedRequest) => (request.body.messages as Array<Record<string, unknown>>)[1]
+    expect(prior(captured[0]!)?.reasoning_content).toBeUndefined()
+    expect(prior(captured[1]!)?.reasoning_content).toBe('real chain')
+  })
+
+  test('Gemini round-trips late streamed tool signatures after transcript normalization without leaking them to another endpoint', async () => {
+    const base = 'https://generativelanguage.googleapis.com/v1beta/openai'
+    const extra = { google: { thought_signature: 'opaque-fixture-signature' } }
+    const input = { path: 'fixture.txt' }
+    const chunks = [
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'gemini_call', function: { name: 'Read' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, extra_content: extra, function: { arguments: JSON.stringify(input) } }] } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ]
+    const client = createOpenAIShimClient({
+      apiKey: 'test-key', baseURL: base, defaultHeaders: {}, timeoutMs: 1000,
+      fetchOverride: (async () => new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
+        headers: { 'content-type': 'text/event-stream' },
+      })) as typeof fetch,
+    })
+    const stream = await client.messages.create({ model: 'gemini-3.8-flash', stream: true, messages: [{ role: 'user', content: 'Read it' }] })
+    const events = await collectStream(stream as AsyncIterable<Record<string, unknown>>)
+    const start = events.find(e => e.type === 'content_block_start')?.content_block as Record<string, unknown>
+    expect(start).toMatchObject({
+      type: 'tool_use', id: 'gemini_call',
+      geminiToolThoughtSignature: { value: extra.google.thought_signature, placement: 'call' },
+    })
+    expect(events.find(e => e.type === 'message_delta')?.delta).toMatchObject({ stop_reason: 'tool_use' })
+    const history = [
+      createUserMessage({ content: 'Read it' }),
+      createAssistantMessage({ content: [{ ...start, input }] as never }),
+      createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'gemini_call', content: 'file contents' }] }),
+    ]
+    const { client: replayClient, captured } = captureClient(base)
+    await replayClient.messages.create({ model: 'gemini-3.8-flash', messages: normalizeMessagesForAPI(history, [], true) as never })
+    expect(captured[0]?.body.messages).toMatchObject([
+      { role: 'user' }, { role: 'assistant', tool_calls: [{ id: 'gemini_call', extra_content: extra, function: { arguments: JSON.stringify(input) } }] },
+      { role: 'tool', tool_call_id: 'gemini_call' },
+    ])
+    expect(JSON.stringify(normalizeMessagesForAPI(history))).not.toContain(extra.google.thought_signature)
+    const prev = { USE: process.env.CLAUDE_CODE_USE_OPENAI, BASE: process.env.OPENAI_BASE_URL }
+    try {
+      process.env.CLAUDE_CODE_USE_OPENAI = '1'
+      process.env.OPENAI_BASE_URL = base
+      const compact = buildCompactSummaryMessages(history, createUserMessage({ content: 'Summarize' }), [])
+      expect(JSON.stringify(compact)).toContain(extra.google.thought_signature)
+    } finally {
+      if (prev.USE === undefined) delete process.env.CLAUDE_CODE_USE_OPENAI
+      else process.env.CLAUDE_CODE_USE_OPENAI = prev.USE
+      if (prev.BASE === undefined) delete process.env.OPENAI_BASE_URL
+      else process.env.OPENAI_BASE_URL = prev.BASE
+    }
+  })
+
+  test('Gemini also preserves a non-streaming signature nested in a function call', async () => {
+    const base = 'https://generativelanguage.googleapis.com/v1beta/openai'
+    const metadata = { google: { thought_signature: 'non-streaming-fixture' } }
+    const source = createOpenAIShimClient({
+      apiKey: 'test-key', baseURL: base, defaultHeaders: {}, timeoutMs: 1000,
+      fetchOverride: (async () => Response.json({
+        choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [
+          { id: 'call_raw', function: { name: 'Read', arguments: '{}', extra_content: metadata } },
+        ] } }],
+      })) as unknown as typeof fetch,
+    })
+    const message = await source.messages.create({ model: 'gemini-3.8-flash', messages: [{ role: 'user', content: 'read' }] })
+    const { client, captured } = captureClient(base)
+    await client.messages.create({ model: 'gemini-3.8-flash', messages: [message as never] })
+    expect(captured[0]?.body.messages).toMatchObject([
+      { role: 'assistant', tool_calls: [{ id: 'call_raw', function: { extra_content: metadata } }] },
+    ])
+  })
+
+  test('Azure v1 sends deployment name, api-key auth, and modern token field without legacy version', async () => {
+    const { client, captured } = captureClient('https://example.openai.azure.com/openai/v1')
+    await client.messages.create({ model: 'my-deployment', max_tokens: 42, messages: [{ role: 'user', content: 'hi' }] })
+    expect(captured[0]?.url).toBe('https://example.openai.azure.com/openai/v1/chat/completions')
+    expect(captured[0]?.headers?.get('api-key')).toBe('test-key')
+    expect(captured[0]?.headers?.get('authorization')).toBeNull()
+    expect(captured[0]?.body).toMatchObject({ model: 'my-deployment', max_completion_tokens: 42 })
+    expect(captured[0]?.body.max_tokens).toBeUndefined()
+  })
+
+  test('Azure legacy preserves an explicitly configured API version after appending the route', async () => {
+    const { client, captured } = captureClient('https://example.openai.azure.com/openai/deployments/legacy?api-version=2024-06-01')
+    await client.messages.create({ model: 'legacy', messages: [{ role: 'user', content: 'hi' }] })
+    expect(captured[0]?.url).toBe('https://example.openai.azure.com/openai/deployments/legacy/chat/completions?api-version=2024-06-01')
+  })
+
+  test('official OpenAI reasoning models use the modern token field without changing generic gateways', async () => {
+    for (const base of ['https://api.openai.com/v1', 'https://api.example.test/v1']) {
+      const { client, captured } = captureClient(base)
+      await client.messages.create({ model: 'o3', max_tokens: 42, messages: [{ role: 'user', content: 'hi' }] })
+      const body = captured[0]!.body
+      expect(base.includes('api.openai.com') ? body.max_completion_tokens : body.max_tokens).toBe(42)
+    }
+  })
+})
+
 describe('openaiShim SSE frame handling', () => {
   test('spaceless data: frames are parsed (SSE spec makes the space optional)', async () => {
     const fetchOverride = (async () => {
@@ -1073,7 +1193,12 @@ describe('openaiShim billing header and client header isolation', () => {
       ],
       messages: [{ role: 'user', content: 'hi' }],
     })
-    expect(responsesCaptured[0]?.body.instructions).toBe('Follow repo conventions.')
+    expect(responsesCaptured[0]?.body.instructions).toBeUndefined()
+    expect((responsesCaptured[0]?.body.input as unknown[])?.[0]).toEqual({
+      type: 'message',
+      role: 'developer',
+      content: [{ type: 'input_text', text: 'Follow repo conventions.' }],
+    })
   })
 
   test('omits attribution header and CC client headers when CLAUDE_CODE_USE_OPENAI is set', async () => {

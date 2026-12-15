@@ -11,8 +11,12 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getSessionId } from '../../bootstrap/state.js'
 import { getActiveProviderEffortLevels } from '../../utils/model/providerModels.js'
 import {
+  azureOpenAIEndpoint,
+  azureOpenAIRequestUrl,
   chatReasoningSignature,
   classifyOpenAICompatibleError,
+  isOfficialGeminiChatEndpoint,
+  type GeminiToolThoughtSignature,
   resolveMaxTokensParam,
 } from './openaiCompatibleHelpers.js';
 import {
@@ -22,14 +26,21 @@ import {
   responsesStreamToAnthropic,
 } from './openaiResponses.js'
 
+type OpenAIContentPart = { type: string; text?: string; image_url?: { url: string } }
+
+type GoogleExtraContent = { google?: { thought_signature?: string } }
+
+type OpenAIToolCall = {
+  id: string
+  type: 'function'
+  extra_content?: GoogleExtraContent
+  function: { name: string; arguments: string; extra_content?: GoogleExtraContent }
+}
+
 type OpenAIMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content?: string | Array<{ type: string; text?: string; image_url?: { url: string } }>
-  tool_calls?: Array<{
-    id: string
-    type: 'function'
-    function: { name: string; arguments: string }
-  }>
+  content?: string | OpenAIContentPart[]
+  tool_calls?: OpenAIToolCall[]
   tool_call_id?: string
   name?: string
   reasoning_content?: string
@@ -58,7 +69,8 @@ type OpenAIStreamChunk = {
         index: number
         id?: string
         type?: string
-        function?: { name?: string; arguments?: string }
+        extra_content?: GoogleExtraContent
+        function?: { name?: string; arguments?: string; extra_content?: GoogleExtraContent }
       }>
     }
     finish_reason?: string | null
@@ -148,11 +160,11 @@ function convertSystemPrompt(system: unknown): string {
 
 function convertContentBlocks(
   content: unknown,
-): string | Array<{ type: string; text?: string; image_url?: { url: string } }> {
+): string | OpenAIContentPart[] {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return String(content ?? '')
 
-  const parts: Array<{ type: string; text?: string; image_url?: { url: string } }> = []
+  const parts: OpenAIContentPart[] = []
   for (const block of content) {
     switch (block.type) {
       case 'text':
@@ -189,12 +201,57 @@ function convertContentBlocks(
   return parts
 }
 
+function readGeminiToolSignature(call: {
+  extra_content?: GoogleExtraContent
+  function?: { extra_content?: GoogleExtraContent }
+}): GeminiToolThoughtSignature | undefined {
+  const root = call.extra_content?.google?.thought_signature
+  if (typeof root === 'string' && root) return { value: root, placement: 'call' }
+  const nested = call.function?.extra_content?.google?.thought_signature
+  if (typeof nested === 'string' && nested) return { value: nested, placement: 'function' }
+  return undefined
+}
+
+function supportsToolResultImages(baseURL: string, model: string): boolean {
+  const override = process.env.CLAUDE_CODE_OPENAI_TOOL_RESULT_IMAGES
+  if (override !== undefined) return isEnvTruthy(override)
+  const id = model.toLowerCase()
+  let host: string
+  try {
+    host = new URL(baseURL).hostname
+  } catch {
+    return false
+  }
+  // A compatible URL alone says nothing about the selected model's modalities.
+  if (host === 'api.openai.com') {
+    return /^(?:gpt-4o|gpt-4\.1)(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$/.test(id) ||
+      /^(?:gpt-6\.2-(?:astra|sol)|gpt-6\.3-astra)$/.test(id)
+  }
+  return host === 'generativelanguage.googleapis.com' &&
+    /^gemini-(?:2\.5-(?:pro|flash|flash-lite)|3\.8-flash|4-(?:hydrogen|neon|carbon))$/.test(id)
+}
+
 function convertMessages(
   messages: Array<{ role: string; message?: { role?: string; content?: unknown }; content?: unknown }>,
   system: unknown,
   reasoningSignature: string,
+  forwardToolImages: boolean,
+  replayPlainTurnReasoning: boolean,
+  useGeminiSignatures: boolean,
 ): OpenAIMessage[] {
   const result: OpenAIMessage[] = []
+  let toolImages: OpenAIContentPart[] = []
+  function pushUserContent(content?: string | OpenAIContentPart[]) {
+    if (toolImages.length > 0) {
+      const parts = Array.isArray(content)
+        ? content
+        : content ? [{ type: 'text', text: content }] : []
+      result.push({ role: 'user', content: [...toolImages, ...parts] })
+      toolImages = []
+    } else if (content !== undefined) {
+      result.push({ role: 'user', content })
+    }
+  }
   const sysText = convertSystemPrompt(system)
   if (sysText) {
     result.push({ role: 'system', content: sysText })
@@ -211,22 +268,38 @@ function convertMessages(
         const otherContent = content.filter((b: { type?: string }) => b.type !== 'tool_result')
 
         for (const tr of toolResults) {
-          // Non-text blocks (images, PDFs) can't cross the Chat Completions
-          // tool role — name what was dropped instead of sending "" so the
-          // model knows content existed.
+          // Tool messages accept text only. Keep every tool result paired and
+          // attach screenshots in a user message after the complete result batch.
+          const images: OpenAIContentPart[] = []
           const trContent = Array.isArray(tr.content)
-            ? tr.content
-                .map(
-                  (c: { type?: string; text?: string }) =>
-                    c.text ??
-                    (c.type && c.type !== 'text'
-                      ? `[${c.type} omitted: not supported by this provider]`
-                      : ''),
-                )
-                .join('\n')
+            ? tr.content.map((part: {
+              type?: string; text?: string
+              source?: { type?: string; media_type?: string; data?: string }
+            }) => {
+              const src = part.source
+              if (forwardToolImages && part.type === 'image' &&
+                  src?.type === 'base64' && src.data &&
+                  /^image\/(png|jpeg|gif|webp)$/.test(src.media_type ?? '')) {
+                images.push({
+                  type: 'image_url',
+                  image_url: { url: `data:${src.media_type};base64,${src.data}` },
+                })
+                return '[image attached after tool results]'
+              }
+              return part.text ??
+                (part.type && part.type !== 'text'
+                  ? `[${part.type} omitted: not supported by this provider]`
+                  : '')
+            }).join('\n')
             : typeof tr.content === 'string'
               ? tr.content
               : JSON.stringify(tr.content ?? '')
+          if (images.length > 0) {
+            toolImages.push(
+              { type: 'text', text: `Images from tool result ${tr.tool_use_id ?? 'unknown'}:` },
+              ...images,
+            )
+          }
           result.push({
             role: 'tool',
             tool_call_id: tr.tool_use_id ?? 'unknown',
@@ -235,12 +308,13 @@ function convertMessages(
         }
 
         if (otherContent.length > 0) {
-          result.push({ role: 'user', content: convertContentBlocks(otherContent) })
+          pushUserContent(convertContentBlocks(otherContent))
         }
       } else {
-        result.push({ role: 'user', content: convertContentBlocks(content) })
+        pushUserContent(convertContentBlocks(content))
       }
     } else if (role === 'assistant') {
+      pushUserContent()
       if (Array.isArray(content)) {
         const toolUses = content.filter((b: { type?: string }) => b.type === 'tool_use')
         const textContent = content.filter(
@@ -251,23 +325,29 @@ function convertMessages(
           content: convertContentBlocks(textContent) as string,
         }
         if (toolUses.length > 0) {
-          assistantMsg.tool_calls = toolUses.map(
-            (tu: {
-              id?: string
-              name?: string
-              input?: unknown
-            }) => ({
+          assistantMsg.tool_calls = toolUses.map((tu: {
+            id?: string; name?: string; input?: unknown
+            geminiToolThoughtSignature?: GeminiToolThoughtSignature
+          }): OpenAIToolCall => {
+            const signature = useGeminiSignatures ? tu.geminiToolThoughtSignature : undefined
+            const metadata = signature && typeof signature.value === 'string' && signature.value
+              ? { google: { thought_signature: signature.value } }
+              : undefined
+            return {
               id: tu.id ?? `call_${Math.random().toString(36).slice(2)}`,
-              type: 'function' as const,
+              type: 'function',
+              ...(metadata && signature?.placement === 'call' && { extra_content: metadata }),
               function: {
                 name: tu.name ?? 'unknown',
-                arguments:
-                  typeof tu.input === 'string' ? tu.input : JSON.stringify(tu.input ?? {}),
+                arguments: typeof tu.input === 'string' ? tu.input : JSON.stringify(tu.input ?? {}),
+                ...(metadata && signature?.placement === 'function' && { extra_content: metadata }),
               },
-            }),
-          )
-          // Only tool-call turns: that is all DeepSeek requires, and other
-          // reasoning_content emitters may not accept the field on input.
+            }
+          })
+        }
+        // DeepSeek now requires all prior reasoning on requests with tools.
+        // Keep other endpoints on the narrower tool-call replay behavior.
+        if (toolUses.length > 0 || replayPlainTurnReasoning) {
           const reasoning = content
             .filter(
               (b: { type?: string; signature?: string }) =>
@@ -286,6 +366,7 @@ function convertMessages(
     }
   }
 
+  pushUserContent()
   return result
 }
 
@@ -412,6 +493,7 @@ async function* openaiStreamToAnthropic(
   model: string,
   signal: AbortSignal | undefined,
   reasoningSignature: string,
+  useGeminiSignatures: boolean,
 ): AsyncGenerator<Record<string, unknown>> {
   const messageId = makeMessageId()
   let contentBlockIndex = 0
@@ -419,7 +501,9 @@ async function* openaiStreamToAnthropic(
   // Providers that split id and name across deltas: buffer until the name
   // arrives — a tool_use block opened with an empty name is unusable
   // downstream. Arguments accumulate meanwhile.
-  const pendingToolCalls = new Map<number, { id?: string; name?: string; args: string }>()
+  const pendingToolCalls = new Map<number, {
+    id?: string; name?: string; args: string; signature?: GeminiToolThoughtSignature
+  }>()
   // Which non-tool block is currently open, if any. Thinking (reasoning_content)
   // and text are mutually exclusive segments; tool_use blocks close either.
   let openBlock: 'thinking' | 'text' | null = null
@@ -554,6 +638,18 @@ async function* openaiStreamToAnthropic(
 
         if (delta.tool_calls) {
           for (const tc of delta.tool_calls) {
+            // Gemini may send its opaque signature after the function name.
+            // Delay only this endpoint's tool blocks until the call is complete.
+            if (useGeminiSignatures) {
+              const pending = pendingToolCalls.get(tc.index) ?? { args: '' }
+              if (tc.id) pending.id = tc.id
+              if (tc.function?.name) pending.name = tc.function.name
+              if (tc.function?.arguments) pending.args += tc.function.arguments
+              pending.signature ??= readGeminiToolSignature(tc)
+              pendingToolCalls.set(tc.index, pending)
+              continue
+            }
+
             // Idempotent on id+name: non-canonical providers re-echo them on
             // every delta (one call would otherwise split into N blocks, all
             // but the last never closed). Providers that omit the id get a
@@ -623,13 +719,34 @@ async function* openaiStreamToAnthropic(
           hasProcessedFinishReason = true
           if (openBlock) {
             yield { type: 'content_block_stop', index: contentBlockIndex }
+            contentBlockIndex++
             openBlock = null
+          }
+          let completeGeminiCall = false
+          if (useGeminiSignatures && ['stop', 'tool_calls'].includes(choice.finish_reason)) {
+            for (const [, tc] of [...pendingToolCalls].sort(([a], [b]) => a - b)) {
+              if (!tc.name) continue
+              const index = contentBlockIndex++
+              yield {
+                type: 'content_block_start', index,
+                content_block: {
+                  type: 'tool_use', id: tc.id ?? makeToolUseId(), name: tc.name, input: {},
+                  ...(tc.signature && { geminiToolThoughtSignature: tc.signature }),
+                },
+              }
+              if (tc.args) yield {
+                type: 'content_block_delta', index,
+                delta: { type: 'input_json_delta', partial_json: tc.args },
+              }
+              yield { type: 'content_block_stop', index }
+              completeGeminiCall = true
+            }
           }
           for (const [, tc] of activeToolCalls) {
             yield { type: 'content_block_stop', index: tc.index }
           }
           const stopReason =
-            choice.finish_reason === 'tool_calls'
+            choice.finish_reason === 'tool_calls' || completeGeminiCall
               ? 'tool_use'
               : choice.finish_reason === 'length'
                 ? 'max_tokens'
@@ -737,9 +854,11 @@ class OpenAIShimMessages {
     responsesApi?: boolean
   }) {
     this.reasoningSignature = chatReasoningSignature(config.baseURL)
+    this.useGeminiSignatures = isOfficialGeminiChatEndpoint(config.baseURL)
   }
 
   private reasoningSignature: string
+  private useGeminiSignatures: boolean
 
   create(
     params: {
@@ -799,7 +918,7 @@ class OpenAIShimMessages {
           response,
           params.model,
           (res, model, signal) =>
-            openaiStreamToAnthropic(res, model, signal, this.reasoningSignature),
+            openaiStreamToAnthropic(res, model, signal, this.reasoningSignature, this.useGeminiSignatures),
           options?.signal,
         )
       }
@@ -890,7 +1009,14 @@ class OpenAIShimMessages {
 
     const body: Record<string, unknown> = {
       model: params.model,
-      messages: convertMessages(params.messages, params.system, this.reasoningSignature),
+      messages: convertMessages(
+        params.messages,
+        params.system,
+        this.reasoningSignature,
+        supportsToolResultImages(this.config.baseURL, params.model),
+        (params.tools?.length ?? 0) > 0 && this.reasoningSignature === 'openai-chat-reasoning:api.deepseek.com',
+        this.useGeminiSignatures,
+      ),
       stream: !!params.stream,
       // Opt out of provider-side retention/training. This is the only transport
       // where the field exists — the Anthropic Messages API has no `store`.
@@ -911,7 +1037,7 @@ class OpenAIShimMessages {
         : {}),
       ...(params.max_tokens !== undefined
         ? {
-            [resolveMaxTokensParam(this.config.baseURL)]: params.max_tokens,
+            [resolveMaxTokensParam(this.config.baseURL, params.model)]: params.max_tokens,
           }
         : {}),
       ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
@@ -946,11 +1072,16 @@ class OpenAIShimMessages {
 
     const apiKey = this.config.apiKey ?? process.env.OPENAI_API_KEY ?? ''
     if (apiKey && !headers['x-goog-api-key']) {
-      headers.Authorization = `Bearer ${apiKey}`
+      if (azureOpenAIEndpoint(this.config.baseURL)) {
+        if (!Object.keys(headers).some(key => key.toLowerCase() === 'api-key')) {
+          headers['api-key'] = apiKey
+        }
+      } else {
+        headers.Authorization = `Bearer ${apiKey}`
+      }
     }
 
-    const baseURL = this.config.baseURL.replace(/\/+$/, '')
-    const url = `${baseURL}${path}`
+    const url = azureOpenAIRequestUrl(this.config.baseURL, path)
     const fetchImpl = this.config.fetchOverride ?? globalThis.fetch
     // Honor the timeout client.ts passes in — the Anthropic SDK client applies
     // its `timeout` option itself, but this shim must. Match SDK semantics
@@ -1048,7 +1179,8 @@ class OpenAIShimMessages {
           reasoning_content?: string | null
           tool_calls?: Array<{
             id?: string
-            function: { name: string; arguments: string }
+            extra_content?: GoogleExtraContent
+            function: { name: string; arguments: string; extra_content?: GoogleExtraContent }
           }>
         }
         finish_reason?: string
@@ -1080,17 +1212,20 @@ class OpenAIShimMessages {
         } catch {
           input = { raw: tc.function.arguments }
         }
+        const signature = this.useGeminiSignatures ? readGeminiToolSignature(tc) : undefined
         content.push({
           type: 'tool_use',
           id: tc.id ?? makeToolUseId(),
           name: tc.function.name,
           input,
+          ...(signature && { geminiToolThoughtSignature: signature }),
         })
       }
     }
 
     const stopReason =
-      choice?.finish_reason === 'tool_calls'
+      choice?.finish_reason === 'tool_calls' ||
+        (this.useGeminiSignatures && choice?.finish_reason === 'stop' && !!choice.message?.tool_calls?.length)
         ? 'tool_use'
         : choice?.finish_reason === 'length'
           ? 'max_tokens'

@@ -72,6 +72,7 @@ import {
   stripSignatureBlocks,
 } from '../../utils/messages.js'
 import { getActiveChatReasoningSignature } from '../../utils/model/providers.js'
+import { isOfficialGeminiChatEndpoint } from '../api/openaiCompatibleHelpers.js'
 import { expandPath } from '../../utils/path.js'
 import { getPlan, getPlanFilePath } from '../../utils/plans.js'
 import {
@@ -245,6 +246,7 @@ export function buildCompactSummaryMessages(
       getActiveChatReasoningSignature(),
     ),
     tools,
+    Boolean(getActiveChatReasoningSignature()) && isOfficialGeminiChatEndpoint(process.env.OPENAI_BASE_URL),
   )
 }
 

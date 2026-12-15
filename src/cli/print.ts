@@ -285,6 +285,7 @@ import {
 } from 'src/utils/effort.js'
 import { modelSupportsAdaptiveThinking } from 'src/utils/thinking.js'
 import { modelSupportsAutoMode } from 'src/utils/betas.js'
+import { isKimiCodeEndpoint, kimiCodeModelNotice } from 'src/utils/model/providerModels.js'
 import { ensureModelStringsInitialized } from 'src/utils/model/modelStrings.js'
 import {
   addProviderProfile,
@@ -295,6 +296,7 @@ import {
   PINNED_PROVIDER_ENV_KEY,
   PROVIDER_TYPE_LABELS,
   refreshActiveProviderModels,
+  refreshKimiProviderContext,
   removeProviderProfile,
   setActiveProviderProfile,
   setActiveProviderProfileModel,
@@ -3157,10 +3159,8 @@ function runHeadlessStreaming(
               // Process-local switch for Personal chats: pin this CLI only, never mutate
               // provider-profiles.json or settings.json that coding chats use.
               if (providerId !== ANTHROPIC_PROVIDER_ID) {
-                const profiles = await loadProviderProfiles()
-                if (!profiles.some(p => p.id === providerId)) {
-                  throw new Error(`provider profile ${providerId} no longer exists`)
-                }
+                const profile = (await loadProviderProfiles()).find(p => p.id === providerId)
+                if (!profile) throw new Error(`provider profile ${providerId} no longer exists`)
               }
               process.env[PINNED_PROVIDER_ENV_KEY] = providerId
               await applyActiveProviderProfileEnv()
@@ -3186,8 +3186,10 @@ function runHeadlessStreaming(
               // A non-personal set_provider moves the global active profile, so clear any
               // process-local pin once activation succeeds to keep settings.json, process.env, and listProviderChoices in sync.
               if (getPinnedProviderId()) delete process.env[PINNED_PROVIDER_ENV_KEY]
+              const shouldDetectKimi = activated.type === 'kimi' && isKimiCodeEndpoint(activated.baseUrl)
+              if (shouldDetectKimi) await refreshKimiProviderContext(activated)
               await applyActiveProviderProfileEnv()
-              void refreshActiveProviderModels().catch(() => {})
+              if (!shouldDetectKimi) void refreshActiveProviderModels().catch(() => {})
             }
             // Same cascade as the TUI picker (onProviderSwitch): signature
             // blocks are bound to the previous credentials, and the session
@@ -3209,6 +3211,7 @@ function runHeadlessStreaming(
             if (id) {
               const updated = await updateProviderProfile(id, fields)
               if (!updated) throw new Error(`provider profile ${id} no longer exists`)
+              if (updated.detectedContextWindows === undefined) await refreshKimiProviderContext(updated)
               const pinned = getPinnedProviderId()
               const affectsThisProcess = pinned ? updated.id === pinned : updated.active
               if (affectsThisProcess && !running) {
@@ -3221,7 +3224,8 @@ function runHeadlessStreaming(
               if (!Object.hasOwn(PROVIDER_TYPE_LABELS, type) || type === 'anthropic') {
                 throw new Error(`Unsupported provider type: ${type}`)
               }
-              await addProviderProfile({ type: type as ProviderType, name, ...fields })
+              const created = await addProviderProfile({ type: type as ProviderType, name, ...fields })
+              await refreshKimiProviderContext(created)
             }
             await sendProviderState(message)
           } catch (error) {
@@ -3238,15 +3242,26 @@ function runHeadlessStreaming(
             if (!endpoint) throw new Error('Enter a base URL first')
             // Only a request against the saved endpoint may use the saved key or update the saved list.
             const onSavedEndpoint = Boolean(stored) && endpoint === stored.baseUrl?.trim() && (!type || type === stored.type)
-            const { discoverProviderModelNames } = await import('../utils/model/openaiModelDiscovery.js')
-            const models = await discoverProviderModelNames({
+            const { discoverProviderModelCatalog } = await import('../utils/model/openaiModelDiscovery.js')
+            const { names: fetchedModels, detectedContextWindows } = await discoverProviderModelCatalog({
               type: (type || stored?.type) as ProviderType,
               baseUrl: endpoint,
               apiKey: apiKey || (onSavedEndpoint ? stored.apiKey : undefined),
             })
-            const fetchedModels = models ?? []
-            // Keep the list on the saved profile so the next session offers it without another round trip.
-            if (onSavedEndpoint && fetchedModels.length > 0) await updateProviderProfile(stored.id, { models: fetchedModels })
+            // A draft credential can preview its models but must not change the saved account's catalogue.
+            const kimiDiscoveryFailed = stored?.type === 'kimi' && isKimiCodeEndpoint(endpoint) && detectedContextWindows === undefined
+            if (stored && onSavedEndpoint && !kimiDiscoveryFailed &&
+                (!apiKey || apiKey.trim() === stored.apiKey) && fetchedModels.length > 0) {
+              const updated = await updateProviderProfile(stored.id, {
+                models: fetchedModels, detectedContextWindows,
+              }, stored)
+              const pinned = getPinnedProviderId()
+              if (updated && detectedContextWindows && !running &&
+                  (pinned ? updated.id === pinned : updated.active)) {
+                await applyActiveProviderProfileEnv()
+                clearProviderSwitchCaches()
+              }
+            }
             await sendProviderState(message, { fetchedModels })
           } catch (error) {
             sendControlResponseError(message, errorMessage(error))
@@ -4799,6 +4814,7 @@ async function listProviderChoices(): Promise<
     active: boolean
     baseUrl?: string
     model?: string
+    modelNotice?: string
     models?: string[]
     hasKey?: boolean
   }[]
@@ -4830,6 +4846,7 @@ async function listProviderChoices(): Promise<
       active: p === activeProfile,
       baseUrl: p.baseUrl,
       model: p.model,
+      modelNotice: p.type === 'kimi' ? kimiCodeModelNotice(p.baseUrl, p.model) : undefined,
       models: p.models,
       hasKey: Boolean(p.apiKey),
     })),

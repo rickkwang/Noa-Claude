@@ -38,7 +38,8 @@ import {
 import { has1mContext, is1mContextDisabled } from '../context.js'
 import { getGlobalConfig } from '../config.js'
 import { is1mSuffixInert } from './native1m.js'
-import { getActiveProviderModelNames } from './providerModels.js'
+import { getActiveProviderModelNames, getOpenAIModelDiscoveryBaseUrl, kimiCodeModelNotice } from './providerModels.js'
+import { azureOpenAIEndpoint } from '../../services/api/openaiCompatibleHelpers.js'
 
 // @[MODEL LAUNCH]: Update all the available and default model option strings below.
 
@@ -494,24 +495,26 @@ function getOpusPlanOption(): ModelOption {
  */
 function getProviderProfileOptions(): ModelOption[] {
   const models = getActiveProviderModelNames()
-  if (models.length === 0) return []
+  const isAzure = getAPIProvider() === 'openaiCompatible' && azureOpenAIEndpoint(getOpenAIModelDiscoveryBaseUrl())
+  if (models.length === 0 && !isAzure) return []
 
   // The profile's own default model id, not renderDefaultModelSetting(): that
   // resolves through the Claude tier aliases and would name a Claude model the
   // endpoint doesn't serve.
   const profileDefault = process.env.ANTHROPIC_MODEL
+  const noticeForModel = (model?: string) => kimiCodeModelNotice(process.env.ANTHROPIC_BASE_URL, model)
   return [
     {
       value: null,
       label: 'Default',
       description: profileDefault
-        ? `${profileDefault} · Provider default`
+        ? [profileDefault, noticeForModel(profileDefault) ?? 'Provider default'].join(' · ')
         : 'Provider default',
     },
     ...models.map(model => ({
       value: model,
       label: model,
-      description: PROVIDER_PROFILE_MODEL_DESCRIPTION,
+      description: noticeForModel(model) ?? PROVIDER_PROFILE_MODEL_DESCRIPTION,
     })),
   ]
 }
@@ -786,8 +789,8 @@ export function getModelOptions(fastMode = false): ModelOption[] {
       break
     }
     if (
-      !isOpenAICompatible &&
-      opt.description === DISCOVERED_MODEL_DESCRIPTION
+      opt.description === DISCOVERED_MODEL_DESCRIPTION &&
+      (!isOpenAICompatible || azureOpenAIEndpoint(getOpenAIModelDiscoveryBaseUrl()))
     ) {
       continue
     }

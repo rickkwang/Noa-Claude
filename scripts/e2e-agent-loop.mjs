@@ -21,7 +21,7 @@ const model = 'claude-sonnet-4-6';
 const modelFor = scenario => option('--model') || (scenario === 'gateway-model-name' ? 'claude-haiku-4-5' : scenario === 'preserved-thinking' || scenario === 'mode-bypass-opus55' ? 'claude-opus-5-5' : scenario === 'opus-1m-cache-off' ? 'claude-opus-4-6[1m]' : scenario === 'mandatory-thinking' ? 'kimi/k3.1-pro' : (scenario === 'agent-effort-plan' || scenario === 'plan-compact-overflow') ? 'opusplan' : scenario.startsWith('openai-responses') ? 'gpt-6.1-sol' : model);
 const sentinel = 'KEEP_IDENTIFIER=loop-sentinel-42';
 const excluded = new Set((option('--exclude') || '').split(',').filter(Boolean));
-const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
+const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
   // --shard K/N runs every Nth case starting at K, so CI can split the suite across runners.
   const shard = option('--shard')?.match(/^(\d+)\/(\d+)$/);
   return !shard || i % Number(shard[2]) === Number(shard[1]) - 1;
@@ -453,6 +453,11 @@ const server = createServer(async (req, res) => {
       content = n === 1
         ? [{ type: 'tool_use', id: 'monitor_start', name: 'Monitor', input: start }]
         : [{ type: 'tool_use', id: 'monitor_wait', name: 'Bash', input: { command: active.case === 'monitor-persistent' ? 'sleep 5' : 'sleep 4', description: 'Wait for monitor events' } }]; stop = 'tool_use';
+    } else if (active.case.startsWith('openai-tool-image') && n === 1) {
+      content = [
+        { type: 'tool_use', id: 'read_image', name: 'Read', input: { file_path: join(active.dir, 'fixture.png') } },
+        { type: 'tool_use', id: 'read_text', name: 'Read', input: { file_path: join(active.dir, 'fixture.txt') } },
+      ]; stop = 'tool_use';
     } else if (active.case === 'request-body-with-media-overflow' && n === 2) {
       content = [{ type: 'tool_use', id: 'recent_image', name: 'Read', input: { file_path: join(active.dir, 'fixture.png') } }];
       stop = 'tool_use';
@@ -594,6 +599,7 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
     ANTHROPIC_MODEL: modelFor(scenario), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     ...(scenario === 'field-reject' && { CLAUDE_CODE_EXTRA_METADATA: '{"team":"fixture"}' }),
     ...(scenario.startsWith('openai-') && { CLAUDE_CODE_USE_OPENAI: '1', OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'local-e2e-dummy' }),
+    ...(scenario === 'openai-tool-image' && { CLAUDE_CODE_OPENAI_TOOL_RESULT_IMAGES: '1' }),
     ...(scenario.startsWith('openai-responses') && { NOA_CLAUDE_OPENAI_AUTH: 'chatgpt' }),
     ...(scenario === 'openai-responses-effort' && { CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' }),
     // A local base URL is not first party, so effort is only sent when forced on.
@@ -980,6 +986,30 @@ try {
               assert.deepEqual(active.rejected, [32000], 'the cap was not kept: a later turn was rejected again');
             } else {
               assert.ok(sent.every(mt => mt + 20000 <= 32768), `retry still overflows: ${sent}`);
+            }
+          } else if (scenario.startsWith('openai-tool-image')) {
+            assert.equal(runResult.code, 0, `run failed: ${runResult.result?.result}`);
+            assert.equal(runResult.result.result, 'AUDIT_OK');
+            const turns = active.requests.filter(r => r.path.includes('/chat/completions') && r.body.tools?.length);
+            assert.equal(turns.length, 2);
+            const messages = turns[1].body.messages;
+            const call = messages.findIndex(m => m.tool_calls?.some(t => t.id === 'read_image'));
+            assert.ok(call >= 0, 'parallel tool calls missing');
+            const results = messages.slice(call + 1, call + 3);
+            assert.deepEqual(results.map(m => m.tool_call_id).sort(), ['read_image', 'read_text']);
+            assert.ok(results.every(m => m.role === 'tool' && typeof m.content === 'string'));
+            assert.match(results.find(m => m.tool_call_id === 'read_text').content, /LOCAL_FIXTURE_42/);
+            const imageResult = results.find(m => m.tool_call_id === 'read_image');
+            const media = messages.slice(call + 3).filter(m => m.role === 'user' && Array.isArray(m.content))
+              .flatMap(m => m.content).filter(p => p.type === 'image_url');
+            if (scenario === 'openai-tool-image') {
+              assert.match(imageResult.content, /image attached/);
+              assert.deepEqual(media.map(p => p.image_url.url), [
+                `data:image/png;base64,${readFileSync(join(dir, 'fixture.png')).toString('base64')}`,
+              ], 'Read image missing or duplicated after tool results');
+            } else {
+              assert.match(imageResult.content, /image omitted/);
+              assert.equal(media.length, 0);
             }
           } else if (scenario === 'openai-tools') {
             // The shim has no tool_reference block, so a deferred tool must be sent up front.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import axios from 'axios'
-import { discoverProviderModelNames } from '../../utils/model/openaiModelDiscovery.js'
+import { discoverOpenAICompatibleCatalog, discoverProviderModelCatalog, discoverProviderModelNames } from '../../utils/model/openaiModelDiscovery.js'
 
 const originalGet = axios.get
 
@@ -31,6 +31,51 @@ describe('discoverProviderModelNames', () => {
       url: 'https://api.openai.com/v1/models',
       headers: { Authorization: 'Bearer sk-test' },
     })
+  })
+
+  test('Azure setup and bootstrap never offer base models as deployments', async () => {
+    const env = { ...process.env }
+    let requests = 0
+    axios.get = (async () => {
+      requests++
+      return { data: { data: [{ id: 'gpt-4o' }] } }
+    }) as typeof axios.get
+    try {
+      const endpoint = 'https://example.openai.azure.com/openai/v1/'
+      const auth = { type: 'azure-openai' as const, apiKey: 'azure-fixture' }
+      await expect(discoverProviderModelNames({ ...auth, baseUrl: endpoint })).resolves.toEqual([])
+      await expect(discoverProviderModelNames({ ...auth,
+        baseUrl: 'https://example.openai.azure.com/openai/deployments/legacy',
+      })).resolves.toEqual([])
+      process.env.CLAUDE_CODE_USE_OPENAI = '1'
+      process.env.OPENAI_BASE_URL = endpoint
+      delete process.env.CLAUDE_CODE_USE_BEDROCK
+      delete process.env.CLAUDE_CODE_USE_VERTEX
+      delete process.env.CLAUDE_CODE_USE_FOUNDRY
+      await expect(discoverOpenAICompatibleCatalog()).resolves.toEqual({ options: [] })
+      expect(requests).toBe(0)
+    } finally {
+      process.env = env
+    }
+  })
+
+  test('fetching a model catalogue for an unconfigured endpoint never uses the active API key', async () => {
+    const previous = process.env.OPENAI_API_KEY
+    const seen: Array<Record<string, string>> = []
+    process.env.OPENAI_API_KEY = 'active-provider-fixture'
+    axios.get = (async (_url: string, config?: { headers?: Record<string, string> }) => {
+      seen.push(config?.headers ?? {})
+      return { data: { data: [{ id: 'fixture-model' }] } }
+    }) as typeof axios.get
+    try {
+      await expect(discoverProviderModelNames({
+        type: 'openai', baseUrl: 'https://new-endpoint.example.test/v1',
+      })).resolves.toEqual(['fixture-model'])
+      expect(seen).toEqual([{}])
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY
+      else process.env.OPENAI_API_KEY = previous
+    }
   })
 
   test('uses Gemini API key header for Gemini OpenAI-compatible discovery', async () => {
@@ -152,4 +197,22 @@ describe('discoverProviderModelNames', () => {
     ).resolves.toEqual(['llama3', 'qwen2.5-coder'])
     expect(urls).toEqual(['http://localhost:11434/api/tags'])
   })
+})
+
+test('official Kimi catalogue uses the authenticated model context, without guessing absent limits', async () => {
+  let calls = 0
+  axios.get = (async (url: string, config?: { headers?: Record<string, string>; maxRedirects?: number }) => {
+    expect(url).toBe('https://api.kimi.ai/coding/v1/models')
+    expect(config?.headers?.Authorization).toBe('Bearer kimi-fixture')
+    expect(config?.maxRedirects).toBe(0)
+    const context = [262_144, 1_048_576, 'invalid'][calls++]
+    return { data: { data: [
+      { id: 'k3.1-pro', limit: { context } },
+      { id: 'kimi-for-coding', limit: { context: 1_048_576 } },
+    ] } }
+  }) as typeof axios.get
+  const request = { type: 'kimi' as const, baseUrl: 'https://api.kimi.ai/coding/', apiKey: 'kimi-fixture' }
+  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 262_144 })
+  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 1_048_576 })
+  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({})
 })

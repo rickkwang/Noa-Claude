@@ -34,13 +34,14 @@ function ProviderForm({
 }) {
   const formRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState(initial)
+  const requiresDeployment = draft.type === "azure-openai"
   const [reveal, setReveal] = useState(false)
   const [touched, setTouched] = useState(false)
   const [fetching, setFetching] = useState(false)
   const [showAllModels, setShowAllModels] = useState(false)
   // A saved list shows straight away; fetching replaces it.
   const [fetched, setFetched] = useState<{ models: string[]; error?: string } | undefined>(
-    provider?.models?.length ? { models: provider.models } : undefined,
+    !requiresDeployment && provider?.models?.length ? { models: provider.models } : undefined,
   )
 
   useEffect(() => {
@@ -77,7 +78,7 @@ function ProviderForm({
   // Same bar as the CLI's /login: a key that short or all digits is a paste mistake, not a credential.
   const problem =
     draft.baseUrl.includes("YOUR-") ? "Replace the placeholder in the Base URL with your own resource."
-    : draft.model.trim() === "" && (!provider || initial.model !== "") ? "Enter a model; the endpoint is asked for it by name."
+    : draft.model.trim() === "" && (!provider || initial.model !== "") ? (requiresDeployment ? "Enter your Azure deployment name." : "Enter a model; the endpoint is asked for it by name.")
     : key !== "" && !keyless && (key.length < 8 || /^\d+$/.test(key)) ? "That does not look like an API key."
     : undefined
   const canSubmit = changed && !pending && !problem && draft.name.trim() !== "" && (provider || keyless || key !== "")
@@ -167,27 +168,32 @@ function ProviderForm({
       </label>
       <div className="flex flex-col gap-1.5 text-chat-sm">
         <div className="flex items-center justify-between">
-          <span>Provider default model</span>
-          <button
-            type="button"
-            className={actionButton}
-            disabled={fetching || !draft.baseUrl.trim()}
-            onClick={() => void fetchModels()}
-          >
-            {fetching ? "Fetching…" : "Fetch models"}
-          </button>
+          <span>{requiresDeployment ? "Azure deployment name" : "Provider default model"}</span>
+          {!requiresDeployment && (
+            <button
+              type="button"
+              className={actionButton}
+              disabled={fetching || !draft.baseUrl.trim() || draft.baseUrl.includes("YOUR-")}
+              onClick={() => void fetchModels()}
+            >
+              {fetching ? "Fetching…" : "Fetch models"}
+            </button>
+          )}
         </div>
         <input
-          aria-label="Provider default model"
+          aria-label={requiresDeployment ? "Azure deployment name" : "Provider default model"}
           className={`${fieldInput} h-8`}
           value={draft.model}
           spellCheck={false}
-          placeholder="Model name"
+          placeholder={requiresDeployment ? "e.g. my-production-deployment" : "Model name"}
           onChange={(e) => {
             setShowAllModels(false)
             set({ model: e.target.value })
           }}
         />
+        {requiresDeployment && (
+          <p className="m-0 text-caption text-[var(--sidebar-text-muted)]">Use the name you gave the deployment in Azure, not the base model ID.</p>
+        )}
         {fetched?.models.length ? (
           visibleModels.length ? (
             <div className="flex flex-col gap-1 pt-0.5">
@@ -270,7 +276,6 @@ const providerSetupHints: Readonly<Partial<Record<string, string>>> = {
   kimi: "Coding plan",
   moonshot: "Open Platform API",
   glm: "Coding plan",
-  github: "Uses a GitHub token",
   "azure-openai": "Requires an Azure deployment",
 }
 
@@ -359,8 +364,11 @@ export function ProvidersPage({
     }
     wasPending.current = pending
   }, [pending, error])
-  const configuredTypes = new Set(providers.map((p) => p.type))
-  const available = PROVIDER_CATALOG.filter((entry) => !configuredTypes.has(entry.type))
+  const regionalTypes = new Set(PROVIDER_CATALOG.filter(entry => entry.id).map(entry => entry.type))
+  const available = PROVIDER_CATALOG.filter(entry => !providers.some(p =>
+    p.type === entry.type && (!regionalTypes.has(entry.type) ||
+      p.baseUrl?.replace(/\/+$/, "") === entry.baseUrl),
+  ))
   return (
     <>
       {error && (
@@ -391,6 +399,9 @@ export function ProvidersPage({
                   )}
                 </div>
               </Row>
+              {p.modelNotice && (
+                <p className="mx-3 mb-2 mt-0 text-caption text-[var(--sidebar-text-muted)]">{p.modelNotice}</p>
+              )}
               {editable && open === p.id && (
                 <ProviderForm
                   key={p.id}
@@ -416,28 +427,31 @@ export function ProvidersPage({
         </p>
       )}
       <Section title="Available providers">
-        {available.map((entry) => (
-          <div key={entry.type}>
-            <Row label={entry.label} description={entry.keyless ? "Local · No API key" : providerSetupHints[entry.type]} icon={<ProviderIcon type={entry.type} size={16} />}>
-              <button type="button" className={actionButton} aria-expanded={open === `new:${entry.type}`} onClick={() => void toggle(`new:${entry.type}`)}>
-                Set up
-              </button>
-            </Row>
-            {open === `new:${entry.type}` && (
-              <ProviderForm
-                key={`new:${entry.type}`}
-                initial={{ type: entry.type, name: entry.label, baseUrl: entry.baseUrl, apiKey: "", model: entry.model }}
-                keyless={entry.keyless}
-                pending={pending}
-                submitLabel="Add"
-                onSubmit={submitForm}
-                onCancel={() => void closeForm()}
-                onFetchModels={onFetchModels}
-                onDirtyChange={setFormDirty}
-              />
-            )}
-          </div>
-        ))}
+        {available.map((entry) => {
+          const formKey = `new:${entry.id ?? entry.type}`
+          return (
+            <div key={formKey}>
+              <Row label={entry.label} description={entry.keyless ? "Local · No API key" : regionalTypes.has(entry.type) ? entry.description : providerSetupHints[entry.type]} icon={<ProviderIcon type={entry.type} size={16} />}>
+                <button type="button" className={actionButton} aria-expanded={open === formKey} onClick={() => void toggle(formKey)}>
+                  Set up
+                </button>
+              </Row>
+              {open === formKey && (
+                <ProviderForm
+                  key={formKey}
+                  initial={{ type: entry.type, name: entry.label, baseUrl: entry.baseUrl, apiKey: "", model: entry.model }}
+                  keyless={entry.keyless}
+                  pending={pending}
+                  submitLabel="Add"
+                  onSubmit={submitForm}
+                  onCancel={() => void closeForm()}
+                  onFetchModels={onFetchModels}
+                  onDirtyChange={setFormDirty}
+                />
+              )}
+            </div>
+          )
+        })}
         <div>
           <Row label="Custom endpoint" description="Any OpenAI-compatible server">
             <button type="button" className={actionButton} aria-expanded={open === "new:custom"} onClick={() => void toggle("new:custom")}>

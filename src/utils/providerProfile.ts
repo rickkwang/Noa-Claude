@@ -32,6 +32,7 @@ import {
   serializeProviderEffortLevels,
   serializeProviderList,
   serializeProviderMaxOutputTokens,
+  isKimiCodeEndpoint,
   type MaxOutputTokens,
 } from './model/providerModels.js'
 import * as lockfile from './lockfile.js'
@@ -74,6 +75,8 @@ export interface ProviderProfile {
   // PROVIDER_TYPE_CONTEXT_WINDOWS so adding one model doesn't mean restating
   // the rest. Anything not listed keeps the built-in resolution.
   contextWindows?: Record<string, number>
+  // Account-specific limits from the authenticated Kimi Code model catalogue.
+  detectedContextWindows?: Record<string, number>
   // Exact effort levels the endpoint accepts per model id, e.g.
   // { "k3": ['low', 'high', 'max'] }. Merged over PROVIDER_TYPE_EFFORT_LEVELS;
   // an explicit [] declares none, which is how a user turns off a default
@@ -130,11 +133,19 @@ export const PROVIDER_TYPE_EFFORT_LEVELS: Partial<
     'deepseek-flash': [...DEEPSEEK_EFFORT_LEVELS],
     'deepseek-v4-pro': [...DEEPSEEK_EFFORT_LEVELS],
   },
-  // Per MiniMax's Anthropic-compatible API reference, `output_config.effort`
-  // takes low/medium/high/xhigh/max for M4 and defaults to max when omitted.
-  minimax: {
-    'MiniMax-M4': ['low', 'medium', 'high', 'xhigh', 'max'],
-  },
+  gemini: { 'gemini-3.8-flash': ['low', 'medium', 'high'] },
+  // MiniMax Anthropic-compatible API: these models share the full effort ladder.
+  minimax: Object.fromEntries(
+    ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash'].map(
+      model => [model, ['low', 'medium', 'high', 'xhigh', 'max']],
+    ),
+  ),
+}
+
+const OPENAI_API_EFFORT_LEVELS = {
+  'gpt-6.3-astra': ['low', 'medium', 'high', 'xhigh', 'max'],
+  'gpt-6.2-astra': ['low', 'medium', 'high', 'xhigh', 'max'],
+  'gpt-6.2-sol': ['low', 'medium', 'high', 'xhigh', 'max'],
 }
 
 /**
@@ -149,26 +160,17 @@ export const PROVIDER_TYPE_EFFORT_LEVELS: Partial<
 export const PROVIDER_TYPE_CONTEXT_WINDOWS: Partial<
   Record<ProviderType, Record<string, number>>
 > = {
-  // Per Kimi Code's model table: `k3`, K3.1 Pro (and its highspeed variant)
-  // and the K2.8 Preview behind `kimi-for-coding` up to 1M — for
-  // kimi-for-coding across all membership tiers — while the 256k K3 variant
-  // and K2.7 Code HighSpeed sit at 256k.
-  // Kimi's own Claude Code guide configures 1048576 for K3 on this endpoint,
-  // and its CLI pins max_context_size to the same value.
-  //
-  // Caveat on `k3` and K3.1 Pro: the 1M window is a membership tier unlock
-  // (documented as "up to 1M"), and what a lower tier actually gets is not
-  // documented. This follows Kimi's own Claude Code instructions; a lower-tier
-  // user who sees the session overflow rather than compact should point the
-  // profile at `k3-256k`.
+  // Standard Pro is 256K without verified account metadata. Highspeed is
+  // only available on plans that unlock 1M.
   kimi: {
-    k3: 1_048_576,
+    k3: 262_144,
     'k3-256k': 262_144,
-    'k3.1-pro': 1_048_576,
+    'k3.1-pro': 262_144,
     'k3.1-pro-highspeed': 1_048_576,
     'kimi-for-coding': 1_048_576,
     'kimi-for-coding-highspeed': 262_144,
   },
+  gemini: { 'gemini-3.8-flash': 1_048_576 },
   // Per DeepSeek's Models & Pricing table (1M for both) and its Codex guide,
   // which configures context_window 1048576.
   deepseek: {
@@ -203,6 +205,7 @@ export const PROVIDER_TYPE_MAX_OUTPUT_TOKENS: Partial<
   // Kimi's K3 docs: max_completion_tokens defaults to 131072 and can be set as
   // high as 1048576. Only K3 is documented, so nothing else is declared.
   kimi: { k3: { default: 131_072, upperLimit: 1_048_576 } },
+  gemini: { 'gemini-3.8-flash': { default: 32_000, upperLimit: 65_536 } },
   // DeepSeek's Chat Completions reference: max_tokens from 1 to 384K (393216),
   // 64K by default in thinking mode, which is on by default.
   deepseek: {
@@ -416,6 +419,7 @@ const ENDPOINT_SCOPED_KEYS = [
   'thinkingModels',
   'rejectsDisabledThinkingModels',
   'contextWindows',
+  'detectedContextWindows',
   'maxOutputTokens',
   'tierModels',
 ] as const satisfies readonly (keyof ProviderProfile)[]
@@ -423,11 +427,18 @@ const ENDPOINT_SCOPED_KEYS = [
 export async function updateProviderProfile(
   id: string,
   updates: Partial<Omit<ProviderProfile, 'id'>>,
+  discoverySource?: Pick<ProviderProfile, 'type' | 'baseUrl' | 'apiKey'>,
 ): Promise<ProviderProfile | null> {
   return mutateProviderProfiles(profiles => {
     const index = profiles.findIndex(p => p.id === id)
     const existing = profiles[index]
     if (index === -1 || !existing) return { result: null }
+    if (discoverySource && (
+      discoverySource.type !== existing.type ||
+      getNormalizedBaseUrl(discoverySource) !== getNormalizedBaseUrl(existing) ||
+      discoverySource.apiKey !== existing.apiKey
+    )) return { result: null }
+
     // A key absent from `updates` and a key explicitly set to undefined must
     // both mean "leave it alone"; spreading undefined erased stored apiKeys.
     const provided = Object.fromEntries(
@@ -439,6 +450,8 @@ export async function updateProviderProfile(
         getNormalizedBaseUrl({ ...existing, baseUrl: updates.baseUrl }) !==
           getNormalizedBaseUrl(existing))
     const merged = { ...existing, ...provided }
+    if (updates.apiKey !== undefined && updates.apiKey.trim() !== existing.apiKey &&
+        updates.detectedContextWindows === undefined) delete merged.detectedContextWindows
     if (endpointChanged) {
       // These all describe the endpoint that supplied them — its credential,
       // the models it served and what it accepts for them. Pointing the profile
@@ -628,6 +641,9 @@ export function buildProviderEnv(profile: ProviderProfile): Record<string, strin
     PROVIDER_EFFORT_LEVELS_ENV_KEY,
     serializeProviderEffortLevels({
       ...PROVIDER_TYPE_EFFORT_LEVELS[normalizedProfile.type],
+      ...(normalizedProfile.type === 'openai' &&
+          (!normalizedBaseUrl || /^https:\/\/api\.openai\.com(?:\/v1)?$/i.test(normalizedBaseUrl))
+        ? OPENAI_API_EFFORT_LEVELS : {}),
       ...normalizedProfile.effortLevels,
     }),
   )
@@ -639,13 +655,18 @@ export function buildProviderEnv(profile: ProviderProfile): Record<string, strin
   setEnvKey(
     env,
     PROVIDER_REJECTS_DISABLED_THINKING_MODELS_ENV_KEY,
-    serializeProviderList(normalizedProfile.rejectsDisabledThinkingModels),
+    serializeProviderList([
+      ...(normalizedProfile.type === 'minimax' ? ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash'] : []),
+      ...(normalizedProfile.type === 'kimi' ? ['k3.1-pro', 'k3.1-pro-highspeed'] : []),
+      ...(normalizedProfile.rejectsDisabledThinkingModels ?? []),
+    ]),
   )
   setEnvKey(
     env,
     PROVIDER_CONTEXT_WINDOWS_ENV_KEY,
     serializeProviderContextWindows({
       ...PROVIDER_TYPE_CONTEXT_WINDOWS[normalizedProfile.type],
+      ...normalizedProfile.detectedContextWindows,
       ...normalizedProfile.contextWindows,
     }),
   )
@@ -724,7 +745,7 @@ function declaredTierOverrides(tierModels: TierModels | undefined): TierModels {
   return out
 }
 
-function getNormalizedBaseUrl(profile: ProviderProfile): string | undefined {
+function getNormalizedBaseUrl(profile: Pick<ProviderProfile, 'baseUrl'>): string | undefined {
   const baseUrl = profile.baseUrl?.trim()
   if (!baseUrl) {
     return undefined
@@ -907,6 +928,18 @@ export async function applyActiveProviderProfileEnv(
   return active
 }
 
+// Discover at explicit setup/refresh, not during CLI startup.
+export async function refreshKimiProviderContext(profile: ProviderProfile): Promise<ProviderProfile> {
+  if (profile.type !== 'kimi' || !profile.baseUrl || !profile.apiKey ||
+      !isKimiCodeEndpoint(profile.baseUrl)) return profile
+  const { discoverProviderModelCatalog } = await import('./model/openaiModelDiscovery.js')
+  const { names, detectedContextWindows } = await discoverProviderModelCatalog({
+    type: profile.type, baseUrl: profile.baseUrl, apiKey: profile.apiKey,
+  })
+  if (!detectedContextWindows) return profile
+  return await updateProviderProfile(profile.id, { models: names, detectedContextWindows }, profile) ?? profile
+}
+
 /**
  * Re-read the active profile's model catalogue from its endpoint and persist
  * it, so /model offers the whole list instead of the one id chosen at setup.
@@ -921,30 +954,31 @@ export async function refreshActiveProviderModels(): Promise<void> {
 
   // Imported lazily: the fast-path entrypoints reach this module for routing
   // and shouldn't pull the discovery client (and axios) into their startup.
-  const { discoverProviderModelNames } = await import(
+  const { discoverProviderModelCatalog } = await import(
     './model/openaiModelDiscovery.js'
   )
-  const models = await discoverProviderModelNames({
+  const { names: models, detectedContextWindows } = await discoverProviderModelCatalog({
     type: active.type,
     baseUrl: active.baseUrl,
     apiKey: active.apiKey,
   })
   // An endpoint that answers with nothing tells us nothing — keep the list we
   // already had rather than erasing it.
-  if (models.length === 0) return
+  if (models.length === 0 || (active.type === 'kimi' && isKimiCodeEndpoint(active.baseUrl) && !detectedContextWindows)) return
 
   // Nothing new: skip the profile write and the settings rewrite below.
   const stored = active.models ?? []
   if (
     models.length === stored.length &&
-    models.every(model => stored.includes(model))
+    models.every(model => stored.includes(model)) &&
+    (detectedContextWindows === undefined || JSON.stringify(detectedContextWindows) === JSON.stringify(active.detectedContextWindows))
   ) {
     return
   }
 
   // Writing by id is safe whoever is active now: it updates this profile's own
   // record.
-  await updateProviderProfile(active.id, { models })
+  if (!await updateProviderProfile(active.id, { models, detectedContextWindows }, active)) return
 
   // Re-reading rather than applying `active` closes the window opened by the
   // request above: the user may have switched profiles while it was in flight,
