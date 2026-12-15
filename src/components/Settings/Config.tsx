@@ -233,7 +233,10 @@ export function Config({
   }, [ownsEsc, onIsSearchModeChange]);
   const isConnectedToIde = hasAccessToIDEExtensionDiffFeature(context.options.mcpClients);
   const isFileCheckpointingAvailable = !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING);
-  const memoryFiles = React.use(getMemoryFiles(true));
+  const [memoryFiles, setMemoryFiles] = React.useState<Awaited<ReturnType<typeof getMemoryFiles>>>([]);
+  React.useEffect(() => {
+    void getMemoryFiles(true).then(setMemoryFiles, error => setMemoryFiles(() => { throw error; }));
+  }, []);
   const shouldShowExternalIncludesToggle = hasExternalClaudeMdIncludes(memoryFiles);
   const autoUpdaterDisabledReason = getAutoUpdaterDisabledReason();
   function onChangeMainModelConfig(value: string | null): void {
@@ -1021,22 +1024,7 @@ export function Config({
       type: 'managedEnum' as const,
       onChange() {}
     }];
-  })() : []), ...(shouldShowExternalIncludesToggle ? [{
-    id: 'showExternalIncludesDialog',
-    label: 'External CLAUDE.md includes',
-    value: (() => {
-      const projectConfig = getCurrentProjectConfig();
-      if (projectConfig.hasClaudeMdExternalIncludesApproved) {
-        return 'true';
-      } else {
-        return 'false';
-      }
-    })(),
-    type: 'managedEnum' as const,
-    onChange() {
-      // Will be handled by toggleSetting function
-    }
-  }] : []), ...(process.env.ANTHROPIC_API_KEY ? [{
+  })() : []), ...(process.env.ANTHROPIC_API_KEY ? [{
     id: 'apiKey',
     label: <Text>
                 Use custom API key:{' '}
@@ -1089,6 +1077,16 @@ export function Config({
         return updated;
       });
       setGlobalConfig(getGlobalConfig());
+    }
+  }] : []),
+  // Append asynchronously discovered settings so existing selection indices stay stable.
+  ...(shouldShowExternalIncludesToggle ? [{
+    id: 'showExternalIncludesDialog',
+    label: 'External CLAUDE.md includes',
+    value: getCurrentProjectConfig().hasClaudeMdExternalIncludesApproved ? 'true' : 'false',
+    type: 'managedEnum' as const,
+    onChange() {
+      // Handled by toggleSetting.
     }
   }] : [])];
 

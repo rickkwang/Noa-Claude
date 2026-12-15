@@ -4,7 +4,7 @@ import { feature } from 'bun:bundle';
 import { plot as asciichart } from 'asciichart';
 import chalk from 'chalk';
 import figures from 'figures';
-import React, { Suspense, use, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import stripAnsi from 'strip-ansi';
 import type { CommandResultDisplay } from '../commands.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
@@ -82,51 +82,21 @@ function createAllTimeStatsPromise(): Promise<StatsResult> {
     };
   });
 }
-export function Stats(t0) {
-  const $ = _c(4);
-  const {
-    onClose,
-    embedded
-  } = t0;
-  let t1;
-  if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
-    t1 = createAllTimeStatsPromise();
-    $[0] = t1;
-  } else {
-    t1 = $[0];
+export function Stats({ onClose, embedded }: Props) {
+  const [result, setResult] = useState<StatsResult | null>(null);
+  useEffect(() => {
+    void createAllTimeStatsPromise().then(setResult);
+  }, []);
+  if (!result) {
+    return <Box marginTop={1}><Spinner /><Text> Loading your Noa Claude stats…</Text></Box>;
   }
-  const allTimePromise = t1;
-  let t2;
-  if ($[1] === Symbol.for("react.memo_cache_sentinel")) {
-    t2 = <Box marginTop={1}><Spinner /><Text> Loading your Noa Claude stats…</Text></Box>;
-    $[1] = t2;
-  } else {
-    t2 = $[1];
-  }
-  let t3;
-  if ($[2] !== onClose) {
-    t3 = <Suspense fallback={t2}><StatsContent allTimePromise={allTimePromise} onClose={onClose} embedded={embedded} /></Suspense>;
-    $[2] = onClose;
-    $[3] = t3;
-  } else {
-    t3 = $[3];
-  }
-  return t3;
+  return <StatsContent allTimeResult={result} onClose={onClose} embedded={embedded} />;
 }
-type StatsContentProps = {
-  allTimePromise: Promise<StatsResult>;
-  onClose: Props['onClose'];
-  embedded?: boolean;
-};
 
-/**
- * Inner component that uses React 19's use() to read the stats promise.
- * Suspends while loading all-time stats, then handles date range changes without suspending.
- */
 function StatsContent(t0) {
   const $ = _c(36);
   const {
-    allTimePromise,
+    allTimeResult,
     onClose,
     embedded
   } = t0;
@@ -134,7 +104,6 @@ function StatsContent(t0) {
     headerFocused: outerHeaderFocused,
     focusHeader: focusOuterHeader
   } = useTabHeaderFocus();
-  const allTimeResult = use(allTimePromise);
   const [dateRange, setDateRange] = useState("all");
   let t1;
   if ($[0] === Symbol.for("react.memo_cache_sentinel")) {

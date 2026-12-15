@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
+import instances from '../../ink/instances.js';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useIsInsideModal, useModalScrollRef } from '../../context/modalContext.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
@@ -126,6 +127,8 @@ export function Tabs(t0) {
   const handleTabChange = offset => {
     const newIndex = (selectedTabIndex + tabs.length + offset) % tabs.length;
     const newTabId = tabs[newIndex]?.[0];
+    // Let fast local loads settle before a placeholder clears the footer.
+    if (newIndex !== selectedTabIndex) instances.get(process.stdout)?.deferNextFrame();
     if (isControlled && onTabChange && newTabId) {
       onTabChange(newTabId);
     } else {

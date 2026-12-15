@@ -57,6 +57,18 @@ export class FramePacer {
     this.inputPriorityUntil = this.now() + INPUT_PRIORITY_WINDOW_MS
   }
 
+  private notBefore = 0
+
+  deferNextFrame = (): void => {
+    const now = this.now()
+    if (now < this.notBefore) return
+    this.notBefore = now + FRAME_INTERVAL_MS
+    if (this.timer !== null) {
+      this.cancel()
+      this.schedule()
+    }
+  }
+
   /**
    * Frame callback runs on a microtask, not synchronously: schedule() is
    * called from the reconciler's resetAfterCommit, which runs BEFORE React's
@@ -69,18 +81,17 @@ export class FramePacer {
       return
     }
     const now = this.now()
-    const elapsed = now - this.lastFrameAt
     const interval =
       now < this.inputPriorityUntil
         ? INPUT_PRIORITY_FRAME_INTERVAL_MS
         : FRAME_INTERVAL_MS
-    if (elapsed >= interval) {
+    const dueAt = Math.max(this.lastFrameAt + interval, this.notBefore)
+    if (now >= dueAt) {
       this.queueFrame()
       return
     }
     // Not due yet — arm a timer for the exact due time. An earlier existing
     // timer is left alone; a later one is re-armed earlier.
-    const dueAt = this.lastFrameAt + interval
     if (this.timer === null || dueAt < this.timerDueAt) {
       this.cancel()
       this.timerDueAt = dueAt
@@ -107,6 +118,10 @@ export class FramePacer {
     this.lastFrameAt = this.now()
     this.queueMicrotaskFn(() => {
       this.microtaskQueued = false
+      if (this.lastFrameAt < this.notBefore && this.now() < this.notBefore) {
+        this.schedule()
+        return
+      }
       this.onFrame()
     })
   }

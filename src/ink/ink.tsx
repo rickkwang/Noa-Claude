@@ -455,6 +455,7 @@ export default class Ink {
     // without the pop we'd accumulate depth on each editor round-trip).
     this.options.stdout.write('\x1b[?1004h' + (supportsExtendedKeys() ? DISABLE_KITTY_KEYBOARD + ENABLE_KITTY_KEYBOARD + ENABLE_MODIFY_OTHER_KEYS : ''));
   }
+  deferNextFrame = this.framePacer.deferNextFrame;
   requestInputPriorityFrame = (): void => {
     this.framePacer.requestInputPriorityFrame();
   };
