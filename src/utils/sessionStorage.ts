@@ -3551,6 +3551,23 @@ export async function saveTitleAndAgentName(
 }
 /* eslint-enable custom-rules/no-sync-fs */
 
+/**
+ * After a resume, name this session for other sessions on this machine: its
+ * agent name, else the AI title the resume picker shows for the transcript.
+ */
+export async function restorePeerSessionName(
+  agentName: string | undefined,
+  transcriptPath: string | undefined,
+): Promise<void> {
+  if (agentName || !transcriptPath) return updateSessionName(agentName)
+  const size = (await stat(transcriptPath).catch(() => undefined))?.size
+  if (!size) return
+  const { head, tail } = await readHeadAndTail(transcriptPath, size, Buffer.allocUnsafe(LITE_READ_BUF_SIZE))
+  await updateSessionName(
+    extractLastJsonStringField(tail, 'aiTitle') ?? extractLastJsonStringField(head, 'aiTitle'),
+  )
+}
+
 export async function saveAgentName(
   sessionId: UUID,
   agentName: string,

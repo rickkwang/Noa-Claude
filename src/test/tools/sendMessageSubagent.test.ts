@@ -92,7 +92,7 @@ describe('SendMessage without agent teams', () => {
     delete process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS
     const data = await send(makeStore(), 'researcher')
     expect(data.success).toBe(false)
-    expect(data.message).toContain('No subagent "researcher"')
+    expect(data.message).toBe("No agent named 'researcher' is reachable.")
   })
 
   test('does not resume an agent the user stopped', async () => {
@@ -156,8 +156,8 @@ describe('SendMessage summary', () => {
     expect(resolveSummary('\n\n  fix login  \nthe rest', undefined)).toBe('fix login')
   })
 
-  test('prefers an explicit summary and truncates to 80 characters', () => {
+  test('prefers an explicit summary and truncates to 200 characters', () => {
     expect(resolveSummary('body', ' explicit ')).toBe('explicit')
-    expect(resolveSummary('x'.repeat(200), undefined)).toHaveLength(80)
+    expect(resolveSummary('x'.repeat(300), undefined)).toHaveLength(200)
   })
 })

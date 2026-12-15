@@ -343,6 +343,12 @@ export const SettingsSchema = lazySchema(() =>
         .describe(
           'Number of days to retain chat transcripts (default: 30). Setting to 0 disables session persistence entirely: no transcripts are written and existing transcripts are deleted at startup.',
         ),
+      crossSessionInbound: z
+        .enum(['accept', 'hold', 'refuse'])
+        .optional()
+        .describe(
+          'Messages from other sessions on this computer: "accept" delivers them without review (honored only in user or managed settings); "hold" asks you before each one reaches Claude; "refuse" declines them and their idle-notice requests. Unset holds only messages from a session in a different permission class (bypassing prompts or not).',
+        ),
       env: EnvironmentVariablesSchema()
         .optional()
         .describe('Environment variables to set for Noa Claude sessions'),

@@ -18,11 +18,12 @@ import { isProcessRunning } from './genericProcessUtils.js'
 import { getPlatform } from './platform.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
 import { getAgentId } from './teammate.js'
+import { getUdsRegistryFields } from './udsMessaging.js'
 
 export type SessionKind = 'interactive' | 'bg' | 'daemon' | 'daemon-worker'
 export type SessionStatus = 'busy' | 'idle' | 'waiting'
 
-function getSessionsDir(): string {
+export function getSessionsDir(): string {
   return join(getClaudeConfigHomeDir(), 'sessions')
 }
 
@@ -79,6 +80,7 @@ export async function registerSession(): Promise<boolean> {
         kind,
         nonInteractive: getIsNonInteractiveSession(),
         entrypoint: process.env.CLAUDE_CODE_ENTRYPOINT,
+        ...getUdsRegistryFields(),
       }),
     )
     // A switch during the write found no file to patch.

@@ -112,7 +112,7 @@ import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js';
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js';
 import { getGlobalConfig, saveGlobalConfig, getGlobalConfigWriteCount } from '../utils/config.js';
 import { hasConsoleBillingAccess } from '../utils/billing.js';
-import { textForResubmit, handleMessageFromStream, type StreamingToolUse, isCompactBoundaryMessage, findLastCompactBoundaryIndex, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createAssistantMessage, createTurnDurationMessage, createAgentsKilledMessage, createApiMetricsMessage, createSystemMessage, createCommandInputMessage, markTurnEndedForMessage, stripPromptXMLTags } from '../utils/messages.js';
+import { textForResubmit, handleMessageFromStream, type StreamingToolUse, isCompactBoundaryMessage, findLastCompactBoundaryIndex, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createAssistantMessage, createTurnDurationMessage, createAgentsKilledMessage, createApiMetricsMessage, createSystemMessage, createCommandInputMessage, markTurnEndedForMessage, stripPromptXMLTags, getLastAssistantMessage } from '../utils/messages.js';
 import { generateSessionTitle } from '../utils/sessionTitle.js';
 import { BASH_INPUT_TAG, COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../constants/xml.js';
 import type { ThinkingConfig } from '../utils/thinking.js';
@@ -152,7 +152,7 @@ import type { ContentBlockParam, ImageBlockParam } from '@anthropic-ai/sdk/resou
 import type { ProcessUserInputContext } from '../utils/processUserInput/processUserInput.js';
 import type { PastedContent } from '../utils/config.js';
 import { copyPlanForFork, copyPlanForResume, getPlanSlug, setPlanSlug } from '../utils/plans.js';
-import { clearSessionMetadata, resetSessionFilePointer, adoptResumedSessionFile, removeTranscriptMessage, restoreSessionMetadata, getCurrentSessionTitle, isEphemeralToolProgress, isLoggableMessage, saveWorktreeState, getAgentTranscript, saveAiGeneratedTitle } from '../utils/sessionStorage.js';
+import { clearSessionMetadata, resetSessionFilePointer, adoptResumedSessionFile, removeTranscriptMessage, restoreSessionMetadata, getCurrentSessionTitle, isEphemeralToolProgress, isLoggableMessage, saveWorktreeState, getAgentTranscript, saveAiGeneratedTitle, restorePeerSessionName } from '../utils/sessionStorage.js';
 import { deserializeMessages, restoreSkillStateFromMessages } from '../utils/conversationRecovery.js';
 import { extractReadFilesFromMessages, extractBashToolsFromMessages } from '../utils/queryHelpers.js';
 import { runPostCompactCleanup } from '../services/compact/postCompactCleanup.js';
@@ -215,6 +215,8 @@ import { formatDomainRuleHost, SandboxManager } from 'src/utils/sandbox/sandbox-
 import { SANDBOX_NETWORK_ACCESS_TOOL_NAME } from 'src/cli/structuredIO.js';
 import { useFileHistorySnapshotInit } from 'src/hooks/useFileHistorySnapshotInit.js';
 import { SandboxPermissionRequest } from 'src/components/permissions/SandboxPermissionRequest.js';
+import { PeerMessageHoldDialog } from 'src/components/permissions/PeerMessageHoldDialog.js';
+import { getHeldPeerMessages, notePeerTurnStarted, notifyPeersIdle, resetPeerSendBudget, resolveHeldPeerMessage, setPeerNoteSink, subscribeHeldPeerMessages } from '../utils/udsMessaging.js';
 import { SandboxViolationExpandedView } from 'src/components/SandboxViolationExpandedView.js';
 import { useSettingsErrors } from 'src/hooks/notifs/useSettingsErrors.js';
 import { useMcpConnectivityStatus } from 'src/hooks/notifs/useMcpConnectivityStatus.js';
@@ -852,6 +854,7 @@ export function REPL({
   // Subscribe to the guard — true during dispatching or running.
   // This is the single source of truth for "is a local query in flight".
   const isQueryActive = React.useSyncExternalStore(queryGuard.subscribe, queryGuard.getSnapshot);
+  const heldPeerMessages = React.useSyncExternalStore(subscribeHeldPeerMessages, getHeldPeerMessages);
 
   // Separate loading flag for operations outside the local query guard:
   // remote sessions (useRemoteSession / useDirectConnect) and foregrounded
@@ -1076,6 +1079,19 @@ export function REPL({
         waitingFor
       });
   }, [sessionStatus, waitingFor]);
+
+  // Sessions that asked to hear when this one is idle get one notice when a
+  // turn ends, including one that ends from a permission prompt.
+  const wasLoadingRef = useRef(isLoading);
+  useEffect(() => {
+    const wasLoading = wasLoadingRef.current;
+    wasLoadingRef.current = isLoading;
+    if (isLoading && !wasLoading) notePeerTurnStarted();
+    if (isLoading || !wasLoading) return;
+    const last = getLastAssistantMessage(messagesRef.current);
+    const block = Array.isArray(last?.message.content) ? last.message.content.findLast(b => b.type === 'text') : undefined;
+    notifyPeersIdle(block?.type === 'text' ? block.text : undefined);
+  }, [isLoading]);
 
   // Register the leader's setToolUseConfirmQueue for in-process teammates
   useEffect(() => {
@@ -1644,7 +1660,7 @@ export function REPL({
         ...prev,
         standaloneAgentContext: computeStandaloneAgentContext(log.agentName, log.agentColor)
       }));
-      void updateSessionName(log.agentName);
+      void restorePeerSessionName(log.agentName, log.fullPath);
 
       // Restore read file state from the message history
       restoreReadFileState(messages, log.projectPath ?? getOriginalCwd());
@@ -1799,7 +1815,7 @@ export function REPL({
   // Permission and interactive dialogs can show even when toolJSX is set,
   // as long as shouldContinueAnimation is true. This prevents deadlocks when
   // agents set background hints while waiting for user interaction.
-  function getFocusedInputDialog(): 'message-selector' | 'sandbox-permission' | 'tool-permission' | 'prompt' | 'worker-sandbox-permission' | 'elicitation' | 'cost' | 'idle-return' | 'init-onboarding' | 'ide-onboarding' | 'model-switch' | 'effort-callout' | 'lsp-recommendation' | 'plugin-hint' | undefined {
+  function getFocusedInputDialog(): 'message-selector' | 'sandbox-permission' | 'peer-message' | 'tool-permission' | 'prompt' | 'worker-sandbox-permission' | 'elicitation' | 'cost' | 'idle-return' | 'init-onboarding' | 'ide-onboarding' | 'model-switch' | 'effort-callout' | 'lsp-recommendation' | 'plugin-hint' | undefined {
     // Exit states always take precedence
     if (isExiting || exitFlow) return undefined;
 
@@ -1809,6 +1825,7 @@ export function REPL({
     // Suppress interrupt dialogs while user is actively typing
     if (isPromptInputActive) return undefined;
     if (sandboxPermissionRequestQueue[0]) return 'sandbox-permission';
+    if (heldPeerMessages[0]) return 'peer-message';
 
     // Permission/interactive dialogs (show unless blocked by toolJSX)
     const allowDialogsWithAnimation = !toolJSX || toolJSX.shouldContinueAnimation;
@@ -1840,7 +1857,7 @@ export function REPL({
   const focusedInputDialog = getFocusedInputDialog();
 
   // True when permission prompts exist but are hidden because the user is typing
-  const hasSuppressedDialogs = isPromptInputActive && (sandboxPermissionRequestQueue[0] || toolUseConfirmQueue[0] || promptQueue[0] || workerSandboxPermissions.queue[0] || elicitation.queue[0] || showingCostDialog);
+  const hasSuppressedDialogs = isPromptInputActive && (heldPeerMessages[0] || sandboxPermissionRequestQueue[0] || toolUseConfirmQueue[0] || promptQueue[0] || workerSandboxPermissions.queue[0] || elicitation.queue[0] || showingCostDialog);
 
   // Keep ref in sync so timer callbacks can read the current value
   focusedInputDialogRef.current = focusedInputDialog;
@@ -2448,7 +2465,11 @@ export function REPL({
           if (title) {
             setHaikuTitle(title);
             // Persisted so the desktop app and the resume picker name the session the same way.
-            if (getSessionId() === titledSessionId) saveAiGeneratedTitle(titledSessionId, title);
+            if (getSessionId() === titledSessionId) {
+              saveAiGeneratedTitle(titledSessionId, title);
+              // Other sessions on this machine address this one by its title.
+              if (!getCurrentSessionTitle(titledSessionId)) void updateSessionName(title);
+            }
           } else haikuTitleAttemptedRef.current = false;
         }, () => {
           haikuTitleAttemptedRef.current = false;
@@ -2847,6 +2868,14 @@ export function REPL({
     }
     void processInitialMessage(pending);
   }, [initialMessage, isLoading, setMessages, setAppState, onQuery, mainLoopModel, tools]);
+  // Notes about other sessions' messages join the transcript; stderr would tear the TUI.
+  useEffect(() => {
+    setPeerNoteSink((text, level) => setMessages(prev => [...prev, {
+      ...createSystemMessage(text, level),
+      subtype: 'cross_session'
+    }]));
+    return () => setPeerNoteSink(undefined);
+  }, [setMessages]);
   const onSubmit = useCallback(async (input: string, helpers: PromptInputHelpers, speculationAccept?: {
     state: ActiveSpeculationState;
     speculationSessionTimeSavedMs: number;
@@ -2854,6 +2883,7 @@ export function REPL({
   }, options?: {
     fromKeybinding?: boolean;
   }) => {
+    resetPeerSendBudget();
     // Re-pin scroll to bottom on submit so the user always sees the new
     // exchange, unless this is a fullscreen local-jsx command (those open as
     // centered modals overlaying content, not appending below it).
@@ -4286,6 +4316,7 @@ export function REPL({
                 {!showSpinner && !toolJSX?.isLocalJSXCommand && showExpandedTodos && tasksV2 && tasksV2.length > 0 && <Box width="100%" flexDirection="column">
                       <TaskListV2 tasks={tasksV2} isStandalone={true} />
                     </Box>}
+                {focusedInputDialog === 'peer-message' && <PeerMessageHoldDialog key={heldPeerMessages[0]!.id} message={heldPeerMessages[0]!} onResolve={approve => resolveHeldPeerMessage(heldPeerMessages[0]!.id, approve)} />}
                 {focusedInputDialog === 'sandbox-permission' && <SandboxPermissionRequest key={sandboxPermissionRequestQueue[0]!.hostPattern.host} hostPattern={sandboxPermissionRequestQueue[0]!.hostPattern} onUserResponse={(response: {
             allow: boolean;
             persistToSettings: boolean;

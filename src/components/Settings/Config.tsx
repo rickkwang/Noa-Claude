@@ -37,6 +37,7 @@ import { useIsInsideModal } from '../../context/modalContext.js';
 import { SearchBox } from '../SearchBox.js';
 import { isSupportedTerminal, hasAccessToIDEExtensionDiffFeature } from '../../utils/ide.js';
 import { getInitialSettings, getSettingsForSource, updateSettingsForSource } from '../../utils/settings/settings.js';
+import { isPeerAlwaysDeliverOn, setPeerAlwaysDeliver } from '../../utils/udsMessaging.js';
 import { getIsRemoteMode, getUserMsgOptIn, setUserMsgOptIn } from '../../bootstrap/state.js';
 import { isAgentViewDisabled } from '../../utils/background/gate.js';
 import { DEFAULT_OUTPUT_STYLE_NAME } from 'src/constants/outputStyles.js';
@@ -112,6 +113,7 @@ export function Config({
   const initialOutputStyle = React.useRef(currentOutputStyle);
   const [currentLanguage, setCurrentLanguage] = useState<string | undefined>(settingsData?.language);
   const initialLanguage = React.useRef(currentLanguage);
+  const [peerAlwaysDeliver, setPeerAlwaysDeliverShown] = useState(isPeerAlwaysDeliverOn);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [scrollOffset, setScrollOffset] = useState(0);
   const moreRowClicks = useMoreRowClickGuard();
@@ -716,6 +718,31 @@ export function Config({
         });
         logError(result_wt.error);
       }
+    }
+  }, {
+    id: 'crossSessionInbound',
+    label: 'Messages from your other sessions',
+    value: settingsData?.crossSessionInbound ?? 'default',
+    options: ['default', 'accept', 'hold', 'refuse'],
+    type: 'enum' as const,
+    onChange(selected: string) {
+      const crossSessionInbound = selected === 'default' ? undefined : selected as 'accept' | 'hold' | 'refuse';
+      updateSettingsForSource('userSettings', {
+        crossSessionInbound
+      });
+      setSettingsData(prev => ({
+        ...prev,
+        crossSessionInbound
+      }));
+    }
+  }, {
+    id: 'peerAlwaysDeliver',
+    label: 'Always deliver in this session',
+    value: peerAlwaysDeliver,
+    type: 'boolean' as const,
+    onChange(on: boolean) {
+      setPeerAlwaysDeliver(on);
+      setPeerAlwaysDeliverShown(on);
     }
   }, {
     id: 'respectGitignore',

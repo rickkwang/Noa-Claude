@@ -15,6 +15,7 @@ import { UserBashOutputMessage } from './UserBashOutputMessage.js';
 import { UserCommandMessage } from './UserCommandMessage.js';
 import { UserLocalCommandOutputMessage } from './UserLocalCommandOutputMessage.js';
 import { UserMemoryInputMessage } from './UserMemoryInputMessage.js';
+import { UserPeerMessage } from './UserPeerMessage.js';
 import { UserPlanMessage } from './UserPlanMessage.js';
 import { UserPromptMessage } from './UserPromptMessage.js';
 import { UserResourceUpdateMessage } from './UserResourceUpdateMessage.js';
@@ -27,6 +28,8 @@ type Props = {
   planContent?: string;
   isTranscriptMode?: boolean;
   timestamp?: string;
+  // The session a cross-session notice is about, from the message's origin.
+  peerName?: string;
 };
 export function UserTextMessage(t0) {
   const $ = _c(50);
@@ -36,7 +39,8 @@ export function UserTextMessage(t0) {
     verbose,
     planContent,
     isTranscriptMode,
-    timestamp
+    timestamp,
+    peerName
   } = t0;
   if (param.text.trim() === NO_CONTENT_MESSAGE) {
     return null;
@@ -168,6 +172,9 @@ export function UserTextMessage(t0) {
       t1 = $[31];
     }
     return t1;
+  }
+  if (param.text.includes("<cross-session-message from=\"") || param.text.startsWith("[Cross-session ")) {
+    return <UserPeerMessage addMargin={addMargin} param={param} expanded={Boolean(verbose || isTranscriptMode)} peerName={peerName} />;
   }
   if (feature("KAIROS") || feature("KAIROS_CHANNELS")) {
     if (param.text.includes("<channel source=\"")) {

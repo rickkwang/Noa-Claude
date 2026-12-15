@@ -31,6 +31,7 @@ export const KEYBINDING_CONTEXTS = [
   'ModelPicker',
   'Select',
   'Plugin',
+  'HeldMessage',
 ] as const
 
 /**
@@ -59,6 +60,7 @@ export const KEYBINDING_CONTEXT_DESCRIPTIONS: Record<
   ModelPicker: 'When the model picker is open',
   Select: 'When a select/list component is focused',
   Plugin: 'When the plugin dialog is open',
+  HeldMessage: 'When a held message from another session is shown',
 }
 
 /**
@@ -178,6 +180,8 @@ export const KEYBINDING_ACTIONS = [
   'plugin:cycleMarketplace',
   // Permission dialog actions
   'permission:toggleDebug',
+  // Held message from another session
+  'heldMessage:alwaysDeliver',
   // Settings config panel actions
   'settings:search',
   'settings:retry',

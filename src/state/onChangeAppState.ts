@@ -23,6 +23,7 @@ import {
   type SessionExternalMetadata,
 } from '../utils/sessionState.js'
 import { updateSettingsForSource } from '../utils/settings/settings.js'
+import { setPeerPermissionMode } from '../utils/udsMessaging.js'
 import { isDurableGoalChange } from '../utils/goalState.js'
 import { cacheGoalState, saveGoalState } from '../utils/sessionStorage.js'
 import type { AppState } from './AppStateStore.js'
@@ -72,6 +73,7 @@ export function onChangeAppState({
   const prevMode = oldState.toolPermissionContext.mode
   const newMode = newState.toolPermissionContext.mode
   if (prevMode !== newMode) {
+    setPeerPermissionMode(newMode)
     // CCR external_metadata must not receive internal-only mode names
     // (bubble, ungated auto). Externalize first — and skip
     // the CCR notify if the EXTERNAL mode didn't change (e.g.,

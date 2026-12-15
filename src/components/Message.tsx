@@ -338,6 +338,9 @@ function UserMessage(t0) {
   switch (param.type) {
     case "text":
       {
+        if (message.origin?.kind === 'peer' && message.origin.notice) {
+          return <UserTextMessage addMargin={addMargin} param={param} verbose={verbose} isTranscriptMode={isTranscriptMode} timestamp={message.timestamp} peerName={message.origin.name} />;
+        }
         let t1;
         if ($[0] !== addMargin || $[1] !== isTranscriptMode || $[2] !== message.planContent || $[3] !== message.timestamp || $[4] !== param || $[5] !== verbose) {
           t1 = <UserTextMessage addMargin={addMargin} param={param} verbose={verbose} planContent={message.planContent} isTranscriptMode={isTranscriptMode} timestamp={message.timestamp} />;

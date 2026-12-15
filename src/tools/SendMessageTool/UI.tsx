@@ -25,6 +25,21 @@ export function renderToolResultMessage(content: SendMessageToolOutput | string,
   if ('request_id' in result && 'target' in result) {
     return null;
   }
+  if (!result.success) {
+    return <MessageResponse>
+        <Text dimColor>Not sent — {result.message.charAt(0).toLowerCase() + result.message.slice(1)}</Text>
+      </MessageResponse>;
+  }
+  if ('peer' in result && result.peer) {
+    const { name, summary, notify } = result.peer;
+    return <MessageResponse>
+        <Text dimColor>
+          {summary !== undefined && `“${summary}” → sent to ${name} — another Claude session on this machine`}
+          {summary !== undefined && notify && '\n'}
+          {notify && `You will be told here when ${name} is next idle.`}
+        </Text>
+      </MessageResponse>;
+  }
   return <MessageResponse>
       <Text dimColor>{result.message}</Text>
     </MessageResponse>;

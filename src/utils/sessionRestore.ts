@@ -39,7 +39,6 @@ import {
   attributionRestoreStateFromLog,
   restoreAttributionStateFromSnapshots,
 } from './commitAttribution.js'
-import { updateSessionName } from './concurrentSessions.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
@@ -54,6 +53,7 @@ import {
   isTranscriptMessage,
   recordContentReplacement,
   resetSessionFilePointer,
+  restorePeerSessionName,
   restoreSessionMetadata,
   saveWorktreeState,
 } from './sessionStorage.js'
@@ -1129,7 +1129,7 @@ export async function processResumedConversation(
     result.agentName,
     result.agentColor,
   )
-  void updateSessionName(result.agentName)
+  void restorePeerSessionName(result.agentName, opts.transcriptPath ?? result.fullPath)
 
   return {
     messages: result.messages,

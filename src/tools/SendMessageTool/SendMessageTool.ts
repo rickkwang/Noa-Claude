@@ -17,6 +17,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { semanticBoolean } from '../../utils/semanticBoolean.js'
+import { resolvePeer, sendPeerMessage } from '../../utils/udsMessaging.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import type { BackendType } from '../../utils/swarm/backends/types.js'
 import { TEAM_LEAD_NAME } from '../../utils/swarm/constants.js'
@@ -35,7 +36,6 @@ import {
   createShutdownRequestMessage,
   writeToMailbox,
 } from '../../utils/teammateMailbox.js'
-import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
 import { isAgentWaking, resumeAgentBackground } from '../AgentTool/resumeAgent.js'
 import { SEND_MESSAGE_TOOL_NAME } from './constants.js'
 import { DESCRIPTION, getPrompt } from './prompt.js'
@@ -62,7 +62,7 @@ const StructuredMessage = lazySchema(() =>
   ]),
 )
 
-const SUMMARY_MAX_CHARS = 80
+const SUMMARY_MAX_CHARS = 200
 
 // The summary is the UI preview; when the model omits it, the first line of a
 // plain-text message stands in, so the preview is never empty.
@@ -83,23 +83,30 @@ const inputSchema = lazySchema(() =>
   z.object({
     to: z
       .string()
+      .max(300)
+      .regex(/^[^\n\r]*$/)
       .describe(
-        'Recipient: a teammate name, an agentId from an Agent result, or "*" for broadcast to all teammates',
+        'Recipient: a name from ListAgents (append its " [ref]" only when a listing or an error shows one), a "uds:" address from a cross-session message\'s from=, a teammate name, an agentId from an Agent result, or "*" for broadcast to all teammates',
+      ),
+    notify_when_idle: semanticBoolean()
+      .optional()
+      .describe(
+        'Ask a session ON THIS MACHINE to send you ONE notice when it next goes idle (finishes its turn with nothing queued) or exits — opt-in, one-shot, no polling. With a message: deliver it now AND subscribe. Without a message (omit it): a pure subscription that costs the other session nothing.',
       ),
     summary: z
       .string()
       .optional()
       .describe(
-        `A 5-10 word summary shown as a one-line preview in the UI. Defaults to the first line of a plain-text message; longer summaries are truncated to ${SUMMARY_MAX_CHARS} characters rather than rejected.`,
+        `A 5-10 word label for your own transcript row (not transmitted — the recipient previews the first line of \`message\`). Truncated to ${SUMMARY_MAX_CHARS} characters rather than rejected.`,
       ),
     message: z.union([
       z
         .string()
         .describe(
-          "Plain text message content. The recipient's human sees only the FIRST LINE as a one-line preview until they expand it, so make the first line a clear, self-contained sentence saying what this is about — not a greeting, preamble, or bare @-mention. The message must not be empty.",
+          "Plain text message content. The recipient's human sees only the FIRST LINE as a one-line preview until they expand it, so make the first line a clear, self-contained sentence saying what this is about — not a greeting, preamble, or bare @-mention.",
         ),
       StructuredMessage(),
-    ]),
+    ]).default(''),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
@@ -119,6 +126,9 @@ export type MessageOutput = {
   success: boolean
   message: string
   routing?: MessageRouting
+  msg_id?: string
+  // For the transcript row only; not sent to the model.
+  peer?: { name: string; summary?: string; notify: boolean }
 }
 
 export type BroadcastOutput = {
@@ -161,6 +171,50 @@ function findTeammateColor(
     }
   }
   return undefined
+}
+
+// Another session on this machine, unless a teammate of this session has the
+// name (the in-process recipient wins).
+async function sendToPeer(input: {
+  to: string
+  message: string
+  summary?: string
+  notify_when_idle?: boolean
+}, fromAgentId: string | undefined): Promise<MessageOutput | undefined> {
+  if (!input.to.startsWith('uds:') && isAgentSwarmsEnabled()) {
+    const teamName = getTeamName()
+    const team = teamName ? await readTeamFileAsync(teamName).catch(() => null) : null
+    if (team?.members?.some(m => m.name === input.to)) return undefined
+  }
+  const { peer, error } = await resolvePeer(input.to)
+  if (error) return { success: false, message: error }
+  if (!peer) return undefined
+  const text = input.message.trim() ? input.message : undefined
+  // A subagent sends under this session's address, so a notice would reach
+  // the main conversation rather than the subagent: send without subscribing.
+  if (input.notify_when_idle && fromAgentId && !text) {
+    return { success: false, message: 'notify_when_idle is available from the main conversation only.' }
+  }
+  const notify = Boolean(input.notify_when_idle) && !fromAgentId
+  const result = await sendPeerMessage(peer, text, notify)
+  if (!result.ok) return { success: false, message: result.error! }
+  const subscribed = `Subscribed — "${peer.name}" will send one notice when it is next idle (or exits). It is delivered to you if that session runs in the same permission class as this one (or is one this session spawned); otherwise it is only logged here (this session holds other inbound peer traffic). Carry on; do not poll.`
+  if (!text) {
+    return {
+      success: true,
+      message: `${subscribed} (${peer.name} is another Claude session on this machine)`,
+      peer: { name: peer.name, notify: true },
+    }
+  }
+  const summary = resolveSummary(text, input.summary)
+  const inbox = "in that session's inbox, not yet read by its Claude — a [Cross-session delivery notice] follows if that session holds it (usually a different permission mode) or refuses it"
+  const sent = input.to.trim().startsWith('uds:') ? `“${summary}” → ${peer.address}; ${inbox}` : `“${summary}” → ${peer.name} (another Claude session on this machine; ${inbox})`
+  return {
+    success: true,
+    message: `${sent}${notify ? `\n${subscribed}` : ''}${input.notify_when_idle && !notify ? '. The message was sent, but no idle subscription was made: notify_when_idle is only available from the main conversation of this session (not from a subagent or teammate).' : ''}`,
+    msg_id: result.msgId,
+    peer: { name: peer.name, summary, notify },
+  }
 }
 
 async function handleMessage(
@@ -610,16 +664,23 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
           errorCode: 9,
         }
       }
-      if (input.to.includes('@')) {
+      if (input.to.includes('@') && !input.to.startsWith('uds:')) {
         return {
           result: false,
           message:
-            'to must be a bare teammate name or "*" — there is only one team per session',
+            'to must be a bare name, a "uds:" address or "*" — there is only one team per session',
+          errorCode: 9,
+        }
+      }
+      if (input.notify_when_idle && input.to === '*') {
+        return {
+          result: false,
+          message: 'notify_when_idle needs one session as "to", not "*"',
           errorCode: 9,
         }
       }
       if (typeof input.message === 'string') {
-        if (input.message.trim().length === 0) {
+        if (input.message.trim().length === 0 && !input.notify_when_idle) {
           return {
             result: false,
             message: 'message must not be empty',
@@ -672,13 +733,14 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
     },
 
     mapToolResultToToolResultBlockParam(data, toolUseID) {
+      const { peer: _peer, ...forModel } = data as MessageOutput
       return {
         tool_use_id: toolUseID,
         type: 'tool_result' as const,
         content: [
           {
             type: 'text' as const,
-            text: jsonStringify(data),
+            text: jsonStringify(forModel),
           },
         ],
       }
@@ -691,6 +753,22 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
         const appState = context.getAppState()
         const registered = appState.agentNameRegistry.get(input.to)
         const agentId = registered ?? toAgentId(input.to)
+        if (!agentId) {
+          const peerResult = await sendToPeer(input, context.agentId)
+          if (peerResult) return { data: peerResult }
+        }
+        if (!input.message.trim()) {
+          return { data: { success: false, message: `notify_when_idle works only for sessions on this machine, and "${input.to}" is not one; message must not be empty here.` } }
+        }
+        // Teammates and subagents have no idle subscription: deliver and say so.
+        if (input.notify_when_idle) {
+          const { data } = await SendMessageTool.call({ ...input, notify_when_idle: false }, context, canUseTool)
+          return {
+            data: data.success
+              ? { ...data, message: `${data.message} The message was sent, but no idle subscription was made: notify_when_idle is only supported for Claude sessions on this machine in this release (not teammates, subagents, Remote Control or cloud sessions).` }
+              : data,
+          }
+        }
         if (agentId) {
           const origin = { kind: 'coordinator' as const, ...(context.agentId && { agentId: context.agentId }) }
           const incoming = createAttachmentMessage({ type: 'queued_command', prompt: input.message, origin, isMeta: true })
@@ -795,7 +873,7 @@ export const SendMessageTool: Tool<InputSchema, SendMessageToolOutput> =
         return {
           data: {
             success: false,
-            message: `No subagent "${input.to}" in this session. Address a subagent by the agentId (or name) from its ${AGENT_TOOL_NAME} result; messaging teammates needs agent teams enabled.`,
+            message: `No agent named '${input.to}' is reachable.`,
           },
         }
       }

@@ -48,6 +48,7 @@ import { type Tools, type ToolUseContext, toolMatchesName } from './Tool.js'
 import type { AgentDefinition } from './tools/AgentTool/loadAgentsDir.js'
 import { SYNTHETIC_OUTPUT_TOOL_NAME } from './tools/SyntheticOutputTool/SyntheticOutputTool.js'
 import type { Message, SystemAPIErrorMessage } from './types/message.js'
+import type { QueuedCommand } from './types/textInputTypes.js'
 import type { OrphanedPermission } from './types/textInputTypes.js'
 import { createAbortController, createChildAbortController } from './utils/abortController.js'
 import type { AutoCompactWindowOverride } from './services/compact/autoCompact.js'
@@ -223,7 +224,7 @@ export class QueryEngine {
 
   async *submitMessage(
     prompt: string | ContentBlockParam[],
-    options?: { uuid?: string; isMeta?: boolean },
+    options?: { uuid?: string; isMeta?: boolean; origin?: QueuedCommand['origin'] },
   ): AsyncGenerator<SDKMessage, void, unknown> {
     const {
       cwd,
@@ -423,6 +424,11 @@ export class QueryEngine {
       querySource: 'sdk',
     })
 
+    if (options?.origin) {
+      for (const m of messagesFromUserInput) {
+        if (m.type === 'user') m.origin = options.origin
+      }
+    }
     // Push new messages, including user input and any attachments
     this.mutableMessages.push(...messagesFromUserInput)
 
@@ -1231,6 +1237,7 @@ export async function* ask({
   prompt,
   promptUuid,
   isMeta,
+  origin,
   cwd,
   tools,
   mcpClients,
@@ -1262,6 +1269,7 @@ export async function* ask({
   prompt: string | Array<ContentBlockParam>
   promptUuid?: string
   isMeta?: boolean
+  origin?: QueuedCommand['origin']
   cwd: string
   tools: Tools
   verbose?: boolean
@@ -1322,6 +1330,7 @@ export async function* ask({
     yield* engine.submitMessage(prompt, {
       uuid: promptUuid,
       isMeta,
+      origin,
     })
   } finally {
     setReadFileCache(engine.getReadFileState())

@@ -217,6 +217,7 @@ jobs:
               p2=$!
               bun ./scripts/e2e-agent-loop.mjs --exclude cron,cron-wakeup,cron-resume-missed --shard 2/2 || rc=1
               bun ./scripts/e2e-agent-coordination.mjs || rc=1
+              bun ./scripts/e2e-cross-session.mjs || rc=1
               wait "$p1" || rc=1
               p1=""
               wait "$p2" || rc=1
@@ -292,6 +293,7 @@ jobs:
               p2=$!
               bun ./scripts/e2e-agent-loop.mjs --entry dist/main-dev.js --exclude cron,cron-wakeup,cron-resume-missed --shard 2/2 || rc=1
               bun ./scripts/e2e-agent-coordination.mjs --entry dist/main-dev.js || rc=1
+              bun ./scripts/e2e-cross-session.mjs --entry dist/main-dev.js || rc=1
               wait "$p1" || rc=1
               p1=""
               wait "$p2" || rc=1

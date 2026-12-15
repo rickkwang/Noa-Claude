@@ -29,6 +29,7 @@ import { useAppStateStore } from '../../state/AppState.js';
 import { isBackgroundTask, type TaskState } from '../../tasks/types.js';
 import { getPillLabel } from '../../tasks/pillLabel.js';
 import { useSelectedMessageBg } from '../messageActions.js';
+import { PeerNoteRow } from './UserPeerMessage.js';
 type Props = {
   message: SystemMessage;
   addMargin: boolean;
@@ -198,6 +199,9 @@ export function SystemTextMessage(t0) {
       t6 = $[36];
     }
     return t6;
+  }
+  if (message.subtype === "cross_session") {
+    return <PeerNoteRow addMargin={addMargin} text={message.content} warning={message.level === "warning"} />;
   }
   if (message.subtype === "release_notes") {
     return <Box flexDirection="row" width="100%"><SystemTextMessageInner content={message.content} addMargin={addMargin} dot={true} dimColor={true} /></Box>;

@@ -346,6 +346,13 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'ctrl+x b': 'app:cycleDiffBase',
     },
   },
+  // Held message from another session: deliver this and later ones without review.
+  {
+    context: 'HeldMessage',
+    bindings: {
+      'ctrl+x a': 'heldMessage:alwaysDeliver',
+    },
+  },
   // Model picker: effort cycling (ant-only) and the session-only pick (`s`,
   // applies the focused model to this session without persisting a default).
   {

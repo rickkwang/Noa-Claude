@@ -81,6 +81,7 @@ function inferContextFromAction(action: string): string {
     modelPicker: 'ModelPicker',
     select: 'Select',
     permission: 'Confirmation',
+    heldMessage: 'HeldMessage',
   }
   // Actions whose context doesn't follow from their prefix. `app:` is Global by
   // convention, but the diff sidebar's base cycling only resolves while the

@@ -262,7 +262,10 @@ import {
   createUserMessage,
   createModelSwitchBreadcrumbs,
   stripSignatureBlocks,
+  getLastAssistantMessage,
 } from 'src/utils/messages.js'
+import { discardHeldPeerMessages, notePeerTurnStarted, notifyPeersIdle, resetPeerSendBudget, setPeerHoldSink, setPeerNoteSink } from 'src/utils/udsMessaging.js'
+import { updateSessionActivity } from 'src/utils/concurrentSessions.js'
 import { collectContextData } from 'src/commands/context/context-noninteractive.js'
 import { LOCAL_COMMAND_STDOUT_TAG } from 'src/constants/xml.js'
 import {
@@ -961,6 +964,7 @@ export async function runHeadless(
           message.subtype === 'task_started' ||
           message.subtype === 'task_progress' ||
           message.subtype === 'post_turn_summary' ||
+          message.subtype === 'peer_message_hold' ||
           message.subtype === 'control_request_progress')
       ) &&
       message.type !== 'stream_event' &&
@@ -1091,6 +1095,11 @@ function runHeadlessStreaming(
   let abortController: AbortController | undefined
   // Same queue sendRequest() enqueues to — one FIFO for everything.
   const output = structuredIO.outbound
+  // stream-json reports held messages from other sessions as system events, not stderr notes.
+  if (options.outputFormat === 'stream-json') {
+    setPeerHoldSink(event => output.enqueue(event))
+    setPeerNoteSink(undefined)
+  }
 
   // Ctrl+C in -p mode: abort the in-flight query, then shut down gracefully.
   // gracefulShutdown persists session state and flushes analytics, with a
@@ -1888,6 +1897,10 @@ function runHeadlessStreaming(
     if (abortController && getCommandsByMaxPriority('now').length > 0) {
       abortController.abort('interrupt')
     }
+    // A message from another session starts a turn when this one is idle.
+    if (!running && !sessionEnded && peek(isMainThread)?.origin?.kind === 'peer') {
+      void run()
+    }
   })
 
   // A cancelled turn can leave setup in flight. Reuse that work on the next turn.
@@ -1941,6 +1954,8 @@ function runHeadlessStreaming(
   const run = async () => {
     if (running || sessionEnded) return
     running = true
+    notePeerTurnStarted()
+    void updateSessionActivity({ status: 'busy' })
     runPhase = undefined
     notifySessionStateChanged('running')
     idleTimeout.stop()
@@ -2011,6 +2026,9 @@ function runHeadlessStreaming(
       // into a single follow-up turn instead of N separate turns.
       const drainCommandQueue = async () => {
         while (!sessionEnded && (command = dequeue(isMainThread))) {
+          if (command.mode === 'prompt' && command.origin?.kind !== 'peer') {
+            resetPeerSendBudget()
+          }
           if (
             command.mode !== 'prompt' &&
             command.mode !== 'orphaned-permission' &&
@@ -2264,6 +2282,7 @@ function runHeadlessStreaming(
               prompt: input,
               promptUuid: cmd.uuid,
               isMeta: cmd.isMeta,
+              origin: cmd.origin,
               cwd: cwd(),
               tools: allTools,
               verbose: options.verbose,
@@ -2570,6 +2589,11 @@ function runHeadlessStreaming(
       runPhase = 'finally_post_flush'
       if (!isShuttingDown()) {
         notifySessionStateChanged('idle')
+        const lastAssistant = getLastAssistantMessage(mutableMessages)
+        const lastText = Array.isArray(lastAssistant?.message.content)
+          ? lastAssistant.message.content.findLast(b => b.type === 'text')
+          : undefined
+        notifyPeersIdle(lastText?.type === 'text' ? lastText.text : undefined)
         // Drain so the idle session_state_changed SDK event (plus any
         // terminal task_notification bookends emitted during bg-agent
         // teardown) reach the output stream before we block on the next
@@ -2581,6 +2605,7 @@ function runHeadlessStreaming(
         }
       }
       running = false
+      void updateSessionActivity({ status: 'idle' })
       // Start idle timer when we finish processing and are waiting for input
       idleTimeout.start()
     }
@@ -4587,6 +4612,8 @@ function runHeadlessStreaming(
       void run()
     }
     inputClosed = true
+    // No one can approve a held message once input has ended.
+    void discardHeldPeerMessages()
     cronScheduler?.stop()
     if (!running) {
       // If a push-suggestion is in-flight, wait for it to emit before closing

@@ -220,7 +220,7 @@ export function AttachmentMessage({
           <UserTextMessage addMargin={addMargin} param={{
             text,
             type: 'text'
-          }} verbose={verbose} isTranscriptMode={isTranscriptMode} />
+          }} verbose={verbose} isTranscriptMode={isTranscriptMode} peerName={attachment.origin?.kind === 'peer' ? attachment.origin.name : undefined} />
           {hasImages && attachment.imagePasteIds?.map(id => <UserImageMessage key={id} imageId={id} />)}
         </Box>;
       }
