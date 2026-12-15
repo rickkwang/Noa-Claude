@@ -101,8 +101,15 @@ export function buildResponsesBody(options: {
   const toolChoice = options.toolChoice as { type?: string; function?: { name?: string } } | string | undefined
   return {
     model: options.model,
-    ...(options.instructions ? { instructions: options.instructions } : {}),
-    input: convertInput(options.messages),
+    // The system prompt rides as the first input item, not `instructions`:
+    // the ChatGPT route never counts `instructions` as cached, so that field
+    // re-bills the whole system prompt on every request.
+    input: [
+      ...(options.instructions
+        ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: options.instructions }] }]
+        : []),
+      ...convertInput(options.messages),
+    ],
     stream: true,
     store: false,
     include: ['reasoning.encrypted_content'],
@@ -142,7 +149,8 @@ export function prefixDigest(body: Record<string, unknown>): string {
       .slice(0, 12)
   const tools = Array.isArray(body.tools) ? body.tools : []
   const input = Array.isArray(body.input) ? body.input : []
-  return `instructions=${hash(body.instructions)}:${JSON.stringify(body.instructions ?? '').length} tools=${tools.length}:${hash(tools)} inputItems=${input.length}`
+  const system = input[0]?.role === 'developer' ? input[0] : undefined
+  return `system=${hash(system)}:${JSON.stringify(system ?? '').length} tools=${tools.length}:${hash(tools)} inputItems=${input.length}`
 }
 
 function convertUsage(usage: Record<string, any> | undefined) {

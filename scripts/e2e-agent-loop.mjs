@@ -1026,6 +1026,8 @@ try {
               assert.equal(r.body.reasoning?.effort, scenario === 'openai-responses-effort' ? 'xhigh' : undefined, 'reasoning.effort does not match the chosen effort');
               for (const field of ['max_output_tokens', 'temperature', 'top_p', 'metadata', 'previous_response_id', 'messages']) assert.ok(!(field in r.body), `${field} sent on the ChatGPT route`);
               assert.ok(r.body.tools.some(t => t.type === 'function' && t.name === 'Read' && t.parameters), 'tools not in Responses shape');
+              // ChatGPT never caches `instructions`; the system prompt must lead `input` instead.
+              assert.ok(!('instructions' in r.body) && r.body.input[0]?.role === 'developer' && r.body.input[0].content[0].text.length > 1000, 'system prompt not sent as the leading developer input item');
             }
             const input = active.requests[1].body.input;
             const reasoning = input.findIndex(i => i.type === 'reasoning' && i.encrypted_content === 'ENC_1');
