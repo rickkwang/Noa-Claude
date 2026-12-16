@@ -2020,6 +2020,8 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 }
 
 .noa-file-drop { animation: noa-file-drop-in 150ms cubic-bezier(0.215, 0.61, 0.355, 1); }
+/* Without its blur (see the translucent-sidebar rules) the conversation would read through the drop prompt. */
+html[data-translucent-sidebar="enabled"] .noa-file-drop-fill { opacity: 0.85; }
 .noa-file-drop-icon { animation: noa-file-drop-rise 220ms cubic-bezier(0.215, 0.61, 0.355, 1) backwards; }
 @keyframes noa-file-drop-in { from { opacity: 0; } }
 @keyframes noa-file-drop-rise { from { opacity: 0; transform: translateY(6px); } }

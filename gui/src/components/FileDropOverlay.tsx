@@ -5,7 +5,7 @@ export function FileDropOverlay() {
   return (
     <div aria-hidden="true" className="noa-file-drop pointer-events-none absolute inset-0 z-40">
       <div className="absolute inset-0 backdrop-blur-[12px]" />
-      <div className="absolute inset-0 bg-[var(--bg-primary)] opacity-60" />
+      <div className="noa-file-drop-fill absolute inset-0 bg-[var(--bg-primary)] opacity-60" />
       <div className="absolute inset-3.5 flex flex-col items-center justify-center gap-2 rounded-[var(--radius-panel)] border border-dashed border-[color-mix(in_srgb,var(--accent-color)_45%,transparent)]">
         <div className="flex items-end gap-3 text-[var(--accent-color)]">
           <span className="-rotate-[14deg]"><Photo size={28} className="noa-file-drop-icon [animation-delay:60ms]" /></span>
