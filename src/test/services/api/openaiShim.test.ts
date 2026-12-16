@@ -880,9 +880,9 @@ describe('provider-specific wire contracts', () => {
     ]
     const client = createOpenAIShimClient({
       apiKey: 'test-key', baseURL: base, defaultHeaders: {}, timeoutMs: 1000,
-      fetchOverride: (async () => new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
+      fetchOverride: Object.assign(async () => new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join(''), {
         headers: { 'content-type': 'text/event-stream' },
-      })) as typeof fetch,
+      }), { preconnect: () => {} }),
     })
     const stream = await client.messages.create({ model: 'gemini-3.8-flash', stream: true, messages: [{ role: 'user', content: 'Read it' }] })
     const events = await collectStream(stream as AsyncIterable<Record<string, unknown>>)
