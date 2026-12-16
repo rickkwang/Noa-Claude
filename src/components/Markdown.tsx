@@ -31,14 +31,11 @@ const tokenCache = new Map<string, Token[]>();
 // Characters that indicate markdown syntax. If none are present, skip the
 // ~3ms marked.lexer call entirely — render as a single paragraph. Covers
 // the majority of short assistant responses and user prompts that are
-// plain sentences. Checked via indexOf (not regex) for speed.
-// Single regex: matches any MD marker or ordered-list start (N. at line start).
-// One pass instead of 10× includes scans.
+// plain sentences.
 const MD_SYNTAX_RE = /[#*`|[>\-_~]|\n\n|^\d+\. |\n\d+\. /;
-function hasMarkdownSyntax(s: string): boolean {
-  // Sample first 500 chars — if markdown exists it's usually early (headers,
-  // code fence, list). Long tool outputs are mostly plain text tails.
-  return MD_SYNTAX_RE.test(s.length > 500 ? s.slice(0, 500) : s);
+function normalizeMarkdown(content: string): string {
+  // marked measures token.raw after normalizing line endings.
+  return stripPromptXMLTags(content).replace(/\r\n?/g, '\n');
 }
 function plainParagraphTokens(content: string): Token[] {
   return [{
@@ -72,7 +69,7 @@ function cachedLexer(content: string): Token[] {
   // Skips marked.lexer's full GFM parse (~3ms on long content). Not cached —
   // reconstruction is a single object allocation, and caching would retain
   // 4× content in raw/text fields plus the hash key for zero benefit.
-  if (!hasMarkdownSyntax(content)) {
+  if (!MD_SYNTAX_RE.test(content)) {
     return plainParagraphTokens(content);
   }
   const key = hashContent(content);
@@ -120,7 +117,7 @@ function MarkdownBody({
   configureMarked();
   // Issue links depend on the git host, which resolves asynchronously; re-render when it arrives.
   const repoHost = useSyncExternalStore(subscribeRepositoryHost, getCachedRepositoryHost);
-  const blocks = useMemo(() => renderBlocks(cachedLexer(stripPromptXMLTags(children)), {
+  const blocks = useMemo(() => renderBlocks(cachedLexer(normalizeMarkdown(children)), {
     theme,
     highlight,
     dimColor,
@@ -249,7 +246,7 @@ export function StreamingMarkdown({
   // Strip before boundary tracking so it matches <Markdown>'s stripping.
   // When a closing tag arrives, stripped(N+1) is not a prefix of stripped(N),
   // but the startsWith reset below handles that with a one-time re-lex.
-  const stripped = stripPromptXMLTags(children);
+  const stripped = normalizeMarkdown(children);
   const stateRef = useRef({
     chunks: [] as FrozenChunk[],
     frozen: '',
@@ -268,7 +265,7 @@ export function StreamingMarkdown({
 
   // Lex only from current boundary — O(unstable length), not O(full text)
   const boundary = state.stablePrefix.length;
-  const tokens = lexMarkdown(rest.substring(boundary));
+  const tokens = rest.includes('\n', boundary) ? lexMarkdown(rest.substring(boundary)) : [];
 
   // Last non-space token is the growing block; everything before is final
   let lastContentIdx = tokens.length - 1;

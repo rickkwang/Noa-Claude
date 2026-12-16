@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import { createElement as h } from 'react'
+import { Markdown, StreamingMarkdown } from '../src/components/Markdown.js'
+import { renderToScreen, scanPositions } from '../src/ink/render-to-screen.js'
+import { AppStateProvider } from '../src/state/AppState.js'
+import { enableConfigs } from '../src/utils/config.js'
+
+import { PassThrough } from 'node:stream'
+import instances from '../src/ink/instances.js'
+import { renderSync } from '../src/ink/root.js'
+import { startSelection, updateSelection, clearSelection } from '../src/ink/selection.js'
+
+enableConfigs()
+const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 20, isTTY: true }) as unknown as NodeJS.WriteStream
+stdout.resume()
+const view = (text: string, final = false) =>
+  h(AppStateProvider, null, h(final ? Markdown : StreamingMarkdown, { children: text }))
+const app = renderSync(view('alpha'), { stdout, stdin: new PassThrough() as unknown as NodeJS.ReadStream, patchConsole: false })
+try {
+  const ink = instances.get(stdout)!
+  function snapshot(text: string, final = false) {
+    app.rerender(view(text, final))
+    ink.onRender()
+    startSelection(ink.selection, 0, 0)
+    updateSelection(ink.selection, 79, 4)
+    const result = ink.getSelectedText().trimEnd()
+    clearSelection(ink.selection)
+    return result
+  }
+  assert.equal(snapshot('alpha\r'), 'alpha')
+  assert.equal(snapshot('alpha\r\nbeta'), 'alpha\nbeta')
+  const text = 'alpha\r\nbeta\rgamma'
+  assert.equal(snapshot(text), 'alpha\nbeta\ngamma')
+  assert.equal(snapshot(text, true), 'alpha\nbeta\ngamma')
+} finally {
+  app.unmount()
+}
+for (const component of [StreamingMarkdown, Markdown]) {
+  for (const width of [80, 40, 120]) {
+    const render = (text: string) =>
+      renderToScreen(h(AppStateProvider, null, h(component, { children: text })), width).screen
+    const paragraphs = ['alpha', 'beta', 'gamma', 'delta', 'epsilon']
+    const screen = render(paragraphs.join('\r\n\r\n'))
+    for (const [i, word] of paragraphs.entries()) {
+      assert.deepEqual(scanPositions(screen, word), [{ row: i * 2, col: 0, len: word.length }])
+    }
+    const long = render('word '.repeat(120) + '**ENDING**')
+    assert.equal(scanPositions(long, 'ending').length, 1)
+    assert.equal(scanPositions(long, '**ending**').length, 0)
+  }
+}
+console.log('Streaming and final Markdown matched at 80, 40 and 120 columns')
+process.exit(0)

@@ -10,6 +10,7 @@ const DEFAULT_TAB_INTERVAL = 8
 export function expandTabs(
   text: string,
   interval = DEFAULT_TAB_INTERVAL,
+  startColumn = 0,
 ): string {
   if (!text.includes('\t')) {
     return text
@@ -20,7 +21,7 @@ export function expandTabs(
   tokens.push(...tokenizer.flush())
 
   let result = ''
-  let column = 0
+  let column = startColumn
 
   for (const token of tokens) {
     if (token.type === 'sequence') {
@@ -34,7 +35,7 @@ export function expandTabs(
           column += spaces
         } else if (part === '\n') {
           result += part
-          column = 0
+          column = startColumn
         } else {
           result += part
           column += stringWidth(part)

@@ -24,7 +24,8 @@ import {
   shiftRows,
 } from './screen.js'
 import { stringWidth } from './stringWidth.js'
-import { widestLine } from './widest-line.js'
+import { lineWidth } from './line-width-cache.js'
+import { expandTabs } from './tabstops.js'
 
 /**
  * A grapheme cluster with precomputed terminal width, styleId, and hyperlink.
@@ -212,6 +213,8 @@ export default class Output {
     resetScreen(screen, width, height)
     if (this.charCache.size > 16384) {
       this.charCache.clear()
+    }
+    if (this.sliceCache.size > 16384) {
       this.sliceCache.clear()
     }
   }
@@ -422,32 +425,43 @@ export default class Output {
             const clipVertically =
               typeof clip?.y1 === 'number' && typeof clip?.y2 === 'number'
 
-            // If text is positioned outside of clipping area altogether,
-            // skip to the next operation to avoid unnecessary calculations
-            if (clipHorizontally) {
-              const width = widestLine(text)
+            if (clipHorizontally && (x >= clip.x2! || clip.x1! >= clip.x2!)) continue
 
-              if (x + width <= clip.x1! || x >= clip.x2!) {
-                continue
-              }
-            }
-
+            let includePrevious = false
             if (clipVertically) {
-              const height = lines.length
-
-              if (y + height <= clip.y1! || y >= clip.y2!) {
-                continue
+              swFrom = Math.max(0, clip.y1! - y)
+              const end = Math.min(lines.length, clip.y2! - y)
+              if (swFrom >= end) continue
+              // A wrapped first row needs the previous row's horizontally clipped join point.
+              includePrevious = swFrom > 0 && softWrap?.[swFrom] === true
+              if (swFrom || end < lines.length) {
+                lines = lines.slice(includePrevious ? swFrom - 1 : swFrom, end)
               }
+              y += swFrom
             }
 
             if (clipHorizontally) {
-              lines = lines.map(line => {
-                const from = x < clip.x1! ? clip.x1! - x : 0
-                const width = stringWidth(line)
-                const to = x + width > clip.x2! ? clip.x2! - x : width
+              const from = Math.max(0, clip.x1! - x)
+              const to = clip.x2! - x
+              for (let i = 0; i < lines.length; i++) {
+                const line = expandTabs(lines[i]!, undefined, x)
+                if (isPurePrintableAscii(line)) {
+                  lines[i] = line.slice(from, to)
+                  continue
+                }
+                const width = lineWidth(line)
+                if (!from && width <= to) {
+                  lines[i] = line
+                  continue
+                }
+                if (width <= from) {
+                  lines[i] = ''
+                  continue
+                }
                 const cached = this.sliceCache.get(line)
                 if (cached && cached.from === from && cached.to === to) {
-                  return cached.out
+                  lines[i] = cached.out
+                  continue
                 }
                 let sliced = sliceAnsi(line, from, to)
                 // Wide chars (CJK, emoji) occupy 2 cells. When `to` lands
@@ -460,33 +474,13 @@ export default class Output {
                   sliced = sliceAnsi(line, from, to - 1)
                 }
                 this.sliceCache.set(line, { from, to, out: sliced })
-                return sliced
-              })
-
-              if (x < clip.x1!) {
-                x = clip.x1!
+                lines[i] = sliced
               }
+              x += from
             }
-
-            if (clipVertically) {
-              const from = y < clip.y1! ? clip.y1! - y : 0
-              const height = lines.length
-              const to = y + height > clip.y2! ? clip.y2! - y : height
-
-              // If the first visible line is a soft-wrap continuation, we
-              // need the clipped previous line's content end so
-              // screen.softWrap[lineY] correctly records the join point
-              // even though that line's cells were never written.
-              if (softWrap && from > 0 && softWrap[from] === true) {
-                prevContentEnd = x + stringWidth(lines[from - 1]!)
-              }
-
-              lines = lines.slice(from, to)
-              swFrom = from
-
-              if (y < clip.y1!) {
-                y = clip.y1!
-              }
+            if (includePrevious) {
+              const width = stringWidth(lines.shift()!)
+              if (width > 0) prevContentEnd = x + width
             }
           }
 
@@ -514,8 +508,9 @@ export default class Output {
             // x+stringWidth(line) which treats tabs as width 0.
             if (softWrap) {
               const isSW = softWrap[swFrom + offsetY] === true
-              swBits[lineY] = isSW ? prevContentEnd : 0
-              prevContentEnd = contentEnd
+              // A fully clipped row must not change another writer's copy boundary.
+              if (contentEnd > x) swBits[lineY] = isSW ? prevContentEnd : 0
+              prevContentEnd = contentEnd > x ? contentEnd : 0
             }
             offsetY++
           }

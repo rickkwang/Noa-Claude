@@ -13,7 +13,29 @@ import { useTerminalViewport } from '../src/ink/hooks/use-terminal-viewport.js'
 import { SYNC_OUTPUT_SUPPORTED } from '../src/ink/terminal.js'
 import { renderSync } from '../src/ink/root.js'
 
-const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 20, isTTY: true })
+import Output from '../src/ink/output.js'
+import { CharPool, HyperlinkPool, StylePool, createScreen } from '../src/ink/screen.js'
+import { createSelectionState, getSelectedText, startSelection, updateSelection } from '../src/ink/selection.js'
+
+const stylePool = new StylePool()
+const screen = createScreen(12, 4, stylePool, new CharPool(), new HyperlinkPool())
+const paint = new Output({ width: 12, height: 4, screen, stylePool })
+paint.write(0, 0, 'XXXXXXXXXXXX\nYYYYYYYYYYYY\nZZZZZZZZZZZZ\nWWWWWWWWWWWW', [false, true, false, false])
+paint.clip({ x1: 4, x2: 5, y1: 0, y2: 2 })
+paint.write(0, 0, 'abc\ndef', [false, true])
+paint.unclip()
+paint.clip({ x1: 3, x2: 6, y1: 2, y2: 3 })
+paint.write(2, 2, 'ab\tc')
+paint.unclip()
+paint.clip({ x1: 3, x2: 9, y1: 3, y2: 4 })
+paint.write(2, 3, 'a\tb')
+paint.unclip()
+const selection = createSelectionState()
+startSelection(selection, 0, 0)
+updateSelection(selection, 11, 3)
+assert.equal(getSelectedText(selection, paint.get()), 'XXXXXXXXXXXXYYYYYYYYYYYY\nZZZb  ZZZZZZ\nWWW     bWWW')
+
+const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 20, isTTY: true }) as unknown as NodeJS.WriteStream
 let output = ''
 stdout.on('data', chunk => { output += chunk })
 function Input({ value }: { value: string }) {
@@ -33,7 +55,7 @@ function view(height: number) {
       h(Box, { height, flexShrink: 0 }), h(Animation)),
     h(Box, { height: 4, flexShrink: 0 }))
 }
-const app = renderSync(view(5), { stdout, stdin: new PassThrough(), patchConsole: false })
+const app = renderSync(view(5), { stdout, stdin: new PassThrough() as unknown as NodeJS.ReadStream, patchConsole: false })
 async function animated() {
   await Bun.sleep(150)
   const start = ticks
