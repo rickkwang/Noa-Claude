@@ -51,8 +51,23 @@ const result=await w.webContents.executeJavaScript(\`new Promise(resolve=>{const
 await pause(1300);
 // Continuous input extends visibility past the original deadline without rewriting the DOM on each scroll.
 const burst=await js(\`(async()=>{const e=document.querySelector('.noa-agent-scroll');let mutations=0;const observer=new MutationObserver(records=>{mutations+=records.length});observer.observe(e,{attributeFilter:['data-scrolling']});try{for(let i=0;i<11;i++){e.dispatchEvent(new WheelEvent('wheel',{deltaY:30,bubbles:true}));e.scrollTop+=30;await new Promise(resolve=>setTimeout(resolve,110))}return {mutations,visible:e.hasAttribute('data-scrolling')}}finally{observer.disconnect()}})()\`);
-await pause(1100);
-result.nativeDrag=nativeDrag;result.burst={...burst,afterHide:await js(marked)};result.thumb={programmatic,resized,wheel,wheelAfterHide,drag,dragAfterHide,programmaticAfterDrag};
+await pause(1100);const burstAfterHide=await js(marked);
+// A rail jump across rows laid out from estimates lands its prompt at the top edge, with no row drawn over another.
+await js("(()=>{const e=document.querySelector('.noa-agent-scroll');e.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}));e.scrollTop=e.scrollHeight})()");await pause(1300);
+await js("document.querySelector('[data-message-rail-item=\\"u5\\"]').click()");await pause(1500);
+const railJump=await js("(()=>{const e=document.querySelector('.noa-agent-scroll'),top=e.getBoundingClientRect().top,row=e.querySelector('[data-virtual-turn-id=\\"u5\\"]'),rows=[...e.querySelectorAll('[data-virtual-turn-id]')].map(n=>n.getBoundingClientRect()).sort((a,b)=>a.top-b.top);return {top:row?Math.round(row.getBoundingClientRect().top-top):null,overlap:Math.max(0,...rows.slice(1).map((r,i)=>rows[i].bottom-r.top))}})()");
+// After the jump, a scroll that arrives without a wheel event (one chained from a visual's frame) still moves the list.
+const chained=await js("new Promise(resolve=>{const e=document.querySelector('.noa-agent-scroll'),start=e.scrollTop;let i=0;const step=()=>{e.scrollTop-=120;setTimeout(()=>{if(++i<5)step();else setTimeout(()=>resolve(Math.round(start-e.scrollTop)),500)},50)};step()})");
+// A long smooth scroll up runs its whole distance: measuring the rows it mounts must not cancel it.
+await js("(()=>{const e=document.querySelector('.noa-agent-scroll');e.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}));e.scrollTop=e.scrollHeight})()");await pause(1300);
+const glide=await js(\`new Promise(resolve=>{const e=document.querySelector('.noa-agent-scroll');const snap=()=>{const b=e.getBoundingClientRect(),m=new Map();for(const r of e.querySelectorAll('[data-virtual-turn-id]')){const t=r.getBoundingClientRect();if(t.bottom>b.top&&t.top<b.bottom)m.set(r.dataset.virtualTurnId,t.top)}return m};e.dispatchEvent(new WheelEvent('wheel',{deltaY:-120,bubbles:true}));e.scrollBy({top:-3000,behavior:'smooth'});let prev=snap(),i=0,moved=0;const tick=()=>{const cur=snap();const d=[...cur].find(([id])=>prev.has(id));if(d)moved+=d[1]-prev.get(d[0]);prev=cur;if(++i<150)requestAnimationFrame(()=>setTimeout(tick));else resolve(Math.round(moved))};requestAnimationFrame(()=>setTimeout(tick))})\`);
+// Scrolling up mounts rows laid out from estimates; what is on screen moves only by the scrolled distance.
+await js("(()=>{const e=document.querySelector('.noa-agent-scroll');e.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}));e.scrollTop=e.scrollHeight})()");await pause(1300);
+const scrollUp=await js(\`new Promise(resolve=>{const e=document.querySelector('.noa-agent-scroll');const snap=()=>{const b=e.getBoundingClientRect(),m=new Map();for(const r of e.querySelectorAll('[data-virtual-turn-id]')){const t=r.getBoundingClientRect();if(t.bottom>b.top&&t.top<b.bottom)m.set(r.dataset.virtualTurnId,t.top)}return m};let prev=snap(),i=0,worst=0;const tick=()=>{const cur=snap();for(const [id,top] of cur)if(prev.has(id))worst=Math.max(worst,Math.abs(top-prev.get(id)-40));prev=cur;if(i++<80){e.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));e.scrollTop-=40;requestAnimationFrame(()=>setTimeout(tick))}else resolve(Math.round(worst))};e.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));e.scrollTop-=40;requestAnimationFrame(()=>setTimeout(tick))})\`);
+// A gesture that begins on a visual's frame keeps that row mounted while it glides; unmounting the frame ends the glide.
+await js("(()=>{const e=document.querySelector('.noa-agent-scroll');e.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true}));e.scrollTop=e.scrollHeight})()");await pause(1300);
+const heldFrame=await js(\`new Promise(resolve=>{const e=document.querySelector('.noa-agent-scroll'),rows=[...e.querySelectorAll('[data-virtual-turn-id]')],id=rows[rows.length-1].dataset.virtualTurnId,frame=document.createElement('iframe');frame.style.cssText='position:absolute;width:0;height:0;border:0';rows[rows.length-1].append(frame);frame.dispatchEvent(new WheelEvent('wheel',{deltaY:-120,bubbles:true}));e.scrollBy({top:-3000,behavior:'smooth'});setTimeout(()=>{const row=e.querySelector('[data-virtual-turn-id="'+id+'"]');resolve({mounted:!!row,below:row?Math.round(row.getBoundingClientRect().top-e.getBoundingClientRect().bottom):null})},400)})\`);
+result.heldFrame=heldFrame;result.scrollUp=scrollUp;result.glide=glide;result.chained=chained;result.railJump=railJump;result.nativeDrag=nativeDrag;result.burst={...burst,afterHide:burstAfterHide};result.thumb={programmatic,resized,wheel,wheelAfterHide,drag,dragAfterHide,programmaticAfterDrag};
 fs.writeFileSync(${JSON.stringify(result)},JSON.stringify(result));app.quit()}).catch(e=>{console.error(e);app.exit(1)});
 `)
   const child = Bun.spawn([electron, join(temp, "main.cjs")], { stdout: "ignore", stderr: "inherit" })
@@ -60,10 +75,15 @@ fs.writeFileSync(${JSON.stringify(result)},JSON.stringify(result));app.quit()}).
   const exit = await child.exited
   clearTimeout(timer)
   if (exit !== 0) throw new Error(`Electron exited with ${exit}`)
-  const { requested, samples, overlap, rows, nativeDrag, thumb, burst } = await Bun.file(result).json() as { requested: number; samples: { scroll: number; id?: string; top?: number }[]; overlap: number; rows: number; thumb: Record<string, boolean>; burst: { mutations: number; visible: boolean; afterHide: boolean }; nativeDrag: { top: number; distance: number; visible: number } }
+  const { requested, samples, overlap, rows, nativeDrag, thumb, burst, railJump, scrollUp, chained, glide, heldFrame } = await Bun.file(result).json() as { heldFrame: { mounted: boolean; below: number | null }; glide: number; chained: number; scrollUp: number; railJump: { top: number | null; overlap: number }; requested: number; samples: { scroll: number; id?: string; top?: number }[]; overlap: number; rows: number; thumb: Record<string, boolean>; burst: { mutations: number; visible: boolean; afterHide: boolean }; nativeDrag: { top: number; distance: number; visible: number } }
   if (nativeDrag.top < 1000 || nativeDrag.distance < 1000 || !nativeDrag.visible) throw new Error(`Held scrollbar drag failed: ${JSON.stringify(nativeDrag)}`)
   if (thumb.programmatic || thumb.resized || !thumb.wheel || thumb.wheelAfterHide || !thumb.drag || thumb.dragAfterHide || thumb.programmaticAfterDrag) throw new Error(`Scrollbar visibility wrong: ${JSON.stringify(thumb)}`)
   if (burst.mutations !== 1 || !burst.visible || burst.afterHide) throw new Error(`Continuous scroll thumb flickered or caused redundant updates: ${JSON.stringify(burst)}`)
+  if (railJump.top === null || Math.abs(railJump.top) > 1 || railJump.overlap > 1) throw new Error(`Rail jump missed its prompt: ${JSON.stringify(railJump)}`)
+  if (chained < 300) throw new Error(`A scroll without a wheel event was pulled back to the jump target: moved ${chained}px of 600px`)
+  if (glide < 2900) throw new Error(`A smooth scroll of 3000px stopped after ${glide}px`)
+  if (!heldFrame.mounted) throw new Error("The row a scroll gesture began on unmounted mid-glide")
+  if (scrollUp > 1) throw new Error(`Rows on screen jumped ${scrollUp}px while scrolling up`)
   const visible = samples.filter(sample => sample.id)
   const maxJump = Math.max(0, ...samples.slice(1).map((sample, index) => Math.abs(sample.scroll - samples[index]!.scroll)))
   if (requested < 1000 || visible.length < 2 || maxJump > 200) throw new Error(`Requested ${Math.round(requested)}px; scroll jumped ${Math.round(maxJump)}px; visible samples: ${visible.length}`)

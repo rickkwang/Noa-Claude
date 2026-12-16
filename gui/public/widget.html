@@ -53,7 +53,10 @@ addEventListener("click", event => {
   event.preventDefault()
   parent.postMessage({ noaWidgetOpen: url.href }, "*")
 })
+// A wheel here scrolls the transcript, which gets no wheel event of its own; pass it on so the app sees the user scroll.
+addEventListener("wheel", event => parent.postMessage({ noaWidgetWheel: event.deltaY }, "*"), { passive: true })
 let ran = false
+let resizes
 async function runScripts() {
   for (const old of [...root.querySelectorAll("script")]) {
     const script = document.createElement("script")
@@ -72,7 +75,8 @@ addEventListener("message", event => {
   if (scheme) document.documentElement.style.colorScheme = scheme
   if (typeof code !== "string" || ran) return
   root.innerHTML = code
+  // Report heights from the first fragment on: the empty frame's 0 would collapse the height the app restored.
+  if (!resizes) (resizes = new ResizeObserver(() => parent.postMessage({ noaWidgetHeight: root.offsetHeight }, "*"))).observe(root)
   if (done) { ran = true; runScripts() }
 })
-new ResizeObserver(() => parent.postMessage({ noaWidgetHeight: root.offsetHeight }, "*")).observe(root)
 </script></body></html>

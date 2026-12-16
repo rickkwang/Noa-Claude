@@ -4,6 +4,7 @@ import { WorkingOrb } from "./WorkingOrb"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { useEvent } from "../hooks/useEvent"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
+import { flushSync } from "react-dom"
 import { createContext, Fragment, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { AgentState, AgentTask, Block, ToolBlock, Turn } from "../agent/reducer"
 import type { ImageBlock, TurnDiff } from "../agent/protocol"
@@ -128,8 +129,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const heightsRef = useRef(new Map(savedScroll?.heights))
   const offsetsRef = useRef(new Map<string, number>())
   const focusedTurn = useRef<string | undefined>(undefined)
+  // The row whose visual frame a scroll gesture began on. The frame receives the whole gesture, momentum included, and
+  // passes it on to the transcript; unmounting it would end the glide there.
+  const heldTurn = useRef<string | undefined>(undefined)
   const pendingPrevious = useRef<string | undefined>(undefined)
   const jumpToken = useRef(0)
+  // A smooth jump is under way; passing near the bottom must not re-pin the list.
+  const jumping = useRef(false)
+  const laidOutAt = useRef(-1)
+  const scrolling = useRef(false)
+  // How far the rows are drawn above their layout position, to undo a layout change while a scroll is gliding.
+  const [drift, setDrift] = useState(0)
+  const driftRef = useRef(0)
+  const busyRef = useRef(busy)
+  busyRef.current = busy
   const [showJump, setShowJump] = useState(false)
   const [showRail, setShowRail] = useState(lastShowRail)
   const [selection, setSelection] = useState<{ text: string; left: number; top: number }>()
@@ -286,14 +299,23 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const el = scrollRef.current
     const anchor = pendingAnchor.current
     pendingAnchor.current = undefined
+    // Only a layout change moves the list; a viewport change is the user's scroll and stays where they put it.
+    const relayout = laidOutAt.current !== measured
+    laidOutAt.current = measured
     if (!el) return
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight
-    else if (historyAnchor.current?.applied) {
+    if (relayout && pinnedRef.current) el.scrollTop = el.scrollHeight
+    else if (relayout && historyAnchor.current?.applied) {
       const top = offsetsRef.current.get(historyAnchor.current.id)
       if (top !== undefined) el.scrollTop = top + (layoutRef.current?.offsetTop ?? 0) - historyAnchor.current.relativeTop
     } else if (anchor) {
       const row = el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(anchor.id)}"]`)
-      if (row) el.scrollTop += row.getBoundingClientRect().top - anchor.top + el.scrollTop - anchor.scrollTop
+      const moved = row ? row.getBoundingClientRect().top - anchor.top + el.scrollTop - anchor.scrollTop : 0
+      // Writing scrollTop would cancel a scroll still gliding (a mouse wheel's, a smooth jump's), so during one the
+      // rows move back instead; the scroll position takes the difference once the scroll ends.
+      if (scrolling.current) {
+        driftRef.current += moved
+        setDrift(driftRef.current)
+      } else el.scrollTop += moved
     }
     let measuredMore = false
     for (const row of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
@@ -305,20 +327,25 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         measuredMore = true
       }
     }
-    if (measuredMore) setMeasured((value) => value + 1)
+    if (measuredMore) {
+      // Rows mounted above the viewport replace their estimates; keep what is on screen where it was painted.
+      if (!pinnedRef.current && !historyAnchor.current?.applied) pendingAnchor.current = firstVisibleRow(el)
+      setMeasured((value) => value + 1)
+    }
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
     setViewport((prev) => pinnedRef.current
       ? (prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight })
       : (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
-  }, [measured])
+    // Also after the viewport moves: rows it mounts are measured before their first paint, not a frame later.
+  }, [measured, viewport])
 
   useLayoutEffect(() => {
     const element = scrollRef.current
     return () => {
       if (!scrollKey || !element) return
       scrollPositions.delete(scrollKey)
-      scrollPositions.set(scrollKey, { top: element.scrollTop, pinned: pinnedRef.current, heights: new Map(heightsRef.current) })
+      scrollPositions.set(scrollKey, { top: element.scrollTop + driftRef.current, pinned: pinnedRef.current, heights: new Map(heightsRef.current) })
       if (scrollPositions.size > 30) scrollPositions.delete(scrollPositions.keys().next().value!)
     }
   }, [scrollKey])
@@ -377,13 +404,36 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     onLoadEarlier()
   }
 
+  function settleDrift() {
+    const el = scrollRef.current
+    const shift = driftRef.current
+    if (!el || !shift) return
+    driftRef.current = 0
+    flushSync(() => setDrift(0))
+    el.scrollTop += shift
+  }
+
+  function onScrollEnd() {
+    scrolling.current = false
+    heldTurn.current = undefined
+    settleDrift()
+  }
+
   function onScroll() {
     setSelection(undefined)
     const el = scrollRef.current
     if (!el) return
+    scrolling.current = true
+    // Near the start the drawn rows must match their layout, or the first ones could not be reached.
+    if (driftRef.current && el.scrollTop < Math.abs(driftRef.current) + el.clientHeight + (layoutRef.current?.offsetTop ?? 0)) settleDrift()
+    // The list only ever scrolls itself to where the anchor puts it. Any other position is the user's scroll, even one
+    // that reached it without a wheel event, as from over a visual's frame.
+    const held = historyAnchor.current
+    const heldTop = held?.applied ? offsetsRef.current.get(held.id) : undefined
+    if (held?.applied && (heldTop === undefined || Math.abs(heldTop + (layoutRef.current?.offsetTop ?? 0) - held.relativeTop - el.scrollTop) > 1)) historyAnchor.current = undefined
     if (el.scrollTop < 80 && historyBefore && !historyLoading) loadEarlierAtCurrentPosition()
     const distance = (contentRef.current ? layoutBottom(contentRef.current, el) : el.scrollHeight) - el.scrollTop - el.clientHeight
-    if (distance <= PIN_THRESHOLD) pinnedRef.current = true
+    if (distance <= PIN_THRESHOLD && !jumping.current) pinnedRef.current = true
     else if (userPointerDown.current || performance.now() - userScrollAt.current < USER_SCROLL_WINDOW_MS) pinnedRef.current = false
     setShowJump(distance > JUMP_THRESHOLD)
     if (scrollFrame.current === undefined) {
@@ -525,11 +575,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [waitingForReply, replySignature])
   const turnGap = personalMode ? personalTurnGap : TURN_GAP
   const { layout, offsets } = useMemo(() => {
-    const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies)
+    const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies, -drift)
     const map = new Map<string, number>()
     for (let i = 0; i < rows.length; i++) map.set(rows[i]!.segment.id, rows[i]!.top)
     return { layout: rows, offsets: map }
-  }, [segments, measured, turnGap, pendingPersonalReplies])
+  }, [segments, measured, turnGap, pendingPersonalReplies, drift])
   offsetsRef.current = offsets
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
@@ -546,17 +596,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       pendingHeights.current.clear()
       if (!changes.length) return
       const el = scrollRef.current
-      if (el && !pinnedRef.current) {
-        const bounds = el.getBoundingClientRect()
-        const visibleItems: { el: HTMLElement; top: number }[] = []
-        for (const item of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
-          const rect = item.getBoundingClientRect()
-          if (rect.bottom > bounds.top && rect.top < bounds.bottom) visibleItems.push({ el: item, top: rect.top })
-        }
-        visibleItems.sort((a, b) => a.top - b.top)
-        const picked = visibleItems[0]
-        if (picked?.el.dataset.virtualTurnId) pendingAnchor.current = { id: picked.el.dataset.virtualTurnId, top: picked.top, scrollTop: el.scrollTop }
-      }
+      if (el && !pinnedRef.current) pendingAnchor.current = firstVisibleRow(el)
       for (const [key, height] of changes) heightsRef.current.set(key, height)
       setMeasured((value) => value + 1)
     }
@@ -571,6 +611,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       for (const entry of entries) {
         const blockSize = entry.borderBoxSize?.[0]?.blockSize
         queue(entry.target as HTMLElement, blockSize !== undefined ? Math.round(blockSize) : undefined)
+      }
+      // Outside a reply, lay out rows that changed size (a visual that just loaded) before paint, so they never
+      // overlap their neighbors for a frame.
+      if (!busyRef.current && measureFrame.current !== undefined) {
+        cancelAnimationFrame(measureFrame.current)
+        flushSync(commit)
       }
       // Keep the tail pinned immediately while coalescing virtual-list height commits in rAF (never flushSync mid-stream).
       if (pinnedRef.current && !isWindowResizing()) {
@@ -592,15 +638,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [])
   const visibleRows = layout.slice(visible.start, visible.end)
-  const focusedRow = layout.find((row) => row.segment.id === focusedTurn.current)
-  if (focusedRow && !visibleRows.some((row) => row.segment.id === focusedRow.segment.id)) {
-    visibleRows.push(focusedRow)
-    visibleRows.sort((a, b) => a.index - b.index)
-  }
-  const anchorRow = pendingAnchor.current && layout.find((row) => row.segment.id === pendingAnchor.current?.id)
-  if (anchorRow && !visibleRows.some((row) => row.segment.id === anchorRow.segment.id)) {
-    visibleRows.push(anchorRow)
-    visibleRows.sort((a, b) => a.index - b.index)
+  for (const id of [focusedTurn.current, pendingAnchor.current?.id, heldTurn.current]) {
+    const kept = id && layout.find((row) => row.segment.id === id)
+    if (kept && !visibleRows.some((row) => row.segment.id === id)) {
+      visibleRows.push(kept)
+      visibleRows.sort((a, b) => a.index - b.index)
+    }
   }
 
   // Between sending and the first token, and between model messages, nothing on screen
@@ -803,35 +846,42 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const scrollToSegment = useEvent((id: string, behavior: ScrollBehavior) => {
     historyAnchor.current = undefined
     const scroller = scrollRef.current
-    const row = layout.find((candidate) => candidate.segment.id === id)
-    if (!scroller || !row) return
+    if (!scroller || !offsetsRef.current.has(id)) return
     pendingPrevious.current = undefined
-    // A newer jump owns the viewport; older align/flash work must stand down.
+    // A newer jump owns the viewport; older placement/flash work must stand down.
     const token = ++jumpToken.current
+    jumping.current = false
     pinnedRef.current = false
     setShowJump(false)
-    scroller.scrollTo({ top: Math.max(0, layoutOffset + row.top), behavior })
-    // Offscreen rows are laid out from estimated heights; once the target mounts,
-    // snap to its measured top so the prompt lands flush with the viewport edge.
-    const align = (attempt = 0) => {
-      if (token !== jumpToken.current) return
-      const target = scroller.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"]`)
-      if (!target) {
-        if (attempt < 40) requestAnimationFrame(() => align(attempt + 1))
-        return
-      }
-      const delta = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-      if (Math.abs(delta) > 1) {
-        scroller.scrollTop += delta
-        if (attempt < 4) requestAnimationFrame(() => align(attempt + 1))
-      }
+    const targetTop = () => offsetsRef.current.get(id)! + (layoutRef.current?.offsetTop ?? 0)
+    // Rows between here and the target were laid out from estimated heights. Anchoring the target lets the layout
+    // pass mount and measure the rows around it before paint, and keeps it in place as their visuals load, until the
+    // user scrolls.
+    const place = (relativeTop: number) => {
+      historyAnchor.current = { id, relativeTop, applied: true }
+      scroller.scrollTop = targetTop() - relativeTop
+      flushSync(() => setViewport({ top: scroller.scrollTop, height: scroller.clientHeight }))
     }
-    if (behavior === "smooth") {
-      const onEnd = () => align()
+    // Glide over at most half a screen of rows that are already measured, not over every row in between.
+    const lead = scroller.clientHeight / 2
+    if (behavior === "smooth" && Math.abs(targetTop() - scroller.scrollTop) > lead) {
+      place(scroller.scrollTop > targetTop() ? -lead : lead)
+      historyAnchor.current = undefined
+    }
+    if (behavior !== "smooth" || Math.abs(targetTop() - scroller.scrollTop) < 1) place(0)
+    else {
+      const onEnd = () => {
+        if (token !== jumpToken.current) return
+        jumping.current = false
+        place(0)
+      }
+      jumping.current = true
       scroller.addEventListener("scrollend", onEnd, { once: true })
-      window.setTimeout(() => scroller.removeEventListener("scrollend", onEnd), 1200)
-    } else {
-      requestAnimationFrame(() => align())
+      window.setTimeout(() => {
+        if (token === jumpToken.current) jumping.current = false
+        scroller.removeEventListener("scrollend", onEnd)
+      }, 1200)
+      scroller.scrollTo({ top: targetTop(), behavior })
     }
     const reduced = document.documentElement.dataset.reduceMotion === "true"
       || window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -885,7 +935,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const id = pendingPrevious.current
     if (!id) return
     const index = railItems.findIndex(item => item.id === id)
-    if (index > 0) { pendingPrevious.current = undefined; scrollToSegment(railItems[index - 1]!.id, "auto") }
+    // Out of the commit: the jump renders its destination synchronously, which React cannot do inside an effect.
+    if (index > 0) { pendingPrevious.current = undefined; queueMicrotask(() => scrollToSegment(railItems[index - 1]!.id, "auto")) }
   }, [turns])
 
   function renderSegment(segment: Segment, index: number) {
@@ -1016,7 +1067,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     <div
       ref={scrollRef}
       onScroll={onScroll}
-      onWheel={(event) => { historyAnchor.current = undefined; pendingPrevious.current = undefined; if (event.deltaY < 0) userScrollAt.current = performance.now() }}
+      onScrollEnd={onScrollEnd}
+      onWheel={(event) => {
+        if (event.target instanceof HTMLIFrameElement) heldTurn.current = event.target.closest<HTMLElement>("[data-virtual-turn-id]")?.dataset.virtualTurnId
+        historyAnchor.current = undefined
+        pendingPrevious.current = undefined
+        if (event.deltaY < 0) userScrollAt.current = performance.now()
+      }}
       onTouchMove={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
       onKeyDown={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
       onPointerDownCapture={(event) => {
@@ -1191,6 +1248,17 @@ function VirtualTurnRow({ id, top, observe, joinsPrevious, children }: {
   )
 }
 
+// The topmost row on screen, so a layout change can be undone by scrolling it back to where it was painted.
+function firstVisibleRow(scroller: HTMLElement): { id: string; top: number; scrollTop: number } | undefined {
+  const bounds = scroller.getBoundingClientRect()
+  let picked: { id: string; top: number } | undefined
+  for (const item of scroller.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+    const rect = item.getBoundingClientRect()
+    if (rect.bottom > bounds.top && rect.top < bounds.bottom && item.dataset.virtualTurnId && (!picked || rect.top < picked.top)) picked = { id: item.dataset.virtualTurnId, top: rect.top }
+  }
+  return picked && { ...picked, scrollTop: scroller.scrollTop }
+}
+
 // The bottom of the transcript column in its scroller, ignoring transforms that animations apply to its rows.
 function layoutBottom(content: HTMLElement, scroller: HTMLElement): number {
   return content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop
@@ -1202,8 +1270,8 @@ function personalTurnGap(previous: Segment, next: Segment): number {
   return previous.role === next.role ? 4 : 16
 }
 
-function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number | ((previous: Segment, next: Segment) => number), pendingReplies: ReadonlySet<string>): TurnLayoutRow[] {
-  let top = 0
+function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number | ((previous: Segment, next: Segment) => number), pendingReplies: ReadonlySet<string>, origin: number): TurnLayoutRow[] {
+  let top = origin
   const rows: TurnLayoutRow[] = []
   for (const [index, segment] of segments.entries()) {
     // Unpublished replies have no row or gap. Measuring an empty row would move the pinned viewport twice.
