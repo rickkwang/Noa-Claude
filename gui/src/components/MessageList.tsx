@@ -1,6 +1,7 @@
 import type { SessionSummary } from "../api"
 import { readStorage, writeStorage } from "../lib/storage"
 import { WorkingOrb } from "./WorkingOrb"
+import { ErrorCard, ErrorMarker, describeError } from "./ErrorCard"
 import { useUserBubbleWidth } from "./useUserBubbleWidth"
 import { useEvent } from "../hooks/useEvent"
 import { isWindowResizing, onWindowResizeSettled } from "../lib/windowResize"
@@ -483,8 +484,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }
 
   // Rows are memoized, so handlers they receive must keep one identity across renders.
-  const handlers = useRef({ onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember })
-  handlers.current = { onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember }
+  const handlers = useRef({ onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember, onRetry })
+  handlers.current = { onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, onOpenFile, onOpenThread, onRemember, onRetry }
   const outputContext = useMemo(() => ({
     cwd,
     onOpenFile: (path: string, line?: number, endLine?: number) => handlers.current.onOpenFile?.(path, line, endLine),
@@ -494,6 +495,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     onOpenThread: (id: string) => handlers.current.onOpenThread?.(id),
   }), [cwd, threadTitles])
   const stableRemember = useCallback((text: string) => handlers.current.onRemember?.(text), [])
+  const stableRetry = useCallback(() => handlers.current.onRetry?.(), [])
   const stableStopTask = useCallback((id: string) => handlers.current.onStopTask?.(id), [])
   const stableOpenTask = useCallback((id?: string) => handlers.current.onOpenTask?.(id), [])
   const stableTurnDiff = useCallback((diff: TurnDiff, path?: string) => handlers.current.onTurnDiff?.(diff, path), [])
@@ -1075,6 +1077,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         diffActionPending={diffActionPending}
         transcriptView={transcriptView}
         onRemember={onRemember ? stableRemember : undefined}
+        errorLive={index === segments.length - 1 && !busy}
+        onRetry={index === segments.length - 1 && onRetry ? stableRetry : undefined}
       />
     )
   }
@@ -1152,7 +1156,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         {awaitingModel && !awaitingInGroup && <Working />}
         {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
 
-        {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (
+        {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (personalMode || !(lastTurn?.role === "assistant" && lastTurn.error)) && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
             {!turns.some(turn => turn.role === "assistant" && turn.error) && <span className="text-[#C24444]">{personalMode ? "Couldn’t finish that reply." : "Finished with an error"}</span>}
             <button
@@ -1662,9 +1666,16 @@ function AssistantError({ text }: { text: string }) {
   return <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size={16} className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
 }
 
+function TurnError({ text, live, onRetry }: { text: string; live: boolean; onRetry?: () => void }) {
+  const copy = describeError(text)
+  return live
+    ? <ErrorCard headline={copy.headline} hint={copy.hint} icon={copy.icon} details={text} onRetry={copy.retry ? onRetry : undefined} />
+    : <ErrorMarker headline={copy.headline} icon={copy.icon} details={text} />
+}
+
 // Tool calls and reasoning fold into one "Worked for" row; the final answer stays visible.
 const AssistantSegment = memo(AssistantSegmentView)
-function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff, tasks, onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, diffActionPending, transcriptView = "normal", onRemember }: {
+function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff, tasks, onStopTask, onOpenTask, onTurnDiff, onTurnDiffAction, diffActionPending, transcriptView = "normal", onRemember, errorLive = false, onRetry }: {
   segment: AssistantSegmentData
   busy: boolean
   durationMs?: number
@@ -1678,6 +1689,9 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
   diffActionPending?: number
   transcriptView?: AppSettings["appearance"]["transcriptView"]
   onRemember?: (text: string) => void
+  // The last turn, not yet followed by another message: its error shows as a card with the way out.
+  errorLive?: boolean
+  onRetry?: () => void
 }) {
   const isFocus = transcriptView === "focus"
   const isVerbose = transcriptView === "verbose"
@@ -1836,7 +1850,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
           return null
         })}
         {turnDiff}
-        {segment.error && <AssistantError text={segment.error} />}
+        {segment.error && <TurnError text={segment.error} live={errorLive} onRetry={onRetry} />}
       </div>
     )
   }
@@ -1927,7 +1941,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
       )}
       {turnDiff}
       {interrupted && !hasActivity && <WorkedFor durationMs={durationMs} interrupted collapsed={false} />}
-      {segment.error && <AssistantError text={segment.error} />}
+      {segment.error && <TurnError text={segment.error} live={errorLive} onRetry={onRetry} />}
     </div>
   )
 }

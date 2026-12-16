@@ -112,9 +112,11 @@ test("compaction and API retries enter the timeline and settle", () => {
 
 test("errors and stops belong to each reply even without activity", () => {
   let s = agent(start(), { type: "result", is_error: true, errors: ["Provider unavailable"], duration_ms: 10 })
+  expect(messages(s.turns)).toContain("Provider unavailable")
   s = reducer(s, { type: "user-sent", id: "next", text: "next" })
   s = agent(s, { type: "result", is_error: false, result: "success", duration_ms: 10 })
-  expect(messages(s.turns)).toContain("Provider unavailable")
+  // Once the conversation moves on, the failure stays on its reply as one line with its details folded.
+  expect(messages(s.turns)).toMatch(/data-error-marker[^]*Something went wrong[^]*View details[^]*success/)
   for (const blocks of [[], [{ kind: "text", text: "partial", done: true }]]) {
     expect(messages([{ role: "assistant", id: "s", streaming: false, durationMs: 2000, interrupted: true, blocks }])).toContain("You stopped after")
   }

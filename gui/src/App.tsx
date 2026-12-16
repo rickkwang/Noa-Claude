@@ -1,5 +1,6 @@
 import { useCodingFocusMode } from "./hooks/useCodingFocusMode"
 import { ElicitationCard } from "./components/ElicitationCard"
+import { ErrorCard } from "./components/ErrorCard"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { readJsonStorage, readStorage, removeStorage, writeStorage } from "./lib/storage"
@@ -9,7 +10,7 @@ import { useEvent } from "./hooks/useEvent"
 import { startSplitResizeDrag, useElementHeight, useTurnDiffSync } from "./hooks/usePaneHelpers"
 import { useAgent } from "./agent/useAgent"
 import { prefetchSessionHistory } from "./agent/historyCache"
-import { isSubagentTask } from "./agent/reducer"
+import { AGENT_EXITED_MID_TURN, isSubagentTask } from "./agent/reducer"
 import type { ControlRequest, ImageAttachment, ImageBlock, TurnDiff, UserContent } from "./agent/protocol"
 import {
   addProject,
@@ -1003,18 +1004,31 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     firstUserText?.replace(/\s+/g, " ").trim().slice(0, 80)
 
   // Retry resends the last prompt: the bridge has no regenerate call, so this is a new turn with the same content.
+  // After Noa stopped, Retry restarts it first and sends once the new connection is ready.
+  const retryOnConnect = useRef<{ key: number; content: UserContent } | undefined>(undefined)
   function retryLast() {
-    if (appMode === "coding" && !codingModeSync.canSend) return
     const last = state.turns.findLast((turn) => turn.role === "user")
     if (!last) return
     const content = last.images?.length
       ? [...last.images, ...(last.text ? [{ type: "text" as const, text: last.text }] : [])]
       : last.text
-    if (content) {
-      markActiveSessionBusy()
-      sendMessage(content)
+    if (!content) return
+    if (state.connection === "closed") {
+      retryOnConnect.current = { key: session.key + 1, content }
+      reconnect(false)
+      return
     }
+    if (appMode === "coding" && !codingModeSync.canSend) return
+    markActiveSessionBusy()
+    sendMessage(content)
   }
+  useEffect(() => {
+    const pending = retryOnConnect.current
+    if (!pending || pending.key !== session.key || state.connection !== "ready" || (appMode === "coding" && !codingModeSync.canSend)) return
+    retryOnConnect.current = undefined
+    markActiveSessionBusy()
+    sendMessage(pending.content)
+  }, [session.key, state.connection, appMode, codingModeSync.canSend])
 
   // Edit loads the message back into the composer; sending it again adds a new turn rather than rewriting history.
   // `silent` puts the message back without the edit banner: after a rewind it is simply the next draft.
@@ -1611,6 +1625,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const looseError = state.error && !state.turns.some(turn => turn.role === "assistant" && turn.error === state.error) ? state.error : undefined
   // Without a reported error, the last line the agent logged before exiting (not a stack frame) is the likeliest cause.
   const startFailure = state.startFailed ? state.logs.findLast(line => !/^agent exited \(code |^\s+at /.test(line)) : undefined
+  // A turn that Noa stopped in the middle of already shows the failure, with Retry, at the end of the transcript.
+  const lastTurn = state.turns.at(-1)
+  const stoppedMidTurn = lastTurn?.role === "assistant" && lastTurn.error?.startsWith(AGENT_EXITED_MID_TURN) === true
+  const sessionFailure = state.connection === "closed" && (state.startFailed || !stoppedMidTurn)
   // Subagents open their transcript in the right panel; background processes live in the Overview's Tasks card.
   const openTask = (id?: string) => {
     const task = id ? state.tasks.find(task => task.id === id) : undefined
@@ -2269,25 +2287,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                     {state.external.status === "busy" ? "Working in a terminal" : "Open in a terminal"} (pid {state.external.pid}). Updates appear here; close it there to continue in this window.
                   </p>
                 )}
-                {state.connection === "closed" && (
-                  <div role="alert" className="noa-approval-card flex flex-wrap items-center gap-x-4 gap-y-3 rounded-3xl border border-[var(--border-default)] px-4 py-3 font-ui text-[var(--text-primary)]">
-                    <div className="min-w-[12rem] flex-1">
-                      <p className="m-0 text-[length:var(--font-text-md-size)] font-medium leading-5">{state.startFailed ? "Noa couldn’t start" : "Noa disconnected"}</p>
-                      {(looseError || (state.startFailed ? startFailure : state.turns.length > 0)) && (
-                        <p className="m-0 mt-0.5 break-words text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]">
-                          {looseError ?? (state.startFailed ? startFailure : "Your conversation is saved.")}
-                        </p>
-                      )}
-                    </div>
-                    <div className="ms-auto flex shrink-0 gap-2">
-                      <button type="button" onClick={openDiagnostics} className="noa-approval-button noa-press border border-[var(--border-default)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)]">
-                        Diagnostics
-                      </button>
-                      <button type="button" onClick={() => reconnect(false)} className="noa-approval-button noa-press border border-transparent bg-[var(--text-primary)] text-[var(--surface-page)] hover:opacity-80">
-                        Reconnect
-                      </button>
-                    </div>
-                  </div>
+                {sessionFailure && (
+                  <ErrorCard
+                    className="w-full"
+                    headline={state.startFailed ? "Noa couldn’t start" : "Noa stopped"}
+                    hint={state.startFailed ? "Try again. If it keeps happening, quit and reopen Noa." : "Try again to restart Noa and pick up where you left off."}
+                    details={looseError ?? startFailure}
+                    onRetry={() => reconnect(false)}
+                  />
                 )}
                 {(state.permissions.length > 0 || state.elicitations.length > 0) && (
                   <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">

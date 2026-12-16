@@ -21,4 +21,4 @@ Bring the window forward by PID. Opening "Electron" by name can resolve to anoth
 
 用户对 Noa GUI 样式不满意时会说"参考 Claude Code 桌面端"。它的前端打包在 `/Applications/Claude.app/Contents/Resources/ion-dist.asar`，用 `node gui/node_modules/@electron/asar/bin/asar.js extract <asar> <dir>` 解到 scratchpad（`bunx` 在沙箱里写不了 tempdir），文案在 `i18n/en-US.json`（按 id 反查 `assets/v1/*.js` 里的组件 className）。
 
-它的风格偏克制：行内状态用 footnote 字号的纯文字，不用强调色。会话出错（启动失败、断连）用一张浅底卡片（`rounded-card bg-alpha-1`）：一句标题、最多一句原因、右侧操作按钮。
+它的风格偏克制：行内状态用 footnote 字号的纯文字，不用强调色。API 错误和会话出错（启动失败、进程退出）用同一张只有描边的卡片（`epitaxy-card-outline-layer`，无底色）：彩色图标 + 一句标题、一句下一步、原始报错收进 `bg-alpha-1` 灰框、操作按钮在卡片底部；对话往下走后缩成一行灰色标记。Noa 的对应实现是 `gui/src/components/ErrorCard.tsx`。

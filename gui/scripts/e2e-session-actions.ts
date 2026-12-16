@@ -126,7 +126,7 @@ app.whenReady().then(async () => {
     })
     await click('Run task')
     await wait(() => document.body.textContent.includes('Noa did not confirm this message') && document.querySelector('textarea')?.value === 'GUI_SESSION_KEEP')
-    await textButton('Reconnect')
+    await textButton('Retry')
     await wait(() => document.querySelector('textarea')?.value === 'GUI_SESSION_KEEP' && !/Starting|disconnected/.test(document.querySelector('textarea').placeholder))
     await click('Run task')
     await evaluate(async () => {
@@ -318,7 +318,7 @@ app.whenReady().then(async () => {
     await evaluate(() => { const e = document.querySelector('textarea'); e.setSelectionRange(e.value.length, e.value.length); e.dispatchEvent(new Event('select', { bubbles: true })) })
     await click('Run task')
     await wait(question => document.body.textContent.includes('Noa did not confirm this message') && document.querySelector('textarea')?.value === question, question)
-    await textButton('Reconnect')
+    await textButton('Retry')
     await wait(question => document.querySelector('textarea')?.value === question && !/Starting|disconnected/.test(document.querySelector('textarea').placeholder), question)
     await click('Run task')
     await wait(() => document.querySelector('textarea')?.value === '' && [...document.querySelectorAll('[data-virtual-turn-id]')].some(element => element.textContent.includes('Side question: keep the draft until acknowledgment')))

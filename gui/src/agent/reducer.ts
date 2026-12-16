@@ -448,7 +448,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
       return { ...state, turns: updateCompaction(state.turns, "done", action.trigger) }
     case "exit": {
       const unfinished = state.busy || state.turns.some(t => t.role === "assistant" && (t.streaming || t.blocks.some(b => b.kind === "tool" && (b.status === "running" || b.status === "unknown"))))
-      const error = unfinished && !state.stopping ? `Agent exited before completing this turn (code ${action.code ?? "unknown"}).` : undefined
+      const error = unfinished && !state.stopping ? `${AGENT_EXITED_MID_TURN} (code ${action.code ?? "unknown"}).` : undefined
       return { ...state, connection: "closed", startFailed: state.connection === "connecting", contextLoading: false, busy: false, hydratedFromCache: false, activePromptId: undefined, stopping: false, permissions: [], elicitations: [], liveDiff: undefined,
         turns: unfinished ? stampTurn(settlePending(state.turns, "stopped"), undefined, state.stopping, error) : state.turns,
         tasks: state.tasks.map(task => task.status === "running" || task.status === "unknown" ? { ...task, status: "stopped", turns: settlePending(task.turns, "stopped") } : task), error: error ?? state.error }
@@ -1097,6 +1097,8 @@ function closeStreaming(turns: Turn[], at?: number, deliveryOrder?: number): Tur
   }
   return next
 }
+
+export const AGENT_EXITED_MID_TURN = "Agent exited before completing this turn"
 
 function stampTurn(turns: Turn[], durationMs?: number, interrupted = false, error?: string): Turn[] {
   const closed = closeStreaming(turns)
