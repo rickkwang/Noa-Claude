@@ -98,9 +98,9 @@ window.runFooterChecks=async()=>{
  let contextAligned=true;
  for(const width of [660,212]){
    await renderFooter(width,false,{newTask:false,contextUsage:{percentage:28,totalTokens:56000,maxTokens:200000,model:'preview'}});
-   contextAligned&&=centered(document.querySelector('.noa-primary-action svg'),control('context').querySelector('svg'));
+   contextAligned&&=centered(document.querySelector('.noa-primary-action svg'),control('context').querySelector('[data-context-meter]'));
  }
- results.compactFooterRingAlignsWithSend=contextAligned;
+ results.compactFooterMeterAlignsWithSend=contextAligned;
  await renderFooter(660,true);
  results.personalFooterUnaffected=!document.querySelector('[data-coding-footer]')&&getComputedStyle(document.querySelector('[aria-label="Model and reasoning effort"]')).fontSize==='12px';
  const frame=(width,newTask,personalMode)=>h('div',{style:{position:'relative',display:'flex',flexDirection:'column',width,height:180},'data-personal-conversation':personalMode||undefined,'data-composer-fixture':''},

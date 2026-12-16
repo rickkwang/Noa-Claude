@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useRef, useState, type CSSProperties } from "react"
 import type { ContextUsage } from "../agent/protocol"
 import { ChevronRight } from "../lib/icons"
 
@@ -29,7 +29,8 @@ function actionFor(name: string, reveal: (key: SectionKey) => void): { hint: str
   if (name === "Custom agents") return { hint: "View custom agents", onPress: () => reveal("agents") }
 }
 
-const ROW = "flex h-7 w-full min-w-0 items-center gap-[5px] px-2 text-start text-body"
+// Rows take the size of the surface around them: body text in the Overview, caption text in the composer popover.
+const ROW = "flex h-7 w-full min-w-0 items-center gap-[5px] px-2 text-start text-[length:var(--context-row-size,var(--text-body))]"
 
 function SectionList({ section, open, onToggle }: { section: Section; open: boolean; onToggle: () => void }) {
   return <div>
@@ -54,7 +55,8 @@ function SectionList({ section, open, onToggle }: { section: Section; open: bool
 
 // Context breakdown card: used categories largest first, then buffer and free space, deferred rows
 // apart, and detail lists (MCP tools, memory files, custom agents) that the legend rows can reveal.
-export function ContextUsageCard({ usage, home, onReference }: { usage: ContextUsage; home?: string; onReference: (path: string) => void }) {
+// In the composer popover the header row above already states the total, so the card starts at the bar.
+export function ContextUsageCard({ usage, home, onReference, inPopover = false }: { usage: ContextUsage; home?: string; onReference?: (path: string) => void; inPopover?: boolean }) {
   const [opened, setOpened] = useState<Set<SectionKey>>(new Set())
   const sectionRefs = useRef<Partial<Record<SectionKey, HTMLDivElement | null>>>({})
   const max = usage.rawMaxTokens || usage.maxTokens || 1
@@ -77,7 +79,7 @@ export function ContextUsageCard({ usage, home, onReference }: { usage: ContextU
   const pretty = (path: string) => home && path.startsWith(home) ? `~${path.slice(home.length)}` : path
   const sections: Section[] = [
     ...(usage.mcpTools?.length ? [{ key: "mcp" as const, label: "MCP tools", rows: usage.mcpTools.map((t) => ({ id: `${t.serverName}:${t.name}`, name: `${t.serverName} · ${t.name.replace(/^mcp__.+?__/, "")}`, tokens: t.tokens })) }] : []),
-    ...(usage.memoryFiles?.length ? [{ key: "memory" as const, label: "Memory files", rows: usage.memoryFiles.map((f) => ({ id: f.path, name: pretty(f.path), tokens: f.tokens, title: `${f.path}\nAdd to chat`, onPress: () => onReference(f.path) })) }] : []),
+    ...(usage.memoryFiles?.length ? [{ key: "memory" as const, label: "Memory files", rows: usage.memoryFiles.map((f) => ({ id: f.path, name: pretty(f.path), tokens: f.tokens, title: onReference ? `${f.path}\nAdd to chat` : f.path, onPress: onReference && (() => onReference(f.path)) })) }] : []),
     ...(usage.agents?.length ? [{ key: "agents" as const, label: "Custom agents", rows: usage.agents.map((a) => ({ id: `${a.source}:${a.agentType}`, name: a.agentType, tokens: a.tokens })) }] : []),
   ]
   const reveal = (key: SectionKey) => {
@@ -99,8 +101,8 @@ export function ContextUsageCard({ usage, home, onReference }: { usage: ContextU
       ? <button key={c.name} type="button" title={action.hint} onClick={action.onPress} className={cls}>{body}</button>
       : <div key={c.name} className={cls}>{body}</div>
   }
-  return <div data-context-usage className="flex flex-col">
-    <div className="flex h-7 items-center px-2 text-body text-[var(--text-primary)]">{compact(usedTokens)}</div>
+  return <div data-context-usage className="flex flex-col" style={inPopover ? { "--context-row-size": "var(--text-caption)" } as CSSProperties : undefined}>
+    {!inPopover && <div className="flex h-7 items-center px-2 text-body text-[var(--text-primary)]">{compact(usedTokens)}</div>}
     <div className="mx-2 my-1.5 flex h-1 gap-px overflow-hidden rounded-full" style={{ background: FREE }} role="meter" aria-label="Context usage" aria-valuenow={Math.round(usedTokens / max * 100)} aria-valuemin={0} aria-valuemax={100}>
       {segments.map((s, i) => <span key={s.key} className="h-full" style={{ width: `${s.tokens / barTotal * 100}%`, background: s.color, borderRadius: `${i === 0 ? 2 : 1}px ${i === segments.length - 1 ? 2 : 1}px ${i === segments.length - 1 ? 2 : 1}px ${i === 0 ? 2 : 1}px` }} title={`${s.label}: ${s.tokens.toLocaleString()} tokens`} />)}
     </div>

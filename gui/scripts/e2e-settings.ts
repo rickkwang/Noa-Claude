@@ -164,7 +164,7 @@ app.whenReady().then(async () => {
 
     await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.reload() })
     await wait("document.querySelector('textarea') && !/Starting|disconnected/.test(document.querySelector('textarea').placeholder)", 'reload initialized')
-    check(await run("JSON.parse(localStorage.getItem('noa-agent.composer')).sendShortcut === 'modifier-enter' && !document.querySelector('[aria-label^=\"Context usage\"]')"), 'preferences survive reload and hide context indicator')
+    check(await run("JSON.parse(localStorage.getItem('noa-agent.composer')).sendShortcut === 'modifier-enter' && !document.querySelector('[data-footer-control=\"context\"]')"), 'preferences survive reload and hide context indicator')
     await run("(() => {const e=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'Explain /no-such-settings-command');e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()})()")
     await wait("!!document.querySelector('#noa-slash-commands')", 'unmatched slash menu opened')
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })

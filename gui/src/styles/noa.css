@@ -159,7 +159,8 @@
     flex-shrink: 0;
     max-width: calc(100% - var(--noa-footer-project-max) - var(--noa-footer-branch-min) - 8px);
   }
-  & .noa-composer-context { margin-inline-end: var(--noa-footer-rail-offset); }
+  /* The 32px meter button keeps its center on the same axis as the 24px icons. */
+  & .noa-composer-context { margin-inline-end: calc(var(--noa-footer-rail-offset) - 4px); }
   & [data-footer-picker] { min-width: 0; }
   & [data-footer-picker="project"] {
     flex-shrink: 0;
@@ -175,7 +176,8 @@
     font-size: 13px;
     line-height: 19px;
   }
-  & :is([data-footer-control="context"], [data-icon-only]) { width: 24px; }
+  & [data-icon-only] { width: 24px; }
+  & [data-footer-control="context"] { width: 32px; }
   & .noa-agent-branch-icon { width: 24px; }
   & [data-footer-control="project"] {
     padding-inline-start: 4px;
@@ -201,7 +203,7 @@
     overflow-y: auto;
   }
   & [data-footer-popover="mode"] { max-width: min(340px, 100cqi); }
-  & [data-footer-control="context"] + [role="tooltip"] { max-width: 100cqi; white-space: normal; }
+  & [data-footer-control="context"] + [role="dialog"] { max-width: 100cqi; }
 }
 /* The sidebar follows the Appearance font settings (family, style, size); only its leading is its own, scaled with the size. */
 .noa-sidebar-surface {

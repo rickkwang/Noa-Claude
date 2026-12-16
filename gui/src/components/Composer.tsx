@@ -10,7 +10,8 @@ import { ComposerCaret } from "./ComposerCaret"
 import { ComposerMascots } from "./ComposerMascots"
 import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
-import { Check, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
+import { Check, ChevronRight, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
+import { ContextUsageCard } from "./ContextUsageCard"
 import { Lightbox } from "./Lightbox"
 import { useConfirm } from "./ConfirmDialog"
 import { EnvironmentMenu } from "./EnvironmentMenu"
@@ -241,6 +242,7 @@ export const Composer = memo(function Composer({
     saveImageDraft(draftKey, images).catch(() => setAttachmentError("Could not save image drafts. Keep this task open until you send or copy the images."))
   }, [imagesLoaded, images, draftKey])
   const [contextOpen, setContextOpen] = useState(false)
+  const [contextBreakdown, setContextBreakdown] = useState(false)
   const contextRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!contextOpen) return
@@ -1246,84 +1248,79 @@ export const Composer = memo(function Composer({
               <button
                 type="button"
                 data-footer-control="context"
-                aria-label={`Context usage ${Math.round(contextUsage.percentage)}%`}
+                aria-label={`Context window, ${Math.round(contextUsage.percentage)}% used`}
+                aria-haspopup="dialog"
                 aria-expanded={contextOpen}
                 onClick={() => setContextOpen(open => !open)}
-                className="inline-flex size-[23px] cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] focus-visible:outline focus-visible:outline-1"
+                className="inline-flex h-[23px] w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] focus-visible:outline focus-visible:outline-1"
               >
-              <svg
-                width={14}
-                height={14}
-                viewBox="0 0 14 14"
-                className="shrink-0"
-                aria-hidden="true"
-              >
-                <circle cx={7} cy={7} r={6} stroke="currentColor" strokeWidth={2} fill="none" opacity={0.18} />
-                <circle
-                  cx={7}
-                  cy={7}
-                  r={6}
-                  stroke={contextUsage.percentage >= 90 ? "var(--ring-danger)" : contextUsage.percentage >= 75 ? "var(--ring-warning)" : "var(--accent-color, currentColor)"}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  fill="none"
-                  pathLength={100}
-                  strokeDasharray={100}
-                  strokeDashoffset={100 - Math.min(100, Math.max(0, contextUsage.percentage))}
-                  opacity={contextUsage.percentage > 0 ? 1 : 0}
-                  transform="rotate(-90 7 7)"
-                  className="transition-[stroke-dashoffset] duration-300"
-                />
-              </svg>
-              </button>
-              <span
-                role="tooltip"
-                className={`absolute bottom-full right-0 z-40 mb-2.5 w-[280px] flex-col gap-2 whitespace-nowrap rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] px-4 py-3 text-caption tabular-nums text-[var(--text-primary)] shadow-[var(--menu-shadow)] ${contextOpen ? "noa-floating-panel flex" : "hidden"}`}
-              >
-                <span className="flex items-baseline justify-between gap-3">
-                  <span>Context window</span>
-                  <span className="text-[var(--sidebar-text-muted)]">
-                    {compactTokens(contextUsage.totalTokens)} / {compactTokens(contextUsage.maxTokens)}
-                    <span className="ms-2">{Math.round(contextUsage.percentage)}%</span>
-                  </span>
+                <span aria-hidden="true" data-context-meter="" className="flex h-2.5 w-6 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] p-0.5 [[data-theme=dark]_&]:bg-[color-mix(in_srgb,var(--text-primary)_16%,transparent)]">
+                  {contextUsage.percentage > 0 && <span className="h-full min-w-1.5 rounded-full transition-[width] duration-300" style={{ width: `${Math.min(100, contextUsage.percentage)}%`, background: usageColor(contextUsage.percentage) }} />}
                 </span>
-                <UsageBar percentage={contextUsage.percentage} />
-                {autoCompactHint && <span className="text-[var(--sidebar-text-muted)]">{autoCompactHint}</span>}
-                {contextUsage.percentage >= 50 && (
+              </button>
+              {contextOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Context window"
+                  className="noa-floating-panel absolute bottom-full right-0 z-40 mb-2.5 flex max-h-[min(640px,70vh)] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overscroll-contain rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] py-1.5 text-caption tabular-nums text-[var(--text-primary)] shadow-[var(--menu-shadow)]"
+                >
                   <button
                     type="button"
-                    disabled={busy || disabled}
-                    title={busy ? "Available when Claude finishes this turn" : undefined}
-                    onClick={() => void send(() => onSend("/compact"), () => setContextOpen(false))}
-                    className="self-start rounded-md px-2 py-1 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-40 disabled:hover:bg-transparent"
+                    aria-expanded={contextUsage.categories?.length ? contextBreakdown : undefined}
+                    disabled={!contextUsage.categories?.length}
+                    onClick={() => setContextBreakdown(open => !open)}
+                    className="group flex min-h-5 items-center gap-2 px-4 py-1 text-start text-[var(--sidebar-text-muted)]"
                   >
-                    Compact
+                    <span>Context window</span>
+                    <span className="ms-auto">{contextSummary(contextUsage)}</span>
+                    {!!contextUsage.categories?.length && <ChevronRight size={12} className={`shrink-0 transition-transform group-hover:text-[var(--text-primary)] ${contextBreakdown ? "rotate-90" : ""}`} />}
                   </button>
-                )}
-                {([
-                  ["five_hour", "5-hour limit"],
-                  ["seven_day", "Weekly limit"],
-                ] as const).map(([key, label]) => {
-                  const window = contextUsage.rateLimits?.[key]
-                  if (!window) return null
-                  const pct = window.utilization * 100
-                  return (
-                    <span key={key} className="mt-1 flex flex-col gap-2">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span>{label}</span>
-                        <span className="text-[var(--sidebar-text-muted)]">
-                          Resets {formatReset(window.resets_at, key === "seven_day")}
-                          <span className="ms-2">{Math.round(pct)}%</span>
-                        </span>
-                      </span>
-                      <UsageBar percentage={pct} />
+                  {contextBreakdown && contextUsage.categories?.length
+                    ? <div className="px-2"><ContextUsageCard usage={contextUsage} inPopover /></div>
+                    : <span className="px-4 pb-1 pt-1"><UsageBar percentage={contextUsage.percentage} label="Context window" /></span>}
+                  {contextUsage.percentage >= 50 && (
+                    <span className="flex min-h-5 items-center gap-2 px-4 py-1">
+                      <span className="min-w-0 flex-1 truncate text-[var(--sidebar-text-muted)]">{autoCompactHint}</span>
+                      <button
+                        type="button"
+                        disabled={busy || disabled}
+                        title={busy ? "Available when Claude finishes this turn" : undefined}
+                        onClick={() => void send(() => onSend("/compact"), () => setContextOpen(false))}
+                        className="h-6 shrink-0 rounded-md border border-[var(--border-default)] px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-40 disabled:hover:bg-transparent"
+                      >
+                        Compact
+                      </button>
                     </span>
-                  )
-                })}
-                {contextUsage.rateLimitsError && (
-                  <span className="max-w-full whitespace-normal text-[var(--sidebar-text-muted)]">{contextUsage.rateLimitsError}</span>
-                )}
-              </span>
+                  )}
+                  {(contextUsage.rateLimits?.five_hour || contextUsage.rateLimits?.seven_day || contextUsage.rateLimitsError) && (
+                    <>
+                      <span className="mx-4 my-1 h-px shrink-0 bg-[var(--border-default)]" />
+                      <span className="flex min-h-5 items-center px-4 py-1 text-[var(--sidebar-text-muted)]">Plan usage limits</span>
+                      {([
+                        ["five_hour", "5-hour limit"],
+                        ["seven_day", "Weekly limit"],
+                      ] as const).map(([key, label]) => {
+                        const window = contextUsage.rateLimits?.[key]
+                        if (!window) return null
+                        const pct = window.utilization * 100
+                        return (
+                          <span key={key} className="flex flex-col gap-1 px-4 py-1">
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span>{label}</span>
+                              <span className="text-[var(--sidebar-text-muted)]">{Math.round(pct)}% used</span>
+                            </span>
+                            <UsageBar percentage={pct} label={label} />
+                            <span className="text-[var(--sidebar-text-muted)]">Resets {formatReset(window.resets_at, key === "seven_day")}</span>
+                          </span>
+                        )
+                      })}
+                      {contextUsage.rateLimitsError && (
+                        <span className="px-4 py-1 text-[var(--sidebar-text-muted)]">{contextUsage.rateLimitsError}</span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </span>
           )}
         </div>
@@ -1780,16 +1777,21 @@ function usePresence(open: boolean, duration = 90) {
   return { mounted, closing: mounted && !open }
 }
 
-function UsageBar({ percentage }: { percentage: number }) {
+// Accent while there is room, warning from 75% and danger from 90%.
+function usageColor(percentage: number) {
+  return percentage >= 90 ? "var(--ring-danger)" : percentage >= 75 ? "var(--ring-warning)" : "var(--accent-color, #3b7ddd)"
+}
+
+function contextSummary(usage: ContextUsage): string {
+  const over = usage.totalTokens - usage.maxTokens
+  return `${compactTokens(usage.totalTokens)} / ${compactTokens(usage.maxTokens)} (${over > 0 ? `${compactTokens(over)} over limit` : `${Math.round(usage.percentage)}%`})`
+}
+
+function UsageBar({ percentage, label }: { percentage: number; label: string }) {
+  const pct = Math.min(100, Math.max(0, percentage))
   return (
-    <span className="block h-1 overflow-hidden rounded-full bg-[var(--border-default)]">
-      <span
-        className="block h-full rounded-full"
-        style={{
-          width: `${Math.min(100, Math.max(0, percentage))}%`,
-          background: percentage >= 90 ? "var(--ring-danger)" : percentage >= 75 ? "var(--ring-warning)" : "var(--accent-color, #3b7ddd)",
-        }}
-      />
+    <span role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} className="block h-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]">
+      <span className="block h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: usageColor(pct) }} />
     </span>
   )
 }
