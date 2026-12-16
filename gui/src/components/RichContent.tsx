@@ -166,7 +166,7 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
       const url = event.data?.noaWidgetOpen
       if (typeof url === "string" && /^https?:\/\//i.test(url) && navigator.userActivation?.isActive) window.open(url, "_blank", "noopener,noreferrer")
       // Replayed on the frame so the transcript sees the user's wheel, as it would outside the frame.
-      if (typeof event.data?.noaWidgetWheel === "number") ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaY: event.data.noaWidgetWheel, bubbles: true }))
+      if (Number.isFinite(event.data?.noaWidgetWheel)) ref.current?.dispatchEvent(new WheelEvent("wheel", { deltaY: event.data.noaWidgetWheel, bubbles: true }))
       if (typeof event.data?.noaWidgetHeight !== "number") return
       setHeight(event.data.noaWidgetHeight)
       const { code: latestCode, done: latestDone, fill: latestFill } = latestRef.current

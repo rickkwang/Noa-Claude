@@ -41,7 +41,7 @@ export function ErrorCard({ headline, hint, icon = "warning", details, onRetry, 
   className?: string
 }) {
   return (
-    <div role="alert" data-error-card="" className={`flex w-fit min-w-[min(480px,100%)] max-w-full flex-col rounded-xl border border-[var(--border-default)] font-ui text-[length:var(--font-text-md-size)] leading-5 ${className}`}>
+    <div role="alert" data-error-card="" className={`flex min-w-[min(480px,100%)] max-w-full flex-col rounded-xl border border-[var(--border-default)] font-ui text-[length:var(--font-text-md-size)] leading-5 ${className || "w-fit"}`}>
       <div className="flex items-start gap-2 px-4 pt-4 last:pb-4">
         <ErrorIcon icon={icon} />
         <span className="min-w-0 grow break-words font-medium text-[var(--text-primary)]">{headline}</span>

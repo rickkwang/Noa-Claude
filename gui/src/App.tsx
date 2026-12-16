@@ -1674,9 +1674,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const looseError = state.error && !state.turns.some(turn => turn.role === "assistant" && turn.error === state.error) ? state.error : undefined
   // Without a reported error, the last line the agent logged before exiting (not a stack frame) is the likeliest cause.
   const startFailure = state.startFailed ? state.logs.findLast(line => !/^agent exited \(code |^\s+at /.test(line)) : undefined
-  // A turn that Noa stopped in the middle of already shows the failure, with Retry, at the end of the transcript.
+  // A turn that Noa stopped in the middle of already shows the failure, with Retry, at the end of the transcript
+  // (Personal replies render plain text errors without a Retry card, so keep the disconnect card there).
   const lastTurn = state.turns.at(-1)
-  const stoppedMidTurn = lastTurn?.role === "assistant" && lastTurn.error?.startsWith(AGENT_EXITED_MID_TURN) === true
+  const stoppedMidTurn = appMode !== "personal" && lastTurn?.role === "assistant" && lastTurn.error?.startsWith(AGENT_EXITED_MID_TURN) === true
   const sessionFailure = state.connection === "closed" && (state.startFailed || !stoppedMidTurn)
   // Subagents open their transcript in the right panel; background processes live in the Overview's Tasks card.
   const openTask = (id?: string) => {

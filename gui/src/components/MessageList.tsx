@@ -476,6 +476,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   function jumpToBottom() {
     const el = scrollRef.current
     if (!el) return
+    releaseJump()
+    settleDrift()
     pinnedRef.current = true
     historyAnchor.current = undefined
     el.scrollTop = el.scrollHeight
@@ -862,6 +864,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     historyAnchor.current = undefined
     const scroller = scrollRef.current
     if (!scroller || !offsetsRef.current.has(id)) return
+    settleDrift()
     pendingPrevious.current = undefined
     // A newer jump owns the viewport; older placement/flash work must stand down.
     const token = ++jumpToken.current
