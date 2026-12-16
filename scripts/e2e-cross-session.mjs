@@ -27,13 +27,14 @@ import { fileURLToPath } from 'node:url';
 // answers a subscription at once with "unavailable". big: a message past the
 // inbox's line limit is refused before sending. flood: frames forged with the
 // addresses of two live sessions are cut by the per-sender limit and then by the
-// hold queue's limit.
+// hold queue's limit. long-path: a sockets directory too long for a Unix socket
+// turns messaging off with a note that says why.
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const entry = resolve(option('--entry') || join(repo, 'dist/cli'));
 const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'noa-cross-session-')));
-const cases = ['reply', 'hold', 'hold-setting', 'invalid-setting', 'invalid-file', 'refuse-after-hold', 'nomsg', 'fresh', 'prefix', 'budget', 'resubscribe', 'refuse-idle', 'big', 'flood'].filter(name => !option('--case') || name === option('--case'));
+const cases = ['reply', 'hold', 'hold-setting', 'invalid-setting', 'invalid-file', 'refuse-after-hold', 'nomsg', 'fresh', 'prefix', 'budget', 'resubscribe', 'refuse-idle', 'big', 'flood', 'long-path'].filter(name => !option('--case') || name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 const entryRepo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(entry), encoding: 'utf8' }).trim();
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: entryRepo, encoding: 'utf8' }).trim();
@@ -116,7 +117,7 @@ for (const scenario of cases) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LANG'].includes(k)));
   // A private sockets directory keeps the fixture away from real sessions.
   const sockets = mkdtempSync('/tmp/noa-xs-');
-  Object.assign(env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_TMPDIR: sockets, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
+  Object.assign(env, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_TMPDIR: scenario === 'long-path' ? join(sockets, 'd'.repeat(100)) : sockets, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
   const sessions = {};
   const invocations = [];
   const start = (name, mode, prompt, settingSources = '') => {
@@ -172,6 +173,10 @@ for (const scenario of cases) {
       input('XS_HUMAN');
       await waitFor(() => resultOf('human'), 'human send');
       assert.ok(resultOf('human').includes('\\"success\\":true'), `host input did not start a new budget: ${resultOf('human')}`);
+    } else if (scenario === 'long-path') {
+      await waitFor(() => results(lead).length, 'lead result');
+      assert.match(lead.stderr, /Messages to and from other sessions are off in this session: the socket path \S+ is \d+ bytes, longer than the 10[37] a Unix socket allows here/, 'no note about the overlong socket path');
+      assert.ok(!leadText().includes('This session is xs-lead ['), 'ListAgents named a session without an inbox');
     } else if (scenario === 'refuse-idle') {
       await waitFor(() => results(lead).includes('UNAVAILABLE_SEEN'), 'unavailable notice');
     } else if (scenario === 'big') {
@@ -232,8 +237,8 @@ for (const scenario of cases) {
     }
     assert.equal(serverError, undefined, serverError);
     const leadWire = JSON.stringify(requests.filter(r => r.role === 'LEAD').map(r => r.body.messages));
-    if (!['budget', 'resubscribe', 'big', 'flood'].includes(scenario)) assert.match(leadWire, /This session is xs-lead \[[0-9a-f]{6}\]/, 'ListAgents did not name this session');
-    if (!['budget', 'resubscribe', 'big', 'flood'].includes(scenario)) assert.match(leadWire, /Peer sessions \(1\):\\n  xs-worker \[[0-9a-f]{6}\]  ·  interactive  ·  idle  ·  started \d+s ago/, 'ListAgents did not list the worker');
+    if (!['budget', 'resubscribe', 'big', 'flood', 'long-path'].includes(scenario)) assert.match(leadWire, /This session is xs-lead \[[0-9a-f]{6}\]/, 'ListAgents did not name this session');
+    if (!['budget', 'resubscribe', 'big', 'flood', 'long-path'].includes(scenario)) assert.match(leadWire, /Peer sessions \(1\):\\n  xs-worker \[[0-9a-f]{6}\]  ·  interactive  ·  idle  ·  started \d+s ago/, 'ListAgents did not list the worker');
     if (scenario === 'reply') {
       const workerWire = JSON.stringify(requests.filter(r => r.role === 'WORKER').map(r => r.body.messages));
       assert.ok(workerWire.includes('Another Claude session sent a message:'), 'peer message wrapper missing');
