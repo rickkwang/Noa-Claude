@@ -795,6 +795,15 @@ html[data-translucent-sidebar="enabled"] [data-sidebar-container] .noa-sidebar-t
   display: none;
 }
 
+/* Chromium drops the native window material behind any backdrop-filter layer, which turns the whole sidebar opaque
+   while a blurred scrim or overlay is up, so blurs stay off while the material shows. */
+html[data-translucent-sidebar="enabled"] *,
+html[data-translucent-sidebar="enabled"] *::before,
+html[data-translucent-sidebar="enabled"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* Semantic sidebar states, opted into explicitly. Codex surface tokens flip with the theme. */
 
 .noa-sidebar-hover-surface:hover,
@@ -3172,11 +3181,9 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
   font-weight: 400;
 }
 
-/* Chromium drops the native window material behind any backdrop-filter layer, so with a
-   translucent sidebar the whole sidebar turns opaque while a blurred scrim is open. */
+/* With the translucent sidebar the dialog has no backdrop blur behind it, so its panel goes opaque. */
 html[data-translucent-sidebar="enabled"] .noa-project-dialog__panel { --project-surface: var(--bg-card, rgb(255 255 255)); }
 html[data-translucent-sidebar="enabled"][data-theme="dark"] .noa-project-dialog__panel { --project-surface: var(--bg-card, rgb(24 24 24)); }
-html[data-translucent-sidebar="enabled"] .noa-confirm-scrim { backdrop-filter: none; }
 [data-theme="dark"] .noa-project-dialog {
   --project-surface: color-mix(in srgb, var(--bg-card, #181818) 90%, transparent);
   --project-field: color-mix(in srgb, var(--bg-primary, #2d2d2b) 92%, var(--text-primary, #dfdfdf) 8%);
@@ -3884,10 +3891,8 @@ input[type="number"]::-webkit-inner-spin-button {
   pointer-events: none;
   transition: left 120ms cubic-bezier(0.215, 0.61, 0.355, 1), top 120ms cubic-bezier(0.215, 0.61, 0.355, 1), width 120ms cubic-bezier(0.215, 0.61, 0.355, 1), height 120ms cubic-bezier(0.215, 0.61, 0.355, 1), opacity 120ms cubic-bezier(0.215, 0.61, 0.355, 1);
 }
-/* Chromium drops the native window material behind any backdrop-filter layer, turning the translucent sidebar opaque during drag. */
+/* Without its blur (see the translucent-sidebar rules) the drop target needs a denser fill. */
 html[data-translucent-sidebar="enabled"] .noa-split-drop {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   background: color-mix(in srgb, var(--surface-page, #F9F9F7) 68%, transparent);
 }
 .noa-split-drop::before {
