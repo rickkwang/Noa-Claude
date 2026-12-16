@@ -61,6 +61,10 @@ const SEND_TIMEOUT_MS = 3_000
 const HOLD_EXPIRY_MS = 5 * 60_000
 const IDLE_SUBSCRIPTION_MS = 24 * 60 * 60_000
 const MAX_SENDS_PER_HUMAN_TURN = 20
+// Inbox limits: messages held at once, and messages one sender may send per window.
+const MAX_HELD = 20
+const SENDER_WINDOW_MS = 60_000
+const MAX_MESSAGES_PER_SENDER = 20
 // Attribute order as the protocol writes it; from-session, hop-chain and
 // from-plugin are accepted and ignored.
 const ENVELOPE_RE =
@@ -88,7 +92,11 @@ const outstanding = new Map<string, Outstanding & { timer: ReturnType<typeof set
 // A delivered message gets no status back; forget it once no notice can follow.
 function track(msgId: string, entry: Outstanding, ttl = entry.kind === 'idle' ? IDLE_SUBSCRIPTION_MS : HOLD_EXPIRY_MS * 3): void {
   clearTimeout(outstanding.get(msgId)?.timer)
-  const timer = setTimeout(() => outstanding.delete(msgId), ttl)
+  const timer = setTimeout(() => {
+    // A notice that already arrived deleted the entry.
+    if (!outstanding.delete(msgId) || entry.kind !== 'idle') return
+    enqueueNotice(`[Cross-session idle notice] No idle signal arrived from "${entry.name}" within a day, so the idle subscription expired; it may still be busy, or it may have ended abruptly. Do not wait for one; if you still need to know, ask your user or try again later. ${NOTICE_TAIL}`, entry.name)
+  }, ttl)
   timer.unref?.()
   outstanding.set(msgId, { ...entry, timer })
 }
@@ -281,19 +289,28 @@ function handleFrame(frame: Record<string, unknown>): void {
     }
     const from = frame.from
     admitChain = admitChain.then(async () => {
-      if (await isLiveReplyAddress(from)) admitMessage(frame, content as string, match)
-      else logForDebugging('[uds-messaging] Dropping a message whose from= is not a live session')
+      if (!(await isLiveReplyAddress(from))) {
+        logForDebugging('[uds-messaging] Dropping a message whose from= is not a live session')
+        return
+      }
+      const refusal = inboxRefusal(from, match[4]!)
+      if (refusal) dropAtInbox(frame, from, match[2] || from, refusal)
+      else admitMessage(frame, content as string, match)
     })
     return
   }
   if (frame.type !== 'control') return
   if (frame.action === 'notify_when_idle') {
     if (!isPeerAddress(frame.from) || frame.from === getOwnPeerAddress() || typeof frame.msg_id !== 'string') return
-    if (inboundSetting() === 'refuse') return
     const from = frame.from, msgId = frame.msg_id
     admitChain = admitChain.then(async () => {
       if (!(await isLiveReplyAddress(from))) {
         logForDebugging('[uds-messaging] notify_when_idle dropped: reply address is not a live session')
+        return
+      }
+      // Tell the subscriber at once, so it does not wait for a notice that never comes.
+      if (inboundSetting() === 'refuse') {
+        void sendControl(from, { action: 'peer_idle_notice', orig_msg_id: msgId, state: 'unavailable' })
         return
       }
       notifyPeerNote(`A process claiming the address ${from} asked to be told when this session is next idle — it will get one automated status notice; a one-line status detail is included only if that address is registered to the same process in the session registry (a same-user process can register itself).`, 'info')
@@ -304,6 +321,37 @@ function handleFrame(frame: Record<string, unknown>): void {
     return
   }
   handleNotice(frame)
+}
+
+const senders = new Map<string, { since: number; count: number; last: string; told: boolean }>()
+
+/** Why the inbox drops a message before policy applies: a flood or a repeat. */
+function inboxRefusal(from: string, body: string): string | undefined {
+  const now = Date.now()
+  let sender = senders.get(from)
+  if (!sender || now - sender.since > SENDER_WINDOW_MS) {
+    sender = { since: now, count: 0, last: '', told: false }
+    senders.set(from, sender)
+  }
+  if (++sender.count > MAX_MESSAGES_PER_SENDER) return 'the sender exceeded the limit on messages from one session'
+  if (body === sender.last) return 'it is identical to the previous message from that sender'
+  sender.last = body
+  return undefined
+}
+
+/** One note and one notice to the sender per window; the rest of a flood goes unreported. */
+function dropAtInbox(frame: Record<string, unknown>, from: string, name: string, why: string): void {
+  logForDebugging(`[uds-messaging] Dropped a message from ${from} at the inbox: ${why}`)
+  const sender = senders.get(from)!
+  if (sender.told) return
+  sender.told = true
+  notifyPeerNote(`Dropped a message from ${from} (calls itself @${name}) without delivering it: ${why}. Later drops from it in the next minute are not reported.`, 'warning')
+  void sendControl(from, {
+    action: 'peer_message_status',
+    status: 'dropped',
+    reason: 'The recipient session dropped your message at its inbox (rate limit, duplicate or full queue); it was not delivered and will not be.',
+    orig_msg_id: typeof frame.msg_id === 'string' ? frame.msg_id : undefined,
+  })
 }
 
 function admitMessage(frame: Record<string, unknown>, content: string, match: RegExpExecArray): void {
@@ -324,6 +372,7 @@ function admitMessage(frame: Record<string, unknown>, content: string, match: Re
   }
   if (policy === 'accept') deliver(message)
   else if (policy === 'refuse') void sendStatus(message, 'refused', 'The recipient session does not accept messages from other sessions.')
+  else if (held.length >= MAX_HELD) dropAtInbox(frame, message.from, message.name, `${MAX_HELD} messages are already held for review`)
   else hold(message, policy)
 }
 
@@ -344,8 +393,12 @@ function handleNotice(frame: Record<string, unknown>): void {
       notifyPeerNote(text, 'info')
       return
     }
-    enqueue({ mode: 'prompt', value: text, priority: 'later', isMeta: true, skipSlashCommands: true, origin: { kind: 'peer', notice: true, name: orig.name } })
+    enqueueNotice(text, orig.name)
   }
+}
+
+function enqueueNotice(text: string, name: string): void {
+  enqueue({ mode: 'prompt', value: text, priority: 'later', isMeta: true, skipSlashCommands: true, origin: { kind: 'peer', notice: true, name } })
 }
 
 function statusNotice(to: string, frame: Record<string, unknown>): string {
@@ -359,6 +412,8 @@ function statusNotice(to: string, frame: Record<string, unknown>): string {
       return `[Cross-session delivery notice] Your message to another session was refused ${ids}: that session is not accepting cross-session messages (the feature is off there, or a setting or policy there refuses them). Not delivered to that session's Claude. Do not wait for a reply and do not resend; tell the user, or choose another approach.`
     case 'delivered':
       return `[Cross-session delivery notice] Your held message to another session was approved by that session's user and delivered ${ids}. Its Claude has it now; a reply may follow.`
+    case 'dropped':
+      return `[Cross-session delivery notice] Your message to another session was dropped at that session's inbox ${ids} (rate limit, duplicate or full queue). Not delivered to that session's Claude, and it will not be. Do not resend at once; tell your user, or send one combined message later.`
     case 'declined':
       return `[Cross-session delivery notice] Your message to another session was declined by that session's user ${ids}. Not delivered to that session's Claude. Do not wait for a reply and do not resend unprompted; tell your user, or choose another approach.`
     default:
@@ -367,12 +422,23 @@ function statusNotice(to: string, frame: Record<string, unknown>): string {
 }
 
 function idleNotice(name: string, frame: Record<string, unknown>): string {
+  if (frame.state === 'unavailable') {
+    return `[Cross-session idle notice] No idle signal will arrive from "${name}": it is not holding your idle subscription (it does not accept requests from other sessions). Do not wait for one; if you still need to know, ask your user or try again later. ${NOTICE_TAIL}`
+  }
   if (frame.state === 'exited') {
     return `[Cross-session idle notice] "${name}", which you asked to be notified about, ended before going idle; it will not process further messages at that address. ${NOTICE_TAIL}`
   }
   const at = typeof frame.finished_at === 'number' ? new Date(frame.finished_at).toTimeString().slice(0, 5) : 'just now'
   const detail = typeof frame.detail === 'string' && frame.detail ? ` Its harness reports: «${frame.detail}».` : ''
   return `[Cross-session idle notice] "${name}", which you asked to be notified about, is idle now — it finished a turn at ${at}.${detail} ${NOTICE_TAIL}`
+}
+
+/** Where an idle notice this session asks for would land: nowhere, the user, Claude, or Claude only from a peer in this permission class. */
+export function idleNoticeRoute(): 'none' | 'user' | 'model' | 'same-class' {
+  const setting = inboundSetting()
+  if (setting === 'refuse') return 'none'
+  if (setting) return 'user'
+  return inboundPolicy('bypass') === 'accept' && inboundPolicy('prompting') === 'accept' ? 'model' : 'same-class'
 }
 
 /** 'accept' delivers and 'refuse' drops; anything else names why the message is held. */
@@ -467,7 +533,8 @@ export function holdCanDeliver(cause: HoldCause): boolean {
 }
 
 export function describePeerSender(message: HeldPeerMessage): string {
-  return `${message.from} [verified pid ${message.pid}] (peer claims name: ${message.name})`
+  // The pid comes from the sender's own address, which any process running as this user could claim.
+  return `${message.from} [pid ${message.pid} by its address] (peer claims name: ${message.name})`
 }
 
 function previewOf(body: string): string {
@@ -491,7 +558,7 @@ function hold(message: HeldPeerMessage, cause: HoldCause): void {
   void sendStatus(message, 'held', 'Your message is held for the recipient user\'s approval before it reaches their Claude session (permission-mode parity).')
   const canDeliver = holdCanDeliver(cause)
   if (peerHoldSink) {
-    emitHold(entry, { state: 'held', cause, can_deliver: canDeliver, ...(canDeliver && { always_scope: 'mine' }), session_class: currentMode(), verified_pid: message.pid })
+    emitHold(entry, { state: 'held', cause, can_deliver: canDeliver, ...(canDeliver && { always_scope: 'mine' }), session_class: currentMode(), address_pid: message.pid })
     return
   }
   notifyPeerNote(`Held peer message — from ${describePeerSender(message)}; preview: ${previewOf(message.body)} — not delivered to Claude (${held.length} held). ${HOLD_REASONS[message.reason][1]}`, 'warning')
@@ -792,21 +859,26 @@ export async function sendPeerMessage(
   peer: Peer,
   message: string | undefined,
   notifyWhenIdle: boolean,
-): Promise<{ ok: boolean; msgId?: string; error?: string }> {
+): Promise<{ ok: boolean; msgId?: string; subscribed?: boolean; error?: string }> {
   if (!socketPath) return { ok: false, error: 'This session has no inbox, so it cannot message other sessions.' }
+  const from = getOwnPeerAddress()!
+  const envelope = message && `<cross-session-message from="${from}" from-name="${cleanAttr(await getOwnPeerName())}" from-mode="${currentMode()}">\n${message}\n</cross-session-message>`
+  // The receiver closes a connection whose line passes MAX_LINE_BYTES; leave room for the auth line and the frame's fields.
+  const size = envelope ? Buffer.byteLength(JSON.stringify(envelope)) : 0
+  if (size > MAX_LINE_BYTES - 1024) {
+    return { ok: false, error: `Message too large for cross-session delivery: the serialized message is ${size} bytes, and a session accepts at most ${MAX_LINE_BYTES - 1024}. Nothing was sent. Send a shorter message, or write the content to a file and send its path.` }
+  }
   if (message && ++sendsSinceHumanTurn > MAX_SENDS_PER_HUMAN_TURN) {
     return {
       ok: false,
       error: 'Not delivered: this session keeps answering other sessions, which looks like an automatic loop. Sending to sessions on this machine is paused until your user\'s next prompt starts a turn in this session.',
     }
   }
-  const from = getOwnPeerAddress()!
   const unreachable = { ok: false, error: `Could not reach "${peer.name}"; it may have just exited.` }
   let messageId: string | undefined
   // The message goes first, so a session it wakes is busy when the subscription arrives.
   if (message) {
     messageId = randomUUID()
-    const envelope = `<cross-session-message from="${from}" from-name="${cleanAttr(await getOwnPeerName())}" from-mode="${currentMode()}">\n${message}\n</cross-session-message>`
     track(messageId, { name: peer.name, to: peer.address, kind: 'message' })
     const sent = await sendFrames(peer.address, {
       msgV: PROTOCOL_VERSION,
@@ -821,14 +893,15 @@ export async function sendPeerMessage(
       return unreachable
     }
   }
+  let subscribed = false
   if (notifyWhenIdle) {
     const msgId = randomUUID()
     track(msgId, { name: peer.name, to: peer.address, kind: 'idle' })
-    const sent = await sendFrames(peer.address, { type: 'control', action: 'notify_when_idle', from, from_mode: currentMode(), msgV: PROTOCOL_VERSION, msg_id: msgId })
-    if (!sent) {
+    subscribed = await sendFrames(peer.address, { type: 'control', action: 'notify_when_idle', from, from_mode: currentMode(), msgV: PROTOCOL_VERSION, msg_id: msgId })
+    if (!subscribed) {
       outstanding.delete(msgId)
       if (!messageId) return unreachable
     }
   }
-  return { ok: true, msgId: messageId }
+  return { ok: true, msgId: messageId, subscribed }
 }

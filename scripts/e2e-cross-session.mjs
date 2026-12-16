@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
+import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 // Two real CLI sessions on one machine talk over the local peer sockets; only
@@ -22,13 +23,17 @@ import { fileURLToPath } from 'node:url';
 // refuse-after-hold: switching to "refuse" drops what is held and tells the sender.
 // nomsg: a pure subscription to a peer that is already idle gets its notice at
 // once; fresh: so does one to a peer that has not run a turn yet. prefix: a name
-// prefix resolves to candidates, not a send.
+// prefix resolves to candidates, not a send. refuse-idle: a peer that refuses
+// answers a subscription at once with "unavailable". big: a message past the
+// inbox's line limit is refused before sending. flood: frames forged with the
+// addresses of two live sessions are cut by the per-sender limit and then by the
+// hold queue's limit.
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const entry = resolve(option('--entry') || join(repo, 'dist/cli'));
 const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'noa-cross-session-')));
-const cases = ['reply', 'hold', 'hold-setting', 'invalid-setting', 'invalid-file', 'refuse-after-hold', 'nomsg', 'fresh', 'prefix', 'budget', 'resubscribe'].filter(name => !option('--case') || name === option('--case'));
+const cases = ['reply', 'hold', 'hold-setting', 'invalid-setting', 'invalid-file', 'refuse-after-hold', 'nomsg', 'fresh', 'prefix', 'budget', 'resubscribe', 'refuse-idle', 'big', 'flood'].filter(name => !option('--case') || name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 const entryRepo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(entry), encoding: 'utf8' }).trim();
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: entryRepo, encoding: 'utf8' }).trim();
@@ -71,10 +76,15 @@ for (const scenario of cases) {
         if (!all.includes('"tool_use_id":"sub1"')) blocks = [tool('sub1', 'SendMessage', { to: 'xs-worker', message: 'XS_SLOW keep busy', summary: 'Busy', notify_when_idle: true })];
         else if (!all.includes('"tool_use_id":"sub2"')) blocks = [tool('sub2', 'SendMessage', { to: 'xs-worker', notify_when_idle: true })];
         else blocks = say('LEAD_WAIT');
+      } else if (role === 'LEAD' && scenario === 'big') {
+        blocks = !all.includes('"tool_use_id":"big"') ? [tool('big', 'SendMessage', { to: 'xs-worker', message: `XS_Q ${'x'.repeat(1100000)}`, summary: 'Big' })] : say('LEAD_WAIT');
+      } else if (role === 'LEAD' && scenario === 'flood') {
+        blocks = say('LEAD_IDLE');
       } else if (role === 'LEAD') {
         if (!all.includes('"tool_use_id":"list"')) blocks = [tool('list', 'ListAgents', {})];
-        else if (!all.includes('"tool_use_id":"ask"')) blocks = [tool('ask', 'SendMessage', scenario === 'nomsg' || scenario === 'fresh' ? { to: 'xs-worker', notify_when_idle: true } : { to: scenario === 'prefix' ? 'xs-work' : 'xs-worker', message: 'XS_Q what is 6*7? Reply to me.', summary: 'Ask the worker', notify_when_idle: scenario === 'reply' })];
+        else if (!all.includes('"tool_use_id":"ask"')) blocks = [tool('ask', 'SendMessage', ['nomsg', 'fresh', 'refuse-idle'].includes(scenario) ? { to: 'xs-worker', notify_when_idle: true } : { to: scenario === 'prefix' ? 'xs-work' : 'xs-worker', message: 'XS_Q what is 6*7? Reply to me.', summary: 'Ask the worker', notify_when_idle: scenario === 'reply' })];
         else if (last.includes('XS_A 42')) blocks = say('ANSWER=42');
+        else if (last.includes('[Cross-session idle notice] No idle signal will arrive')) blocks = say('UNAVAILABLE_SEEN');
         else if (last.includes('[Cross-session idle notice]')) blocks = say('IDLE_SEEN');
         else if (last.includes('[Cross-session delivery notice]') && last.includes('was held')) blocks = say('HELD_SEEN');
         else if (last.includes('[Cross-session delivery notice]') && last.includes('not approved before expiry')) blocks = say('EXPIRED_SEEN');
@@ -132,10 +142,10 @@ for (const scenario of cases) {
       writeFileSync(join(dir, 'xs-worker', '.noa', 'settings.json'), JSON.stringify({ crossSessionInbound: 'accept' }));
     }
     // "hold": user settings say "accept", but --setting-sources leaves them out.
-    const userSettings = { hold: { crossSessionInbound: 'accept' }, 'invalid-setting': { crossSessionInbound: 'Hold' }, 'invalid-file': { crossSessionInbound: 'hold', model: 42 }, 'refuse-after-hold': { crossSessionInbound: 'hold' } }[scenario];
+    const userSettings = { 'refuse-idle': { crossSessionInbound: 'refuse' }, hold: { crossSessionInbound: 'accept' }, 'invalid-setting': { crossSessionInbound: 'Hold' }, 'invalid-file': { crossSessionInbound: 'hold', model: 42 }, 'refuse-after-hold': { crossSessionInbound: 'hold' } }[scenario];
     if (userSettings) writeFileSync(join(config, 'settings.json'), JSON.stringify(userSettings));
-    const sources = { 'hold-setting': 'user,project', 'invalid-setting': 'user', 'invalid-file': 'user', 'refuse-after-hold': 'user' }[scenario] ?? '';
-    const worker = start('xs-worker', scenario === 'hold' ? 'default' : 'bypassPermissions', scenario === 'fresh' ? undefined : 'XS_WORKER Wait for other sessions.', sources);
+    const sources = { 'refuse-idle': 'user', 'hold-setting': 'user,project', 'invalid-setting': 'user', 'invalid-file': 'user', 'refuse-after-hold': 'user' }[scenario] ?? '';
+    const worker = start('xs-worker', ['hold', 'flood'].includes(scenario) ? 'default' : 'bypassPermissions', scenario === 'fresh' ? undefined : 'XS_WORKER Wait for other sessions.', sources);
     if (scenario === 'fresh') {
       const registered = () => { try { return readdirSync(join(config, 'sessions')).some(f => f.endsWith('.json') && readFileSync(join(config, 'sessions', f), 'utf8').includes('messagingSocketPath')); } catch { return false; } };
       await waitFor(registered, 'worker registered');
@@ -162,6 +172,34 @@ for (const scenario of cases) {
       input('XS_HUMAN');
       await waitFor(() => resultOf('human'), 'human send');
       assert.ok(resultOf('human').includes('\\"success\\":true'), `host input did not start a new budget: ${resultOf('human')}`);
+    } else if (scenario === 'refuse-idle') {
+      await waitFor(() => results(lead).includes('UNAVAILABLE_SEEN'), 'unavailable notice');
+    } else if (scenario === 'big') {
+      await waitFor(() => leadText().includes('"tool_use_id":"big"'), 'big send result');
+      assert.ok(leadText().includes('Message too large for cross-session delivery'), 'oversized message was not refused as too large');
+      assert.ok(!requests.some(r => r.role === 'WORKER' && JSON.stringify(r.body.messages).includes('XS_Q')), 'oversized message reached the worker');
+    } else if (scenario === 'flood') {
+      await waitFor(() => results(lead).includes('LEAD_IDLE'), 'lead idle');
+      const third = start('xs-third', 'bypassPermissions', 'Wait.');
+      await waitFor(() => results(third).includes('OK'), 'third session ready');
+      const sessionsDir = join(config, 'sessions');
+      const registry = readdirSync(sessionsDir).filter(f => /^\d+\.json$/.test(f)).map(f => JSON.parse(readFileSync(join(sessionsDir, f), 'utf8')));
+      const target = registry.find(e => e.name === 'xs-worker');
+      const keyFile = readdirSync(sessionsDir).find(f => f.startsWith(`${target.pid}.`) && f.endsWith('.key'));
+      let payload = `${JSON.stringify({ type: 'auth', token: JSON.parse(readFileSync(join(sessionsDir, keyFile), 'utf8')).peerToken })}\n`;
+      // 25 from the lead's address pass the per-sender limit 20 times; the next 10 from another sender find the hold queue full.
+      for (const [name, count] of [['xs-lead', 25], ['xs-third', 10]]) {
+        const from = `uds:${registry.find(e => e.name === name).messagingSocketPath}`;
+        for (let i = 0; i < count; i++) payload += `${JSON.stringify({ type: 'user', msgV: 1, msg_id: `flood-${name}-${i}`, from, message: { role: 'user', content: `<cross-session-message from="${from}" from-name="${name}" from-mode="bypass">\nXS_FLOOD ${i}\n</cross-session-message>` } })}\n`;
+      }
+      await new Promise(r => { const c = connect(target.messagingSocketPath, () => c.end(payload, r)); c.on('error', r); });
+      const held = () => worker.stdout.split('\n').flatMap(l => { try { return [JSON.parse(l)]; } catch { return []; } }).filter(e => e.subtype === 'peer_message_hold' && e.state === 'held').length;
+      await waitFor(() => held() >= 20, '20 held messages');
+      const drops = reason => (readFileSync(join(dir, 'xs-worker.debug.log'), 'utf8').match(new RegExp(`at the inbox: ${reason}`, 'g')) || []).length;
+      await waitFor(() => drops('20 messages are already held') === 10, 'drops for a full hold queue', 10000);
+      assert.equal(held(), 20, 'the hold queue grew past its limit');
+      assert.equal(drops('the sender exceeded'), 5, 'the per-sender limit did not drop the lead\'s extra frames');
+      assert.equal(worker.stderr, '', 'stream-json hold wrote to stderr');
     } else if (scenario === 'fresh') {
       await waitFor(() => results(lead).includes('IDLE_SEEN'), 'idle notice');
     } else if (scenario === 'nomsg') {
@@ -194,8 +232,8 @@ for (const scenario of cases) {
     }
     assert.equal(serverError, undefined, serverError);
     const leadWire = JSON.stringify(requests.filter(r => r.role === 'LEAD').map(r => r.body.messages));
-    if (!['budget', 'resubscribe'].includes(scenario)) assert.match(leadWire, /This session is xs-lead \[[0-9a-f]{6}\]/, 'ListAgents did not name this session');
-    if (!['budget', 'resubscribe'].includes(scenario)) assert.match(leadWire, /Peer sessions \(1\):\\n  xs-worker \[[0-9a-f]{6}\]  ·  interactive  ·  idle  ·  started \d+s ago/, 'ListAgents did not list the worker');
+    if (!['budget', 'resubscribe', 'big', 'flood'].includes(scenario)) assert.match(leadWire, /This session is xs-lead \[[0-9a-f]{6}\]/, 'ListAgents did not name this session');
+    if (!['budget', 'resubscribe', 'big', 'flood'].includes(scenario)) assert.match(leadWire, /Peer sessions \(1\):\\n  xs-worker \[[0-9a-f]{6}\]  ·  interactive  ·  idle  ·  started \d+s ago/, 'ListAgents did not list the worker');
     if (scenario === 'reply') {
       const workerWire = JSON.stringify(requests.filter(r => r.role === 'WORKER').map(r => r.body.messages));
       assert.ok(workerWire.includes('Another Claude session sent a message:'), 'peer message wrapper missing');

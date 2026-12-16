@@ -585,6 +585,9 @@ const MessagesImpl = ({
   latestBashOutputUUIDRef.current = latestBashOutputUUID;
   const isItemClickable = useCallback((msg_6: RenderableMessage): boolean => {
     if (msg_6.type === 'collapsed_read_search') return true;
+    // A message from another session shows one line until expanded.
+    const origin = msg_6.type === 'user' ? msg_6.origin : msg_6.type === 'attachment' && msg_6.attachment.type === 'queued_command' ? msg_6.attachment.origin : undefined;
+    if (origin?.kind === 'peer' && !origin.notice) return !verbose;
     if (msg_6.type === 'attachment') {
       if (verbose || !isAgentSwarmsEnabled()) return false;
       const att = msg_6.attachment;

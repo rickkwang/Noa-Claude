@@ -3,10 +3,12 @@ import figures from 'figures';
 import * as React from 'react';
 import { Box, Text } from '../../ink.js';
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js';
+import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js';
 
 const PEER_RE = /<cross-session-message from="([^"]+)"(?: from-name="([^"]*)")?[^>]*>\n([\s\S]*?)\n<\/cross-session-message>/;
 const STATUS_RE = /^\[Cross-session delivery notice\] Your (?:held )?message to another session was (held|not approved|refused|approved|declined|\w+)\b[^(]*\(recipient: ([^;]+);/;
 const STATUS_WORDS: Record<string, string> = { 'not approved': 'expired', approved: 'delivered' };
+const NO_IDLE_RE = /^\[Cross-session idle notice\] No idle signal (will arrive|arrived) from "([\s\S]*?)"/;
 const IDLE_RE = /^\[Cross-session idle notice\] "([\s\S]*?)", which you asked to be notified about, (?:is idle now — it finished a turn at ([^.]+)\.(?: Its harness reports: «([\s\S]*)»\.)? This is an automated|ended before)/;
 
 // The delivery status a recipient reported, as the sender's transcript words it.
@@ -15,6 +17,7 @@ const STATUS_ROWS: Record<string, [string, string]> = {
   declined: ['denied', "The recipient's user declined it; it was not delivered."],
   delivered: ['released after approval', 'It was approved and released to that session (final delivery is up to their queue).'],
   expired: ['expired', 'It was held for approval and nobody answered; it was not delivered.'],
+  dropped: ['dropped', "That session dropped it at its inbox (rate limit, duplicate or full queue); it was not delivered."],
   refused: ['refused', 'That session does not accept messages from other sessions; it was not delivered.'],
 };
 
@@ -37,6 +40,11 @@ function noticeRow(text: string, peerName: string | undefined): { text: string; 
     const [word, detail] = STATUS_ROWS[raw] ?? [raw, ''];
     return { text: `Cross-session message ${word} (recipient: ${peerName ? `@${peerName}` : to}).${detail && ` ${detail}`}`, warning: true };
   }
+  const noIdle = NO_IDLE_RE.exec(text);
+  if (noIdle) {
+    const [, when, name] = noIdle;
+    return { text: when === 'will arrive' ? `${name} will not send an idle notice: it does not accept requests from other sessions.` : `No idle notice from ${name} within a day; the idle subscription expired.`, warning: false };
+  }
   const idle = IDLE_RE.exec(text);
   if (idle) {
     const [, name, at, reply] = idle;
@@ -48,7 +56,8 @@ function noticeRow(text: string, peerName: string | undefined): { text: string; 
   return undefined;
 }
 
-// A message from another session: one collapsed row, the whole body when expanded.
+// A message from another session: one collapsed row, the whole body when expanded
+// (clicked in fullscreen, or in the transcript view).
 // The model still receives the full text.
 export function UserPeerMessage({ addMargin, param, expanded, peerName }: { addMargin: boolean; param: TextBlockParam; expanded: boolean; peerName?: string }): React.ReactNode {
   const expandShortcut = useShortcutDisplay('app:toggleTranscript', 'Global', 'ctrl+o');
@@ -67,7 +76,7 @@ export function UserPeerMessage({ addMargin, param, expanded, peerName }: { addM
   }
   return <Box marginTop={addMargin ? 1 : 0}>
       <Text dimColor wrap="truncate-end">
-        › Message from @{sender}<Text italic>: {body.split('\n')[0]}</Text> ({expandShortcut} to expand)
+        › Message from @{sender}<Text italic>: {body.split('\n')[0]}</Text> ({isFullscreenEnvEnabled() ? 'click or ' : ''}{expandShortcut} to expand)
       </Text>
     </Box>;
 }

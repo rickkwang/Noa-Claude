@@ -17,7 +17,7 @@ import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { semanticBoolean } from '../../utils/semanticBoolean.js'
-import { resolvePeer, sendPeerMessage } from '../../utils/udsMessaging.js'
+import { idleNoticeRoute, resolvePeer, sendPeerMessage } from '../../utils/udsMessaging.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import type { BackendType } from '../../utils/swarm/backends/types.js'
 import { TEAM_LEAD_NAME } from '../../utils/swarm/constants.js'
@@ -195,10 +195,18 @@ async function sendToPeer(input: {
   if (input.notify_when_idle && fromAgentId && !text) {
     return { success: false, message: 'notify_when_idle is available from the main conversation only.' }
   }
-  const notify = Boolean(input.notify_when_idle) && !fromAgentId
+  const route = idleNoticeRoute()
+  const refused = 'this session does not accept inbound cross-session traffic (crossSessionInbound is "refuse"), so an idle notice could never be shown to you'
+  if (input.notify_when_idle && !text && route === 'none') return { success: false, message: `notify_when_idle: ${refused} — nothing was subscribed.` }
+  const notify = Boolean(input.notify_when_idle) && !fromAgentId && route !== 'none'
   const result = await sendPeerMessage(peer, text, notify)
   if (!result.ok) return { success: false, message: result.error! }
-  const subscribed = `Subscribed — "${peer.name}" will send one notice when it is next idle (or exits). It is delivered to you if that session runs in the same permission class as this one (or is one this session spawned); otherwise it is only logged here (this session holds other inbound peer traffic). Carry on; do not poll.`
+  const subscribed = {
+    none: '',
+    user: `Subscribed — "${peer.name}" will send one notice when it is next idle (or exits), but this session holds ALL inbound peer traffic (crossSessionInbound: hold), so it will only be shown to your user, not delivered to you. Carry on; do not poll.`,
+    model: `Subscribed — you will get one notice here when "${peer.name}" is next idle (or exits). Do not poll or wait for it; carry on.`,
+    'same-class': `Subscribed — "${peer.name}" will send one notice when it is next idle (or exits). It is delivered to you if that session runs in the same permission class as this one; otherwise it is only shown to your user. Carry on; do not poll.`,
+  }[route]
   if (!text) {
     return {
       success: true,
@@ -211,9 +219,9 @@ async function sendToPeer(input: {
   const sent = input.to.trim().startsWith('uds:') ? `“${summary}” → ${peer.address}; ${inbox}` : `“${summary}” → ${peer.name} (another Claude session on this machine; ${inbox})`
   return {
     success: true,
-    message: `${sent}${notify ? `\n${subscribed}` : ''}${input.notify_when_idle && !notify ? '. The message was sent, but no idle subscription was made: notify_when_idle is only available from the main conversation of this session (not from a subagent or teammate).' : ''}`,
+    message: `${sent}${result.subscribed ? `\n${subscribed}` : ''}${!input.notify_when_idle || result.subscribed ? '' : fromAgentId ? '. The message was sent, but no idle subscription was made: notify_when_idle is only available from the main conversation of this session (not from a subagent or teammate).' : route === 'none' ? `. The message was sent, but no idle subscription was made: ${refused}.` : '. The message was sent, but the idle subscription could not be sent — no notice will arrive.'}`,
     msg_id: result.msgId,
-    peer: { name: peer.name, summary, notify },
+    peer: { name: peer.name, summary, notify: Boolean(result.subscribed) },
   }
 }
 
