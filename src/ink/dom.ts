@@ -80,6 +80,7 @@ export type DOMElement = {
   // scrollTop as last painted, after every clamp. The renderer compares it
   // with this frame's value to move a selection along with scrolled text.
   scrollTopRendered?: number
+  scrollViewportObservers?: Set<() => void>
   stickyScroll?: boolean
   // Set by ScrollBox.scrollToElement; render-node-to-output reads
   // el.yogaNode.getComputedTop() (FRESH — same Yoga pass as scrollHeight)

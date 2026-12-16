@@ -839,7 +839,8 @@ export function dragScrollDirection(sel: SelectionState | null, top: number, bot
 // lands where the wheel was heading.
 export function jumpBy(s: ScrollBoxHandle, delta: number): boolean {
   const max = Math.max(0, s.getScrollHeight() - s.getViewportHeight());
-  const target = s.getScrollTop() + s.getPendingDelta() + delta;
+  // A content shrink can leave the saved high-water position beyond the painted bottom.
+  const target = Math.min(s.getScrollTop(), max) + s.getPendingDelta() + delta;
   if (target >= max) {
     s.scrollToBottom();
     return true;

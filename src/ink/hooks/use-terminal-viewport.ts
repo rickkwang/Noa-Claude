@@ -16,8 +16,7 @@ const MAX_VISIBILITY_FLIPS = 4
  * consecutive flips came before, decide what to publish now.
  *
  * `flips` is the running count of disagreements; it resets whenever the layout
- * agrees with the published state, and the caller resets it on a terminal
- * resize (the only external input the calculation has).
+ * agrees with the published state. A resize or scroll after latching releases it.
  */
 export function nextViewportVisibility(
   published: boolean,
@@ -81,12 +80,9 @@ export function useTerminalViewport(): [
   // `isVisible`, so this hook's input is downstream of its own output: a
   // subtree that grows when visible can push itself back into scrollback,
   // flip to invisible, shrink, become visible again, and never settle. The
-  // effect below runs on every commit, so an unbounded flip sequence is a
-  // layout-effect setState loop — React aborts the whole app with "Maximum
-  // update depth exceeded". Count consecutive flips and latch once they
-  // exceed the budget; the latch releases when the terminal size changes,
-  // which is the only external input the calculation has.
+  // latch must survive scroll changes caused by that feedback loop until it settles.
   const flipsRef = useRef(0)
+  const latchedOffsetRef = useRef<number | null>(0)
   // Compared by value, not identity: App.tsx rebuilds the context object on
   // every render(), so identity would release the latch on any unrelated
   // root re-render, not just a real resize.
@@ -101,11 +97,7 @@ export function useTerminalViewport(): [
     elementRef.current = el
   }, [])
 
-  // Runs on every render because yoga layout values can change
-  // without React being aware.
-  // Walks the DOM ancestor chain fresh each time to avoid holding stale
-  // references after yoga tree rebuilds.
-  useLayoutEffect(() => {
+  function measure() {
     const element = elementRef.current
     if (!element?.yogaNode || !terminalSize) {
       return
@@ -123,19 +115,12 @@ export function useTerminalViewport(): [
       flipsRef.current = 0
     }
 
-    if (flipsRef.current > MAX_VISIBILITY_FLIPS) {
-      return
-    }
-
+    let scrollOffset = 0
     const height = element.yogaNode.getComputedHeight()
     const rows = terminalSize.rows
 
-    // Walk the DOM parent chain (not yoga.getParent()) so we can detect
-    // scroll containers and subtract their scrollTop. Yoga computes layout
-    // positions without scroll offset — scrollTop is applied at render time.
-    // Without this, an element inside a ScrollBox whose yoga position exceeds
-    // terminalRows would be considered offscreen even when scrolled into view
-    // (e.g., the spinner in fullscreen mode after enough messages accumulate).
+    let clipTop = -Infinity
+    let clipBottom = Infinity
     let absoluteTop = element.yogaNode.getComputedTop()
     let parent: DOMElement | undefined = element.parentNode
     let root = element.yogaNode
@@ -144,13 +129,23 @@ export function useTerminalViewport(): [
         absoluteTop += parent.yogaNode.getComputedTop()
         root = parent.yogaNode
       }
-      // scrollTop is only ever set on scroll containers (by ScrollBox + renderer).
-      // Non-scroll nodes have undefined scrollTop → falsy fast-path.
-      if (parent.scrollTop) absoluteTop -= parent.scrollTop
+      if (parent.scrollViewportTop !== undefined) {
+        scrollOffset += parent.scrollTopRendered ?? 0
+        clipTop = Math.max(clipTop, parent.scrollViewportTop)
+        clipBottom = Math.min(clipBottom, parent.scrollViewportTop + parent.scrollViewportHeight!)
+      }
       parent = parent.parentNode
     }
 
-    // Only the root's height matters
+    if (flipsRef.current > MAX_VISIBILITY_FLIPS) {
+      if (latchedOffsetRef.current === null) {
+        latchedOffsetRef.current = scrollOffset
+        return
+      }
+      if (scrollOffset === latchedOffsetRef.current) return
+      flipsRef.current = 0
+    }
+    absoluteTop -= scrollOffset
     const screenHeight = root.getComputedHeight()
 
     const bottom = absoluteTop + height
@@ -163,13 +158,38 @@ export function useTerminalViewport(): [
     const cursorRestoreScroll = screenHeight > rows ? 1 : 0
     const viewportY = Math.max(0, screenHeight - rows) + cursorRestoreScroll
     const viewportBottom = viewportY + rows
-    const visible = bottom > viewportY && absoluteTop < viewportBottom
+    const visible =
+      bottom > Math.max(viewportY, clipTop) &&
+      absoluteTop < Math.min(viewportBottom, clipBottom) &&
+      clipTop < clipBottom
 
     const next = nextViewportVisibility(visibleRef.current, visible, flipsRef.current)
     flipsRef.current = next.flips
     if (next.visible !== visibleRef.current) {
       visibleRef.current = next.visible
+      // If latching itself changed visibility, capture the settled scrollOffset on the next frame.
+      if (next.flips > MAX_VISIBILITY_FLIPS) latchedOffsetRef.current = null
       setEntry({ isVisible: next.visible })
+    } else if (next.flips > MAX_VISIBILITY_FLIPS) {
+      latchedOffsetRef.current = scrollOffset
+    }
+  }
+
+  useLayoutEffect(() => {
+    let root = elementRef.current
+    if (!root) return
+    let scrollable = false
+    while (root.parentNode) {
+      root = root.parentNode
+      if (root.style.overflowY === 'scroll') scrollable = true
+    }
+    if (!scrollable) return measure()
+
+    // Sticky follow and wheel drain resolve after layout, even without a React commit.
+    const observers = (root.scrollViewportObservers ??= new Set())
+    observers.add(measure)
+    return () => {
+      observers.delete(measure)
     }
   })
 

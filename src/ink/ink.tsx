@@ -488,6 +488,7 @@ export default class Ink {
       altScreen: this.altScreenActive,
       prevFrameContaminated: this.prevFrameContaminated
     });
+    this.rootNode.scrollViewportObservers?.forEach(measure => measure());
     const rendererMs = performance.now() - renderStart;
 
     // A ScrollBox scrolled this frame (wheel, keyboard, drag-to-scroll or
@@ -705,18 +706,8 @@ export default class Ink {
     // translation) — if the declared node didn't render (stale declaration
     // after remount, or scrolled out of view), it won't be in the cache
     // and no move is emitted.
-    //
-    // Mutually exclusive with DECSTBM this frame: a scroll-region shift
-    // (setScrollRegion + SU/SD + RESET_SCROLL_REGION + CURSOR_HOME, see
-    // log-update.ts) moves the physical cursor by a path our x/y delta
-    // math above doesn't model, so parking or restoring against a stale
-    // `displayCursor` here would compute the wrong relative move. Skip
-    // entirely and drop the park state — frame.cursor already reflects
-    // wherever the scroll+diff sequence left the real cursor, so the next
-    // frame's `parked === null` fallback (`from = frame.cursor`) recovers
-    // cleanly without an explicit restore write.
-    const decstbmActive = this.altScreenActive && Boolean(frame.scrollHint);
-    const decl = decstbmActive ? null : this.cursorDeclaration;
+    const region = this.altScreenActive ? frame.scrollHint : null;
+    const decl = this.cursorDeclaration;
     const rect = decl !== null ? nodeCache.get(decl.node) : undefined;
     const target = decl !== null && rect !== undefined ? {
       x: rect.x + decl.relativeX,
@@ -728,7 +719,8 @@ export default class Ink {
     // unbalanced — and would inject escape bytes into piped output.
     const nativeCursor = this.nativeCursorEnabled && Boolean(this.options.stdout.isTTY);
 
-    if (decstbmActive) {
+    // Fixed inputs outside the scrolling rows can still use absolute CUP after the shift.
+    if (region && (!target || (target.y >= region.top && target.y <= region.bottom))) {
       this.displayCursor = null;
       // A scroll-region shift drags the physical cursor through the region;
       // hide it for the duration rather than let it streak. Reshown by the
