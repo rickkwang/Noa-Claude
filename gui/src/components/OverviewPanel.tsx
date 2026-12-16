@@ -120,7 +120,7 @@ const CARDS = [
 type CardId = (typeof CARDS)[number]["id"]
 const LAYOUT_KEY = "noa-overview-layout-v2"
 interface Layout { order: CardId[]; hidden: CardId[] }
-// Diagnostics are raw agent logs, hidden until asked for.
+// Diagnostics are raw agent logs, hidden until shown from the card menu.
 const DEFAULT_LAYOUT: Layout = { order: CARDS.map((card) => card.id), hidden: ["diagnostics"] }
 const DRAG_DISTANCE = 6
 const SORT_MS = 200
@@ -146,10 +146,9 @@ export const OVERVIEW_DOCK_INSET = 280 + 8 + 12
 // Floating overview, separate from the right column. The layer, panel, fade-in and dismissal follow
 // Claude's flat session-rail popover; cards sort by pointer drag (6px to start, 200ms shift) or by the
 // grip's arrow keys, and the header's context menu hides cards or resets the layout.
-export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset, bottomInset, docked, showDiagnostics, onClose, onRefreshContext, onRefreshMcp, onReference, onOpenChanges, onOpenTask, onStopTask }: {
+export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, workspaceRefreshKey, endInset, bottomInset, docked, onClose, onRefreshContext, onRefreshMcp, onReference, onOpenChanges, onOpenTask, onStopTask }: {
   state: AgentState; cwd: string; open: boolean; workspaceRefreshKey: number; endInset: number; bottomInset: number; docked: boolean
   // Shows the Diagnostics card even when the layout hides it (/status, the disconnected banner).
-  showDiagnostics?: boolean
   onClose: () => void
   onRefreshContext: () => void; onRefreshMcp: () => void; onReference: (path: string) => void; onOpenChanges: () => void
   onOpenTask: (id: string) => void; onStopTask: (id: string) => void
@@ -177,7 +176,7 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
     order.splice(Math.max(0, Math.min(order.length, to)), 0, id)
     update({ ...layout, order })
   }
-  const visible = layout.order.filter((id) => !layout.hidden.includes(id) || (id === "diagnostics" && showDiagnostics))
+  const visible = layout.order.filter((id) => !layout.hidden.includes(id))
 
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose

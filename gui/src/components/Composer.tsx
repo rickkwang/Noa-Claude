@@ -12,6 +12,7 @@ import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
 import { Check, ChevronRight, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
 import { ContextUsageCard } from "./ContextUsageCard"
+import { PlanUsageRows, UsageBar, compactTokens, contextSummary, hasPlanUsage, usageColor } from "./CommandCard"
 import { Lightbox } from "./Lightbox"
 import { useConfirm } from "./ConfirmDialog"
 import { EnvironmentMenu } from "./EnvironmentMenu"
@@ -45,7 +46,7 @@ const REPLY_PLACEHOLDERS = [
 
 const PERSONAL_PLACEHOLDER = "Message Noa"
 
-const MODE_OPTIONS: { value: PermissionMode; label: string; description: string }[] = [
+export const MODE_OPTIONS: { value: PermissionMode; label: string; description: string }[] = [
   { value: "auto", label: "Auto", description: "Noa handles permission decisions" },
   { value: "default", label: "Manual", description: "Always ask before making changes" },
   { value: "acceptEdits", label: "Accept edits", description: "Automatically accept all file edits" },
@@ -75,6 +76,10 @@ interface ComposerProps {
   model?: string
   mode?: PermissionMode
   commands: SlashCommand[]
+  terminalCommands?: string[]
+  // Options the app supplies for commands that open a picker, such as /theme or /rewind; read when the picker opens.
+  commandChoices?: (action: GuiCommandAction) => CommandChoice[] | undefined
+  onNotice?: (text: string) => void
   onSend: (content: UserContent) => Promise<boolean>
   viewSync?: "pending" | "failed"
   /** Restarts a closed session; a send made while closed reconnects first. */
@@ -155,6 +160,9 @@ export const Composer = memo(function Composer({
   model,
   mode,
   commands,
+  terminalCommands = [],
+  commandChoices,
+  onNotice,
   onSend,
   viewSync,
   onReconnect,
@@ -476,14 +484,15 @@ export const Composer = memo(function Composer({
   )
   const { confirm, dialog } = useConfirm()
   // Bypass skips every approval, so entering it needs an explicit confirmation.
-  const selectMode = async (value: PermissionMode) => {
+  const selectMode = async (value: PermissionMode): Promise<boolean> => {
     if (value === "bypassPermissions" && mode !== "bypassPermissions" && !(await confirm({
       title: "Bypass permissions?",
       description: "Noa can access the internet and read and edit files without asking for approval, including potentially destructive commands, until you switch modes.",
       confirmLabel: "Confirm",
       danger: true,
-    }))) return
+    }))) return false
     onMode(value)
+    return true
   }
   const modeUnavailable = (value: PermissionMode) => (value === "bypassPermissions" && connection !== "ready") || (value === "auto" && autoUnsupported && mode !== "auto")
   // Switching to a model that can't run auto drops back to Manual. Startup and resume keep the chosen mode.
@@ -496,11 +505,11 @@ export const Composer = memo(function Composer({
   const effortLevels = currentModel?.supportsEffort ? (currentModel.supportedEffortLevels ?? []) : []
   const allCommands = useMemo(() => composerCommands(commands, personalMode).map((command) => ({
     ...command,
-    disabled: command.action === "stop" ? !busy : ["model", "reload"].includes(command.action ?? "") ? disabled || busy : ["effort", "permissions", "plan"].includes(command.action ?? "") ? disabled : command.action ? false : disabled,
+    disabled: command.action === "stop" ? !busy : ["model", "reload"].includes(command.action ?? "") ? disabled || busy : ["effort", "permissions", "plan", "output-style"].includes(command.action ?? "") ? disabled : command.action ? false : disabled,
   })), [commands, personalMode, disabled, busy])
   const slash = slashAtCaret(text, caret)
   const argumentCommand = slash?.argument !== undefined ? findComposerCommand(allCommands, slash.query) : undefined
-  const submenu = browserAction ?? (argumentCommand?.action && ["model", "effort", "permissions"].includes(argumentCommand.action) ? argumentCommand.action : undefined)
+  const submenu = browserAction ?? (argumentCommand?.action && (BUILTIN_PICKERS.includes(argumentCommand.action) || commandChoices && PICKER_ACTIONS.includes(argumentCommand.action)) ? argumentCommand.action : undefined)
   const slashQuery = browserOpen ? browserSearch : submenu ? slash?.argument ?? "" : slash?.argument === undefined ? slash?.query : undefined
   const menuOpen = !menuDismissed && (browserOpen || (!browserAction && inputFocused && slashQuery !== undefined))
   const menuItems = useMemo(() => {
@@ -511,10 +520,12 @@ export const Composer = memo(function Composer({
         ? [{ name: "Default", value: "default", description: "Use the model default", argumentHint: "", action: "effort", group: "Reasoning effort", active: !effort, disabled }, ...effortLevels.map((level) => ({ name: level, value: level, description: "", argumentHint: "", action: "effort" as const, group: "Reasoning effort", active: level === effort, disabled }))]
         : submenu === "permissions"
           ? permissionModes.map((option) => ({ name: option.label, value: option.value, description: modeUnavailable(option.value) ? "Not available for the selected model" : option.description, argumentHint: "", action: "permissions", group: "Permissions", active: option.value === mode, disabled: disabled || modeUnavailable(option.value) }))
-          : allCommands.filter((command) => !browserFilter || command.group === browserFilter)
+          : submenu
+            ? (commandChoices?.(submenu) ?? []).map((choice) => ({ argumentHint: "", description: "", ...choice, action: submenu, group: PICKER_TITLES[submenu] ?? submenu }))
+            : allCommands.filter((command) => !browserFilter || command.group === browserFilter)
     return filterComposerCommands(choices, slashQuery ?? "")
   }, [menuOpen, slashQuery, submenu, models, currentModel?.value, disabled, busy, effort, effortLevels, mode, connection, autoUnsupported, allCommands, browserFilter])
-  const menuTitle = submenu === "model" ? "Model" : submenu === "effort" ? "Reasoning effort" : submenu === "permissions" ? "Permissions" : browserFilter
+  const menuTitle = submenu ? PICKER_TITLES[submenu] : browserFilter
   const mention = inputFocused ? mentionAtCaret(text, caret) : undefined
   const mentionOpen = !!mention && !mentionDismissed && !menuOpen && !disabled
   const mentionPresence = usePresence(mentionOpen)
@@ -697,7 +708,7 @@ export const Composer = memo(function Composer({
     const parsed = trimmed.match(/^\/([\w:.-]+)(?:\s+([\s\S]*))?$/)
     if (parsed) {
       const command = findComposerCommand(allCommands, parsed[1]!)
-      if (!command) { setAttachmentError(`Unknown command /${parsed[1]}. Use /help to browse available commands.`); return }
+      if (!command) { setAttachmentError(unknownCommandError(parsed[1]!)); return }
       if (command.action) { runGuiCommand(command, parsed[2]?.trim() ?? "", true); return }
     } else if (trimmed === "/") { setMenuDismissed(false); return }
     const prompt = [
@@ -717,6 +728,12 @@ export const Composer = memo(function Composer({
     })
   }
 
+  function unknownCommandError(name: string) {
+    return terminalCommands.includes(name.toLowerCase())
+      ? `/${name} isn’t available in the app. Run it in the terminal.`
+      : `Unknown command /${name}. Use /help to browse available commands.`
+  }
+
   function runGuiCommand(command: ComposerCommand, value: string, submitted = false) {
     if (editDraft?.queued) {
       setAttachmentError("This command cannot be queued. Cancel editing to run it.")
@@ -725,24 +742,34 @@ export const Composer = memo(function Composer({
     if (command.disabled) { setAttachmentError(busy ? "Stop the current turn before changing this setting." : "Noa is still connecting."); return }
     setAttachmentError(undefined)
     const action = command.action!
-    if (["model", "effort", "permissions"].includes(action) && !value) {
+    if (PICKER_ACTIONS.includes(action) && !value && (commandChoices || BUILTIN_PICKERS.includes(action))) {
+      if (!BUILTIN_PICKERS.includes(action) && !commandChoices?.(action)?.length) { setAttachmentError(PICKER_EMPTY[action] ?? `/${command.name} has nothing to choose from yet.`); return }
       setBrowserSearch("")
       if (slash) { replaceSlash(`/${command.name} `); setBrowserOpen(false) }
       else { setBrowserAction(action); setBrowserOpen(true) }
       textareaRef.current?.focus(); return
     }
-    if (action === "model") onModel(value)
-    else if (action === "effort") {
+    if (action === "model") {
+      onModel(value)
+      onNotice?.(`Switched to ${models.find((m) => m.value === value || m.displayName.toLowerCase() === value.toLowerCase())?.displayName ?? value}`)
+    } else if (action === "effort") {
       if (value !== "default" && !effortLevels.includes(value)) { setAttachmentError("Choose one of this model’s supported effort levels."); return }
       onEffort(value === "default" ? null : value)
+      onNotice?.(`Set effort to ${value}`)
     } else if (action === "permissions") {
       if (!permissionModes.some((option) => option.value === value) || modeUnavailable(value as PermissionMode)) { setAttachmentError("Choose an available permission mode."); return }
-      void selectMode(value as PermissionMode)
+      const label = permissionModes.find((option) => option.value === value)?.label ?? value
+      void selectMode(value as PermissionMode).then((applied) => { if (applied) onNotice?.(`Permission mode: ${label}`) })
+    } else if (PICKER_ACTIONS.includes(action) && commandChoices) {
+      const typed = value.toLowerCase()
+      const choice = commandChoices(action)?.find((option) => option.value === value || option.value.toLowerCase() === typed || option.name.toLowerCase() === typed)
+      if (!choice) { setAttachmentError(`“${value}” isn’t an option for /${command.name}. Run /${command.name} to pick one.`); return }
+      onCommand(action, choice.value)
     } else if (action === "help" || action === "skills") {
       setBrowserFilter(action === "skills" ? "Skills" : undefined)
       setBrowserSearch(""); setBrowserOpen(true); setBrowserAction(undefined); setMenuDismissed(false); if (slash) replaceSlash(""); textareaRef.current?.focus(); return
     } else {
-      if (value && action !== "btw" && action !== "fork") { setAttachmentError(`/${command.name} does not take arguments.`); return }
+      if (value && !["btw", "fork", "rename", "copy", ...PICKER_ACTIONS].includes(action)) { setAttachmentError(`/${command.name} does not take arguments.`); return }
       if (action === "btw" && value) {
         void send(() => onCommand(action, value), () => {
           if (submitted) replaceAcknowledgedText("")
@@ -839,7 +866,16 @@ export const Composer = memo(function Composer({
         })
         return
       }
-      if (e.key === "Tab" || e.key === "Enter" && !e.shiftKey && menuItems[menuIndex]) {
+      // Enter runs what was typed: a name that no command contains is reported, not swapped for a loose match.
+      const item = menuItems[menuIndex]
+      const typed = slash && !browserOpen && !submenu ? slash.query.toLowerCase() : undefined
+      const names = item ? [item.name, ...(item.aliases ?? [])].map((name) => name.toLowerCase()) : []
+      if (e.key === "Enter" && !e.shiftKey && item && typed && !names.includes(typed) && (terminalCommands.includes(typed) || !names.some((name) => name.includes(typed)))) {
+        e.preventDefault()
+        setAttachmentError(unknownCommandError(slash!.query))
+        return
+      }
+      if (e.key === "Tab" || e.key === "Enter" && !e.shiftKey && item) {
         e.preventDefault()
         if (menuItems[menuIndex]) pickCommand(menuItems[menuIndex], e.key === "Tab")
         return
@@ -1292,31 +1328,11 @@ export const Composer = memo(function Composer({
                       </button>
                     </span>
                   )}
-                  {(contextUsage.rateLimits?.five_hour || contextUsage.rateLimits?.seven_day || contextUsage.rateLimitsError) && (
+                  {hasPlanUsage(contextUsage) && (
                     <>
                       <span className="mx-4 my-1 h-px shrink-0 bg-[var(--border-default)]" />
                       <span className="flex min-h-5 items-center px-4 py-1 text-[var(--sidebar-text-muted)]">Plan usage limits</span>
-                      {([
-                        ["five_hour", "5-hour limit"],
-                        ["seven_day", "Weekly limit"],
-                      ] as const).map(([key, label]) => {
-                        const window = contextUsage.rateLimits?.[key]
-                        if (!window) return null
-                        const pct = window.utilization * 100
-                        return (
-                          <span key={key} className="flex flex-col gap-1 px-4 py-1">
-                            <span className="flex items-baseline justify-between gap-3">
-                              <span>{label}</span>
-                              <span className="text-[var(--sidebar-text-muted)]">{Math.round(pct)}% used</span>
-                            </span>
-                            <UsageBar percentage={pct} label={label} />
-                            <span className="text-[var(--sidebar-text-muted)]">Resets {formatReset(window.resets_at, key === "seven_day")}</span>
-                          </span>
-                        )
-                      })}
-                      {contextUsage.rateLimitsError && (
-                        <span className="px-4 py-1 text-[var(--sidebar-text-muted)]">{contextUsage.rateLimitsError}</span>
-                      )}
+                      <PlanUsageRows usage={contextUsage} rowClassName="px-4 py-1" />
                     </>
                   )}
                 </div>
@@ -1338,11 +1354,13 @@ export const Composer = memo(function Composer({
   )
 })
 
-function compactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${+(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1000) return `${+(tokens / 1000).toFixed(1)}K`
-  return String(tokens)
-}
+export interface CommandChoice { name: string; value: string; description?: string; active?: boolean }
+// Commands that open a list of options in the composer menu when they run without an argument; the composer
+// builds the first three itself, and the app supplies the rest through `commandChoices`.
+const BUILTIN_PICKERS: string[] = ["model", "effort", "permissions"]
+const PICKER_ACTIONS: string[] = [...BUILTIN_PICKERS, "theme", "output-style", "advisor", "rewind", "memory"]
+const PICKER_TITLES: Partial<Record<string, string>> = { model: "Model", effort: "Reasoning effort", permissions: "Permissions", theme: "Theme", "output-style": "Output style", advisor: "Advisor", rewind: "Rewind to", memory: "Memory files" }
+const PICKER_EMPTY: Partial<Record<string, string>> = { rewind: "Nothing to rewind to yet.", memory: "This session hasn’t loaded any memory files from this project." }
 
 interface PickerItem {
   key: string
@@ -1777,27 +1795,3 @@ function usePresence(open: boolean, duration = 90) {
   return { mounted, closing: mounted && !open }
 }
 
-// Accent while there is room, warning from 75% and danger from 90%.
-function usageColor(percentage: number) {
-  return percentage >= 90 ? "var(--ring-danger)" : percentage >= 75 ? "var(--ring-warning)" : "var(--accent-color, #3b7ddd)"
-}
-
-function contextSummary(usage: ContextUsage): string {
-  const over = usage.totalTokens - usage.maxTokens
-  return `${compactTokens(usage.totalTokens)} / ${compactTokens(usage.maxTokens)} (${over > 0 ? `${compactTokens(over)} over limit` : `${Math.round(usage.percentage)}%`})`
-}
-
-function UsageBar({ percentage, label }: { percentage: number; label: string }) {
-  const pct = Math.min(100, Math.max(0, percentage))
-  return (
-    <span role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} className="block h-1 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-primary)_12%,transparent)]">
-      <span className="block h-full rounded-full transition-[width]" style={{ width: `${pct}%`, background: usageColor(pct) }} />
-    </span>
-  )
-}
-
-function formatReset(epochSeconds: number, withDay: boolean): string {
-  const date = new Date(epochSeconds * 1000)
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-  return withDay ? `${date.toLocaleDateString([], { weekday: "short" })} ${time}` : `at ${time}`
-}

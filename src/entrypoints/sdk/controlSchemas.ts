@@ -89,6 +89,12 @@ export const SDKControlInitializeResponseSchema = lazySchema(() =>
         .optional()
         .describe('@internal CLI process PID for tmux socket isolation'),
       fast_mode_state: FastModeStateSchema().optional(),
+      terminal_commands: z
+        .array(z.string())
+        .optional()
+        .describe(
+          '@internal Names and aliases of commands that only run in the interactive terminal',
+        ),
     })
     .describe(
       'Response from session initialization with available commands, models, and account info.',

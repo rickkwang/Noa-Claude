@@ -40,7 +40,9 @@ import { AgentProfile, parsePersonalIdentity } from "./components/AgentProfile"
 import { AddProjectDialog } from "./components/AddProjectDialog"
 import { useConfirm } from "./components/ConfirmDialog"
 import { openPath } from "./components/FileMenu"
-import { Composer } from "./components/Composer"
+import { Composer, type CommandChoice } from "./components/Composer"
+import { commandCardFor, type CardCommand } from "./agent/commandCards"
+import { OUTPUT_STYLES } from "./lib/outputStyles"
 import { EmptyState } from "./components/EmptyState"
 import { FileDropOverlay } from "./components/FileDropOverlay"
 import { MessageList, PersonalThreads } from "./components/MessageList"
@@ -185,7 +187,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setSettings(previous => ({ ...previous, appearance: { ...previous.appearance, transcriptView: view } }))
   }
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsPage, setSettingsPage] = useState<"mcp" | "appearance" | "personal">()
+  // Bumped by /rename without a title, which opens the title for editing.
+  const [renameRequest, setRenameRequest] = useState(0)
+  const [settingsPage, setSettingsPage] = useState<"mcp" | "hooks" | "appearance" | "personal">()
   const [page, setPage] = useState<"customize" | "schedule" | "briefings" | "library">()
   // Either full-window page.
   const customizeOpen = page !== undefined
@@ -342,7 +346,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => { setFocusTask(undefined) }, [session.key])
   useEffect(() => { setTurnDiff(undefined) }, [session.key])
 
-  const { state, request, sendMessage, reloadCommands, loadEarlier, compactView, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
+  const { state, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
     useAgent({
       cwd: session.cwd,
       resume: session.resume,
@@ -998,7 +1002,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     window.addEventListener("focus", markRead)
     return () => window.removeEventListener("focus", markRead)
   }, [appMode, activeId, replyId, page, state.connection, state.turns.length])
-  const firstUserText = state.turns.find((t) => t.role === "user")?.text
+  const firstUserText = state.turns.find((t): t is Extract<typeof t, { role: "user" }> => t.role === "user" && !t.local)?.text
   const title =
     sessionsByProject[session.cwd]?.find((s) => !isRunOnlySession(s) && s.id === activeId)?.title ??
     firstUserText?.replace(/\s+/g, " ").trim().slice(0, 80)
@@ -1007,7 +1011,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // After Noa stopped, Retry restarts it first and sends once the new connection is ready.
   const retryOnConnect = useRef<{ key: number; content: UserContent } | undefined>(undefined)
   function retryLast() {
-    const last = state.turns.findLast((turn) => turn.role === "user")
+    const last = state.turns.findLast((turn): turn is Extract<typeof turn, { role: "user" }> => turn.role === "user" && !turn.local)
     if (!last) return
     const content = last.images?.length
       ? [...last.images, ...(last.text ? [{ type: "text" as const, text: last.text }] : [])]
@@ -1055,6 +1059,28 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setRefreshTick(n => n + 1)
     refreshContext()
   }
+  function showCommandCard(action: CardCommand) {
+    const show = (current: typeof state) => {
+      const result = commandCardFor(action, current, { title, cwd: session.cwd, sessionId: activeId })
+      if (typeof result === "string") notify(result)
+      else addCommandCard(`/${action}`, result)
+    }
+    if (action === "stats" || state.busy) show(state)
+    else afterContextRefresh(show)
+  }
+  const firstLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 80)
+  const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+  const commandChoices = useEvent((action: string): CommandChoice[] | undefined => {
+    if (action === "theme") return (["system", "light", "dark"] as const).map(value => ({ name: capitalize(value), value, active: settings.appearance.theme === value }))
+    if (action === "output-style") return OUTPUT_STYLES.map(style => ({ name: style.label, value: style.value, description: style.description, active: (state.outputStyle ?? "default") === style.value }))
+    // The CLI lists the advisor models this provider accepts in the command's hint, e.g. "[fable|opus|off]".
+    if (action === "advisor") return state.commands.find(command => command.name === "advisor")?.argumentHint?.replace(/^\[|\]$/g, "").split("|").filter(Boolean)
+      .map(value => ({ name: capitalize(value), value, description: value === "off" ? "Stop consulting an advisor" : `Consult ${capitalize(value)} at key moments` }))
+    if (action === "rewind") return state.turns.flatMap(turn => turn.role === "user" && !turn.local && turn.text.trim() ? [{ name: firstLine(turn.text), value: turn.id, description: turn.sentAt ? new Date(turn.sentAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : undefined }] : []).reverse()
+    // The Files panel opens only files inside the project, so memory loaded from elsewhere is left out.
+    if (action === "memory") return (state.contextUsage?.memoryFiles ?? []).filter(file => file.path.startsWith(`${session.cwd}/`))
+      .map(file => ({ name: file.path.slice(session.cwd.length + 1), value: file.path, description: file.type }))
+  })
   // Rewinding asks first only when files changed after the message; otherwise there is nothing to choose,
   // so the chat rewinds at once and the message returns to the composer, with a marker left in its place.
   // A rewind rewrites this session's transcript; marking it as expected keeps the sync from reloading the
@@ -1404,8 +1430,34 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         setSearchOpen(true)
       } else if (action === "settings") setSettingsOpen(true)
       else if (action === "login") { setSettingsSignIn(true); setSettingsOpen(true) }
-      else if (action === "context") { openOverview(); refreshContext() }
-      else if (action === "activity") openDiagnostics()
+      else if (action === "status" || action === "usage" || action === "context" || action === "stats") showCommandCard(action)
+      else if (action === "theme" && value) {
+        setSettings(previous => ({ ...previous, appearance: { ...previous.appearance, theme: value as AppSettings["appearance"]["theme"] } }))
+        notify(value === "system" ? "Following the system appearance" : `Switched to ${value} mode`)
+      } else if (action === "output-style" && value) {
+        const label = OUTPUT_STYLES.find((style) => style.value === value)?.label ?? value
+        if ((state.outputStyle ?? "default") === value) notify(`Output style already set to ${label}.`)
+        else { setOutputStyle(value); notify(`Output style set to ${label}.`) }
+      } else if (action === "advisor" && value) return sendComposer(`/advisor ${value}`)
+      else if (action === "rewind" && value) {
+        const turn = state.turns.find((t): t is Extract<typeof t, { role: "user" }> => t.role === "user" && t.id === value)
+        if (rewindBlocked) notify(rewindBlocked)
+        else if (turn) void startRewind(turn.id, turn.text, turn.images)
+      } else if (action === "memory" && value) openFile(value)
+      else if (action === "rename") {
+        if (!activeId) notify("Start a session before renaming it.")
+        else if (!value) setRenameRequest(n => n + 1)
+        else void renameTask(session.cwd, activeId, value).then(() => notify(`Renamed to “${value}”.`), () => notify("Couldn’t rename this session."))
+      } else if (action === "copy") {
+        const nth = value ? Number(value) : 1
+        const replies = state.turns.filter(t => t.role === "assistant").map(t => t.blocks.flatMap(b => b.kind === "text" ? [b.text] : []).join("\n\n").trim()).filter(Boolean)
+        const reply = Number.isInteger(nth) && nth >= 1 ? replies.at(-nth) : undefined
+        if (!Number.isInteger(nth) || nth < 1) notify("Use /copy, or /copy 2 or higher for an earlier reply.")
+        else if (!reply) notify(replies.length ? `There are only ${replies.length} replies to copy.` : "No reply to copy yet.")
+        else void navigator.clipboard.writeText(reply).then(() => notify(nth === 1 ? "Copied Noa’s latest reply" : `Copied reply ${nth} from the end`), () => notify("Couldn’t copy. Try again."))
+      } else if (action === "diff") { setRightOpen(true); setRightNewTab(false); setRightTab("changes") }
+      else if (action === "mcp" || action === "hooks") { setSettingsPage(action); setSettingsOpen(true) }
+      else if (action === "plugin") setPage("customize")
       else if (action === "plan") setPermissionMode("plan")
       else if (action === "stop") interrupt()
       else if (action === "reload") reloadCommands()
@@ -1601,8 +1653,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // A docked column that stops fitting turns into the popover instead of vanishing, and a popover docks once the column fits.
   useEffect(() => { if (overviewShown && !overviewDocked) { setOverviewShown(false); setOverviewPopover(session.key) } }, [overviewShown, overviewDocked, session.key])
   useEffect(() => { if (overviewPopoverOpen && overviewDocked) { setOverviewPopover(null); setOverviewShown(true) } }, [overviewPopoverOpen, overviewDocked])
-  const [showDiagnostics, setShowDiagnostics] = useState(false)
-  useEffect(() => { if (!overviewVisible) setShowDiagnostics(false) }, [overviewVisible])
   const toggleOverview = () => {
     if (overviewVisible) {
       setOverviewPopover(null)
@@ -1614,7 +1664,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
   const overviewDockInset = overviewDockedVisible ? OVERVIEW_DOCK_INSET : 0
   const openOverview = () => { if (!overviewVisible) toggleOverview() }
-  const openDiagnostics = () => { openOverview(); setShowDiagnostics(true) }
   // The composer remounts per session key, so a send that triggered the reconnect is handed to the next mount by key.
   const [sendOnConnectKey, setSendOnConnectKey] = useState<number>()
   const reconnect = (thenSend: boolean) => {
@@ -2019,6 +2068,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <SessionTitle
             key={activeId ?? session.key}
             title={title}
+            editRequest={renameRequest}
             actions={activeId && <SessionActions
               disabled={forkBlocked}
               transcriptView={transcriptView}
@@ -2129,6 +2179,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   <SessionTitle
                     key={activeId ?? session.key}
                     title={title}
+                    editRequest={renameRequest}
                     actions={activeId && <SessionActions
                       disabled={forkBlocked}
                       transcriptView={transcriptView}
@@ -2387,6 +2438,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   model={state.model}
                   mode={state.permissionMode}
                   commands={state.commands}
+                  terminalCommands={state.terminalCommands}
+                  commandChoices={commandChoices}
+                  onNotice={notify}
                   onSend={composerEvents.onSend}
                   viewSync={codingModeSync.failed ? "failed" : codingModeSync.pending ? "pending" : undefined}
                   onReconnect={composerEvents.onReconnect}
@@ -2418,7 +2472,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onRefreshMcp={refreshMcp}
               onReference={(path) => setReference({ path, key: Date.now() })}
               onOpenChanges={() => { setRightOpen(true); setRightTab("changes") }}
-              showDiagnostics={showDiagnostics}
               onOpenTask={openTask}
               onStopTask={stopTask}
             />

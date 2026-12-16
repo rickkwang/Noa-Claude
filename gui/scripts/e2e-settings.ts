@@ -171,6 +171,13 @@ app.whenReady().then(async () => {
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
     await new Promise(resolve => setTimeout(resolve, 200))
     check(await run("document.querySelector('textarea').value.includes('Explain /no-such-settings-command') && ![...document.querySelectorAll('.noa-selectable')].some(e=>e.textContent==='Explain /no-such-settings-command')"), 'unmatched slash does not bypass modifier Enter preference')
+    // "rsm" only loosely matches resume; Enter reports the typed name instead of running /resume.
+    await run("(() => {const e=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'/rsm');e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()})()")
+    await wait("!!document.querySelector('#noa-slash-option-0')", 'loose slash match listed')
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    check(await run("document.querySelector('textarea').value === '/rsm' && document.body.textContent.includes('Unknown command /rsm')"), 'Enter on a loose slash match reports the typed command')
     await run("(() => {const e=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'SETTINGS_SHORTCUT_CHECK');e.dispatchEvent(new Event('input',{bubbles:true}));e.focus()})()")
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })

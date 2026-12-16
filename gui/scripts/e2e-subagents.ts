@@ -56,7 +56,7 @@ window.showDetailCheck=async()=>{await window.renderScenario('detail');document.
 // The Overview's Tasks card: subagents (with avatars) before background processes, capped with a "Show more" row.
 window.overviewChecks=async()=>{
  const checks={};let overviewOpened,overviewStopped;
- const render=(taskList,showDiagnostics=false)=>{root.render(h('div',{style:{width:300,padding:16}},h(OverviewPanel,{state:{...initialState,connection:'ready',tasks:taskList,logs:['bridge ready']},cwd:'/fixture',open:true,workspaceRefreshKey:0,endInset:8,bottomInset:0,docked:true,showDiagnostics,onClose(){},onRefreshContext(){},onRefreshMcp(){},onReference(){},onOpenChanges(){},onOpenTask:id=>{overviewOpened=id},onStopTask:id=>{overviewStopped=id}})));return pause(250)};
+ const render=(taskList)=>{root.render(h('div',{style:{width:300,padding:16}},h(OverviewPanel,{state:{...initialState,connection:'ready',tasks:taskList,logs:['bridge ready']},cwd:'/fixture',open:true,workspaceRefreshKey:0,endInset:8,bottomInset:0,docked:true,onClose(){},onRefreshContext(){},onRefreshMcp(){},onReference(){},onOpenChanges(){},onOpenTask:id=>{overviewOpened=id},onStopTask:id=>{overviewStopped=id}})));return pause(250)};
  const shell={id:'shell',toolUseId:'shell-call',description:'Background shell',taskType:'local_bash',status:'running',turns:[]};
  const finished=[3,4,5].map(i=>({...tasks[0],id:'agent-'+i,description:'Finished agent '+i,status:'completed'}));
  await render([shell,...tasks,...finished]);
@@ -70,7 +70,6 @@ window.overviewChecks=async()=>{
  card.querySelector('[aria-expanded]')?.click();await pause();checks.overviewCollapsedSummary=card.textContent.includes('4 working · 3 done');
  checks.diagnosticsHidden=!document.querySelector('[data-rail-card="diagnostics"]');
  await render([]);checks.overviewNoTasksCard=!document.querySelector('[data-rail-card="tasks"]');
- await render([],true);checks.diagnosticsOnRequest=!!document.querySelector('[data-rail-card="diagnostics"]')?.textContent.includes('bridge ready');
  return checks;
 };
 window.runChecks=async()=>{

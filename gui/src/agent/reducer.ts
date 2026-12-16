@@ -40,14 +40,22 @@ export type ToolBlock = {
   sentAt?: number
 }
 
-type CompactionBlock = { kind: "compaction"; status: "running" | "done" | "stopped" | "unknown"; startedAt?: number; trigger?: "manual" | "auto" }
+type CompactionBlock = { kind: "compaction"; status: "running" | "done" | "stopped" | "unknown"; startedAt?: number; trigger?: "manual" | "auto"; preTokens?: number }
 // Marks where the conversation was rewound; it stays in the transcript so later readers see the cut.
 type RewindBlock = { kind: "rewind"; filesRestored?: boolean; at?: number }
 type RetryBlock = { kind: "retry"; attempt: number; maxRetries: number; delayMs: number; errorStatus?: number | null; done?: boolean }
 export type SubagentBlock = { kind: "subagent"; id: string; taskId: string; description: string; status: AgentTask["status"] }
 // A line the CLI addresses to the person, such as the auto-compact window notice.
 type NoticeBlock = { kind: "notice"; text: string; level: "notice" | "warning" }
+// What a slash command the app answers itself shows in the transcript, captured when it ran.
+export type CommandCard =
+  | { kind: "status"; groups: { label: string; rows: { label: string; value: string }[] }[] }
+  | { kind: "usage"; usage?: ContextUsage }
+  | { kind: "context"; usage: ContextUsage }
+  | { kind: "stats" }
+type CardBlock = { kind: "card"; card: CommandCard }
 export type Block =
+  | CardBlock
   | CompactionBlock
   | RewindBlock
   | RetryBlock
@@ -59,7 +67,8 @@ export type Block =
   | ToolBlock
 
 export type Turn =
-  | { role: "user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
+  // `local` marks a command the app answered itself; the CLI never saw it, so it can't be rewound to.
+  | { role: "user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number; local?: boolean }
   | {
       role: "assistant"
       id: string
@@ -121,6 +130,8 @@ export interface AgentState {
   providerPending: boolean
   providerError?: string
   commands: SlashCommand[]
+  // Commands the CLI runs only in its interactive terminal.
+  terminalCommands: string[]
   account?: AccountInfo
   auth?: {
     status: "starting" | "waiting" | "complete" | "error"
@@ -184,7 +195,8 @@ type Action =
   | { type: "history-user"; id: string; text: string; images?: ImageBlock[]; sentAt?: number }
   | { type: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
   | { type: "exit"; code: number | null }
-  | { type: "compaction"; trigger: "manual" | "auto" }
+  | { type: "compaction"; trigger: "manual" | "auto"; preTokens?: number }
+  | { type: "command-card"; command: string; card: CommandCard }
   | { type: "turn-diff"; diff: TurnDiff; updateOnly?: boolean }
   | { type: "turn-diff-live"; diff: TurnDiff }
   | { type: "turn-diff-action"; turnIndex: number; action: "undo" | "reapply"; result: TurnDiffActionResult }
@@ -202,6 +214,7 @@ type Action =
   | { type: "permission-answered"; requestId: string }
   | { type: "error"; text: string }
   | { type: "notice"; text: string }
+  | { type: "clear-notice"; text: string }
   | { type: "interrupt-requested" }
   | { type: "auth-start" }
   | { type: "auth-urls"; automaticUrl: string; manualUrl: string }
@@ -215,6 +228,7 @@ export const initialState: AgentState = {
   providers: [],
   providerPending: false,
   commands: [],
+  terminalCommands: [],
   turns: [],
   busy: false,
   permissions: [],
@@ -365,7 +379,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
         restored = { ...restored, turns: draftTurns }
         const prevLen = draftTurns.length
         if (item.kind === "turn-duration") restored = reducer(restored, { ...item, type: "turn-duration" })
-        else if (item.kind === "compaction") restored = reducer(restored, { type: "compaction", trigger: item.trigger })
+        else if (item.kind === "compaction") restored = reducer(restored, { type: "compaction", trigger: item.trigger, preTokens: item.preTokens })
         else if (item.kind === "turn-diff") restored = reducer(restored, { type: "turn-diff", diff: item.diff })
         else restored = reducer(restored, { type: "agent", message: item.message, at: item.at })
         // These turns belong to this restore only. No state from a prior render is mutated.
@@ -445,7 +459,13 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "external":
       return { ...state, external: { pid: action.pid, status: action.status }, error: undefined }
     case "compaction":
-      return { ...state, turns: updateCompaction(state.turns, "done", action.trigger) }
+      return { ...state, turns: updateCompaction(state.turns, "done", action.trigger, action.preTokens) }
+    case "command-card":
+      return { ...state, notice: undefined, turns: [
+        ...closeStreaming(state.turns),
+        { role: "user", id: crypto.randomUUID(), text: action.command, sentAt: Date.now(), local: true },
+        { role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [{ kind: "card", card: action.card }] },
+      ] }
     case "exit": {
       const unfinished = state.busy || state.turns.some(t => t.role === "assistant" && (t.streaming || t.blocks.some(b => b.kind === "tool" && (b.status === "running" || b.status === "unknown"))))
       const error = unfinished && !state.stopping ? `${AGENT_EXITED_MID_TURN} (code ${action.code ?? "unknown"}).` : undefined
@@ -517,7 +537,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
             (turn) => turn.role === "assistant" && turn.diff?.turnIndex === action.diff.turnIndex,
           )
       if (action.updateOnly && matching === -1) return state
-      const index = matching !== -1 ? matching : state.turns.findLastIndex(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind" && block.kind !== "notice"))
+      const index = matching !== -1 ? matching : state.turns.findLastIndex(turn => turn.role === "assistant" && turn.blocks.some(block => block.kind !== "compaction" && block.kind !== "retry" && block.kind !== "rewind" && block.kind !== "notice" && block.kind !== "card"))
       if (index === -1) return state
       const turns = state.turns.slice()
       turns[index] = { ...(turns[index] as Extract<Turn, { role: "assistant" }>), diff: action.diff }
@@ -542,6 +562,8 @@ export function reducer(state: AgentState, action: Action): AgentState {
       }
     case "notice":
       return { ...state, notice: action.text }
+    case "clear-notice":
+      return state.notice === action.text ? { ...state, notice: undefined } : state
     case "error":
       return { ...state, notice: undefined, error: action.text, logs: [...state.logs, action.text].slice(-MAX_LOGS) }
     case "interrupt-requested":
@@ -586,6 +608,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
           models: action.payload.models,
           providers: action.payload.providers ?? [],
           commands: action.payload.commands,
+          terminalCommands: action.payload.terminalCommands ?? [],
           account: action.payload.account ?? state.account,
         }
       }
@@ -670,7 +693,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number, deli
         }
         return { ...state, turns, tasks: [...state.tasks.filter((t) => t !== existing), task] }
       }
-      if (m.subtype === "compact_boundary") return { ...state, turns: updateCompaction(state.turns, "done", m.compact_metadata.trigger) }
+      if (m.subtype === "compact_boundary") return { ...state, turns: updateCompaction(state.turns, "done", m.compact_metadata.trigger, m.compact_metadata.pre_tokens) }
       if (m.subtype === "informational") return m.tag === "auto_compact_window" ? { ...state, turns: appendNotice(state.turns, { kind: "notice", text: m.content, level: m.level === "warning" ? "warning" : "notice" }) } : state
       if (m.subtype === "api_retry") return { ...state, turns: appendNotice(settleRetry(state.turns), { kind: "retry", attempt: m.attempt, maxRetries: m.max_retries, delayMs: m.retry_delay_ms, errorStatus: m.error_status }) }
       if (m.subtype === "status") return { ...state, permissionMode: m.permissionMode ?? state.permissionMode, turns: m.status === "compacting" ? updateCompaction(state.turns, "running") : state.turns }
@@ -1031,14 +1054,14 @@ function appendNotice(turns: Turn[], block: Block): Turn[] {
   return [...turns, { role: "assistant", id: crypto.randomUUID(), streaming: false, blocks: [block] }]
 }
 
-function updateCompaction(turns: Turn[], status: CompactionBlock["status"], trigger?: CompactionBlock["trigger"]): Turn[] {
+function updateCompaction(turns: Turn[], status: CompactionBlock["status"], trigger?: CompactionBlock["trigger"], preTokens?: number): Turn[] {
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i]!
     if (turn.role === "user") break
     if (turn.role !== "assistant") continue
-    if (turn.blocks.some(b => b.kind === "compaction" && b.status === "running")) return turns.map((t, index) => index === i ? { ...turn, blocks: turn.blocks.map(b => b.kind === "compaction" && b.status === "running" ? { ...b, status, trigger } : b) } : t)
+    if (turn.blocks.some(b => b.kind === "compaction" && b.status === "running")) return turns.map((t, index) => index === i ? { ...turn, blocks: turn.blocks.map(b => b.kind === "compaction" && b.status === "running" ? { ...b, status, trigger, preTokens } : b) } : t)
   }
-  return appendNotice(turns, { kind: "compaction", status, trigger, startedAt: status === "running" ? Date.now() : undefined })
+  return appendNotice(turns, { kind: "compaction", status, trigger, preTokens, startedAt: status === "running" ? Date.now() : undefined })
 }
 
 function settleRetry(turns: Turn[]): Turn[] {

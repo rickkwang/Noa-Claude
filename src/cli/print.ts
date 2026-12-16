@@ -5012,6 +5012,18 @@ async function handleInitializeRequest(
         aliases: cmd.aliases,
         hidden: cmd.isHidden,
       })),
+    // A client names these as terminal-only instead of calling them unknown.
+    terminal_commands: (await getCommands(getCwd()))
+      .filter(
+        cmd =>
+          cmd.userInvocable !== false &&
+          !cmd.isHidden &&
+          !(
+            (cmd.type === 'prompt' && !cmd.disableNonInteractive) ||
+            (cmd.type === 'local' && cmd.supportsNonInteractive)
+          ),
+      )
+      .flatMap(cmd => [getCommandName(cmd), ...(cmd.aliases ?? [])]),
     agents: agents.map(agent => ({
       name: agent.agentType,
       description: agent.whenToUse,

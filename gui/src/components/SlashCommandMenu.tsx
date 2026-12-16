@@ -15,7 +15,18 @@ function CommandIcon({ command, size = 16 }: { command: ComposerCommand; size?: 
               : command.action === "plan" ? "map"
                 : command.action === "settings" ? "sliders"
                   : command.action === "context" ? "chart"
-                    : command.action === "activity" ? "activity"
+                    : command.action === "status" ? "activity"
+                      : command.action === "usage" ? "gauge"
+                      : command.action === "stats" ? "chart"
+                      : command.action === "rewind" ? "undo"
+                      : command.action === "memory" ? "brain"
+                      : command.action === "mcp" ? "mcp"
+                      : command.action === "theme" ? "sliders"
+                      : command.action === "output-style" ? "chat-bubble"
+                      : command.action === "advisor" ? "person-group"
+                      : command.action === "diff" ? "pane-changes"
+                      : command.action === "hooks" ? "sidebar-sliders"
+                      : command.action === "plugin" ? "sidebar-library"
                       : command.action === "help" ? "help"
                         : command.action === "stop" ? "stop"
                           : command.action === "reload" ? "refresh"
@@ -129,7 +140,7 @@ export function SlashCommandMenu({
                 {command.active ? (
                   <Check size={14} className="shrink-0" />
                 ) : command.action &&
-                  ["model", "effort", "permissions", "skills", "help"].includes(command.action) &&
+                  ["model", "effort", "permissions", "skills", "help", "theme", "output-style", "advisor", "rewind", "memory"].includes(command.action) &&
                   command.value === undefined ? (
                   <ChevronRight size={13} className="shrink-0 text-[var(--sidebar-text-muted)]" />
                 ) : null}

@@ -14,7 +14,7 @@ import type {
   PermissionMode,
   SlashCommand,
 } from "./protocol"
-import { initialState, reducer, type Permission, type AgentState, type McpAction } from "./reducer"
+import { initialState, reducer, type Permission, type AgentState, type McpAction, type CommandCard } from "./reducer"
 import { loadCachedHistory, readCachedContextUsage, readCachedHistory, writeCachedContextUsage, writeCachedHistory } from "./historyCache"
 
 interface AgentOptions {
@@ -593,6 +593,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
             kind: "initialize",
             models: (body.models as ModelInfo[] | undefined) ?? [],
             commands: (body.commands as SlashCommand[] | undefined) ?? [],
+            terminalCommands: body.terminal_commands as string[] | undefined,
             account: body.account as AccountInfo | undefined,
             providers: body.providers as ProviderInfo[] | undefined,
           },
@@ -850,7 +851,32 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   }, [control])
   const closeAuthentication = useCallback(() => dispatch({ type: "auth-close" }), [])
 
-  return { state: renderedToken === sessionToken ? state : initialState, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
+  const notify = useCallback((text: string) => dispatch({ type: "notice", text }), [])
+  // A notice is a short confirmation: it clears itself after a few seconds unless another replaced it.
+  useEffect(() => {
+    const text = state.notice
+    if (!text) return
+    const timer = setTimeout(() => dispatch({ type: "clear-notice", text }), 4000)
+    return () => clearTimeout(timer)
+  }, [state.notice])
+  const addCommandCard = useCallback((command: string, card: CommandCard) => dispatch({ type: "command-card", command, card }), [])
+  // A card that reports context or plan usage waits for a fresh full measurement, then reads the state it produced.
+  const latestStateRef = useRef(state)
+  latestStateRef.current = state
+  const measuredCards = useRef<{ since: number; show: (state: AgentState) => void }[]>([])
+  useEffect(() => { measuredCards.current = [] }, [sessionToken])
+  const afterContextRefresh = useCallback((show: (state: AgentState) => void) => {
+    const inFlight = [...pendingRef.current.values()].includes("context_usage")
+    if (!refreshContext() && !inFlight) { show(latestStateRef.current); return }
+    measuredCards.current.push({ since: Date.now(), show })
+  }, [refreshContext])
+  useEffect(() => {
+    if (state.contextLoading || !measuredCards.current.length) return
+    const ready = measuredCards.current.filter(card => state.connection === "closed" || state.contextError || (state.contextUpdatedAt ?? 0) >= card.since)
+    measuredCards.current = measuredCards.current.filter(card => !ready.includes(card))
+    for (const card of ready) card.show(state)
+  }, [state.contextLoading, state.contextUpdatedAt, state.contextError, state.connection])
+  return { state: renderedToken === sessionToken ? state : initialState, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
 }
 
 export function parseAuthorizationCode(raw: string): { authorizationCode: string; state: string } | undefined {

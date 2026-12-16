@@ -36,6 +36,7 @@ import { ThinkingActivity } from "./ThinkingActivity"
 import { SubagentActivity, SubagentStatus } from "./SubagentActivity"
 import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
+import { CommandCardView, compactTokens } from "./CommandCard"
 import { animatePersonalReceive, animatePersonalSend, isReducedMotion } from "./personalSendMotion"
 import { isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../lib/personalBubbles"
 import { personalTimeline, type PersonalTimelineTurn } from "../lib/personalTimeline"
@@ -688,7 +689,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     return () => observer.disconnect()
   }, [])
 
-  const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" ? index : last, -1)
+  const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" && !segment.local ? index : last, -1)
 
   // A message the person just sent in a Personal chat flies in from the composer. Until its row is mounted and
   // measured, the bubble stays hidden and the rows already on screen are held where they were painted.
@@ -1020,7 +1021,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               personalMode={personalMode}
               // Personal chats date messages with dividers only, and omit coding-style rewind and user-side remember.
               sentAt={personalMode ? undefined : segment.sentAt}
-              onRewind={!personalMode && onRewind ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
+              onRewind={!personalMode && onRewind && !segment.local ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
               rewindBlocked={personalMode ? undefined : rewindBlocked}
               onEdit={
                 index === lastUserIndex
@@ -2593,6 +2594,7 @@ function BlockView({ block, streaming, streamKey }: { block: Block; streaming?: 
     case "retry":
     case "rewind":
     case "notice":
+    case "card":
       return <StatusBlock block={block} />
     case "text":
       return contextCardFor(block.text) ?? <PacedMarkdown text={stripAnsi(block.text)} streaming={streaming} fresh={block.startedAt !== undefined && Date.now() - block.startedAt < FRESH_TEXT_MS} streamKey={streamKey} />
@@ -2603,9 +2605,10 @@ function BlockView({ block, streaming, streamKey }: { block: Block; streaming?: 
   }
 }
 
-function StatusBlock({ block }: { block: Extract<Block, { kind: "compaction" | "retry" | "rewind" | "notice" }> }) {
+function StatusBlock({ block }: { block: Extract<Block, { kind: "compaction" | "retry" | "rewind" | "notice" | "card" }> }) {
   if (block.kind === "rewind") return <RewindMarker block={block} />
   if (block.kind === "notice") return <NoticeLine block={block} />
+  if (block.kind === "card") return <CommandCardView card={block.card} />
   return <ProgressStatus block={block} />
 }
 
@@ -2620,7 +2623,7 @@ function ProgressStatus({ block }: { block: Extract<Block, { kind: "compaction" 
   const live = block.kind === "retry" || block.status === "running"
   const label = block.kind === "retry" ? `Retrying ${block.attempt}/${block.maxRetries} · ${block.errorStatus ? `HTTP ${block.errorStatus} · ` : ""}${Math.ceil(block.delayMs / 1000)}s delay`
     : block.status === "running" ? `Compacting context${delayed ? " · This can take a few minutes" : ""}`
-      : block.status === "unknown" ? "Compaction connection lost" : block.status === "stopped" ? "Compaction interrupted" : block.trigger === "auto" ? "Context automatically compacted" : "Context compacted"
+      : block.status === "unknown" ? "Compaction connection lost" : block.status === "stopped" ? "Compaction interrupted" : `${block.trigger === "auto" ? "Context automatically compacted" : "Context compacted"}${block.preTokens ? ` · from ${compactTokens(block.preTokens)} tokens` : ""}`
   return <div role="status" className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size={16} />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
 }
 

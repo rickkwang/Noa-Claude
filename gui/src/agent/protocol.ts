@@ -150,7 +150,7 @@ export interface CliSettings {
 
 // Responses to requests the GUI sent, keyed by request_id on the client.
 export type ControlPayload =
-  | { kind: "initialize"; models: ModelInfo[]; commands: SlashCommand[]; account?: AccountInfo; providers?: ProviderInfo[] }
+  | { kind: "initialize"; models: ModelInfo[]; commands: SlashCommand[]; terminalCommands?: string[]; account?: AccountInfo; providers?: ProviderInfo[] }
   | { kind: "provider"; models: ModelInfo[]; providers: ProviderInfo[]; account?: AccountInfo; model?: string; effort?: string | null }
   | { kind: "context_usage"; usage: ContextUsage }
   | { kind: "mcp_status"; servers: McpServerStatus[] }
@@ -320,7 +320,7 @@ export type ControlRequest =
 export type HistoryItem =
   | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
   | { kind: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
-  | { kind: "compaction"; trigger: "manual" | "auto" }
+  | { kind: "compaction"; trigger: "manual" | "auto"; preTokens?: number }
   | { kind: "rewind"; filesRestored?: boolean; at?: number }
   | { kind: "turn-diff"; diff: TurnDiff; updateOnly?: boolean }
   | {

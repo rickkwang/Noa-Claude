@@ -22,6 +22,7 @@ import { QueuedMessages } from "./QueuedMessages"
 import { ResizeHandle } from "./ResizeHandle"
 import { RightPanel, type PanelTab, type RightTab } from "./RightPanel"
 import { SessionTitle } from "./SessionTitle"
+import { commandCardFor } from "../agent/commandCards"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./TerminalPanel"
 
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
@@ -81,6 +82,9 @@ function SplitPaneView({
     stopTask,
     refreshContext,
     refreshMcp,
+    notify,
+    addCommandCard,
+    afterContextRefresh,
   } = useAgent({
     cwd,
     resume: id,
@@ -148,7 +152,6 @@ function SplitPaneView({
   // Per-pane overview panel (docks when chat column >= 611px, otherwise floats as a popover).
   const [overviewShown, setOverviewShown] = useState(false)
   const [overviewPopover, setOverviewPopover] = useState(false)
-  const [showDiagnostics, setShowDiagnostics] = useState(false)
 
   // Measure pane width (for right sidebar sizing) and chat column docking threshold without re-rendering every drag pixel.
   const paneRef = useRef<HTMLDivElement>(null)
@@ -208,9 +211,6 @@ function SplitPaneView({
   const overviewDockedVisible = overviewShown && overviewDocked
   const overviewDockInset = overviewDockedVisible ? OVERVIEW_DOCK_INSET : 0
   const overviewVisible = overviewDockedVisible || (overviewPopover && !overviewDockedVisible)
-  useEffect(() => {
-    if (!overviewVisible) setShowDiagnostics(false)
-  }, [overviewVisible])
   useEffect(() => {
     if (overviewShown && !overviewDocked) {
       setOverviewShown(false)
@@ -320,17 +320,19 @@ function SplitPaneView({
     if (action === "stop") interrupt()
     else if (action === "plan") setPermissionMode("plan")
     else if (action === "reload") reloadCommands()
-    else if (action === "context") {
-      if (!overviewVisible) toggleOverview()
-      refreshContext()
-    } else if (action === "activity") {
-      if (!overviewVisible) toggleOverview()
-      setShowDiagnostics(true)
+    else if (action === "status" || action === "usage" || action === "context" || action === "stats") {
+      const show = (current: typeof state) => {
+        const card = commandCardFor(action, current, { title: name, cwd, sessionId: id })
+        if (typeof card === "string") notify(card)
+        else addCommandCard(`/${action}`, card)
+      }
+      if (action === "stats" || state.busy) show(state)
+      else afterContextRefresh(show)
     } else if (action === "btw") {
       showPanelTool("sidechat")
       setSideChatFocus((n) => n + 1)
       if (value) askSideChat(id, value, sideChatReady ? request : undefined)
-    }
+    } else if (["theme", "output-style", "advisor", "rewind", "memory", "rename", "copy", "diff", "mcp", "hooks", "plugin"].includes(action)) notify(`Open this task on its own to use /${action}.`)
   })
 
   const name =
@@ -488,6 +490,7 @@ function SplitPaneView({
                   {state.error}
                 </p>
               )}
+              {state.notice && <p role="status" className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">{state.notice}</p>}
               <Composer
                 draftKey={`noa-agent.draft:${cwd}:${id}`}
                 effort={state.effort}
@@ -515,6 +518,8 @@ function SplitPaneView({
                 model={state.model}
                 mode={state.permissionMode}
                 commands={state.commands}
+                terminalCommands={state.terminalCommands}
+                onNotice={notify}
                 onSend={onSend}
                 viewSync={codingModeSync.failed ? "failed" : codingModeSync.pending ? "pending" : undefined}
                 onCommand={onCommand}
@@ -538,7 +543,6 @@ function SplitPaneView({
             onRefreshMcp={refreshMcp}
             onReference={(path) => setReference({ path, key: Date.now() })}
             onOpenChanges={() => showPanelTool("changes")}
-            showDiagnostics={showDiagnostics}
             onOpenTask={openTask}
             onStopTask={stopTask}
           />

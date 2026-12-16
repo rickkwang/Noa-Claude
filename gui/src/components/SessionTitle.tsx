@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check, X } from "../lib/icons"
 import type { ReactNode } from "react"
 
@@ -6,16 +6,31 @@ export function SessionTitle({
   title,
   onRename,
   actions,
+  editRequest,
 }: {
   title?: string
   onRename?: (title: string) => Promise<void>
   actions?: ReactNode
+  /** A changed value opens the title for editing, as clicking it does. */
+  editRequest?: number
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
   const name = title ?? "New task"
+  const seenRequest = useRef(editRequest)
+  useEffect(() => {
+    if (editRequest === seenRequest.current) return
+    seenRequest.current = editRequest
+    if (onRename) startEditing()
+  }, [editRequest])
+
+  function startEditing() {
+    setDraft(name)
+    setError(undefined)
+    setEditing(true)
+  }
 
   async function save() {
     if (!onRename || saving || !draft.trim()) return
@@ -74,11 +89,7 @@ export function SessionTitle({
           disabled={!onRename}
           aria-label={onRename ? "Rename task" : name}
           title={onRename ? `${name}\nClick to rename` : name}
-          onClick={() => {
-            setDraft(name)
-            setError(undefined)
-            setEditing(true)
-          }}
+          onClick={startEditing}
           className="inline-flex h-7 min-w-0 max-w-[min(28vw,320px)] items-center rounded-md px-1 text-[length:var(--text-chat-sm)] leading-none text-[var(--sidebar-text)] enabled:hover:bg-[var(--fill-hover)]"
         >
           <span className="min-w-0 truncate leading-normal">{name}</span>

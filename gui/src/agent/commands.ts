@@ -10,7 +10,20 @@ export type GuiCommandAction =
   | "plan"
   | "settings"
   | "context"
-  | "activity"
+  | "status"
+  | "usage"
+  | "stats"
+  | "theme"
+  | "output-style"
+  | "advisor"
+  | "rewind"
+  | "memory"
+  | "rename"
+  | "copy"
+  | "diff"
+  | "mcp"
+  | "hooks"
+  | "plugin"
   | "skills"
   | "help"
   | "stop"
@@ -71,21 +84,21 @@ const guiCommands: ComposerCommand[] = [
     action: "settings",
     group: "Commands",
   },
-  {
-    name: "context",
-    aliases: ["cost"],
-    description: "Inspect context usage, tokens and session cost",
-    argumentHint: "",
-    action: "context",
-    group: "Commands",
-  },
-  {
-    name: "status",
-    description: "Inspect agent activity and diagnostics",
-    argumentHint: "",
-    action: "activity",
-    group: "Commands",
-  },
+  { name: "context", description: "Show current context usage", argumentHint: "", action: "context", group: "Commands" },
+  { name: "status", description: "Show this session's model, folder, usage and account", argumentHint: "", action: "status", group: "Commands" },
+  { name: "usage", aliases: ["cost"], description: "Show plan usage and rate limits", argumentHint: "", action: "usage", group: "Commands" },
+  { name: "stats", description: "Show your activity heatmap and usage stats", argumentHint: "", action: "stats", group: "Commands" },
+  { name: "theme", description: "Set the appearance (system, light, or dark)", argumentHint: "[system|light|dark]", action: "theme", group: "Commands" },
+  { name: "output-style", description: "Choose how Noa writes its replies", argumentHint: "[style]", action: "output-style", group: "Commands" },
+  { name: "advisor", description: "Let Noa consult a stronger model at key moments", argumentHint: "[model|off]", action: "advisor", group: "Commands" },
+  { name: "rewind", description: "Restore the session to an earlier message", argumentHint: "", action: "rewind", group: "Commands" },
+  { name: "memory", description: "Open the memory files this session loaded", argumentHint: "", action: "memory", group: "Commands" },
+  { name: "rename", aliases: ["name"], description: "Rename this session", argumentHint: "[new title]", action: "rename", group: "Commands" },
+  { name: "copy", description: "Copy Noa's latest reply, or /copy 2 or higher for an earlier one", argumentHint: "[N]", action: "copy", group: "Commands" },
+  { name: "diff", description: "Show this session's changes", argumentHint: "", action: "diff", group: "Commands" },
+  { name: "mcp", description: "Manage MCP servers", argumentHint: "", action: "mcp", group: "Commands" },
+  { name: "hooks", description: "Manage hooks", argumentHint: "", action: "hooks", group: "Commands" },
+  { name: "plugin", aliases: ["plugins", "marketplace"], description: "Browse skills, plugins and connectors", argumentHint: "", action: "plugin", group: "Commands" },
   { name: "skills", description: "Browse available skills", argumentHint: "", action: "skills", group: "Commands" },
   { name: "help", description: "Browse all commands and skills", argumentHint: "", action: "help", group: "Commands" },
   {
@@ -109,18 +122,27 @@ const guiCommands: ComposerCommand[] = [
 // GUI commands that only make sense in a Coding project, hidden from Personal Agent's composer menu.
 // The CLI sends a Personal chat only the commands a personal assistant can run, so no CLI names belong here.
 const PERSONAL_HIDDEN_COMMANDS = new Set([
+  "advisor",
+  "diff",
   "fork",
+  "hooks",
+  "memory",
+  "plugin",
+  "rewind",
   "permissions",
   "plan",
   "reload-plugins",
 ])
 
 export function composerCommands(commands: SlashCommand[], personalMode = false): ComposerCommand[] {
+  // /advisor sends the CLI's own command, which exists only for providers that accept an advisor, with the models it lists.
+  const advisor = commands.find((cli) => cli.name === "advisor")
+  const available = guiCommands.flatMap((command) => command.name !== "advisor" ? [command] : advisor ? [{ ...command, argumentHint: advisor.argumentHint }] : [])
   const baseGui = personalMode
-    ? guiCommands
+    ? available
         .filter((command) => !PERSONAL_HIDDEN_COMMANDS.has(command.name))
         .map((command) => (command.name === "new" ? { ...command, description: "Start a new chat" } : command))
-    : guiCommands
+    : available
   const guiNames = new Set(baseGui.flatMap((command) => [command.name, ...(command.aliases ?? [])]))
   return [
     ...baseGui,

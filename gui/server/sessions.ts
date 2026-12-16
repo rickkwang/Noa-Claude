@@ -204,7 +204,7 @@ interface Entry {
   durationMs?: number
   level?: string
   tag?: string
-  compactMetadata?: { trigger?: "manual" | "auto" }
+  compactMetadata?: { trigger?: "manual" | "auto"; preTokens?: number }
   rewindMetadata?: { filesRestored?: boolean }
   rewindUndoMetadata?: { rewindUuids?: string[] }
   message?: { id?: string; content?: unknown }
@@ -689,7 +689,7 @@ async function conversationChain(file: string, includeSidechain = false, acrossC
 export type HistoryItem =
   | { kind: "user"; id?: string; text: string; images?: ImageBlock[]; sentAt?: number; deliveryOrder?: number }
   | { kind: "turn-duration"; durationMs?: number; interrupted?: boolean; error?: string }
-  | { kind: "compaction"; trigger: "manual" | "auto" }
+  | { kind: "compaction"; trigger: "manual" | "auto"; preTokens?: number }
   | { kind: "rewind"; filesRestored?: boolean; at?: number }
   | { kind: "turn-diff"; diff: TurnDiff }
   | {
@@ -1002,7 +1002,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
     if (entry.isSidechain) continue
     try {
     if (entry.type === "system" && entry.subtype === "compact_boundary") {
-      items.push({ kind: "compaction", trigger: entry.compactMetadata?.trigger ?? "auto" })
+      items.push({ kind: "compaction", trigger: entry.compactMetadata?.trigger ?? "auto", preTokens: entry.compactMetadata?.preTokens })
       continue
     }
     if (entry.type === "system" && entry.rewindMetadata && !undoneRewinds.has(entry.uuid ?? "")) {
