@@ -10,7 +10,7 @@ Bring the window forward by PID. Opening "Electron" by name can resolve to anoth
 
 ## Borrowing from another app
 
-用户让 GUI 某块"参照"另一个应用时，有两条边界（两次越界都被要求撤回）：
+用户让 GUI 某块"参照"另一个应用时，有两条边界：
 
 1. 只借鉴视觉度量：间距、行高、图标尺寸、字号/字体。不复刻结构、交互，也不新增功能（右键菜单、自动展开、层级引导线、工具栏重排等）。
 2. 范围就是用户截图里的那几个组件，不以"保持一致"为由改相邻区域（分组标题、行缩进等）。"全部"指之前提过的几处，不是整个侧栏。
