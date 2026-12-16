@@ -404,13 +404,22 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     onLoadEarlier()
   }
 
+  // The user's own input ends a smooth jump still gliding, so the jump does not pull the list back when their scroll
+  // ends and reaching the bottom can pin it again.
+  function releaseJump() {
+    jumpToken.current++
+    jumping.current = false
+  }
+
   function settleDrift() {
     const el = scrollRef.current
     const shift = driftRef.current
     if (!el || !shift) return
+    // Taken before the rows move: at the bottom, shorter content already clamps scrollTop by part of the shift.
+    const top = el.scrollTop + shift
     driftRef.current = 0
     flushSync(() => setDrift(0))
-    el.scrollTop += shift
+    el.scrollTop = top
   }
 
   function onScrollEnd() {
@@ -424,8 +433,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const el = scrollRef.current
     if (!el) return
     scrolling.current = true
-    // Near the start the drawn rows must match their layout, or the first ones could not be reached.
-    if (driftRef.current && el.scrollTop < Math.abs(driftRef.current) + el.clientHeight + (layoutRef.current?.offsetTop ?? 0)) settleDrift()
+    // Near the start the drawn rows must match their layout, but only once the difference would show: rows that
+    // shrank leave empty space above the first row, and rows that grew put the first ones above the top. Settling
+    // earlier would cancel a scroll still gliding.
+    const unsettled = driftRef.current
+    if (unsettled && el.scrollTop < (unsettled < 0 ? (layoutRef.current?.offsetTop ?? 0) - unsettled : 1)) settleDrift()
     // The list only ever scrolls itself to where the anchor puts it. Any other position is the user's scroll, even one
     // that reached it without a wheel event, as from over a visual's frame.
     const held = historyAnchor.current
@@ -870,13 +882,23 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     if (behavior !== "smooth" || Math.abs(targetTop() - scroller.scrollTop) < 1) place(0)
     else {
+      const start = scroller.scrollTop
       const onEnd = () => {
-        if (token !== jumpToken.current) return
-        jumping.current = false
-        place(0)
+        // The lead-in placement above reports its own scrollend late, before or just after the glide starts moving;
+        // a list that has not moved yet or is still moving a frame later has not ended its glide.
+        const at = scroller.scrollTop
+        if (at === start) return
+        requestAnimationFrame(() => {
+          if (scroller.scrollTop !== at) return
+          scroller.removeEventListener("scrollend", onEnd)
+          if (token !== jumpToken.current) return
+          jumping.current = false
+          // Scroll to bottom or a send pinned the list while it glided; that scroll wins.
+          if (!pinnedRef.current) place(0)
+        })
       }
       jumping.current = true
-      scroller.addEventListener("scrollend", onEnd, { once: true })
+      scroller.addEventListener("scrollend", onEnd)
       window.setTimeout(() => {
         if (token === jumpToken.current) jumping.current = false
         scroller.removeEventListener("scrollend", onEnd)
@@ -1069,15 +1091,22 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       onScroll={onScroll}
       onScrollEnd={onScrollEnd}
       onWheel={(event) => {
-        if (event.target instanceof HTMLIFrameElement) heldTurn.current = event.target.closest<HTMLElement>("[data-virtual-turn-id]")?.dataset.virtualTurnId
+        if (event.target instanceof HTMLIFrameElement) {
+          const id = event.target.closest<HTMLElement>("[data-virtual-turn-id]")?.dataset.virtualTurnId
+          heldTurn.current = id
+          // A wheel the visual scrolled by itself moves no transcript, so no scrollend comes to release the row.
+          window.setTimeout(() => { if (!scrolling.current && heldTurn.current === id) heldTurn.current = undefined }, 150)
+        }
         historyAnchor.current = undefined
         pendingPrevious.current = undefined
+        releaseJump()
         if (event.deltaY < 0) userScrollAt.current = performance.now()
       }}
-      onTouchMove={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
-      onKeyDown={() => { historyAnchor.current = undefined; userScrollAt.current = performance.now() }}
+      onTouchMove={() => { historyAnchor.current = undefined; releaseJump(); userScrollAt.current = performance.now() }}
+      onKeyDown={() => { historyAnchor.current = undefined; releaseJump(); userScrollAt.current = performance.now() }}
       onPointerDownCapture={(event) => {
         historyAnchor.current = undefined
+        releaseJump()
         pendingPrevious.current = undefined
         userScrollAt.current = performance.now()
         userPointerDown.current = event.button === 0
