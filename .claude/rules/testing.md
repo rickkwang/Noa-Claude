@@ -9,4 +9,4 @@ paths:
 
 # Tests
 
-- Keep an existing isolated test only if it catches a concrete bug E2E misses; delete ones that restate implementation or duplicate E2E.
+- Verify the affected behavior with the closest E2E. Preserve existing coverage; when replacing an isolated test, demonstrate that the replacement catches the same regression.
