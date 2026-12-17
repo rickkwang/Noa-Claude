@@ -3,15 +3,18 @@ import { join } from "node:path"
 import { getMarketingNameForModel } from "./model/model.js"
 
 const MAX_PROMPT_FILE_CHARS = 8_000
+const MAX_MEMORY_INDEX_LINES = 200
+const MAX_MEMORY_INDEX_BYTES = 25_000
 
 type PersonalPromptFiles = {
   identity: string
   soul: string
   user: string
+  memoryIndex: string
 }
 
 // Memoized per workspace for the lifetime of the session so mid-conversation edits to
-// USER.md / SOUL.md / IDENTITY.md do not mutate the system prompt and bust the prompt cache.
+// USER.md / SOUL.md / IDENTITY.md / memory/MEMORY.md do not mutate the system prompt and bust the prompt cache.
 // Cleared on compaction (see postCompactCleanup.ts) so fresh persona/user facts take effect
 // after the prefix is rebuilt anyway.
 const promptFilesCache = new Map<string, PersonalPromptFiles>()
@@ -26,6 +29,30 @@ function readPromptSnippet(path: string): string {
   }
 }
 
+function readMemoryIndexSnippet(path: string): string {
+  try {
+    const raw = readFileSync(path, "utf8").trim()
+    if (!raw) return ""
+    const lines = raw.split("\n")
+    const truncatedLines = lines.length > MAX_MEMORY_INDEX_LINES
+    let text = truncatedLines ? lines.slice(0, MAX_MEMORY_INDEX_LINES).join("\n") : raw
+    let truncatedBytes = false
+    if (Buffer.byteLength(text, "utf8") > MAX_MEMORY_INDEX_BYTES) {
+      // Slice conservatively by code units until within the UTF-8 byte budget.
+      text = text.slice(0, MAX_MEMORY_INDEX_BYTES)
+      while (Buffer.byteLength(text, "utf8") > MAX_MEMORY_INDEX_BYTES) {
+        text = text.slice(0, Math.floor(text.length * 0.9))
+      }
+      const lastNewline = text.lastIndexOf("\n")
+      if (lastNewline > 0) text = text.slice(0, lastNewline)
+      truncatedBytes = true
+    }
+    return truncatedLines || truncatedBytes ? `${text}\n…` : text
+  } catch {
+    return ""
+  }
+}
+
 function readPersonalPromptFiles(dir: string): PersonalPromptFiles {
   const cached = promptFilesCache.get(dir)
   if (cached) return cached
@@ -33,6 +60,7 @@ function readPersonalPromptFiles(dir: string): PersonalPromptFiles {
     identity: readPromptSnippet(join(dir, "IDENTITY.md")),
     soul: readPromptSnippet(join(dir, "SOUL.md")),
     user: readPromptSnippet(join(dir, "USER.md")),
+    memoryIndex: readMemoryIndexSnippet(join(dir, "memory", "MEMORY.md")),
   }
   promptFilesCache.set(dir, files)
   return files
@@ -112,9 +140,10 @@ export function buildPersonalSystemPrompt(dir: string, model: string): string {
       "- Follow `IDENTITY.md`, `SOUL.md`, and `USER.md` below as your primary persona and boundaries.",
     ].join("\n"),
   ]
-  const { identity, soul, user } = readPersonalPromptFiles(dir)
+  const { identity, soul, user, memoryIndex } = readPersonalPromptFiles(dir)
   if (identity) sections.push(`## IDENTITY.md (your name & vibe)\n${identity}`)
   if (soul) sections.push(`## SOUL.md (your persona & boundaries)\n${soul}`)
   if (user) sections.push(`## USER.md (about the user)\n${user}`)
+  if (memoryIndex) sections.push(`## memory/MEMORY.md (memory index)\n${memoryIndex}`)
   return sections.join("\n\n")
 }

@@ -395,19 +395,25 @@ describe("personalConnectors & personalMac", () => {
     const dir = ensurePersonalWorkspace()
     clearPersonalPromptCache(dir)
     writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Alice\n")
+    writeFileSync(join(dir, "memory", "MEMORY.md"), "- [Trip](trip.md) — Tokyo next Friday\n")
     const first = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
     expect(first).toContain("Preferred name: Alice")
+    expect(first).toContain("## memory/MEMORY.md (memory index)")
+    expect(first).toContain("Tokyo next Friday")
 
-    // Mid-session edits to USER.md must not mutate the system prompt and bust the prompt cache.
+    // Mid-session edits to USER.md and MEMORY.md must not mutate the system prompt and bust the prompt cache.
     writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Bob\n")
+    writeFileSync(join(dir, "memory", "MEMORY.md"), "- [Trip](trip.md) — Kyoto next Monday\n")
     const second = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
     expect(second).toBe(first)
     expect(second).not.toContain("Preferred name: Bob")
+    expect(second).not.toContain("Kyoto next Monday")
 
-    // Clearing the cache (e.g., on compaction or session init) picks up the updated file.
+    // Clearing the cache (e.g., on compaction or session init) picks up the updated files.
     clearPersonalPromptCache(dir)
     const afterClear = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
     expect(afterClear).toContain("Preferred name: Bob")
+    expect(afterClear).toContain("Kyoto next Monday")
   })
 
   test("searchPersonalChats lists recent side chats when query is omitted", async () => {

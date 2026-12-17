@@ -261,12 +261,10 @@ const CONNECTOR_STORES = [
 export function personalCliSettings(): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
   const includeGitInstructions = false
-  if (process.platform !== "darwin") return { includeGitInstructions, permissions: { ask: ["Bash"] } }
   const home = homedir()
   // Permission rules require `//` for filesystem-root absolute paths (single `/` is settings-relative).
   // `join(home, ...)` already starts with `/`, so prepending `/` produces `//Users/...`.
-  const paths = [
-    ...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`),
+  const personalProtectedPaths = [
     `/${join(personalDir(), "connectors.json")}`,
     `/${personalStatePath()}`,
     `/${join(personalDir(), "mcp.json")}`,
@@ -275,12 +273,17 @@ export function personalCliSettings(): Record<string, unknown> {
     `/${join(personalDir(), "outbox.json")}`,
     `/${join(configHome(), "gui-schedules.json")}`,
   ]
+  const paths = process.platform === "darwin"
+    ? [...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`), ...personalProtectedPaths]
+    : personalProtectedPaths
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
     includeGitInstructions,
     permissions: { ask: ["Bash"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
-    sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
+    ...(process.platform === "darwin" && {
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
+    }),
   }
 }
 

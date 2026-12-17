@@ -509,6 +509,18 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
   }
 }
 
+const APPLESCRIPT_CLEAN_DELIM = `
+on cleanDelim(s)
+  set t to s as string
+  set tid to AppleScript's text item delimiters
+  set AppleScript's text item delimiters to {character id 31, character id 30}
+  set parts to text items of t
+  set AppleScript's text item delimiters to " "
+  set t to parts as string
+  set AppleScript's text item delimiters to tid
+  return t
+end cleanDelim`
+
 function splitRecords(raw: string): string[][] {
   if (!raw) return []
   return raw.split(RS).filter(Boolean).map((row) => row.split(US))
@@ -726,7 +738,7 @@ on run argv
           set nMod to (modification date of nt) as string
           set snippet to plaintext of nt
           if (length of snippet) > 220 then set snippet to text 1 thru 220 of snippet
-          set out to out & nId & us & fName & us & nTitle & us & nMod & us & snippet & rs
+          set out to out & nId & us & my cleanDelim(fName) & us & my cleanDelim(nTitle) & us & nMod & us & my cleanDelim(snippet) & rs
           set n to n + 1
         end repeat
       end if
@@ -734,7 +746,7 @@ on run argv
     end repeat
   end tell
   return out
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script, [query, String(limit)])
   const notes = splitRecords(raw).map(([id, folder, title, modifiedAt, snippet]) => ({
@@ -772,16 +784,18 @@ on run argv
           try
             set nId to (id of nt) as string
           end try
-          return nId & us & (name of f) & us & (name of nt) & us & ((modification date of nt) as string) & us & (plaintext of nt)
+          return nId & us & my cleanDelim(name of f) & us & my cleanDelim(name of nt) & us & ((modification date of nt) as string) & us & (plaintext of nt)
         end if
       end if
     end repeat
   end tell
   error "Note not found."
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script, [id, title, folder])
-  const [nId, fName, nTitle, modifiedAt, body = ""] = raw.split(US)
+  const parts = raw.split(US)
+  const [nId, fName, nTitle, modifiedAt] = parts
+  const body = parts.slice(4).join(US)
   return { ...(nId ? { id: nId } : {}), folder: fName, title: nTitle, modifiedAt, content: truncate(body) }
 }
 
@@ -840,13 +854,13 @@ on run argv
         if (count of matches) > 0 then
           set nt to item 1 of matches
           set body of nt to (body of nt) & chunk
-          return (name of f) & us & (name of nt)
+          return my cleanDelim(name of f) & us & my cleanDelim(name of nt)
         end if
       end if
     end repeat
   end tell
   error "Note not found."
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script, [id, title, folder, htmlChunk])
   const [targetFolder, resolvedTitle] = raw.split(US)
@@ -880,12 +894,12 @@ on run argv
           if addrList is not "" then set addrList to addrList & ","
           set addrList to addrList & (addr as string)
         end repeat
-        set out to out & aName & us & addrList & rs
+        set out to out & my cleanDelim(aName) & us & my cleanDelim(addrList) & rs
       end if
     end repeat
   end tell
   return out
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script)
   const accounts = splitRecords(raw).map(([name, addrs = ""]) => ({
@@ -929,14 +943,14 @@ on run argv
           set isRead to read status of m
           set mId to (id of m) as string
           set mDate to (date received of m) as string
-          set out to out & mId & us & mSubj & us & mSender & us & mDate & us & (isRead as string) & rs
+          set out to out & mId & us & my cleanDelim(mSubj) & us & my cleanDelim(mSender) & us & mDate & us & (isRead as string) & rs
           set n to n + 1
         end if
       end if
     end repeat
   end tell
   return out
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script, [query, unreadOnly, String(limit)])
   const messages = splitRecords(raw).map(([id, subject = "", sender, date, read]) => ({
@@ -1010,12 +1024,14 @@ on run argv
     end if
     if (count of matches) is 0 then error "Message not found in inbox."
     set m to item 1 of matches
-    return ((id of m) as string) & us & (subject of m) & us & (sender of m) & us & ((date received of m) as string) & us & (content of m)
+    return ((id of m) as string) & us & my cleanDelim(subject of m) & us & my cleanDelim(sender of m) & us & ((date received of m) as string) & us & (content of m)
   end tell
-end run`
+end run${APPLESCRIPT_CLEAN_DELIM}`
 
   const raw = await runAppleScript(script, [messageId, subject])
-  const [id, mSubj = "", sender, date, body = ""] = raw.split(US)
+  const parts = raw.split(US)
+  const [id, mSubj = "", sender, date] = parts
+  const body = parts.slice(4).join(US)
   const secret = mayHoldSecret(`${mSubj}\n${body}`)
   return { id, subject: mayHoldSecret(mSubj) ? hiddenSecret("Mail") : mSubj, sender, date, content: secret ? hiddenSecret("Mail") : truncate(body) }
 }
@@ -1287,7 +1303,9 @@ function openMessagesDb(dbPath = defaultMessagesDbPath()): Database {
     throw new Error("Apple Messages database not found at ~/Library/Messages/chat.db.")
   }
   try {
-    return new Database(dbPath, { readonly: true })
+    const db = new Database(dbPath, { readonly: true })
+    db.exec("PRAGMA busy_timeout = 3000")
+    return db
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error)
     if (/EPERM|EACCES|unable to open|authorization denied|operation not permitted/i.test(msg)) {

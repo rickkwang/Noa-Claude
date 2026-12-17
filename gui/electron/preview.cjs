@@ -1,5 +1,6 @@
 const { session, shell, WebContentsView } = require('electron')
 const { createHash, randomUUID } = require('crypto')
+const { lookup } = require('dns').promises
 
 // Any HTTP(S) address without credentials; 0.0.0.0 means this machine.
 function webUrl(raw) {
@@ -20,6 +21,27 @@ function privateHost(hostname) {
   return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || PRIVATE_V4.some(range => range.test(host))
 }
 const isPrivate = raw => { try { return privateHost(new URL(raw).hostname) } catch { return false } }
+// Short-lived DNS cache so onBeforeRequest stays fast while still blocking DNS-to-private SSRF.
+const dnsPrivateCache = new Map()
+const DNS_CACHE_TTL_MS = 30_000
+// Also resolve DNS so public hostnames pointing at loopback/LAN/link-local IPs cannot bypass privateHost.
+async function resolvesToPrivate(raw) {
+  if (isPrivate(raw)) return true
+  let hostname
+  try { hostname = new URL(raw).hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase() } catch { return true }
+  const now = Date.now()
+  const cached = dnsPrivateCache.get(hostname)
+  if (cached && cached.expiresAt > now) return cached.private
+  try {
+    const records = await lookup(hostname, { all: true, verbatim: true })
+    const isPriv = records.some((r) => privateHost(r.address))
+    if (dnsPrivateCache.size > 500) dnsPrivateCache.clear()
+    dnsPrivateCache.set(hostname, { private: isPriv, expiresAt: now + DNS_CACHE_TTL_MS })
+    return isPriv
+  } catch {
+    return false
+  }
+}
 
 // Preview pages never share the app's localhost authentication cookie or its preload; each project has its own session. Any web
 // address can be opened, but a public page may not navigate, redirect or send requests to this
@@ -103,10 +125,14 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
       partition.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
       partition.setPermissionCheckHandler(() => false)
       partition.on('will-download', event => event.preventDefault())
-      // Subresources and frames of a public page cannot reach this machine or the private network.
+      // Subresources, frames, and redirects from a public page cannot reach this machine or the private network,
+      // including via public hostnames whose DNS resolves to private/loopback IPs.
       partition.webRequest.onBeforeRequest((details, respond) => {
         const owner = [...pages.values()].find(page => !page.view.webContents.isDestroyed() && page.view.webContents.id === details.webContentsId)
-        respond({ cancel: details.resourceType !== 'mainFrame' && !!owner && intoPrivate(owner.url, details.url) })
+        if (!owner || isPrivate(owner.url)) return respond({ cancel: false })
+        if (intoPrivate(owner.url, details.url)) return respond({ cancel: true })
+        if (!details.url.startsWith('http://') && !details.url.startsWith('https://')) return respond({ cancel: false })
+        void resolvesToPrivate(details.url).then(priv => respond({ cancel: priv }), () => respond({ cancel: false }))
       })
       partitions.set(cwd, partition)
     }
@@ -347,7 +373,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
 
     if (method === 'browser.open') {
       const url = allowed(params.url)
-      if (!url || isPrivate(url)) throw new Error('Agent browser_open only allows public HTTP or HTTPS URLs.')
+      if (!url || await resolvesToPrivate(url)) throw new Error('Agent browser_open only allows public HTTP or HTTPS URLs.')
       let page
       if (tabId !== undefined) {
         const existing = pages.get(tabId)

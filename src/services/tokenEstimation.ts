@@ -238,7 +238,32 @@ export function roughTokenCountEstimation(
   content: string,
   bytesPerToken: number = 4,
 ): number {
-  return Math.round(content.length / bytesPerToken)
+  if (!content) return 0
+  // Fast path: pure ASCII text uses ~1 token per `bytesPerToken` characters.
+  // Non-ASCII text (especially CJK, where each UTF-16 code unit tokenizes to ~1.5-2 tokens)
+  // would otherwise be undercounted by 6-8x.
+  let ascii = 0
+  let cjk = 0
+  let other = 0
+  for (let i = 0; i < content.length; i++) {
+    const code = content.charCodeAt(i)
+    if (code < 0x80) {
+      ascii++
+    } else if (
+      (code >= 0x3000 && code <= 0x9fff) || // CJK symbols, Kana, Ideographs
+      (code >= 0xac00 && code <= 0xd7af) || // Hangul syllables
+      (code >= 0xf900 && code <= 0xfaff) || // CJK Compatibility Ideographs
+      (code >= 0xff00 && code <= 0xffef) // Fullwidth forms
+    ) {
+      cjk++
+    } else {
+      other++
+    }
+  }
+  if (cjk === 0 && other === 0) {
+    return Math.round(ascii / bytesPerToken)
+  }
+  return Math.round(ascii / bytesPerToken + cjk * 1.5 + other * 0.75)
 }
 
 /**

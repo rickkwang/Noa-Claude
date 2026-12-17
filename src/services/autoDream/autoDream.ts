@@ -41,6 +41,7 @@ import {
   getKairosActive,
   getIsRemoteMode,
   getSessionId,
+  isPersonalSession,
 } from '../../bootstrap/state.js'
 import {
   createAutoMemCanUseTool,
@@ -267,7 +268,7 @@ function getConfig(): AutoDreamConfig {
 function isGateOpen(): boolean {
   if (getKairosActive()) return false // KAIROS mode uses disk-skill dream
   if (getIsRemoteMode()) return false
-  if (dreamEntrypointBlocked(process.env.CLAUDE_CODE_ENTRYPOINT)) return false
+  if (dreamEntrypointBlocked(process.env.CLAUDE_CODE_ENTRYPOINT) && !isPersonalSession()) return false
   if (!isAutoMemoryEnabled()) return false
   return isAutoDreamEnabled()
 }

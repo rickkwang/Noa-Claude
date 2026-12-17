@@ -120,12 +120,14 @@ interface AgentRun {
   personal?: boolean
   scheduledRun?: (status: ScheduledRunEvent) => void
   automaticCheckIn?: true
+  untrustedTrigger?: boolean
   scheduledWebReadAll?: boolean
   scheduledAllowedSites?: Set<string>
   onAllowScheduledSite?: (origin: string) => void
   scheduledError?: string
   scheduledCancelled?: boolean
   scheduledBackgroundPending?: boolean
+  killTimer?: ReturnType<typeof setTimeout>
   activeTasks: Set<string>
   title?: string
   // A new task names itself after its first real prompt; resumed ones keep their title.
@@ -208,7 +210,8 @@ function reclaimIfIdle(run: AgentRun): void {
   closingRuns.add(run)
   // End of input rather than a signal: the CLI first finishes saving memories from the last turns (up to 60s).
   run.proc.stdin.end()
-  setTimeout(() => run.proc.kill(), 90_000).unref()
+  run.killTimer = setTimeout(() => run.proc.kill(), 90_000)
+  run.killTimer.unref()
 }
 
 // Serialize snapshots and mutations within one workspace, never across projects.
@@ -888,6 +891,8 @@ interface SpawnOptions {
   headless?: boolean
   scheduledRun?: (event: ScheduledRunEvent) => void
   automaticCheckIn?: true
+  untrustedTrigger?: boolean
+  title?: string
   scheduledAllowedSites?: string[]
   onAllowScheduledSite?: (origin: string) => void
 }
@@ -973,12 +978,16 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   // A respawn keeps the mode the session was in; only start-safe modes are restored, never bypass.
   // Personal chats have no modes: their own folder is editable and every other action asks through Personal approvals.
   const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
-  const startMode = personalWorkspace ? "acceptEdits" : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
+  // Untrusted-input scheduled runs (e.g., incoming mail) and read-only automatic check-ins use `default`
+  // so workspace edits (SOUL.md / USER.md / memory/*) still require approval instead of auto-accepting.
+  const startMode = personalWorkspace
+    ? (opts.untrustedTrigger || opts.automaticCheckIn ? "default" : "acceptEdits")
+    : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
   const model = opts.model ?? (personalWorkspace ? personalSessionModel(targetSessionId) : undefined)
   if (model) args.push("--model", model)
-  const settings = { ...(opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
+  const settings = { ...(!personalWorkspace && opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never in the CLI's session-local timers.
@@ -997,6 +1006,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("NOA_GUI_"))),
       CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: "1",
       CLAUDE_CODE_EAGER_FLUSH: "1",
+      // Scheduled tasks in the desktop app are owned by gui/server/schedule.ts; disable the CLI's own cron loop.
+      CLAUDE_CODE_DISABLE_CRON: "1",
       // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).
       ...(!personalWorkspace && { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" }),
       // Turn-end memory extraction, as in interactive sessions.
@@ -1036,6 +1047,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
     automaticCheckIn: opts.automaticCheckIn,
+    untrustedTrigger: opts.untrustedTrigger,
+    ...(opts.title && { title: opts.title }),
     ...(opts.scheduledAllowedSites?.length && { scheduledAllowedSites: new Set(opts.scheduledAllowedSites) }),
     onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
@@ -1306,6 +1319,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   }).catch((error) => emit(current, { kind: "log", text: String(error) }))
   lines(proc.stderr, (text) => emit(current, { kind: "log", text })).catch(() => {})
   proc.exited.then((code) => {
+    if (current.killTimer) {
+      clearTimeout(current.killTimer)
+      current.killTimer = undefined
+    }
     current.sessionAction?.release()
     current.sessionAction = undefined
     try { flushTimeline(current) } catch (error) { emit(current, { kind: "log", text: `Could not save activity: ${String(error)}` }) }
@@ -1630,13 +1647,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
     const model = target.model?.trim() || undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, headless: true, scheduledRun: target.scheduledRun, automaticCheckIn: target.automaticCheckIn, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, title: target.title, headless: true, scheduledRun: target.scheduledRun, automaticCheckIn: target.automaticCheckIn, untrustedTrigger: target.untrustedTrigger, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
@@ -1705,6 +1722,7 @@ export function listAgentRuns() {
       waitingFor: [...r.waiting.values()].find((wait) => wait.text)?.text,
       interrupted: r.turn?.interrupted === true,
       failed: r.turnSucceeded === false,
+      silentScheduled: Boolean(r.personal && r.scheduledRun),
       queued: r.queue.length,
       }
     })

@@ -9,8 +9,8 @@ import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isInQuietHours, isPersonalCwd, personalDir } from "./personal"
-import { flushPersonalUpdates, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
+import { isInQuietHours, isPersonalCwd, personalDir, recentPersonalUpdates } from "./personal"
+import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
 import { allowScheduleAction, canReadMacInBackground, readScheduleActions } from "./personalConnectors"
 import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -239,7 +239,7 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   }
   const save = (patch: Partial<ScheduleTask>) => writeStore(tasks.map(t => t === task ? { ...t, ...patch } : t))
   const personal = isPersonalCwd(task.cwd)
-  const existingRun = task.runs?.find(run => active(run) && run.sessionId && (manual || personal || !!run.cwd && isPersonalCwd(run.cwd)))
+  const existingRun = task.runs?.find(run => active(run) && run.sessionId)
   if (existingRun?.sessionId) {
     if (!manual) {
       save({ lastFiredAt: now, runs: withRun(task, { id: crypto.randomUUID(), trigger: "schedule", startedAt: now, finishedAt: now, state: "skipped", error: "A previous run is still active." }) })
@@ -290,6 +290,8 @@ function runPrompt(task: ScheduleTask, manual: boolean, mail?: MailSummary[]): s
   if (!manual) parts.push(UNATTENDED_RUN)
   if (!manual && task.id === PROACTIVE_TASK_ID) {
     parts.push("For this automatic check-in, use only connectors with read access set to Always allow. If a connector requires approval or is unavailable, skip it and continue with other sources.")
+    const recent = recentPersonalUpdates()
+    if (recent.length > 0) parts.push(formatRecentBriefings(recent))
   }
   const previous = task.runs?.find((item) => item.state === "succeeded" && item.sessionId)
   const reply = previous?.sessionId ? lastReply(task.cwd, previous.sessionId)?.trim() : undefined
@@ -382,8 +384,10 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
       isNew: true,
       mode: task.mode,
       model: task.model,
+      title: task.name,
       scheduledRun: report,
       ...(!manual && task.id === PROACTIVE_TASK_ID && { automaticCheckIn: true }),
+      ...(!manual && mail?.length && { untrustedTrigger: true }),
       scheduledAllowedSites: task.allowedSites,
       onAllowScheduledSite: (origin) => allowScheduledTaskSite(id, origin),
       synthetic: isPersonalCwd(task.cwd),
@@ -447,27 +451,52 @@ export function markPersonalSchedulesSeen(sessionIds?: ReadonlySet<string>): voi
 
 const MAIL_CHECK_MS = 2 * 60_000
 let lastMailCheck = 0
+let checkingMail = false
 
 // Fires each enabled mail task for unread messages it has not seen; the first check only records what is there.
 async function checkMail() {
-  const unread = await unreadInboxForTriggers()
-  if (!unread) return
-  const fired = withScheduleLock(() => {
-    const tasks = readStore()
-    const hits: [string, MailSummary[]][] = []
-    const next = tasks.map((task) => {
-      // While a run is still going, new mail stays unseen so the next check after it ends picks it up.
-      if (task.frequency.kind !== "mail" || !task.enabled || !isPersonalCwd(task.cwd) || task.runs?.some(active)) return task
-      const match = task.frequency.match.toLowerCase()
-      const seen = new Set(task.mailSeen ?? [])
-      const fresh = task.mailSeen ? unread.filter((item) => !seen.has(item.id) && (!match || `${item.sender}\n${item.subject}`.toLowerCase().includes(match))) : []
-      if (fresh.length) hits.push([task.id, fresh])
-      return { ...task, mailSeen: [...new Set([...unread.map((item) => item.id), ...seen])].slice(0, 500) }
+  if (checkingMail) return
+  checkingMail = true
+  try {
+    const unread = await unreadInboxForTriggers()
+    if (!unread) return
+    const unreadIds = unread.map((item) => item.id)
+    const fired = withScheduleLock(() => {
+      const tasks = readStore()
+      const hits: [string, MailSummary[]][] = []
+      const next = tasks.map((task) => {
+        // While a run is still going, new mail stays unseen so the next check after it ends picks it up.
+        if (task.frequency.kind !== "mail" || !task.enabled || !isPersonalCwd(task.cwd) || task.runs?.some(active)) return task
+        const match = task.frequency.match.toLowerCase()
+        const seen = new Set(task.mailSeen ?? [])
+        const fresh = task.mailSeen ? unread.filter((item) => !seen.has(item.id) && (!match || `${item.sender}\n${item.subject}`.toLowerCase().includes(match))) : []
+        if (fresh.length) {
+          hits.push([task.id, fresh])
+          // Defer marking matched messages as seen until fire() succeeds so transient spawn errors do not lose mail.
+          const freshIds = new Set(fresh.map((item) => item.id))
+          const nonFreshIds = unreadIds.filter((id) => !freshIds.has(id))
+          return { ...task, mailSeen: [...new Set([...nonFreshIds, ...seen])].slice(0, 500) }
+        }
+        return { ...task, mailSeen: [...new Set([...unreadIds, ...seen])].slice(0, 500) }
+      })
+      writeStore(next)
+      return hits
     })
-    writeStore(next)
-    return hits
-  })
-  for (const [id, mail] of fired) void fire(id, false, mail).catch(() => {})
+    for (const [id, mail] of fired) {
+      void fire(id, false, mail).then(() => {
+        withScheduleLock(() => {
+          const tasks = readStore()
+          const matchedIds = mail.map((item) => item.id)
+          writeStore(tasks.map((task) => {
+            if (task.id !== id) return task
+            return { ...task, mailSeen: [...new Set([...matchedIds, ...(task.mailSeen ?? [])])].slice(0, 500) }
+          }))
+        })
+      }).catch(() => {})
+    }
+  } finally {
+    checkingMail = false
+  }
 }
 
 // A due Proactive check-in runs the model only when something it looks at changed since its last full run, or that

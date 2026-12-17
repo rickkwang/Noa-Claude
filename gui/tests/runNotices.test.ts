@@ -66,4 +66,16 @@ describe("desktop notices from run polls", () => {
     const second = diffRuns(first.next, [run({ busy: false, cwd: "/Users/me/.noa/personal" })])
     expect(second.notices).toEqual([{ kind: "turn", title: "Fix the build", cwd: "/Users/me/.noa/personal" }])
   })
+
+  test("suppresses finished-turn notice for silent Personal scheduled runs while keeping failures and waits", () => {
+    const first = diffRuns(null, [run({ busy: true, title: "Proactive check-in", silentScheduled: true })])
+    expect(diffRuns(first.next, [run({ busy: false, title: "Proactive check-in", silentScheduled: true })]).notices).toEqual([])
+    expect(diffRuns(first.next, []).notices).toEqual([])
+    expect(diffRuns(first.next, [run({ busy: false, failed: true, title: "Proactive check-in", silentScheduled: true })]).notices).toEqual([
+      { kind: "failed", title: "Proactive check-in" },
+    ])
+    expect(diffRuns(first.next, [run({ busy: true, title: "Proactive check-in", silentScheduled: true, waitingKinds: ["permission"] })]).notices).toEqual([
+      { kind: "permission", title: "Proactive check-in" },
+    ])
+  })
 })

@@ -97,21 +97,27 @@ export async function findRelevantMemories(
   alreadySurfaced: ReadonlySet<string> = new Set(),
   sessionModel?: string,
 ): Promise<RelevantMemory[]> {
-  const memories = (await scanMemoryFiles(memoryDir, signal)).filter(
-    m => !alreadySurfaced.has(m.filePath),
-  )
-  if (memories.length === 0) {
+  const allMemories = await scanMemoryFiles(memoryDir, signal)
+  const freshMemories = allMemories.filter(m => !alreadySurfaced.has(m.filePath))
+  if (freshMemories.length === 0) {
     return []
   }
 
+  const alreadySurfacedFilenames = allMemories
+    .filter(m => alreadySurfaced.has(m.filePath))
+    .map(m => m.filename)
+
+  // Keep the full manifest in the cached prefix so surfacing a memory does not
+  // mutate the manifest and bust the ephemeral prompt cache on the next turn.
   const selectedFilenames = await selectRelevantMemories(
     query,
-    memories,
+    allMemories,
     signal,
     recentTools,
+    alreadySurfacedFilenames,
     sessionModel,
   )
-  const byFilename = new Map(memories.map(m => [m.filename, m]))
+  const byFilename = new Map(freshMemories.map(m => [m.filename, m]))
   const selected = selectedFilenames
     .map(filename => byFilename.get(filename))
     .filter((m): m is MemoryHeader => m !== undefined)
@@ -124,9 +130,13 @@ async function selectRelevantMemories(
   memories: MemoryHeader[],
   signal: AbortSignal,
   recentTools: readonly string[],
+  alreadySurfacedFilenames: readonly string[],
   sessionModel?: string,
 ): Promise<string[]> {
-  const validFilenames = new Set(memories.map(m => m.filename))
+  const surfacedSet = new Set(alreadySurfacedFilenames)
+  const validFilenames = new Set(
+    memories.filter(m => !surfacedSet.has(m.filename)).map(m => m.filename),
+  )
 
   const manifest = formatMemoryManifest(memories)
 
@@ -138,6 +148,10 @@ async function selectRelevantMemories(
   const toolsSection =
     recentTools.length > 0
       ? `\n\nRecently used tools: ${recentTools.join(', ')}`
+      : ''
+  const surfacedSection =
+    alreadySurfacedFilenames.length > 0
+      ? `\n\nAlready surfaced in this session (do not select again): ${alreadySurfacedFilenames.join(', ')}`
       : ''
 
   try {
@@ -160,7 +174,7 @@ async function selectRelevantMemories(
             },
             {
               type: 'text',
-              text: `Query: ${query}${toolsSection}`,
+              text: `Query: ${query}${toolsSection}${surfacedSection}`,
             },
           ],
         },
