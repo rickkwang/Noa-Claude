@@ -15,6 +15,7 @@ import {
   getCachedRepositoryHost,
 } from './detectRepository.js'
 import { isEnvTruthy } from './envUtils.js'
+import { anchorMarkedBlockRules } from './markedRules.js'
 import { stripPromptXMLTags } from './messages.js'
 import type { ThemeName } from './theme.js'
 
@@ -28,6 +29,7 @@ let markedConfigured = false
 export function configureMarked(): void {
   if (markedConfigured) return
   markedConfigured = true
+  anchorMarkedBlockRules()
 
   // Only ~~double~~ tildes strike through. A lone ~ stays literal because the
   // model often uses it for "approximate" (e.g., ~100).

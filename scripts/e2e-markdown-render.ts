@@ -4,6 +4,7 @@ import { Markdown, StreamingMarkdown } from '../src/components/Markdown.js'
 import { renderToScreen, scanPositions } from '../src/ink/render-to-screen.js'
 import { AppStateProvider } from '../src/state/AppState.js'
 import { enableConfigs } from '../src/utils/config.js'
+import { applyMarkdown } from '../src/utils/markdown.js'
 
 import { PassThrough } from 'node:stream'
 import instances from '../src/ink/instances.js'
@@ -48,6 +49,15 @@ for (const component of [StreamingMarkdown, Markdown]) {
     assert.equal(scanPositions(long, 'ending').length, 1)
     assert.equal(scanPositions(long, '**ending**').length, 0)
   }
+}
+// marked's anchored rules must not rescan the rest of the document for every block.
+{
+  const text = 'The **quick** brown fox.\n\n- one\n- two\n\n'.repeat(4000)
+  const start = performance.now()
+  applyMarkdown(text, 'dark')
+  const ms = performance.now() - start
+  assert.ok(ms < 2000, `${text.length} characters of Markdown took ${ms.toFixed(0)}ms`)
+  console.log(`Formatted ${text.length} characters in ${ms.toFixed(0)}ms`)
 }
 console.log('Streaming and final Markdown matched at 80, 40 and 120 columns')
 process.exit(0)

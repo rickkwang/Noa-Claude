@@ -59,6 +59,9 @@ export function readTokenFromWellKnownFile(
   path: string,
   tokenName: string,
 ): string | null {
+  // CCR containers run Linux. On macOS /home is an automount point, so even a
+  // failed lookup there blocks startup for ~10ms.
+  if (process.platform === 'darwin') return null
   try {
     const fsOps = getFsImplementation()
     // eslint-disable-next-line custom-rules/no-sync-fs -- fallback read for CCR subprocess path, one-shot at startup, caller is sync

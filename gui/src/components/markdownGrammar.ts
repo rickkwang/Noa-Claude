@@ -60,6 +60,13 @@ function detailsBlock(source: string) {
   return { type: "detailsBlock", raw: source.slice(0, rawEnd), text: source.slice(bodyStart, end).trim(), summary: summary[1]!, open: /\sopen\b/i.test(open[0]) }
 }
 
+// marked asks every block extension where it could next interrupt the current paragraph. A paragraph ends at the
+// first blank line, so looking further only makes long documents quadratic.
+const withinParagraph = (start: (source: string) => number | undefined) => (source: string) => {
+  const end = source.indexOf("\n\n")
+  return start(end < 0 ? source : source.slice(0, end + 1))
+}
+
 const markdown = new Marked({ gfm: true, breaks: true, tokenizer: {
   lheading(source) {
     const candidate = this.rules.block.lheading.exec(source)
@@ -69,7 +76,7 @@ const markdown = new Marked({ gfm: true, breaks: true, tokenizer: {
 }, extensions: [
   {
     name: "mathBlock", level: "block",
-    start: displayStart,
+    start: withinParagraph(displayStart),
     tokenizer(source) { return displayMath(source) },
   },
   {
@@ -86,12 +93,12 @@ const markdown = new Marked({ gfm: true, breaks: true, tokenizer: {
     },
   },
   {
-    name: "detailsBlock", level: "block", start: source => source.search(/(?:^|\n) {0,3}<details\b/i),
+    name: "detailsBlock", level: "block", start: withinParagraph(source => source.search(/(?:^|\n) {0,3}<details\b/i)),
     tokenizer(source) { return detailsBlock(source) },
   },
   {
     name: "reviewComment", level: "block",
-    start: source => source.indexOf("::code-comment{"),
+    start: withinParagraph(source => source.indexOf("::code-comment{")),
     tokenizer(source) {
       const match = /^::code-comment\{((?:"(?:\\.|[^"\\])*"|[^"}\n])*)\}[ \t]*(?:\n|$)/.exec(source)
       if (match) return { type: "reviewComment", raw: match[0], attributes: attributes(match[1]!) }

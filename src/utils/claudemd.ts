@@ -30,6 +30,7 @@ import { feature } from 'bun:bundle'
 import ignore from 'ignore'
 import memoize from 'lodash-es/memoize.js'
 import { Lexer } from 'marked'
+import { anchorMarkedBlockRules } from './markedRules.js'
 import {
   basename,
   dirname,
@@ -358,6 +359,7 @@ function parseMemoryFileContent(
   // is required by extract (so ~/path doesn't tokenize as strikethrough) and
   // doesn't affect strip (html blocks are a CommonMark rule).
   const hasComment = withoutFrontmatter.includes('<!--')
+  anchorMarkedBlockRules()
   const tokens =
     hasComment || includeBasePath !== undefined
       ? new Lexer({ gfm: false }).lex(withoutFrontmatter)
