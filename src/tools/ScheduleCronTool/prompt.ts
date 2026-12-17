@@ -7,8 +7,6 @@ import {
   isSafeMode,
 } from '../../utils/envUtils.js'
 
-const KAIROS_CRON_REFRESH_MS = 5 * 60 * 1000
-
 export const DEFAULT_MAX_AGE_DAYS =
   DEFAULT_CRON_JITTER_CONFIG.recurringMaxAgeMs / (24 * 60 * 60 * 1000)
 

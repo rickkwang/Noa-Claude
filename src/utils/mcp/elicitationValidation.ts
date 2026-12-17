@@ -243,16 +243,6 @@ export function validateElicitationInput(
   }
 }
 
-const hasStringFormat = (
-  schema: PrimitiveSchemaDefinition,
-): schema is StringSchema & { format: string } => {
-  return (
-    schema.type === 'string' &&
-    'format' in schema &&
-    typeof schema.format === 'string'
-  )
-}
-
 /**
  * Check if a schema is a date or date-time format that supports NL parsing
  */

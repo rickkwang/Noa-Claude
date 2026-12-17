@@ -119,11 +119,3 @@ export async function isIt2CliAvailable(): Promise<boolean> {
   const result = await execFileNoThrow(IT2_COMMAND, ['session', 'list'])
   return result.code === 0
 }
-
-/**
- * Resets all cached detection results. Used for testing.
- */
-export function resetDetectionCache(): void {
-  isInsideTmuxCached = null
-  isInITerm2Cached = null
-}

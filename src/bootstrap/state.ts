@@ -535,12 +535,6 @@ export function addToTotalDurationState(
   STATE.totalAPIDurationWithoutRetries += durationWithoutRetries
 }
 
-export function resetTotalDurationStateAndCost_FOR_TESTS_ONLY(): void {
-  STATE.totalAPIDuration = 0
-  STATE.totalAPIDurationWithoutRetries = 0
-  STATE.totalCostUSD = 0
-}
-
 export function addToTotalCostState(
   cost: number,
   modelUsage: ModelUsage,
@@ -1111,10 +1105,6 @@ export function getStrictToolResultPairing(): boolean {
   return STATE.strictToolResultPairing
 }
 
-export function setStrictToolResultPairing(value: boolean): void {
-  STATE.strictToolResultPairing = value
-}
-
 // Field name 'userMsgOptIn' avoids excluded-string substrings ('BriefTool',
 // 'SendUserMessage' — case-insensitive). All callers are inside feature()
 // guards so these accessors don't need their own (matches getKairosActive).
@@ -1449,11 +1439,6 @@ export function clearRegisteredPluginHooks(): void {
   STATE.registeredHooks = Object.keys(filtered).length > 0 ? filtered : null
 }
 
-export function resetSdkInitState(): void {
-  STATE.initJsonSchema = null
-  STATE.registeredHooks = null
-}
-
 export function getPlanSlugCache(): Map<string, string> {
   return STATE.planSlugCache
 }
@@ -1510,10 +1495,6 @@ export function addInvokedSkill(
     invokedAt: Date.now(),
     agentId,
   })
-}
-
-export function getInvokedSkills(): Map<string, InvokedSkillInfo> {
-  return STATE.invokedSkills
 }
 
 export function getInvokedSkillsForAgent(

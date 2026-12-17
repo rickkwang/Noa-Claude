@@ -227,15 +227,6 @@ export class DiskTaskOutput {
 
 const outputs = new Map<string, DiskTaskOutput>()
 
-function getOrCreateOutput(taskId: string): DiskTaskOutput {
-  let output = outputs.get(taskId)
-  if (!output) {
-    output = new DiskTaskOutput(taskId)
-    outputs.set(taskId, output)
-  }
-  return output
-}
-
 /**
  * Evict a task's DiskTaskOutput from the in-memory map after flushing.
  * Does not delete the output file on disk — only drops the in-memory handle.

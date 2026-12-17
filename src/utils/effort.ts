@@ -372,29 +372,6 @@ export function getEffortSettingsUpdate(model: string, value: EffortLevel | unde
     { modelSettings: { [key]: { effortLevel: value } } }
 }
 
-/**
- * Decide what effort level (if any) to persist when the user selects a model
- * in ModelPicker. Keeps an explicit prior /effort choice sticky even when it
- * matches the picked model's default, while letting purely-default and
- * session-ephemeral effort (CLI --effort, EffortCallout default) fall through
- * to undefined so it follows future model-default changes.
- *
- * priorPersisted must come from userSettings on disk
- * (getSettingsForSource('userSettings')?.effortLevel), NOT merged settings
- * (project/policy layers would leak into the user's global settings.json)
- * and NOT AppState.effortValue (includes session-scoped sources that
- * deliberately do not write to settings.json).
- */
-export function resolvePickerEffortPersistence(
-  picked: EffortLevel | undefined,
-  modelDefault: EffortLevel,
-  priorPersisted: EffortLevel | undefined,
-  toggledInPicker: boolean,
-): EffortLevel | undefined {
-  const hadExplicit = priorPersisted !== undefined || toggledInPicker
-  return hadExplicit || picked !== modelDefault ? picked : undefined
-}
-
 export function getEffortEnvOverride(): EffortValue | null | undefined {
   const envOverride = process.env.CLAUDE_CODE_EFFORT_LEVEL
   return envOverride?.toLowerCase() === 'unset' ||
@@ -485,10 +462,6 @@ export function getEffortSuffix(
   const resolved = sentEffort ?? resolveAppliedEffort(model, effortValue)
   if (resolved === undefined) return ''
   return ` with ${convertEffortValueToLevel(resolved)} effort`
-}
-
-export function isValidNumericEffort(value: number): boolean {
-  return Number.isInteger(value)
 }
 
 export function convertEffortValueToLevel(value: EffortValue): EffortLevel {

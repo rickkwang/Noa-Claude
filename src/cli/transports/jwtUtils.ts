@@ -44,15 +44,3 @@ export function decodeJwtExpiry(token: string): number | null {
   }
   return null
 }
-
-/** Refresh buffer: request a new token before expiry. */
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000
-
-/** Fallback refresh interval when the new token's expiry is unknown. */
-const FALLBACK_REFRESH_INTERVAL_MS = 30 * 60 * 1000 // 30 minutes
-
-/** Max consecutive failures before giving up on the refresh chain. */
-const MAX_REFRESH_FAILURES = 3
-
-/** Retry delay when getAccessToken returns undefined. */
-const REFRESH_RETRY_DELAY_MS = 60_000

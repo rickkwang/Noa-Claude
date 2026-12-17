@@ -1,20 +1,13 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
-import { readdir, readFile, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
-import { join } from 'path'
 import { TICK_TAG } from '../constants/xml.js'
-import {
-  type LogOption,
-  type SerializedMessage,
-  sortLogs,
-} from '../types/logs.js'
+import { type LogOption } from '../types/logs.js'
 
 import { stripDisplayTags, stripDisplayTagsAllowEmpty } from './displayTags.js'
 import { isEnvTruthy } from './envUtils.js'
 import { toError } from './errors.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
-import { jsonParse } from './slowOperations.js'
 
 /**
  * Gets the display title for a log/session with fallback logic.
@@ -194,81 +187,6 @@ export function logError(error: unknown): void {
 
 export function getInMemoryErrors(): { error: string; timestamp: string }[] {
   return [...inMemoryErrorLog]
-}
-
-/**
- * Internal function to load and process logs from a specified path
- * @param path Directory containing logs
- * @returns Array of logs sorted by date
- * @private
- */
-async function loadLogList(path: string): Promise<LogOption[]> {
-  let files: Awaited<ReturnType<typeof readdir>>
-  try {
-    files = await readdir(path, { withFileTypes: true })
-  } catch {
-    logError(new Error(`No logs found at ${path}`))
-    return []
-  }
-  const logData = await Promise.all(
-    files.map(async (file, i) => {
-      const fullPath = join(path, file.name)
-      const content = await readFile(fullPath, { encoding: 'utf8' })
-      const messages = jsonParse(content) as SerializedMessage[]
-      const firstMessage = messages[0]
-      const lastMessage = messages[messages.length - 1]
-      const firstPrompt =
-        firstMessage?.type === 'user' &&
-        typeof firstMessage?.message?.content === 'string'
-          ? firstMessage?.message?.content
-          : 'No prompt'
-
-      // For new random filenames, we'll get stats from the file itself
-      const fileStats = await stat(fullPath)
-
-      // Check if it's a sidechain by looking at filename
-      const isSidechain = fullPath.includes('sidechain')
-
-      // For new files, use the file modified time as date
-      const date = dateToFilename(fileStats.mtime)
-
-      return {
-        date,
-        fullPath,
-        messages,
-        value: i, // hack: overwritten after sorting, right below this
-        created: parseISOString(firstMessage?.timestamp || date),
-        modified: lastMessage?.timestamp
-          ? parseISOString(lastMessage.timestamp)
-          : parseISOString(date),
-        firstPrompt:
-          firstPrompt.split('\n')[0]?.slice(0, 50) +
-            (firstPrompt.length > 50 ? '…' : '') || 'No prompt',
-        messageCount: messages.length,
-        isSidechain,
-      }
-    }),
-  )
-
-  return sortLogs(logData.filter(_ => _ !== null)).map((_, i) => ({
-    ..._,
-    value: i,
-  }))
-}
-
-function parseISOString(s: string): Date {
-  const b = s.split(/\D+/)
-  return new Date(
-    Date.UTC(
-      parseInt(b[0]!, 10),
-      parseInt(b[1]!, 10) - 1,
-      parseInt(b[2]!, 10),
-      parseInt(b[3]!, 10),
-      parseInt(b[4]!, 10),
-      parseInt(b[5]!, 10),
-      parseInt(b[6]!, 10),
-    ),
-  )
 }
 
 export function logMCPError(serverName: string, error: unknown): void {

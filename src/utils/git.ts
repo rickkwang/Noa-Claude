@@ -1,12 +1,10 @@
 // @ts-nocheck
 
 import { readFileSync, realpathSync, statSync } from 'fs'
-import { open, readFile, stat } from 'fs/promises'
+import { stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
-import { hasBinaryExtension, isBinaryContent } from '../constants/files.js'
 import { getCwd } from './cwd.js'
-import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { execFileNoThrow } from './execFileNoThrow.js'
 import { getFsImplementation } from './fsOperations.js'
@@ -358,154 +356,10 @@ export async function getGitState(): Promise<GitRepoState | null> {
 }
 
 /**
- * Preserved git state for issue submission.
- * Uses remote base (e.g., origin/main) which is rarely force-pushed,
- * unlike local commits that can be GC'd after force push.
- */
-export type PreservedGitState = {
-  /** The SHA of the merge-base with the remote branch */
-  remote_base_sha: string | null
-  /** The remote branch used (e.g., "origin/main") */
-  remote_base: string | null
-  /** Patch from merge-base to current state (includes uncommitted changes) */
-  patch: string
-  /** Untracked files with their contents */
-  untracked_files: Array<{ path: string; content: string }>
-  /** git format-patch output for committed changes between merge-base and HEAD.
-   *  Used to reconstruct the actual commit chain (author, date, message) in
-   *  replay containers. null when there are no commits between merge-base and HEAD. */
-  format_patch: string | null
-  /** The current HEAD SHA (tip of the feature branch) */
-  head_sha: string | null
-  /** The current branch name (e.g., "feat/my-feature") */
-  branch_name: string | null
-}
-
-// Size limits for untracked file capture
-const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024 // 500MB per file
-const MAX_TOTAL_SIZE_BYTES = 5 * 1024 * 1024 * 1024 // 5GB total
-const MAX_FILE_COUNT = 20000
-
-// Initial read buffer for binary detection + content reuse. 64KB covers
-// most source files in a single read; isBinaryContent() internally scans
-// only its first 8KB for the binary heuristic, so the extra bytes are
-// purely for avoiding a second read when the file turns out to be text.
-const SNIFF_BUFFER_SIZE = 64 * 1024
-
-/**
  * Check if we're in a shallow clone by looking for <gitDir>/shallow.
  */
 function isShallowClone(): Promise<boolean> {
   return isShallowCloneFs()
-}
-
-/**
- * Capture untracked files (git diff doesn't include them).
- * Respects size limits and skips binary files.
- */
-async function captureUntrackedFiles(): Promise<
-  Array<{ path: string; content: string }>
-> {
-  const { stdout, code } = await execFileNoThrow(
-    gitExe(),
-    ['ls-files', '--others', '--exclude-standard'],
-    { preserveOutputOnError: false },
-  )
-
-  const trimmed = stdout.trim()
-  if (code !== 0 || !trimmed) {
-    return []
-  }
-
-  const files = trimmed.split('\n').filter(Boolean)
-  const result: Array<{ path: string; content: string }> = []
-  let totalSize = 0
-
-  for (const filePath of files) {
-    if (result.length >= MAX_FILE_COUNT) {
-      logForDebugging(
-        `Untracked file capture: reached max file count (${MAX_FILE_COUNT})`,
-      )
-      break
-    }
-
-    // Skip binary files by extension - zero I/O
-    if (hasBinaryExtension(filePath)) {
-      continue
-    }
-
-    try {
-      const stats = await stat(filePath)
-      const fileSize = stats.size
-
-      // Skip files exceeding per-file limit
-      if (fileSize > MAX_FILE_SIZE_BYTES) {
-        logForDebugging(
-          `Untracked file capture: skipping ${filePath} (exceeds ${MAX_FILE_SIZE_BYTES} bytes)`,
-        )
-        continue
-      }
-
-      if (totalSize + fileSize > MAX_TOTAL_SIZE_BYTES) {
-        logForDebugging(
-          `Untracked file capture: reached total size limit (${MAX_TOTAL_SIZE_BYTES} bytes)`,
-        )
-        break
-      }
-
-      // Empty file - no need to open
-      if (fileSize === 0) {
-        result.push({ path: filePath, content: '' })
-        continue
-      }
-
-      // Binary sniff on up to SNIFF_BUFFER_SIZE bytes. Caps binary-file reads
-      // at SNIFF_BUFFER_SIZE even though MAX_FILE_SIZE_BYTES allows up to 500MB.
-      // If the file fits in the sniff buffer we reuse it as the content; for
-      // larger text files we fall back to readFile with encoding so the runtime
-      // decodes to a string without materializing a full-size Buffer in JS.
-      const sniffSize = Math.min(SNIFF_BUFFER_SIZE, fileSize)
-      const fd = await open(filePath, 'r')
-      try {
-        const sniffBuf = Buffer.alloc(sniffSize)
-        const { bytesRead } = await fd.read(sniffBuf, 0, sniffSize, 0)
-        const sniff = sniffBuf.subarray(0, bytesRead)
-
-        if (isBinaryContent(sniff)) {
-          continue
-        }
-
-        let content: string
-        if (fileSize <= sniffSize) {
-          // Sniff already covers the whole file
-          content = sniff.toString('utf-8')
-        } else {
-          // readFile with encoding decodes to string directly, avoiding a
-          // full-size Buffer living alongside the decoded string. The extra
-          // open/close is cheaper than doubling peak memory for large files.
-          content = await readFile(filePath, 'utf-8')
-        }
-
-        result.push({ path: filePath, content })
-        totalSize += fileSize
-      } finally {
-        await fd.close()
-      }
-    } catch (err) {
-      // Skip files we can't read
-      logForDebugging(`Failed to read untracked file ${filePath}: ${err}`)
-    }
-  }
-
-  return result
-}
-
-function isLocalHost(host: string): boolean {
-  const hostWithoutPort = host.split(':')[0] ?? ''
-  return (
-    hostWithoutPort === 'localhost' ||
-    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostWithoutPort)
-  )
 }
 
 /**

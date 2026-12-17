@@ -181,12 +181,6 @@ function computeHash(data: unknown): number {
   return djb2Hash(str)
 }
 
-/** MCP tool names are user-controlled (server config) and may leak filepaths.
- *  Collapse them to 'mcp'; built-in names are a fixed vocabulary. */
-function sanitizeToolName(name: string): string {
-  return name.startsWith('mcp__') ? 'mcp' : name
-}
-
 function computePerToolHashes(
   strippedTools: ReadonlyArray<unknown>,
   names: string[],

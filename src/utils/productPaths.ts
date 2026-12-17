@@ -137,10 +137,6 @@ export function getProjectScheduledTasksPathCandidates(cwd: string): string[] {
   return getProjectFileCandidates(cwd, PRODUCT_SCHEDULED_TASKS_FILE)
 }
 
-export function getPrimaryProjectScheduledTasksLockPath(cwd: string): string {
-  return getPrimaryProjectFile(cwd, PRODUCT_SCHEDULED_TASKS_LOCK)
-}
-
 export function getProjectScheduledTasksLockCandidates(cwd: string): string[] {
   return getProjectFileCandidates(cwd, PRODUCT_SCHEDULED_TASKS_LOCK)
 }

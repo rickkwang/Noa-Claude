@@ -27,7 +27,6 @@ export const UNKNOWN_OPENAI_COMPAT_CONTEXT_WINDOW = 128_000
 export const COMPACT_MAX_OUTPUT_TOKENS = 20_000
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 32_000
-const MAX_OUTPUT_TOKENS_UPPER_LIMIT = 64_000
 
 // Capped default for slot-reservation optimization. BQ p99 output = 4,911
 // tokens, so 32k/64k defaults over-reserve 8-16× slot capacity. With the cap

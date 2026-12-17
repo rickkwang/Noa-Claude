@@ -32,9 +32,6 @@ export function getBackgroundBlock(): BackgroundBlock | null {
   return null
 }
 
-export const PERSISTENCE_BLOCKED_MESSAGE =
-  'Cannot open agents — session persistence is disabled, so this conversation cannot be backgrounded.'
-
 /**
  * Queued messages live in this process only: moving the session away drops
  * them. Any queued item shown under the prompt counts, not just the editable

@@ -68,12 +68,6 @@ function probeArecord(): Promise<ArecordProbeResult> {
   return arecordProbe
 }
 
-export function _resetArecordProbeForTesting(): void {
-  arecordProbe = null
-}
-
-export function _resetAlsaCardsForTesting(): void {}
-
 type PackageManagerInfo = {
   cmd: string
   args: string[]
@@ -152,10 +146,6 @@ export async function checkVoiceDependencies(): Promise<{
 export type RecordingAvailability = {
   available: boolean
   reason: string | null
-}
-
-export async function requestMicrophonePermission(): Promise<boolean> {
-  return true
 }
 
 export async function checkRecordingAvailability(): Promise<RecordingAvailability> {

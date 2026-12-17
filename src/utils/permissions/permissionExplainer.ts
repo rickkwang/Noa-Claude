@@ -21,10 +21,6 @@ const RISK_LEVEL_NUMERIC: Record<RiskLevel, number> = {
   HIGH: 3,
 }
 
-// Error type codes for analytics
-const ERROR_TYPE_PARSE = 1
-const ERROR_TYPE_NETWORK = 2
-const ERROR_TYPE_UNKNOWN = 3
 
 export type PermissionExplanation = {
   riskLevel: RiskLevel

@@ -5,11 +5,7 @@ import { join } from 'path'
 import { z } from 'zod/v4'
 import { getSessionId } from '../bootstrap/state.js'
 import { logForDebugging } from './debug.js'
-import {
-  getClaudeConfigHomeDir,
-  getTeamsDir,
-  isEnvDefinedFalsy,
-} from './envUtils.js'
+import { getClaudeConfigHomeDir, isEnvDefinedFalsy } from './envUtils.js'
 import { errorMessage, getErrnoCode } from './errors.js'
 import { lazySchema } from './lazySchema.js'
 import * as lockfile from './lockfile.js'
@@ -696,15 +692,6 @@ async function claimTaskWithBusyCheck(
 }
 
 /**
- * Team member info (subset of TeamFile member structure)
- */
-export type TeamMember = {
-  agentId: string
-  name: string
-  agentType?: string
-}
-
-/**
  * Agent status based on task ownership
  */
 export type AgentStatus = {
@@ -713,47 +700,6 @@ export type AgentStatus = {
   agentType?: string
   status: 'idle' | 'busy'
   currentTasks: string[] // task IDs the agent owns
-}
-
-/**
- * Sanitizes a name for use in file paths
- */
-function sanitizeName(name: string): string {
-  return name.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()
-}
-
-/**
- * Reads team members from the team file
- */
-async function readTeamMembers(
-  teamName: string,
-): Promise<{ leadAgentId: string; members: TeamMember[] } | null> {
-  const teamsDir = getTeamsDir()
-  const teamFilePath = join(teamsDir, sanitizeName(teamName), 'config.json')
-  try {
-    const content = await readFile(teamFilePath, 'utf-8')
-    const teamFile = jsonParse(content) as {
-      leadAgentId: string
-      members: TeamMember[]
-    }
-    return {
-      leadAgentId: teamFile.leadAgentId,
-      members: teamFile.members.map(m => ({
-        agentId: m.agentId,
-        name: m.name,
-        agentType: m.agentType,
-      })),
-    }
-  } catch (e) {
-    const code = getErrnoCode(e)
-    if (code === 'ENOENT') {
-      return null
-    }
-    logForDebugging(
-      `[Tasks] Failed to read team file for ${teamName}: ${errorMessage(e)}`,
-    )
-    return null
-  }
 }
 
 /**

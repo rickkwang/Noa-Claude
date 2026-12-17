@@ -1,7 +1,7 @@
 // @ts-nocheck
-import { createHash, randomUUID, type UUID } from 'crypto'
+import { randomUUID, type UUID } from 'crypto'
 import { stat } from 'fs/promises'
-import { isAbsolute, join, relative, sep } from 'path'
+import { join, relative } from 'path'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import type {
   AttributionSnapshotMessage,
@@ -10,12 +10,9 @@ import type {
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { execFileNoThrowWithCwd } from './execFileNoThrow.js'
-import { getFsImplementation } from './fsOperations.js'
 import { isGeneratedFile } from './generatedFiles.js'
-import { getRemoteUrlForDir, resolveGitDir } from './git/gitFilesystem.js'
+import { getRemoteUrlForDir } from './git/gitFilesystem.js'
 import { findGitRoot, gitExe } from './git.js'
-import { logError } from './log.js'
-import { getCanonicalName, type ModelName } from './model/model.js'
 import { sequential } from './sequential.js'
 
 /**
@@ -183,16 +180,6 @@ export const detectRepoVisibility = sequential(
 )
 
 /**
- * Compatibility shim: legacy callers checking repo class.
- */
-export function getRepoClassCached(): 'internal' | 'external' | 'none' | null {
-  const cached = getRepoVisibilityCached()
-  if (cached === null) return null
-  if (cached === 'none') return 'none'
-  return 'external'
-}
-
-/**
  * Compatibility shim: Noa has no hardcoded internal model repo allowlist.
  */
 export function isInternalModelRepoCached(): boolean {
@@ -202,24 +189,6 @@ export function isInternalModelRepoCached(): boolean {
 export async function isInternalModelRepo(): Promise<boolean> {
   await detectRepoVisibility()
   return false
-}
-
-/**
- * Sanitize a surface key to use public model names.
- * Converts internal model variants to their public equivalents.
- */
-export function sanitizeSurfaceKey(surfaceKey: string): string {
-  // Split surface key into surface and model parts (e.g., "cli/opus-4-5-fast" -> ["cli", "opus-4-5-fast"])
-  const slashIndex = surfaceKey.lastIndexOf('/')
-  if (slashIndex === -1) {
-    return surfaceKey
-  }
-
-  const surface = surfaceKey.slice(0, slashIndex)
-  const model = surfaceKey.slice(slashIndex + 1)
-  const sanitizedModel = sanitizeModelName(model)
-
-  return `${surface}/${sanitizedModel}`
 }
 
 // @[MODEL LAUNCH]: Add a mapping for the new model ID so git commit trailers show the public name.
@@ -317,76 +286,6 @@ export function getClientSurface(): string {
 }
 
 /**
- * Build a surface key that includes the model name.
- * Format: "surface/model" (e.g., "cli/claude-sonnet")
- */
-export function buildSurfaceKey(surface: string, model: ModelName): string {
-  return `${surface}/${getCanonicalName(model)}`
-}
-
-/**
- * Compute SHA-256 hash of content.
- */
-export function computeContentHash(content: string): string {
-  return createHash('sha256').update(content).digest('hex')
-}
-
-/**
- * Normalize file path to relative path from cwd for consistent tracking.
- * Resolves symlinks to handle /tmp vs /private/tmp on macOS.
- */
-export function normalizeFilePath(filePath: string): string {
-  const fs = getFsImplementation()
-  const cwd = getAttributionRepoRoot()
-
-  if (!isAbsolute(filePath)) {
-    return filePath
-  }
-
-  // Resolve symlinks in both paths for consistent comparison
-  // (e.g., /tmp -> /private/tmp on macOS)
-  let resolvedPath = filePath
-  let resolvedCwd = cwd
-
-  try {
-    resolvedPath = fs.realpathSync(filePath)
-  } catch {
-    // File may not exist yet, use original path
-  }
-
-  try {
-    resolvedCwd = fs.realpathSync(cwd)
-  } catch {
-    // Keep original cwd
-  }
-
-  if (
-    resolvedPath.startsWith(resolvedCwd + sep) ||
-    resolvedPath === resolvedCwd
-  ) {
-    // Normalize to forward slashes so keys match git diff output on Windows
-    return relative(resolvedCwd, resolvedPath).replaceAll(sep, '/')
-  }
-
-  // Fallback: try original comparison
-  if (filePath.startsWith(cwd + sep) || filePath === cwd) {
-    return relative(cwd, filePath).replaceAll(sep, '/')
-  }
-
-  return filePath
-}
-
-/**
- * Expand a relative path to absolute path.
- */
-export function expandFilePath(filePath: string): string {
-  if (isAbsolute(filePath)) {
-    return filePath
-  }
-  return join(getAttributionRepoRoot(), filePath)
-}
-
-/**
  * Create an empty attribution state for a new session.
  */
 export function createEmptyAttributionState(): AttributionState {
@@ -404,228 +303,7 @@ export function createEmptyAttributionState(): AttributionState {
   }
 }
 
-/**
- * Compute the character contribution for a file modification.
- * Returns the FileAttributionState to store, or null if tracking failed.
- */
-function computeFileModificationState(
-  existingFileStates: Map<string, FileAttributionState>,
-  filePath: string,
-  oldContent: string,
-  newContent: string,
-  mtime: number,
-): FileAttributionState | null {
-  const normalizedPath = normalizeFilePath(filePath)
-
-  try {
-    // Calculate Claude's character contribution
-    let claudeContribution: number
-
-    if (oldContent === '' || newContent === '') {
-      // New file or full deletion - contribution is the content length
-      claudeContribution =
-        oldContent === '' ? newContent.length : oldContent.length
-    } else {
-      // Find actual changed region via common prefix/suffix matching.
-      // This correctly handles same-length replacements (e.g., "Esc" → "esc")
-      // where Math.abs(newLen - oldLen) would be 0.
-      const minLen = Math.min(oldContent.length, newContent.length)
-      let prefixEnd = 0
-      while (
-        prefixEnd < minLen &&
-        oldContent[prefixEnd] === newContent[prefixEnd]
-      ) {
-        prefixEnd++
-      }
-      let suffixLen = 0
-      while (
-        suffixLen < minLen - prefixEnd &&
-        oldContent[oldContent.length - 1 - suffixLen] ===
-          newContent[newContent.length - 1 - suffixLen]
-      ) {
-        suffixLen++
-      }
-      const oldChangedLen = oldContent.length - prefixEnd - suffixLen
-      const newChangedLen = newContent.length - prefixEnd - suffixLen
-      claudeContribution = Math.max(oldChangedLen, newChangedLen)
-    }
-
-    // Get current file state if it exists
-    const existingState = existingFileStates.get(normalizedPath)
-    const existingContribution = existingState?.claudeContribution ?? 0
-
-    return {
-      contentHash: computeContentHash(newContent),
-      claudeContribution: existingContribution + claudeContribution,
-      mtime,
-    }
-  } catch (error) {
-    logError(error as Error)
-    return null
-  }
-}
-
-/**
- * Get a file's modification time (mtimeMs), falling back to Date.now() if
- * the file doesn't exist. This is async so it can be precomputed before
- * entering a sync setAppState callback.
- */
-export async function getFileMtime(filePath: string): Promise<number> {
-  const normalizedPath = normalizeFilePath(filePath)
-  const absPath = expandFilePath(normalizedPath)
-  try {
-    const stats = await stat(absPath)
-    return stats.mtimeMs
-  } catch {
-    return Date.now()
-  }
-}
-
-/**
- * Track a file modification by Claude.
- * Called after Edit/Write tool completes.
- */
-export function trackFileModification(
-  state: AttributionState,
-  filePath: string,
-  oldContent: string,
-  newContent: string,
-  _userModified: boolean,
-  mtime: number = Date.now(),
-): AttributionState {
-  const normalizedPath = normalizeFilePath(filePath)
-  const newFileState = computeFileModificationState(
-    state.fileStates,
-    filePath,
-    oldContent,
-    newContent,
-    mtime,
-  )
-  if (!newFileState) {
-    return state
-  }
-
-  const newFileStates = new Map(state.fileStates)
-  newFileStates.set(normalizedPath, newFileState)
-
-  logForDebugging(
-    `Attribution: Tracked ${newFileState.claudeContribution} chars for ${normalizedPath}`,
-  )
-
-  return {
-    ...state,
-    fileStates: newFileStates,
-  }
-}
-
-/**
- * Track a file creation by Claude (e.g., via bash command).
- * Used when Claude creates a new file through a non-tracked mechanism.
- */
-export function trackFileCreation(
-  state: AttributionState,
-  filePath: string,
-  content: string,
-  mtime: number = Date.now(),
-): AttributionState {
-  // A creation is simply a modification from empty to the new content
-  return trackFileModification(state, filePath, '', content, false, mtime)
-}
-
-/**
- * Track a file deletion by Claude (e.g., via bash rm command).
- * Used when Claude deletes a file through a non-tracked mechanism.
- */
-export function trackFileDeletion(
-  state: AttributionState,
-  filePath: string,
-  oldContent: string,
-): AttributionState {
-  const normalizedPath = normalizeFilePath(filePath)
-  const existingState = state.fileStates.get(normalizedPath)
-  const existingContribution = existingState?.claudeContribution ?? 0
-  const deletedChars = oldContent.length
-
-  const newFileState: FileAttributionState = {
-    contentHash: '', // Empty hash for deleted files
-    claudeContribution: existingContribution + deletedChars,
-    mtime: Date.now(),
-  }
-
-  const newFileStates = new Map(state.fileStates)
-  newFileStates.set(normalizedPath, newFileState)
-
-  logForDebugging(
-    `Attribution: Tracked deletion of ${normalizedPath} (${deletedChars} chars removed, total contribution: ${newFileState.claudeContribution})`,
-  )
-
-  return {
-    ...state,
-    fileStates: newFileStates,
-  }
-}
-
 // --
-
-/**
- * Track multiple file changes in bulk, mutating a single Map copy.
- * This avoids the O(n²) cost of copying the Map per file when processing
- * large git diffs (e.g., jj operations that touch hundreds of thousands of files).
- */
-export function trackBulkFileChanges(
-  state: AttributionState,
-  changes: ReadonlyArray<{
-    path: string
-    type: 'modified' | 'created' | 'deleted'
-    oldContent: string
-    newContent: string
-    mtime?: number
-  }>,
-): AttributionState {
-  // Create ONE copy of the Map, then mutate it for each file
-  const newFileStates = new Map(state.fileStates)
-
-  for (const change of changes) {
-    const mtime = change.mtime ?? Date.now()
-    if (change.type === 'deleted') {
-      const normalizedPath = normalizeFilePath(change.path)
-      const existingState = newFileStates.get(normalizedPath)
-      const existingContribution = existingState?.claudeContribution ?? 0
-      const deletedChars = change.oldContent.length
-
-      newFileStates.set(normalizedPath, {
-        contentHash: '',
-        claudeContribution: existingContribution + deletedChars,
-        mtime,
-      })
-
-      logForDebugging(
-        `Attribution: Tracked deletion of ${normalizedPath} (${deletedChars} chars removed, total contribution: ${existingContribution + deletedChars})`,
-      )
-    } else {
-      const newFileState = computeFileModificationState(
-        newFileStates,
-        change.path,
-        change.oldContent,
-        change.newContent,
-        mtime,
-      )
-      if (newFileState) {
-        const normalizedPath = normalizeFilePath(change.path)
-        newFileStates.set(normalizedPath, newFileState)
-
-        logForDebugging(
-          `Attribution: Tracked ${newFileState.claudeContribution} chars for ${normalizedPath}`,
-        )
-      }
-    }
-  }
-
-  return {
-    ...state,
-    fileStates: newFileStates,
-  }
-}
 
 /**
  * Calculate final attribution for staged files.
@@ -897,60 +575,8 @@ export async function isFileDeleted(filePath: string): Promise<boolean> {
   return false
 }
 
-/**
- * Get staged files from git.
- */
-export async function getStagedFiles(): Promise<string[]> {
-  const cwd = getAttributionRepoRoot()
-
-  try {
-    const result = await execFileNoThrowWithCwd(
-      gitExe(),
-      ['diff', '--cached', '--name-only'],
-      { cwd, timeout: 5000 },
-    )
-
-    if (result.code === 0 && result.stdout) {
-      return result.stdout.split('\n').filter(Boolean)
-    }
-  } catch (error) {
-    logError(error as Error)
-  }
-
-  return []
-}
-
 // formatAttributionTrailer moved to attributionTrailer.ts for tree-shaking
 // (contains excluded strings that should not be in external builds)
-
-/**
- * Check if we're in a transient git state (rebase, merge, cherry-pick).
- */
-export async function isGitTransientState(): Promise<boolean> {
-  const gitDir = await resolveGitDir(getAttributionRepoRoot())
-  if (!gitDir) return false
-
-  const indicators = [
-    'rebase-merge',
-    'rebase-apply',
-    'MERGE_HEAD',
-    'CHERRY_PICK_HEAD',
-    'BISECT_LOG',
-  ]
-
-  const results = await Promise.all(
-    indicators.map(async indicator => {
-      try {
-        await stat(join(gitDir, indicator))
-        return true
-      } catch {
-        return false
-      }
-    }),
-  )
-
-  return results.some(exists => exists)
-}
 
 /**
  * Convert attribution state to snapshot message for persistence.

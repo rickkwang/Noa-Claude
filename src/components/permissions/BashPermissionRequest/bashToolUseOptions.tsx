@@ -10,15 +10,6 @@ import { generateShellSuggestionsLabel } from '../shellPermissionHelpers.js';
 export type BashToolUseOption = 'yes' | 'yes-apply-suggestions' | 'yes-prefix-edited' | 'yes-classifier-reviewed' | 'yes-switch-auto' | 'no';
 
 /**
- * Check if a description already exists in the allow list.
- * Compares lowercase and trailing-whitespace-trimmed versions.
- */
-function descriptionAlreadyExists(description: string, existingDescriptions: string[]): boolean {
-  const normalized = description.toLowerCase().trimEnd();
-  return existingDescriptions.some(existing => existing.toLowerCase().trimEnd() === normalized);
-}
-
-/**
  * Strip output redirections so filenames don't show as commands in the label.
  */
 function stripBashRedirections(command: string): string {

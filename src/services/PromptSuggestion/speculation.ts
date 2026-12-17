@@ -141,37 +141,6 @@ function countToolsInMessages(messages: Message[]): number {
   return count(blocks, b => b.type === 'tool_result' && !b.is_error)
 }
 
-function getBoundaryTool(
-  boundary: CompletionBoundary | null,
-): string | undefined {
-  if (!boundary) return undefined
-  switch (boundary.type) {
-    case 'bash':
-      return 'Bash'
-    case 'edit':
-    case 'denied_tool':
-      return boundary.toolName
-    case 'complete':
-      return undefined
-  }
-}
-
-function getBoundaryDetail(
-  boundary: CompletionBoundary | null,
-): string | undefined {
-  if (!boundary) return undefined
-  switch (boundary.type) {
-    case 'bash':
-      return boundary.command.slice(0, 200)
-    case 'edit':
-      return boundary.filePath
-    case 'denied_tool':
-      return boundary.detail
-    case 'complete':
-      return undefined
-  }
-}
-
 function isUserMessageWithArrayContent(
   m: Message,
 ): m is Message & { message: { content: unknown[] } } {

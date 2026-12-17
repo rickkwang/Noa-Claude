@@ -61,7 +61,6 @@ import type {
   UserMessage,
 } from '../types/message.js'
 import type { QueueOperationMessage } from '../types/messageQueueTypes.js'
-import { uniq } from './array.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { updateSessionName } from './concurrentSessions.js'
 import { getCwd } from './cwd.js'
@@ -259,10 +258,6 @@ export function getTranscriptPathForSession(sessionId: string): string {
   return join(projectDir, `${sessionId}.jsonl`)
 }
 
-// 50 MB — session JSONL can grow to multiple GB (inc-3930). Callers that
-// read the raw transcript must bail out above this threshold to avoid OOM.
-export const MAX_TRANSCRIPT_READ_BYTES = 50 * 1024 * 1024
-
 // In-memory map of agentId → subdirectory for grouping related subagent
 // transcripts (e.g. workflow runs write to subagents/workflows/<runId>/).
 // Populated before the agent runs; consulted by getAgentTranscriptPath.
@@ -385,48 +380,6 @@ function getRemoteAgentsDir(): string {
   // dir (containing the .jsonl), not the session dir, so sessionId is joined.
   const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
   return join(projectDir, getSessionId(), 'remote-agents')
-}
-
-function getRemoteAgentMetadataPath(taskId: string): string {
-  return join(getRemoteAgentsDir(), `remote-agent-${taskId}.meta.json`)
-}
-
-/**
- * Persist metadata for a remote-agent task so it can be restored on session
- * resume. Per-task sidecar file (sibling dir to subagents/) survives
- * hydrateSessionFromRemote's .jsonl wipe; status is always fetched fresh
- * from CCR on restore — only identity is persisted locally.
- */
-export async function writeRemoteAgentMetadata(
-  taskId: string,
-  metadata: RemoteAgentMetadata,
-): Promise<void> {
-  const path = getRemoteAgentMetadataPath(taskId)
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, JSON.stringify(metadata))
-}
-
-export async function readRemoteAgentMetadata(
-  taskId: string,
-): Promise<RemoteAgentMetadata | null> {
-  const path = getRemoteAgentMetadataPath(taskId)
-  try {
-    const raw = await readFile(path, 'utf-8')
-    return JSON.parse(raw) as RemoteAgentMetadata
-  } catch (e) {
-    if (isFsInaccessible(e)) return null
-    throw e
-  }
-}
-
-export async function deleteRemoteAgentMetadata(taskId: string): Promise<void> {
-  const path = getRemoteAgentMetadataPath(taskId)
-  try {
-    await unlink(path)
-  } catch (e) {
-    if (isFsInaccessible(e)) return
-    throw e
-  }
 }
 
 /**
@@ -621,14 +574,6 @@ export async function relocateSessionTranscript(): Promise<void> {
 }
 
 /**
- * Reset the Project singleton's flush state for testing.
- * This ensures tests don't interfere with each other via shared counter state.
- */
-export function resetProjectFlushStateForTesting(): void {
-  project?._resetFlushState()
-}
-
-/**
  * Reset the entire Project singleton for testing.
  * This ensures tests with different CLAUDE_CONFIG_DIR values
  * don't share stale sessionFile paths.
@@ -676,14 +621,6 @@ export function setInternalEventReader(
 ): void {
   getProject().setInternalEventReader(reader)
   getProject().setInternalSubagentEventReader(subagentReader)
-}
-
-/**
- * Set the remote ingress URL on the current Project for testing.
- * This simulates what hydrateRemoteSession does in production.
- */
-export function setRemoteIngressUrlForTesting(url: string): void {
-  getProject().setRemoteIngressUrl(url)
 }
 
 const REMOTE_FLUSH_INTERVAL_MS = 10
@@ -2028,53 +1965,6 @@ export function adoptResumedSessionFile(): void {
   project.reAppendSessionMetadata(true)
 }
 
-/**
- * Append a context-collapse commit entry to the transcript. One entry per
- * commit, in commit order. On resume these are collected into an ordered
- * array and handed to restoreFromEntries() which rebuilds the commit log.
- */
-export async function recordContextCollapseCommit(commit: {
-  collapseId: string
-  summaryUuid: string
-  summaryContent: string
-  summary: string
-  firstArchivedUuid: string
-  lastArchivedUuid: string
-}): Promise<void> {
-  const sessionId = getSessionId() as UUID
-  if (!sessionId) return
-  await getProject().appendEntry({
-    type: 'marble-origami-commit',
-    sessionId,
-    ...commit,
-  })
-}
-
-/**
- * Snapshot the staged queue + spawn state. Written after each ctx-agent
- * spawn resolves (when staged contents may have changed). Last-wins on
- * restore — the loader keeps only the most recent snapshot entry.
- */
-export async function recordContextCollapseSnapshot(snapshot: {
-  staged: Array<{
-    startUuid: string
-    endUuid: string
-    summary: string
-    risk: number
-    stagedAt: number
-  }>
-  armed: boolean
-  lastSpawnTokens: number
-}): Promise<void> {
-  const sessionId = getSessionId() as UUID
-  if (!sessionId) return
-  await getProject().appendEntry({
-    type: 'marble-origami-snapshot',
-    sessionId,
-    ...snapshot,
-  })
-}
-
 export async function flushSessionStorage(): Promise<void> {
   await getProject().flush()
 }
@@ -3320,21 +3210,6 @@ export function saveAiGeneratedTitle(sessionId: UUID, aiTitle: string): void {
     type: 'ai-title',
     aiTitle,
     sessionId,
-  })
-}
-
-/**
- * Append a periodic task summary for `claude ps`. Unlike ai-title this is
- * not re-appended by reAppendSessionMetadata — it's a rolling snapshot of
- * what the agent is doing *now*, so staleness is fine; ps reads the most
- * recent one from the tail.
- */
-export function saveTaskSummary(sessionId: UUID, summary: string): void {
-  appendEntryToFile(getTranscriptPathForSession(sessionId), {
-    type: 'task-summary',
-    summary,
-    sessionId,
-    timestamp: new Date().toISOString(),
   })
 }
 
@@ -5057,117 +4932,6 @@ export async function getAgentTranscript(agentId: AgentId): Promise<{
   }
 }
 
-/**
- * Extract agent IDs from progress messages in the conversation.
- * Agent/skill progress messages have type 'progress' with data.type
- * 'agent_progress' or 'skill_progress' and data.agentId.
- * This captures sync agents that emit progress messages during execution.
- */
-export function extractAgentIdsFromMessages(messages: Message[]): string[] {
-  const agentIds: string[] = []
-
-  for (const message of messages) {
-    if (
-      message.type === 'progress' &&
-      message.data &&
-      typeof message.data === 'object' &&
-      'type' in message.data &&
-      (message.data.type === 'agent_progress' ||
-        message.data.type === 'skill_progress') &&
-      'agentId' in message.data &&
-      typeof message.data.agentId === 'string'
-    ) {
-      agentIds.push(message.data.agentId)
-    }
-  }
-
-  return uniq(agentIds)
-}
-
-/**
- * Extract teammate transcripts directly from AppState tasks.
- * In-process teammates store their messages in task.messages,
- * which is more reliable than loading from disk since each teammate turn
- * uses a random agentId for transcript storage.
- */
-export function extractTeammateTranscriptsFromTasks(tasks: {
-  [taskId: string]: {
-    type: string
-    identity?: { agentId: string }
-    messages?: Message[]
-  }
-}): { [agentId: string]: Message[] } {
-  const transcripts: { [agentId: string]: Message[] } = {}
-
-  for (const task of Object.values(tasks)) {
-    if (
-      task.type === 'in_process_teammate' &&
-      task.identity?.agentId &&
-      task.messages &&
-      task.messages.length > 0
-    ) {
-      transcripts[task.identity.agentId] = task.messages
-    }
-  }
-
-  return transcripts
-}
-
-/**
- * Load subagent transcripts for the given agent IDs
- */
-export async function loadSubagentTranscripts(
-  agentIds: string[],
-): Promise<{ [agentId: string]: Message[] }> {
-  const results = await Promise.all(
-    agentIds.map(async agentId => {
-      try {
-        const result = await getAgentTranscript(asAgentId(agentId))
-        if (result && result.messages.length > 0) {
-          return { agentId, transcript: result.messages }
-        }
-        return null
-      } catch {
-        // Skip if transcript can't be loaded
-        return null
-      }
-    }),
-  )
-
-  const transcripts: { [agentId: string]: Message[] } = {}
-  for (const result of results) {
-    if (result) {
-      transcripts[result.agentId] = result.transcript
-    }
-  }
-  return transcripts
-}
-
-// Globs the session's subagents dir directly — unlike AppState.tasks, this survives task eviction.
-export async function loadAllSubagentTranscriptsFromDisk(): Promise<{
-  [agentId: string]: Message[]
-}> {
-  const subagentsDir = join(
-    getSessionProjectDir() ?? getProjectDir(getOriginalCwd()),
-    getSessionId(),
-    'subagents',
-  )
-  let entries: Dirent[]
-  try {
-    entries = await readdir(subagentsDir, { withFileTypes: true })
-  } catch {
-    return {}
-  }
-  // Filename format is the inverse of getAgentTranscriptPath() — keep in sync.
-  const agentIds = entries
-    .filter(
-      d =>
-        d.isFile() && d.name.startsWith('agent-') && d.name.endsWith('.jsonl'),
-    )
-    .map(d => d.name.slice('agent-'.length, -'.jsonl'.length))
-  return loadSubagentTranscripts(agentIds)
-}
-
 // Exported so useLogMessages can sync-compute the last loggable uuid
 // without awaiting recordTranscript's return value (race-free hint tracking).
 export function isLoggableMessage(m: Message): boolean {
@@ -5300,16 +5064,6 @@ export function cleanMessagesForLogging(
         collectReplIds(allMessages),
       )
     : filtered
-}
-
-/**
- * Gets a log by its index
- * @param index Index in the sorted list of logs (0-based)
- * @returns Log data or null if not found
- */
-export async function getLogByIndex(index: number): Promise<LogOption | null> {
-  const logs = await loadMessageLogs()
-  return logs[index] || null
 }
 
 /**
