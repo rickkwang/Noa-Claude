@@ -100,12 +100,15 @@
       ],
       "sign": "./scripts/sign-mac.cjs",
       "identity": "-",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
       "extendInfo": {
         "NSCalendarsFullAccessUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",
         "NSCalendarsUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",
         "NSRemindersFullAccessUsageDescription": "Noa Agent uses Reminders access to view and manage your reminders without launching the Reminders app.",
         "NSRemindersUsageDescription": "Noa Agent uses Reminders access to view and manage your reminders without launching the Reminders app.",
-        "NSContactsUsageDescription": "Noa Agent uses Contacts access to search your contacts without launching the Contacts app."
+        "NSContactsUsageDescription": "Noa Agent uses Contacts access to search your contacts without launching the Contacts app.",
+        "NSAppleEventsUsageDescription": "Noa Agent uses Automation access to interact with Apple Notes, Mail, and Messages when you enable those connectors."
       }
     },
     "artifactName": "Noa-Agent-${version}-${arch}.${ext}",

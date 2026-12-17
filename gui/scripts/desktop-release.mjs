@@ -62,6 +62,18 @@ export function verifyReleaseBundle(app, profile) {
     assert.ok(Number(deployment) <= Number(profile.minimum), `${name} needs macOS ${deployment}; ${profile.tag} accepts ${profile.minimum}`)
   }
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' })
+  // Hardened runtime silently blocks TCC prompts when the matching resource-access entitlements are missing.
+  const requiredEntitlements = [
+    'com.apple.security.personal-information.calendars',
+    'com.apple.security.personal-information.addressbook',
+    'com.apple.security.automation.apple-events',
+  ]
+  for (const target of [app, join(resources, 'mac-helper/noa-mac-helper')]) {
+    const xml = execFileSync('/usr/bin/codesign', ['-d', '--entitlements', ':-', target], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    for (const key of requiredEntitlements) {
+      assert.ok(xml.includes(`<key>${key}</key>`), `Missing entitlement ${key} in ${target}`)
+    }
+  }
   console.log(`Verified ${profile.tag}: macOS ${minimum}, Electron ${frameworkVersion}`)
 }
 
