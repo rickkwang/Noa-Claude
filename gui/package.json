@@ -99,6 +99,7 @@
         "dir"
       ],
       "sign": "./scripts/sign-mac.cjs",
+      "identity": "-",
       "extendInfo": {
         "NSCalendarsFullAccessUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",
         "NSCalendarsUsageDescription": "Noa Agent uses Calendar access to view and manage your schedule without launching the Calendar app.",

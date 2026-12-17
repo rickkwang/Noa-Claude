@@ -61,6 +61,7 @@ export function verifyReleaseBundle(app, profile) {
     assert.ok(deployment, `Missing arm64 deployment target in ${name}`)
     assert.ok(Number(deployment) <= Number(profile.minimum), `${name} needs macOS ${deployment}; ${profile.tag} accepts ${profile.minimum}`)
   }
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { stdio: 'pipe' })
   console.log(`Verified ${profile.tag}: macOS ${minimum}, Electron ${frameworkVersion}`)
 }
 
