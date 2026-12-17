@@ -1,5 +1,24 @@
 # Release Notes
 
+## 1.33.0
+
+### CLI (v1.33.0)
+
+- Cross-session messaging: live sessions on the same machine can discover each other via `ListAgents` and exchange messages with `SendMessage` (including `notify_when_idle` subscriptions). Inbound peer messages honor the strictest `crossSessionInbound` policy across settings sources, hold cross-permission or `hold`-policy messages for confirmation with a 5-minute expiry, bound inbox queues, and stop automated send loops.
+- Providers and SDKs: cached the system prompt on the ChatGPT Responses route by sending it as a leading `developer` item, sent `ANTHROPIC_API_KEY` as `X-Api-Key` to custom `ANTHROPIC_BASE_URL` gateways, shared one `@anthropic-ai/sdk` copy so Bedrock retries 529s and refreshes 403 credentials, and aligned Azure deployments, Kimi per-account context limits, Gemini/DeepSeek message metadata, and updated Anthropic, MCP, and Axios dependencies.
+- TUI performance and scrolling: clipped visible rows first while preserving selection boundaries and tab alignment, stabilized streaming Markdown line endings, avoided flashing loading placeholders on tab switches, and fixed fullscreen scroll viewport visibility and cursor parking.
+- Safety: sandboxed Bash commands now ask before removing the workspace instead of bypassing the dangerous-removal check.
+
+### Desktop app (gui-macos13-v1.33.0)
+
+- **Slash commands and cards:** `/status`, `/usage` (`/cost`), `/context`, and `/stats` render bordered in-transcript cards with fresh context measurements. Added composer pickers for `/theme`, `/output-style`, `/advisor`, `/rewind`, and `/memory`, direct `/rename`, `/copy`, `/diff`, `/mcp`, `/hooks`, and `/plugin` actions, auto-clearing confirmation notices for model, effort, and permission changes, and a compact context-usage meter with a breakdown and plan-limits popover.
+- **Error cards and recovery:** turn and session failures render as structured error cards with a headline, next step, copyable details, and one-click Retry (including restarting Noa and resending after a disconnect), folding to a single line as the conversation continues. Raised replay buffer limits, flushed replays in hidden windows, and closed idle CLIs cleanly so memory saves finish.
+- **Scrolling and visuals:** steadied transcript scrolls and rail jumps around inline visuals so user gestures win over smooth glides, kept the translucent sidebar free of `backdrop-filter` artifacts, preserved file-drop prompt legibility, and updated the macOS app icon.
+- **Library, settings, and layout:** added a local Library view and refined the sidebar, right-panel tab width stability, unified popup styles, transcript quotes, titlebar/sidebar icon alignment, and Settings organization, search, and reset.
+- **Personal mode:** stripped coding tools and git instructions from Personal sessions, required structured choices for decision briefings, restored safe/reversible limits on unprompted file edits, preserved reply order, respected background connector read permissions, clarified quiet Briefings states, and refined chat formatting guidance.
+- **macOS updates (macOS 13+):** made in-app updates recoverable with atomic swap and readiness-gated rollback, bundled a self-contained ripgrep, and moved desktop releases to Electron 45 under the `gui-macos13-v*` tag prefix (existing `gui-v1.32.0` installs on macOS 13+ install the new DMG once to join the new update channel).
+- Includes the CLI runtime of 1.33.0. The desktop app and `noa update` still update separately.
+
 ## 1.32.0
 
 ### CLI (v1.32.0)
