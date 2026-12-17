@@ -1,10 +1,11 @@
 // The files the agent profile edits: the user's global instructions, the project's memory index and the files beside it.
-import { createHash, randomUUID } from "node:crypto"
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
 import { canonicalCwd, configHome } from "./sessions"
+import { writeFileAtomic } from "./safeWrite"
 import { ensurePersonalWorkspace, isPersonalCwd, personalIdentityPath, personalMemoryDir, personalSoulPath, personalUserPath } from "./personal"
 
 const MAX_BYTES = 1_000_000
@@ -120,19 +121,10 @@ function save(path: string, content: string, revision: string) {
   if (Buffer.byteLength(content) > MAX_BYTES) throw new Error("The content is too large to save here.")
   if (!current.info) {
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, content)
+    writeFileSync(path, content, { flag: "wx" })
     return
   }
-  // Written beside the real file and renamed over it, so a symlinked file stays a link.
-  const target = realpathSync(path)
-  const temporary = `${target}.${randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, content, { flag: "wx" })
-    chmodSync(temporary, current.info.mode)
-    renameSync(temporary, target)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
+  writeFileAtomic(path, content)
 }
 
 // Lines that contain the query in the memory index and its notes, case-insensitively.

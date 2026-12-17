@@ -65,6 +65,7 @@ import { uniq } from './array.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { updateSessionName } from './concurrentSessions.js'
 import { getCwd } from './cwd.js'
+import { jsonlAppendPrefix } from './jsonlTail.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getErrnoCode } from './errors.js'
@@ -126,20 +127,7 @@ const knownNewlineTerminatedPaths = new Set<string>()
 /** Separate a crash-truncated record from the next append without discarding it. */
 function transcriptAppendPrefix(filePath: string): string {
   if (knownNewlineTerminatedPaths.has(filePath)) return ''
-  let fd: number | undefined
-  try {
-    fd = openSync(filePath, 'r')
-    const { size } = fstatSync(fd)
-    if (size === 0) return ''
-    const last = Buffer.allocUnsafe(1)
-    if (readSync(fd, last, 0, 1, size - 1) !== 1) throw new Error('Could not read transcript tail')
-    return last[0] === 0x0a ? '' : '\n'
-  } catch (error) {
-    if (getErrnoCode(error) === 'ENOENT') return ''
-    throw error
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
+  return jsonlAppendPrefix(filePath)
 }
 
 type Transcript = (

@@ -1,7 +1,9 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { jsonlAppendPrefix } from "../../src/utils/jsonlTail"
+import { replaceUserFile } from "./safeWrite"
 import { homedir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
@@ -1846,11 +1848,12 @@ export function obsidianWrite(vaultPath: string, args: Record<string, unknown>) 
   }
   mkdirSync(dirname(full), { recursive: true })
   if (mode === "append" && exists) {
-    const existing = readFileSync(full, "utf8")
-    const separator = existing.endsWith("\n") || !existing ? "" : "\n"
-    writeFileSync(full, `${existing}${separator}${content}`)
+    // Only the new text is written, so the note's own bytes are never at risk.
+    appendFileSync(full, `${jsonlAppendPrefix(full)}${content}`)
+  } else if (exists) {
+    replaceUserFile(full, content)
   } else {
-    writeFileSync(full, content, { flag: exists ? "w" : "wx" })
+    writeFileSync(full, content, { flag: "wx" })
   }
   return { ok: true, path: relative(vaultReal, full), mode }
 }

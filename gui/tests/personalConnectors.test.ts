@@ -134,6 +134,24 @@ describe("personalConnectors & personalMac", () => {
     const read = obsidianRead(vault, { path: "Daily/2026-11-29.md" })
     expect(read.content).toBe("# Today\nHello\nMore notes")
 
+    // Overwriting swaps the file, which must not reset the creation date or drop Finder tags.
+    if (process.platform === "darwin") {
+      const note = join(vault, "tagged.md"), created = new Date("2020-01-02T10:00:00Z")
+      writeFileSync(note, "old")
+      utimesSync(note, created, created)
+      Bun.spawnSync(["/usr/bin/xattr", "-w", "com.example.tag", "kept", note])
+      obsidianWrite(vault, { path: "tagged.md", content: "new", mode: "overwrite" })
+      expect(readFileSync(note, "utf8")).toBe("new")
+      expect(statSync(note).birthtime).toEqual(created)
+      expect(statSync(note).mtimeMs).toBeGreaterThan(created.getTime())
+      expect(Bun.spawnSync(["/usr/bin/xattr", "-p", "com.example.tag", note]).stdout.toString().trim()).toBe("kept")
+    }
+
+    // Appending must not rewrite bytes the bridge cannot decode, such as a Latin-1 note.
+    writeFileSync(join(vault, "latin.md"), Buffer.from([0x63, 0x61, 0x66, 0xe9]))
+    obsidianWrite(vault, { path: "latin.md", content: "new", mode: "append" })
+    expect(readFileSync(join(vault, "latin.md")).toString("hex")).toBe("636166e90a6e6577")
+
     const search = obsidianSearch(vault, { query: "More notes" })
     expect(search.count).toBe(1)
     expect(search.notes[0]?.path).toBe("Daily/2026-11-29.md")

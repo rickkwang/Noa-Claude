@@ -1,7 +1,8 @@
 // Scheduled tasks: a prompt that starts a new task in a project on a frequency. They live in the GUI's own
 // store, not in a project's .noa/scheduled_tasks.json, because that file is fired by any CLI session open in
 // the project and a task in both places would run twice. The bridge fires them while it runs.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { createHash } from "node:crypto"
 import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
@@ -74,14 +75,7 @@ function readStore(): ScheduleTask[] {
   try { return JSON.parse(readFileSync(storePath(), "utf8")).tasks ?? [] } catch { return [] }
 }
 function writeStore(tasks: ScheduleTask[]) {
-  const file = storePath()
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, JSON.stringify({ tasks }, null, 2), { mode: 0o600, flag: "wx" })
-    renameSync(temporary, file)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
+  writeFileAtomic(storePath(), JSON.stringify({ tasks }, null, 2), 0o600)
 }
 
 function withScheduleLock<T>(operation: () => T): T {

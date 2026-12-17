@@ -1,6 +1,6 @@
 // Reads the agent's transcripts (<config>/projects/<sanitized cwd>/<id>.jsonl)
 // so the GUI can list past sessions and rebuild their history.
-import { appendFileSync, closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
 import { StringDecoder } from "node:string_decoder"
 import { open, type FileHandle } from "node:fs/promises"
 import { execFile } from "node:child_process"
@@ -10,6 +10,7 @@ import type { AgentMessage, ContentBlock, ContextUsage, ImageBlock, TurnDiff } f
 import { isGuiCommand } from "../src/agent/commands"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
 import { isPersonalCwd } from "./personal"
+import { appendJsonLine } from "./safeWrite"
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_SESSION_SUMMARIES = 200
@@ -22,10 +23,8 @@ interface StepState {
   pending: Map<string, any>
 }
 
-interface SessionSummaryCacheEntry {
-  size: number
+interface SessionSummaryCacheEntry extends ReadPosition {
   mtimeMs: number
-  nextOffset: number
   createdAt: number
   owner?: string
   first?: string
@@ -128,7 +127,7 @@ function turnDiffPath(cwd: string, id: string): string {
 export function appendTurnDiff(cwd: string, id: string, record: TurnDiffRecord): void {
   const file = turnDiffPath(cwd, id)
   mkdirSync(dirname(file), { recursive: true })
-  appendFileSync(file, `${JSON.stringify(record)}\n`)
+  appendJsonLine(file, record)
 }
 
 /** Latest record for a turn; a later line replaces an earlier one. */
@@ -177,7 +176,7 @@ interface TurnResultRecord { index: number; userMessageId?: string; durationMs: 
 export function appendTurnResult(cwd: string, id: string, record: TurnResultRecord): void {
   const file = join(projectDir(cwd), `${id}.turn-results.jsonl`)
   mkdirSync(dirname(file), { recursive: true })
-  appendFileSync(file, `${JSON.stringify(record)}\n`)
+  appendJsonLine(file, record)
 }
 
 interface TimelineRecord { turn: number; afterUuid?: string; message: AgentMessage }
@@ -185,7 +184,7 @@ interface TimelineRecord { turn: number; afterUuid?: string; message: AgentMessa
 export function appendTimelineEvent(cwd: string, id: string, record: TimelineRecord): void {
   const file = join(projectDir(cwd), `${id}.gui-events.jsonl`)
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+  appendJsonLine(file, record, 0o600)
 }
 
 interface Entry {
@@ -244,6 +243,26 @@ function* scanEntries(file: string, offset = 0): Generator<Entry> {
 }
 
 function readEntries(file: string): Entry[] { return [...scanEntries(file)] }
+
+// The folder a transcript was recorded in; its first lines name it, so the rest is not read.
+function transcriptOwner(file: string): string | undefined {
+  for (const entry of scanEntries(file)) if (typeof entry.cwd === "string") return entry.cwd
+  return undefined
+}
+
+interface ReadPosition { ino: number; size: number; nextOffset: number }
+
+// Whether the file only grew since it was read. A rewrite replaces the inode, and a truncation followed by a
+// longer append no longer has the newline that ended the part already read.
+function onlyAppended(file: string, info: { ino: number; size: number }, read: ReadPosition): boolean {
+  if (info.ino !== read.ino || info.size <= read.size) return false
+  if (read.nextOffset === 0) return true
+  const fd = openSync(file, "r")
+  try {
+    const last = Buffer.allocUnsafe(1)
+    return readSync(fd, last, 0, 1, read.nextOffset - 1) === 1 && last[0] === 0x0a
+  } finally { closeSync(fd) }
+}
 
 // Read complete newline-terminated JSONL entries starting at a byte offset, returning the next byte offset after the last newline.
 // Any trailing non-newline JSON line is returned separately so incremental counters/state never double-apply it.
@@ -337,7 +356,7 @@ function userText(entry: Entry): string | null {
  * session on each poll, so the cache holds them all: an entry is a path and three numbers.
  */
 const TURN_COUNT_CACHE_MAX = 4096
-const turnCountCache = new Map<string, { size: number; mtimeMs: number; nextOffset: number; count: number; trailingCount: number }>()
+const turnCountCache = new Map<string, ReadPosition & { mtimeMs: number; count: number; trailingCount: number }>()
 
 function countUserTurnEntries(entries: Iterable<Entry>): number {
   let count = 0
@@ -372,11 +391,11 @@ export function countUserTurns(cwd: string, id: string): number {
   const info = statSync(file)
   const cached = turnCountCache.get(file)
   if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.count + cached.trailingCount
-  const incremental = cached && info.size > cached.size && cached.nextOffset <= info.size
+  const incremental = cached && onlyAppended(file, info, cached)
   const { entries, nextOffset, trailing } = readEntriesSince(file, incremental ? cached.nextOffset : 0)
   const count = (incremental ? cached.count : 0) + countUserTurnEntries(entries)
   const trailingCount = trailing ? countUserTurnEntries([trailing]) : 0
-  turnCountCache.set(file, { size: info.size, mtimeMs: info.mtimeMs, nextOffset, count, trailingCount })
+  turnCountCache.set(file, { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, nextOffset, count, trailingCount })
   if (turnCountCache.size > TURN_COUNT_CACHE_MAX) {
     const oldest = turnCountCache.keys().next().value
     if (oldest !== undefined) turnCountCache.delete(oldest)
@@ -396,7 +415,7 @@ export function listSessions(cwd: string): SessionSummary[] {
   const dirNames = readdirSync(dir)
   const turnResultFiles = new Set<string>()
   const existingPaths = new Set<string>()
-  const files: { id: string; path: string; size: number; updatedAt: number; birthtimeMs: number }[] = []
+  const files: { id: string; path: string; ino: number; size: number; updatedAt: number; birthtimeMs: number }[] = []
   for (const file of dirNames) {
     if (file.endsWith(".turn-results.jsonl")) {
       turnResultFiles.add(file)
@@ -408,7 +427,7 @@ export function listSessions(cwd: string): SessionSummary[] {
     const path = join(dir, file)
     existingPaths.add(path)
     const info = statSync(path)
-    files.push({ id, path, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs })
+    files.push({ id, path, ino: info.ino, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs })
   }
   files.sort((a, b) => b.updatedAt - a.updatedAt)
 
@@ -417,7 +436,7 @@ export function listSessions(cwd: string): SessionSummary[] {
     if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
     if (!cached || cached.size !== file.size || cached.mtimeMs !== file.updatedAt) {
-      const incremental = Boolean(cached && file.size > cached.size && cached.nextOffset <= file.size)
+      const incremental = Boolean(cached && onlyAppended(file.path, file, cached))
       const { entries, nextOffset } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0)
       let owner: string | undefined = incremental ? cached!.owner : undefined
       let first: string | null = incremental ? (cached!.first ?? null) : null
@@ -466,6 +485,7 @@ export function listSessions(cwd: string): SessionSummary[] {
       const nextProgress = entries.length > 0 ? currentStep(entries, stepState) : (incremental ? cached!.progress : undefined)
       const nextPr = pullRequest(entries) ?? (incremental ? cached!.pr : undefined)
       cached = {
+        ino: file.ino,
         size: file.size,
         mtimeMs: file.updatedAt,
         nextOffset,
@@ -631,10 +651,9 @@ export function renameSession(cwd: string, id: string, title: string): void {
   if (!name || name.length > 120) throw new Error("Use a task name between 1 and 120 characters")
   const file = join(projectDir(cwd), `${id}.jsonl`)
   if (!existsSync(file)) throw new Error("Task not found")
-  const entries = readEntries(file)
-  const owner = entries.find((entry) => typeof entry.cwd === "string")?.cwd
+  const owner = transcriptOwner(file)
   if (owner && canonicalCwd(owner) !== canonicalCwd(cwd)) throw new Error("Task not found")
-  appendFileSync(file, `${JSON.stringify({ type: "custom-title", customTitle: name, sessionId: id })}\n`)
+  appendJsonLine(file, { type: "custom-title", customTitle: name, sessionId: id })
 }
 
 // Removes the transcript with the GUI's per-session sidecars and the folder holding its subagent transcripts.
@@ -643,7 +662,7 @@ export function deleteSession(cwd: string, id: string): void {
   const dir = projectDir(cwd)
   const file = join(dir, `${id}.jsonl`)
   if (!existsSync(file)) throw new Error("Task not found")
-  const owner = readEntries(file).find((entry) => typeof entry.cwd === "string")?.cwd
+  const owner = transcriptOwner(file)
   if (owner && canonicalCwd(owner) !== canonicalCwd(cwd)) throw new Error("Task not found")
   for (const suffix of [".turn-diffs.jsonl", ".turn-results.jsonl", ".gui-events.jsonl"]) rmSync(join(dir, `${id}${suffix}`), { force: true })
   rmSync(join(dir, id), { recursive: true, force: true })

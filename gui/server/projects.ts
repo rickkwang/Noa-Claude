@@ -1,6 +1,7 @@
 // Project folders shown in the sidebar, kept in <config>/gui-projects.json.
 // The first run seeds the list from the working directories recorded in existing transcripts.
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { basename, isAbsolute, join, resolve, sep } from "node:path"
 import { canonicalCwd, configHome } from "./sessions"
 import { personalDir, personalProjectInfo } from "./personal"
@@ -114,7 +115,7 @@ function readStore(defaultCwd: string): ProjectRecord[] {
 function writeStore(projects: ProjectRecord[]) {
   mkdirSync(configHome(), { recursive: true })
   const path = storePath()
-  writeFileSync(path, JSON.stringify({ projects }, null, 2))
+  writeFileAtomic(path, JSON.stringify({ projects }, null, 2))
   const stat = statSync(path, { throwIfNoEntry: false })
   storeCache = stat ? { path, mtimeMs: stat.mtimeMs, size: stat.size, records: projects } : null
 }

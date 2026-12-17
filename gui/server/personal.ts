@@ -1,5 +1,6 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendJsonLine, writeFileAtomic } from "./safeWrite"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { canonicalCwd, configHome, SESSION_ID, transcriptPath } from "./sessions"
@@ -96,14 +97,8 @@ function readPersonalState(): PersonalState {
   }
 }
 
-function writeFileAtomic(path: string, content: string): void {
-  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`
-  writeFileSync(tmp, content, { mode: 0o600 })
-  renameSync(tmp, path)
-}
-
 function writePersonalState(state: PersonalState): void {
-  writeFileAtomic(personalStatePath(), JSON.stringify(state, null, 2) + "\n")
+  writeFileAtomic(personalStatePath(), JSON.stringify(state, null, 2) + "\n", 0o600)
 }
 
 // The CLI's id for the Anthropic account in provider lists.
@@ -218,7 +213,7 @@ function ensurePersonalMemorySetting(dir: string, memDir: string): void {
     }
   }
   if (typeof current.autoMemoryDirectory === "string" && current.autoMemoryDirectory.trim()) return
-  writeFileSync(settingsPath, JSON.stringify({ ...current, autoMemoryDirectory: memDir }, null, 2))
+  writeFileAtomic(settingsPath, JSON.stringify({ ...current, autoMemoryDirectory: memDir }, null, 2))
 }
 
 export function ensurePersonalWorkspace(): string {
@@ -339,11 +334,11 @@ export function recordPersonalActivity(entry: Omit<PersonalActivity, "at" | "det
   try {
     ensurePersonalWorkspace()
     const file = activityPath()
-    appendFileSync(file, `${JSON.stringify(record)}\n`, { mode: 0o600 })
+    appendJsonLine(file, record, 0o600)
     if (++activityWritesSinceTrim >= ACTIVITY_TRIM_INTERVAL) {
       activityWritesSinceTrim = 0
       const lines = readFileSync(file, "utf8").split("\n").filter(Boolean)
-      if (lines.length > ACTIVITY_KEEP * 2) writeFileAtomic(file, `${lines.slice(-ACTIVITY_KEEP).join("\n")}\n`)
+      if (lines.length > ACTIVITY_KEEP * 2) writeFileAtomic(file, `${lines.slice(-ACTIVITY_KEEP).join("\n")}\n`, 0o600)
     }
   } catch (error) {
     console.error(`Could not record Personal activity: ${String(error)}`)
@@ -394,7 +389,7 @@ export function appendPersonalUpdate(entry: PersonalUpdate, waitingSessions: () 
     const file = updatesPath()
     const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []
     if (lines.some((line) => { try { return (JSON.parse(line) as PersonalUpdate).id === entry.id } catch { return false } })) return true
-    appendFileSync(file, `${JSON.stringify(entry)}\n`, { mode: 0o600 })
+    appendJsonLine(file, entry, 0o600)
     if (++updatesWritesSinceTrim >= UPDATES_TRIM_INTERVAL) {
       updatesWritesSinceTrim = 0
       const all = readFileSync(file, "utf8").split("\n").filter(Boolean)
@@ -407,7 +402,7 @@ export function appendPersonalUpdate(entry: PersonalUpdate, waitingSessions: () 
         const kept = entries.filter((update, index) => index >= entries.length - UPDATES_KEEP
           || (!!update.choices?.length && answers[update.id] === undefined && personalBriefingSourceExists(update.sessionId))
           || (!!update.waiting && waiting.has(update.sessionId) && latest.get(update.sessionId) === update.id))
-        writeFileAtomic(file, kept.map((update) => JSON.stringify(update)).join("\n") + "\n")
+        writeFileAtomic(file, kept.map((update) => JSON.stringify(update)).join("\n") + "\n", 0o600)
       }
     }
     return true

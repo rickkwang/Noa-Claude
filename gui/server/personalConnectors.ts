@@ -1,5 +1,6 @@
 // Persistent configuration for Personal Agent connectors: built-in Mac apps and external MCP servers.
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { ensurePersonalWorkspace, personalDir } from "./personal"
@@ -147,13 +148,7 @@ function readConnectorsFile(): Record<string, unknown> {
 
 function writeJsonAtomic(file: string, data: unknown): void {
   ensurePersonalWorkspace()
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" })
-    renameSync(temporary, file)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
+  writeFileAtomic(file, JSON.stringify(data, null, 2) + "\n", 0o600)
 }
 
 function writeConnectorsFile(patch: Record<string, unknown>): void {

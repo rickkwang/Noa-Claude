@@ -1,5 +1,6 @@
 // In-process SDK MCP server letting Personal Agent inspect Coding projects and dispatch coding threads.
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { join, resolve } from "node:path"
 import { interruptSession, listAgentRuns, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type RunInfo } from "./agents"
 import { coordinatorSession } from "./coordinator"
@@ -52,14 +53,7 @@ export function readDispatchedThreads(now = Date.now()): Map<string, DispatchedT
 
 function writeDispatchedThreads(threads: Map<string, DispatchedThread>): void {
   ensurePersonalWorkspace()
-  const file = dispatchedPath()
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, JSON.stringify({ threads: Object.fromEntries(threads) }, null, 2) + "\n", { mode: 0o600, flag: "wx" })
-    renameSync(temporary, file)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
+  writeFileAtomic(dispatchedPath(), JSON.stringify({ threads: Object.fromEntries(threads) }, null, 2) + "\n", 0o600)
 }
 
 export function trackDispatchedThread(sessionId: string, entry: { project: string; cwd: string }, now = Date.now()): void {

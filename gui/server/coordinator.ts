@@ -1,6 +1,7 @@
 // A project's coordinator: one chat per project that starts and steers parallel tasks ("threads")
 // through session tools, and hears back from them so it can post status updates.
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { join } from "node:path"
 import { configHome, canonicalCwd, lastReply, listSessions, transcriptPath, type SessionSummary } from "./sessions"
 import { interruptSession, listAgentRuns, runHooks, sendToSession, sessionMode, type RunInfo } from "./agents"
@@ -40,7 +41,7 @@ function readStore(): Record<string, CoordinatorRecord> {
 }
 function writeStore(store: Record<string, CoordinatorRecord>) {
   const path = storePath()
-  writeFileSync(path, JSON.stringify(store, null, 2))
+  writeFileAtomic(path, JSON.stringify(store, null, 2))
   const stat = statSync(path, { throwIfNoEntry: false })
   coordinatorStoreCache = stat ? { path, mtimeMs: stat.mtimeMs, size: stat.size, data: structuredClone(store) } : null
 }

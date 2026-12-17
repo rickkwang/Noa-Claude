@@ -7,6 +7,7 @@ import type { HistoryEntry, PastedContent } from './utils/config.js'
 import { logForDebugging } from './utils/debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './utils/envUtils.js'
 import { getErrnoCode } from './utils/errors.js'
+import { jsonlAppendPrefix } from './utils/jsonlTail.js'
 import { readLinesReverse } from './utils/fsOperations.js'
 import { lock } from './utils/lockfile.js'
 import {
@@ -402,7 +403,7 @@ async function immediateFlushHistory(): Promise<boolean> {
 
     const jsonLines = entriesToWrite.map(entry => jsonStringify(entry) + '\n')
 
-    await appendFile(historyPath, jsonLines.join(''), { mode: 0o600 })
+    await appendFile(historyPath, jsonlAppendPrefix(historyPath) + jsonLines.join(''), { mode: 0o600 })
 
     // Only now that the append succeeded, drop exactly the entries we wrote.
     // Set-difference by reference (not `pendingEntries = []`) preserves any

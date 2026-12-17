@@ -1,6 +1,7 @@
 // Personal session tools: scheduled runs and background chats deliver updates to the persistent Briefings feed
 // without waking an LLM turn, and every Personal chat can search earlier ones.
-import { createReadStream, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { createReadStream, readFileSync } from "node:fs"
+import { writeFileAtomic } from "./safeWrite"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
@@ -68,14 +69,7 @@ function readOutbox(): Update[] {
   try { return JSON.parse(readFileSync(outboxPath(), "utf8")).updates ?? [] } catch { return [] }
 }
 function writeOutbox(updates: Update[]) {
-  const file = outboxPath()
-  const temporary = `${file}.${crypto.randomUUID()}.tmp`
-  try {
-    writeFileSync(temporary, JSON.stringify({ updates }, null, 2), { mode: 0o600, flag: "wx" })
-    renameSync(temporary, file)
-  } finally {
-    rmSync(temporary, { force: true })
-  }
+  writeFileAtomic(outboxPath(), JSON.stringify({ updates }, null, 2), 0o600)
 }
 
 let delivering = false
