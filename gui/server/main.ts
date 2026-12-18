@@ -451,7 +451,9 @@ Bun.serve<BridgeSocketData>({
       return json(result.body, result.status)
     }
     if (url.pathname === "/api/schedule") {
-      if (req.method === "GET") return json(listSchedules())
+      if (req.method === "GET") {
+        try { return json(listSchedules()) } catch (error) { return json({ error: error instanceof Error ? error.message : String(error) }, 500) }
+      }
       if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
       const result = await scheduleAction(await req.json().catch(() => null))
       return json(result.body, result.status)
@@ -474,7 +476,12 @@ Bun.serve<BridgeSocketData>({
       const updates = briefingsState(20)
       const runs = listAgentRuns()
       const waitingCount = runs.filter((run) => run.waiting && isPersonalCwd(run.cwd)).length
-      const proactiveEnabled = listSchedules().some((task) => task.id === "personal-proactive-check-in" && task.enabled)
+      let proactiveEnabled = false
+      try {
+        proactiveEnabled = listSchedules().some((task) => task.id === "personal-proactive-check-in" && task.enabled)
+      } catch (error) {
+        console.error(`Could not read schedules for tray status: ${String(error)}`)
+      }
       const lastActivity = listPersonalActivity(1)[0] ?? null
       return json({
         personalCwd: personalDir(),

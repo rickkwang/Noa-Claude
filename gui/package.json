@@ -10,7 +10,7 @@
     "desktop": "NOA_GUI_DEV=1 bun scripts/launch-desktop.mjs",
     "desktop:dist": "bun run build && bun scripts/launch-desktop.mjs",
     "test": "bun test",
-    "test:bridge": "bun run tests/bridge.e2e.ts",
+    "test:bridge": "bun run tests/personalLifecycle.e2e.ts && bun run tests/bridge.e2e.ts",
     "test:coordinator": "bun run tests/coordinator.e2e.ts",
     "test:rendering": "bun scripts/e2e-conversation-remaining.ts",
     "test:session-sync": "bun scripts/e2e-session-sync.ts",

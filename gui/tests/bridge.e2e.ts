@@ -1879,7 +1879,12 @@ try {
   const profileA = await saveProfile("fixture-a")
   const profileB = await saveProfile("fixture-b")
   await switching.request({ subtype: "set_provider", providerId: profileA, personal: true })
+  // Keep a second CLI pinned to B while the first CLI still uses A.
+  const otherPersonal = connect(crypto.randomUUID(), undefined, personal.cwd)
+  await otherPersonal.initialize()
+  await otherPersonal.request({ subtype: "set_provider", providerId: profileB, personal: true })
   await switching.request({ subtype: "set_model", model: "fixture-a-picked" })
+  otherPersonal.socket.close()
   await switching.request({ subtype: "set_provider", providerId: profileB, personal: true })
   assert.notEqual(await appliedModel(switching), "fixture-a-picked")
   await switching.request({ subtype: "set_provider", providerId: profileA, personal: true })

@@ -4,13 +4,14 @@ import { join, relative } from "node:path"
 import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import {
+  activeProviderId,
+  clearDeletedPersonalProvider,
   ensurePersonalWorkspace,
+  globalProviderId,
   isPersonalCwd,
   personalCliSettings,
   personalMcpConfigPath,
-  personalModel,
   personalProvider,
-  personalSessionModel,
   personalSessionModelFor,
   recentPersonalUpdates,
   recordPersonalActivity,
@@ -72,10 +73,12 @@ interface AgentRun {
   cwd: string
   cliRoot?: string
   model?: string
-  // Side-chat model picked before the CLI emitted its session_id, persisted once system:init arrives.
-  pendingPersonalModel?: string
+  personalProviderId?: string
+  // Preserve the binding at selection time even before the CLI has emitted its session_id.
+  pendingPersonalModel?: { providerId: string; model: string }
+  scheduledProgressAt?: number
   // The set_provider/provider_delete request in flight, whose success updates the Personal provider/model or drops a coding model override.
-  providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; clearPersonalProvider?: boolean }
+  providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; deletedProviderId?: string }
   outputStyle?: string
   runtimeSignature?: string
   extraToolServers?: Map<string, SessionToolServer>
@@ -476,11 +479,14 @@ function approveHostAction(run: AgentRun, title: string, input: Record<string, u
   })
 }
 
+const SCHEDULED_PROGRESS_SYSTEM_SUBTYPES = new Set(["task_started", "task_progress", "task_notification", "hook_progress", "hook_response"])
+
 export type ScheduledRunEvent = { state: "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted"; error?: string }
 
 function setRunWaiting(run: AgentRun, id: string, wait: { kind: WaitKind; text?: string } | undefined) {
   if (wait) run.waiting.set(id, wait)
   else run.waiting.delete(id)
+  if (run.scheduledRun) run.scheduledProgressAt = Date.now()
   run.scheduledRun?.({ state: run.waiting.size ? "waiting" : "running" })
 }
 
@@ -987,7 +993,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
-  const model = opts.model ?? (personalWorkspace ? personalSessionModel(targetSessionId) : undefined)
+  const boundProvider = personalWorkspace ? activeProviderId() : undefined
+  const model = opts.model ?? (boundProvider ? personalSessionModelFor(boundProvider, targetSessionId) : undefined)
   if (model) args.push("--model", model)
   const settings = { ...(!personalWorkspace && opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
@@ -1063,7 +1070,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     ...(opts.scheduledAllowedSites?.length && { scheduledAllowedSites: new Set(opts.scheduledAllowedSites) }),
     onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
-    ...(personalWorkspace && { personal: true }),
+    ...(personalWorkspace && { personal: true, personalProviderId: boundProvider }),
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
@@ -1145,6 +1152,13 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       emit(current, { kind: "log", text: line })
       return
     }
+    if (current.scheduledRun && (
+      message.type === "assistant" || message.type === "user" || message.type === "stream_event" ||
+      message.type === "tool_progress" || message.type === "result" ||
+      (message.type === "system" && SCHEDULED_PROGRESS_SYSTEM_SUBTYPES.has(message.subtype))
+    )) {
+      current.scheduledProgressAt = Date.now()
+    }
     // The title lands in the transcript; no client asked for this response.
     if (message.type === "control_response" && message.response.request_id === current.titleRequest) {
       current.titleRequest = undefined
@@ -1182,21 +1196,21 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
         const pending = current.providerSwitch
         current.providerSwitch = undefined
         if (message.response.subtype === "success") {
-          if (pending.clearPersonalProvider) {
-            setPersonalProvider(undefined)
-            current.model = personalModel()
-            if (current.model) {
-              write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model } } })
+          if (pending.deletedProviderId) {
+            // Another Personal CLI may already have selected a different default.
+            clearDeletedPersonalProvider(pending.deletedProviderId)
+            if (current.personalProviderId === pending.deletedProviderId) {
+              current.personalProviderId = globalProviderId()
+              current.model = personalSessionModelFor(current.personalProviderId, current.sessionId)
+              write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model ?? null } } })
             }
           } else if (pending.personalProviderId !== undefined) {
             // Persist only after the Personal CLI accepted the switch; future respawns start on this provider.
+            current.personalProviderId = pending.personalProviderId
             setPersonalProvider(pending.personalProviderId)
             current.model = pending.personalModel
           } else {
-            // A Personal chat moves to the model it last used on the new provider, before the client reads the settings back.
-            current.model = current.personal ? personalModel() : undefined
-            // Null drops the previous provider's pick, so a provider with none starts on its own default.
-            if (current.personal) write(current, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { model: current.model ?? null } } })
+            current.model = undefined
           }
         }
       }
@@ -1292,7 +1306,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     if (message.type === "system" && message.subtype === "init") {
       current.sessionId = message.session_id
       if (current.personal && current.pendingPersonalModel && current.sessionId) {
-        setPersonalSessionModel(current.sessionId, current.pendingPersonalModel)
+        setPersonalSessionModel(current.sessionId, current.pendingPersonalModel.model, current.pendingPersonalModel.providerId)
         current.pendingPersonalModel = undefined
       }
     }
@@ -1593,9 +1607,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       if (run.personal) {
         // Every Personal chat keeps its own per-session, per-provider model override so switching models never invalidates other chats' caches.
         if (run.sessionId) {
-          setPersonalSessionModel(run.sessionId, model)
+          setPersonalSessionModel(run.sessionId, model, run.personalProviderId!)
         } else {
-          run.pendingPersonalModel = model
+          run.pendingPersonalModel = { model, providerId: run.personalProviderId! }
         }
         run.model = model === "default" ? undefined : model
         write(run, { type: "control_request", request_id: message.request_id, request: { subtype: "apply_flag_settings", settings: { model: run.model ?? null } } })
@@ -1617,8 +1631,8 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       }
       run.providerSwitch = { requestId: message.request_id }
     }
-    if (message.type === "control_request" && message.request.subtype === "provider_delete" && run.personal && personalProvider() === message.request.providerId) {
-      run.providerSwitch = { requestId: message.request_id, clearPersonalProvider: true }
+    if (message.type === "control_request" && message.request.subtype === "provider_delete" && run.personal) {
+      run.providerSwitch = { requestId: message.request_id, deletedProviderId: message.request.providerId }
     }
     if (message.type === "control_request" && message.request.subtype === "interrupt") {
       run.queuePaused = true
@@ -1659,8 +1673,13 @@ function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false
   else void startNext(run)
   return queued
 }
+export function scheduledProgressAt(sessionId: string): number | undefined {
+  return liveRun(sessionId)?.scheduledProgressAt
+}
+
 function liveRun(sessionId: string): AgentRun | undefined {
-  return [...runs.values()].find((run) => run.sessionId === sessionId && !run.exited && !run.restarting)
+  for (const run of runs.values()) if (run.sessionId === sessionId && !run.exited && !run.restarting) return run
+  return undefined
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
 export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {

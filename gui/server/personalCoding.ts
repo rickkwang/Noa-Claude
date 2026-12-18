@@ -5,7 +5,7 @@ import { join, resolve } from "node:path"
 import { interruptSession, listAgentRuns, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type RunInfo } from "./agents"
 import { coordinatorSession } from "./coordinator"
 import { ensurePersonalWorkspace, isPersonalCwd, personalBriefingSourceExists, personalDir } from "./personal"
-import { queuePersonalUpdate } from "./personalAgent"
+import { queueStatusNotice } from "./personalAgent"
 import { listProjects, type ProjectInfo } from "./projects"
 import { canonicalCwd, lastReply, listSessions, type SessionSummary } from "./sessions"
 import { branches, isManagedWorktree, projectWorktrees, worktreeRequest } from "./workspace"
@@ -64,16 +64,18 @@ export function trackDispatchedThread(
   sessionId: string,
   entry: { project: string; cwd: string; originSessionId?: string; notifySession?: boolean },
   now = Date.now(),
-): void {
+): DispatchedThread | undefined {
   const threads = readDispatchedThreads(now)
+  const previous = threads.get(sessionId)
   threads.set(sessionId, {
     project: entry.project,
     cwd: entry.cwd,
+    originSessionId: entry.originSessionId ?? previous?.originSessionId,
+    notifySession: entry.notifySession ?? previous?.notifySession,
     dispatchedAt: now,
-    ...(entry.originSessionId ? { originSessionId: entry.originSessionId } : {}),
-    ...(entry.notifySession ? { notifySession: true } : {}),
   })
   writeDispatchedThreads(threads)
+  return previous
 }
 
 export function untrackDispatchedThread(sessionId: string, now = Date.now()): void {
@@ -120,7 +122,7 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
     if (tracked.lastWaitKey === waitKey) return
     tracked.lastWaitKey = waitKey
     try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
-    queuePersonalUpdate({
+    queueStatusNotice({
       sessionId: info.sessionId,
       title: `Coding · ${tracked.project}`,
       message: `Needs your input (${info.waitingKinds.join(", ")}) in "${title}".`,
@@ -133,7 +135,7 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
   const fullReply = lastReply(tracked.cwd, info.sessionId) ?? ""
   const reply = fullReply.trim().split(/\n\s*\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? ""
   const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
-  queuePersonalUpdate({
+  queueStatusNotice({
     sessionId: info.sessionId,
     title: title === "Coding thread" ? `Coding · ${tracked.project}` : title,
     result: info.failed ? "failed" : "completed",
@@ -147,7 +149,7 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
       failed: info.failed,
       reply: fullReply,
     })
-    void sendToSession({ cwd: personalDir(), sessionId: tracked.originSessionId }, callback, activeCliRoot)
+    void sendToSession({ cwd: personalDir(), sessionId: tracked.originSessionId, synthetic: true }, callback, activeCliRoot)
       .catch((error) => console.error(`Could not wake Personal chat for Coding thread ${info.sessionId}: ${String(error)}`))
   }
 }
@@ -420,7 +422,7 @@ async function callCodingTool(
       throw new Error("message cannot start with a slash command.")
     }
     await approve("Send this follow-up to Coding Agent?", { project: project.name, thread: thread.title, destination: thread.cwd, content: message })
-    trackDispatchedThread(thread.sessionId, { project: project.name, cwd: thread.cwd })
+    const previous = trackDispatchedThread(thread.sessionId, { project: project.name, cwd: thread.cwd })
     try {
       await sendToSession(
         { cwd: thread.cwd, sessionId: thread.sessionId },
@@ -428,7 +430,11 @@ async function callCodingTool(
         cliRoot,
       )
     } catch (error) {
-      untrackDispatchedThread(thread.sessionId)
+      if (previous) {
+        const threads = readDispatchedThreads()
+        threads.set(thread.sessionId, previous)
+        writeDispatchedThreads(threads)
+      } else untrackDispatchedThread(thread.sessionId)
       throw error
     }
     return { ok: true, project: project.name, sessionId: thread.sessionId, title: thread.title }

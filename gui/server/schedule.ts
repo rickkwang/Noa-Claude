@@ -8,9 +8,9 @@ import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
-import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
+import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, scheduledProgressAt, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isInQuietHours, isPersonalCwd, personalDir, recentPersonalUpdates } from "./personal"
-import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, postedToBriefings, queuePersonalUpdate } from "./personalAgent"
+import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, postedToBriefings, queueStatusNotice } from "./personalAgent"
 import { allowScheduleAction, canReadMacInBackground, readScheduleActions } from "./personalConnectors"
 import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -51,7 +51,9 @@ interface ScheduleTask {
   unreadRuns?: number
   autoPaused?: boolean
   runs?: StoredRun[]
-  // Mail trigger: unread message ids already seen, so each message fires at most once. Unset until the first check.
+  // Includes the initial baseline, successful batches and explicit user dismissals.
+  // Retain the matched envelope until success or explicit cancellation, even if the mail is read meanwhile.
+  pendingMail?: MailSummary[]
   mailSeen?: string[]
   // Personal web origins approved for this scheduled task (e.g. "https://apnews.com").
   allowedSites?: string[]
@@ -59,7 +61,7 @@ interface ScheduleTask {
   checkInSnapshot?: string
 }
 
-export interface ScheduleView extends Omit<ScheduleTask, "runs" | "mailSeen" | "allowedSites" | "checkInSnapshot"> {
+export interface ScheduleView extends Omit<ScheduleTask, "runs" | "pendingMail" | "mailSeen" | "allowedSites" | "checkInSnapshot"> {
   revision: string
   runs?: ScheduleRun[]
   cron: string
@@ -73,7 +75,14 @@ const TICK_MS = 30_000
 const MAX_CONCURRENT_SCHEDULE_RUNS = 2
 const storePath = () => join(configHome(), "gui-schedules.json")
 function readStore(): ScheduleTask[] {
-  try { return JSON.parse(readFileSync(storePath(), "utf8")).tasks ?? [] } catch { return [] }
+  try {
+    const store = JSON.parse(readFileSync(storePath(), "utf8"))
+    if (!Array.isArray(store?.tasks)) throw new Error("Invalid schedule store")
+    return store.tasks
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    return []
+  }
 }
 function writeStore(tasks: ScheduleTask[]) {
   writeFileAtomic(storePath(), JSON.stringify({ tasks }, null, 2), 0o600)
@@ -129,16 +138,14 @@ function recoverInterruptedRuns(tasks: ScheduleTask[]): ScheduleTask[] {
   const finishedAt = Date.now()
   let recovered = false
   const next = tasks.map(task => {
-    let taskRecovered = false
-    let recoveredTrigger: StoredRun["trigger"] = "schedule"
+    let settleTrigger: StoredRun["trigger"] | undefined
     const runs = task.runs?.map(run => {
       if (!lostOwner(run)) return run
       recovered = true
-      taskRecovered = true
-      recoveredTrigger = run.trigger
+      if (run.trigger !== "manual" && run.startedAt >= task.createdAt) settleTrigger = run.trigger
       return { ...run, state: "interrupted" as const, finishedAt, error: "Noa stopped before the run finished.", ownerPid: undefined }
     })
-    return { ...task, runs, ...(taskRecovered ? settleOnceTask(task, runs, "interrupted", recoveredTrigger) : {}) }
+    return { ...task, runs, ...(task.enabled && settleTrigger ? settleOnceTask(task, runs, "interrupted", settleTrigger) : {}) }
   })
   if (recovered) writeStore(next)
   return recovered ? next : tasks
@@ -201,7 +208,11 @@ function nextRun(cron: string, from: number): number | undefined {
 
 // When a clock-driven task is next due; mail-triggered and manual tasks have no time.
 function dueAt(task: ScheduleTask): number | undefined {
-  if (task.frequency.kind === "once") return task.lastFiredAt ? undefined : Date.parse(task.frequency.at)
+  if (task.frequency.kind === "once") {
+    // Older bridges consumed an occurrence when a manual run overlapped it.
+    const skipped = task.runs?.find(run => run.trigger === "schedule" && run.startedAt === task.lastFiredAt)
+    return task.lastFiredAt && !(skipped?.state === "skipped" && skipped.error === "A previous run is still active.") ? undefined : Date.parse(task.frequency.at)
+  }
   const cron = cronOf(task.frequency)
   return cron ? nextRun(cron, task.lastFiredAt ?? task.createdAt) : undefined
 }
@@ -224,7 +235,7 @@ function view(task: ScheduleTask): ScheduleView {
   const mailWatchBlocked = task.enabled && task.frequency.kind === "mail" && !canReadMacInBackground("mail")
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
-  const { mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
+  const { pendingMail: _pending, mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
   return { ...shown, ...(mailWatchBlocked && { mailWatchBlocked: true }), revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
@@ -234,7 +245,12 @@ export function listSchedules(): ScheduleView[] {
 
 // Older entries can be linked by their exact run ID while that run is still in history.
 export function briefingScheduleIds(): Map<string, string> {
-  return new Map(readStore().flatMap((task) => (task.runs ?? []).flatMap((run) => run.sessionId ? [[run.sessionId, task.id] as const] : [])))
+  try {
+    return new Map(readStore().flatMap((task) => (task.runs ?? []).flatMap((run) => run.sessionId ? [[run.sessionId, task.id] as const] : [])))
+  } catch (error) {
+    console.error(`Could not read schedule IDs for Briefings: ${String(error)}`)
+    return new Map()
+  }
 }
 
 let cliRoot = ""
@@ -259,6 +275,12 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   if (!task) throw new Error("This scheduled task couldn’t be found.")
   const now = Date.now()
   // A second bridge may have already consumed this occurrence since the tick read it.
+  if (mail) {
+    const pending = task.pendingMail
+    if (!task.enabled || task.frequency.kind !== "mail" || !pending || pending.length !== mail.length || mail.some((item, i) => pending[i]?.id !== item.id)) {
+      return { sessionId: "", cwd: task.cwd }
+    }
+  }
   if (!manual && !mail) {
     const due = task.enabled && dueAt(task)
     if (!due || due > now) return { sessionId: "", cwd: task.cwd }
@@ -271,7 +293,7 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   const personal = isPersonalCwd(task.cwd)
   const existingRun = task.runs?.find(run => active(run) && run.sessionId)
   if (existingRun?.sessionId) {
-    if (!manual) {
+    if (!manual && !mail && task.frequency.kind !== "once") {
       save({ lastFiredAt: now, runs: withRun(task, { id: crypto.randomUUID(), trigger: "schedule", startedAt: now, finishedAt: now, state: "skipped", error: "A previous run is still active." }) })
     }
     return { sessionId: existingRun.sessionId, cwd: existingRun.cwd ?? task.cwd }
@@ -357,7 +379,7 @@ function runOutcome(cwd: string, sessionId: string): Pick<StoredRun, "outcome" |
   return { outcome: "quiet", ...(note && { note: note.slice(0, 300) }) }
 }
 
-async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<{ sessionId: string; cwd: string }> {
+async function fire(id: string, manual: boolean, mail?: MailSummary[], snapshot?: string): Promise<{ sessionId: string; cwd: string }> {
   const claim = withScheduleLock(() => reserveRun(id, manual, mail))
   const { sessionId, cwd, task, run } = claim
   if (!task || !run) return { sessionId, cwd }
@@ -381,17 +403,25 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
         writeStore(tasks.map(t => {
           if (t !== current) return t
           const nextRuns = t.runs!.map(item => item.id === run.id ? updated : item)
+          const sameSchedule = t.createdAt === task.createdAt && JSON.stringify(t.frequency) === JSON.stringify(task.frequency)
+          const succeeded = sameSchedule && event.state === "succeeded"
           return {
             ...t,
+            ...(succeeded && snapshot !== undefined && { checkInSnapshot: snapshot }),
+            // Cancellation explicitly dismisses this batch. Failures and interruptions keep it pending.
+            ...(sameSchedule && mail && (succeeded || event.state === "cancelled") && {
+              pendingMail: undefined,
+              mailSeen: [...new Set([...mail.map(item => item.id), ...(t.mailSeen ?? [])])].slice(0, 500),
+            }),
             runs: nextRuns,
             ...(t.lastSessionId === sessionId && { lastError: updated.error }),
-            ...settleOnceTask(t, nextRuns, event.state, run.trigger),
+            ...(sameSchedule && t.enabled && settleOnceTask(t, nextRuns, event.state, run.trigger)),
           }
         }))
       })
     } catch (error) { console.error(`Could not save scheduled run status: ${String(error)}`) }
     if (enteredWaiting && isPersonalCwd(task.cwd)) {
-      queuePersonalUpdate({
+      queueStatusNotice({
         sessionId,
         scheduleId: task.id,
         title: task.name,
@@ -401,7 +431,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
     }
     if (!manual && enteredFailed && isPersonalCwd(task.cwd)) {
       markPersonalRunUnread(sessionId)
-      queuePersonalUpdate({
+      queueStatusNotice({
         sessionId,
         scheduleId: task.id,
         title: task.name,
@@ -482,6 +512,34 @@ export function markPersonalSchedulesSeen(sessionIds?: ReadonlySet<string>): voi
   } catch (error) { console.error(`Could not mark Personal schedules seen: ${String(error)}`) }
 }
 
+const STALL_MS = 30 * 60_000
+const STALL_NOTE = "No progress reported for 30 minutes. Check the run before retrying."
+
+// Diagnose silence without killing a long tool call or replaying a possible external write.
+function checkProgress(tasks: ScheduleTask[], now: number) {
+  for (const task of tasks) {
+    for (const run of task.runs ?? []) {
+      if (run.ownerPid !== process.pid || !run.sessionId || (run.state !== "running" && run.state !== "starting")) continue
+      const stalled = now - (scheduledProgressAt(run.sessionId) ?? run.startedAt) >= STALL_MS
+      if (stalled === (run.error === STALL_NOTE)) continue
+      const changed = withScheduleLock(() => {
+        const latest = readStore()
+        const current = latest.find(t => t.id === task.id)
+        const attempt = current?.runs?.find(r => r.id === run.id)
+        if (!current || !attempt || attempt.state !== run.state || attempt.error !== run.error) return false
+        attempt.error = stalled ? STALL_NOTE : undefined
+        if (current.lastSessionId === run.sessionId) current.lastError = attempt.error
+        writeStore(latest)
+        return true
+      })
+      if (changed && stalled) {
+        console.warn(`Scheduled run ${run.id}: ${STALL_NOTE}`)
+        if (isPersonalCwd(task.cwd)) queueStatusNotice({ sessionId: run.sessionId, scheduleId: task.id, title: task.name, message: STALL_NOTE })
+      }
+    }
+  }
+}
+
 const MAIL_CHECK_MS = 2 * 60_000
 let lastMailCheck = 0
 let checkingMail = false
@@ -500,15 +558,19 @@ async function checkMail() {
       const next = tasks.map((task) => {
         // While a run is still going, new mail stays unseen so the next check after it ends picks it up.
         if (task.frequency.kind !== "mail" || !task.enabled || !isPersonalCwd(task.cwd) || task.runs?.some(active)) return task
+        if (task.pendingMail?.length) {
+          hits.push([task.id, task.pendingMail])
+          return task
+        }
         const match = task.frequency.match.toLowerCase()
         const seen = new Set(task.mailSeen ?? [])
         const fresh = task.mailSeen ? unread.filter((item) => !seen.has(item.id) && (!match || `${item.sender}\n${item.subject}`.toLowerCase().includes(match))) : []
         if (fresh.length) {
           hits.push([task.id, fresh])
-          // Defer marking matched messages as seen until fire() succeeds so transient spawn errors do not lose mail.
+          // The terminal success report acknowledges these IDs under the schedule lock.
           const freshIds = new Set(fresh.map((item) => item.id))
           const nonFreshIds = unreadIds.filter((id) => !freshIds.has(id))
-          return { ...task, mailSeen: [...new Set([...nonFreshIds, ...seen])].slice(0, 500) }
+          return { ...task, pendingMail: fresh, mailSeen: [...new Set([...nonFreshIds, ...seen])].slice(0, 500) }
         }
         return { ...task, mailSeen: [...new Set([...unreadIds, ...seen])].slice(0, 500) }
       })
@@ -516,17 +578,7 @@ async function checkMail() {
       return hits
     })
     for (const [id, mail] of fired) {
-      void fire(id, false, mail).then((res) => {
-        if (!res.sessionId) return
-        withScheduleLock(() => {
-          const tasks = readStore()
-          const matchedIds = mail.map((item) => item.id)
-          writeStore(tasks.map((task) => {
-            if (task.id !== id) return task
-            return { ...task, mailSeen: [...new Set([...matchedIds, ...(task.mailSeen ?? [])])].slice(0, 500) }
-          }))
-        })
-      }).catch(() => {})
+      void fire(id, false, mail).catch(error => console.error(`Could not start mail task ${id}: ${String(error)}`))
     }
   } finally {
     checkingMail = false
@@ -553,10 +605,9 @@ async function fireCheckIn(id: string) {
         writeStore(tasks.map((t) => t === task ? { ...t, lastFiredAt: now, runs: withRun(t, run) } : t))
         return true
       }
-      writeStore(tasks.map((t) => t === task ? { ...t, checkInSnapshot: snapshot } : t))
       return false
     })
-    if (!skip) await fire(id, false)
+    if (!skip) await fire(id, false, undefined, snapshot)
   } finally {
     checkingIn = false
   }
@@ -568,20 +619,31 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   allowedFolder = allowed
   runHooks.seen = markScheduleSeen
   personalUpdateHooks.queued = markPersonalRunUnread
-  personalUpdateHooks.scheduleId = (sessionId) => readStore().find(task => task.runs?.some(run => run.sessionId === sessionId))?.id
+  personalUpdateHooks.scheduleId = (sessionId) => {
+    try { return readStore().find(task => task.runs?.some(run => run.sessionId === sessionId))?.id }
+    catch (error) {
+      console.error(`Could not look up schedule for session ${sessionId}: ${String(error)}`)
+      return undefined
+    }
+  }
   const tick = () => {
     const now = Date.now()
     const quiet = isInQuietHours()
     if (!quiet) flushPersonalUpdates()
-    let tasks = readStore()
+    let tasks: ScheduleTask[]
     try {
+      tasks = readStore()
       if (tasks.some(task => task.runs?.some(lostOwner))) tasks = withScheduleLock(() => recoverInterruptedRuns(readStore()))
-    } catch (error) { console.error(`Could not recover scheduled runs: ${String(error)}`) }
+    } catch (error) {
+      console.error(`Could not read or recover scheduled runs: ${String(error)}`)
+      return
+    }
+    try { checkProgress(tasks, now) } catch (error) { console.error(`Could not check scheduled progress: ${String(error)}`) }
     for (const task of tasks) {
       if (!task.enabled) continue
       if (quiet && isPersonalCwd(task.cwd)) continue
       const next = dueAt(task)
-      if (next !== undefined && next <= now) void (task.id === PROACTIVE_TASK_ID ? fireCheckIn(task.id) : fire(task.id, false)).catch(() => {})
+      if (next !== undefined && next <= now) void (task.id === PROACTIVE_TASK_ID ? fireCheckIn(task.id) : fire(task.id, false)).catch(error => console.error(`Could not start scheduled task ${task.id}: ${String(error)}`))
     }
     if (!quiet && now - lastMailCheck >= MAIL_CHECK_MS && tasks.some((task) => task.enabled && task.frequency.kind === "mail")) {
       lastMailCheck = now
@@ -787,7 +849,7 @@ async function composerTool(cwd: string, name: string, args: any, approve?: Appr
     if (result.status !== 200) throw new Error((result.body as { error: string }).error)
     const updated = (result.body as ScheduleView[]).find((t) => t.id === target.id)
     // The user hears about a stop they did not approve from the bridge, not from the model's own wording.
-    if (selfStop) queuePersonalUpdate({ sessionId: sessionId!, scheduleId: target.id, title: target.name, message: `Turned off "${target.name}": its run found that what it was watching is done or no longer needed. You can turn it back on in Scheduled.` })
+    if (selfStop) queueStatusNotice({ sessionId: sessionId!, scheduleId: target.id, title: target.name, message: `Turned off "${target.name}": its run found that what it was watching is done or no longer needed. You can turn it back on in Scheduled.` })
     return updated ? `Updated “${updated.name}”: ${updated.summary}${updated.enabled ? "" : " (off)"}.` : "Updated."
   }
   if (approve && name === "delete_scheduled_task") {
@@ -856,8 +918,10 @@ export async function scheduleAction(raw: unknown, personalOnly = false): Promis
   const body = (raw ?? {}) as Body
   const fail = scheduleError
   if (body.action === "run") {
-    if (typeof body.id !== "string" || !readStore().some(t => t.id === body.id)) return fail("This scheduled task couldn’t be found.", 404)
-    try { return { status: 200, body: await fire(body.id, true) } } catch (error) { return fail((error as Error).message, 500) }
+    try {
+      if (typeof body.id !== "string" || !readStore().some(t => t.id === body.id)) return fail("This scheduled task couldn’t be found.", 404)
+      return { status: 200, body: await fire(body.id, true) }
+    } catch (error) { return fail((error as Error).message, 500) }
   }
   if (body.action === "compose") {
     const request = typeof body.request === "string" ? body.request.trim() : ""
@@ -918,7 +982,7 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
     if (problem) return fail(problem)
     let name = `${existing!.name} copy`
     while (tasks.some((t) => t.name.toLowerCase() === name.toLowerCase())) name += " copy"
-    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined, runs: undefined, mailSeen: undefined }])
+    writeStore([...tasks, { ...existing!, id: crypto.randomUUID(), name, createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, lastSessionId: undefined, lastError: undefined, unreadRuns: undefined, autoPaused: undefined, runs: undefined, pendingMail: undefined, mailSeen: undefined }])
     return { status: 200, body: listSchedules() }
   }
   if (body.action === "update" && Object.keys(body).every((key) => ["action", "id", "enabled", "runIfPast", "expectedRevision"].includes(key))) {
@@ -928,7 +992,7 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
       if (problem) return fail(problem)
     }
     // Turning a task back on starts its clock from now, so the time it was off does not count as a missed run.
-    writeStore(tasks.map((t) => (t === existing ? { ...t, enabled: body.enabled as boolean, lastError: undefined, ...(body.enabled ? { unreadRuns: 0, autoPaused: undefined } : {}), ...(body.enabled && !t.enabled ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, mailSeen: undefined } : {}) } : t)))
+    writeStore(tasks.map((t) => (t === existing ? { ...t, enabled: body.enabled as boolean, lastError: undefined, ...(body.enabled ? { unreadRuns: 0, autoPaused: undefined } : {}), ...(body.enabled && !t.enabled ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, pendingMail: undefined, mailSeen: undefined } : {}) } : t)))
     return { status: 200, body: listSchedules() }
   }
   if (body.action !== "create" && body.action !== "update") return fail("Unknown action")
@@ -964,7 +1028,7 @@ function editSchedule(body: Body, personalOnly: boolean): { status: number; body
       ...t, ...fields, lastError: undefined,
       ...(enabled !== undefined ? { enabled } : {}),
       ...(enabled === true ? { unreadRuns: 0, autoPaused: undefined } : {}),
-      ...(restartClock ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, mailSeen: undefined } : {}),
+      ...(restartClock ? { createdAt: Date.now(), lastRunAt: undefined, lastFiredAt: undefined, pendingMail: undefined, mailSeen: undefined } : {}),
     } : t)))
   } else {
     writeStore([...tasks, { ...fields, id: crypto.randomUUID(), enabled: true, createdAt: Date.now() }])

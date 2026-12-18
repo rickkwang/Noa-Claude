@@ -1,6 +1,6 @@
 // Personal session tools: scheduled runs and background chats deliver updates to the persistent Briefings feed
 // without waking an LLM turn, and every Personal chat can search earlier ones.
-import { createReadStream, readFileSync } from "node:fs"
+import { createReadStream, existsSync, readFileSync } from "node:fs"
 import { writeFileAtomic } from "./safeWrite"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
@@ -66,7 +66,10 @@ type Update = PersonalUpdate & { immediate?: boolean }
 
 const outboxPath = () => join(personalDir(), "outbox.json")
 function readOutbox(): Update[] {
-  try { return JSON.parse(readFileSync(outboxPath(), "utf8")).updates ?? [] } catch { return [] }
+  if (!existsSync(outboxPath())) return []
+  const data = JSON.parse(readFileSync(outboxPath(), "utf8"))
+  if (!Array.isArray(data?.updates)) throw new Error("Invalid Personal outbox. Refusing to discard queued updates.")
+  return data.updates
 }
 function writeOutbox(updates: Update[]) {
   writeFileAtomic(outboxPath(), JSON.stringify({ updates }, null, 2), 0o600)
@@ -97,7 +100,14 @@ export function formatRecentBriefings(updates: PersonalUpdate[]): string {
 // An entry the feed refused stays queued for the next attempt and is not logged as sent.
 // During Quiet Hours, background briefings are held in outbox.json and delivered once quiet hours end;
 // explicit interactive or manual updates (`immediate: true`) deliver right away.
-async function deliver() {
+function deliver() {
+  try { deliverReady() } catch (error) {
+    console.error(`Could not read Personal outbox: ${String(error)}`)
+    retryLater()
+  }
+}
+
+function deliverReady() {
   if (delivering) return
   const updates = readOutbox()
   if (!updates.length) return
@@ -152,6 +162,14 @@ export function queuePersonalUpdate(entry: Omit<Update, "id" | "at">): void {
   void deliver()
 }
 
+// A failed status notice must not abort a CLI event handler or suppress a Coding callback.
+// Explicit send_to_user calls still propagate persistence failures to the caller for retry.
+export function queueStatusNotice(entry: Parameters<typeof queuePersonalUpdate>[0]): void {
+  try { queuePersonalUpdate(entry) } catch (error) {
+    console.error(`Could not queue Personal status for session ${entry.sessionId}: ${String(error)}`)
+  }
+}
+
 // Scheduled runs that already posted; a run gets one Briefings message.
 const postedRuns = new Set<string>()
 const POSTED_RUNS_KEEP = 200
@@ -186,16 +204,16 @@ function sendToUser(sessionId: string, args: Record<string, unknown>): string {
       for (const id of postedRuns) if (!personalUpdateHooks.scheduleId?.(id)) postedRuns.delete(id)
     }
     if (postedRuns.has(sessionId)) throw new Error("This run already posted to Briefings. Put anything else in your final reply instead.")
-    postedRuns.add(sessionId)
   }
   const cwd = personalDir()
   const title = listSessions(cwd).find((session) => session.id === sessionId)?.title || "Personal chat"
   queuePersonalUpdate({ sessionId, scheduleId, title, message, immediate: !scheduleId, choices, recommended, ...(scheduleId && !choices && { result: "reported" }) })
+  if (scheduleId) postedRuns.add(sessionId)
   if (scheduleId && isInQuietHours()) return "Queued for Briefings. Quiet hours are active, so it will be delivered when they end."
   return "Posted. The user will see it in Briefings."
 }
 
-const SYSTEM_TEXT = /^<(local-command-|command-|system-reminder|task-notification|project-activity)/
+const SYSTEM_TEXT = /^<(coding-thread-result\b|local-command-|command-|system-reminder|task-notification|project-activity)/
 // Mail and earlier replies a scheduled run was given; search skips them so outside text is not recalled as the user's words.
 const RUN_CONTEXT = /<(trigger-mail|previous-run|personal-updates-context)((?: nonce="[0-9a-f]+")?)[^>]*>[\s\S]*?<\/\1\2>/g
 

@@ -122,6 +122,13 @@ export function personalProvider(): string | undefined {
   return undefined
 }
 
+export function clearDeletedPersonalProvider(id: string): void {
+  const state = readPersonalState()
+  if (state.provider !== id) return
+  delete state.provider
+  writePersonalState(state)
+}
+
 export function setPersonalProvider(id: string | undefined): void {
   ensurePersonalWorkspace()
   const state = readPersonalState()
@@ -134,55 +141,40 @@ export function setPersonalProvider(id: string | undefined): void {
 }
 
 // The provider Personal CLIs start on, as the key of the per-provider model choice.
-function activeProviderId(): string {
+export function activeProviderId(): string {
   const pinned = personalProvider()
-  if (pinned) return pinned === ANTHROPIC_ACCOUNT_ID ? "anthropic" : pinned
+  return pinned ? (pinned === ANTHROPIC_ACCOUNT_ID ? "anthropic" : pinned) : globalProviderId()
+}
+
+export function globalProviderId(): string {
   const active = providerProfiles().find((profile) => profile?.active === true)
   return typeof active?.id === "string" ? active.id : "anthropic"
 }
 
-// Personal chats keep their own model so a switch in a coding chat, which changes the global default,
-// does not move a long Personal chat to another model and rebuild its whole prompt cache. Kept per provider,
-// because a model name only means something on the provider it was picked on.
-export function personalModel(): string | undefined {
-  return readPersonalState().models?.[activeProviderId()]
-}
-
-export function personalModelFor(providerId: string): string | undefined {
-  const key = providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId
-  return readPersonalState().models?.[key]
-}
-
 const SESSION_MODEL_KEEP = 200
 
-function sessionModelKey(sessionId: string, providerId?: string): string {
-  const key = providerId ? (providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId) : activeProviderId()
+function sessionModelKey(sessionId: string, providerId: string): string {
+  const key = providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId
   return `${key}:${sessionId}`
 }
 
 // Per-session, per-provider model override so switching models in any Personal chat does not invalidate other chats' caches
 // or leak a model name across providers.
-export function personalSessionModel(sessionId?: string): string | undefined {
-  if (sessionId) {
-    const override = readPersonalState().sessionModels?.[sessionModelKey(sessionId)]
-    if (typeof override === "string" && override.trim()) return override
-  }
-  return personalModel()
-}
-
 export function personalSessionModelFor(providerId: string, sessionId?: string): string | undefined {
+  const state = readPersonalState()
   if (sessionId) {
-    const override = readPersonalState().sessionModels?.[sessionModelKey(sessionId, providerId)]
+    const override = state.sessionModels?.[sessionModelKey(sessionId, providerId)]
     if (typeof override === "string" && override.trim()) return override
   }
-  return personalModelFor(providerId)
+  const key = providerId === ANTHROPIC_ACCOUNT_ID ? "anthropic" : providerId
+  return state.models?.[key]
 }
 
-export function setPersonalSessionModel(sessionId: string, model: string): void {
+export function setPersonalSessionModel(sessionId: string, model: string, providerId: string): void {
   if (!sessionId) return
   ensurePersonalWorkspace()
   const state = readPersonalState()
-  const key = sessionModelKey(sessionId)
+  const key = sessionModelKey(sessionId, providerId)
   const next: Record<string, string> = { ...state.sessionModels }
   if (model === "default") {
     delete next[key]
