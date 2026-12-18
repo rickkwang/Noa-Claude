@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react'
 import type { ScrollBoxHandle } from '../ink/components/ScrollBox.js'
@@ -161,8 +162,8 @@ export function useVirtualScroll(
   columns: number,
 ): VirtualScrollResult {
   const heightCache = useRef(new Map<string, number>())
-  // Bump whenever heightCache mutates so offsets rebuild on next read. Ref
-  // (not state) — checked during render phase, zero extra commits.
+  const [, invalidateHeights] = useState(0)
+  // Invalidate offsets on height changes; rebuild during the invalidating render.
   const offsetVersionRef = useRef(0)
   // scrollTop at last commit, for detecting fast-scroll mode (slide cap gate).
   const lastScrollTopRef = useRef(0)
@@ -302,10 +303,7 @@ export function useVirtualScroll(
   // The previous approach allocated new Array(n+1) + ran n Map.get per
   // render; for n≈27k at key-repeat scroll rate (~11 commits/sec) that's
   // ~300k lookups/sec on a freshly-allocated array → GC churn + ~2ms/render.
-  // Version bumped by heightCache writers (measureRef, resize-scale, GC).
-  // No setState — the rebuild is read-side-lazy via ref version check during
-  // render (same commit, zero extra schedule). The flicker that forced
-  // inline-recompute came from setState-driven invalidation.
+  // Offsets rebuild lazily after heightCache writers bump the version.
   const n = itemKeys.length
   if (
     offsetsRef.current.version !== offsetVersionRef.current ||
@@ -661,11 +659,7 @@ export function useVirtualScroll(
   // at the start boundary freezes the range (seen as blank viewport when
   // scrolling down after scrolling up).
   //
-  // NO setState. A setState here would schedule a second commit with
-  // shifted offsets, and since Ink writes stdout on every commit
-  // (reconciler.resetAfterCommit → onRender), that's two writes with
-  // different spacer heights → visible flicker. Heights propagate to
-  // offsets on the next natural render. One-frame lag, absorbed by overscan.
+  // Re-render after measurement changes so the paced frame uses the corrected range.
   useLayoutEffect(() => {
     const spacerYoga = spacerRef.current?.yogaNode
     if (spacerYoga && spacerYoga.getComputedWidth() > 0) {
@@ -691,7 +685,10 @@ export function useVirtualScroll(
         anyChanged = true
       }
     }
-    if (anyChanged) offsetVersionRef.current++
+    if (anyChanged) {
+      offsetVersionRef.current++
+      invalidateHeights(v => v + 1)
+    }
   })
 
   // Stable per-key callback refs. React's ref-swap dance (old(null) then

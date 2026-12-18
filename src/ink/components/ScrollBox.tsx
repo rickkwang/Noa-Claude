@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { type PropsWithChildren, type Ref, useImperativeHandle, useRef, useState } from 'react';
+import React, { type PropsWithChildren, type Ref, useCallback, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { Except } from 'type-fest';
 import { markScrollActivity } from '../../bootstrap/state.js';
 import type { DOMElement } from '../dom.js';
@@ -45,10 +45,9 @@ export type ScrollBoxHandle = {
    */
   isSticky: () => boolean;
   /**
-   * Subscribe to imperative scroll changes (scrollTo/scrollBy/scrollToBottom).
-   * Does NOT fire for stickyScroll updates done by the Ink renderer — those
-   * happen during Ink's render phase after React has committed. Callers that
-   * care about the sticky case should treat "at bottom" as a fallback.
+   * Subscribe to imperative scroll changes and renderer-driven updates such as
+   * sticky follow, wheel drain, and content-height changes. Renderer callbacks
+   * run after the new scroll metrics have been stored.
    */
   subscribe: (listener: () => void) => () => void;
   /**
@@ -102,9 +101,20 @@ function ScrollBox({
   const [, forceRender] = useState(0);
   const listenersRef = useRef(new Set<() => void>());
   const renderQueuedRef = useRef(false);
-  const notify = () => {
+  const notify = useCallback(() => {
     for (const l of listenersRef.current) l();
-  };
+  }, []);
+  useLayoutEffect(() => {
+    // Renderer-driven sticky follow and content shrink must also notify subscribers.
+    let root = domRef.current;
+    if (!root) return;
+    while (root.parentNode) root = root.parentNode;
+    const observers = (root.scrollViewportObservers ??= new Set());
+    observers.add(notify);
+    return () => {
+      observers.delete(notify);
+    };
+  }, [notify]);
   function scrollMutated(el: DOMElement): void {
     // Signal background intervals (IDE poll, LSP poll, GCS fetch, orphan
     // check) to skip their next tick — they compete for the event loop and
@@ -226,9 +236,7 @@ function ScrollBox({
       return domRef.current;
     }
   }),
-  // notify/scrollMutated are inline (no useCallback) but only close over
-  // refs + imports — stable. Rebuilt only when stickyScroll flips, which
-  // scrollToBottom reads.
+  // The handle closes over stable refs; stickyScroll is read by scrollToBottom.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [stickyScroll]);
 

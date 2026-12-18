@@ -359,12 +359,16 @@ export function FullscreenLayout(t0) {
       if (!s || dividerY == null) {
         return false;
       }
-      // scrollToBottom() sets stickyScroll=true but doesn't update scrollTop
-      // synchronously — the Ink renderer drains it later without re-notifying
-      // subscribers. Check sticky here so notify() from scrollToBottom() hides
-      // the pill immediately instead of waiting for the renderer.
+      // Sticky changes before scrollTop, so hide immediately on scrollToBottom().
       if (s.isSticky()) return false;
-      return s.getScrollTop() + s.getPendingDelta() + s.getViewportHeight() < dividerY;
+      const pending = s.getPendingDelta();
+      const viewportHeight = s.getViewportHeight();
+      const targetBottom = s.getScrollTop() + pending + viewportHeight;
+      const paintedTop = s.getDomElement()?.scrollTopRendered ?? s.getScrollTop();
+      const paintedBottom = paintedTop + pending + viewportHeight;
+      // A stale divider may exceed the shrunken scrollback; actual bottom hides the pill.
+      if (paintedBottom >= s.getScrollHeight()) return false;
+      return targetBottom < dividerY;
     };
     $[3] = dividerYRef;
     $[4] = scrollRef;
