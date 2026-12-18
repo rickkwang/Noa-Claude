@@ -83,6 +83,7 @@ export type Terminal =
   | { reason: 'rapid_refill_breaker' }
   // A Stop hook set preventContinuation.
   | { reason: 'stop_hook_prevented' }
+  | { reason: 'stop_hook_block_limit' }
   // A tool-phase hook emitted hook_stopped_continuation.
   | { reason: 'hook_stopped' }
   | { reason: 'max_turns'; turnCount: number }

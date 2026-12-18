@@ -52,6 +52,7 @@ import { buildForkedMessages, buildWorktreeNotice, FORK_AGENT, FORK_SUBAGENT_TYP
 import type { AgentDefinition } from './loadAgentsDir.js';
 import { filterAgentsByMcpRequirements, hasRequiredMcpServers, isBuiltInAgent } from './loadAgentsDir.js';
 import { getPrompt } from './prompt.js';
+import { StopHookLimitError } from '../../query.js';
 import { runAgent } from './runAgent.js';
 import { renderGroupedAgentToolUse, renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, renderToolUseProgressMessage, renderToolUseRejectedMessage, renderToolUseTag, userFacingName, userFacingNameBackgroundColor } from './UI.js';
 
@@ -1234,6 +1235,7 @@ export const AgentTool = buildTool({
         }
         let agentResult: ReturnType<typeof finalizeAgentTool>;
         try {
+          if (syncAgentError instanceof StopHookLimitError) throw syncAgentError;
           agentResult = finalizeAgentTool(agentMessages, syncAgentId, metadata);
         } catch (error) {
           // The worktree may hold the agent's edits; a thrown result would

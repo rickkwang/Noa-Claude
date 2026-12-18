@@ -41,7 +41,7 @@ writeFileSync(readFixture, 'READ_PROGRESS_FIXTURE')
 const evaluatorContextCases = ['evaluator-half-window', 'evaluator-overflow-retry', 'evaluator-cjk']
 const { getContextWindowForModel } = await import('../src/utils/context.js')
 const { getSmallFastModel } = await import('../src/utils/model/model.js')
-const scenarios = ['background-conflict', 'background-independent', 'background-blocked', 'background-stale-id', 'quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
+const scenarios = ['background-conflict', 'background-independent', 'background-blocked', 'background-stale-id', 'quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented', 'background-main-cap', 'background-main-pass'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
 assert.ok(scenarios.length, 'unknown case')
 const results: unknown[] = []
 const originalFetch = globalThis.fetch
@@ -166,6 +166,30 @@ try {
           }
           else { yield createAssistantMessage({ content: 'Turn finished.', ...(scenario==='resume-accounting'?{usage:{input_tokens:1000,output_tokens:10,cache_read_input_tokens:200,cache_creation_input_tokens:100} as any}:scenario==='child-paused'?{usage:{input_tokens:4,output_tokens:5,cache_read_input_tokens:6,cache_creation_input_tokens:7} as any}:{}) }) }
         },
+      }
+      if (scenario.startsWith('background-main-')) {
+        const { startBackgroundSession } = await import('../src/tasks/LocalMainSessionTask.js')
+        const blocked = scenario === 'background-main-cap'
+        state.goal = undefined
+        deps.stopHooks = async function* () {
+          return { blockingErrors: blocked ? [createUserMessage({ content: 'Verification failed' })] : [], preventContinuation: false }
+        }
+        const finished = Promise.withResolvers<string>()
+        const id = startBackgroundSession({
+          messages, description: scenario,
+          queryParams: { systemPrompt: asSystemPrompt([]), userContext: {}, systemContext: {},
+            canUseTool: async (_, input) => ({ behavior: 'allow', updatedInput: input }),
+            toolUseContext: context, querySource: 'repl_main_thread', deps, maxTurns: 12 },
+          setAppState: update => {
+            context.setAppState(update)
+            const task = Object.values(state.tasks).find((t: any) => t.description === scenario) as any
+            if (task && ['failed', 'completed', 'killed'].includes(task.status)) finished.resolve(task.id)
+          },
+        })
+        assert.equal(await finished.promise, id)
+        assert.equal(calls, blocked ? 9 : 1)
+        assert.equal(state.tasks[id].status, blocked ? 'failed' : 'completed')
+        return
       }
       for await (const event of query({ messages, systemPrompt: asSystemPrompt([]), userContext: {}, systemContext: {}, canUseTool: async (_tool, input) => {
         if (scenario==='no-progress-tool-denied') {permissionDenials++;return { behavior: 'deny', message: 'Fixture permission denied', decisionReason: { type: 'other', reason: 'Fixture permission denied' } }}

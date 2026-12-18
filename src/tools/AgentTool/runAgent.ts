@@ -12,7 +12,7 @@ import {
 import type { QuerySource } from '../../constants/querySource.js'
 import { getSystemContext, getUserContext } from '../../context.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { query } from '../../query.js'
+import { queryForTask } from '../../query.js'
 import { cleanupAgentTracking } from '../../services/api/promptCacheBreakDetection.js'
 import {
   connectToServer,
@@ -882,7 +882,7 @@ export async function* runAgent({
 
     await using transcript = createSidechainTranscriptRecorder(agentId, initialMessages)
 
-    for await (const message of query({
+    for await (const message of queryForTask({
       messages: initialMessages,
       systemPrompt: agentSystemPrompt,
       userContext: resolvedUserContext,

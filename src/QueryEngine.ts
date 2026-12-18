@@ -1124,7 +1124,8 @@ export class QueryEngine {
       }
     }
 
-    if (!isResultSuccessful(result, lastStopReason)) {
+    const stopHookLimitReached = terminalReason === 'stop_hook_block_limit'
+    if (stopHookLimitReached || !isResultSuccessful(result, lastStopReason)) {
       yield {
         type: 'result',
         subtype: 'error_during_execution',
@@ -1151,6 +1152,9 @@ export class QueryEngine {
         // errors[] is turn-scoped via the watermark; previously it dumped the
         // entire process's logError buffer (ripgrep timeouts, ENOENT, etc).
         errors: (() => {
+          if (stopHookLimitReached) {
+            return ['Stop hook retry limit reached. Check the hook failure before retrying.']
+          }
           const all = getInMemoryErrors()
           const start = errorLogWatermark
             ? all.lastIndexOf(errorLogWatermark) + 1

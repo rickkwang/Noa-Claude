@@ -19,7 +19,7 @@ import {
   TASK_NOTIFICATION_TAG,
   TOOL_USE_ID_TAG,
 } from '../constants/xml.js'
-import { type QueryParams, query } from '../query.js'
+import { type QueryParams, queryForTask } from '../query.js'
 import { roughTokenCountEstimation } from '../services/tokenEstimation.js'
 import type { SetAppState } from '../Task.js'
 import { createTaskStateBase } from '../Task.js'
@@ -339,7 +339,7 @@ export function startBackgroundSession({
       let tokenCount = 0
       await using transcript = createSidechainTranscriptRecorder(taskId, messages)
 
-      for await (const event of query({
+      for await (const event of queryForTask({
         messages: bgMessages,
         ...queryParams,
       })) {

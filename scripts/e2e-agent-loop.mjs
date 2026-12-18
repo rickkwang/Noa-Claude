@@ -21,7 +21,7 @@ const model = 'claude-sonnet-4-6';
 const modelFor = scenario => option('--model') || (scenario === 'gateway-model-name' ? 'claude-haiku-4-5' : scenario === 'preserved-thinking' || scenario === 'mode-bypass-opus55' ? 'claude-opus-5-5' : scenario === 'opus-1m-cache-off' ? 'claude-opus-4-6[1m]' : scenario === 'mandatory-thinking' ? 'kimi/k3.1-pro' : (scenario === 'agent-effort-plan' || scenario === 'plan-compact-overflow') ? 'opusplan' : scenario.startsWith('openai-responses') ? 'gpt-6.1-sol' : model);
 const sentinel = 'KEEP_IDENTIFIER=loop-sentinel-42';
 const excluded = new Set((option('--exclude') || '').split(',').filter(Boolean));
-const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
+const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'agent-stop-cap', 'agent-stop-cap-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'hook-stop-cap', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
   // --shard K/N runs every Nth case starting at K, so CI can split the suite across runners.
   const shard = option('--shard')?.match(/^(\d+)\/(\d+)$/);
   return !shard || i % Number(shard[2]) === Number(shard[1]) - 1;
@@ -70,7 +70,7 @@ const server = createServer(async (req, res) => {
     const summary = lastText.startsWith('CRITICAL: Respond with TEXT ONLY.') || /create a detailed continuation summary|summarize the recent messages|summary of the conversation|summarizing.*conversation/i.test(lastText) || (active.case.startsWith('compact-summary-') && lastText.startsWith('Output token limit hit'));
     active.requests.push({ path: req.url, body, summary, auth: req.headers.authorization, sessionHeader: req.headers['session-id'] });
     writeFileSync(join(active.dir, 'requests.json'), JSON.stringify(active.requests, null, 2));
-    const harness = active.case.startsWith('task-') || active.case === 'goal-child-usage' || active.case==='agent-custom-fork' || active.case.startsWith('agent-bypass-') || active.case.startsWith('agent-effort') || active.case==='agent-nested' || active.case.startsWith('agent-owned-') || active.case==='agent-cascade-stop' || active.case==='agent-stop-pending' || active.case.startsWith('agent-budget') || active.case.startsWith('agent-schema');
+    const harness = active.case.startsWith('task-') || active.case === 'goal-child-usage' || active.case==='agent-custom-fork' || active.case.startsWith('agent-bypass-') || active.case.startsWith('agent-effort') || active.case==='agent-nested' || active.case.startsWith('agent-owned-') || active.case==='agent-cascade-stop' || active.case==='agent-stop-pending' || active.case.startsWith('agent-budget') || /^agent-(schema|stop-cap)/.test(active.case);
     const bypassAgentChild=active.case.startsWith('agent-bypass-')&&JSON.stringify(body.system||'').includes('BYPASS_CHILD_RULE');
     const customChild=active.case==='agent-custom-fork'&&((lastText.includes('CHILD_CUSTOM_FORK_')||body.tools?.every(t=>t.name==='Read'))||body.messages?.at(-1)?.content?.some?.(b=>b.type==='tool_result'&&b.tool_use_id.startsWith('custom_read_')));
     const effortChild=active.case.startsWith('agent-effort')&&JSON.stringify(body.system||'').includes('EFFORT_PROBE_RULE');
@@ -228,7 +228,7 @@ const server = createServer(async (req, res) => {
       else if(!all.includes('"tool_use_id":"owned_p"'))step=spawn('owned_p','OWNED_PARENT');
       else text=all.includes('PARENT_SAW_CHILD')?'AUDIT_OK':'WAITING_FOR_PARENT';
       content=step?[step]:[{type:'text',text}];stop=step?'tool_use':'end_turn';
-    } else if(active.case.startsWith('agent-schema') && body.tools?.length) {
+    } else if(/^agent-(schema|stop-cap)/.test(active.case) && body.tools?.length) {
       // Main thread spawns a sync (agent-schema) or background (agent-schema-bg)
       // subagent with a schema; the child first ends its turn without
       // StructuredOutput (the SubagentStop hook must nag), then calls it. The
@@ -238,15 +238,15 @@ const server = createServer(async (req, res) => {
       const all=JSON.stringify(body.messages);const first=textOf(body.messages[0]?.content);
       let step=null,text;
       if(first.includes('SCHEMA_CHILD_FIXTURE')){
-        if(!all.includes('SCHEMA_IGNORE_ONCE'))text='SCHEMA_IGNORE_ONCE';
+        if(active.case.startsWith('agent-stop-cap') || !all.includes('SCHEMA_IGNORE_ONCE'))text='SCHEMA_IGNORE_ONCE';
         else if(!all.includes('"tool_use_id":"schema_out"'))step={type:'tool_use',id:'schema_out',name:'StructuredOutput',input:{ok:true,answer:'SCHEMA_ANSWER_42'}};
         // A failed call AFTER the valid one: extraction must keep the
         // validated object, and the stop hook must not nag again.
         else if(!all.includes('"tool_use_id":"schema_bad"'))step={type:'tool_use',id:'schema_bad',name:'StructuredOutput',input:{ok:true,answer:42}};
         else text='CHILD_DONE';
       }
-      else if(!all.includes('"tool_use_id":"schema_p"'))step={type:'tool_use',id:'schema_p',name:agentName,input:{prompt:'SCHEMA_CHILD_FIXTURE',description:'Schema fixture',subagent_type:'general-purpose',run_in_background:active.case==='agent-schema-bg',schema:{type:'object',properties:{ok:{type:'boolean'},answer:{type:'string'}},required:['ok','answer']}}};
-      else text=all.includes('SCHEMA_ANSWER_42')?'AUDIT_OK':(active.case==='agent-schema-bg'?'WAITING_FOR_CHILD':'SCHEMA_MISSING');
+      else if(!all.includes('"tool_use_id":"schema_p"'))step={type:'tool_use',id:'schema_p',name:agentName,input:{prompt:'SCHEMA_CHILD_FIXTURE',description:'Schema fixture',subagent_type:'general-purpose',run_in_background:active.case.endsWith('-bg'),schema:active.case.startsWith('agent-stop-cap') ? undefined : {type:'object',properties:{ok:{type:'boolean'},answer:{type:'string'}},required:['ok','answer']}}};
+      else text=all.includes('SCHEMA_ANSWER_42')?'AUDIT_OK':(active.case.endsWith('-bg')?'WAITING_FOR_CHILD':'SCHEMA_MISSING');
       content=step?[step]:[{type:'text',text}];stop=step?'tool_use':'end_turn';
     } else if(active.case==='agent-budget' && body.tools?.length) {
       // A background child spends past --max-budget-usd while the main loop is
@@ -377,6 +377,8 @@ const server = createServer(async (req, res) => {
       return;
     } else if (active.case === 'stale-signature' && n === 3) {
       content = [{ type: 'thinking', thinking: '', signature: 'fresh-sig' }, { type: 'tool_use', id: 'toolu_fresh', name: 'Read', input: { file_path: join(active.dir, 'fixture.txt') } }]; stop = 'tool_use';
+    } else if (active.case === 'hook-stop-cap') {
+      content = [{ type: 'text', text: 'AUDIT_OK' }]; stop = 'end_turn';
     } else if (active.case === 'preserved-thinking' && n <= 3) {
       content = [{ type: 'thinking', thinking: '', signature: `pt-sig-${n}` }, { type: 'tool_use', id: `toolu_pt_${n}`, name: 'Read', input: { file_path: join(active.dir, `pt${n}.txt`) } }]; stop = 'tool_use';
     } else if ((active.case === 'refusal' && n === 1) || active.case === 'refusal-repeat') {
@@ -582,6 +584,7 @@ for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
 async function run(executable, scenario, extra = [], input = 'Run the local loop fixture.') {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'NOA_CLAUDE_SIMPLE_SYSTEM_PROMPT'].includes(k)));
   Object.assign(env, {
+    ...((scenario==='hook-stop-cap' || scenario.startsWith('agent-stop-cap')) && {CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:'1'}),
     ...(scenario==='blocking-limit' && {DISABLE_AUTO_COMPACT:'1'}),
     ...(scenario === 'plan-compact-overflow' && { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '10' }),
     // [1m] is a real opt-in on Opus 4.6 (inert, and stripped, on newer Opus).
@@ -614,11 +617,11 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
   }
   // Cron fires only while input stays open, so those cases stream their input.
   const streamingInput = scenario.startsWith('budget-') || scenario === 'auto-plan-race' || scenario.startsWith('cron');
-  const harness = scenario.startsWith('task-') || scenario === 'goal-child-usage' || scenario==='agent-custom-fork' || scenario.startsWith('agent-bypass-') || scenario.startsWith('agent-effort') || scenario==='agent-nested' || scenario.startsWith('agent-owned-') || scenario==='agent-cascade-stop' || scenario==='agent-stop-pending' || scenario.startsWith('agent-budget') || scenario.startsWith('agent-schema');
+  const harness = scenario.startsWith('task-') || scenario === 'goal-child-usage' || scenario==='agent-custom-fork' || scenario.startsWith('agent-bypass-') || scenario.startsWith('agent-effort') || scenario==='agent-nested' || scenario.startsWith('agent-owned-') || scenario==='agent-cascade-stop' || scenario==='agent-stop-pending' || scenario.startsWith('agent-budget') || /^agent-(schema|stop-cap)/.test(scenario);
   // Hooks are off under --bare, so the hook scenario runs the full startup path.
   // --bare drops run_in_background, so the deadline scenario needs the full startup path too.
   // --bare also keeps only the simple tools, so openai-tools runs it to keep WebFetch and ToolSearch.
-  const command = [...(scenario === 'pdf-batch-reject' || scenario.startsWith('hook-') || scenario.startsWith('mode-') || scenario === 'auto-plan-race' || scenario === 'auto-stage2-error' || scenario.startsWith('concurrency-') ||scenario.startsWith('tool-input-') || scenario === 'background-deadline' || scenario.startsWith('monitor') || scenario.startsWith('cron') || scenario === 'openai-tools' || scenario.startsWith('openai-responses') || harness ? [] : ['--bare']), '--print', '--verbose', '--output-format', 'stream-json', '--model', modelFor(scenario), '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', harness ? (scenario==='agent-custom-fork'?'Read,Bash,Task,SendMessage':scenario.startsWith('agent-bypass-')?'Task,SendMessage,Write':scenario.startsWith('agent-effort')?'Task':scenario==='goal-child-usage'?'Read,Task,goal':scenario==='agent-nested'||scenario.startsWith('agent-owned-')||scenario.startsWith('agent-schema')?'Task':scenario==='agent-cascade-stop'||scenario==='agent-stop-pending'?'Task,Bash,TaskStop':scenario==='agent-budget'?'Task,Bash':scenario==='agent-budget-resume'?'Task,Bash,SendMessage':'TaskCreate,TaskUpdate,TaskGet,TaskList') : scenario.startsWith('tool-input-') ? 'Read,Bash,Write' : scenario.startsWith('monitor') ? 'Bash,Monitor' : scenario.startsWith('cron') ? 'Read,CronCreate,CronDelete,CronList,ScheduleWakeup' : scenario === 'openai-tools' ? 'Read,Bash,WebFetch,ToolSearch' : scenario.startsWith('openai-responses') ? 'Read,Bash,TaskUpdate' : scenario.startsWith('mode-') ? 'Read,Bash,Edit,Write,Glob,Grep' : scenario === 'auto-plan-race' ? 'Read,Bash,Write' : 'Read,Bash', '--max-turns', harness ? '8' : scenario === 'compact-resume' ? '6' : scenario === 'read-repeat' ? '3' : scenario === 'stale-signature' ? '3' : scenario === 'preserved-thinking' ? '5' : scenario === 'background-deadline' || scenario.startsWith('monitor') || scenario === 'small-window-overflow' || scenario === 'request-body-with-media-overflow' ? '4' : scenario === 'auto-stage2-error' || scenario.startsWith('cron') ? '6' : '2'];
+  const command = [...(scenario === 'pdf-batch-reject' || scenario.startsWith('hook-') || scenario.startsWith('mode-') || scenario === 'auto-plan-race' || scenario === 'auto-stage2-error' || scenario.startsWith('concurrency-') ||scenario.startsWith('tool-input-') || scenario === 'background-deadline' || scenario.startsWith('monitor') || scenario.startsWith('cron') || scenario === 'openai-tools' || scenario.startsWith('openai-responses') || harness ? [] : ['--bare']), '--print', '--verbose', '--output-format', 'stream-json', '--model', modelFor(scenario), '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', harness ? (scenario==='agent-custom-fork'?'Read,Bash,Task,SendMessage':scenario.startsWith('agent-bypass-')?'Task,SendMessage,Write':scenario.startsWith('agent-effort')?'Task':scenario==='goal-child-usage'?'Read,Task,goal':scenario==='agent-nested'||scenario.startsWith('agent-owned-')||/^agent-(schema|stop-cap)/.test(scenario)?'Task':scenario==='agent-cascade-stop'||scenario==='agent-stop-pending'?'Task,Bash,TaskStop':scenario==='agent-budget'?'Task,Bash':scenario==='agent-budget-resume'?'Task,Bash,SendMessage':'TaskCreate,TaskUpdate,TaskGet,TaskList') : scenario.startsWith('tool-input-') ? 'Read,Bash,Write' : scenario.startsWith('monitor') ? 'Bash,Monitor' : scenario.startsWith('cron') ? 'Read,CronCreate,CronDelete,CronList,ScheduleWakeup' : scenario === 'openai-tools' ? 'Read,Bash,WebFetch,ToolSearch' : scenario.startsWith('openai-responses') ? 'Read,Bash,TaskUpdate' : scenario.startsWith('mode-') ? 'Read,Bash,Edit,Write,Glob,Grep' : scenario === 'auto-plan-race' ? 'Read,Bash,Write' : 'Read,Bash', '--max-turns', harness ? '8' : scenario === 'hook-stop-cap' ? '12' : scenario === 'compact-resume' ? '6' : scenario === 'read-repeat' ? '3' : scenario === 'stale-signature' ? '3' : scenario === 'preserved-thinking' ? '5' : scenario === 'background-deadline' || scenario.startsWith('monitor') || scenario === 'small-window-overflow' || scenario === 'request-body-with-media-overflow' ? '4' : scenario === 'auto-stage2-error' || scenario.startsWith('cron') ? '6' : '2'];
   if (!scenario.startsWith('tool-input-') && scenario !== 'compact-resume' && scenario !== 'pdf-batch-reject' && scenario !== 'tombstone-resume' && scenario !== 'stale-signature' && scenario!=='agent-custom-fork' && !scenario.startsWith('agent-bypass-') && scenario!=='agent-budget-resume' && scenario!=='goal-child-usage' && !scenario.startsWith('cron-resume')) command.push('--no-session-persistence');
   if (scenario.startsWith('tool-input-')) command.push('--allowedTools', 'Write');
   if (scenario === 'fallback') command.push('--fallback-model', 'claude-haiku-4-5');
@@ -636,6 +639,8 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
   if (scenario === 'mode-auto' || scenario.startsWith('mode-bypass')) command[command.indexOf('dontAsk')] = scenario === 'mode-auto' ? 'auto' : 'bypassPermissions';
   if (scenario.startsWith('mode-bypass')) command.push('--dangerously-skip-permissions');
   if (scenario==='hook-output' || scenario==='hook-output-null') command.push('--settings',JSON.stringify({hooks:{PostToolUse:[{matcher:'Read',hooks:[{type:'command',command:`echo '${JSON.stringify({hookSpecificOutput:{hookEventName:'PostToolUse',updatedToolOutput:scenario==='hook-output-null'?null:'HOOK_REDACTED',updatedMCPToolOutput:'LEGACY_MUST_NOT_WIN'}})}'`}]}]}}));
+  if (scenario.startsWith('agent-stop-cap')) command.push('--settings', JSON.stringify({ hooks: { SubagentStop: [{ hooks: [{ type: 'command', command: 'echo CHILD_REJECTED >&2; exit 2' }] }] } }));
+  if (scenario === 'hook-stop-cap') command.push('--settings', JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo rejected >&2; exit 2' }] }] } }));
   if (scenario === 'hook-block') command.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'printf ran > hook-ran.txt; echo HOOK_BLOCKED_42 >&2; exit 2' }] }] } }));
   if (scenario === 'hook-composition') command.push('--settings', JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [
     { type: 'command', command: 'printf ran > hook-ran.txt; echo HOOK_BLOCKED_42 >&2; exit 2' },
@@ -853,6 +858,14 @@ try {
             for (const name of cronNames) assert.ok(!main[0].body.tools.some(t => t.name === name), `${name} offered with CLAUDE_CODE_DISABLE_CRON=1`);
           } else if(scenario==='hook-output' || scenario==='hook-output-null') {
             assert.equal(runResult.code,0);const followUp=JSON.stringify(main[1]?.body.messages);assert.ok(followUp.includes(scenario==='hook-output-null'?'null':'HOOK_REDACTED'));assert.ok(!followUp.includes('LOCAL_FIXTURE_42'));assert.ok(!followUp.includes('LEGACY_MUST_NOT_WIN'));
+          } else if (scenario === 'hook-stop-cap') {
+            assert.equal(runResult.code, 1);
+            assert.equal(runResult.result.subtype, 'error_during_execution');
+            assert.equal(runResult.result.is_error, true);
+            assert.equal(runResult.result.terminal_reason, 'stop_hook_block_limit');
+            assert.match(runResult.result.errors[0], /Stop hook/);
+            assert.equal(count, 2);
+            assert.match(JSON.stringify(main[1].body.messages), /rejected/);
           } else if(scenario==='blocking-limit' || scenario==='image-error') {
             assert.equal(runResult.code,1);assert.equal(runResult.result.is_error,true);assert.equal(runResult.result.terminal_reason,scenario==='blocking-limit'?'blocking_limit':'image_error');assert.equal(count,scenario==='blocking-limit'?0:1);
           } else if(scenario==='agent-nested'){
@@ -874,6 +887,19 @@ try {
             assert.equal(runResult.result.subtype,'error_max_budget_usd');
             assert.equal(active.grandchildRequests,undefined,'a subagent spawned a grandchild after the budget was spent');
             assert.ok(active.requests.some(r=>JSON.stringify(r.body.messages).includes('Budget limit reached')),'budget refusal was not returned to the child');
+          } else if (scenario.startsWith('agent-stop-cap')) {
+            assert.equal(runResult.code, 0);
+            const child = active.requests.filter(r => textOf(r.body.messages?.[0]?.content).includes('SCHEMA_CHILD_FIXTURE'));
+            assert.equal(child.length, 2);
+            assert.match(JSON.stringify(child[1].body.messages), /CHILD_REJECTED/);
+            const blocks = main.flatMap(r => r.body.messages).flatMap(m => m.content);
+            if (scenario.endsWith('-bg')) {
+              assert.ok(blocks.some(b => b.text?.includes('<status>failed</status>') && b.text.includes('SubagentStop')));
+            } else {
+              const result = blocks.find(b => b.tool_use_id === 'schema_p');
+              assert.equal(result?.is_error, true);
+              assert.match(JSON.stringify(result.content), /SubagentStop/);
+            }
           } else if(scenario==='agent-schema'){
             assert.equal(runResult.code,0);assert.equal(runResult.result.result,'AUDIT_OK','structured output never reached the main thread');
             const childReqs=active.requests.filter(r=>textOf(r.body.messages?.[0]?.content).includes('SCHEMA_CHILD_FIXTURE'));

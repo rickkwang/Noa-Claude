@@ -604,7 +604,7 @@ describe('query loop recovery', () => {
           String(e.content).includes('A hook blocked the turn from ending'),
       )
       expect(warning).toBeDefined()
-      expect(terminal).toEqual({ reason: 'completed', failure: 'other' })
+      expect(terminal).toEqual({ reason: 'stop_hook_block_limit' })
     } finally {
       if (prevCap === undefined) {
         delete process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP

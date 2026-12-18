@@ -482,6 +482,18 @@ export async function* query(
   }
 }
 
+export class StopHookLimitError extends Error {}
+
+// Task consumers use for-await, which discards the query's terminal value.
+export async function* queryForTask(params: QueryParams) {
+  const terminal = yield* query(params)
+  if (terminal.reason === 'stop_hook_block_limit' && !params.toolUseContext.abortController.signal.aborted) {
+    const hook = params.toolUseContext.agentId ? 'SubagentStop' : 'Stop'
+    throw new StopHookLimitError(`${hook} retry limit reached. The task did not pass verification.`)
+  }
+  return terminal
+}
+
 function goalFailureForTerminal(terminal: Terminal): ApiFailureCategory | undefined {
   switch (terminal.reason) {
     case 'rapid_refill_breaker':
@@ -492,6 +504,7 @@ function goalFailureForTerminal(terminal: Terminal): ApiFailureCategory | undefi
       return 'transient'
     case 'image_error':
     case 'model_error':
+    case 'stop_hook_block_limit':
     case 'stop_hook_prevented':
     case 'hook_stopped':
       return 'other'
@@ -2028,7 +2041,7 @@ async function* queryLoop(
               `Set CLAUDE_CODE_STOP_HOOK_BLOCK_CAP to raise this limit.`,
             'warning',
           )
-          return { reason: 'completed', failure: 'other' }
+          return { reason: 'stop_hook_block_limit' }
         }
         state = nextState(state, {
           messages: [

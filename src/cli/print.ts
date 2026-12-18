@@ -1008,7 +1008,9 @@ export async function runHeadless(
           )
           break
         case 'error_during_execution':
-          writeToStdout(`Execution error`)
+          writeToStdout(lastMessage.terminal_reason === 'stop_hook_block_limit'
+            ? `Execution error: ${lastMessage.errors[0]}\n`
+            : 'Execution error')
           break
         case 'error_max_turns':
           writeToStdout(`Error: Reached max turns (${options.maxTurns})`)
