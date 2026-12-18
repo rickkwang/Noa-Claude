@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
+import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { canonicalCwd, configHome } from "./sessions"
 import { writeFileAtomic } from "./safeWrite"
 import { ensurePersonalWorkspace, isPersonalCwd, personalIdentityPath, personalMemoryDir, personalSoulPath, personalUserPath } from "./personal"
@@ -114,17 +115,26 @@ function view(key: string, path: string, name?: string) {
   return { key, name, path: shorten(path), target: linked ? shorten(realpathSync(path)) : undefined, content: bytes.toString("utf8"), revision, modifiedAt: info?.mtimeMs ?? null }
 }
 
-function save(path: string, content: string, revision: string) {
-  const current = read(path)
-  if (current.revision !== revision) throw new Error("The file changed on disk. Your draft was kept; discard it to see the new version.")
-  if (!Buffer.from(current.bytes.toString("utf8")).equals(current.bytes)) throw new Error("Only UTF-8 text files can be saved here.")
-  if (Buffer.byteLength(content) > MAX_BYTES) throw new Error("The content is too large to save here.")
-  if (!current.info) {
-    mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, content, { flag: "wx" })
-    return
+function withMemoryLock<T>(folder: string, operation: () => T): T {
+  mkdirSync(dirname(folder), { recursive: true })
+  const release = acquireSettingsLock(folder)
+  try { return operation() } finally { release() }
+}
+
+function save(path: string, content: string, revision: string, lockFolder?: string) {
+  const write = () => {
+    const current = read(path)
+    if (current.revision !== revision) throw new Error("The file changed on disk. Your draft was kept; discard it to see the new version.")
+    if (!Buffer.from(current.bytes.toString("utf8")).equals(current.bytes)) throw new Error("Only UTF-8 text files can be saved here.")
+    if (Buffer.byteLength(content) > MAX_BYTES) throw new Error("The content is too large to save here.")
+    if (!current.info) {
+      mkdirSync(dirname(path), { recursive: true })
+      writeFileSync(path, content, { flag: "wx" })
+      return
+    }
+    writeFileAtomic(path, content)
   }
-  writeFileAtomic(path, content)
+  return lockFolder ? withMemoryLock(lockFolder, write) : write()
 }
 
 // Lines that contain the query in the memory index and its notes, case-insensitively.
@@ -140,22 +150,26 @@ function search(folder: string, query: string) {
 
 // Deletes a note and the index lines that link to it.
 function forget(folder: string, name: string) {
-  if (resolve(folder, name) === resolve(folder, "MEMORY.md")) throw new Error("The memory index cannot be forgotten. Reset memory instead.")
-  rmSync(topic(folder, name))
-  const index = join(folder, "MEMORY.md")
-  if (!existsSync(index)) return
-  const current = read(index)
-  const kept = current.bytes.toString("utf8").split("\n").filter((line) => !line.includes(`](${name})`)).join("\n")
-  if (kept !== current.bytes.toString("utf8")) save(index, kept, current.revision)
+  withMemoryLock(folder, () => {
+    if (resolve(folder, name) === resolve(folder, "MEMORY.md")) throw new Error("The memory index cannot be forgotten. Reset memory instead.")
+    rmSync(topic(folder, name))
+    const index = join(folder, "MEMORY.md")
+    if (!existsSync(index)) return
+    const current = read(index)
+    const kept = current.bytes.toString("utf8").split("\n").filter((line) => !line.includes(`](${name})`)).join("\n")
+    if (kept !== current.bytes.toString("utf8")) writeFileAtomic(index, kept)
+  })
 }
 
 // Empties the memory folder: notes and hidden files such as .DS_Store. Anything else is refused, so a link or folder
 // placed there is never followed.
 function reset(folder: string) {
-  const entries = existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []
-  const unsafe = entries.find((entry) => !entry.isFile() || !(entry.name.endsWith(".md") || entry.name.startsWith(".")))
-  if (unsafe) throw new Error(`Memory was not reset: ${unsafe.name} is not a memory note. Move or delete it first.`)
-  for (const entry of entries) rmSync(join(folder, entry.name))
+  withMemoryLock(folder, () => {
+    const entries = existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []
+    const unsafe = entries.find((entry) => !entry.isFile() || !(entry.name.endsWith(".md") || entry.name.startsWith(".")))
+    if (unsafe) throw new Error(`Memory was not reset: ${unsafe.name} is not a memory note. Move or delete it first.`)
+    for (const entry of entries) rmSync(join(folder, entry.name))
+  })
 }
 
 /**
@@ -183,7 +197,7 @@ export async function memoryRequest(request: Request, cwd: string): Promise<Resp
       if (!Object.hasOwn(files, key) || (name !== undefined && (key !== "memory" || typeof name !== "string")) || typeof content !== "string" || typeof revision !== "string")
         throw new Error("Invalid save request")
       const path = name === undefined ? files[key]! : topic(folder, name)
-      save(path, content, revision)
+      save(path, content, revision, key === "memory" ? folder : undefined)
       return Response.json(view(key, path, name))
     }
     const q = params.get("q")?.trim()

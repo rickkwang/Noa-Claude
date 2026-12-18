@@ -1,6 +1,7 @@
 // Persistent configuration for Personal Agent connectors: built-in Mac apps and external MCP servers.
 import { existsSync, readFileSync } from "node:fs"
 import { writeFileAtomic } from "./safeWrite"
+import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { ensurePersonalWorkspace, personalDir } from "./personal"
@@ -163,8 +164,17 @@ function writeJsonAtomic(file: string, data: unknown): void {
   writeFileAtomic(file, JSON.stringify(data, null, 2) + "\n", 0o600)
 }
 
+function withConnectorsLock<T>(file: string, operation: () => T): T {
+  ensurePersonalWorkspace()
+  const release = acquireSettingsLock(file)
+  try { return operation() } finally { release() }
+}
+
 function writeConnectorsFile(patch: Record<string, unknown>): void {
-  writeJsonAtomic(connectorsConfigPath(), { ...readConnectorsFileStrict(), ...patch })
+  const file = connectorsConfigPath()
+  withConnectorsLock(file, () => {
+    writeJsonAtomic(file, { ...readConnectorsFileStrict(), ...patch })
+  })
 }
 
 export function readMacConnectors(): MacConnectorConfig {
@@ -384,9 +394,11 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
       const env = sanitizeStringRecord(cfg.env)
       entry = { type: "stdio", command, ...(args.length ? { args } : {}), ...(env ? { env } : {}) }
     }
-    const map = readPersonalMcpMapStrict()
-    map[name] = entry
-    writePersonalMcpMap(map)
+    withConnectorsLock(personalMcpFilePath(), () => {
+      const map = readPersonalMcpMapStrict()
+      map[name] = entry
+      writePersonalMcpMap(map)
+    })
     return { status: 200, body: getPersonalConnectorsState() }
   }
 
@@ -411,9 +423,11 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
   if (action === "remove-mcp") {
     const name = typeof body.name === "string" ? body.name.trim() : ""
     if (!name) return { status: 400, body: { error: "Missing server name." } }
-    const map = readPersonalMcpMapStrict()
-    delete map[name]
-    writePersonalMcpMap(map)
+    withConnectorsLock(personalMcpFilePath(), () => {
+      const map = readPersonalMcpMapStrict()
+      delete map[name]
+      writePersonalMcpMap(map)
+    })
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

@@ -78,6 +78,8 @@ interface AgentRun {
   providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; clearPersonalProvider?: boolean }
   outputStyle?: string
   runtimeSignature?: string
+  extraToolServers?: Map<string, SessionToolServer>
+  extraToolServersSessionId?: string
   additionalDirectories: string[]
   mode?: string
   sessionId?: string
@@ -1040,6 +1042,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     model,
     outputStyle: opts.outputStyle,
     runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId),
+    extraToolServers: new Map(extraTools.map((item) => [item.server, item])),
+    extraToolServersSessionId: targetSessionId,
     additionalDirectories,
     mode: startMode,
     sessionId: opts.resume ?? opts.sessionId,
@@ -1246,7 +1250,12 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       const reply = (mcp_response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response: { mcp_response } } })
       const tools = current.sessionId ? runHooks.tools?.(current.sessionId) : undefined
       if (tools && request.server_name === tools.server) return void tools.mcp(request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
-      const extra = resolveExtraToolServers(current.cwd, current.sessionId ?? "").find((item) => item.server === request.server_name)
+      const resolvedSid = current.sessionId ?? ""
+      if (!current.extraToolServers || current.extraToolServersSessionId !== resolvedSid) {
+        current.extraToolServers = new Map(resolveExtraToolServers(current.cwd, resolvedSid).map((item) => [item.server, item]))
+        current.extraToolServersSessionId = resolvedSid
+      }
+      const extra = current.extraToolServers.get(request.server_name)
       if (extra) return void extra.mcp(request.message, (title, input, options) => approveHostAction(current, title, input, message.request_id, options), Boolean(current.automaticCheckIn && current.scheduledRun)).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))
       if (!runHooks.mcp || !current.sessionId) return void reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32601, message: "No session tools for this task" } })
       runHooks.mcp(current.cwd, current.sessionId, request.message).then(reply, (error) => reply({ jsonrpc: "2.0", id: request.message.id ?? 0, error: { code: -32603, message: String(error) } }))

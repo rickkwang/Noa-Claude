@@ -277,8 +277,10 @@ export const RELEVANT_MEMORIES_CONFIG = {
   MAX_SESSION_BYTES: 60 * 1024,
   // Upper bound on waiting for memory recall before the first API call so
   // tool-free direct answers can still use recalled memories without
-  // unbounded TTFT impact.
+  // unbounded TTFT impact. Personal sessions have far more tool-free turns
+  // (where a missed pre-turn wait drops recall completely), so they wait longer.
   FIRST_TURN_WAIT_MS: 400,
+  PERSONAL_FIRST_TURN_WAIT_MS: 1_500,
 } as const
 
 export type FileAttachment = {
@@ -2886,7 +2888,9 @@ const PREFETCH_TIMEOUT = Symbol('prefetch_timeout')
  */
 export async function awaitMemoryPrefetchBounded(
   prefetch: MemoryPrefetch,
-  timeoutMs: number = RELEVANT_MEMORIES_CONFIG.FIRST_TURN_WAIT_MS,
+  timeoutMs: number = isPersonalSession()
+    ? RELEVANT_MEMORIES_CONFIG.PERSONAL_FIRST_TURN_WAIT_MS
+    : RELEVANT_MEMORIES_CONFIG.FIRST_TURN_WAIT_MS,
 ): Promise<Attachment[] | null> {
   if (prefetch.settledAt !== null) {
     return prefetch.promise

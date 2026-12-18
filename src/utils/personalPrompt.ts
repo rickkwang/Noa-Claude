@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, readdirSync, readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { getMarketingNameForModel } from "./model/model.js"
 
 const MAX_PROMPT_FILE_CHARS = 8_000
@@ -29,9 +29,40 @@ function readPromptSnippet(path: string): string {
   }
 }
 
+function backfillPersonalMemoryIndex(indexPath: string, current: string): string {
+  try {
+    const memDir = dirname(indexPath)
+    const entries = readdirSync(memDir, { withFileTypes: true })
+    const missing: string[] = []
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "MEMORY.md") continue
+      if (current.includes(`(${entry.name})`)) continue
+      let desc = ""
+      try {
+        const head = readFileSync(join(memDir, entry.name), "utf8").slice(0, 1024)
+        const m = head.match(/^description:\s*(.+)$/m)
+        if (m?.[1]) desc = m[1].trim().replace(/^["']|["']$/g, "").slice(0, 100)
+      } catch {
+        // Best-effort description extraction.
+      }
+      const title = entry.name.replace(/\.md$/, "")
+      missing.push(desc ? `- [${title}](${entry.name}) — ${desc}` : `- [${title}](${entry.name})`)
+    }
+    if (!missing.length) return current
+    const sep = !current || current.endsWith("\n") ? "" : "\n"
+    const appended = `${sep}${missing.join("\n")}\n`
+    appendFileSync(indexPath, appended)
+    return `${current}${appended}`.trim()
+  } catch {
+    return current
+  }
+}
+
 function readMemoryIndexSnippet(path: string): string {
   try {
-    const raw = readFileSync(path, "utf8").trim()
+    let disk = ""
+    try { disk = readFileSync(path, "utf8") } catch { disk = "" }
+    const raw = backfillPersonalMemoryIndex(path, disk).trim()
     if (!raw) return ""
     const lines = raw.split("\n")
     const truncatedLines = lines.length > MAX_MEMORY_INDEX_LINES
