@@ -103,11 +103,11 @@ if (Number.isSafeInteger(ownerPid) && ownerPid > 1 && !lifecycle.noaOwnerTimer) 
 initSchedule(REPO_ROOT, schedulableFolder)
 
 // The desktop shell hands the page a cookie and itself a bearer header; anything else on this machine is refused.
+const TOKEN_BUF = TOKEN ? Buffer.from(TOKEN) : null
 function tokenMatches(candidate: string | null | undefined): boolean {
-  if (!TOKEN || typeof candidate !== "string") return false
+  if (!TOKEN_BUF || typeof candidate !== "string") return false
   const a = Buffer.from(candidate)
-  const b = Buffer.from(TOKEN)
-  return a.length === b.length && timingSafeEqual(a, b)
+  return a.length === TOKEN_BUF.length && timingSafeEqual(a, TOKEN_BUF)
 }
 
 function authorized(req: Request): boolean {

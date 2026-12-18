@@ -1054,18 +1054,8 @@ class OpenAIShimMessages {
         ? { tool_choice: convertToolChoice(params.tool_choice) }
         : {}),
       ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
-      // Pass prompt_cache_key on official OpenAI endpoints for cache-routing affinity,
-      // matching openaiResponses.ts without risking 400s on third-party compatible servers.
-      ...(() => {
-        try {
-          if (new URL(this.config.baseURL).hostname === 'api.openai.com') {
-            return { prompt_cache_key: getSessionId() }
-          }
-        } catch {
-          // Malformed URL falls through to fetch error handling.
-        }
-        return {}
-      })(),
+      // Cache-routing affinity on official OpenAI Chat Completions without risking 400s on third-party servers.
+      ...(this.reasoningSignature === 'openai-chat-reasoning:api.openai.com' ? { prompt_cache_key: getSessionId() } : {}),
     }
 
     return this._post('/chat/completions', body, options)

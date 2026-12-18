@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync } from "node:fs"
+import { appendFileSync, closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { getMarketingNameForModel } from "./model/model.js"
 
@@ -29,22 +29,31 @@ function readPromptSnippet(path: string): string {
   }
 }
 
+function readFrontmatterDescription(filePath: string): string {
+  let fd: number | undefined
+  try {
+    fd = openSync(filePath, "r")
+    const buf = Buffer.allocUnsafe(1024)
+    const n = readSync(fd, buf, 0, 1024, 0)
+    const head = buf.toString("utf8", 0, n)
+    const fm = head.match(/^---\r?\n([\s\S]*?)\r?\n---/)
+    const desc = fm?.[1]?.match(/^description:\s*(.+)$/m)?.[1]
+    return desc ? desc.trim().replace(/^["']|["']$/g, "").slice(0, 100) : ""
+  } catch {
+    return ""
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch {}
+  }
+}
+
 function backfillPersonalMemoryIndex(indexPath: string, current: string): string {
   try {
     const memDir = dirname(indexPath)
-    const entries = readdirSync(memDir, { withFileTypes: true })
     const missing: string[] = []
-    for (const entry of entries) {
+    for (const entry of readdirSync(memDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "MEMORY.md") continue
-      if (current.includes(`(${entry.name})`)) continue
-      let desc = ""
-      try {
-        const head = readFileSync(join(memDir, entry.name), "utf8").slice(0, 1024)
-        const m = head.match(/^description:\s*(.+)$/m)
-        if (m?.[1]) desc = m[1].trim().replace(/^["']|["']$/g, "").slice(0, 100)
-      } catch {
-        // Best-effort description extraction.
-      }
+      if (current.includes(`](${entry.name})`)) continue
+      const desc = readFrontmatterDescription(join(memDir, entry.name))
       const title = entry.name.replace(/\.md$/, "")
       missing.push(desc ? `- [${title}](${entry.name}) — ${desc}` : `- [${title}](${entry.name})`)
     }
@@ -52,7 +61,7 @@ function backfillPersonalMemoryIndex(indexPath: string, current: string): string
     const sep = !current || current.endsWith("\n") ? "" : "\n"
     const appended = `${sep}${missing.join("\n")}\n`
     appendFileSync(indexPath, appended)
-    return `${current}${appended}`.trim()
+    return `${current}${appended}`
   } catch {
     return current
   }

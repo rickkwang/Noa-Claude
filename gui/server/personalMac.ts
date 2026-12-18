@@ -2,9 +2,10 @@
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
-import { readdir, readFile, stat } from "node:fs/promises"
+import { readdir, readFile, stat, open } from "node:fs/promises"
 import { jsonlAppendPrefix } from "../../src/utils/jsonlTail"
 import { replaceUserFile } from "./safeWrite"
+import { armProcessTimeout } from "./procTimeout"
 import { homedir } from "node:os"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
@@ -483,21 +484,14 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
     stdout: "pipe",
     stderr: "pipe",
   })
-  let timedOut = false
-  let killTimer: ReturnType<typeof setTimeout> | undefined
-  const timer = setTimeout(() => {
-    timedOut = true
-    try { proc.kill() } catch { /* Already exited. */ }
-    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
-    killTimer.unref?.()
-  }, OSASCRIPT_TIMEOUT_MS)
+  const timeout = armProcessTimeout(proc, OSASCRIPT_TIMEOUT_MS)
   try {
     const [stdout, stderr, code] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
       proc.exited,
     ])
-    if (timedOut) {
+    if (timeout.timedOut()) {
       throw new Error("macOS app timed out. If a permission prompt appeared, allow Automation access in System Settings → Privacy & Security → Automation.")
     }
     if (code !== 0) {
@@ -509,8 +503,7 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
     }
     return stdout.trim()
   } finally {
-    clearTimeout(timer)
-    if (killTimer) clearTimeout(killTimer)
+    timeout.clear()
   }
 }
 
@@ -1369,42 +1362,51 @@ export function messagesListChats(args: Record<string, unknown>, dbPath = defaul
   try {
     const schema = inspectMessagesSchema(db)
     const msgFilter = baseMessageConditions(schema).join(" AND ")
+    // Bare-column MAX() in SQLite selects m.ROWID from the exact row achieving MAX without sorting
+    // text/attributedBody blobs across the full message table; only the top 300 chats join message text.
     const rows = db.query(`
-      WITH ranked_msg AS (
+      WITH latest_id AS (
         SELECT
           cmj.chat_id,
-          CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END AS norm_date,
-          m.text,
-          m.attributedBody,
-          ROW_NUMBER() OVER (
-            PARTITION BY cmj.chat_id
-            ORDER BY (CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) DESC, m.ROWID DESC
-          ) AS rn
+          MAX(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) AS lastDate,
+          m.ROWID AS lastMsgId
         FROM chat_message_join cmj
         JOIN message m ON m.ROWID = cmj.message_id
         WHERE ${msgFilter}
+        GROUP BY cmj.chat_id
       ),
-      chat_participants AS (
-        SELECT chj.chat_id, GROUP_CONCAT(h.id, ',') AS participants
-        FROM chat_handle_join chj
-        JOIN handle h ON h.ROWID = chj.handle_id
-        GROUP BY chj.chat_id
+      top_chats AS (
+        SELECT
+          c.ROWID AS rowId,
+          c.guid AS chatId,
+          COALESCE(c.display_name, '') AS displayName,
+          COALESCE(c.chat_identifier, '') AS identifier,
+          COALESCE(c.service_name, '') AS service,
+          l.lastDate AS lastDate,
+          l.lastMsgId AS lastMsgId
+        FROM chat c
+        LEFT JOIN latest_id l ON l.chat_id = c.ROWID
+        ORDER BY l.lastDate DESC NULLS LAST, c.ROWID DESC
+        LIMIT 300
       )
       SELECT
-        c.ROWID AS rowId,
-        c.guid AS chatId,
-        COALESCE(c.display_name, '') AS displayName,
-        COALESCE(c.chat_identifier, '') AS identifier,
-        COALESCE(c.service_name, '') AS service,
-        cp.participants AS participants,
-        lm.norm_date AS lastDate,
-        lm.text AS lastText,
-        lm.attributedBody AS lastAttributedBody
-      FROM chat c
-      LEFT JOIN chat_participants cp ON cp.chat_id = c.ROWID
-      LEFT JOIN ranked_msg lm ON lm.chat_id = c.ROWID AND lm.rn = 1
-      ORDER BY lastDate DESC NULLS LAST, c.ROWID DESC
-      LIMIT 300
+        tc.rowId,
+        tc.chatId,
+        tc.displayName,
+        tc.identifier,
+        tc.service,
+        (
+          SELECT GROUP_CONCAT(h.id, ',')
+          FROM chat_handle_join chj
+          JOIN handle h ON h.ROWID = chj.handle_id
+          WHERE chj.chat_id = tc.rowId
+        ) AS participants,
+        tc.lastDate,
+        m.text AS lastText,
+        m.attributedBody AS lastAttributedBody
+      FROM top_chats tc
+      LEFT JOIN message m ON m.ROWID = tc.lastMsgId
+      ORDER BY tc.lastDate DESC NULLS LAST, tc.rowId DESC
     `).all() as Array<{
       rowId: number
       chatId: string
@@ -1821,12 +1823,23 @@ async function collectMarkdownFiles(vaultReal: string): Promise<string[]> {
   return results
 }
 
+async function readHeadUtf8(filePath: string, maxBytes = 1024): Promise<string> {
+  const fh = await open(filePath, "r")
+  try {
+    const buf = Buffer.allocUnsafe(maxBytes)
+    const { bytesRead } = await fh.read(buf, 0, maxBytes, 0)
+    const text = buf.toString("utf8", 0, bytesRead)
+    return bytesRead === maxBytes ? text.replace(/\uFFFD+$/, "") : text
+  } finally {
+    await fh.close()
+  }
+}
+
 export async function obsidianSearch(vaultPath: string, args: Record<string, unknown>) {
   const vaultReal = resolveObsidianVault(vaultPath)
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : ""
   const limit = clampInt(args.limit, 20, 1, 50)
   const files = await collectMarkdownFiles(vaultReal)
-  const matches: Array<{ path: string; modifiedAt: string; snippet: string }> = []
   const statResults: Array<{ file: string; mtime: number } | null> = []
   const STAT_BATCH = 64
   for (let i = 0; i < files.length; i += STAT_BATCH) {
@@ -1841,17 +1854,30 @@ export async function obsidianSearch(vaultPath: string, args: Record<string, unk
     .filter((item): item is { file: string; mtime: number } => item !== null)
     .sort((a, b) => b.mtime - a.mtime)
 
-  for (const item of withStats) {
-    if (matches.length >= limit) break
-    const rel = relative(vaultReal, item.file)
-    let text = ""
-    try { text = await readFile(item.file, "utf8") } catch { continue }
-    if (!query || rel.toLowerCase().includes(query) || text.toLowerCase().includes(query)) {
-      matches.push({
-        path: rel,
-        modifiedAt: new Date(item.mtime).toISOString(),
-        snippet: truncate(text.replace(/\s+/g, " "), 220),
-      })
+  const matches: Array<{ path: string; modifiedAt: string; snippet: string }> = []
+  const READ_BATCH = 16
+  for (let i = 0; i < withStats.length && matches.length < limit; i += READ_BATCH) {
+    const batch = withStats.slice(i, i + READ_BATCH)
+    const results = await Promise.all(batch.map(async (item) => {
+      const rel = relative(vaultReal, item.file)
+      const pathHit = !query || rel.toLowerCase().includes(query)
+      try {
+        // When listing recent notes or matching by filename, read only a 1KB head for the snippet.
+        const text = pathHit ? await readHeadUtf8(item.file, 1024) : await readFile(item.file, "utf8")
+        if (!pathHit && !text.toLowerCase().includes(query)) return null
+        return {
+          path: rel,
+          modifiedAt: new Date(item.mtime).toISOString(),
+          snippet: truncate(text.replace(/\s+/g, " "), 220),
+        }
+      } catch {
+        return null
+      }
+    }))
+    for (const hit of results) {
+      if (!hit) continue
+      matches.push(hit)
+      if (matches.length >= limit) break
     }
   }
   return { count: matches.length, notes: matches }

@@ -2,6 +2,7 @@
 // so the GUI and the terminal always agree on what is installed.
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { armProcessTimeout } from "./procTimeout"
 
 const TIMEOUT_MS = 120_000
 // Marketplace and plugin names, and plugin@marketplace ids. A leading dash would be read as a CLI flag.
@@ -26,20 +27,12 @@ async function runPlugin(root: string, args: string[]): Promise<{ ok: boolean; s
     stderr: "pipe",
     stdin: "ignore",
   })
-  let timedOut = false
-  let killTimer: ReturnType<typeof setTimeout> | undefined
-  const timer = setTimeout(() => {
-    timedOut = true
-    try { proc.kill() } catch { /* Already exited. */ }
-    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
-    killTimer.unref?.()
-  }, TIMEOUT_MS)
+  const timeout = armProcessTimeout(proc, TIMEOUT_MS)
   try {
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
-    return { ok: code === 0 && !timedOut, stdout, stderr, timedOut }
+    return { ok: code === 0 && !timeout.timedOut(), stdout, stderr, timedOut: timeout.timedOut() }
   } finally {
-    clearTimeout(timer)
-    if (killTimer) clearTimeout(killTimer)
+    timeout.clear()
   }
 }
 

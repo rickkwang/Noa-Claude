@@ -170,10 +170,11 @@ function withConnectorsLock<T>(file: string, operation: () => T): T {
   try { return operation() } finally { release() }
 }
 
-function writeConnectorsFile(patch: Record<string, unknown>): void {
+function updateConnectorsFile(mutate: (current: Record<string, unknown>) => Record<string, unknown> | undefined): void {
   const file = connectorsConfigPath()
   withConnectorsLock(file, () => {
-    writeJsonAtomic(file, { ...readConnectorsFileStrict(), ...patch })
+    const next = mutate(readConnectorsFileStrict())
+    if (next !== undefined) writeJsonAtomic(file, next)
   })
 }
 
@@ -188,36 +189,47 @@ export function canReadMacInBackground(connector: keyof MacConnectorConfig): boo
 
 export function writeMacConnectors(next: MacConnectorConfig): MacConnectorConfig {
   const normalized = normalizeMacConfig(next)
-  writeConnectorsFile({ mac: normalized })
+  updateConnectorsFile((current) => ({ ...current, mac: normalized }))
   return normalized
 }
 
 // Origins the user chose "Always allow" for, so the Personal browser opens them without asking.
-export function readBrowserSites(): string[] {
-  const browser = readConnectorsFile().browser as { allowedSites?: unknown } | undefined
+function browserSitesFrom(parsed: Record<string, unknown>): string[] {
+  const browser = parsed.browser as { allowedSites?: unknown } | undefined
   const sites = Array.isArray(browser?.allowedSites) ? browser.allowedSites : []
   return [...new Set(sites.filter((site): site is string => typeof site === "string" && !!site))].sort()
+}
+export function readBrowserSites(): string[] {
+  return browserSitesFrom(readConnectorsFile())
 }
 
 // Saves an approval card's "Always allow": a read covers the whole connector, a write only that action.
 export function rememberMacApproval(connector: keyof MacConnectorConfig, kind: "read" | "write", action: string): void {
-  const current = readMacConnectors()
-  const entry = current[connector] as Record<string, unknown> & Saved
-  if (kind === "read") entry.read = "allow"
-  else entry.allowedActions = [...new Set([...entry.allowedActions, action])]
-  writeMacConnectors(current)
+  updateConnectorsFile((parsed) => {
+    const mac = normalizeMacConfig(parsed.mac ?? parsed)
+    const entry = mac[connector] as Record<string, unknown> & Saved
+    if (kind === "read") entry.read = "allow"
+    else entry.allowedActions = [...new Set([...entry.allowedActions, action])]
+    return { ...parsed, mac }
+  })
 }
 
 // Scheduled-task tools the user chose "Always allow" for, so the agent creates, changes or deletes tasks without asking.
 const SCHEDULE_ACTIONS = ["create_scheduled_task", "update_scheduled_task", "delete_scheduled_task"]
-export function readScheduleActions(): string[] {
-  const schedule = readConnectorsFile().schedule as { allowedActions?: unknown } | undefined
+function scheduleActionsFrom(parsed: Record<string, unknown>): string[] {
+  const schedule = parsed.schedule as { allowedActions?: unknown } | undefined
   const actions = Array.isArray(schedule?.allowedActions) ? schedule.allowedActions : []
   return SCHEDULE_ACTIONS.filter((action) => actions.includes(action))
 }
+export function readScheduleActions(): string[] {
+  return scheduleActionsFrom(readConnectorsFile())
+}
 
 export function allowScheduleAction(action: string): void {
-  writeConnectorsFile({ schedule: { allowedActions: [...new Set([...readScheduleActions(), action])] } })
+  updateConnectorsFile((parsed) => ({
+    ...parsed,
+    schedule: { allowedActions: [...new Set([...scheduleActionsFrom(parsed), action])] },
+  }))
 }
 
 // The agent's own tools (commands, files) in Personal chats, grouped into the actions an "Always allow" covers.
@@ -236,19 +248,27 @@ export function personalToolAction(tool: string): { action: string; title: strin
   return { action, title }
 }
 
-export function readToolAccess(): Record<string, ToolAccess> {
-  const access = (readConnectorsFile().tools as { access?: unknown } | undefined)?.access
+function toolAccessFrom(parsed: Record<string, unknown>): Record<string, ToolAccess> {
+  const access = (parsed.tools as { access?: unknown } | undefined)?.access
   if (!access || typeof access !== "object" || Array.isArray(access)) return {}
   return Object.fromEntries(Object.entries(access).filter((entry): entry is [string, ToolAccess] => entry[1] === "allow" || entry[1] === "deny"))
 }
+export function readToolAccess(): Record<string, ToolAccess> {
+  return toolAccessFrom(readConnectorsFile())
+}
 
 export function setToolAccess(action: string, access: ToolAccess | "ask"): void {
-  const { [action]: _, ...rest } = readToolAccess()
-  writeConnectorsFile({ tools: { access: access === "ask" ? rest : { ...rest, [action]: access } } })
+  updateConnectorsFile((parsed) => {
+    const { [action]: _, ...rest } = toolAccessFrom(parsed)
+    return { ...parsed, tools: { access: access === "ask" ? rest : { ...rest, [action]: access } } }
+  })
 }
 
 export function allowBrowserSite(origin: string): void {
-  writeConnectorsFile({ browser: { allowedSites: [...new Set([...readBrowserSites(), origin])].sort() } })
+  updateConnectorsFile((parsed) => ({
+    ...parsed,
+    browser: { allowedSites: [...new Set([...browserSitesFrom(parsed), origin])].sort() },
+  }))
 }
 
 function readPersonalMcpMapStrict(): Record<string, PersonalMcpServerConfig> {
@@ -349,19 +369,26 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
     if (typeof connector !== "string" || !patch || typeof patch !== "object" || Array.isArray(patch)) {
       return { status: 400, body: { error: "Expected connector and patch." } }
     }
-    const current = readMacConnectors()
-    const p = patch as Record<string, unknown>
-    if (!Object.hasOwn(current, connector)) return { status: 400, body: { error: `Unknown connector: ${connector}` } }
-    const entry = current[connector as keyof MacConnectorConfig] as Record<string, unknown> & Saved
-    const writeKey = connector === "mail" ? "draft" : connector === "messages" ? "send" : connector === "contacts" ? undefined : "write"
-    for (const key of writeKey ? ["read", writeKey] : ["read"]) {
-      if (p[key] === undefined) continue
-      const next = asAccess(p[key], entry[key] as ConnectorAccess, key === "read" ? "allow" : "ask")
-      if (writeKey && key === writeKey && next !== entry[key]) entry.allowedActions = []
-      entry[key] = next
-    }
-    if (connector === "obsidian" && typeof p.vaultPath === "string") entry.vaultPath = p.vaultPath.trim()
-    writeMacConnectors(current)
+    let unknown = false
+    updateConnectorsFile((parsed) => {
+      const current = normalizeMacConfig(parsed.mac ?? parsed)
+      const p = patch as Record<string, unknown>
+      if (!Object.hasOwn(current, connector)) {
+        unknown = true
+        return undefined
+      }
+      const entry = current[connector as keyof MacConnectorConfig] as Record<string, unknown> & Saved
+      const writeKey = connector === "mail" ? "draft" : connector === "messages" ? "send" : connector === "contacts" ? undefined : "write"
+      for (const key of writeKey ? ["read", writeKey] : ["read"]) {
+        if (p[key] === undefined) continue
+        const next = asAccess(p[key], entry[key] as ConnectorAccess, key === "read" ? "allow" : "ask")
+        if (writeKey && key === writeKey && next !== entry[key]) entry.allowedActions = []
+        entry[key] = next
+      }
+      if (connector === "obsidian" && typeof p.vaultPath === "string") entry.vaultPath = p.vaultPath.trim()
+      return { ...parsed, mac: normalizeMacConfig(current) }
+    })
+    if (unknown) return { status: 400, body: { error: `Unknown connector: ${connector}` } }
     return { status: 200, body: getPersonalConnectorsState() }
   }
 
@@ -404,12 +431,18 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
 
   if (action === "remove-site") {
     const site = typeof body.site === "string" ? body.site : ""
-    writeConnectorsFile({ browser: { allowedSites: readBrowserSites().filter((item) => item !== site) } })
+    updateConnectorsFile((parsed) => ({
+      ...parsed,
+      browser: { allowedSites: browserSitesFrom(parsed).filter((item) => item !== site) },
+    }))
     return { status: 200, body: getPersonalConnectorsState() }
   }
 
   if (action === "remove-schedule-action") {
-    writeConnectorsFile({ schedule: { allowedActions: readScheduleActions().filter((item) => item !== body.name) } })
+    updateConnectorsFile((parsed) => ({
+      ...parsed,
+      schedule: { allowedActions: scheduleActionsFrom(parsed).filter((item) => item !== body.name) },
+    }))
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

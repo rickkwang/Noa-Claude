@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { configHome } from "./sessions"
+import { armProcessTimeout } from "./procTimeout"
 
 const HELPER_TIMEOUT_MS = 30_000
 const COMPILE_TIMEOUT_MS = 60_000
@@ -36,14 +37,7 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
     ["swiftc", "-O", "-target", target, "-framework", "EventKit", "-framework", "Contacts", sourcePath, "-o", tmpPath],
     { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   )
-  let timedOut = false
-  let killTimer: ReturnType<typeof setTimeout> | undefined
-  const timer = setTimeout(() => {
-    timedOut = true
-    try { proc.kill() } catch { /* Already exited. */ }
-    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
-    killTimer.unref?.()
-  }, COMPILE_TIMEOUT_MS)
+  const timeout = armProcessTimeout(proc, COMPILE_TIMEOUT_MS)
 
   try {
     const [, stderr, code] = await Promise.all([
@@ -51,7 +45,7 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
       new Response(proc.stderr).text(),
       proc.exited,
     ])
-    if (timedOut) {
+    if (timeout.timedOut()) {
       throw new Error("Compiling macOS native helper timed out.")
     }
     if (code !== 0) {
@@ -63,8 +57,7 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
     try { if (existsSync(tmpPath)) unlinkSync(tmpPath) } catch { /* Ignore cleanup failure. */ }
     throw error
   } finally {
-    clearTimeout(timer)
-    if (killTimer) clearTimeout(killTimer)
+    timeout.clear()
   }
 }
 
@@ -113,14 +106,7 @@ export async function runMacHelper<T = Record<string, unknown>>(
     stdout: "pipe",
     stderr: "pipe",
   })
-  let timedOut = false
-  let killTimer: ReturnType<typeof setTimeout> | undefined
-  const timer = setTimeout(() => {
-    timedOut = true
-    try { proc.kill() } catch { /* Already exited. */ }
-    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
-    killTimer.unref?.()
-  }, HELPER_TIMEOUT_MS)
+  const timeout = armProcessTimeout(proc, HELPER_TIMEOUT_MS)
 
   try {
     const [stdout, stderr, code] = await Promise.all([
@@ -128,7 +114,7 @@ export async function runMacHelper<T = Record<string, unknown>>(
       new Response(proc.stderr).text(),
       proc.exited,
     ])
-    if (timedOut) {
+    if (timeout.timedOut()) {
       throw new Error("macOS native helper timed out. If a permission prompt appeared, allow access in System Settings → Privacy & Security for Noa Agent, then retry.")
     }
     let parsed: { ok?: boolean; data?: T; error?: string } | undefined
@@ -144,7 +130,6 @@ export async function runMacHelper<T = Record<string, unknown>>(
     const errMsg = parsed?.error || stderr.trim() || `noa-mac-helper exited with code ${code}`
     throw new Error(errMsg)
   } finally {
-    clearTimeout(timer)
-    if (killTimer) clearTimeout(killTimer)
+    timeout.clear()
   }
 }

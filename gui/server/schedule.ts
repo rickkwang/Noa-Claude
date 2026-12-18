@@ -263,6 +263,10 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
     const due = task.enabled && dueAt(task)
     if (!due || due > now) return { sessionId: "", cwd: task.cwd }
   }
+  // Enforce global background schedule concurrency atomically under the schedule lock.
+  if (!manual && countActiveScheduleRuns(tasks) >= MAX_CONCURRENT_SCHEDULE_RUNS) {
+    return { sessionId: "", cwd: task.cwd }
+  }
   const save = (patch: Partial<ScheduleTask>) => writeStore(tasks.map(t => t === task ? { ...t, ...patch } : t))
   const personal = isPersonalCwd(task.cwd)
   const existingRun = task.runs?.find(run => active(run) && run.sessionId)
@@ -492,18 +496,14 @@ async function checkMail() {
     const unreadIds = unread.map((item) => item.id)
     const fired = withScheduleLock(() => {
       const tasks = readStore()
-      let activeSlots = countActiveScheduleRuns(tasks)
       const hits: [string, MailSummary[]][] = []
       const next = tasks.map((task) => {
-        // While a run is still going, or when the global schedule concurrency cap is reached,
-        // new mail stays unseen so the next check picks it up once a slot opens.
+        // While a run is still going, new mail stays unseen so the next check after it ends picks it up.
         if (task.frequency.kind !== "mail" || !task.enabled || !isPersonalCwd(task.cwd) || task.runs?.some(active)) return task
         const match = task.frequency.match.toLowerCase()
         const seen = new Set(task.mailSeen ?? [])
         const fresh = task.mailSeen ? unread.filter((item) => !seen.has(item.id) && (!match || `${item.sender}\n${item.subject}`.toLowerCase().includes(match))) : []
         if (fresh.length) {
-          if (activeSlots >= MAX_CONCURRENT_SCHEDULE_RUNS) return task
-          activeSlots++
           hits.push([task.id, fresh])
           // Defer marking matched messages as seen until fire() succeeds so transient spawn errors do not lose mail.
           const freshIds = new Set(fresh.map((item) => item.id))
@@ -516,7 +516,8 @@ async function checkMail() {
       return hits
     })
     for (const [id, mail] of fired) {
-      void fire(id, false, mail).then(() => {
+      void fire(id, false, mail).then((res) => {
+        if (!res.sessionId) return
         withScheduleLock(() => {
           const tasks = readStore()
           const matchedIds = mail.map((item) => item.id)
@@ -576,16 +577,11 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
     try {
       if (tasks.some(task => task.runs?.some(lostOwner))) tasks = withScheduleLock(() => recoverInterruptedRuns(readStore()))
     } catch (error) { console.error(`Could not recover scheduled runs: ${String(error)}`) }
-    let activeSlots = countActiveScheduleRuns(tasks)
     for (const task of tasks) {
-      if (activeSlots >= MAX_CONCURRENT_SCHEDULE_RUNS) break
       if (!task.enabled) continue
       if (quiet && isPersonalCwd(task.cwd)) continue
       const next = dueAt(task)
-      if (next !== undefined && next <= now) {
-        activeSlots++
-        void (task.id === PROACTIVE_TASK_ID ? fireCheckIn(task.id) : fire(task.id, false)).catch(() => {})
-      }
+      if (next !== undefined && next <= now) void (task.id === PROACTIVE_TASK_ID ? fireCheckIn(task.id) : fire(task.id, false)).catch(() => {})
     }
     if (!quiet && now - lastMailCheck >= MAIL_CHECK_MS && tasks.some((task) => task.enabled && task.frequency.kind === "mail")) {
       lastMailCheck = now
