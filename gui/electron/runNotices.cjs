@@ -27,4 +27,41 @@ function diffRuns(previous, runs) {
   return { next, notices }
 }
 
-module.exports = { diffRuns }
+const MAX_SEEN_BRIEFINGS = 200
+
+// A null previous poll seeds the baseline without announcing existing briefings.
+function diffBriefings(previous, briefings, personalCwd) {
+  const items = Array.isArray(briefings) ? briefings : []
+  const next = new Set(previous ?? [])
+  const notices = []
+  for (const item of items) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue
+    if (
+      previous
+      && !previous.has(item.id)
+      && !item.read
+      && !item.shelved
+      && !item.waiting
+      && item.result !== 'failed'
+      && item.result !== 'completed'
+    ) {
+      const text = typeof item.message === 'string' ? item.message.replace(/\s+/g, ' ').trim() : ''
+      const body = text.length > 200 ? `${text.slice(0, 200)}…` : text
+      notices.push({
+        kind: 'briefing',
+        title: item.title || 'New briefing',
+        ...(body && { body }),
+        ...(personalCwd !== undefined && { cwd: personalCwd }),
+      })
+    }
+    next.add(item.id)
+  }
+  while (next.size > MAX_SEEN_BRIEFINGS) {
+    const oldest = next.values().next().value
+    if (oldest === undefined) break
+    next.delete(oldest)
+  }
+  return { next, notices }
+}
+
+module.exports = { diffRuns, diffBriefings }

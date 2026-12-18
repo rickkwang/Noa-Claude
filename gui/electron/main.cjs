@@ -1,7 +1,7 @@
 // Desktop shell: starts the Bun bridge (server/main.ts), serves the
 // built UI from it, and shows it in a native window. The bridge is the only
 // process that talks to the agent; the window is a plain client of it.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, screen, session, shell } = require('electron')
 const { spawn } = require('child_process')
 const { randomBytes } = require('crypto')
 const fs = require('fs')
@@ -45,6 +45,16 @@ let checkingQuit = false
 let bridgePort
 // Every bridge request must carry this; other local processes do not know it.
 const BRIDGE_TOKEN = randomBytes(32).toString('hex')
+let sleepBlockerId = null
+function setSleepBlocked(active) {
+  if (active) {
+    if (sleepBlockerId === null) sleepBlockerId = powerSaveBlocker.start('prevent-app-suspension')
+  } else if (sleepBlockerId !== null) {
+    try { powerSaveBlocker.stop(sleepBlockerId) } catch {}
+    sleepBlockerId = null
+  }
+}
+
 const notifier = createNotifier({
   listRuns: async () => {
     const response = await fetch(`http://127.0.0.1:${bridgePort}/api/runs`, {
@@ -54,8 +64,19 @@ const notifier = createNotifier({
     if (!response.ok) throw new Error('Could not read task status')
     return response.json()
   },
+  listBriefings: async () => {
+    const response = await fetch(`http://127.0.0.1:${bridgePort}/api/personal/updates?limit=20`, {
+      headers: { authorization: `Bearer ${BRIDGE_TOKEN}` },
+      signal: AbortSignal.timeout(2000),
+    })
+    if (!response.ok) throw new Error('Could not read briefings')
+    const data = await response.json()
+    return Array.isArray(data?.updates) ? data.updates : []
+  },
+  getPersonalCwd: () => trayStatus?.personalCwd,
   getWindow: () => win,
   isQuietHours: (notice) => Boolean(trayStatus?.quietHours?.active && trayStatus?.personalCwd && notice?.cwd === trayStatus.personalCwd),
+  onBusyChange: setSleepBlocked,
 })
 // NOA_GUI_DEV=1 serves the UI from Vite with hot reload instead of the built dist/.
 const DEV = process.env.NOA_GUI_DEV === '1'
@@ -919,6 +940,7 @@ app.on('before-quit', (event) => {
 })
 
 app.on('will-quit', () => {
+  setSleepBlocked(false)
   windowState?.flush()
   try { hostBridgeWs?.close() } catch {}
   hostBridgeWs = null

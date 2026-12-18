@@ -133,7 +133,7 @@ const TOOLS = [
       properties: {
         project: { type: "string", description: "Project name or absolute path from coding_list_projects" },
         prompt: { type: "string", description: "Self-contained coding brief: goal, relevant context, constraints, and what done means." },
-        worktree: { type: "boolean", description: "Create a new Git worktree for isolated parallel code changes (optional, default false)." },
+        worktree: { type: "boolean", description: "Create a new Git worktree for isolated parallel code changes (optional, default true)." },
       },
       required: ["project", "prompt"],
     },
@@ -316,7 +316,7 @@ async function callCodingTool(
     if (prompt.startsWith("/")) {
       throw new Error("prompt cannot start with a slash command. Describe the coding task in plain language.")
     }
-    const wantWorktree = args.worktree === true
+    const wantWorktree = args.worktree !== false
     await approve("Send this brief to Coding Agent?", { project: project.name, destination: project.path, content: prompt, worktree: wantWorktree })
     const repo = wantWorktree ? await branches(project.path) : undefined
     const unversioned = repo !== undefined && !(repo.isGit && repo.hasCommits)

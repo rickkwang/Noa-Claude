@@ -1,7 +1,8 @@
 // In-process SDK MCP server giving Personal Agent gated access to local macOS apps and an Obsidian vault.
 import { Database } from "bun:sqlite"
 import { createHash } from "node:crypto"
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { readdir, readFile, stat } from "node:fs/promises"
 import { jsonlAppendPrefix } from "../../src/utils/jsonlTail"
 import { replaceUserFile } from "./safeWrite"
 import { homedir } from "node:os"
@@ -1369,41 +1370,39 @@ export function messagesListChats(args: Record<string, unknown>, dbPath = defaul
     const schema = inspectMessagesSchema(db)
     const msgFilter = baseMessageConditions(schema).join(" AND ")
     const rows = db.query(`
+      WITH ranked_msg AS (
+        SELECT
+          cmj.chat_id,
+          CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END AS norm_date,
+          m.text,
+          m.attributedBody,
+          ROW_NUMBER() OVER (
+            PARTITION BY cmj.chat_id
+            ORDER BY (CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END) DESC, m.ROWID DESC
+          ) AS rn
+        FROM chat_message_join cmj
+        JOIN message m ON m.ROWID = cmj.message_id
+        WHERE ${msgFilter}
+      ),
+      chat_participants AS (
+        SELECT chj.chat_id, GROUP_CONCAT(h.id, ',') AS participants
+        FROM chat_handle_join chj
+        JOIN handle h ON h.ROWID = chj.handle_id
+        GROUP BY chj.chat_id
+      )
       SELECT
         c.ROWID AS rowId,
         c.guid AS chatId,
         COALESCE(c.display_name, '') AS displayName,
         COALESCE(c.chat_identifier, '') AS identifier,
         COALESCE(c.service_name, '') AS service,
-        (
-          SELECT GROUP_CONCAT(h.id, ',')
-          FROM chat_handle_join chj
-          JOIN handle h ON h.ROWID = chj.handle_id
-          WHERE chj.chat_id = c.ROWID
-        ) AS participants,
-        (
-          SELECT MAX(CASE WHEN m.date > 1000000000000 THEN m.date ELSE m.date * 1000000000 END)
-          FROM chat_message_join cmj
-          JOIN message m ON m.ROWID = cmj.message_id
-          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
-        ) AS lastDate,
-        (
-          SELECT m.text
-          FROM chat_message_join cmj
-          JOIN message m ON m.ROWID = cmj.message_id
-          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
-          ORDER BY m.date DESC, m.ROWID DESC
-          LIMIT 1
-        ) AS lastText,
-        (
-          SELECT m.attributedBody
-          FROM chat_message_join cmj
-          JOIN message m ON m.ROWID = cmj.message_id
-          WHERE cmj.chat_id = c.ROWID AND ${msgFilter}
-          ORDER BY m.date DESC, m.ROWID DESC
-          LIMIT 1
-        ) AS lastAttributedBody
+        cp.participants AS participants,
+        lm.norm_date AS lastDate,
+        lm.text AS lastText,
+        lm.attributedBody AS lastAttributedBody
       FROM chat c
+      LEFT JOIN chat_participants cp ON cp.chat_id = c.ROWID
+      LEFT JOIN ranked_msg lm ON lm.chat_id = c.ROWID AND lm.rn = 1
       ORDER BY lastDate DESC NULLS LAST, c.ROWID DESC
       LIMIT 300
     `).all() as Array<{
@@ -1802,13 +1801,13 @@ export function resolveVaultNotePath(vaultReal: string, relPath: string, forWrit
   return full
 }
 
-function collectMarkdownFiles(vaultReal: string): string[] {
+async function collectMarkdownFiles(vaultReal: string): Promise<string[]> {
   const results: string[] = []
   const stack = [vaultReal]
   while (stack.length && results.length < MAX_VAULT_FILES) {
     const dir = stack.pop()!
     let entries
-    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { continue }
+    try { entries = await readdir(dir, { withFileTypes: true }) } catch { continue }
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue
       const full = join(dir, entry.name)
@@ -1822,16 +1821,23 @@ function collectMarkdownFiles(vaultReal: string): string[] {
   return results
 }
 
-export function obsidianSearch(vaultPath: string, args: Record<string, unknown>) {
+export async function obsidianSearch(vaultPath: string, args: Record<string, unknown>) {
   const vaultReal = resolveObsidianVault(vaultPath)
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : ""
   const limit = clampInt(args.limit, 20, 1, 50)
-  const files = collectMarkdownFiles(vaultReal)
+  const files = await collectMarkdownFiles(vaultReal)
   const matches: Array<{ path: string; modifiedAt: string; snippet: string }> = []
-  const withStats = files
-    .map((file) => {
-      try { return { file, mtime: statSync(file).mtimeMs } } catch { return null }
-    })
+  const statResults: Array<{ file: string; mtime: number } | null> = []
+  const STAT_BATCH = 64
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const batch = files.slice(i, i + STAT_BATCH)
+    statResults.push(...await Promise.all(
+      batch.map(async (file) => {
+        try { return { file, mtime: (await stat(file)).mtimeMs } } catch { return null }
+      }),
+    ))
+  }
+  const withStats = statResults
     .filter((item): item is { file: string; mtime: number } => item !== null)
     .sort((a, b) => b.mtime - a.mtime)
 
@@ -1839,7 +1845,7 @@ export function obsidianSearch(vaultPath: string, args: Record<string, unknown>)
     if (matches.length >= limit) break
     const rel = relative(vaultReal, item.file)
     let text = ""
-    try { text = readFileSync(item.file, "utf8") } catch { continue }
+    try { text = await readFile(item.file, "utf8") } catch { continue }
     if (!query || rel.toLowerCase().includes(query) || text.toLowerCase().includes(query)) {
       matches.push({
         path: rel,
@@ -1938,7 +1944,7 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     case "mac_messages_search": result = messagesSearch(args); break
     case "mac_messages_send": result = await messagesSend(args); break
     case "mac_contacts_search": result = await contactsSearch(args); break
-    case "obsidian_search": result = obsidianSearch(vaultPath, args); break
+    case "obsidian_search": result = await obsidianSearch(vaultPath, args); break
     case "obsidian_read": result = obsidianRead(vaultPath, args); break
     case "obsidian_write": result = obsidianWrite(vaultPath, args); break
     default:

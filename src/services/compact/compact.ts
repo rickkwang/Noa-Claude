@@ -10,7 +10,7 @@ const sessionTranscriptModule = feature('KAIROS')
   : null
 
 import { APIUserAbortError } from '@anthropic-ai/sdk'
-import { getInvokedSkillsForAgent } from '../../bootstrap/state.js'
+import { getInvokedSkillsForAgent, isPersonalSession } from '../../bootstrap/state.js'
 import { getAgentContext } from '../../utils/agentContext.js'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
@@ -2050,9 +2050,10 @@ export async function createPostCompactContextAttachments({
     maxFiles,
     preservedMessages,
   )
-  const asyncAgentAttachments = await createAsyncAgentAttachmentsIfNeeded(context)
-  const planAttachment = await createPlanAttachmentIfNeeded(context.agentId)
-  const planModeAttachment = await createPlanModeAttachmentIfNeeded(context)
+  const personal = isPersonalSession()
+  const asyncAgentAttachments = personal ? [] : await createAsyncAgentAttachmentsIfNeeded(context)
+  const planAttachment = personal ? null : await createPlanAttachmentIfNeeded(context.agentId)
+  const planModeAttachment = personal ? null : await createPlanModeAttachmentIfNeeded(context)
 
   const attachments: AttachmentMessage[] = [
     ...fileAttachments,
@@ -2066,14 +2067,14 @@ export async function createPostCompactContextAttachments({
     attachments.push(planModeAttachment)
   }
 
-  const skillAttachment = createSkillAttachmentIfNeeded(context.agentId)
+  const skillAttachment = personal ? null : createSkillAttachmentIfNeeded(context.agentId)
   if (skillAttachment) {
     attachments.push(skillAttachment)
   }
 
   // Resume reads only the transcript after the last compaction, so the jobs
-  // created before it are carried across.
-  const cronCarry = context.agentId ? null : createSessionCronCarry(context.messages)
+  // created before it are carried across. Personal sessions use gui/server/schedule.ts.
+  const cronCarry = personal || context.agentId ? null : createSessionCronCarry(context.messages)
   if (cronCarry) {
     attachments.push(createAttachmentMessage(cronCarry))
   }

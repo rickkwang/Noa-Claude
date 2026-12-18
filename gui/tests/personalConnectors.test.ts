@@ -118,7 +118,7 @@ describe("personalConnectors & personalMac", () => {
     expect(linuxNames).toEqual(["obsidian_search", "obsidian_read"])
   })
 
-  test("obsidian tools read/write/search and block path or symlink escapes", () => {
+  test("obsidian tools read/write/search and block path or symlink escapes", async () => {
     const vault = join(tempRoot, "vault")
     const outside = join(tempRoot, "outside.md")
     mkdirSync(join(vault, "Daily"), { recursive: true })
@@ -152,7 +152,7 @@ describe("personalConnectors & personalMac", () => {
     obsidianWrite(vault, { path: "latin.md", content: "new", mode: "append" })
     expect(readFileSync(join(vault, "latin.md")).toString("hex")).toBe("636166e90a6e6577")
 
-    const search = obsidianSearch(vault, { query: "More notes" })
+    const search = await obsidianSearch(vault, { query: "More notes" })
     expect(search.count).toBe(1)
     expect(search.notes[0]?.path).toBe("Daily/2026-11-29.md")
 

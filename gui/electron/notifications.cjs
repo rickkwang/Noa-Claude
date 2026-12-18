@@ -2,20 +2,22 @@
 // finish or wait for input while another task is on screen still notify.
 const { Notification, app, shell } = require('electron')
 const { execFile } = require('child_process')
-const { diffRuns } = require('./runNotices.cjs')
+const { diffRuns, diffBriefings } = require('./runNotices.cjs')
 
 const NAMED_SOUNDS = new Set(['Basso', 'Glass', 'Ping', 'Pop', 'Purr', 'Tink'])
 const POLL_MS = 1000
+const BRIEFING_POLL_EVERY = 5
 
 const COPY = {
   turn: ['Task finished', 'turnMode'],
   failed: ['Task failed', 'turnMode'],
+  briefing: ['New briefing', 'turnMode'],
   permission: ['Approval needed', 'permissions'],
   question: ['Question for you', 'questions'],
   elicitation: ['Input requested', 'questions'],
 }
 
-function createNotifier({ listRuns, getWindow, isQuietHours }) {
+function createNotifier({ listRuns, listBriefings, getPersonalCwd, getWindow, isQuietHours, onBusyChange }) {
   let settings = {
     turnMode: 'unfocused',
     sound: 'default',
@@ -24,6 +26,9 @@ function createNotifier({ listRuns, getWindow, isQuietHours }) {
     dot: true,
   }
   let previous = null
+  let previousBriefings = null
+  let briefingPollTick = 0
+  let consecutivePollFailures = 0
   let timer = null
   let polling = false
   let previewProcess = null
@@ -42,8 +47,8 @@ function createNotifier({ listRuns, getWindow, isQuietHours }) {
     if (Notification.isSupported()) {
       const notification = new Notification({
         title: 'Noa',
-        subtitle: title,
-        body: notice.title || 'New task',
+        subtitle: notice.body ? (notice.title || title) : title,
+        body: notice.body || notice.title || 'New task',
         silent: settings.sound === 'none',
         ...(NAMED_SOUNDS.has(settings.sound) ? { sound: settings.sound } : {}),
       })
@@ -68,11 +73,25 @@ function createNotifier({ listRuns, getWindow, isQuietHours }) {
     polling = true
     try {
       const runs = await listRuns()
+      consecutivePollFailures = 0
+      onBusyChange?.(Array.isArray(runs) && runs.some((r) => r && r.busy === true))
       const { next, notices } = diffRuns(previous, runs)
       previous = next
       for (const notice of notices) announce(notice)
+      if (listBriefings && (previousBriefings === null || ++briefingPollTick >= BRIEFING_POLL_EVERY)) {
+        briefingPollTick = 0
+        try {
+          const briefings = await listBriefings()
+          const res = diffBriefings(previousBriefings, briefings, getPersonalCwd?.())
+          previousBriefings = res.next
+          for (const notice of res.notices) announce(notice)
+        } catch {
+          // Briefings poll failure must not disturb run polling.
+        }
+      }
     } catch {
-      // The bridge is restarting or unreachable; the next poll retries.
+      // The bridge is restarting or unreachable; release sleep prevention after repeated failures.
+      if (++consecutivePollFailures >= 5) onBusyChange?.(false)
     } finally {
       polling = false
     }

@@ -239,12 +239,12 @@ function briefingsState(limit = 500, entries = listPersonalUpdates()) {
 cwdRoutes["/api/sessions"] = {
   methods: ["GET"],
   async handler({ cwd }) {
-    // Sessions started in the project's worktrees are listed with it, tagged with the folder they run in.
-    const worktrees = await projectWorktrees(cwd)
-    const coordinator = coordinatorSession(cwd)
     // A Personal session the user never wrote in is an unattended scheduled run, even after its task is deleted or
     // the run has aged out of the task's history.
     const personal = isPersonalCwd(cwd)
+    // Sessions started in the project's worktrees are listed with it, tagged with the folder they run in.
+    const worktrees = personal ? [] : await projectWorktrees(cwd)
+    const coordinator = personal ? undefined : coordinatorSession(cwd)
     const remindAt = reminders(cwd)
     const sessions = [
       ...listSessions(cwd).map((session) =>
