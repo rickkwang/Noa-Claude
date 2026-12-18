@@ -132,6 +132,7 @@ export interface ContextUsage {
 export interface McpServerStatus {
   name: string
   status: "connected" | "failed" | "needs-auth" | "pending" | "disabled"
+  toolCount?: number
 }
 
 export interface CliSettings {
@@ -153,7 +154,7 @@ export type ControlPayload =
   | { kind: "initialize"; models: ModelInfo[]; commands: SlashCommand[]; terminalCommands?: string[]; account?: AccountInfo; providers?: ProviderInfo[] }
   | { kind: "provider"; models: ModelInfo[]; providers: ProviderInfo[]; account?: AccountInfo; model?: string; effort?: string | null }
   | { kind: "context_usage"; usage: ContextUsage }
-  | { kind: "mcp_status"; servers: McpServerStatus[] }
+  | { kind: "mcp_status"; servers: McpServerStatus[]; configRevision?: string }
   | { kind: "commands"; commands: SlashCommand[] }
   | { kind: "settings"; settings: CliSettings }
 

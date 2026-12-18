@@ -86,7 +86,10 @@ export function isPrivateIp(rawIp: string): boolean {
   return false
 }
 
-export async function validatePublicFeedUrl(raw: string): Promise<URL> {
+type ResolveFeedHost = (host: string) => Promise<{ address: string }[]>
+const resolveFeedHost: ResolveFeedHost = host => lookup(host, { all: true })
+
+export async function validatePublicFeedUrl(raw: string, resolveHost = resolveFeedHost): Promise<URL> {
   const parsed = URL.parse(raw.trim())
   if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
     throw new Error("Enter a full public HTTP or HTTPS URL.")
@@ -99,17 +102,17 @@ export async function validatePublicFeedUrl(raw: string): Promise<URL> {
     if (isPrivateIp(host)) throw new Error(`Refusing to fetch private IP address: ${host}`)
     return parsed
   }
-  const records = await lookup(host, { all: true })
+  const records = await resolveHost(host)
   if (!records.length || records.some((record) => isPrivateIp(record.address))) {
     throw new Error(`Refusing to fetch host resolving to a private address: ${host}`)
   }
   return parsed
 }
 
-async function fetchPublicText(rawUrl: string): Promise<{ text: string; finalUrl: string }> {
-  let current = await validatePublicFeedUrl(rawUrl)
-  const deadline = AbortSignal.timeout(TIMEOUT_MS)
+async function fetchPublicText(rawUrl: string, deadline: AbortSignal, resolveHost: ResolveFeedHost): Promise<{ text: string; finalUrl: string }> {
+  let current = await validatePublicFeedUrl(rawUrl, resolveHost)
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    deadline.throwIfAborted()
     const response = await fetch(current.toString(), {
       headers: { "User-Agent": USER_AGENT, Accept: "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml, application/json;q=0.9, */*;q=0.5" },
       redirect: "manual",
@@ -119,7 +122,7 @@ async function fetchPublicText(rawUrl: string): Promise<{ text: string; finalUrl
       await response.body?.cancel().catch(() => {})
       const location = response.headers.get("location")
       if (!location) throw new Error(`Redirect response ${response.status} missing Location header.`)
-      current = await validatePublicFeedUrl(new URL(location, current).toString())
+      current = await validatePublicFeedUrl(new URL(location, current).toString(), resolveHost)
       continue
     }
     if (!response.ok) throw new Error(`Feed request failed with HTTP ${response.status}`)
@@ -266,15 +269,32 @@ export function parseFeedContent(raw: string, baseUrl?: string): ParsedFeed {
   return { title: feedTitle || undefined, items }
 }
 
-async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction): Promise<string> {
+// DNS lookup and a pending stream read do not both accept an AbortSignal.
+function withinFeedDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  const timeout = new Error("Feed request timed out.")
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort(timeout)
+      reject(timeout)
+    }, Math.max(0, ms))
+    run(controller.signal).then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
+export async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction, { timeoutMs = TIMEOUT_MS, resolveHost = resolveFeedHost } = {}): Promise<string> {
   const url = typeof args.url === "string" ? args.url.trim() : ""
   if (!url) throw new Error("url is required.")
   const limit = Math.min(40, Math.max(1, Math.floor(Number(args.limit) || 15)))
   const sinceHours = typeof args.sinceHours === "number" && Number.isFinite(args.sinceHours) && args.sinceHours > 0 ? args.sinceHours : undefined
   // A URL can carry private context out, so a feed the model addressed itself fetches without asking only after approval.
-  const target = await validatePublicFeedUrl(url)
+  const startedAt = performance.now()
+  const target = await withinFeedDeadline(timeoutMs, () => validatePublicFeedUrl(url, resolveHost))
+  const remainingMs = timeoutMs - (performance.now() - startedAt)
+  if (remainingMs <= 0) throw new Error("Feed request timed out.")
   await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href })
-  const { text, finalUrl } = await fetchPublicText(target.toString())
+  // Keep approval outside the network budget and revalidate immediately before fetching.
+  const { text, finalUrl } = await withinFeedDeadline(remainingMs, signal => fetchPublicText(target.toString(), signal, resolveHost))
   const parsed = parseFeedContent(text, finalUrl)
   const cutoffMs = sinceHours ? Date.now() - sinceHours * 3_600_000 : undefined
   const filtered = cutoffMs

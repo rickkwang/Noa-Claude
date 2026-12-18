@@ -1467,6 +1467,7 @@ export function parseMcpConfigFromFilePath(params: {
   filePath: string
   expandVars: boolean
   scope: ConfigScope
+  onRead?: (content: string) => void
 }): {
   config: McpJsonConfig | null
   errors: ValidationError[]
@@ -1517,6 +1518,7 @@ export function parseMcpConfigFromFilePath(params: {
     }
   }
 
+  params.onRead?.(configContent)
   const parsedJson = safeParseJSON(configContent)
 
   if (!parsedJson) {

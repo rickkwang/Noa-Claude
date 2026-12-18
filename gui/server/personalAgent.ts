@@ -1,7 +1,8 @@
 // Personal session tools: scheduled runs and background chats deliver updates to the persistent Briefings feed
 // without waking an LLM turn, and every Personal chat can search earlier ones.
-import { createReadStream, existsSync, readFileSync } from "node:fs"
+import { createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs"
 import { writeFileAtomic } from "./safeWrite"
+import { acquireSettingsLockAsync } from "../../src/utils/settings/settingsLock"
 import { readdir, stat } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
@@ -10,6 +11,7 @@ import {
   appendPersonalUpdate,
   isInQuietHours,
   isPersonalCwd,
+  listPersonalUpdates,
   nextQuietHoursEnd,
   personalDir,
   recordPersonalActivity,
@@ -65,6 +67,12 @@ const PERSONAL_PROMPT = `# Briefings and earlier chats
 type Update = PersonalUpdate & { immediate?: boolean }
 
 const outboxPath = () => join(personalDir(), "outbox.json")
+async function withOutboxLock<T>(operation: () => T): Promise<T> {
+  mkdirSync(personalDir(), { recursive: true })
+  const release = await acquireSettingsLockAsync(outboxPath())
+  try { return operation() } finally { release() }
+}
+
 function readOutbox(): Update[] {
   if (!existsSync(outboxPath())) return []
   const data = JSON.parse(readFileSync(outboxPath(), "utf8"))
@@ -75,7 +83,7 @@ function writeOutbox(updates: Update[]) {
   writeFileAtomic(outboxPath(), JSON.stringify({ updates }, null, 2), 0o600)
 }
 
-let delivering = false
+let delivery: Promise<void> | undefined
 let retry: ReturnType<typeof setTimeout> | undefined
 
 function retryLater(delayMs = RETRY_MS) {
@@ -100,15 +108,17 @@ export function formatRecentBriefings(updates: PersonalUpdate[]): string {
 // An entry the feed refused stays queued for the next attempt and is not logged as sent.
 // During Quiet Hours, background briefings are held in outbox.json and delivered once quiet hours end;
 // explicit interactive or manual updates (`immediate: true`) deliver right away.
-function deliver() {
-  try { deliverReady() } catch (error) {
-    console.error(`Could not read Personal outbox: ${String(error)}`)
+function deliver(): Promise<void> | undefined {
+  if (delivery) return delivery
+  if (!existsSync(outboxPath())) return
+  delivery = withOutboxLock(deliverReady).catch((error) => {
+    console.error(`Could not deliver Personal updates: ${String(error)}`)
     retryLater()
-  }
+  }).finally(() => { delivery = undefined })
+  return delivery
 }
 
 function deliverReady() {
-  if (delivering) return
   const updates = readOutbox()
   if (!updates.length) return
   const quiet = isInQuietHours()
@@ -119,13 +129,12 @@ function deliverReady() {
     retryLater(waitMs)
     return
   }
-  delivering = true
   try {
     const sent = new Set<string>()
     const waitingSessions = () => new Set(listAgentRuns().flatMap((run) => run.waiting && run.sessionId ? [run.sessionId] : []))
     for (const update of ready) {
       const { immediate: _immediate, ...persisted } = update
-      if (!appendPersonalUpdate(persisted, waitingSessions)) continue
+      if (!appendPersonalUpdate({ ...persisted, at: Date.now() }, waitingSessions)) continue
       recordPersonalActivity({ sessionId: update.sessionId, title: "Posted to Briefings", input: { title: update.title }, outcome: "sent" })
       sent.add(update.id)
     }
@@ -133,7 +142,6 @@ function deliverReady() {
   } catch (error) {
     console.error(`Could not deliver Personal updates: ${String(error)}`)
   } finally {
-    delivering = false
     const remaining = readOutbox()
     if (remaining.length) {
       const stillQuiet = isInQuietHours()
@@ -144,41 +152,68 @@ function deliverReady() {
   }
 }
 
-export function flushPersonalUpdates(): void {
+export function flushPersonalUpdates(): Promise<void> | undefined {
   if (retry) {
     clearTimeout(retry)
     retry = undefined
   }
-  void deliver()
+  return deliver()
 }
 
-export const personalUpdateHooks: { queued?: (sessionId: string) => void; scheduleId?: (sessionId: string) => string | undefined } = {}
+export const personalUpdateHooks: { scheduleId?: (sessionId: string) => string | undefined } = {}
 
-export function queuePersonalUpdate(entry: Omit<Update, "id" | "at">): void {
+export function isScheduledBriefing(update: Pick<PersonalUpdate, "scheduleId" | "result" | "choices">): boolean {
+  return Boolean(update.scheduleId && (update.result === "reported" || update.choices?.length))
+}
+
+export function savedBriefingSessions(): Set<string> {
+  return new Set(listPersonalUpdates().filter(isScheduledBriefing).map(update => update.sessionId))
+}
+
+export function scheduledBriefingReceipt(sessionId: string): "notified" | "queued" | undefined {
+  // The outbox is replaced atomically, and the feed is written before its entry is removed.
+  // Read in this order so a concurrent delivery cannot make the receipt disappear.
+  let queued: boolean
+  try {
+    queued = readOutbox().some(update => update.sessionId === sessionId && isScheduledBriefing(update))
+  } catch (error) {
+    if (savedBriefingSessions().has(sessionId)) return "notified"
+    throw error
+  }
+  if (savedBriefingSessions().has(sessionId)) return "notified"
+  return queued ? "queued" : undefined
+}
+
+export async function queuePersonalUpdate(entry: Omit<Update, "id" | "at">): Promise<"saved" | "queued" | undefined> {
   const message = entry.message.trim().slice(0, MAX_MESSAGE_CHARS)
   if (!message) return
-  writeOutbox([...readOutbox(), { ...entry, id: crypto.randomUUID(), title: entry.title || "Personal chat", message, at: Date.now() }])
-  personalUpdateHooks.queued?.(entry.sessionId)
-  void deliver()
+  const id = crypto.randomUUID()
+  await withOutboxLock(() => {
+    const updates = readOutbox()
+    if (isScheduledBriefing(entry)) {
+      if (savedBriefingSessions().has(entry.sessionId)) throw new Error("This run already posted to Briefings. Put anything else in your final reply instead.")
+      if (updates.some(update => update.sessionId === entry.sessionId && isScheduledBriefing(update))) {
+        throw new Error("This run already queued a Briefing. Put anything else in your final reply instead.")
+      }
+    }
+    writeOutbox([...updates, { ...entry, id, title: entry.title || "Personal chat", message, at: Date.now() }])
+    try { deliverReady() } catch (error) {
+      console.error(`Could not deliver Personal updates: ${String(error)}`)
+      retryLater()
+    }
+  })
+  return listPersonalUpdates().some(update => update.id === id) ? "saved" : "queued"
 }
 
 // A failed status notice must not abort a CLI event handler or suppress a Coding callback.
 // Explicit send_to_user calls still propagate persistence failures to the caller for retry.
 export function queueStatusNotice(entry: Parameters<typeof queuePersonalUpdate>[0]): void {
-  try { queuePersonalUpdate(entry) } catch (error) {
+  void queuePersonalUpdate(entry).catch((error) => {
     console.error(`Could not queue Personal status for session ${entry.sessionId}: ${String(error)}`)
-  }
+  })
 }
 
-// Scheduled runs that already posted; a run gets one Briefings message.
-const postedRuns = new Set<string>()
-const POSTED_RUNS_KEEP = 200
-
-export function postedToBriefings(sessionId: string): boolean {
-  return postedRuns.has(sessionId)
-}
-
-function sendToUser(sessionId: string, args: Record<string, unknown>): string {
+async function sendToUser(sessionId: string, args: Record<string, unknown>): Promise<string> {
   const message = typeof args.message === "string" ? args.message.trim() : ""
   if (!message) throw new Error("message is required.")
   if (message.length > MAX_MESSAGE_CHARS) throw new Error(`Keep the message under ${MAX_MESSAGE_CHARS} characters.`)
@@ -198,19 +233,12 @@ function sendToUser(sessionId: string, args: Record<string, unknown>): string {
     }
   }
   const scheduleId = personalUpdateHooks.scheduleId?.(sessionId)
-  if (scheduleId) {
-    // A run that is no longer scheduled has finished; drop it so a long-lived server does not keep every past run.
-    if (postedRuns.size > POSTED_RUNS_KEEP) {
-      for (const id of postedRuns) if (!personalUpdateHooks.scheduleId?.(id)) postedRuns.delete(id)
-    }
-    if (postedRuns.has(sessionId)) throw new Error("This run already posted to Briefings. Put anything else in your final reply instead.")
-  }
   const cwd = personalDir()
   const title = listSessions(cwd).find((session) => session.id === sessionId)?.title || "Personal chat"
-  queuePersonalUpdate({ sessionId, scheduleId, title, message, immediate: !scheduleId, choices, recommended, ...(scheduleId && !choices && { result: "reported" }) })
-  if (scheduleId) postedRuns.add(sessionId)
-  if (scheduleId && isInQuietHours()) return "Queued for Briefings. Quiet hours are active, so it will be delivered when they end."
-  return "Posted. The user will see it in Briefings."
+  const receipt = await queuePersonalUpdate({ sessionId, scheduleId, title, message, immediate: !scheduleId, choices, recommended, ...(scheduleId && !choices && { result: "reported" }) })
+  if (receipt === "saved") return "Saved to Briefings."
+  if (scheduleId && isInQuietHours()) return "Queued for Briefings. Quiet hours are active; not yet saved to the feed."
+  return "Queued for Briefings. Not yet saved to the feed."
 }
 
 const SYSTEM_TEXT = /^<(coding-thread-result\b|local-command-|command-|system-reminder|task-notification|project-activity)/
@@ -418,7 +446,7 @@ export function initPersonalAgent(): void {
           const args = (message.params?.arguments ?? {}) as Record<string, unknown>
           try {
             if (name !== "search_chats" && name !== "send_to_user") throw new Error(`Unknown tool ${name}`)
-            const text = name === "search_chats" ? await searchPersonalChats(sessionId, args) : sendToUser(sessionId, args)
+            const text = name === "search_chats" ? await searchPersonalChats(sessionId, args) : await sendToUser(sessionId, args)
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }
           } catch (error) {
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: (error as Error).message }], isError: true } }

@@ -3862,7 +3862,7 @@ input[type="number"]::-webkit-inner-spin-button {
 [data-theme="dark"] :is(.noa-start-card, .noa-briefing-panel) { --quiet-card-line: rgba(255, 255, 255, .12); --quiet-card-hover: rgba(255, 255, 255, .075); }
 .noa-start-card {
   --start-ink: rgba(0, 0, 0, .9); --start-detail: rgba(0, 0, 0, .6); --start-divider: rgba(0, 0, 0, .08);
-  width: 320px; max-width: 100%; border: 1px solid var(--quiet-card-line); border-radius: 12px; color: var(--start-ink); font-size: var(--text-body); line-height: 20px;
+  width: 368px; max-width: 100%; border: 1px solid var(--quiet-card-line); border-radius: 12px; color: var(--start-ink); font-size: var(--text-body); line-height: 20px;
 }
 [data-theme="dark"] .noa-start-card { --start-ink: rgba(255, 255, 255, .93); --start-detail: rgba(255, 255, 255, .57); --start-divider: rgba(255, 255, 255, .08); }
 .noa-start-card > div { padding: 4px; }
@@ -3870,7 +3870,6 @@ input[type="number"]::-webkit-inner-spin-button {
 .noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px; text-align: start; cursor: pointer; }
 .noa-start-card button:is(:hover, :focus-visible) { background: var(--quiet-card-hover); }
 .noa-start-card-detail { color: var(--start-detail); }
-.noa-start-suggestions { width: 368px; }
 .noa-start-suggestions button { padding-inline: 10px; }
 .noa-start-suggestions button > .noa-start-card-detail { flex: 1; margin-inline-start: 4px; text-align: end; }
 

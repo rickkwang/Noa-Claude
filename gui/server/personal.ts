@@ -372,6 +372,17 @@ export function personalBriefingSourceExists(id: string): boolean {
   return SESSION_ID.test(id) && existsSync(transcriptPath(personalDir(), id))
 }
 
+export function personalBriefingIsResolved(
+  update: PersonalUpdate,
+  latest: ReadonlyMap<string, string>,
+  waiting: ReadonlySet<string>,
+  answers: Readonly<Record<string, string>>,
+): boolean {
+  if (answers[update.id] !== undefined) return true
+  if (update.waiting) return !waiting.has(update.sessionId) || latest.get(update.sessionId) !== update.id
+  return !!update.choices?.length && !personalBriefingSourceExists(update.sessionId)
+}
+
 function updatesPath(): string {
   return join(personalDir(), "updates.jsonl")
 }

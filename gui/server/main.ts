@@ -25,7 +25,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent, flushPersonalUpdates } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalBriefingSourceExists, personalDir, personalQuietHoursState, personalBriefingView, savePersonalBriefingAnswer, setPersonalQuietHours, updatePersonalBriefingView, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalBriefingIsResolved, personalBriefingSourceExists, personalDir, personalQuietHoursState, personalBriefingView, savePersonalBriefingAnswer, setPersonalQuietHours, updatePersonalBriefingView, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -213,7 +213,7 @@ const answeringBriefings = new Set<string>()
 // Actionable entries live independently of the history window and the unread marker.
 function briefingsState(limit = 500, entries = listPersonalUpdates()) {
   const { lastSeenAt, read, shelved } = personalBriefingView()
-  const waiting = new Set(listAgentRuns().filter((run) => run.waiting && run.sessionId).map((run) => run.sessionId))
+  const waiting = new Set(listAgentRuns().flatMap(run => run.waiting && run.sessionId ? [run.sessionId] : []))
   const latest = new Map(entries.map((update) => [update.sessionId, update.id]))
   const answers = personalBriefingAnswers()
   const scheduleIds = briefingScheduleIds()
@@ -223,12 +223,11 @@ function briefingsState(limit = 500, entries = listPersonalUpdates()) {
     const scheduleId = entry.scheduleId ?? scheduleIds.get(entry.sessionId)
     const update = scheduleId && !entry.scheduleId ? { ...entry, scheduleId } : entry
     const answer = answers[update.id]
-    if (answer !== undefined) history.push({ ...update, resolved: true, answer })
-    else if (update.waiting) {
-      if (waiting.has(update.sessionId) && latest.get(update.sessionId) === update.id) pending.push({ ...update, resolved: false })
-      else history.push({ ...update, resolved: true })
-    } else if (update.choices?.length && personalBriefingSourceExists(update.sessionId)) pending.push(update)
-    else history.push(update.choices?.length ? { ...update, resolved: true } : update)
+    if (personalBriefingIsResolved(update, latest, waiting, answers)) {
+      history.push({ ...update, resolved: true, ...(answer !== undefined && { answer }) })
+    } else if (update.waiting) pending.push({ ...update, resolved: false })
+    else if (update.choices?.length) pending.push(update)
+    else history.push(update)
   }
   const visibleHistory = history.slice(-limit).map((update) => ({ ...update, read: update.at <= lastSeenAt || read.has(update.id), shelved: shelved.has(update.id) }))
   const updates = [...visibleHistory, ...pending.map((update) => ({ ...update, read: update.at <= lastSeenAt || read.has(update.id), shelved: false }))].sort((a, b) => a.at - b.at)

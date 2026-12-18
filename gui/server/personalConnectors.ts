@@ -1,5 +1,6 @@
 // Persistent configuration for Personal Agent connectors: built-in Mac apps and external MCP servers.
 import { existsSync, readFileSync } from "node:fs"
+import { createHash, createHmac, randomBytes } from "node:crypto"
 import { writeFileAtomic } from "./safeWrite"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { homedir } from "node:os"
@@ -35,17 +36,14 @@ export interface PersonalMcpServerConfig {
 export interface PersonalMcpServerSummary {
   name: string
   type: "http" | "sse" | "stdio"
-  url?: string
-  headerKeys?: string[]
-  command?: string
-  args?: string[]
-  envKeys?: string[]
+  host?: string
 }
 
 export interface PersonalConnectorsState {
   platform: string
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
+  mcpRevision: string
   browserSites: string[]
   scheduleActions: string[]
   toolAccess: Record<string, ToolAccess>
@@ -271,12 +269,29 @@ export function allowBrowserSite(origin: string): void {
   }))
 }
 
-function readPersonalMcpMapStrict(): Record<string, PersonalMcpServerConfig> {
-  const file = personalMcpFilePath()
-  if (!existsSync(file)) return {}
+function readPersonalMcpText(): string {
+  try { return readFileSync(personalMcpFilePath(), "utf8") }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return ""
+    throw error
+  }
+}
+
+// Bind a runtime snapshot to the saved config without exposing config or a reusable digest.
+const mcpRevisionKey = randomBytes(32)
+export function personalMcpRevision(text: string): string {
+  return personalMcpRevisionForDigest(createHash("sha256").update(text).digest("hex"))
+}
+
+export function personalMcpRevisionForDigest(digest: string): string {
+  return createHmac("sha256", mcpRevisionKey).update(digest).digest("hex")
+}
+
+function readPersonalMcpMapStrict(text = readPersonalMcpText()): Record<string, PersonalMcpServerConfig> {
+  if (!text && !existsSync(personalMcpFilePath())) return {}
   let parsed: { mcpServers?: unknown }
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown }
+    parsed = JSON.parse(text) as { mcpServers?: unknown }
   } catch (error) {
     throw new Error(`Refusing to overwrite malformed mcp.json: ${(error as Error).message}`)
   }
@@ -321,20 +336,18 @@ function summarizeMcpServer(name: string, config: PersonalMcpServerConfig): Pers
     config.type === "sse" ? "sse"
       : config.type === "http" || (config.url && !config.command) ? "http"
       : "stdio"
-  return {
-    name,
-    type: inferredType,
-    ...(config.url ? { url: config.url } : {}),
-    ...(config.headers && Object.keys(config.headers).length ? { headerKeys: Object.keys(config.headers) } : {}),
-    ...(config.command ? { command: config.command } : {}),
-    ...(config.args?.length ? { args: config.args } : {}),
-    ...(config.env && Object.keys(config.env).length ? { envKeys: Object.keys(config.env) } : {}),
-  }
+  const host = config.url ? URL.parse(config.url)?.host : undefined
+  return { name, type: inferredType, ...(host && { host }) }
 }
 
 export function getPersonalConnectorsState(): PersonalConnectorsState {
   const mac = readMacConnectors()
-  const map = readPersonalMcpMap()
+  let text = ""
+  let map: Record<string, PersonalMcpServerConfig> = {}
+  try {
+    text = readPersonalMcpText()
+    map = readPersonalMcpMapStrict(text)
+  } catch { /* An invalid config is not usable by the runtime. */ }
   const mcpServers = Object.entries(map)
     .map(([name, config]) => summarizeMcpServer(name, config))
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -342,6 +355,7 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     platform: process.platform,
     mac,
     mcpServers,
+    mcpRevision: personalMcpRevision(text),
     browserSites: readBrowserSites(),
     scheduleActions: readScheduleActions(),
     toolAccess: readToolAccess(),

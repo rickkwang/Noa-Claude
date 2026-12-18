@@ -141,6 +141,7 @@ export interface AgentState {
   }
   contextUsage?: ContextUsage
   mcpServers?: McpServerStatus[]
+  mcpConfigRevision?: string
   cliSettings?: CliSettings
   mcpPending?: boolean
   // The last reconnect, enable or disable, so the server row it came from can show its progress and outcome.
@@ -600,7 +601,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
       return state.mcpAction === action.action ? { ...state, mcpAction: undefined } : state
     case "control":
       if (action.payload.kind === "settings") return { ...state, cliSettings: action.payload.settings }
-      if (action.payload.kind === "mcp_status") return { ...state, mcpServers: action.payload.servers }
+      if (action.payload.kind === "mcp_status") return { ...state, mcpServers: action.payload.servers, mcpConfigRevision: action.payload.configRevision }
       if (action.payload.kind === "commands") return { ...state, commands: action.payload.commands }
       if (action.payload.kind === "initialize") {
         return {

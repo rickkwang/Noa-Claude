@@ -582,6 +582,7 @@ export async function runHeadless(
     setupTrigger?: 'init' | 'maintenance' | undefined
     sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
     pendingClaudeAiMcp?: Promise<void>
+    personalMcpConfigDigest?: string
     setSDKStatus?: (status: SDKStatus) => void
   },
 ): Promise<void> {
@@ -1076,6 +1077,7 @@ function runHeadlessStreaming(
     personalWorkspace?: string | undefined
     workload?: string | undefined
     pendingClaudeAiMcp?: Promise<void>
+    personalMcpConfigDigest?: string
   },
   turnInterruptionState?: TurnInterruptionState,
 ): AsyncIterable<StdoutMessage> {
@@ -3339,6 +3341,7 @@ function runHeadlessStreaming(
               .then(() => {
                 sendControlResponseSuccess(message, {
                   mcpServers: buildMcpServerStatuses(),
+                  personalMcpConfigDigest: options.personalMcpConfigDigest,
                 })
               })
               .finally(() => {
@@ -3348,6 +3351,7 @@ function runHeadlessStreaming(
           } else {
             sendControlResponseSuccess(message, {
               mcpServers: buildMcpServerStatuses(),
+              personalMcpConfigDigest: options.personalMcpConfigDigest,
             })
           }
         } else if (message.request.subtype === 'get_context_usage') {
@@ -3690,7 +3694,12 @@ function runHeadlessStreaming(
           if (!config) {
             sendControlResponseError(message, `Server not found: ${serverName}`)
           } else {
-            const result = await reconnectMcpServerImpl(serverName, config)
+            const result = await reconnectMcpServerImpl(serverName, config).catch(error => {
+              if (!isPersonalSession()) throw error
+              sendControlResponseError(message, 'Could not reconnect this connector.')
+              return undefined
+            })
+            if (!result) continue
             // Update appState.mcp with the new client, tools, commands, and resources
             const prefix = getMcpPrefix(serverName)
             setAppState(prev => ({
@@ -3737,9 +3746,13 @@ function runHeadlessStreaming(
               sendControlResponseSuccess(message)
             } else {
               const errorMessage =
-                result.client.type === 'failed'
-                  ? (result.client.error ?? 'Connection failed')
-                  : `Server status: ${result.client.type}`
+                isPersonalSession()
+                  ? result.client.type === 'needs-auth'
+                    ? 'Sign in to this connector again.'
+                    : 'Could not reconnect this connector.'
+                  : result.client.type === 'failed'
+                    ? (result.client.error ?? 'Connection failed')
+                    : `Server status: ${result.client.type}`
               sendControlResponseError(message, errorMessage)
             }
           }
@@ -4897,6 +4910,7 @@ async function handleInitializeRequest(
     appendSystemPrompt: string | undefined
     agent?: string | undefined
     userSpecifiedModel?: string | undefined
+    personalMcpConfigDigest?: string
     [key: string]: unknown
   },
   agents: AgentDefinition[],
@@ -4999,7 +5013,8 @@ async function handleInitializeRequest(
   if (request.jsonSchema) {
     setInitJsonSchema(request.jsonSchema)
   }
-  const initResponse: SDKControlInitializeResponse = {
+  const initResponse: SDKControlInitializeResponse & { personalMcpConfigDigest?: string } = {
+    personalMcpConfigDigest: options.personalMcpConfigDigest,
     commands: commands
       .filter(cmd =>
         cmd.userInvocable !== false &&

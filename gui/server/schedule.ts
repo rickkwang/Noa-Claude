@@ -8,9 +8,9 @@ import { join, resolve } from "node:path"
 import { computeNextCronRun, cronToHuman, parseCronExpression } from "../../src/utils/cron"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
-import { SPAWN_PERMISSION_MODES, registerSessionToolProvider, runHooks, scheduledProgressAt, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
-import { isInQuietHours, isPersonalCwd, personalDir, recentPersonalUpdates } from "./personal"
-import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, postedToBriefings, queueStatusNotice } from "./personalAgent"
+import { SPAWN_PERMISSION_MODES, listAgentRuns, registerSessionToolProvider, runHooks, scheduledProgressAt, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
+import { isInQuietHours, isPersonalCwd, personalDir, recentPersonalUpdates, listPersonalUpdates, personalBriefingAnswers, personalBriefingIsResolved, personalBriefingView } from "./personal"
+import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, isScheduledBriefing, scheduledBriefingReceipt, queueStatusNotice } from "./personalAgent"
 import { allowScheduleAction, canReadMacInBackground, readScheduleActions } from "./personalConnectors"
 import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -30,7 +30,7 @@ type MailSummary = { id: string; subject: string; sender: string; date: string }
 
 const AUTO_PAUSE_UNREAD_RUNS = 3
 
-type StoredRun = ScheduleRun & { ownerPid?: number; countedUnread?: boolean }
+type StoredRun = ScheduleRun & { ownerPid?: number; countedUnread?: boolean; seenBriefingIds?: string[] }
 
 interface ScheduleTask {
   id: string
@@ -236,7 +236,7 @@ function view(task: ScheduleTask): ScheduleView {
   const cron = cronOf(task.frequency)
   const next = task.enabled ? dueAt(task) : undefined
   const { pendingMail: _pending, mailSeen: _, allowedSites: __, checkInSnapshot: ___, ...shown } = task
-  return { ...shown, ...(mailWatchBlocked && { mailWatchBlocked: true }), revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
+  return { ...shown, ...(mailWatchBlocked && { mailWatchBlocked: true }), revision: scheduleRevision(task), runs: task.runs?.map(({ ownerPid: _, countedUnread: __, seenBriefingIds: ___, ...run }) => run), cron, summary: summaryOf(task.frequency, cron), nextRunAt: next !== undefined ? Math.max(Date.now(), next) : undefined }
 }
 
 export function listSchedules(): ScheduleView[] {
@@ -318,7 +318,7 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   const run: StoredRun = { id: crypto.randomUUID(), sessionId, cwd: task.cwd, trigger: manual ? "manual" : mail ? "event" : "schedule", startedAt, state: "starting", ownerPid: process.pid }
   // Persist the claim while holding the cross-process lock, before spawning.
   // Personal scheduled runs stay silent when nothing notable happened, so they only count as unread
-  // if they actually notify the user, wait for approval, or fail.
+  // after a notice is saved to Briefings.
   save({
     lastRunAt: startedAt,
     ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: startedAt, ...(!personal && { unreadRuns: (task.unreadRuns ?? 0) + 1 }) }),
@@ -369,14 +369,71 @@ function allowScheduledTaskSite(id: string, origin: string): void {
   } catch (error) { console.error(`Could not save allowed site for scheduled task: ${String(error)}`) }
 }
 
-// A finished Personal run that did not post to Briefings stayed quiet. Its reason is the reply's "Quiet: <reason>" line,
-// or its last line when the model left that out.
+// A quiet outcome requires an explicit conclusion, not just the absence of a receipt.
 function runOutcome(cwd: string, sessionId: string): Pick<StoredRun, "outcome" | "note"> {
-  if (postedToBriefings(sessionId)) return { outcome: "notified" }
+  try {
+    const receipt = scheduledBriefingReceipt(sessionId)
+    if (receipt) return { outcome: receipt }
+  } catch (error) {
+    console.error(`Could not read scheduled Briefing receipt: ${String(error)}`)
+    return {}
+  }
   const reply = lastReply(cwd, sessionId) ?? ""
-  const quiet = [...reply.matchAll(/^[\s>*_-]*Quiet[*_]*\s*[:：][*_]*\s*(.+)$/gim)].at(-1)?.[1]?.replace(/[*_]+$/, "")
-  const note = (quiet ?? reply.split("\n").filter((line) => line.trim()).at(-1))?.trim()
-  return { outcome: "quiet", ...(note && { note: note.slice(0, 300) }) }
+  const quiet = [...reply.matchAll(/^[\s>*_-]*Quiet[*_]*\s*[:：][*_]*\s*(.+)$/gim)].at(-1)?.[1]?.replace(/[*_]+$/, "").trim()
+  return quiet ? { outcome: "quiet", note: quiet.slice(0, 300) } : {}
+}
+
+// Reconcile from the feed, not the outbox. This also covers a bridge exiting
+// after saving a notice and before recording an unread run or a receipt.
+function reconcileBriefingReceipts(tasks: ScheduleTask[]): ScheduleTask[] {
+  const needsReceipt = (run: StoredRun) => run.outcome === "queued"
+  const needsCount = (run: StoredRun) => run.trigger !== "manual" && !run.countedUnread
+  if (!tasks.some(task => isPersonalCwd(task.cwd)
+    && task.runs?.some(run => run.sessionId && (needsReceipt(run) || needsCount(run))))) return tasks
+
+  const entries = listPersonalUpdates()
+  const updates = entries.filter(update => update.scheduleId)
+  if (!updates.length) return tasks
+  const receipts = new Set(updates.filter(isScheduledBriefing).map(update => update.sessionId))
+  const { lastSeenAt, read, shelved } = personalBriefingView()
+  const latest = new Map(entries.map(update => [update.sessionId, update.id]))
+  const waiting = new Set(listAgentRuns().flatMap(run => run.waiting && run.sessionId ? [run.sessionId] : []))
+  const answers = personalBriefingAnswers()
+  const unread = new Map<string, string[]>()
+  for (const update of updates) {
+    if (update.at <= lastSeenAt || read.has(update.id) || shelved.has(update.id)
+      || personalBriefingIsResolved(update, latest, waiting, answers)) continue
+    const ids = unread.get(update.sessionId)
+    if (ids) ids.push(update.id)
+    else unread.set(update.sessionId, [update.id])
+  }
+  const wasSaved = (run: StoredRun) => !!run.sessionId && needsReceipt(run) && receipts.has(run.sessionId)
+  const shouldCount = (run: StoredRun) => !!run.sessionId && needsCount(run)
+    && !!unread.get(run.sessionId)?.some(id => !run.seenBriefingIds?.includes(id))
+  const needsUpdate = (task: ScheduleTask) => isPersonalCwd(task.cwd) && task.runs?.some(run => wasSaved(run) || shouldCount(run))
+  if (!tasks.some(needsUpdate)) return tasks
+
+  return withScheduleLock(() => {
+    const current = readStore()
+    if (!current.some(needsUpdate)) return current
+    const next = current.map(task => {
+      if (!needsUpdate(task)) return task
+      let added = 0
+      const runs = task.runs!.map(run => {
+        const notified = wasSaved(run)
+        const countedUnread = shouldCount(run)
+        if (countedUnread) added++
+        return notified || countedUnread ? {
+          ...run,
+          ...(notified && { outcome: "notified" as const }),
+          ...(countedUnread && { countedUnread }),
+        } : run
+      })
+      return { ...task, runs, ...(added && { unreadRuns: (task.unreadRuns ?? 0) + added }) }
+    })
+    writeStore(next)
+    return next
+  })
 }
 
 async function fire(id: string, manual: boolean, mail?: MailSummary[], snapshot?: string): Promise<{ sessionId: string; cwd: string }> {
@@ -430,7 +487,6 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[], snapshot?
       })
     }
     if (!manual && enteredFailed && isPersonalCwd(task.cwd)) {
-      markPersonalRunUnread(sessionId)
       queueStatusNotice({
         sessionId,
         scheduleId: task.id,
@@ -463,37 +519,32 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[], snapshot?
   return { sessionId, cwd: task.cwd }
 }
 
-export function markPersonalRunUnread(sessionId: string): void {
-  try {
-    const initial = readStore()
-    const matches = (task: ScheduleTask) =>
-      isPersonalCwd(task.cwd) && !!task.runs?.some((run) => run.sessionId === sessionId && run.trigger !== "manual" && !run.countedUnread)
-    if (!initial.some(matches)) return
-    withScheduleLock(() => {
-      const tasks = readStore()
-      if (!tasks.some(matches)) return
-      writeStore(tasks.map((task) => {
-        if (!matches(task)) return task
-        return {
-          ...task,
-          unreadRuns: (task.unreadRuns ?? 0) + 1,
-          runs: task.runs!.map((run) => run.sessionId === sessionId ? { ...run, countedUnread: true } : run),
-        }
-      }))
-    })
-  } catch (error) { console.error(`Could not mark scheduled run unread: ${String(error)}`) }
-}
-
 export function markScheduleSeen(sessionId: string): void {
   // Transcript attachment should keep working even if the schedule store is unavailable.
   try {
-    const initial = readStore()
-    if (!initial.some((task) => (task.unreadRuns ?? 0) > 0)) return
     const unread = (task: ScheduleTask) => (task.unreadRuns ?? 0) > 0 && task.lastSessionId === sessionId
-    if (!initial.some(unread)) return
+    const awaitingCount = (run: StoredRun) => run.sessionId === sessionId && run.trigger !== "manual" && !run.countedUnread
+    const tracksRun = (task: ScheduleTask) => isPersonalCwd(task.cwd) && task.runs?.some(awaitingCount)
+    const before = readStore()
+    if (!before.some(task => unread(task) || tracksRun(task))) return
+    // Capture only notices already in the feed. A report arriving for the first time after
+    // opening the chat still counts as new, even if it shares the same wall-clock timestamp.
+    const seen = before.some(tracksRun) ? listPersonalUpdates().filter(update => update.sessionId === sessionId).map(update => update.id) : []
+    if (!seen.length && !before.some(unread)) return
     withScheduleLock(() => {
       const tasks = readStore()
-      if (tasks.some(unread)) writeStore(tasks.map(task => unread(task) ? { ...task, unreadRuns: 0 } : task))
+      let changed = false
+      const next = tasks.map(task => {
+        const clear = unread(task)
+        const runs = seen.length && tracksRun(task) ? task.runs?.map(run => {
+          if (!awaitingCount(run) || seen.every(id => run.seenBriefingIds?.includes(id))) return run
+          changed = true
+          return { ...run, seenBriefingIds: [...new Set([...(run.seenBriefingIds ?? []), ...seen])] }
+        }) : task.runs
+        if (clear) changed = true
+        return { ...task, runs, ...(clear && { unreadRuns: 0 }) }
+      })
+      if (changed) writeStore(next)
     })
   } catch (error) { console.error(`Could not mark scheduled run seen: ${String(error)}`) }
 }
@@ -618,7 +669,6 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
   cliRoot = root
   allowedFolder = allowed
   runHooks.seen = markScheduleSeen
-  personalUpdateHooks.queued = markPersonalRunUnread
   personalUpdateHooks.scheduleId = (sessionId) => {
     try { return readStore().find(task => task.runs?.some(run => run.sessionId === sessionId))?.id }
     catch (error) {
@@ -634,6 +684,7 @@ export function initSchedule(root: string, allowed: (cwd: string) => boolean) {
     try {
       tasks = readStore()
       if (tasks.some(task => task.runs?.some(lostOwner))) tasks = withScheduleLock(() => recoverInterruptedRuns(readStore()))
+      tasks = reconcileBriefingReceipts(tasks)
     } catch (error) {
       console.error(`Could not read or recover scheduled runs: ${String(error)}`)
       return

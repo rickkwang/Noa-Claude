@@ -126,9 +126,9 @@ function createSettingsLockError(): Error {
 
 /**
  * Acquire an exclusive cross-process directory lock for a settings file.
- * Returns a release callback that verifies lock ownership before removing it.
+ * Yield wait times so synchronous callers and event-loop callers share recovery rules.
  */
-export function acquireSettingsLock(filePath: string): () => void {
+function* settingsLockAttempts(filePath: string): Generator<number, () => void> {
   const lockPath = `${filePath}.lock`
   const owner: SettingsLockOwner = {
     pid: process.pid,
@@ -181,8 +181,24 @@ export function acquireSettingsLock(filePath: string): () => void {
       if (Date.now() >= deadline) {
         throw createSettingsLockError()
       }
-      Atomics.wait(settingsLockWaitArray, 0, 0, waitMs)
+      yield waitMs
       waitMs = Math.min(Math.ceil(waitMs * 1.5), 100)
     }
+  }
+}
+
+export function acquireSettingsLock(filePath: string): () => void {
+  const attempts = settingsLockAttempts(filePath)
+  for (let step = attempts.next(); ; step = attempts.next()) {
+    if (step.done) return step.value
+    Atomics.wait(settingsLockWaitArray, 0, 0, step.value)
+  }
+}
+
+export async function acquireSettingsLockAsync(filePath: string): Promise<() => void> {
+  const attempts = settingsLockAttempts(filePath)
+  for (let step = attempts.next(); ; step = attempts.next()) {
+    if (step.done) return step.value
+    await new Promise<void>(resolve => setTimeout(resolve, step.value))
   }
 }

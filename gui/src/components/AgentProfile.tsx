@@ -5,7 +5,7 @@ import { useConfirm } from "./ConfirmDialog"
 import { Markdown, OutputContext } from "./Markdown"
 import { PanelTabStrip } from "./PanelTabStrip"
 import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
-import { PersonalConnectorsSection } from "./PersonalConnectorsSection"
+import { PersonalConnectorsSection, type PersonalConnectorRuntime } from "./PersonalConnectorsSection"
 import { isScheduleRunActive, latestScheduleRun, nextLabel, scheduleProject, scheduleRunLabel } from "./SchedulePage"
 import { Segmented, actionButton, fieldInput, primaryButton } from "./settings/controls"
 
@@ -80,7 +80,22 @@ function activityGroupTitle(title: string, count: number): string | undefined {
   }
 }
 
-function ProfileActivity({ activity }: { activity?: PersonalActivity[] }) {
+function ProfileLoadState({ label, loaded, empty, error, onRetry }: {
+  label: string; loaded: boolean; empty?: string; error: string; onRetry: () => void
+}) {
+  if (error) return (
+    <div className="flex min-h-9 items-center justify-between gap-2 px-2 py-2 text-caption">
+      <p role="alert" title={error} className="text-[var(--text-danger)]">
+        {loaded ? `Could not refresh ${label}. Showing the last loaded data.` : `Could not load ${label}.`}
+      </p>
+      <button type="button" className="noa-panel-button shrink-0" onClick={onRetry}>Retry</button>
+    </div>
+  )
+  const message = !loaded ? "Loading…" : empty
+  return message ? <p role="status" className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">{message}</p> : null
+}
+
+function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActivity[]; error: string; onRetry: () => void }) {
   const [expanded, setExpanded] = useState(false)
   const moreId = useId()
   const groups: PersonalActivity[][] = []
@@ -152,9 +167,7 @@ function ProfileActivity({ activity }: { activity?: PersonalActivity[] }) {
   return (
     <div className="mt-3 px-[5px]" data-profile-activity="">
       <Group>
-        {!rows.length && (
-          <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">{activity ? "No recent activity." : "Loading…"}</p>
-        )}
+        <ProfileLoadState label="activity" loaded={activity !== undefined} empty={!rows.length ? "No recent activity." : undefined} error={error} onRetry={onRetry} />
         {rows.slice(0, ACTIVITY_PREVIEW_SIZE).map(renderRow)}
         {rows.length > ACTIVITY_PREVIEW_SIZE && (
           <>
@@ -178,16 +191,20 @@ function ProfileActivity({ activity }: { activity?: PersonalActivity[] }) {
 }
 
 /** The agent's profile in the right column: its avatar, what it has scheduled, and the instructions and memory it works from. */
-export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, agentName, onClose, onEditAvatar, onOpenSchedule, onIdentityNameChange, onSendToAgent }: {
-  cwd: string; projects: ProjectInfo[]; open: boolean; covered: boolean; refreshKey: number; avatar: ReactNode; agentName?: string
+export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar, agentName, connectorRuntime, onClose, onEditAvatar, onOpenSchedule, onIdentityNameChange, onSendToAgent }: {
+  cwd: string; projects: ProjectInfo[]; open: boolean; covered: boolean; refreshKey: number; avatar: ReactNode; agentName?: string; connectorRuntime: PersonalConnectorRuntime
   onClose: () => void; onEditAvatar: () => void; onOpenSchedule: () => void; onIdentityNameChange?: (name: string) => void
   /** Sends a message in the current Personal chat; resolves false when it was not sent. */
   onSendToAgent: (text: string) => Promise<boolean>
 }) {
-  const [schedules, setSchedules] = useState<ScheduledTask[]>(() => getCachedSchedules() ?? [])
+  const [schedules, setSchedules] = useState<ScheduledTask[] | undefined>(() => getCachedSchedules())
+  const [scheduleError, setScheduleError] = useState("")
+  const [scheduleRetry, setScheduleRetry] = useState(0)
   const [files, setFiles] = useState<MemoryFile[]>()
   const [section, setSection] = useState<"identity" | "connectors" | "schedule" | "activity">("identity")
   const [activity, setActivity] = useState<PersonalActivity[] | undefined>(() => getCachedPersonalActivity())
+  const [activityError, setActivityError] = useState("")
+  const [activityRetry, setActivityRetry] = useState(0)
   const [selected, setSelected] = useState<MemoryFile["key"]>()
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [memoryMenu, setMemoryMenu] = useState<PopupMenuAnchor>()
@@ -246,25 +263,28 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     return () => { stale = true; clearTimeout(timer) }
   }, [cwd, open, memoryOpen, query, reloads])
   // Scheduled tasks load before the first opening, so the rows below do not jump down; they run by the clock,
-  // so an open profile keeps looking. A full-window page covering it may have changed them. A failed load keeps the
-  // last list rather than reporting over the file being read or edited.
+  // so an open profile keeps looking. A failed load keeps the last list and is reported only on the Schedule tab.
   useEffect(() => {
     let stale = false
-    const load = () => void fetchSchedules().then((next) => { if (!stale) setSchedules(next) }, () => {})
+    const load = () => void fetchSchedules().then((next) => {
+      if (!stale) { setSchedules(next); setScheduleError("") }
+    }, (error: Error) => { if (!stale) setScheduleError(error.message || "Could not load schedules.") })
     load()
     const timer = open ? setInterval(load, 5_000) : undefined
     window.addEventListener("focus", load)
     return () => { stale = true; clearInterval(timer); window.removeEventListener("focus", load) }
-  }, [open, covered, refreshKey])
+  }, [open, covered, refreshKey, scheduleRetry])
   // The activity list follows new actions while it is on screen.
   useEffect(() => {
     if (!open || section !== "activity") return
     let stale = false
-    const load = () => void fetchPersonalActivity().then((next) => { if (!stale) setActivity(next) }, (e: Error) => { if (!stale) setError(e.message) })
+    const load = () => void fetchPersonalActivity().then((next) => {
+      if (!stale) { setActivity(next); setActivityError("") }
+    }, (error: Error) => { if (!stale) setActivityError(error.message || "Could not load activity.") })
     load()
     const timer = setInterval(load, 5_000)
     return () => { stale = true; clearInterval(timer) }
-  }, [open, section])
+  }, [open, section, activityRetry])
   // A file opens for reading, unless it has an unsaved edit or does not exist yet.
   // Before paint, so a draft never flashes the reading view first.
   useLayoutEffect(() => {
@@ -358,7 +378,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   const identity = parsePersonalIdentity(identityFile?.content)
   const displayName = identityFile ? identity.name : (agentName || identity.name)
   const topics = memoryEntry?.topics ?? []
-  const orderedSchedules = schedules
+  const orderedSchedules = (schedules ?? [])
     .filter((task) => task.cwd === cwd)
     .sort((a, b) =>
       Number(b.enabled) - Number(a.enabled)
@@ -409,6 +429,9 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
           />
         </div>
 
+              <div hidden={section !== "connectors"}>
+                <PersonalConnectorsSection open={open && !covered && section === "connectors" && !selected && !memoryOpen} cwd={cwd} runtime={connectorRuntime} />
+              </div>
               {section === "identity" ? (
                 <div className="mt-3 px-[5px]" data-profile-identity="">
                   <Group>
@@ -418,17 +441,13 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                     <Row icon={Brain} title="Memory" trailing={topics.length ? String(topics.length) : undefined} data-memory-row="memory" disabled={!memoryEntry} onClick={() => { show(); setMemoryOpen(true) }} />
                   </Group>
                 </div>
-              ) : section === "connectors" ? (
-                <PersonalConnectorsSection open={open && section === "connectors"} cwd={cwd} />
-              ) : section === "activity" ? (
-                <ProfileActivity activity={activity} />
+              ) : section === "connectors" ? null : section === "activity" ? (
+                <ProfileActivity activity={activity} error={activityError} onRetry={() => setActivityRetry((current) => current + 1)} />
               ) : (
                 <div className="mt-3 px-[5px]" data-profile-schedule="">
                   <Group>
-                    {orderedSchedules.length === 0 ? (
-                      <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">No scheduled tasks.</p>
-                    ) : (
-                      orderedSchedules.map((task) => {
+                    <ProfileLoadState label="schedules" loaded={schedules !== undefined} empty={!orderedSchedules.length ? "No scheduled tasks." : undefined} error={scheduleError} onRetry={() => setScheduleRetry((current) => current + 1)} />
+                    {orderedSchedules.map((task) => {
                         const latest = latestScheduleRun(task)
                         const paused = task.autoPaused && !task.enabled
                         const failed = !paused && (!!task.lastError || latest?.state === "failed")
@@ -444,8 +463,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                           hint={`${scheduleProject(projects, task.cwd)} · ${task.mailWatchBlocked ? "Set Mail read access to Always allow" : task.lastError ?? task.summary}`}
                           onClick={onOpenSchedule}
                         />
-                      })
-                    )}
+                    })}
                     <Row icon={Clock} title="Manage schedules" onClick={onOpenSchedule} />
                   </Group>
                 </div>

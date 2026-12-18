@@ -93,8 +93,13 @@ export function latestScheduleRun(task: ScheduledTask): ScheduleRun | undefined 
   return task.runs?.find(isScheduleRunActive) ?? task.runs?.[0]
 }
 
+const RUN_OUTCOME_LABELS: Record<NonNullable<ScheduleRun["outcome"]>, string> = {
+  quiet: "Checked, nothing to report",
+  queued: "Queued for Briefings",
+  notified: "Saved to Briefings",
+}
 export const scheduleRunLabel = (run: ScheduleRun) =>
-  run.state === "succeeded" && run.outcome ? (run.outcome === "quiet" ? "Checked, nothing to report" : "Sent to Briefings") : RUN_LABELS[run.state]
+  (run.state === "succeeded" && run.outcome && RUN_OUTCOME_LABELS[run.outcome]) || RUN_LABELS[run.state]
 
 function scheduleRowStatus(task: ScheduledTask, run: ScheduleRun | undefined, openRun: (cwd: string, id: string) => void) {
   if (task.mailWatchBlocked) return "Not monitoring · Set Mail read access to Always allow"

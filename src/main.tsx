@@ -34,6 +34,7 @@ import { ensureKeychainPrefetchCompleted, startKeychainPrefetch } from './utils/
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 try { startKeychainPrefetch(); } catch (error) { logStartupPrefetchError('startKeychainPrefetch', error); }
 import { feature } from 'bun:bundle';
+import { createHash } from 'node:crypto';
 import { Command as CommanderCommand, Option } from '@commander-js/extra-typings';
 import { configureProgramOptions } from './cli/programOptions.js';
 import chalk from 'chalk';
@@ -86,7 +87,7 @@ const getTeammateModeSnapshot = () => require('./utils/swarm/backends/teammateMo
 import { relative, resolve } from 'path';
 import { isDirectFirstParty } from './utils/model/providers.js';
 import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js';
-import { getOriginalCwd, setAdditionalDirectoriesForClaudeMd, setIsRemoteMode, setMainLoopModelOverride, setMainThreadAgentType, setTeleportedSessionInfo } from './bootstrap/state.js';
+import { getOriginalCwd, isPersonalSession, setAdditionalDirectoriesForClaudeMd, setIsRemoteMode, setMainLoopModelOverride, setMainThreadAgentType, setTeleportedSessionInfo } from './bootstrap/state.js';
 import { filterCommandsForRemoteMode, getCommands } from './commands.js';
 import type { StatsStore } from './context/stats.js';
 import { launchInvalidSettingsDialog, launchResumeChooser, launchSnapshotUpdateDialog } from './dialogLaunchers.js';
@@ -1101,6 +1102,7 @@ async function run(): Promise<CommanderCommand> {
 
     // Parse the MCP config files/strings if provided
     let dynamicMcpConfig: Record<string, ScopedMcpServerConfig> = {};
+    const personalMcpDigest = isPersonalSession() ? createHash("sha256") : undefined;
     if (mcpConfig && mcpConfig.length > 0) {
       // Process mcpConfig array
       const processedConfigs = mcpConfig.map(config => config.trim()).filter(config => config.length > 0);
@@ -1130,7 +1132,8 @@ async function run(): Promise<CommanderCommand> {
           const result = parseMcpConfigFromFilePath({
             filePath: configPath,
             expandVars: true,
-            scope: 'dynamic'
+            scope: 'dynamic',
+            onRead: personalMcpDigest ? content => { personalMcpDigest.update(content); } : undefined
           });
           if (result.config) {
             configs = result.config.mcpServers;
@@ -2465,7 +2468,8 @@ async function run(): Promise<CommanderCommand> {
         workload: options.workload,
         setupTrigger: setupTrigger ?? undefined,
         sessionStartHooksPromise,
-        pendingClaudeAiMcp
+        pendingClaudeAiMcp,
+        personalMcpConfigDigest: personalMcpDigest?.digest("hex")
       });
       return;
     }

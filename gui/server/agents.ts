@@ -20,7 +20,7 @@ import {
   type PersonalActivity,
 } from "./personal"
 import { formatRecentBriefings } from "./personalAgent"
-import { allowBrowserSite, personalToolAction, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
+import { allowBrowserSite, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
 import {
   applyTurnDiff,
   captureTree,
@@ -81,6 +81,7 @@ interface AgentRun {
   providerSwitch?: { requestId: string; personalProviderId?: string; personalModel?: string; deletedProviderId?: string }
   outputStyle?: string
   runtimeSignature?: string
+  personalMcpRevision?: string
   extraToolServers?: Map<string, SessionToolServer>
   extraToolServersSessionId?: string
   additionalDirectories: string[]
@@ -595,7 +596,7 @@ async function startNextSerialized(run: AgentRun) {
     !run.turn &&
     !run.activeTasks.size &&
     !run.sessionAction &&
-    computeRuntimeSignature(run.cwd, run.sessionId) !== run.runtimeSignature
+    runtimeSignatureChanged(run, run.sessionId)
   ) {
     await refreshStaleRun(run)
     return
@@ -931,7 +932,13 @@ function resolveExtraToolServers(cwd: string, sessionId: string): SessionToolSer
     return server ? [server] : []
   })
 }
-function computeRuntimeSignature(cwd: string, sessionId: string): string {
+function runtimeMcpConfigContent(cwd: string): string {
+  if (!isPersonalCwd(cwd)) return ""
+  const path = personalMcpConfigPath()
+  try { return path ? readFileSync(path, "utf8") : "" } catch { return "" }
+}
+
+function computeRuntimeSignature(cwd: string, sessionId: string, mcpConfigContent = runtimeMcpConfigContent(cwd)): string {
   const coordinator = runHooks.coordinator?.(cwd, sessionId)
   const primaryTools = coordinator ?? runHooks.tools?.(sessionId)
   const extraTools = resolveExtraToolServers(cwd, sessionId)
@@ -943,14 +950,12 @@ function computeRuntimeSignature(cwd: string, sessionId: string): string {
     ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
     ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
   ]
-  let mcpConfigContent = ""
-  if (isPersonalCwd(cwd)) {
-    const mcpConfig = personalMcpConfigPath()
-    if (mcpConfig) {
-      try { mcpConfigContent = readFileSync(mcpConfig, "utf8") } catch { /* ignore */ }
-    }
-  }
   return JSON.stringify({ mcpServerNames, initPrompts, mcpConfigContent })
+}
+function runtimeSignatureChanged(run: AgentRun, sessionId: string): boolean {
+  const content = runtimeMcpConfigContent(run.cwd)
+  return computeRuntimeSignature(run.cwd, sessionId, content) !== run.runtimeSignature ||
+    (run.personalMcpRevision !== undefined && run.personalMcpRevision !== personalMcpRevision(content))
 }
 export interface RunInfo { cwd: string; sessionId?: string; failed: boolean; waitingKinds: WaitKind[] }
 const runInfo = (run: AgentRun): RunInfo => ({ cwd: run.cwd, sessionId: run.sessionId, failed: run.turnSucceeded === false, waitingKinds: [...new Set([...run.waiting.values()].map((wait) => wait.kind))] })
@@ -1008,6 +1013,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   }
   const pinnedProvider = personalWorkspace ? personalProvider() : undefined
   const retainedQueue = previous?.queue ?? []
+  const mcpConfigContent = runtimeMcpConfigContent(opts.cwd)
   const proc = Bun.spawn(args, {
     cwd: opts.cwd,
     env: {
@@ -1048,7 +1054,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     cliRoot: root,
     model,
     outputStyle: opts.outputStyle,
-    runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId),
+    runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId, mcpConfigContent),
     extraToolServers: new Map(extraTools.map((item) => [item.server, item])),
     extraToolServersSessionId: targetSessionId,
     additionalDirectories,
@@ -1165,6 +1171,23 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       return
     }
     if (message.type === "control_response") {
+      const response = message.response.response as Record<string, unknown> | undefined
+      if (current.personal && message.response.subtype === "success" && response) {
+        const digest = response.personalMcpConfigDigest
+        delete response.personalMcpConfigDigest
+        if (typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest)) {
+          current.personalMcpRevision = personalMcpRevisionForDigest(digest)
+        }
+        if (Array.isArray(response.mcpServers)) {
+          response.mcpConfigRevision = current.personalMcpRevision
+          // Personal UI only needs availability and a count. Keep SDK config and errors on the CLI side.
+          response.mcpServers = response.mcpServers.map((server) => ({
+            name: server.name,
+            status: server.status,
+            ...(Array.isArray(server.tools) && { toolCount: server.tools.length }),
+          }))
+        }
+      }
       if (current.sessionAction?.requestId === message.response.request_id) {
         try {
         if (message.response.subtype === "success" && current.sessionAction.rewind && current.sessionId) {
@@ -1533,6 +1556,17 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       ws.send(JSON.stringify({ kind: "agent", message: { type: "control_response", response: { subtype: "error", request_id: message.request_id, error: "Noa could not receive the request. Reconnect to continue." } } }))
     }
     return
+  }
+  if (run.personal && message.type === "control_request" && message.request.subtype === "mcp_reconnect") {
+    const changed = run.personalMcpRevision !== personalMcpRevision(runtimeMcpConfigContent(run.cwd))
+    const busy = run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks.size || run.sessionAction || run.restarting || run.scheduledRun
+    const error = changed ? "Connector settings will apply on the next message."
+      : busy ? "Wait until this chat is idle before reconnecting."
+      : !Object.hasOwn(readPersonalMcpMap(), message.request.serverName) ? "Connector is no longer configured." : undefined
+    if (error) {
+      ws.send(JSON.stringify({ kind: "agent", message: { type: "control_response", response: { subtype: "error", request_id: message.request_id, error } } }))
+      return
+    }
   }
   if (message.type === "turn_diff_action") {
     void turnDiffAction(run, message.turnIndex, message.action)

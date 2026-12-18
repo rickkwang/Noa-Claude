@@ -16,12 +16,13 @@ const first = () => JSON.parse(readFileSync(store, "utf8")).tasks[0]
 const calls: Parameters<typeof sendToSession>[0][] = []
 const providers: any[] = []
 let progress: number | undefined
+let liveWaiting: string[] = []
 const runHooks: any = {}
 const mail = [{ id: "42", sender: "fixture", subject: "notice", date: "today" }]
 mock.module("../server/personalMac", () => ({ checkInSnapshot: async () => "new", unreadInboxForTriggers: async () => mail }))
 mock.module("../server/agents", () => ({
   scheduledProgressAt: () => progress,
-  sessionMode: () => undefined, SPAWN_PERMISSION_MODES: new Set(), runHooks, listAgentRuns: () => [], interruptSession: () => false,
+  sessionMode: () => undefined, SPAWN_PERMISSION_MODES: new Set(), runHooks, listAgentRuns: () => liveWaiting.map(sessionId => ({ sessionId, waiting: true })), interruptSession: () => false,
   registerSessionToolProvider: (provider: unknown) => providers.push(provider),
   sendToSession: async (target: Parameters<typeof sendToSession>[0]) => { calls.push(target) },
 }))
@@ -45,7 +46,7 @@ async function check(name: string, test: () => Promise<void>) {
   try { await test(); console.log("PASS", name) } catch (e) { failures.push(name); console.error(name, e) }
 }
 try {
-  const { briefingScheduleIds, initSchedule, listSchedules, scheduleAction } = await import("../server/schedule")
+  const { briefingScheduleIds, initSchedule, listSchedules, markPersonalSchedulesSeen, markScheduleSeen, scheduleAction } = await import("../server/schedule")
   const pa = await import("../server/personalAgent")
   const coding = await import("../server/personalCoding")
   initSchedule(root, () => true)
@@ -126,9 +127,201 @@ try {
     rmSync(outbox, { force: true }); mkdirSync(outbox)
     assert.equal((await send()).result.isError, true)
     rmSync(outbox, { recursive: true })
-    assert.ok(!(await send()).result.isError)
+    const recovered = await send()
+    assert.ok(!recovered.result.isError)
+    assert.equal(recovered.result.content[0].text, "Saved to Briefings.")
     assert.equal((await send()).result.isError, true)
     assert.equal(readFileSync(join(cwd, "updates.jsonl"), "utf8").split("retry fixture").length, 2)
+  })
+  await check("accepted Briefing stays queued until storage recovers, then is saved once", async () => {
+    save({ ...base, id: "queued", frequency: { kind: "manual" } })
+    const started = await scheduleAction({ action: "run", id: "queued" })
+    assert.equal(started.status, 200)
+    const { sessionId: session } = started.body as { sessionId: string }
+    const server = providers.map(p => p(cwd, session)).find(s => s?.server === "personal_agent")
+    const send = () => server.mcp({ id: 3, method: "tools/call", params: { name: "send_to_user", arguments: { message: "durable queue fixture", needs_decision: false } } })
+    const feed = join(cwd, "updates.jsonl")
+    const backup = readFileSync(feed, "utf8")
+    rmSync(feed); mkdirSync(feed)
+    try {
+      const res = await send()
+      assert.ok(!res.result.isError)
+      assert.match(res.result.content[0].text, /^Queued for Briefings/)
+      assert.equal((await send()).result.isError, true)
+      settle("succeeded")
+      assert.equal(first().runs[0].outcome, "queued")
+    } finally {
+      rmSync(feed, { recursive: true })
+      writeFileSync(feed, backup)
+    }
+    await advance()
+    await advance()
+    assert.equal(first().runs[0].outcome, "notified")
+    assert.equal(first().unreadRuns, 0, "manual runs do not count as unread")
+    assert.equal((await send()).result.isError, true)
+    assert.equal(readFileSync(feed, "utf8").split("durable queue fixture").length, 2)
+  })
+  await check("only persisted notices count toward auto-pause, once per automatic run", async () => {
+    const feed = join(cwd, "updates.jsonl")
+    const backup = readFileSync(feed, "utf8")
+    rmSync(feed); mkdirSync(feed)
+    save({ ...base, id: "automatic", unreadRuns: 0, frequency: { kind: "cron", cron: "* * * * *" } })
+    try {
+      for (let i = 0; i < 4; i++) {
+        await advance()
+        assert.equal(calls.length, i + 1, "an invisible notice cannot pause the next run")
+        const session = calls.at(-1)!.sessionId!
+        if (i === 0) {
+          settle("failed")
+          await Bun.sleep(5)
+        } else {
+          const server = providers.map(p => p(cwd, session)).find(s => s?.server === "personal_agent")
+          const result = await server.mcp({ id: 5, method: "tools/call", params: { name: "send_to_user", arguments: { message: `unread fixture ${i}`, needs_decision: false } } })
+          assert.match(result.result.content[0].text, /^Queued for Briefings/)
+          settle("succeeded")
+          assert.equal(first().runs[0].outcome, "queued")
+        }
+        assert.equal(first().unreadRuns, 0)
+      }
+    } finally {
+      rmSync(feed, { recursive: true })
+      writeFileSync(feed, backup)
+    }
+    // Another notice for the same run is not a second unread run.
+    await pa.queuePersonalUpdate({ sessionId: calls.at(-1)!.sessionId!, scheduleId: "automatic", title: "fixture", message: "second notice in the same run" })
+    await advance()
+    assert.equal(first().unreadRuns, 4)
+    assert.equal(first().autoPaused, true)
+    assert.equal(calls.length, 4)
+    await advance()
+    assert.equal(first().unreadRuns, 4)
+    const [view] = listSchedules()
+    assert.ok(!("countedUnread" in view!.runs![0]!))
+    markPersonalSchedulesSeen()
+    await advance()
+    assert.equal(first().unreadRuns, 0, "already-counted notices cannot become unread again")
+  })
+  await check("opening a schedule chat acknowledges only notices already delivered", async () => {
+    const sessionId = crypto.randomUUID()
+    save({ ...base, id: "opens", frequency: { kind: "manual" }, unreadRuns: 0, lastSessionId: sessionId,
+      runs: [{ ...held(), sessionId, state: "succeeded", trigger: "schedule" }] })
+    await pa.queuePersonalUpdate({ sessionId, scheduleId: "opens", title: "fixture", message: "first notice" })
+    markScheduleSeen(sessionId)
+    await advance()
+    assert.equal(first().unreadRuns, 0, "open before reconciliation is still acknowledged")
+    assert.ok(!("seenBriefingIds" in listSchedules()[0]!.runs![0]!))
+    await pa.queuePersonalUpdate({ sessionId, scheduleId: "opens", title: "fixture", message: "new notice after open" })
+    await advance()
+    assert.equal(first().unreadRuns, 1, "a newly delivered notice after opening is still counted")
+  })
+  await check("resolved approval cards and missing choice sources never count", async () => {
+    const waiting = crypto.randomUUID(), choice = crypto.randomUUID()
+    save({ ...base, id: "resolved", frequency: { kind: "manual" }, unreadRuns: 0,
+      runs: [waiting, choice].map(sessionId => ({ ...held(), sessionId, state: "succeeded", trigger: "schedule" })) })
+    await pa.queuePersonalUpdate({ sessionId: waiting, scheduleId: "resolved", title: "fixture", waiting: true, message: "already resolved approval" })
+    await pa.queuePersonalUpdate({ sessionId: choice, scheduleId: "resolved", title: "fixture", choices: ["first", "second"], message: "deleted source" })
+    await advance()
+    assert.equal(first().unreadRuns, 0, "history-only notices are not new work for the user")
+
+    const active = crypto.randomUUID()
+    const current = first()
+    current.runs.push({ ...held(), sessionId: active, state: "waiting", trigger: "schedule" })
+    save(current)
+    liveWaiting = [active]
+    try {
+      await pa.queuePersonalUpdate({ sessionId: active, scheduleId: "resolved", title: "fixture", waiting: true, message: "live approval" })
+      await advance()
+      assert.equal(first().unreadRuns, 1, "a live approval still counts")
+    } finally {
+      liveWaiting = []
+    }
+  })
+  await check("a second process can hold the outbox while the bridge handles other work", async () => {
+    const outbox = join(cwd, "outbox.json")
+    const lockModule = new URL("../../src/utils/settings/settingsLock.ts", import.meta.url).href
+    const child = Bun.spawn([process.execPath, "-e", `
+      import { acquireSettingsLock } from ${JSON.stringify(lockModule)}
+      Date.now = () => ${clock}
+      const release = acquireSettingsLock(${JSON.stringify(outbox)})
+      console.log("ready")
+      await Bun.sleep(800)
+      release()
+    `], { stdout: "pipe", stderr: "inherit" })
+    try {
+      const reader = child.stdout.getReader()
+      const ready = await reader.read()
+      assert.match(new TextDecoder().decode(ready.value), /ready/)
+      reader.releaseLock()
+      const sessionId = crypto.randomUUID()
+      let completed = false
+      const sending = pa.queuePersonalUpdate({ sessionId, title: "fixture", message: "contended fixture", immediate: true })
+        .then(receipt => { completed = true; return receipt })
+      await Bun.sleep(20)
+      assert.equal(completed, false, "send is still waiting but the bridge timer runs")
+      assert.ok(listSchedules().length > 0, "schedule listing remains responsive")
+      assert.equal(pa.scheduledBriefingReceipt(sessionId), undefined)
+      assert.equal(await sending, "saved")
+      assert.equal(await child.exited, 0)
+      assert.equal(readFileSync(join(cwd, "updates.jsonl"), "utf8").split("contended fixture").length, 2)
+    } finally {
+      if (child.exitCode === null) child.kill()
+      await child.exited
+    }
+  })
+  await check("quiet hours hold scheduled Briefings without blocking immediate ones", async () => {
+    const personal = await import("../server/personal")
+    const local = new Date()
+    const minute = local.getHours() * 60 + local.getMinutes()
+    const start = personal.formatClockMinutes((minute + 1435) % 1440)
+    const end = personal.formatClockMinutes((minute + 115) % 1440)
+    assert.equal(personal.setPersonalQuietHours({ enabled: true, start, end }).status, 200)
+    try {
+      save({ ...base, id: "quiet-hours", frequency: { kind: "manual" } })
+      const started = await scheduleAction({ action: "run", id: "quiet-hours" })
+      const session = (started.body as { sessionId: string }).sessionId
+      const server = providers.map(p => p(cwd, session)).find(s => s?.server === "personal_agent")
+      const res = await server.mcp({ id: 4, method: "tools/call", params: { name: "send_to_user", arguments: { message: "held", needs_decision: false } } })
+      assert.match(res.result.content[0].text, /Quiet hours are active/)
+      settle("succeeded")
+      assert.equal(first().runs[0].outcome, "queued")
+      assert.equal(await pa.queuePersonalUpdate({ sessionId: crypto.randomUUID(), title: "fixture", message: "immediate", immediate: true }), "saved")
+      assert.ok(!personal.listPersonalUpdates().some(update => update.sessionId === session))
+      personal.markPersonalUpdatesSeen(clock)
+      assert.equal(first().unreadRuns, 0)
+    } finally {
+      personal.setPersonalQuietHours({ enabled: false })
+    }
+    clock += 1_000
+    await pa.flushPersonalUpdates()
+    await advance()
+    assert.equal(first().runs[0].outcome, "notified")
+    const saved = personal.listPersonalUpdates().find(update => update.sessionId === first().lastSessionId)
+    assert.ok(saved && saved.at > personal.personalBriefingView().lastSeenAt, "quiet-hour delivery appears as new")
+  })
+  await check("recover a persisted queued receipt and keep genuine quiet distinct", async () => {
+    save({ ...base, id: "persisted", frequency: { kind: "manual" } })
+    const started = await scheduleAction({ action: "run", id: "persisted" })
+    assert.equal(started.status, 200)
+    const { sessionId: session } = started.body as { sessionId: string }
+    const receipt = { id: crypto.randomUUID(), sessionId: session, scheduleId: "persisted", title: "fixture", message: "restart fixture", at: clock, result: "reported" }
+    writeFileSync(join(cwd, "outbox.json"), JSON.stringify({ updates: [receipt] }))
+    settle("succeeded")
+    assert.equal(first().runs[0].outcome, "queued")
+    await pa.flushPersonalUpdates()
+    // Simulate the bridge stopping after feed append but before outbox acknowledgement.
+    writeFileSync(join(cwd, "outbox.json"), JSON.stringify({ updates: [receipt] }))
+    await advance()
+    assert.equal(first().runs[0].outcome, "notified")
+    assert.equal(readFileSync(join(cwd, "updates.jsonl"), "utf8").split("restart fixture").length, 2)
+
+    const next = await scheduleAction({ action: "run", id: "persisted" })
+    const { sessionId: quiet } = next.body as { sessionId: string }
+    const { projectDir, transcriptPath } = await import("../server/sessions")
+    mkdirSync(projectDir(cwd), { recursive: true })
+    writeFileSync(transcriptPath(cwd, quiet), JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Quiet: no relevant change." }] } }) + "\n")
+    settle("succeeded")
+    assert.equal(first().runs[0].outcome, "quiet")
+    assert.equal(first().runs[0].note, "no relevant change.")
   })
   await check("follow-up preserves callback and historical search excludes child output", async () => {
     const child = crypto.randomUUID(), parent = crypto.randomUUID()

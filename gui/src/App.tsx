@@ -2001,6 +2001,16 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               onClose={() => setProfile(undefined)}
               onEditAvatar={() => { setSettingsPage("personal"); setSettingsOpen(true) }}
               onOpenSchedule={sidebarSchedule}
+              connectorRuntime={{
+                ready: state.connection === "ready",
+                busy: state.busy || state.queue.length > 0 || state.permissions.length > 0 || state.elicitations.length > 0 || state.tasks.some(task => task.status === "running"),
+                pending: state.mcpPending,
+                action: state.mcpAction,
+                servers: state.mcpServers,
+                configRevision: state.mcpConfigRevision,
+                refresh: refreshMcp,
+                reconnect: changeMcp,
+              }}
               onIdentityNameChange={setPersonalAgentName}
               onSendToAgent={sendComposer}
             />

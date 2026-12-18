@@ -317,8 +317,8 @@ export interface ScheduleRun {
   finishedAt?: number
   state: "starting" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "interrupted" | "skipped"
   error?: string
-  // A finished Personal run either posted to Briefings or stayed quiet, with its one-line reason when it gave one.
-  outcome?: "notified" | "quiet"
+  // A finished Personal run can leave an update queued, save it to Briefings, or stay quiet.
+  outcome?: "queued" | "notified" | "quiet"
   note?: string
 }
 
@@ -393,17 +393,14 @@ export interface MacConnectorConfig {
 export interface PersonalMcpServerSummary {
   name: string
   type: "http" | "sse" | "stdio"
-  url?: string
-  headerKeys?: string[]
-  command?: string
-  args?: string[]
-  envKeys?: string[]
+  host?: string
 }
 
 export interface PersonalConnectorsState {
   platform: string
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
+  mcpRevision?: string
   browserSites: string[]
   scheduleActions: string[]
   toolAccess: Record<string, "allow" | "deny">

@@ -10,7 +10,7 @@ import { appleDateToIso, buildMacPrompt, buildMessagesSendScript, decodeAttribut
 import { ensureMacHelperBinary, runMacHelper } from "../server/macNativeHelper"
 import { matchesChatQuery, queuePersonalUpdate, scanTranscriptForMatches, searchPersonalChats } from "../server/personalAgent"
 import { fileContainsText, projectDir } from "../server/sessions"
-import { listSchedules, markPersonalRunUnread, markPersonalSchedulesSeen, markScheduleSeen } from "../server/schedule"
+import { listSchedules, markPersonalSchedulesSeen, markScheduleSeen } from "../server/schedule"
 import { checkPathSafetyForAutoEdit, patternWithRoot } from "../../src/utils/permissions/filesystem"
 import { resolvePathPatternForSandbox } from "../../src/utils/sandbox/sandbox-adapter"
 import { splitShellArgs } from "../src/components/PersonalConnectorsSection"
@@ -79,7 +79,7 @@ describe("personalConnectors & personalMac", () => {
       name: "notion",
       config: {
         type: "http",
-        url: "https://mcp.notion.com/mcp",
+        url: "https://mcp.notion.com/mcp?label=private-fixture-value",
         headers: { Authorization: "Bearer super-secret-token" },
       },
     })
@@ -91,11 +91,11 @@ describe("personalConnectors & personalMac", () => {
       {
         name: "notion",
         type: "http",
-        url: "https://mcp.notion.com/mcp",
-        headerKeys: ["Authorization"],
+        host: "mcp.notion.com",
       },
     ])
     expect(JSON.stringify(state)).not.toContain("super-secret-token")
+    expect(JSON.stringify(state)).not.toContain("private-fixture-value")
 
     const removed = personalConnectorsAction({ action: "remove-mcp", name: "notion" })
     expect(removed.status).toBe(200)
@@ -245,45 +245,6 @@ describe("personalConnectors & personalMac", () => {
     const after = Object.fromEntries(listSchedules().map((task) => [task.id, task.unreadRuns]))
     expect(after.p1).toBe(0)
     expect(after.c1).toBe(2)
-  })
-
-  test("Personal scheduled runs only count toward unreadRuns once when notified, and manual runs never count", () => {
-    const personal = ensurePersonalWorkspace()
-    const storePath = join(process.env.CLAUDE_CONFIG_DIR!, "gui-schedules.json")
-    writeFileSync(storePath, JSON.stringify({
-      tasks: [
-        {
-          id: "p-quiet",
-          name: "Inbox watch",
-          prompt: "check inbox",
-          cwd: personal,
-          frequency: { kind: "hourly" },
-          mode: "acceptEdits",
-          enabled: true,
-          createdAt: 1,
-          lastSessionId: "run-sched-1",
-          unreadRuns: 0,
-          runs: [
-            { id: "r1", sessionId: "run-sched-1", cwd: personal, trigger: "schedule", startedAt: 10, state: "running" },
-            { id: "r0", sessionId: "run-manual-0", cwd: personal, trigger: "manual", startedAt: 5, state: "succeeded" },
-          ],
-        },
-      ],
-    }))
-    // Manual runs never increment unreadRuns.
-    markPersonalRunUnread("run-manual-0")
-    expect(listSchedules()[0]?.unreadRuns).toBe(0)
-
-    // Multiple notifications in the same scheduled run only count once.
-    markPersonalRunUnread("run-sched-1")
-    markPersonalRunUnread("run-sched-1")
-    const [view] = listSchedules()
-    expect(view?.unreadRuns).toBe(1)
-    expect("countedUnread" in (view?.runs?.[0] ?? {})).toBe(false)
-
-    // Viewing Briefings clears it back to 0.
-    markPersonalSchedulesSeen()
-    expect(listSchedules()[0]?.unreadRuns).toBe(0)
   })
 
   test("new Mac connectors: Contacts read-only, Calendar/Reminders/Notes/Mail tools, and email validation", () => {
@@ -718,14 +679,14 @@ describe("personalConnectors & personalMac", () => {
     const dir = ensurePersonalWorkspace()
     const feed = join(dir, "updates.jsonl")
     mkdirSync(feed) // The feed path cannot be appended to.
-    queuePersonalUpdate({ sessionId: "s1", title: "Scheduled run", message: "QUEUED_BRIEFING" })
+    await queuePersonalUpdate({ sessionId: "s1", title: "Scheduled run", message: "QUEUED_BRIEFING" })
     await Bun.sleep(50)
     expect(listPersonalUpdates(10)).toEqual([])
     expect(listPersonalActivity(10).some((entry) => entry.title === "Posted to Briefings")).toBe(false)
     expect(readFileSync(join(dir, "outbox.json"), "utf8")).toContain("QUEUED_BRIEFING")
 
     rmSync(feed, { recursive: true, force: true })
-    queuePersonalUpdate({ sessionId: "s2", title: "Scheduled run", message: "SECOND_BRIEFING" })
+    await queuePersonalUpdate({ sessionId: "s2", title: "Scheduled run", message: "SECOND_BRIEFING" })
     await Bun.sleep(50)
     expect(listPersonalUpdates(10).map((update) => update.message)).toEqual(["QUEUED_BRIEFING", "SECOND_BRIEFING"])
     expect(JSON.parse(readFileSync(join(dir, "outbox.json"), "utf8")).updates).toEqual([])

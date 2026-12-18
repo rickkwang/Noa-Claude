@@ -8,6 +8,8 @@ import {
   type PersonalConnectorsRequest,
   type PersonalConnectorsState,
 } from "../api"
+import type { McpServerStatus } from "../agent/protocol"
+import type { McpAction } from "../agent/reducer"
 import { CheckCircle2, ChevronDown, ChevronRight, Clock, Download, FileText, Folder, Globe, MessageCircle, MoreHorizontal, Plug, Plus, Terminal, Trash2, User } from "../lib/icons"
 import type { ChromeScan, SavedLogin } from "../types"
 import { useConfirm } from "./ConfirmDialog"
@@ -374,10 +376,35 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
   )
 }
 
-export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: string }) {
+export interface PersonalConnectorRuntime {
+  ready: boolean
+  busy: boolean
+  pending?: boolean
+  action?: McpAction
+  servers?: McpServerStatus[]
+  configRevision?: string
+  refresh: () => Promise<boolean>
+  reconnect: (name: string) => void
+}
+
+function connectorStatus(server?: McpServerStatus): string {
+  switch (server?.status) {
+    case "connected": return server.toolCount === undefined ? "Connected"
+      : server.toolCount === 0 ? "Connected · No tools"
+      : `Connected · ${server.toolCount} ${server.toolCount === 1 ? "tool" : "tools"}`
+    case "failed": return "Couldn’t connect"
+    case "needs-auth": return "Sign-in required"
+    case "pending": return "Connecting…"
+    case "disabled": return "Disabled"
+    default: return "Not checked"
+  }
+}
+
+export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolean; cwd: string; runtime: PersonalConnectorRuntime }) {
   const [state, setState] = useState<PersonalConnectorsState | undefined>(() => getCachedPersonalConnectors())
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [statusError, setStatusError] = useState(false)
   const [expandedConnector, setExpandedConnector] = useState<keyof MacConnectorConfig>()
   const [vaultDraft, setVaultDraft] = useState(() => getCachedPersonalConnectors()?.mac.obsidian.vaultPath ?? "")
   const [adding, setAdding] = useState(false)
@@ -405,7 +432,7 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
           const nextVault = next.mac.obsidian.vaultPath
           committedVaultRef.current = nextVault
           setState(next)
-          if (isInitial || prevVault === undefined) {
+          if (prevVault === undefined) {
             setVaultDraft(nextVault)
           } else {
             // Preserve unsaved edits in the Obsidian vault input on window focus reload.
@@ -422,6 +449,17 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     return () => { stale = true; window.removeEventListener("focus", onFocus) }
   }, [open])
 
+  const { ready, busy: runtimeBusy, refresh } = runtime
+  const hasMcpServers = !!state?.mcpServers.length
+  useEffect(() => {
+    if (!open || !ready || runtimeBusy || !hasMcpServers) return
+    let stale = false
+    setStatusError(false)
+    // Query the live session's snapshot; opening the panel never starts a connector.
+    void refresh().then(ok => { if (!stale) setStatusError(!ok) })
+    return () => { stale = true }
+  }, [open, ready, runtimeBusy, hasMcpServers, refresh])
+
   const mutate = async (request: PersonalConnectorsRequest) => {
     mutatingRef.current = true
     mutationSeqRef.current++
@@ -429,9 +467,12 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
     setError("")
     try {
       const next = await updatePersonalConnectors(request)
-      committedVaultRef.current = next.mac.obsidian.vaultPath
+      const prevVault = committedVaultRef.current
+      const nextVault = next.mac.obsidian.vaultPath
+      committedVaultRef.current = nextVault
       setState(next)
-      setVaultDraft(next.mac.obsidian.vaultPath)
+      const savedVault = request.action === "set-mac" && request.connector === "obsidian" && "vaultPath" in request.patch
+      setVaultDraft(draft => savedVault || draft === prevVault ? nextVault : draft)
       return true
     } catch (e) {
       setError((e as Error).message)
@@ -636,35 +677,45 @@ export function PersonalConnectorsSection({ open, cwd }: { open: boolean; cwd: s
       <WebsiteLogins cwd={cwd} confirm={confirm} />
 
       <ConnectorCard title="MCP apps" note={state && state.mcpServers.length === 0 && !adding ? "No MCP apps." : undefined}>
-        {state?.mcpServers.map((server) => (
-          <div
-            key={server.name}
-            className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}
-          >
-            <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex items-center gap-1.5">
+        {!!statusError && ready && hasMcpServers && (
+          <div className="flex items-center justify-between gap-2 px-2 text-caption text-[var(--sidebar-text-muted)]" role="status">
+            <span>Couldn’t refresh connection status.</span>
+            <button type="button" className="noa-panel-button is-text shrink-0" onClick={() => {
+              setStatusError(false)
+              void refresh().then(ok => setStatusError(!ok))
+            }}>Retry</button>
+          </div>
+        )}
+        {state?.mcpServers.map((server) => {
+          const report = ready ? runtime.servers?.find(entry => entry.name === server.name) : undefined
+          const changed = ready && !!runtime.configRevision && !!state.mcpRevision && runtime.configRevision !== state.mcpRevision
+          const current = state.mcpRevision && runtime.configRevision === state.mcpRevision ? report : undefined
+          const action = current && runtime.action?.server === server.name ? runtime.action : undefined
+          const reconnecting = runtime.pending && !!action
+          const label = reconnecting ? "Reconnecting…" : changed ? "Applies on next message" : action?.error ? "Couldn’t reconnect" : connectorStatus(current)
+          const canRetry = current && (current.status === "failed" || !!action?.error)
+          return (
+            <div key={server.name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
+              <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{server.name}</span>
-                <span className="rounded-md bg-[var(--fill-hover)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[var(--sidebar-text-muted)]">
-                  {server.type}
+                <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]" title={server.host ?? (server.type === "stdio" ? "Local command" : undefined)} data-mcp-connection-status="" role="status">
+                  {label}
                 </span>
               </div>
-              <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">
-                {server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(" ")}
-              </span>
+              {canRetry && (
+                <button type="button" aria-label={`Reconnect ${server.name}`} title={runtimeBusy ? "Wait for this chat to finish" : `Reconnect ${server.name}`} className="noa-panel-button is-text shrink-0"
+                  disabled={busy || runtimeBusy || runtime.pending} onClick={() => runtime.reconnect(server.name)}>Retry</button>
+              )}
+              <button type="button" disabled={busy || runtime.pending}
+                aria-label={`Remove ${server.name}`} title={`Remove ${server.name}`}
+                onClick={() => void mutate({ action: "remove-mcp", name: server.name })}
+                className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]">
+                <Trash2 size={13} />
+              </button>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={`Remove ${server.name}`}
-              title={`Remove ${server.name}`}
-              onClick={() => void mutate({ action: "remove-mcp", name: server.name })}
-              className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ))}
+          )
+        })}
 
         {adding ? (
           <form onSubmit={(e) => void submitMcp(e)} className="flex flex-col gap-2.5 px-2 py-2.5">

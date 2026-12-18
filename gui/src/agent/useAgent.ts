@@ -579,8 +579,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       }
       if (kind === "mcp_action") return
       if (kind === "mcp_status") {
-        const servers = (response as { mcpServers?: McpServerStatus[] } | undefined)?.mcpServers
-        if (Array.isArray(servers)) dispatch({ type: "control", payload: { kind: "mcp_status", servers } })
+        const snapshot = response as { mcpServers?: McpServerStatus[]; mcpConfigRevision?: string } | undefined
+        if (Array.isArray(snapshot?.mcpServers)) dispatch({ type: "control", payload: { kind: "mcp_status", servers: snapshot.mcpServers, configRevision: snapshot.mcpConfigRevision } })
         return
       }
       const body = (response ?? {}) as Record<string, unknown>

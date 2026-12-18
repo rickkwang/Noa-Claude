@@ -280,6 +280,10 @@ app.whenReady().then(async () => {
     const scheduled = "[...document.querySelectorAll('[data-sidebar-nav-row]')].find(e => e.textContent.trim() === 'Scheduled')"
     await wait("!!" + scheduled, "Coding schedule navigation")
     await run(scheduled + ".click()")
+    const receiptRow = (title) => "document.querySelector('[data-settings-label=" + JSON.stringify(title) + "]')"
+    await wait(receiptRow("Queued receipt fixture") + "?.textContent.includes('Queued for Briefings')", "pending Briefing is not shown as saved")
+    await wait(receiptRow("Saved receipt fixture") + "?.textContent.includes('Saved to Briefings')", "persisted Briefing is shown as saved")
+    assert.ok(!await run(receiptRow("Queued receipt fixture") + ".textContent.includes('Saved to Briefings')"))
     const row = "document.querySelector('[data-settings-label=\"Weekly digest\"]')"
     await wait(row + "?.textContent.includes('Paused after 3 unread runs')", "schedule pause reason")
     const scheduleRow = row + ".parentElement"

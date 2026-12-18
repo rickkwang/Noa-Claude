@@ -86,12 +86,25 @@ let chatSearchResult: string | undefined
 let sawPreviousRun = false
 let personalCwd = ""
 const personalRequests: any[] = []
+let mcpFixtureAvailable = false
+let mcpToolCalls = 0
 const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
     if (request.method !== "POST") return Response.json({})
     const body = (await request.json()) as any
+    if (new URL(request.url).pathname === "/fixture-mcp") {
+      if (!mcpFixtureAvailable) return new Response("private-fixture-marker", { status: 503 })
+      if (body.id === undefined) return new Response(null, { status: 202 })
+      const replies: Record<string, unknown> = {
+        initialize: { protocolVersion: body.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fixture", version: "1" } },
+        "tools/list": { tools: [{ name: "probe_read", inputSchema: { type: "object" } }] },
+        "tools/call": { content: [{ type: "text", text: "fixture" }] },
+      }
+      if (body.method === "tools/call") mcpToolCalls++
+      return Response.json({ jsonrpc: "2.0", id: body.id, result: replies[body.method] ?? {} })
+    }
     if (request.url.includes("count_tokens")) return Response.json({ input_tokens: 100 })
     if (!request.url.includes("messages")) return Response.json({})
     // The task's AI title request; answered apart from the conversation fixtures.
@@ -356,6 +369,8 @@ const fixtureEnv = {
   CLAUDE_CODE_USE_VERTEX: "",
   CLAUDE_CODE_USE_FOUNDRY: "",
   NOA_CLAUDE_OPENAI_AUTH: "",
+  // Synthetic provider profiles belong to the fixture, never the desktop keychain.
+  NOA_CLAUDE_PROVIDER_KEYCHAIN: "0",
   OPENAI_BASE_URL: "",
   OPENAI_API_KEY: "",
   OPENAI_MODEL: "",
@@ -470,7 +485,10 @@ try {
       })
       writeFileSync(file, JSON.stringify({ tasks: [...tasks,
         unreadSchedule("Visible scheduled notice", failed.sessionId),
-        unreadSchedule("Older scheduled notice", newer[200]!.sessionId), {
+        unreadSchedule("Older scheduled notice", newer[200]!.sessionId), ...(["queued", "notified"] as const).map(outcome => ({
+          ...unreadSchedule(outcome === "queued" ? "Queued receipt fixture" : "Saved receipt fixture", crypto.randomUUID()),
+          runs: [{ id: crypto.randomUUID(), trigger: "schedule", startedAt: now - 900, finishedAt: now - 100, state: "succeeded", outcome }],
+        })), {
         id: crypto.randomUUID(), name: "Weekly digest", prompt: "Summarize the workspace", cwd: personal,
         frequency: { kind: "daily", time: "09:30" }, enabled: false, autoPaused: true, createdAt: now,
         lastError: "Paused after 3 unread runs to save usage.",
@@ -489,6 +507,68 @@ try {
   const base = `http://127.0.0.1:${port}`
   const personal = { cwd: ((await (await fetch(`${base}/api/projects`)).json()) as { path: string; kind?: string }[]).find((project) => project.kind === "personal")!.path }
   personalCwd = personal.cwd
+  const connectorAction = async (request: object) => {
+    const response = await fetch(`${base}/api/personal/connectors`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
+    })
+    assert.equal(response.status, 200)
+    return await response.json() as { mcpRevision: string }
+  }
+  const saveConnector = (name: string, query: string) => connectorAction({ action: "upsert-mcp", name,
+    config: { type: "http", url: `http://127.0.0.1:${provider.port}/fixture-mcp?fixture=${query}` },
+  })
+  const fixtureMcpFile = join(personal.cwd, "mcp.json")
+  assert.ok(!existsSync(fixtureMcpFile), "this probe starts with a fresh fixture workspace")
+  const status = async (chat: ReturnType<typeof connect>) => {
+    const response = await chat.request({ subtype: "mcp_status" })
+    assert.ok(!JSON.stringify(response).includes("private-fixture-marker"))
+    assert.ok(!Object.hasOwn(response, "personalMcpConfigDigest"))
+    return { runtimeRevision: response.mcpConfigRevision, fixture: response.mcpServers.find((server: any) => server.name === "profile_fixture") }
+  }
+  const emptyChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  let healthChat: ReturnType<typeof connect> | undefined
+  try {
+    await emptyChat.initialize()
+    const empty = await status(emptyChat)
+    assert.ok(empty.runtimeRevision, "even a runtime with no configured connector has an observed revision")
+    assert.equal(empty.fixture, undefined)
+    const { mcpRevision } = await saveConnector("profile_fixture", "private-fixture-marker")
+    assert.notEqual(empty.runtimeRevision, mcpRevision)
+    assert.deepEqual(await status(emptyChat), empty, "saving the first connector does not mutate the running snapshot")
+    emptyChat.socket.close()
+
+    const chat = healthChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+    await chat.initialize()
+    await wait(async () => (await status(chat)).fixture?.status === "failed", "Personal connector reports a failed handshake")
+    assert.equal((await status(chat)).runtimeRevision, mcpRevision)
+    await assert.rejects(chat.request({ subtype: "mcp_reconnect", serverName: "profile_fixture" }), error => {
+      assert.match(String(error), /Could not reconnect this connector/)
+      assert.ok(!String(error).includes("private-fixture-marker"))
+      return true
+    })
+    mcpFixtureAvailable = true
+    await chat.request({ subtype: "mcp_reconnect", serverName: "profile_fixture" })
+    assert.deepEqual(await status(chat), { fixture: { name: "profile_fixture", status: "connected", toolCount: 1 }, runtimeRevision: mcpRevision })
+    assert.equal(mcpToolCalls, 0, "checking or reconnecting must not run any tool")
+
+    chat.send({ type: "user", message: { role: "user", content: "GUI_SLOW connector fixture" }, parent_tool_use_id: null })
+    await wait(() => chat.events.some(event => event.kind === "user" && event.content === "GUI_SLOW connector fixture"), "Personal turn starts before reconnect")
+    await assert.rejects(chat.request({ subtype: "mcp_reconnect", serverName: "profile_fixture" }), /chat is idle/)
+    await wait(() => chat.results().length === 1, "refusing the reconnect leaves the chat running")
+
+    const changed = await saveConnector("profile_fixture", "changed")
+    assert.notEqual(changed.mcpRevision, mcpRevision)
+    assert.equal((await status(chat)).runtimeRevision, mcpRevision, "the old runtime must not claim to have checked new settings")
+    await assert.rejects(chat.request({ subtype: "mcp_reconnect", serverName: "profile_fixture" }), /apply on the next message/)
+    chat.send({ type: "user", message: { role: "user", content: "Connector configuration changed" }, parent_tool_use_id: null })
+    await wait(() => chat.results().length === 2, "next turn applies connector settings")
+    assert.equal((await status(chat)).runtimeRevision, changed.mcpRevision)
+  } finally {
+    emptyChat.socket.close()
+    healthChat?.socket.close()
+    rmSync(fixtureMcpFile, { force: true })
+  }
+  console.log("PASS Personal MCP reports the loaded revision, sanitizes errors and rejects stale or busy retries")
   const scheduleAction = async (request: object) => {
     const response = await fetch(`${base}/api/schedule`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
