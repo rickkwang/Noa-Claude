@@ -1018,7 +1018,14 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       // auto-compact window; Personal replies drop them, so it does not ask.
       ...(!personalWorkspace && { NOA_CLAUDE_HOST_NOTICES: "1" }),
       // Personal chats keep their own model state and must not inherit Coding's userSettings.model.
-      ...(personalWorkspace && { NOA_CLAUDE_PERSONAL: "1" }),
+      // Enable 1h prompt cache TTL only for interactive Personal chats (not 1-shot scheduled runs),
+      // and respect any explicit NOA_CLAUDE_PROMPT_CACHE_1H override from the environment.
+      ...(personalWorkspace && {
+        NOA_CLAUDE_PERSONAL: "1",
+        ...(!opts.scheduledRun && process.env.NOA_CLAUDE_PROMPT_CACHE_1H === undefined && {
+          NOA_CLAUDE_PROMPT_CACHE_1H: "1",
+        }),
+      }),
       // A provider picked in a Personal chat applies to Personal CLIs only.
       ...(pinnedProvider && { NOA_CLAUDE_PROVIDER_PROFILE: pinnedProvider }),
     },

@@ -27,12 +27,19 @@ async function runPlugin(root: string, args: string[]): Promise<{ ok: boolean; s
     stdin: "ignore",
   })
   let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; proc.kill() }, TIMEOUT_MS)
+  let killTimer: ReturnType<typeof setTimeout> | undefined
+  const timer = setTimeout(() => {
+    timedOut = true
+    try { proc.kill() } catch { /* Already exited. */ }
+    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
+    killTimer.unref?.()
+  }, TIMEOUT_MS)
   try {
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
     return { ok: code === 0 && !timedOut, stdout, stderr, timedOut }
   } finally {
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
   }
 }
 

@@ -37,9 +37,12 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
     { stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   )
   let timedOut = false
+  let killTimer: ReturnType<typeof setTimeout> | undefined
   const timer = setTimeout(() => {
     timedOut = true
     try { proc.kill() } catch { /* Already exited. */ }
+    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
+    killTimer.unref?.()
   }, COMPILE_TIMEOUT_MS)
 
   try {
@@ -61,6 +64,7 @@ async function compileDevHelper(sourcePath: string): Promise<string> {
     throw error
   } finally {
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
   }
 }
 
@@ -110,9 +114,12 @@ export async function runMacHelper<T = Record<string, unknown>>(
     stderr: "pipe",
   })
   let timedOut = false
+  let killTimer: ReturnType<typeof setTimeout> | undefined
   const timer = setTimeout(() => {
     timedOut = true
     try { proc.kill() } catch { /* Already exited. */ }
+    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
+    killTimer.unref?.()
   }, HELPER_TIMEOUT_MS)
 
   try {
@@ -138,5 +145,6 @@ export async function runMacHelper<T = Record<string, unknown>>(
     throw new Error(errMsg)
   } finally {
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
   }
 }

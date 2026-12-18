@@ -483,9 +483,12 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
     stderr: "pipe",
   })
   let timedOut = false
+  let killTimer: ReturnType<typeof setTimeout> | undefined
   const timer = setTimeout(() => {
     timedOut = true
     try { proc.kill() } catch { /* Already exited. */ }
+    killTimer = setTimeout(() => { try { proc.kill("SIGKILL") } catch { /* Already exited. */ } }, 2_000)
+    killTimer.unref?.()
   }, OSASCRIPT_TIMEOUT_MS)
   try {
     const [stdout, stderr, code] = await Promise.all([
@@ -506,6 +509,7 @@ async function runAppleScript(script: string, argv: string[] = []): Promise<stri
     return stdout.trim()
   } finally {
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
   }
 }
 
@@ -981,28 +985,29 @@ export async function checkInSnapshot(now = Date.now()): Promise<string> {
     const at = iso ? Date.parse(iso) : NaN
     return at >= now && at <= now + 3 * 3_600_000 ? "soon" : ""
   }
-  const parts: string[] = []
-  const add = async (label: string, read: () => Promise<string[]> | string[]) => {
-    try { parts.push(`${label}:${(await read()).sort().join("\n")}`) } catch { parts.push(`${label}:unreadable:${now}`) }
+  const readPart = async (label: string, read: () => Promise<string[]> | string[]): Promise<string> => {
+    try { return `${label}:${(await read()).sort().join("\n")}` } catch { return `${label}:unreadable:${now}` }
   }
+  const tasks: Promise<string>[] = []
   if (process.platform === "darwin") {
-    if (canReadMacInBackground("calendar")) await add("calendar", async () => (await calendarListEvents({ daysAhead: 1 })).events.map((ev) => [ev.uid, ev.title, ev.start, ev.end, soon(ev.start)].join("\t")))
-    if (canReadMacInBackground("reminders")) await add("reminders", async () => (await remindersList({ limit: 100 })).reminders.map((r) => [r.id, r.title, r.due, soon(r.due)].join("\t")))
-    if (canReadMacInBackground("mail")) await add("mail", async () => (await unreadInboxForTriggers())?.map((item) => item.id) ?? [])
+    if (canReadMacInBackground("calendar")) tasks.push(readPart("calendar", async () => (await calendarListEvents({ daysAhead: 1 })).events.map((ev) => [ev.uid, ev.title, ev.start, ev.end, soon(ev.start)].join("\t"))))
+    if (canReadMacInBackground("reminders")) tasks.push(readPart("reminders", async () => (await remindersList({ limit: 100 })).reminders.map((r) => [r.id, r.title, r.due, soon(r.due)].join("\t"))))
+    if (canReadMacInBackground("mail")) tasks.push(readPart("mail", async () => (await unreadInboxForTriggers())?.map((item) => item.id) ?? []))
     if (canReadMacInBackground("messages")) {
-      await add("messages", () => {
+      tasks.push(readPart("messages", () => {
         const db = openMessagesDb()
         try {
           return (db.query("SELECT m.ROWID AS id FROM message m WHERE m.is_from_me = 0 AND m.is_read = 0 ORDER BY m.ROWID DESC LIMIT 200").all() as { id: number }[]).map((row) => String(row.id))
         } finally {
           db.close()
         }
-      })
+      }))
     }
   }
-  await add("open-loops", () => {
+  tasks.push(readPart("open-loops", () => {
     try { return [String(statSync(join(personalMemoryDir(), "open-loops.md")).mtimeMs)] } catch { return [] }
-  })
+  }))
+  const parts = await Promise.all(tasks)
   return createHash("sha256").update(parts.join("\n\n")).digest("hex")
 }
 
@@ -1895,16 +1900,18 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     : undefined
   const action = sendTo ? `${name}:${sendTo}` : name
   const preapproved = toolAccess(cfg, name) === "allow" || cfg[connector].allowedActions.includes(action)
+  let vaultPath = cfg.obsidian.vaultPath
   // A preapproved write still goes through the gate, which refuses it in Plan mode or after the turn ended.
   if (!preapproved || kind === "write") {
     const target = name === "obsidian_write"
-      ? resolveVaultNotePath(resolveObsidianVault(cfg.obsidian.vaultPath), String(args.path ?? ""), true)
+      ? resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true)
       : undefined
     const allowRemember = !preapproved
     const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), preapproved, askInBackground: kind === "write" })
     const latest = readMacConnectors()
     if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
-    if (target && resolveVaultNotePath(resolveObsidianVault(latest.obsidian.vaultPath), String(args.path ?? ""), true) !== target)
+    vaultPath = latest.obsidian.vaultPath
+    if (target && resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true) !== target)
       throw new Error("The Obsidian destination changed. Request approval again.")
     if (remember && allowRemember) rememberMacApproval(connector, kind, action)
   }
@@ -1931,9 +1938,9 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     case "mac_messages_search": result = messagesSearch(args); break
     case "mac_messages_send": result = await messagesSend(args); break
     case "mac_contacts_search": result = await contactsSearch(args); break
-    case "obsidian_search": result = obsidianSearch(cfg.obsidian.vaultPath, args); break
-    case "obsidian_read": result = obsidianRead(cfg.obsidian.vaultPath, args); break
-    case "obsidian_write": result = obsidianWrite(cfg.obsidian.vaultPath, args); break
+    case "obsidian_search": result = obsidianSearch(vaultPath, args); break
+    case "obsidian_read": result = obsidianRead(vaultPath, args); break
+    case "obsidian_write": result = obsidianWrite(vaultPath, args); break
     default:
       return { content: [{ type: "text", text: `Unknown connector tool: ${name}` }], isError: true }
   }

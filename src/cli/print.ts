@@ -407,6 +407,7 @@ const cronSchedulerModule = (require('../utils/cronScheduler.js') as typeof impo
 const cronJitterConfigModule = (require('../utils/cronJitterConfig.js') as typeof import('../utils/cronJitterConfig.js'))
 const cronGate = (require('../tools/ScheduleCronTool/prompt.js') as typeof import('../tools/ScheduleCronTool/prompt.js'))
 const extractMemoriesModule = (require('../services/extractMemories/extractMemories.js') as typeof import('../services/extractMemories/extractMemories.js'))
+const autoDreamModule = (require('../services/autoDream/autoDream.js') as typeof import('../services/autoDream/autoDream.js'))
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 const SHUTDOWN_TEAM_PROMPT = `<system-reminder>
@@ -1033,6 +1034,7 @@ export async function runHeadless(
   if (isExtractModeActive()) {
     await extractMemoriesModule!.drainPendingExtraction()
   }
+  await autoDreamModule.drainPendingDream()
 
   gracefulShutdownSync(
     lastMessage?.type === 'result' && lastMessage?.is_error ? 1 : 0,

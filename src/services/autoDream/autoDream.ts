@@ -183,10 +183,21 @@ export function createDreamCanUseTool(memoryRoot: string, toolUseContext) {
       }
     }
     if (ruleDecision) {
-      return {
-        behavior: 'deny' as const,
-        message: ruleDecision.message,
-        decisionReason: ruleDecision.decisionReason,
+      // Allow the strictly-validated memory deletion command in Personal sessions
+      // where `permissions.ask: ["Bash"]` guards interactive shell use, while
+      // still honoring explicit deny rules.
+      if (
+        !(
+          rewrittenCommand !== null &&
+          isPersonalSession() &&
+          ruleDecision.behavior === 'ask'
+        )
+      ) {
+        return {
+          behavior: 'deny' as const,
+          message: ruleDecision.message,
+          decisionReason: ruleDecision.decisionReason,
+        }
       }
     }
     const blocksOutsideReads =
@@ -294,6 +305,8 @@ let runner:
 // is called again (e.g., test setup), the old runner's async operations will
 // see this flag and bail out before calling setAppState on a stale closure.
 let activeRunnerState: { stale: boolean } | null = null
+let drainer: (timeoutMs?: number) => Promise<void> = async () => {}
+let tracker: (p: Promise<void>) => Promise<void> = p => p
 
 /**
  * Call once at startup (from backgroundHousekeeping alongside
@@ -310,8 +323,25 @@ export function initAutoDream(): void {
 
   let lastSessionScanAt = 0
   let permissionNoticeShown = false
+  const inFlightDreams = new Set<Promise<void>>()
 
-  runner = async function runAutoDream(context, appendSystemMessage) {
+  tracker = (p: Promise<void>) => {
+    inFlightDreams.add(p)
+    return p.finally(() => {
+      inFlightDreams.delete(p)
+    })
+  }
+
+  drainer = async (timeoutMs = 60_000) => {
+    if (inFlightDreams.size === 0) return
+    await Promise.race([
+      Promise.all(inFlightDreams).catch(() => {}),
+      // eslint-disable-next-line no-restricted-syntax -- sleep() has no .unref(); timer must not block exit
+      new Promise<void>(r => setTimeout(r, timeoutMs).unref()),
+    ])
+  }
+
+  const runAutoDreamImpl: NonNullable<typeof runner> = async function runAutoDream(context, appendSystemMessage) {
     // If this runner was superseded by a newer initAutoDream call, bail out.
     // The newer runner holds the fresh closure for setAppState.
     if (runnerState.stale) return
@@ -523,6 +553,9 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
       setAutoDreamRunning(false)
     }
   }
+
+  runner = (context, appendSystemMessage) =>
+    tracker(runAutoDreamImpl(context, appendSystemMessage))
 }
 
 /**
@@ -574,4 +607,20 @@ export async function executeAutoDream(
   appendSystemMessage?: AppendSystemMessageFn,
 ): Promise<void> {
   await runner?.(context, appendSystemMessage)
+}
+
+/**
+ * Registers an already-scheduled dream chain (e.g. waiting on extractMemories)
+ * synchronously so drainPendingDream() never races ahead before runDream starts.
+ */
+export function trackPendingDream(promise: Promise<void>): Promise<void> {
+  return tracker(promise)
+}
+
+/**
+ * Awaits any in-flight auto-dream consolidation with a soft timeout so headless
+ * sessions do not kill an active consolidation during graceful shutdown.
+ */
+export async function drainPendingDream(timeoutMs?: number): Promise<void> {
+  await drainer(timeoutMs)
 }

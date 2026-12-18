@@ -103,16 +103,32 @@ function lostOwner(run: StoredRun): boolean {
   }
 }
 
+const MAX_ONCE_ATTEMPTS = 2
+
+function settleOnceTask(task: ScheduleTask, runs: StoredRun[] | undefined, state: StoredRun["state"], trigger: StoredRun["trigger"]): Partial<ScheduleTask> {
+  if (trigger === "manual" || task.frequency.kind !== "once") return {}
+  if (state === "succeeded") return { enabled: false }
+  if (state === "failed" || state === "interrupted") {
+    const attempts = (runs ?? []).filter((r) => r.trigger !== "manual" && r.startedAt >= task.createdAt && (r.state === "failed" || r.state === "interrupted")).length
+    return attempts < MAX_ONCE_ATTEMPTS ? { lastFiredAt: undefined, enabled: true } : { enabled: false }
+  }
+  return {}
+}
+
 function recoverInterruptedRuns(tasks: ScheduleTask[]): ScheduleTask[] {
   const finishedAt = Date.now()
   let recovered = false
   const next = tasks.map(task => {
+    let taskRecovered = false
+    let recoveredTrigger: StoredRun["trigger"] = "schedule"
     const runs = task.runs?.map(run => {
       if (!lostOwner(run)) return run
       recovered = true
+      taskRecovered = true
+      recoveredTrigger = run.trigger
       return { ...run, state: "interrupted" as const, finishedAt, error: "Noa stopped before the run finished.", ownerPid: undefined }
     })
-    return { ...task, runs }
+    return { ...task, runs, ...(taskRecovered ? settleOnceTask(task, runs, "interrupted", recoveredTrigger) : {}) }
   })
   if (recovered) writeStore(next)
   return recovered ? next : tasks
@@ -270,8 +286,6 @@ function reserveRun(id: string, manual: boolean, mail?: MailSummary[]) {
   save({
     lastRunAt: startedAt,
     ...(manual ? { unreadRuns: 0, autoPaused: undefined } : { lastFiredAt: startedAt, ...(!personal && { unreadRuns: (task.unreadRuns ?? 0) + 1 }) }),
-    // A one-time task is done once its time has fired it.
-    ...(!manual && task.frequency.kind === "once" && { enabled: false }),
     lastSessionId: sessionId,
     lastError: undefined,
     runs: withRun(task, run),
@@ -350,10 +364,15 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[]): Promise<
           updated.finishedAt = Date.now()
           delete updated.ownerPid
         }
-        writeStore(tasks.map(t => t !== current ? t : {
-          ...t,
-          runs: t.runs!.map(item => item.id === run.id ? updated : item),
-          ...(t.lastSessionId === sessionId && { lastError: updated.error }),
+        writeStore(tasks.map(t => {
+          if (t !== current) return t
+          const nextRuns = t.runs!.map(item => item.id === run.id ? updated : item)
+          return {
+            ...t,
+            runs: nextRuns,
+            ...(t.lastSessionId === sessionId && { lastError: updated.error }),
+            ...settleOnceTask(t, nextRuns, event.state, run.trigger),
+          }
         }))
       })
     } catch (error) { console.error(`Could not save scheduled run status: ${String(error)}`) }

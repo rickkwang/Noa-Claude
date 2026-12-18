@@ -68,7 +68,22 @@ export function isPrivateIp(rawIp: string): boolean {
     }
     return isPrivateIp(mapped)
   }
-  if (ip === "::1" || ip === "::" || /^0(:0){6}:0?[01]$/.test(ip) || ip.startsWith("fc") || ip.startsWith("fd") || /^fe[89ab]/.test(ip)) return true
+  if (ip.startsWith("::") && ip.includes(".")) {
+    // IPv4-compatible IPv6 (deprecated ::a.b.c.d) — validate the embedded IPv4 address.
+    const embedded = ip.slice(2)
+    if (isPrivateIp(embedded)) return true
+  }
+  if (
+    ip === "::1"
+    || ip === "::"
+    || /^0(:0){6}:0?[01]$/.test(ip)
+    || ip.startsWith("fc")
+    || ip.startsWith("fd")
+    || /^fe[89ab]/.test(ip)
+    || ip.startsWith("2002:") // 6to4 tunnel prefix
+    || /^2001:0?:/.test(ip) // Teredo tunnel prefix (2001:0000::/32)
+    || ip.startsWith("2001:0000:")
+  ) return true
   const parts = ip.split(".").map(Number)
   if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
     const [a, b] = parts as [number, number, number, number]

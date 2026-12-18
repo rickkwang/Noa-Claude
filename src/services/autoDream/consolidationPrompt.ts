@@ -38,7 +38,7 @@ You are performing a dream — a reflective pass over the user's personal memory
 Memory directory: \`${memoryRoot}\`
 ${DIR_EXISTS_GUIDANCE}
 
-Conversation transcripts: \`${transcriptDir}\` (large JSONL files — search narrowly with \`search_chats\` or targeted grep, never read whole files)
+Conversation transcripts: \`${transcriptDir}\` (large JSONL files — search narrowly with \`Grep\` or \`Glob\`, never read whole files)
 
 ---
 

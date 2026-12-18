@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { isPersonalSession } from '../bootstrap/state.js'
 /**
  * Days elapsed since mtime.  Floor-rounded — 0 for today, 1 for
  * yesterday, 2+ for older.  Negative inputs (future mtime, clock skew)
@@ -34,6 +35,14 @@ export function memoryAge(mtimeMs: number): string {
 export function memoryFreshnessText(mtimeMs: number): string {
   const d = memoryAgeDays(mtimeMs)
   if (d <= 1) return ''
+  if (isPersonalSession()) {
+    return (
+      `This memory is ${d} days old. ` +
+      `Memories are point-in-time observations, not live state — ` +
+      `plans, dates, commitments, or preferences may have changed. ` +
+      `Verify against current context before asserting as fact.`
+    )
+  }
   return (
     `This memory is ${d} days old. ` +
     `Memories are point-in-time observations, not live state — ` +

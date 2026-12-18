@@ -505,25 +505,26 @@ function roughTokenCountEstimationForBlock(
   }
   if (block.type === 'tool_use') {
     // input is the JSON the model generated — arbitrarily large (bash
-    // commands, Edit diffs, file contents).  Stringify once and memoize the
-    // serialized byte length by the input object so repeated estimation passes
-    // in long sessions don't re-serialize every historical tool_use block.
+    // commands, Edit diffs, file contents, CJK email/calendar payloads).
+    // Memoize the estimated token count by the input object so repeated
+    // estimation passes in long sessions don't re-serialize every historical
+    // tool_use block while still accounting for CJK / non-ASCII weighting.
     const rawInput =
       'originalInput' in block ? block.originalInput : block.input
-    let inputJsonLen: number
+    let inputTokens: number
     if (rawInput === undefined || rawInput === null) {
-      inputJsonLen = 2 // '{}'
+      inputTokens = 1 // '{}'
     } else if (typeof rawInput === 'object') {
       let cached = toolUseInputLenCache.get(rawInput)
       if (cached === undefined) {
-        cached = jsonStringify(rawInput).length
+        cached = roughTokenCountEstimation(jsonStringify(rawInput))
         toolUseInputLenCache.set(rawInput, cached)
       }
-      inputJsonLen = cached
+      inputTokens = cached
     } else {
-      inputJsonLen = jsonStringify(rawInput).length
+      inputTokens = roughTokenCountEstimation(jsonStringify(rawInput))
     }
-    return Math.round((block.name.length + inputJsonLen) / 4)
+    return Math.round(block.name.length / 4) + inputTokens
   }
   if (block.type === 'thinking') {
     return roughTokenCountEstimation(block.thinking)

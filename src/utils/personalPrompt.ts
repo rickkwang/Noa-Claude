@@ -47,7 +47,13 @@ function readMemoryIndexSnippet(path: string): string {
       if (lastNewline > 0) text = text.slice(0, lastNewline)
       truncatedBytes = true
     }
-    return truncatedLines || truncatedBytes ? `${text}\n…` : text
+    if (!truncatedLines && !truncatedBytes) return text
+    const reason = truncatedLines && truncatedBytes
+      ? `exceeds ${MAX_MEMORY_INDEX_LINES} lines and ${MAX_MEMORY_INDEX_BYTES} bytes`
+      : truncatedLines
+        ? `exceeds ${MAX_MEMORY_INDEX_LINES} lines`
+        : `exceeds ${MAX_MEMORY_INDEX_BYTES} bytes`
+    return `${text}\n\n> WARNING: memory/MEMORY.md ${reason}. Only part of it was loaded; keep MEMORY.md concise and move details into topic files under memory/.`
   } catch {
     return ""
   }

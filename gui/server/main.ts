@@ -1,5 +1,6 @@
 // Local HTTP and WebSocket bridge for the Noa CLI.
 import { needsBriefingInput, partitionBriefings } from "../src/lib/briefings"
+import { timingSafeEqual } from "node:crypto"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import { promisify } from "node:util"
@@ -102,13 +103,24 @@ if (Number.isSafeInteger(ownerPid) && ownerPid > 1 && !lifecycle.noaOwnerTimer) 
 initSchedule(REPO_ROOT, schedulableFolder)
 
 // The desktop shell hands the page a cookie and itself a bearer header; anything else on this machine is refused.
+function tokenMatches(candidate: string | null | undefined): boolean {
+  if (!TOKEN || typeof candidate !== "string") return false
+  const a = Buffer.from(candidate)
+  const b = Buffer.from(TOKEN)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
 function authorized(req: Request): boolean {
   if (!TOKEN) return true
   const bearer = req.headers.get("authorization")
-  if (bearer === `Bearer ${TOKEN}`) return true
+  if (bearer?.startsWith("Bearer ") && tokenMatches(bearer.slice(7))) return true
   const url = new URL(req.url)
-  if (url.pathname === "/ws/host-bridge" && url.searchParams.get("token") === TOKEN) return true
-  return (req.headers.get("cookie") ?? "").split(";").some((part) => part.trim() === `${TOKEN_COOKIE}=${TOKEN}`)
+  if (url.pathname === "/ws/host-bridge" && tokenMatches(url.searchParams.get("token"))) return true
+  const prefix = `${TOKEN_COOKIE}=`
+  return (req.headers.get("cookie") ?? "").split(";").some((part) => {
+    const trimmed = part.trim()
+    return trimmed.startsWith(prefix) && tokenMatches(trimmed.slice(prefix.length))
+  })
 }
 
 function schedulableFolder(cwd: string): boolean {

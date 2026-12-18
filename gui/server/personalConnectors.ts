@@ -135,12 +135,24 @@ function normalizeMacConfig(raw: unknown): MacConnectorConfig {
   }
 }
 
-function readConnectorsFile(): Record<string, unknown> {
+function readConnectorsFileStrict(): Record<string, unknown> {
   const file = connectorsConfigPath()
   if (!existsSync(file)) return {}
+  let parsed: unknown
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"))
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+    parsed = JSON.parse(readFileSync(file, "utf8"))
+  } catch (error) {
+    throw new Error(`Refusing to overwrite malformed connectors.json: ${(error as Error).message}`)
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Refusing to overwrite malformed connectors.json: root must be a JSON object.")
+  }
+  return parsed as Record<string, unknown>
+}
+
+function readConnectorsFile(): Record<string, unknown> {
+  try {
+    return readConnectorsFileStrict()
   } catch {
     return {}
   }
@@ -152,7 +164,7 @@ function writeJsonAtomic(file: string, data: unknown): void {
 }
 
 function writeConnectorsFile(patch: Record<string, unknown>): void {
-  writeJsonAtomic(connectorsConfigPath(), { ...readConnectorsFile(), ...patch })
+  writeJsonAtomic(connectorsConfigPath(), { ...readConnectorsFileStrict(), ...patch })
 }
 
 export function readMacConnectors(): MacConnectorConfig {
@@ -229,19 +241,31 @@ export function allowBrowserSite(origin: string): void {
   writeConnectorsFile({ browser: { allowedSites: [...new Set([...readBrowserSites(), origin])].sort() } })
 }
 
-export function readPersonalMcpMap(): Record<string, PersonalMcpServerConfig> {
+function readPersonalMcpMapStrict(): Record<string, PersonalMcpServerConfig> {
   const file = personalMcpFilePath()
   if (!existsSync(file)) return {}
+  let parsed: { mcpServers?: unknown }
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown }
-    const servers = parsed?.mcpServers
-    if (!servers || typeof servers !== "object" || Array.isArray(servers)) return {}
-    const out: Record<string, PersonalMcpServerConfig> = {}
-    for (const [name, entry] of Object.entries(servers)) {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
-      out[name] = entry as PersonalMcpServerConfig
-    }
-    return out
+    parsed = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: unknown }
+  } catch (error) {
+    throw new Error(`Refusing to overwrite malformed mcp.json: ${(error as Error).message}`)
+  }
+  const servers = parsed?.mcpServers
+  if (servers === undefined) return {}
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+    throw new Error("Refusing to overwrite malformed mcp.json: mcpServers must be a JSON object.")
+  }
+  const out: Record<string, PersonalMcpServerConfig> = {}
+  for (const [name, entry] of Object.entries(servers)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
+    out[name] = entry as PersonalMcpServerConfig
+  }
+  return out
+}
+
+export function readPersonalMcpMap(): Record<string, PersonalMcpServerConfig> {
+  try {
+    return readPersonalMcpMapStrict()
   } catch {
     return {}
   }
@@ -295,6 +319,14 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
 }
 
 export function personalConnectorsAction(raw: unknown): { status: number; body: unknown } {
+  try {
+    return runPersonalConnectorsAction(raw)
+  } catch (error) {
+    return { status: 500, body: { error: (error as Error).message } }
+  }
+}
+
+function runPersonalConnectorsAction(raw: unknown): { status: number; body: unknown } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { status: 400, body: { error: "Invalid request body." } }
   }
@@ -352,7 +384,7 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
       const env = sanitizeStringRecord(cfg.env)
       entry = { type: "stdio", command, ...(args.length ? { args } : {}), ...(env ? { env } : {}) }
     }
-    const map = readPersonalMcpMap()
+    const map = readPersonalMcpMapStrict()
     map[name] = entry
     writePersonalMcpMap(map)
     return { status: 200, body: getPersonalConnectorsState() }
@@ -379,7 +411,7 @@ export function personalConnectorsAction(raw: unknown): { status: number; body: 
   if (action === "remove-mcp") {
     const name = typeof body.name === "string" ? body.name.trim() : ""
     if (!name) return { status: 400, body: { error: "Missing server name." } }
-    const map = readPersonalMcpMap()
+    const map = readPersonalMcpMapStrict()
     delete map[name]
     writePersonalMcpMap(map)
     return { status: 200, body: getPersonalConnectorsState() }

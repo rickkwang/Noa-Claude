@@ -16,7 +16,7 @@
 
 import { feature } from 'bun:bundle'
 import { basename, join } from 'path'
-import { getIsRemoteMode } from '../../bootstrap/state.js'
+import { getIsRemoteMode, isPersonalSession } from '../../bootstrap/state.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { ENTRYPOINT_NAME } from '../../memdir/memdir.js'
 import {
@@ -469,10 +469,8 @@ export function initExtractMemories(): void {
     // process already-committed work that should not be throttled.
     if (!isTrailingRun) {
       turnsSinceLastExtraction++
-      if (
-        turnsSinceLastExtraction <
-        ((null) ?? 7)
-      ) {
+      const turnInterval = isPersonalSession() ? 2 : ((null) ?? 7)
+      if (turnsSinceLastExtraction < turnInterval) {
         return
       }
     }

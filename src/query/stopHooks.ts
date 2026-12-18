@@ -44,7 +44,7 @@ const extractMemoriesModule = feature('EXTRACT_MEMORIES')
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 import type { QuerySource } from '../constants/querySource.js'
-import { executeAutoDream } from '../services/autoDream/autoDream.js'
+import { executeAutoDream, trackPendingDream } from '../services/autoDream/autoDream.js'
 import { executePromptSuggestion } from '../services/PromptSuggestion/promptSuggestion.js'
 import { isBareMode, isEnvDefinedFalsy } from '../utils/envUtils.js'
 import {
@@ -126,9 +126,11 @@ export async function* handleStopHooks(
           toolUseContext.appendSystemMessage,
         ).catch(logError)
       if (extractPromise) {
-        void extractPromise
-          .finally(() => extractMemoriesModule!.drainPendingExtraction())
-          .finally(runDream)
+        void trackPendingDream(
+          extractPromise
+            .finally(() => extractMemoriesModule!.drainPendingExtraction())
+            .finally(runDream),
+        )
       } else {
         void runDream()
       }
