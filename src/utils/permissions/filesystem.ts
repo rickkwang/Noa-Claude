@@ -35,6 +35,7 @@ import { getProjectDir } from '../sessionStorage.js'
 import { SETTING_SOURCES } from '../settings/constants.js'
 import {
   getSettingsFilePathForSource,
+  getSettingsForSource,
   getSettingsRootPathForSource,
 } from '../settings/settings.js'
 import { containsVulnerableUncPath } from '../shell/readOnlyCommandValidation.js'
@@ -1179,6 +1180,46 @@ function readDenyDecision(
   return null
 }
 
+// Strictest-wins across all enabled setting sources so a repo-controlled
+// settings file setting `false` cannot loosen a user/policy `true`.
+function isBlockFileToolReadsOutsideWorkingDirsEnabled(): boolean {
+  return SETTING_SOURCES.some(
+    source =>
+      getSettingsForSource(source)?.permissions
+        ?.blockFileToolReadsOutsideWorkingDirectories === true,
+  )
+}
+
+function isBlockWritesOutsideWorkingDirsEnabled(): boolean {
+  return SETTING_SOURCES.some(
+    source =>
+      getSettingsForSource(source)?.permissions
+        ?.blockWritesOutsideWorkingDirectories === true,
+  )
+}
+
+function isSettingsFileTarget(pathsToCheck: readonly string[]): boolean {
+  const knownSettingsPaths = new Set<string>()
+  for (const source of SETTING_SOURCES) {
+    const p = getSettingsFilePathForSource(source)
+    if (p) knownSettingsPaths.add(normalize(expandPath(p)))
+  }
+  for (const candidate of pathsToCheck) {
+    const normalized = normalize(expandPath(candidate))
+    if (knownSettingsPaths.has(normalized)) return true
+    const posixLower = windowsPathToPosixPath(normalized).toLowerCase()
+    if (
+      posixLower.endsWith('/.noa/settings.json') ||
+      posixLower.endsWith('/.noa/settings.local.json') ||
+      posixLower.endsWith('/.claude/settings.json') ||
+      posixLower.endsWith('/.claude/settings.local.json')
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 export function checkReadPermissionForTool(
   tool: Tool,
   input: { [key: string]: unknown },
@@ -1342,6 +1383,31 @@ export function checkReadPermissionForTool(
     return internalReadResult
   }
 
+  // 7.5. Hard-deny reads outside working directories under --restricted or
+  // permissions.blockFileToolReadsOutsideWorkingDirectories (isInWorkingDir
+  // was already checked in step #6, and internal harness paths in step #7).
+  if (isRestrictedMode()) {
+    return {
+      behavior: 'deny',
+      message: `Reads outside the working directories are not allowed in --restricted mode: ${path}`,
+      decisionReason: {
+        type: 'workingDir',
+        reason: 'Path is outside allowed working directories (--restricted)',
+      },
+    }
+  }
+  if (isBlockFileToolReadsOutsideWorkingDirsEnabled()) {
+    return {
+      behavior: 'deny',
+      message: `Reads outside the working directories are blocked (permissions.blockFileToolReadsOutsideWorkingDirectories): ${path}`,
+      decisionReason: {
+        type: 'workingDir',
+        reason:
+          'Reads outside the working directories are blocked (permissions.blockFileToolReadsOutsideWorkingDirectories)',
+      },
+    }
+  }
+
   // 8. Check for allow rules
   const allowRule = matchingRuleForInput(
     path,
@@ -1434,19 +1500,46 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
     return internalEditResult
   }
 
-  // --restricted: writes must stay inside the working directories (cwd and
-  // --add-dir). Hard deny rather than ask, so no allow rule or acceptEdits
-  // mode can widen it. Runs after the internal-path exemption above.
-  if (
-    isRestrictedMode() &&
-    !pathInAllowedWorkingPath(path, toolPermissionContext, pathsToCheck)
-  ) {
+  // --restricted or permissions.blockWritesOutsideWorkingDirectories: writes
+  // must stay inside the working directories (cwd and --add-dir). Hard deny
+  // rather than ask, so no allow rule or acceptEdits mode can widen it. Runs
+  // after the internal-path exemption above.
+  const blockWritesOutside = isBlockWritesOutsideWorkingDirsEnabled()
+  if (!pathInAllowedWorkingPath(path, toolPermissionContext, pathsToCheck)) {
+    if (isRestrictedMode()) {
+      return {
+        behavior: 'deny',
+        message: `Writes outside the working directories are not allowed in --restricted mode: ${path}`,
+        decisionReason: {
+          type: 'workingDir',
+          reason: 'Path is outside allowed working directories (--restricted)',
+        },
+      }
+    }
+    if (blockWritesOutside) {
+      return {
+        behavior: 'deny',
+        message: `Writes outside the working directories are blocked (permissions.blockWritesOutsideWorkingDirectories): ${path}`,
+        decisionReason: {
+          type: 'workingDir',
+          reason:
+            'Writes outside the working directories are blocked (permissions.blockWritesOutsideWorkingDirectories)',
+        },
+      }
+    }
+  }
+
+  // While permissions.blockWritesOutsideWorkingDirectories is active, also
+  // hard-deny writes to Noa/Claude settings files inside the workspace so an
+  // edit cannot disable the confinement setting itself.
+  if (blockWritesOutside && isSettingsFileTarget(pathsToCheck)) {
     return {
       behavior: 'deny',
-      message: `Writes outside the working directories are not allowed in --restricted mode: ${path}`,
+      message: `Writes to settings files are blocked while permissions.blockWritesOutsideWorkingDirectories is on: ${path}`,
       decisionReason: {
         type: 'workingDir',
-        reason: 'Path is outside allowed working directories (--restricted)',
+        reason:
+          'Writes to settings files are blocked while permissions.blockWritesOutsideWorkingDirectories is on',
       },
     }
   }

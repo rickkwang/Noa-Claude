@@ -4,6 +4,7 @@
  * critique user-written rules. Dynamically imported when `claude auto-mode ...` runs.
  */
 
+import { createInterface } from 'node:readline/promises'
 import { errorMessage } from '../../utils/errors.js'
 import {
   getMainLoopModel,
@@ -14,16 +15,27 @@ import {
   buildDefaultExternalSystemPrompt,
   getDefaultExternalAutoModeRules,
 } from '../../utils/permissions/yoloClassifier.js'
-import { getAutoModeConfig } from '../../utils/settings/settings.js'
+import {
+  getAutoModeConfig,
+  getSettingsFilePathForSource,
+  getSettingsForSource,
+  updateSettingsForSource,
+} from '../../utils/settings/settings.js'
 import { sideQuery } from '../../utils/sideQuery.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 
-function writeRules(rules: AutoModeRules): void {
-  process.stdout.write(jsonStringify(rules, null, 2) + '\n')
+async function writeStdoutAndFlush(text: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    process.stdout.write(text, err => (err ? reject(err) : resolve()))
+  })
 }
 
-export function autoModeDefaultsHandler(): void {
-  writeRules(getDefaultExternalAutoModeRules())
+async function writeRules(rules: AutoModeRules): Promise<void> {
+  await writeStdoutAndFlush(jsonStringify(rules, null, 2) + '\n')
+}
+
+export async function autoModeDefaultsHandler(): Promise<void> {
+  await writeRules(getDefaultExternalAutoModeRules())
 }
 
 /**
@@ -32,21 +44,95 @@ export function autoModeDefaultsHandler(): void {
  * "$defaults" entry splices the built-in rules back in at that position (see
  * mergeWithDefaults in yoloClassifier); this dump does not expand it.
  */
-export function autoModeConfigHandler(): void {
+export async function autoModeConfigHandler(): Promise<void> {
   const config = getAutoModeConfig()
   const defaults = getDefaultExternalAutoModeRules()
-  writeRules({
-    allow: config?.allow?.length ? config.allow : defaults.allow,
-    soft_deny: config?.soft_deny?.length
-      ? config.soft_deny
-      : defaults.soft_deny,
-    hard_deny: config?.hard_deny?.length
-      ? config.hard_deny
-      : defaults.hard_deny,
-    environment: config?.environment?.length
-      ? config.environment
-      : defaults.environment,
+  await writeStdoutAndFlush(
+    jsonStringify(
+      {
+        allow: config?.allow?.length ? config.allow : defaults.allow,
+        soft_deny: config?.soft_deny?.length
+          ? config.soft_deny
+          : defaults.soft_deny,
+        hard_deny: config?.hard_deny?.length
+          ? config.hard_deny
+          : defaults.hard_deny,
+        environment: config?.environment?.length
+          ? config.environment
+          : defaults.environment,
+        ...(config?.classifierModel && {
+          classifierModel: config.classifierModel,
+        }),
+      },
+      null,
+      2,
+    ) + '\n',
+  )
+}
+
+export async function autoModeResetHandler(options?: {
+  yes?: boolean
+}): Promise<void> {
+  const userSettings = getSettingsForSource('userSettings')
+  const filePath = getSettingsFilePathForSource('userSettings')
+  if (!userSettings || !(userSettings as Record<string, unknown>).autoMode) {
+    await writeStdoutAndFlush(
+      `No autoMode configuration found in ${filePath ?? 'user settings'}.\n`,
+    )
+    return
+  }
+
+  if (!options?.yes) {
+    if (!process.stdin.isTTY) {
+      process.stderr.write(
+        'Refusing to reset autoMode without confirmation in non-interactive mode. Re-run with --yes to confirm.\n',
+      )
+      process.exitCode = 1
+      return
+    }
+    const rl = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    })
+    try {
+      const answer = (
+        await rl.question('Reset auto mode configuration to defaults? [y/N] ')
+      )
+        .trim()
+        .toLowerCase()
+      if (answer !== 'y' && answer !== 'yes') {
+        await writeStdoutAndFlush('Cancelled.\n')
+        return
+      }
+    } finally {
+      rl.close()
+    }
+  }
+
+  const { error } = updateSettingsForSource('userSettings', {
+    autoMode: undefined,
   })
+  if (error) {
+    process.stderr.write(
+      `Failed to reset auto mode configuration: ${errorMessage(error)}\n`,
+    )
+    process.exitCode = 1
+    return
+  }
+
+  const remainingSources = (
+    ['localSettings', 'flagSettings', 'policySettings'] as const
+  ).filter(source => {
+    const settings = getSettingsForSource(source)
+    return Boolean(settings && (settings as Record<string, unknown>).autoMode)
+  })
+  const suffix =
+    remainingSources.length > 0
+      ? ` Note: autoMode is still configured in ${remainingSources.join(', ')}.`
+      : ' Auto mode will use defaults.'
+  await writeStdoutAndFlush(
+    `Removed autoMode configuration from ${filePath ?? 'user settings'}.${suffix}\n`,
+  )
 }
 
 const CRITIQUE_SYSTEM_PROMPT =

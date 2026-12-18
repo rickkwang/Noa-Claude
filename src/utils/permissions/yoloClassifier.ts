@@ -32,6 +32,7 @@ import { CLAUDE_SONNET_5_CONFIG } from '../model/configs.js'
 import {
   getCanonicalName,
   getMainLoopModel,
+  parseUserSpecifiedModel,
 } from '../model/model.js'
 import { getAPIProvider, isDirectFirstParty } from '../model/providers.js'
 import { getAutoModeConfig } from '../settings/settings.js'
@@ -2145,14 +2146,20 @@ function getClassifierProbeIdentity(model: string): string {
   ])
 }
 
+function getConfiguredClassifierModel(): string | undefined {
+  const configured = getAutoModeConfig()?.classifierModel?.trim()
+  if (!configured) return undefined
+  return parseUserSpecifiedModel(configured)
+}
+
 /**
  * Get the model for the classifier.
- * Ant-only env var takes precedence, then GrowthBook JSON config override,
- * then the main loop model.
+ * Explicit autoMode.classifierModel setting takes precedence, then the
+ * external default classifier probe, then the main loop model.
  */
 function getClassifierModel(sessionModel = getMainLoopModel()): string {
-  const config = ({} as AutoModeConfig)
-  if (config?.model) return config.model
+  const configuredModel = getConfiguredClassifierModel()
+  if (configuredModel) return configuredModel
 
   const mainModel = sessionModel
   const externalDefault = getExternalDefaultClassifierModel(mainModel)
@@ -2187,9 +2194,9 @@ async function resolveClassifierModel(
   signal?: AbortSignal,
   sessionModel = getMainLoopModel(),
 ): Promise<ResolvedClassifierModel> {
-  const config = ({} as AutoModeConfig)
-  if (config?.model) {
-    return { model: config.model }
+  const configuredModel = getConfiguredClassifierModel()
+  if (configuredModel) {
+    return { model: configuredModel }
   }
 
   const mainModel = sessionModel

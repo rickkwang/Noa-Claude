@@ -93,6 +93,18 @@ export const PermissionsSchema = lazySchema(() =>
         .array(z.string())
         .optional()
         .describe('Additional directories to include in the permission scope'),
+      blockFileToolReadsOutsideWorkingDirectories: z
+        .boolean()
+        .optional()
+        .describe(
+          'Block file tool reads outside the allowed working directories',
+        ),
+      blockWritesOutsideWorkingDirectories: z
+        .boolean()
+        .optional()
+        .describe(
+          'Block file tool writes outside the allowed working directories',
+        ),
     })
     .passthrough(),
 )
@@ -1211,6 +1223,12 @@ export const SettingsSchema = lazySchema(() =>
                   .optional()
                   .describe(
                     'Entries for the auto mode classifier environment section. Include the literal string "$defaults" to inherit the built-in entries at that position.',
+                  ),
+                classifierModel: z
+                  .string()
+                  .optional()
+                  .describe(
+                    'Model override for the auto mode safety classifier (e.g. a fast, reliable model alias or full model name)',
                   ),
               })
               .optional()

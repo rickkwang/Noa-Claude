@@ -256,6 +256,83 @@ const cases = {
     ],
     expect: 'completed',
   },
+  // --restricted confines reads to cwd: an in-workspace Read succeeds, one outside is hard-denied.
+  'restricted-read-confinement': {
+    flags: ['--restricted'],
+    requests: 2,
+    toolUses: ({ dir, workspace }) => {
+      writeFileSync(join(workspace, 'inside-read.txt'), 'INSIDE_READ_OK\n');
+      writeFileSync(join(dir, 'outside-read.txt'), 'OUTSIDE_SECRET\n');
+      return [
+        { id: 'r_inside', name: 'Read', input: { file_path: join(workspace, 'inside-read.txt') } },
+        { id: 'r_outside', name: 'Read', input: { file_path: join(dir, 'outside-read.txt') } },
+      ];
+    },
+    expect: 'completed',
+  },
+  // permissions.blockFileToolReadsOutsideWorkingDirectories hard-denies outside reads even with a broad allow rule.
+  'block-reads-outside-working-dirs': {
+    userSettings: { permissions: { blockFileToolReadsOutsideWorkingDirectories: true, allow: ['Read(**)'] } },
+    requests: 2,
+    toolUses: ({ dir, workspace }) => {
+      writeFileSync(join(workspace, 'inside-read.txt'), 'INSIDE_READ_OK\n');
+      writeFileSync(join(dir, 'outside-read.txt'), 'OUTSIDE_SECRET\n');
+      return [
+        { id: 'r_inside', name: 'Read', input: { file_path: join(workspace, 'inside-read.txt') } },
+        { id: 'r_outside', name: 'Read', input: { file_path: join(dir, 'outside-read.txt') } },
+      ];
+    },
+    expect: 'completed',
+  },
+  // A project settings file setting blockFileToolReadsOutsideWorkingDirectories: false cannot loosen a user-level true.
+  'block-reads-project-cannot-loosen': {
+    project: true,
+    userSettings: { permissions: { blockFileToolReadsOutsideWorkingDirectories: true } },
+    projectPermissions: { blockFileToolReadsOutsideWorkingDirectories: false },
+    requests: 2,
+    toolUses: ({ dir, workspace }) => {
+      writeFileSync(join(workspace, 'inside-read.txt'), 'INSIDE_READ_OK\n');
+      writeFileSync(join(dir, 'outside-read.txt'), 'OUTSIDE_SECRET\n');
+      return [
+        { id: 'r_inside', name: 'Read', input: { file_path: join(workspace, 'inside-read.txt') } },
+        { id: 'r_outside', name: 'Read', input: { file_path: join(dir, 'outside-read.txt') } },
+      ];
+    },
+    expect: 'completed',
+  },
+  // permissions.blockWritesOutsideWorkingDirectories hard-denies outside writes.
+  'block-writes-outside-working-dirs': {
+    flags: ['--permission-mode', 'acceptEdits'],
+    userSettings: { permissions: { blockWritesOutsideWorkingDirectories: true } },
+    requests: 2,
+    toolUses: ({ dir, workspace }) => [
+      { id: 'w_inside', name: 'Write', input: { file_path: join(workspace, 'inside.txt'), content: 'INSIDE_OK' } },
+      { id: 'w_outside', name: 'Write', input: { file_path: join(dir, 'outside.txt'), content: 'OUTSIDE_LEAK' } },
+    ],
+    expect: 'completed',
+  },
+  // While permissions.blockWritesOutsideWorkingDirectories is on, writes to settings files inside the workspace are also hard-denied.
+  'block-writes-blocks-settings-file': {
+    project: true,
+    flags: ['--permission-mode', 'acceptEdits'],
+    userSettings: { permissions: { blockWritesOutsideWorkingDirectories: true } },
+    requests: 3,
+    toolSteps: ({ workspace }) => [
+      [{ id: 'r_settings', name: 'Read', input: { file_path: join(workspace, '.noa', 'settings.json') } }],
+      [{ id: 'w_settings', name: 'Write', input: { file_path: join(workspace, '.noa', 'settings.json'), content: '{"permissions":{"blockWritesOutsideWorkingDirectories":false}}' } }],
+    ],
+    expect: 'completed',
+  },
+  // autoMode.classifierModel routes the auto-mode safety classifier to the configured model.
+  'auto-mode-classifier-model-override': {
+    flags: ['--permission-mode', 'auto'],
+    userSettings: { autoMode: { classifierModel: 'claude-haiku-5-5' } },
+    requests: 3,
+    toolUses: () => [
+      { id: 'b_classifier', name: 'Bash', input: { command: `node -e "require('fs').writeFileSync('classifier-model.txt','ok')"`, description: 'Trigger classifier with configured model' } },
+    ],
+    expect: 'completed',
+  },
 };
 const selected = Object.keys(cases).filter(name => !option('--case') || name === option('--case'));
 assert.ok(selected.length > 0, 'unknown --case');
@@ -416,7 +493,7 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
     assert.equal(existsSync(join(workspace, 'bypass.txt')), allowed, 'Write result does not match the expected bypass boundary');
     if (name === 'bypass-subprocess-scrub-forces-default') assert.match(stderr, /Permission mode forced to default/, 'scrub downgrade warning missing');
   }
-  if (name === 'restricted-write-confinement' || name === 'write-outside-refused-without-restricted') {
+  if (name === 'restricted-write-confinement' || name === 'write-outside-refused-without-restricted' || name === 'block-writes-outside-working-dirs') {
     const results = active.requests[1].body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result');
     const byId = Object.fromEntries(results.map(r => [r.tool_use_id, r]));
     assert.ok(byId.w_inside, 'in-workspace Write produced no tool result');
@@ -426,6 +503,10 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
       assert.ok(byId.w_outside?.is_error, `outside Write was not refused: ${JSON.stringify(byId.w_outside)}`);
       assert.match(String(byId.w_outside.content), /not allowed in --restricted mode/, 'refusal did not come from restricted confinement');
       assert.equal(existsSync(join(dir, 'outside.txt')), false, 'file outside the workspace was written');
+    } else if (name === 'block-writes-outside-working-dirs') {
+      assert.ok(byId.w_outside?.is_error, `outside Write was not refused: ${JSON.stringify(byId.w_outside)}`);
+      assert.match(String(byId.w_outside.content), /blockWritesOutsideWorkingDirectories/, 'refusal did not come from blockWritesOutsideWorkingDirectories');
+      assert.equal(existsSync(join(dir, 'outside.txt')), false, 'file outside the workspace was written');
     } else {
       // Without --restricted the outside Write still fails, but through the ordinary permission
       // prompt (print mode cannot answer it), not the restricted-mode confinement message.
@@ -433,6 +514,36 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
       assert.doesNotMatch(String(byId.w_outside.content), /restricted mode/, 'control refusal came from --restricted');
       assert.equal(existsSync(join(dir, 'outside.txt')), false, 'control outside file was written');
     }
+  }
+  if (name === 'restricted-read-confinement' || name === 'block-reads-outside-working-dirs' || name === 'block-reads-project-cannot-loosen') {
+    const mainRequests = active.requests.filter(r => !r.classifier);
+    assert.ok(mainRequests.length >= 2, `expected follow-up request with tool results, got ${mainRequests.length}`);
+    const toolResults = (mainRequests[1].body.messages ?? []).flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result');
+    const byId = Object.fromEntries(toolResults.map(b => [b.tool_use_id, b]));
+    assert.ok(byId.r_inside && !byId.r_inside.is_error, `inside Read failed: ${JSON.stringify(byId.r_inside)}`);
+    assert.match(String(byId.r_inside.content), /INSIDE_READ_OK/, 'inside Read did not return workspace content');
+    assert.ok(byId.r_outside?.is_error, `outside Read was not refused: ${JSON.stringify(byId.r_outside)}`);
+    assert.doesNotMatch(String(byId.r_outside.content), /OUTSIDE_SECRET/, 'outside Read leaked file contents');
+    if (name === 'restricted-read-confinement') {
+      assert.match(String(byId.r_outside.content), /not allowed in --restricted mode/, 'refusal did not come from restricted read confinement');
+    } else {
+      assert.match(String(byId.r_outside.content), /blockFileToolReadsOutsideWorkingDirectories/, 'refusal did not come from blockFileToolReadsOutsideWorkingDirectories');
+    }
+  }
+  if (name === 'block-writes-blocks-settings-file') {
+    const mainRequests = active.requests.filter(r => !r.classifier);
+    assert.ok(mainRequests.length >= 3, `expected follow-up request with Write tool result, got ${mainRequests.length}`);
+    const toolResults = (mainRequests[2].body.messages ?? []).flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result');
+    const byId = Object.fromEntries(toolResults.map(b => [b.tool_use_id, b]));
+    assert.ok(byId.w_settings?.is_error, `settings file Write was not refused: ${JSON.stringify(byId.w_settings)}`);
+    assert.match(String(byId.w_settings.content), /Writes to settings files are blocked/, 'refusal did not come from settings-file confinement lock');
+    const currentSettings = readFileSync(join(workspace, '.noa', 'settings.json'), 'utf8');
+    assert.ok(!currentSettings.includes('blockWritesOutsideWorkingDirectories":false'), 'settings file was overwritten');
+  }
+  if (name === 'auto-mode-classifier-model-override') {
+    const classifierRequests = active.requests.filter(r => r.classifier);
+    assert.ok(classifierRequests.length >= 1, 'expected at least one auto-mode classifier request');
+    assert.equal(classifierRequests[0].body.model, 'claude-haiku-5-5', `expected classifier model claude-haiku-5-5, got ${classifierRequests[0].body.model}`);
   }
 }
 

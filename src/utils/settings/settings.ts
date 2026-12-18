@@ -1012,6 +1012,7 @@ export function getAutoModeConfig():
       soft_deny?: string[]
       hard_deny?: string[]
       environment?: string[]
+      classifierModel?: string
     }
   | undefined {
   if (feature('AUTO_MODE')) {
@@ -1021,12 +1022,14 @@ export function getAutoModeConfig():
       hard_deny: z.array(z.string()).optional(),
       deny: z.array(z.string()).optional(),
       environment: z.array(z.string()).optional(),
+      classifierModel: z.string().optional(),
     })
 
     const allow: string[] = []
     const soft_deny: string[] = []
     const hard_deny: string[] = []
     const environment: string[] = []
+    let classifierModel: string | undefined
 
     for (const source of [
       'userSettings',
@@ -1045,6 +1048,8 @@ export function getAutoModeConfig():
         if (result.data.hard_deny) hard_deny.push(...result.data.hard_deny)
         if (result.data.environment)
           environment.push(...result.data.environment)
+        const trimmedModel = result.data.classifierModel?.trim()
+        if (trimmedModel) classifierModel = trimmedModel
       }
     }
 
@@ -1052,13 +1057,15 @@ export function getAutoModeConfig():
       allow.length > 0 ||
       soft_deny.length > 0 ||
       hard_deny.length > 0 ||
-      environment.length > 0
+      environment.length > 0 ||
+      classifierModel
     ) {
       return {
         ...(allow.length > 0 && { allow }),
         ...(soft_deny.length > 0 && { soft_deny }),
         ...(hard_deny.length > 0 && { hard_deny }),
         ...(environment.length > 0 && { environment }),
+        ...(classifierModel && { classifierModel }),
       }
     }
   }

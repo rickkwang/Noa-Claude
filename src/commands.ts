@@ -3,6 +3,7 @@
 import addDir from './commands/add-dir/index.js'
 import autocompact from './commands/autocompact/index.js'
 import autocompactHeadless from './commands/autocompact/headless.js'
+import autoModeSetup from './commands/auto-mode-setup/index.js'
 import cd from './commands/cd/index.js'
 import background from './commands/background/index.js'
 import stop from './commands/stop/index.js'
@@ -204,6 +205,7 @@ const COMMANDS = memoize((): Command[] => [
   usageReport,
   autocompact,
   autocompactHeadless,
+  autoModeSetup,
   ...(forkCmd ? [forkCmd] : []),
   ...(voiceCommand ? [voiceCommand] : []),
   permissions,

@@ -36,6 +36,7 @@ These commands are callable, but they are not core product workflows:
 - `/code-review` (alias `/review`)
 - `/loop`
 - `/advisor`
+- `/auto-mode-setup`
 
 Policy:
 
@@ -72,6 +73,7 @@ Tracked surfaces:
 - `/code-review`
 - `/loop`
 - `/advisor`
+- `/auto-mode-setup`
 
 ### Build-Excluded
 
@@ -129,8 +131,9 @@ The authoritative table lives in this document.
 
 Startup modes are not slash commands and are tracked under "Runtime Modes Outside Slash Commands" in `FEATURES.md`. Open gaps for `--restricted`:
 
-- read confinement to the working directories is not enforced (writes are; `pathInAllowedWorkingPath` in `src/utils/permissions/filesystem.ts` is the hook point for reads in `checkReadPermissionForTool`)
 - the approval gate for settings, git and tool-configuration writes relies on the existing `ask` safety checks (`checkPathSafetyForAutoEdit`), not a dedicated restricted-mode approval path
+
+Read and write confinement to the working directories is enforced for `--restricted` (and independently via `permissions.blockFileToolReadsOutsideWorkingDirectories` and `permissions.blockWritesOutsideWorkingDirectories` in `src/utils/permissions/filesystem.ts`).
 
 `--safe-mode` is a troubleshooting profile, not a command surface, and does not change the buckets above.
 

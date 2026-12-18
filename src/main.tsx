@@ -3319,14 +3319,14 @@ async function run(): Promise<CommanderCommand> {
         const {
           autoModeDefaultsHandler
         } = await import('./cli/handlers/autoMode.js');
-        autoModeDefaultsHandler();
+        await autoModeDefaultsHandler();
         process.exit(0);
       });
       autoModeCmd.command('config').description('Print the effective auto mode config as JSON: your settings where set, defaults otherwise').action(async () => {
         const {
           autoModeConfigHandler
         } = await import('./cli/handlers/autoMode.js');
-        autoModeConfigHandler();
+        await autoModeConfigHandler();
         process.exit(0);
       });
       autoModeCmd.command('critique').description('Get AI feedback on your custom auto mode rules').option('--model <model>', 'Override which model is used').action(async options => {
@@ -3335,6 +3335,13 @@ async function run(): Promise<CommanderCommand> {
         } = await import('./cli/handlers/autoMode.js');
         await autoModeCritiqueHandler(options);
         process.exit();
+      });
+      autoModeCmd.command('reset').description('Reset auto mode to its defaults by removing the autoMode section from your user settings file').option('-y, --yes', 'Skip confirmation prompt').action(async options => {
+        const {
+          autoModeResetHandler
+        } = await import('./cli/handlers/autoMode.js');
+        await autoModeResetHandler(options);
+        process.exit(process.exitCode ?? 0);
       });
     }
   }
