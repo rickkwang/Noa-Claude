@@ -347,7 +347,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
   }
 
   const forget = async () => {
-    if (!topic || !await confirm({ title: `Forget “${topic.replace(/\.md$/, "")}”?`, description: "The note and its line in the memory index are deleted.", confirmLabel: "Forget", danger: true })) return
+    if (!topic || !await confirm({ title: `Forget “${topic.replace(/\.md$/, "")}”?`, description: "Deletes the note and its index entry, not earlier chats. Start a new chat to be sure it uses fresh memory.", confirmLabel: "Forget", danger: true })) return
     try {
       await forgetMemory(cwd, topic)
       if (memoryOpen) show()
@@ -356,7 +356,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
     } catch (e) { setError((e as Error).message) }
   }
   const reset = async () => {
-    if (!await confirm({ title: "Reset memory?", description: "Everything Personal Agent has remembered is deleted. Chats, files, identity and your profile are kept.", confirmLabel: "Reset", danger: true })) return
+    if (!await confirm({ title: "Reset memory?", description: "Deletes saved memory notes. Chats, files, identity and your profile stay. Start a new chat to be sure it uses fresh memory.", confirmLabel: "Reset", danger: true })) return
     try {
       await resetMemory(cwd)
       setQuery("")

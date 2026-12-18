@@ -25,7 +25,7 @@ import { getPersonalConnectorsState, personalConnectorsAction } from "./personal
 import { initPersonalMac } from "./personalMac"
 import { initPersonalAgent, flushPersonalUpdates } from "./personalAgent"
 import { initPersonalFeeds } from "./personalFeeds"
-import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalBriefingIsResolved, personalBriefingSourceExists, personalDir, personalQuietHoursState, personalBriefingView, savePersonalBriefingAnswer, setPersonalQuietHours, updatePersonalBriefingView, type PersonalUpdate } from "./personal"
+import { isPersonalCwd, listPersonalActivity, listPersonalUpdates, markPersonalUpdatesSeen, personalBriefingAnswers, personalBriefingIsResolved, dispatchPendingPersonalBriefingChoices, personalBriefingSourceExists, personalDir, personalQuietHoursState, personalBriefingView, savePersonalBriefingAnswer, setPersonalQuietHours, updatePersonalBriefingView, type PersonalUpdate } from "./personal"
 
 const REPO_ROOT = resolve(import.meta.dir, "../..")
 initCoordinator(REPO_ROOT)
@@ -207,8 +207,13 @@ cwdRoutes["/terminal"] = {
   },
 }
 
-// Briefings entries whose picked choice is still being handed to their chat.
-const answeringBriefings = new Set<string>()
+function dispatchBriefingChoices() {
+  return dispatchPendingPersonalBriefingChoices(choice =>
+    sendToSession({ cwd: personalDir(), sessionId: choice.sessionId, messageId: choice.messageId }, choice.choice, REPO_ROOT),
+  )
+}
+void dispatchBriefingChoices()
+setInterval(() => { void dispatchBriefingChoices() }, 5_000).unref?.()
 
 // Actionable entries live independently of the history window and the unread marker.
 function briefingsState(limit = 500, entries = listPersonalUpdates()) {
@@ -502,16 +507,12 @@ Bun.serve<BridgeSocketData>({
       if (body?.action === "answer") {
         const update = listPersonalUpdates().find((item) => item.id === body.id)
         if (!update?.choices || !personalBriefingSourceExists(update.sessionId) || typeof body.choice !== "string" || !update.choices.includes(body.choice)) return json({ error: "This choice is no longer available." }, 404)
-        if (personalBriefingAnswers()[update.id] !== undefined || answeringBriefings.has(update.id)) return json({ error: "This was already answered." }, 409)
-        answeringBriefings.add(update.id)
         try {
-          await sendToSession({ cwd: personalDir(), sessionId: update.sessionId }, body.choice, REPO_ROOT)
-          savePersonalBriefingAnswer(update.id, body.choice)
+          if (!savePersonalBriefingAnswer(update, body.choice)) return json({ error: "This was already answered." }, 409)
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : String(error) }, 500)
-        } finally {
-          answeringBriefings.delete(update.id)
         }
+        void dispatchBriefingChoices()
         return json(briefingsState())
       }
       if (body?.action === "read" || body?.action === "shelve" || body?.action === "shelve-read" || body?.action === "restore") {

@@ -352,7 +352,7 @@ describe("personalConnectors & personalMac", () => {
     expect(prompt).toContain("memory/")
   })
 
-  test("buildPersonalSystemPrompt caches persona files across turns until cleared", () => {
+  test("buildPersonalSystemPrompt preserves prefix when requested and refreshes otherwise", () => {
     const dir = ensurePersonalWorkspace()
     clearPersonalPromptCache(dir)
     writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Alice\n")
@@ -362,19 +362,25 @@ describe("personalConnectors & personalMac", () => {
     expect(first).toContain("## memory/MEMORY.md (memory index)")
     expect(first).toContain("Tokyo next Friday")
 
-    // Mid-session edits to USER.md and MEMORY.md must not mutate the system prompt and bust the prompt cache.
+    // When preservePrefix is true (signed-thinking models), mid-session edits keep the cached prefix.
     writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Bob\n")
     writeFileSync(join(dir, "memory", "MEMORY.md"), "- [Trip](trip.md) — Kyoto next Monday\n")
-    const second = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
-    expect(second).toBe(first)
-    expect(second).not.toContain("Preferred name: Bob")
-    expect(second).not.toContain("Kyoto next Monday")
+    const preserved = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5", () => true)
+    expect(preserved).toBe(first)
+    expect(preserved).not.toContain("Preferred name: Bob")
+    expect(preserved).not.toContain("Kyoto next Monday")
 
-    // Clearing the cache (e.g., on compaction or session init) picks up the updated files.
+    // When preservePrefix is false (default), file edits refresh on the next turn.
+    const refreshed = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    expect(refreshed).toContain("Preferred name: Bob")
+    expect(refreshed).toContain("Kyoto next Monday")
+
+    // Clearing the cache (e.g., on compaction) also drops any preserved prefix.
+    writeFileSync(join(dir, "USER.md"), "# About You\nPreferred name: Carol\n")
+    expect(buildPersonalSystemPrompt(dir, "claude-sonnet-5-5", () => true)).toBe(refreshed)
     clearPersonalPromptCache(dir)
-    const afterClear = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
-    expect(afterClear).toContain("Preferred name: Bob")
-    expect(afterClear).toContain("Kyoto next Monday")
+    const afterClear = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5", () => true)
+    expect(afterClear).toContain("Preferred name: Carol")
   })
 
   test("searchPersonalChats lists recent side chats when query is omitted", async () => {

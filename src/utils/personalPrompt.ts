@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, openSync, readdirSync, readFileSync, readSync } from "node:fs"
+import { appendFileSync, closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { getMarketingNameForModel } from "./model/model.js"
 
@@ -13,11 +13,21 @@ type PersonalPromptFiles = {
   memoryIndex: string
 }
 
-// Memoized per workspace for the lifetime of the session so mid-conversation edits to
-// USER.md / SOUL.md / IDENTITY.md / memory/MEMORY.md do not mutate the system prompt and bust the prompt cache.
-// Cleared on compaction (see postCompactCleanup.ts) so fresh persona/user facts take effect
-// after the prefix is rebuilt anyway.
-const promptFilesCache = new Map<string, PersonalPromptFiles>()
+// Reuse the exact prefix while its source files are unchanged. Signed-thinking
+// models keep the original prefix until the existing compaction boundary clears it.
+const promptFilesCache = new Map<string, { revision: string; files: PersonalPromptFiles }>()
+const promptPaths = ["IDENTITY.md", "SOUL.md", "USER.md", "memory/MEMORY.md", "memory"]
+
+function personalPromptRevision(dir: string): string {
+  return promptPaths.map(path => {
+    try {
+      const stat = statSync(join(dir, path), { bigint: true })
+      return `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
+    } catch {
+      return "-"
+    }
+  }).join("|")
+}
 
 function readPromptSnippet(path: string): string {
   try {
@@ -99,16 +109,18 @@ function readMemoryIndexSnippet(path: string): string {
   }
 }
 
-function readPersonalPromptFiles(dir: string): PersonalPromptFiles {
+function readPersonalPromptFiles(dir: string, preservePrefix: () => boolean): PersonalPromptFiles {
   const cached = promptFilesCache.get(dir)
-  if (cached) return cached
+  const revision = personalPromptRevision(dir)
+  if (cached && (cached.revision === revision || preservePrefix())) return cached.files
   const files: PersonalPromptFiles = {
     identity: readPromptSnippet(join(dir, "IDENTITY.md")),
     soul: readPromptSnippet(join(dir, "SOUL.md")),
     user: readPromptSnippet(join(dir, "USER.md")),
     memoryIndex: readMemoryIndexSnippet(join(dir, "memory", "MEMORY.md")),
   }
-  promptFilesCache.set(dir, files)
+  // Re-stat after readMemoryIndexSnippet so any index backfill is reflected in the cached revision.
+  promptFilesCache.set(dir, { revision: personalPromptRevision(dir), files })
   return files
 }
 
@@ -137,7 +149,7 @@ export function formatLocalTimeContext(now = new Date()): string {
   return `${weekday}, ${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")} (${tz}, ${utcOffset})`
 }
 
-export function buildPersonalSystemPrompt(dir: string, model: string): string {
+export function buildPersonalSystemPrompt(dir: string, model: string, preservePrefix: () => boolean = () => false): string {
   const marketingName = getMarketingNameForModel(model)
   const sections = [
     [
@@ -186,7 +198,7 @@ export function buildPersonalSystemPrompt(dir: string, model: string): string {
       "- Follow `IDENTITY.md`, `SOUL.md`, and `USER.md` below as your primary persona and boundaries.",
     ].join("\n"),
   ]
-  const { identity, soul, user, memoryIndex } = readPersonalPromptFiles(dir)
+  const { identity, soul, user, memoryIndex } = readPersonalPromptFiles(dir, preservePrefix)
   if (identity) sections.push(`## IDENTITY.md (your name & vibe)\n${identity}`)
   if (soul) sections.push(`## SOUL.md (your persona & boundaries)\n${soul}`)
   if (user) sections.push(`## USER.md (about the user)\n${user}`)

@@ -107,7 +107,7 @@ export function formatRecentBriefings(updates: PersonalUpdate[]): string {
 // Persists queued updates straight into updates.jsonl without spawning or waking an LLM.
 // An entry the feed refused stays queued for the next attempt and is not logged as sent.
 // During Quiet Hours, background briefings are held in outbox.json and delivered once quiet hours end;
-// explicit interactive or manual updates (`immediate: true`) deliver right away.
+// explicit interactive updates (`immediate: true`) deliver right away. Run now still uses schedule delivery rules.
 function deliver(): Promise<void> | undefined {
   if (delivery) return delivery
   if (!existsSync(outboxPath())) return

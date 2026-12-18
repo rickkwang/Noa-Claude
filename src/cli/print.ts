@@ -263,6 +263,7 @@ import {
   createModelSwitchBreadcrumbs,
   stripSignatureBlocks,
   getLastAssistantMessage,
+  getMessagesAfterCompactBoundary,
 } from 'src/utils/messages.js'
 import { discardHeldPeerMessages, notePeerTurnStarted, notifyPeersIdle, resetPeerSendBudget, setPeerHoldSink, setPeerNoteSink } from 'src/utils/udsMessaging.js'
 import { updateSessionActivity } from 'src/utils/concurrentSessions.js'
@@ -287,7 +288,7 @@ import {
   resolveAppliedEffort,
 } from 'src/utils/effort.js'
 import { modelSupportsAdaptiveThinking } from 'src/utils/thinking.js'
-import { modelSupportsAutoMode } from 'src/utils/betas.js'
+import { modelEnforcesThinkingPrefixBinding, modelSupportsAutoMode } from 'src/utils/betas.js'
 import { isKimiCodeEndpoint, kimiCodeModelNotice } from 'src/utils/model/providerModels.js'
 import { ensureModelStringsInitialized } from 'src/utils/model/modelStrings.js'
 import {
@@ -1081,10 +1082,22 @@ function runHeadlessStreaming(
   },
   turnInterruptionState?: TurnInterruptionState,
 ): AsyncIterable<StdoutMessage> {
-  const queryPrompts = () => ({
-    customSystemPrompt: options.personalWorkspace ? buildPersonalSystemPrompt(options.personalWorkspace, getMainLoopModel()) : options.systemPrompt,
-    appendSystemPrompt: options.appendSystemPrompt,
-  })
+  const queryPrompts = () => {
+    const model = getMainLoopModel()
+    return {
+      customSystemPrompt: options.personalWorkspace
+        ? buildPersonalSystemPrompt(options.personalWorkspace, model, () =>
+            modelEnforcesThinkingPrefixBinding(model) &&
+            getMessagesAfterCompactBoundary(mutableMessages).some(message =>
+              message.type === "assistant" && message.message.content.some(block =>
+                block.type === "thinking" || block.type === "redacted_thinking",
+              ),
+            ),
+          )
+        : options.systemPrompt,
+      appendSystemPrompt: options.appendSystemPrompt,
+    }
+  }
   let running = false
   let runPhase:
     | 'draining_commands'

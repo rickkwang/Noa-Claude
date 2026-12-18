@@ -1046,9 +1046,25 @@ try {
   assert.equal((await memoryApi("&file=../MEMORY.md", { method: "DELETE" })).status, 400)
   assert.equal((await memoryApi("&file=MEMORY.md", { method: "DELETE" })).status, 400)
   assert.equal(existsSync(join(memoryFolder, "MEMORY.md")), true)
+  const memoryChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+  const memoryTurn = async (step: string) => {
+    const marker = `GUI_MEMORY_REVISION_${step}`
+    const before = memoryChat.results().length
+    const requestOffset = personalRequests.length
+    memoryChat.send({ type: "user", message: { role: "user", content: marker }, parent_tool_use_id: null })
+    await wait(() => memoryChat.results().length > before, "the memory revision probe finishes")
+    const request = personalRequests.slice(requestOffset).find(body => JSON.stringify(body.messages).includes(marker))
+    assert.ok(request, "the fixture provider receives the prompt")
+    return JSON.stringify(request.system)
+  }
+  await memoryChat.initialize()
+  assert.match(await memoryTurn("INITIAL"), /oat flat white/)
   assert.equal((await memoryApi("&file=coffee.md", { method: "DELETE" })).status, 200)
   assert.equal(existsSync(join(memoryFolder, "coffee.md")), false)
   assert.equal(readFileSync(join(memoryFolder, "MEMORY.md"), "utf8"), "- [Trips](trips.md) — Kyoto in spring\n")
+  const afterForget = await memoryTurn("FORGOTTEN")
+  assert.doesNotMatch(afterForget, /oat flat white/)
+  assert.match(afterForget, /Kyoto in spring/)
   const resetMemory = () => memoryApi("", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reset" }) })
   const outside = join(directory, "keep.md")
   writeFileSync(outside, "kept")
@@ -1060,7 +1076,9 @@ try {
   assert.equal((await resetMemory()).status, 200)
   assert.deepEqual(readdirSync(memoryFolder), [])
   assert.equal(readFileSync(outside, "utf8"), "kept")
-  console.log("PASS Personal memory can be searched, a note forgotten (never the index), and memory reset past hidden files without following links")
+  assert.doesNotMatch(await memoryTurn("RESET"), /Kyoto in spring/)
+  memoryChat.socket.close()
+  console.log("PASS Personal memory search, forget and reset are safe, and the running text chat no longer sends forgotten memory in its system prompt")
 
   const runtime = crypto.randomUUID()
   const first = connect(runtime)

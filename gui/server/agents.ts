@@ -15,6 +15,7 @@ import {
   personalSessionModelFor,
   recentPersonalUpdates,
   recordPersonalActivity,
+  settlePersonalBriefingChoice,
   setPersonalProvider,
   setPersonalSessionModel,
   type PersonalActivity,
@@ -96,6 +97,7 @@ interface AgentRun {
   needsJournalFold?: boolean
   journalFoldPending?: Promise<void>
   history?: import("./sessions").HistoryItem[]
+  durableMessageIds?: Set<string>
   queue: (QueuedMessage & { synthetic?: boolean })[]
   startingMessageId?: string
   busy: boolean
@@ -1065,6 +1067,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     // A queue kept across a CLI exit waits for Resume instead of sitting unpaused with nothing to start it.
     journal: retainedQueue.length ? [{ kind: "queue", messages: retainedQueue, paused: true }] : [],
     queue: retainedQueue,
+    ...(previous?.durableMessageIds && { durableMessageIds: new Set(retainedQueue.filter(item => previous.durableMessageIds?.has(item.id)).map(item => item.id)) }),
     queuePaused: retainedQueue.length > 0,
     busy: false,
     turnCounter: 0,
@@ -1587,6 +1590,14 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     if (message.delivery === "steer" && run.busy && run.turn && !run.turn.finalizing) steerQueued(run, queued.id)
     if (message.uuid) ws.send(JSON.stringify({ kind: "send-result", id: message.uuid, accepted: true }))
   } else if (message.type === "queue_remove") {
+    if (run.durableMessageIds?.has(message.id) && run.queue.some(item => item.id === message.id)) {
+      // Do not cancel once the message has been handed to the CLI.
+      if (run.startingMessageId === message.id) return
+      try { settlePersonalBriefingChoice(message.id, "cancelled") } catch (error) {
+        console.error(`Could not cancel a queued Briefing choice: ${String(error)}`)
+        return
+      }
+    }
     run.queue = run.queue.filter((m) => m.id !== message.id)
     emit(run, queueEnvelope(run))
   } else if (message.type === "queue_move") {
@@ -1675,6 +1686,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       answerHostApprovals(run)
       emit(run, { kind: "interrupt" })
       if (run.scheduledRun && !run.busy && !run.turn && !run.activeTasks.size) {
+        for (const item of run.queue) run.durableMessageIds?.delete(item.id)
         run.queue = []
         emit(run, queueEnvelope(run))
         finishScheduledRun(run, { state: "cancelled" })
@@ -1698,9 +1710,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     write(run, message)
   }
 }
-function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false): QueuedMessage {
+function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false, id: string = crypto.randomUUID()): QueuedMessage {
   if (!run.busy) run.queuePaused = false
-  const queued = { id: crypto.randomUUID(), content, at: Date.now(), ...(synthetic && { synthetic: true }) }
+  const queued = { id, content, at: Date.now(), ...(synthetic && { synthetic: true }) }
   run.queue.push(queued)
   if (steer && run.busy && run.turn && !run.turn.finalizing) return queued
   if (run.busy || run.waiting.size) emit(run, queueEnvelope(run))
@@ -1716,7 +1728,7 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return undefined
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
@@ -1726,7 +1738,13 @@ export async function sendToSession(target: { cwd: string; sessionId: string; is
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
-  enqueue(run, content, false, target.synthetic)
+  if (target.messageId) {
+    if (run.queue.some(message => message.id === target.messageId)) return
+    const accepted = run.durableMessageIds ??= new Set()
+    if (accepted.has(target.messageId)) return
+    accepted.add(target.messageId)
+  }
+  enqueue(run, content, false, target.synthetic, target.messageId)
 }
 export function sessionMode(sessionId: string): string | undefined {
   return liveRun(sessionId)?.mode ?? runModes.get(sessionId)

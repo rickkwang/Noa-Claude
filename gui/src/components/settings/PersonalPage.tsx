@@ -197,8 +197,8 @@ export function PersonalPage({
           description={
             quietNote ??
             (quietHours?.active
-              ? `Paused until ${quietHours.end}. Queued runs and Briefings resume then.`
-              : "Pauses scheduled runs, Briefings and background notifications.")
+              ? `Automatic runs and scheduled Briefings resume at ${quietHours.end}. Run now still works, but its Briefing waits.`
+              : "Pauses automatic runs and their notifications. Run now still works, but its Briefing waits.")
           }
         >
           {quietHours !== undefined && (

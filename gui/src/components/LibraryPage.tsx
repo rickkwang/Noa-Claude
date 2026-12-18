@@ -55,7 +55,8 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
   const signature = useMemo(() => JSON.stringify([mode, project, scoped.map(chat => [chat.key, chat.cwd, chat.at])]), [mode, project, scoped])
   const current = found?.signature === signature ? found : undefined
   const files = current?.items ?? []
-  const loading = scoped.length > 0 && current?.request !== scanRequest
+  // Personal chats only need their summaries; defer transcript reads until Artifacts is opened.
+  const loading = (mode === "coding" || type === "Artifacts") && scoped.length > 0 && current?.request !== scanRequest
 
   useEffect(() => {
     if (!loading) return

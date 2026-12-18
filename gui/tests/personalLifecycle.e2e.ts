@@ -69,6 +69,54 @@ try {
     assert.equal(first().runs[0].state, "skipped")
     assert.equal(calls.length, 2)
   })
+  await check("Briefing choices survive restart with one stable user-message ID", async () => {
+    const personal = await import("../server/personal")
+    const { projectDir, transcriptPath } = await import("../server/sessions")
+    const sessionId = crypto.randomUUID()
+    mkdirSync(projectDir(cwd), { recursive: true })
+    const transcript = transcriptPath(cwd, sessionId)
+    writeFileSync(transcript, "")
+    await pa.queuePersonalUpdate({ sessionId, title: "choice fixture", message: "Which one?", choices: ["first", "second"], immediate: true })
+    const entry = personal.listPersonalUpdates().find(update => update.sessionId === sessionId)!
+    const personalModule = new URL("../server/personal.ts", import.meta.url).href
+    const child = Bun.spawnSync([process.execPath, "-e", `
+      import { personalDir, savePersonalBriefingAnswer } from ${JSON.stringify(personalModule)}
+      if (personalDir() !== ${JSON.stringify(cwd)}) process.exit(2)
+      if (!savePersonalBriefingAnswer(${JSON.stringify({ id: entry.id, sessionId })}, "first")) process.exit(1)
+      // Exit between persisting the choice and dispatching it.
+    `], { env: { ...process.env, CLAUDE_CONFIG_DIR: root, CLAUDE_CODE_PRODUCT_DIR: root }, stdout: "pipe", stderr: "pipe" })
+    assert.equal(child.exitCode, 0, child.stderr.toString())
+    assert.equal(personal.personalBriefingAnswers()[entry.id], "first")
+    assert.equal(personal.savePersonalBriefingAnswer(entry, "first"), true, "same-choice retry is idempotent")
+    assert.equal(personal.savePersonalBriefingAnswer(entry, "second"), false, "a different choice does not overwrite the first")
+    const dispatched: string[] = []
+    await personal.dispatchPendingPersonalBriefingChoices(async receipt => { dispatched.push(receipt.messageId) })
+    assert.equal(dispatched.length, 1)
+    await personal.dispatchPendingPersonalBriefingChoices(async receipt => {
+      dispatched.push(receipt.messageId)
+      writeFileSync(transcript, JSON.stringify({ type: "user", uuid: receipt.messageId, message: { content: receipt.choice } }) + "\n")
+    })
+    assert.deepEqual(dispatched, [dispatched[0], dispatched[0]], "retry uses the same CLI deduplication ID")
+    await personal.dispatchPendingPersonalBriefingChoices(async () => assert.fail("a persisted user message must not be resent"))
+
+    await pa.queuePersonalUpdate({ sessionId, title: "second choice", message: "Another choice?", choices: ["yes", "no"], immediate: true })
+    const next = personal.listPersonalUpdates().at(-1)!
+    assert.equal(personal.savePersonalBriefingAnswer(next, "yes"), true)
+    await personal.dispatchPendingPersonalBriefingChoices(async () => { throw new Error("This task is open in another Noa process.") })
+    const claimedAfterFailure = Bun.spawnSync([process.execPath, "-e", `
+      import { dispatchPendingPersonalBriefingChoices } from ${JSON.stringify(personalModule)}
+      let seen = 0
+      await dispatchPendingPersonalBriefingChoices(async () => { seen++ })
+      process.exit(seen === 1 ? 0 : 1)
+    `], { env: { ...process.env, CLAUDE_CONFIG_DIR: root, CLAUDE_CODE_PRODUCT_DIR: root }, stdout: "pipe", stderr: "pipe" })
+    assert.equal(claimedAfterFailure.exitCode, 0, "failed send releases ownerPid so another process can deliver the choice")
+    await personal.dispatchPendingPersonalBriefingChoices(async receipt => personal.settlePersonalBriefingChoice(receipt.messageId, "cancelled"))
+    assert.equal(personal.personalBriefingAnswers()[next.id], undefined, "cancelled choice does not show as answered")
+    await personal.dispatchPendingPersonalBriefingChoices(async () => assert.fail("a cancelled queued choice must not be resent"))
+    assert.equal(personal.savePersonalBriefingAnswer(next, "no"), true, "a cancelled choice can be re-answered")
+    assert.equal(personal.personalBriefingAnswers()[next.id], "no")
+    await personal.dispatchPendingPersonalBriefingChoices(async receipt => personal.settlePersonalBriefingChoice(receipt.messageId, "done"))
+  })
   await check("overlapping manual run defers a one-time occurrence", async () => {
     const task = { ...base, id: "once", frequency: { kind: "once", at: new Date(now - 60_000).toISOString() }, runs: [held()] }
     save(task)

@@ -1,9 +1,10 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { appendJsonLine, writeFileAtomic } from "./safeWrite"
+import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
-import { canonicalCwd, configHome, SESSION_ID, transcriptPath } from "./sessions"
+import { canonicalCwd, configHome, fileContainsText, SESSION_ID, transcriptPath } from "./sessions"
 
 const DEFAULT_IDENTITY_MD = `# Identity
 
@@ -263,6 +264,7 @@ export function personalCliSettings(): Record<string, unknown> {
     `/${join(personalDir(), "activity.jsonl")}`,
     `/${join(personalDir(), "updates.jsonl")}`,
     `/${join(personalDir(), "outbox.json")}`,
+    `/${briefingChoicesPath()}`,
     `/${join(configHome(), "gui-schedules.json")}`,
   ]
   const paths = process.platform === "darwin"
@@ -451,20 +453,136 @@ export function updatePersonalBriefingView(action: "read" | "shelve" | "restore"
   writePersonalState({ ...state, [key]: [...next] })
 }
 
-export function personalBriefingAnswers(): Record<string, string> {
-  const answers = readPersonalState().briefingAnswers
-  return answers && typeof answers === "object" && !Array.isArray(answers) ? answers : {}
+type BriefingChoice = { sessionId: string; messageId: string; choice: string; status: "pending" | "done" | "cancelled"; ownerPid?: number }
+const briefingChoicesPath = () => join(personalDir(), "briefing-choices.json")
+
+function readBriefingChoices(): Record<string, BriefingChoice> {
+  try {
+    const records = JSON.parse(readFileSync(briefingChoicesPath(), "utf8"))
+    if (!records || typeof records !== "object" || Array.isArray(records)) throw new Error("Invalid Briefing choice store.")
+    return records
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {}
+    throw error
+  }
 }
 
-export function savePersonalBriefingAnswer(id: string, choice: string): void {
-  ensurePersonalWorkspace()
-  const state = readPersonalState()
-  const answers = state.briefingAnswers ?? {}
-  const kept = listPersonalUpdates().flatMap((entry) => {
-    const answer = answers[entry.id]
-    return answer === undefined ? [] : [[entry.id, answer] as const]
+function withBriefingChoices<T>(change: (records: Record<string, BriefingChoice>) => T): T {
+  mkdirSync(personalDir(), { recursive: true })
+  const release = acquireSettingsLock(briefingChoicesPath())
+  try {
+    const records = readBriefingChoices()
+    const previous = JSON.stringify(records)
+    const result = change(records)
+    const next = JSON.stringify(records)
+    if (next !== previous) writeFileAtomic(briefingChoicesPath(), next, 0o600)
+    return result
+  } finally {
+    release()
+  }
+}
+
+export function personalBriefingAnswers(): Record<string, string> {
+  const answers = readPersonalState().briefingAnswers
+  const previous = answers && typeof answers === "object" && !Array.isArray(answers) ? answers : {}
+  try {
+    return {
+      ...previous,
+      ...Object.fromEntries(
+        Object.entries(readBriefingChoices())
+          .filter(([, receipt]) => receipt.status !== "cancelled")
+          .map(([id, receipt]) => [id, receipt.choice]),
+      ),
+    }
+  } catch (error) {
+    console.error(`Could not read Briefing choices: ${String(error)}`)
+    return previous
+  }
+}
+
+export function savePersonalBriefingAnswer(update: Pick<PersonalUpdate, "id" | "sessionId">, choice: string): boolean {
+  return withBriefingChoices(records => {
+    const existing = Object.hasOwn(records, update.id) ? records[update.id] : undefined
+    if (existing && existing.status !== "cancelled") return existing.choice === choice
+    if (readPersonalState().briefingAnswers?.[update.id] !== undefined) return false
+    const retained = new Set(listPersonalUpdates().map(entry => entry.id))
+    for (const [id, receipt] of Object.entries(records)) if (receipt.status !== "pending" && !retained.has(id)) delete records[id]
+    Object.defineProperty(records, update.id, { enumerable: true, configurable: true, writable: true,
+      value: { sessionId: update.sessionId, messageId: crypto.randomUUID(), choice, status: "pending" } satisfies BriefingChoice })
+    return true
   })
-  writePersonalState({ ...state, briefingAnswers: { ...Object.fromEntries(kept), [id]: choice } })
+}
+
+function pendingPersonalBriefingChoices(): BriefingChoice[] {
+  return Object.values(readBriefingChoices()).filter(receipt => receipt.status === "pending")
+}
+
+function claimPersonalBriefingChoice(messageId: string): boolean {
+  return withBriefingChoices(records => {
+    const receipt = Object.values(records).find(value => value.messageId === messageId)
+    if (receipt?.status !== "pending") return false
+    if (receipt.ownerPid && receipt.ownerPid !== process.pid) {
+      try {
+        process.kill(receipt.ownerPid, 0)
+        return false
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") return false
+      }
+    }
+    receipt.ownerPid = process.pid
+    return true
+  })
+}
+
+function releasePersonalBriefingChoice(messageId: string): void {
+  withBriefingChoices(records => {
+    const receipt = Object.values(records).find(value => value.messageId === messageId)
+    if (receipt?.status === "pending" && receipt.ownerPid === process.pid) delete receipt.ownerPid
+  })
+}
+
+export function settlePersonalBriefingChoice(messageId: string, status: "done" | "cancelled"): void {
+  withBriefingChoices(records => {
+    const receipt = Object.values(records).find(value => value.messageId === messageId)
+    if (receipt?.status === "pending") {
+      receipt.status = status
+      delete receipt.ownerPid
+    }
+  })
+}
+
+// Replays the same user-message ID after a bridge restart until it is present in the
+// transcript. The CLI deduplicates this UUID too; this is not a tool-side-effect receipt.
+let dispatchingBriefingChoices = false
+export async function dispatchPendingPersonalBriefingChoices(send: (receipt: Readonly<BriefingChoice>) => Promise<void>): Promise<void> {
+  if (dispatchingBriefingChoices) return
+  dispatchingBriefingChoices = true
+  try {
+    for (const receipt of pendingPersonalBriefingChoices()) {
+      if (!personalBriefingSourceExists(receipt.sessionId)) {
+        settlePersonalBriefingChoice(receipt.messageId, "cancelled")
+        continue
+      }
+      let claimed = false
+      try {
+        const needle = `"uuid":${JSON.stringify(receipt.messageId)}`
+        if (await fileContainsText(transcriptPath(personalDir(), receipt.sessionId), needle)) settlePersonalBriefingChoice(receipt.messageId, "done")
+        else if (claimPersonalBriefingChoice(receipt.messageId)) {
+          claimed = true
+          await send(receipt)
+        }
+      } catch (error) {
+        if (claimed) {
+          try { releasePersonalBriefingChoice(receipt.messageId) } catch {}
+        }
+        console.error(`Could not deliver a pending Briefing choice: ${String(error)}`)
+      }
+    }
+  } catch (error) {
+    console.error(`Could not read pending Briefing choices: ${String(error)}`)
+  } finally {
+    dispatchingBriefingChoices = false
+  }
 }
 
 export function markPersonalUpdatesSeen(at = Date.now()): void {
