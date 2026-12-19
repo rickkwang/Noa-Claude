@@ -16,10 +16,10 @@ Returns full task details:
 - **description**: Detailed requirements and context
 - **status**: 'pending', 'in_progress', or 'completed'
 - **blocks**: Tasks waiting on this one to complete
-- **blockedBy**: Tasks that must complete before this one can start
+- **blockedBy**: Recorded dependency IDs that may include completed tasks
 
 ## Tips
 
-- After fetching a task, verify its blockedBy list is empty before beginning work.
+- Use TaskList to check whether any open dependencies still block the task before beginning work.
 - Use TaskList to see all tasks in summary form.
 `

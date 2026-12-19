@@ -10,9 +10,9 @@ Review all changed files for reuse, quality, and efficiency. Fix any issues foun
 
 Run \`git diff\` (or \`git diff HEAD\` if there are staged changes) to see what changed. If there are no git changes, review the most recently modified files that the user mentioned or that you edited earlier in this conversation.
 
-## Phase 2: Launch Three Review Agents in Parallel
+## Phase 2: Choose the review approach
 
-Use the ${AGENT_TOOL_NAME} tool to launch all three agents concurrently in a single message. Pass each agent the full diff so it has the complete context.
+For a small or tightly scoped change, perform the three reviews directly. For a large change with independent areas, use the ${AGENT_TOOL_NAME} tool to run the applicable reviews in parallel. Start only the agents needed for the change, and give each agent the relevant files and context.
 
 ### Agent 1: Code Reuse Review
 
@@ -48,7 +48,7 @@ Review the same changes for efficiency:
 
 ## Phase 3: Fix Issues
 
-Wait for all three agents to complete. Aggregate their findings and fix each issue directly. If a finding is a false positive or not worth addressing, note it and move on — do not argue with the finding, just skip it.
+If you used review agents, wait for all of them to complete before aggregating their findings. Fix each issue directly. If a finding is a false positive or not worth addressing, note it and move on — do not argue with the finding, just skip it.
 
 When done, briefly summarize what was fixed (or confirm the code was already clean).
 `
