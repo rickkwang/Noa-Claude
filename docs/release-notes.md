@@ -8,6 +8,7 @@
 - Providers and SDKs: cached the system prompt on the ChatGPT Responses route by sending it as a leading `developer` item, sent `ANTHROPIC_API_KEY` as `X-Api-Key` to custom `ANTHROPIC_BASE_URL` gateways, shared one `@anthropic-ai/sdk` copy so Bedrock retries 529s and refreshes 403 credentials, and aligned Azure deployments, Kimi per-account context limits, Gemini/DeepSeek message metadata, and updated Anthropic, MCP, and Axios dependencies.
 - TUI performance and scrolling: clipped visible rows first while preserving selection boundaries and tab alignment, stabilized streaming Markdown line endings, avoided flashing loading placeholders on tab switches, and fixed fullscreen scroll viewport visibility and cursor parking.
 - Safety: sandboxed Bash commands now ask before removing the workspace instead of bypassing the dangerous-removal check.
+- Reviews: `/code-review` without a target now reviews only uncommitted changes (`git diff HEAD`); commits, including unpushed ones, are reviewed by naming a branch or PR.
 
 ### Desktop app (gui-macos13-v1.33.0)
 

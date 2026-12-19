@@ -130,18 +130,15 @@ const NO_SUPPRESSION = `Do not let one angle's conclusions suppress another's: i
 
 const DEDUP = `Dedup only candidates describing the same defect, same location, and same cause, keeping the most concrete failure scenario. Keep distinct defects on the same line and separate occurrences of the same mechanism at different locations.`
 
-function gatherSection(bugsOnly: boolean): string {
-  const committed = bugsOnly
-    ? `Run \`git diff origin/HEAD...HEAD\` by itself, exactly as written: the whole branch against the default branch. Add \`git diff HEAD\` for staged and unstaged changes. Only if that fails, or it and \`git diff HEAD\` both print nothing, run \`git diff main...HEAD\` with the default branch's name in place of \`main\` if it has another (\`git branch -a\` lists the branches), or \`git diff HEAD~1\` if you cannot tell the base.`
-    : `Gather \`git diff @{upstream}...HEAD\`, plus \`git diff HEAD\` for staged and unstaged changes. If there is no upstream, diff against the default branch (\`main\` or \`master\`) with \`git diff <default>...HEAD\`, or use \`git diff HEAD~1\`.`
+function gatherSection(): string {
+  const committed = `Run \`git diff HEAD\` by itself for the staged and unstaged changes. Commits are not part of the default scope, including unpushed ones: a review of the commits needs a target (a branch or a PR).`
   return `## Phase 0 — Gather the diff
 Get the unified diff under review:
 - Default (no target): ${committed} Untracked files are not part of the default scope, but run \`git ls-files --others --exclude-standard\` too: if it lists any, open your report with one short line saying how many untracked files were not reviewed and that a path target covers them, placed before any findings, \`[]\` or \`(none)\`.
 - PR (number, \`#number\`, or URL): \`gh pr view <target>\` for context and \`gh pr diff <target>\` for the diff.
 - Branch name: \`git diff <base>...<branch>\`, where \`<base>\` is the default branch.
 - File path: restrict the diff to that path, and read the non-ignored untracked files under it (\`git ls-files --others --exclude-standard -- ':(literal)<path>'\`) as new-file changes. Pass the path as \`':(literal)<path>'\` to every git command so characters like \`[\`, \`*\` and \`?\` do not match other files.
-Say there is nothing to review and stop only when the commands that gather the scope succeed and print nothing; the default case's untracked list is a notice, not scope, so keep its line. If a command fails or is refused, or a file cannot be read, name the scope it left uncovered rather than declaring there is nothing to review.${bugsOnly ? `
-Three forms need permission, so never write them: \`@{upstream}\` or \`@{u}\` next to \`..\` or \`...\`, commands grouped in parentheses, and shell variables such as \`$?\`.` : ''}`
+Say there is nothing to review and stop only when the commands that gather the scope succeed and print nothing; the default case's untracked list is a notice, not scope, so keep its line. With no target, when nothing is left to review, add that commits are reviewed by naming a branch or PR. If a command fails or is refused, or a file cannot be read, name the scope it left uncovered rather than declaring there is nothing to review.`
 }
 
 const VERDICT_STATES = `- **CONFIRMED** — you can name the inputs or state that trigger it and the wrong output or crash. Quote the line.
@@ -250,7 +247,7 @@ ${LOW_READ}${cell === 'o48-low-v1' ? '' : LOW_SKIP_TESTS}`
   }
   const bugsOnly = cell === 'bugs-low-v1'
   const flags = `${LOW_BUG_FLAGS}${bugsOnly ? '' : LOW_CLEANUP_FLAGS}\n${LOW_SCOPE}`
-  return [gatherSection(bugsOnly), read, flags, `${output} ${NO_REPORT_TOOL}`].join('\n\n')
+  return [gatherSection(), read, flags, `${output} ${NO_REPORT_TOOL}`].join('\n\n')
 }
 
 // Agent-backed recipe: parallel finder subagents, one verifier per candidate, and a sweep at xhigh and max.
@@ -275,7 +272,7 @@ Keep candidates where the vote is CONFIRMED or PLAUSIBLE.${deep ? ' This is reca
   const shape = bugsOnly ? conventionsShape("the output's") : CLEANUP_SHAPE
   return [
     lead,
-    gatherSection(bugsOnly),
+    gatherSection(),
     `## Phase 1 — Find candidates (${angles} angles, up to ${perAngle} each)
 Run the ${angles} finder angles via the ${AGENT_TOOL_NAME} tool, all in one message so they run in parallel. Give each the full diff and the instructions for its angle. Each surfaces up to ${perAngle} candidate findings with \`file\`, \`line\`, a one-line \`summary\`, and a concrete \`failure_scenario\`.${deep ? ` ${NO_SUPPRESSION}` : ''}`,
     angleSet(deep, userRules, bugsOnly),
@@ -295,7 +292,7 @@ function singlePassPrompt(effort: 'medium' | 'high' | 'xhigh' | 'max', cap: numb
   return [
     lead,
     `The ${AGENT_TOOL_NAME} tool is not available here, so the multi-agent fan-out and subagent verify pass cannot run. Work through every angle yourself, in this same context, in one pass; do not skip angles for lack of fan-out. Re-check each candidate against the diff before keeping it; drop anything you cannot back up with a concrete failure scenario.`,
-    gatherSection(bugsOnly),
+    gatherSection(),
     `## Phase 1 — Find candidates (${angles} angles, single pass)
 Work through the ${angles} angles yourself, in sequence; do not spawn subagents. Each surfaces candidate findings with \`file\`, \`line\`, a ${bugsOnly ? 'short' : 'one-line'} \`summary\`, and a concrete \`failure_scenario\`.`,
     angleSet(deep, userRules, bugsOnly),
@@ -320,7 +317,7 @@ function inlinePrompt(cell: InlineCell, cap: number | 'all', userRules: string):
   const shape = bugsOnly ? conventionsShape(deep ? "the output's" : 'the same') : CLEANUP_SHAPE
   return [
     cell === 'o48-med-v1' ? LEAD_CORRECTNESS : deep ? leadDeep('xhigh') : LEAD_HIGH,
-    gatherSection(bugsOnly),
+    gatherSection(),
     `## Phase 1 — Find candidates (${angleCount(deep, bugsOnly)} angles, up to ${perAngle} each)
 Work through each angle yourself, in sequence, in this context; do not spawn subagents for them. Each surfaces up to ${perAngle} candidate findings with \`file\`, \`line\`, a ${bugsOnly ? 'short' : 'one-line'} \`summary\`, and a concrete \`failure_scenario\`.${deep ? ` ${NO_SUPPRESSION}` : ''}`,
     angleSet(deep, userRules, bugsOnly),
@@ -336,7 +333,7 @@ Pool all candidates. ${DEDUP} Do not run verifiers and do not re-judge.${bugsOnl
 function minimalPrompt(cap: number | 'all'): string {
   return [
     `You are reviewing the change for real bugs.`,
-    gatherSection(false),
+    gatherSection(),
     `Review the diff as a careful senior engineer would: read every hunk, open the surrounding files for context as needed (Read, Grep, git log/blame/show), and hunt for correctness issues: wrong or inverted conditions, off-by-one, null/undefined dereference, missing \`await\`, dropped error handling, removed guards or validations, broken callers of changed functions, races. Prefer real failure modes over style; every finding needs a concrete scenario in which the code misbehaves. Quality over quantity: include everything you genuinely believe is a real issue, and nothing you don't.`,
     outputSection(cap),
   ].join('\n\n')
@@ -533,17 +530,13 @@ async function changedFilesForRules(
       return out === null ? null : splitNonEmptyLines(out)
     }
     if (await isLocalPathTarget(target)) {
-      const [wtDiff, branchDiff, untracked, topLevel] = await Promise.all([
+      const [wtDiff, untracked, topLevel] = await Promise.all([
         gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD', '--', `:(literal)${target}`]),
-        baseRef !== 'HEAD'
-          ? gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', `${baseRef}...HEAD`, '--', `:(literal)${target}`])
-          : Promise.resolve(null),
         gitRead(['ls-files', '--full-name', '--others', '--exclude-standard', '--', `:(literal)${target}`]),
         gitRead(['rev-parse', '--show-toplevel']),
       ])
       const files = new Set<string>([
         ...splitNonEmptyLines(wtDiff),
-        ...splitNonEmptyLines(branchDiff),
         ...splitNonEmptyLines(untracked),
       ])
       try {
@@ -562,26 +555,9 @@ async function changedFilesForRules(
     const out = await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--end-of-options', `${baseRef}...${target}`, '--'])
     return out === null ? null : splitNonEmptyLines(out)
   }
-  const [branchDiff, wtDiff] = await Promise.all([
-    baseRef !== 'HEAD'
-      ? gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', `${baseRef}...HEAD`, '--'])
-      : Promise.resolve(null),
-    gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD', '--']),
-  ])
-  if (wtDiff === null || (baseRef !== 'HEAD' && branchDiff === null)) {
-    return null
-  }
-  const files = new Set<string>([
-    ...splitNonEmptyLines(branchDiff),
-    ...splitNonEmptyLines(wtDiff),
-  ])
-  if (files.size === 0) {
-    for (const file of splitNonEmptyLines(
-      await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD~1...HEAD', '--']),
-    )) {
-      files.add(file)
-    }
-  }
+  const wtDiff = await gitRead(['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD', '--'])
+  if (wtDiff === null) return null
+  const files = new Set<string>(splitNonEmptyLines(wtDiff))
   return [...files]
 }
 
@@ -658,10 +634,10 @@ async function loadBaseReviewRules(target: string, source: DiffSource | undefine
   return parts.join('\n\n')
 }
 
-// Scales the finder fleet to the committed diff size; uncommitted changes are not counted.
+// Scales the finder fleet to the diff size: the uncommitted changes by default, or the range target.
 async function finderBudgetHint(target: string): Promise<string> {
   let range: string
-  if (!target) range = '@{upstream}...HEAD'
+  if (!target) range = 'HEAD'
   else if (target.length <= 256 && GIT_RANGE_RE.test(target)) range = target
   else return ''
   const { stdout, code } = await execFileNoThrow(
@@ -679,7 +655,7 @@ async function finderBudgetHint(target: string): Promise<string> {
   const budget = Math.max(2, Math.min(8, Math.ceil(lines / 150)))
   return target
     ? `This diff is about ${lines} lines. Spawn about ${budget} finder subagents (min 2, max 8); scale your investigation depth to the diff size rather than using a fixed large fleet.`
-    : `The committed diff (@{upstream}...HEAD) is about ${lines} lines. Uncommitted changes aren't counted here, so treat this as a floor: start with about ${budget} finder subagents (min 2, max 8) and scale up if Phase 0 finds additional working-tree scope.`
+    : `The uncommitted diff, untracked files not counted, is about ${lines} lines. Spawn about ${budget} finder subagents (min 2, max 8); scale your investigation depth to the diff size rather than using a fixed large fleet.`
 }
 
 // Accepts `123`, `#123`, or a GitHub pull request URL.
@@ -971,7 +947,7 @@ export function registerCodeReviewSkill(): void {
   registerBundledSkill({
     name: 'code-review',
     aliases: ['review'],
-    description: 'Review the current diff or a PR for bugs',
+    description: 'Review uncommitted changes or a PR for bugs',
     argumentHint:
       '[low|medium|high|xhigh|max] [--fix] [--comment] [--max-findings <n|all|default>] [pr# | branch | path]',
     context: 'fork',
