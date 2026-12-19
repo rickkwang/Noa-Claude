@@ -214,6 +214,26 @@ describe("personalConnectors & personalMac", () => {
     expect(prompt).toContain("## USER.md")
   })
 
+  test("memory index backfill is visible in prompts without writing the index", () => {
+    const dir = ensurePersonalWorkspace()
+    const memory = join(dir, "memory")
+    const indexPath = join(memory, "MEMORY.md")
+    writeFileSync(join(memory, "topic.md"), "---\ndescription: Durable topic\n---\nBody\n")
+    rmSync(indexPath, { force: true })
+    clearPersonalPromptCache(dir)
+
+    const first = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    const second = buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")
+    expect(first).toContain("[topic](topic.md) — Durable topic")
+    expect(second).toContain("[topic](topic.md) — Durable topic")
+    expect(existsSync(indexPath)).toBe(false)
+
+    writeFileSync(indexPath, "# Custom index\n")
+    clearPersonalPromptCache(dir)
+    expect(buildPersonalSystemPrompt(dir, "claude-sonnet-5-5")).toContain("[topic](topic.md) — Durable topic")
+    expect(readFileSync(indexPath, "utf8")).toBe("# Custom index\n")
+  })
+
   test("connectors.json is written with 0o600 permissions and activity omits message bodies", () => {
     expect(personalConnectorsAction({ action: "set-tool-action", name: "commands", access: "allow" }).status).toBe(200)
     expect(statSync(connectorsConfigPath()).mode & 0o777).toBe(0o600)

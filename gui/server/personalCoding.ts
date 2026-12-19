@@ -21,6 +21,8 @@ export interface DispatchedThread {
   lastWaitKey?: string
   originSessionId?: string
   notifySession?: boolean
+  completionPending?: boolean
+  completionFailed?: boolean
 }
 
 // Tracks Coding threads dispatched from Personal on disk so completion or approval waits still relay after restarts.
@@ -47,6 +49,8 @@ export function readDispatchedThreads(now = Date.now()): Map<string, DispatchedT
         ...(typeof item.lastWaitKey === "string" ? { lastWaitKey: item.lastWaitKey } : {}),
         ...(typeof item.originSessionId === "string" ? { originSessionId: item.originSessionId } : {}),
         ...(item.notifySession === true ? { notifySession: true } : {}),
+        ...(item.completionPending === true ? { completionPending: true } : {}),
+        ...(typeof item.completionFailed === "boolean" ? { completionFailed: item.completionFailed } : {}),
       })
     }
     return out
@@ -86,6 +90,7 @@ export function untrackDispatchedThread(sessionId: string, now = Date.now()): vo
 
 let hooksInstalled = false
 let activeCliRoot = ""
+const callbackSends = new Set<string>()
 const MAX_CALLBACK_REPLY_CHARS = 2_000
 
 export function frameCodingResultMessage(opts: {
@@ -130,27 +135,56 @@ function notifyDispatchedThread(info: RunInfo, event: "settled" | "waiting"): vo
     })
     return
   }
-  threads.delete(info.sessionId)
-  try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
-  const fullReply = lastReply(tracked.cwd, info.sessionId) ?? ""
-  const reply = fullReply.trim().split(/\n\s*\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? ""
-  const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
-  queueStatusNotice({
-    sessionId: info.sessionId,
-    title: title === "Coding thread" ? `Coding · ${tracked.project}` : title,
-    result: info.failed ? "failed" : "completed",
-    message: snippet || (info.failed ? "The run did not complete." : "The run finished."),
-  })
-  if (tracked.notifySession && tracked.originSessionId && activeCliRoot && personalBriefingSourceExists(tracked.originSessionId)) {
-    const callback = frameCodingResultMessage({
-      project: tracked.project,
-      title,
+  const needsCallback = Boolean(tracked.notifySession && tracked.originSessionId)
+  const firstSettlement = !tracked.completionPending
+  if (needsCallback && firstSettlement) {
+    tracked.completionPending = true
+    tracked.completionFailed = info.failed
+    threads.set(info.sessionId, tracked)
+    try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
+  } else if (!needsCallback) {
+    threads.delete(info.sessionId)
+    try { writeDispatchedThreads(threads) } catch (error) { console.error(`Could not save dispatched Coding thread state: ${String(error)}`) }
+  }
+  if (firstSettlement) {
+    const fullReply = lastReply(tracked.cwd, info.sessionId) ?? ""
+    const reply = fullReply.trim().split(/\n\s*\n/, 1)[0]?.replace(/\s+/g, " ").trim() ?? ""
+    const snippet = reply.length > 280 ? `${reply.slice(0, 280)}…` : reply
+    queueStatusNotice({
       sessionId: info.sessionId,
-      failed: info.failed,
-      reply: fullReply,
+      title: title === "Coding thread" ? `Coding · ${tracked.project}` : title,
+      result: info.failed ? "failed" : "completed",
+      message: snippet || (info.failed ? "The run did not complete." : "The run finished."),
     })
-    void sendToSession({ cwd: personalDir(), sessionId: tracked.originSessionId, synthetic: true }, callback, activeCliRoot)
-      .catch((error) => console.error(`Could not wake Personal chat for Coding thread ${info.sessionId}: ${String(error)}`))
+  }
+  if (!needsCallback || !activeCliRoot || !personalBriefingSourceExists(tracked.originSessionId!) || callbackSends.has(info.sessionId)) return
+  const fullReply = lastReply(tracked.cwd, info.sessionId) ?? ""
+  const callback = frameCodingResultMessage({
+    project: tracked.project,
+    title,
+    sessionId: info.sessionId,
+    failed: info.failed,
+    reply: fullReply,
+  })
+  callbackSends.add(info.sessionId)
+  void sendToSession({ cwd: personalDir(), sessionId: tracked.originSessionId!, synthetic: true }, callback, activeCliRoot)
+    .then(() => {
+      const delivered = readDispatchedThreads()
+      const current = delivered.get(info.sessionId!)
+      if (current?.completionPending && current.dispatchedAt === tracked.dispatchedAt) {
+        delivered.delete(info.sessionId!)
+        writeDispatchedThreads(delivered)
+      }
+    })
+    .catch((error) => console.error(`Could not wake Personal chat for Coding thread ${info.sessionId}: ${String(error)}`))
+    .finally(() => callbackSends.delete(info.sessionId!))
+}
+
+export function retryDispatchedCallbacks(): void {
+  for (const [sessionId, tracked] of readDispatchedThreads()) {
+    if (!tracked.completionPending) continue
+    const failed = tracked.completionFailed ?? Boolean(listSessions(tracked.cwd).find((session) => session.id === sessionId)?.error)
+    notifyDispatchedThread({ cwd: tracked.cwd, sessionId, failed, waitingKinds: [] }, "settled")
   }
 }
 
@@ -265,6 +299,7 @@ export function resolveCodingProject(defaultCwd: string, query: string): Project
 }
 
 async function listProjectThreads(projectPath: string): Promise<CodingThreadSummary[]> {
+  retryDispatchedCallbacks()
   const coordinatorId = coordinatorSession(projectPath)
   const runs = listAgentRuns()
   const worktrees = await projectWorktrees(projectPath)
@@ -452,6 +487,7 @@ async function callCodingTool(
 
 export function initPersonalCoding(cliRoot: string): void {
   activeCliRoot = cliRoot
+  retryDispatchedCallbacks()
   if (!hooksInstalled) {
     hooksInstalled = true
     const prevSettled = runHooks.settled

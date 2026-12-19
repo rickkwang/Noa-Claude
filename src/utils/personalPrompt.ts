@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { getMarketingNameForModel } from "./model/model.js"
 
@@ -70,7 +70,6 @@ function backfillPersonalMemoryIndex(indexPath: string, current: string): string
     if (!missing.length) return current
     const sep = !current || current.endsWith("\n") ? "" : "\n"
     const appended = `${sep}${missing.join("\n")}\n`
-    appendFileSync(indexPath, appended)
     return `${current}${appended}`
   } catch {
     return current
@@ -119,7 +118,6 @@ function readPersonalPromptFiles(dir: string, preservePrefix: () => boolean): Pe
     user: readPromptSnippet(join(dir, "USER.md")),
     memoryIndex: readMemoryIndexSnippet(join(dir, "memory", "MEMORY.md")),
   }
-  // Re-stat after readMemoryIndexSnippet so any index backfill is reflected in the cached revision.
   promptFilesCache.set(dir, { revision: personalPromptRevision(dir), files })
   return files
 }

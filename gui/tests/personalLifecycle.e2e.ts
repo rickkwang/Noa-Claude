@@ -14,6 +14,7 @@ const store = join(root, "gui-schedules.json")
 const save = (...tasks: any[]) => writeFileSync(store, JSON.stringify({ tasks }))
 const first = () => JSON.parse(readFileSync(store, "utf8")).tasks[0]
 const calls: Parameters<typeof sendToSession>[0][] = []
+const callBodies: string[] = []
 const providers: any[] = []
 let progress: number | undefined
 let liveWaiting: string[] = []
@@ -24,7 +25,7 @@ mock.module("../server/agents", () => ({
   scheduledProgressAt: () => progress,
   sessionMode: () => undefined, SPAWN_PERMISSION_MODES: new Set(), runHooks, listAgentRuns: () => liveWaiting.map(sessionId => ({ sessionId, waiting: true })), interruptSession: () => false,
   registerSessionToolProvider: (provider: unknown) => providers.push(provider),
-  sendToSession: async (target: Parameters<typeof sendToSession>[0]) => { calls.push(target) },
+  sendToSession: async (target: Parameters<typeof sendToSession>[0], content: string) => { calls.push(target); callBodies.push(content) },
 }))
 const now = Date.now()
 let clock = now
@@ -43,6 +44,7 @@ const settle = (state: ScheduledRunEvent["state"]) => calls.at(-1)!.scheduledRun
 const failures: string[] = []
 async function check(name: string, test: () => Promise<void>) {
   calls.length = 0
+  callBodies.length = 0
   try { await test(); console.log("PASS", name) } catch (e) { failures.push(name); console.error(name, e) }
 }
 try {
@@ -130,6 +132,17 @@ try {
     assert.equal(calls.length, 1)
     settle("succeeded")
     assert.equal(first().enabled, false)
+  })
+  await check("cancelling a one-time run consumes and disables the task", async () => {
+    const task = { ...base, id: "cancel-once", frequency: { kind: "once", at: new Date(now - 60_000).toISOString() }, runs: [] }
+    save(task)
+    await advance()
+    assert.equal(calls.length, 1)
+    settle("cancelled")
+    assert.equal(first().enabled, false)
+    assert.equal(listSchedules()[0]!.nextRunAt, undefined)
+    await advance()
+    assert.equal(calls.length, 1)
   })
   await check("legacy skipped once recovers without changing a replacement schedule", async () => {
     save({ ...base, id: "legacy", frequency: { kind: "once", at: new Date(now - 60_000).toISOString() }, lastFiredAt: now,
@@ -382,6 +395,10 @@ try {
     writeFileSync(transcriptPath(cwd, parent), "")
     coding.initPersonalCoding(root)
     runHooks.settled({ sessionId: child, cwd, waitingKinds: [], failed: false })
+    await Bun.sleep(0)
+    assert.equal(coding.readDispatchedThreads().has(child), false)
+    coding.retryDispatchedCallbacks()
+    assert.equal(calls.length, 1)
     assert.equal(calls.at(-1)?.sessionId, parent)
     assert.equal(calls.at(-1)?.synthetic, true)
     const callback = coding.frameCodingResultMessage({ project: "fixture", title: "result", sessionId: child, failed: false, reply: "fixture child" })
@@ -389,6 +406,30 @@ try {
     writeFileSync(file, [callback, "fixture human"].map(content => JSON.stringify({ type: "user", message: { content } })).join("\n"))
     const hits = await pa.scanTranscriptForMatches(file, { sessionId: parent, title: "", query: "fixture" })
     assert.deepEqual(hits.map(hit => hit.snippet), ["fixture human"])
+
+    // Deferred retry preserves failed status even without a turn-results error file.
+    const failedChild = crypto.randomUUID(), missingParent = crypto.randomUUID()
+    coding.trackDispatchedThread(failedChild, { cwd, project: "fixture", originSessionId: missingParent, notifySession: true })
+    runHooks.settled({ sessionId: failedChild, cwd, waitingKinds: [], failed: true })
+    assert.equal(coding.readDispatchedThreads().get(failedChild)?.completionPending, true)
+    assert.equal(coding.readDispatchedThreads().get(failedChild)?.completionFailed, true)
+    writeFileSync(transcriptPath(cwd, missingParent), "")
+    coding.retryDispatchedCallbacks()
+    await Bun.sleep(0)
+    assert.equal(coding.readDispatchedThreads().has(failedChild), false)
+    assert.match(callBodies.at(-1) ?? "", /status="failed"/)
+
+    // A follow-up tracked while an earlier callback is in flight is not wiped when that callback resolves.
+    const raceChild = crypto.randomUUID()
+    coding.trackDispatchedThread(raceChild, { cwd, project: "fixture", originSessionId: parent, notifySession: true })
+    runHooks.settled({ sessionId: raceChild, cwd, waitingKinds: [], failed: false })
+    clock += 1
+    coding.trackDispatchedThread(raceChild, { cwd, project: "fixture" })
+    await Bun.sleep(0)
+    const afterRace = coding.readDispatchedThreads().get(raceChild)
+    assert.ok(afterRace)
+    assert.equal(afterRace.completionPending, undefined)
+    coding.untrackDispatchedThread(raceChild)
   })
   await check("stalled run alerts once, resumes and never times out an approval", async () => {
     const run = { ...held(), startedAt: clock, trigger: "schedule" }

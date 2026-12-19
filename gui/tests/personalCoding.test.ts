@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { addProject } from "../server/projects"
-import { frameDispatchedMessage, listCodingProjects, readDispatchedThreads, resolveCodingProject, trackDispatchedThread, untrackDispatchedThread } from "../server/personalCoding"
+import { frameDispatchedMessage, initPersonalCoding, listCodingProjects, readDispatchedThreads, resolveCodingProject, retryDispatchedCallbacks, trackDispatchedThread, untrackDispatchedThread } from "../server/personalCoding"
+import { runHooks } from "../server/agents"
 
 describe("personalCoding", () => {
   let prevConfigDir: string | undefined
@@ -75,5 +76,21 @@ describe("personalCoding", () => {
 
     untrackDispatchedThread("sess-live", now)
     expect(readDispatchedThreads(now).size).toBe(0)
+  })
+
+  test("completion tracking stays pending when the origin chat cannot be woken", () => {
+    const originSessionId = crypto.randomUUID()
+    trackDispatchedThread("sess-pending", {
+      project: "alpha",
+      cwd: repoA,
+      originSessionId,
+      notifySession: true,
+    })
+    initPersonalCoding(repoA)
+    runHooks.settled?.({ cwd: repoA, sessionId: "sess-pending", failed: false, waitingKinds: [] })
+    expect(readDispatchedThreads().get("sess-pending")?.completionPending).toBe(true)
+    retryDispatchedCallbacks()
+    expect(readDispatchedThreads().get("sess-pending")?.completionPending).toBe(true)
+    untrackDispatchedThread("sess-pending")
   })
 })

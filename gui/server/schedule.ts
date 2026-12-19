@@ -126,7 +126,7 @@ const MAX_ONCE_ATTEMPTS = 2
 
 function settleOnceTask(task: ScheduleTask, runs: StoredRun[] | undefined, state: StoredRun["state"], trigger: StoredRun["trigger"]): Partial<ScheduleTask> {
   if (trigger === "manual" || task.frequency.kind !== "once") return {}
-  if (state === "succeeded") return { enabled: false }
+  if (state === "succeeded" || state === "cancelled") return { enabled: false }
   if (state === "failed" || state === "interrupted") {
     const attempts = (runs ?? []).filter((r) => r.trigger !== "manual" && r.startedAt >= task.createdAt && (r.state === "failed" || r.state === "interrupted")).length
     return attempts < MAX_ONCE_ATTEMPTS ? { lastFiredAt: undefined, enabled: true } : { enabled: false }
