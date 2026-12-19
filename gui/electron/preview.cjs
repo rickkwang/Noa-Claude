@@ -34,12 +34,12 @@ async function resolvesToPrivate(raw) {
   if (cached && cached.expiresAt > now) return cached.private
   try {
     const records = await lookup(hostname, { all: true, verbatim: true })
-    const isPriv = records.some((r) => privateHost(r.address))
+    const isPriv = records.length === 0 || records.some((r) => privateHost(r.address))
     if (dnsPrivateCache.size > 500) dnsPrivateCache.clear()
     dnsPrivateCache.set(hostname, { private: isPriv, expiresAt: now + DNS_CACHE_TTL_MS })
     return isPriv
   } catch {
-    return false
+    return true
   }
 }
 
@@ -132,7 +132,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
         if (!owner || isPrivate(owner.url)) return respond({ cancel: false })
         if (intoPrivate(owner.url, details.url)) return respond({ cancel: true })
         if (!details.url.startsWith('http://') && !details.url.startsWith('https://')) return respond({ cancel: false })
-        void resolvesToPrivate(details.url).then(priv => respond({ cancel: priv }), () => respond({ cancel: false }))
+        void resolvesToPrivate(details.url).then(priv => respond({ cancel: priv }), () => respond({ cancel: true }))
       })
       partitions.set(cwd, partition)
     }
