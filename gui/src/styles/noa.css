@@ -1501,6 +1501,24 @@ html[data-translucent-sidebar="enabled"] *::after {
 }
 /* The panel pads 4px; the list reaches its edge so the scrollbar sits flush, and restores that inset for rows. */
 .noa-model-picker-list { max-height: 316px; overflow-y: auto; margin: 0 -4px; padding: 0 4px 4px; }
+.noa-model-picker-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 5px 10px 5px 6px;
+  border-radius: var(--menu-item-radius);
+  color: var(--sidebar-text-muted);
+  font-size: var(--text-caption);
+  line-height: 16px;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.noa-model-picker-back:hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+}
 .noa-model-picker-option {
   display: flex;
   flex-direction: column;
@@ -4950,7 +4968,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   margin-inline: calc(0px - var(--compact-menu-inset));
 }
 :root:not([data-appearance-preset="system7"]) :is(
-  .noa-approval-item, .noa-model-picker-option, .noa-context-menu:not(.noa-popup-menu) [role="menuitem"],
+  .noa-approval-item, .noa-model-picker-back, .noa-model-picker-option, .noa-context-menu:not(.noa-popup-menu) [role="menuitem"],
   .noa-customize-menu > [role="menuitem"], .noa-permission-options > [role="menuitem"]
 ) {
   border-radius: var(--compact-menu-item-radius);
@@ -4973,7 +4991,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 :root:not([data-appearance-preset="system7"]) :is(
   .noa-slash-option.is-selected,
   :is(.noa-customize-menu, .noa-permission-options) > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible),
-  .noa-floating-panel .noa-model-picker-option:not(:disabled):hover,
+  .noa-floating-panel :is(.noa-model-picker-back, .noa-model-picker-option):not(:disabled):hover,
   .noa-approval-menu .noa-approval-item:not(:disabled, .is-danger):is([aria-pressed="true"], :hover, :focus-visible),
   .noa-context-menu .noa-context-menu-entry > :is(button, [role="menuitem"]):not(:disabled, [data-danger]):is(:hover, :focus-visible, [aria-expanded="true"]),
   [data-footer-popover="project"] [aria-pressed]:is([aria-pressed="true"], :hover)

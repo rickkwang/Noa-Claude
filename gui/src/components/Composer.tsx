@@ -10,7 +10,7 @@ import { ComposerCaret } from "./ComposerCaret"
 import { ComposerMascots } from "./ComposerMascots"
 import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
-import { Check, ChevronRight, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
+import { Check, ChevronLeft, ChevronRight, Edit2, FileText, Folder, List, Photo, Queue, RotateCcw, SlidersHorizontal, Steer, Terminal, X } from "../lib/icons"
 import { ContextUsageCard } from "./ContextUsageCard"
 import { PlanUsageRows, UsageBar, compactTokens, contextSummary, hasPlanUsage, usageColor } from "./CommandCard"
 import { Lightbox } from "./Lightbox"
@@ -1776,6 +1776,15 @@ function Picker({
   const [showingModels, setShowingModels] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  const hasHeader = Boolean(header)
+  const backToHeader = (restoreFocus: boolean) => {
+    setShowingModels(false)
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        ref.current?.querySelector<HTMLButtonElement>(".noa-model-picker-view")?.focus()
+      })
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -1786,6 +1795,10 @@ function Picker({
       if (e.key !== "Escape") return
       e.preventDefault()
       e.stopPropagation()
+      if (hasHeader && showingModels) {
+        backToHeader(true)
+        return
+      }
       if (footerControl && ref.current?.contains(document.activeElement)) trigger.current?.focus()
       setOpen(false)
     }
@@ -1795,14 +1808,26 @@ function Picker({
       document.removeEventListener("mousedown", onDown)
       document.removeEventListener("keydown", onKey)
     }
-  }, [open, footerControl])
+  }, [open, footerControl, hasHeader, showingModels])
 
   const list = (
     <div className={modelPicker ? "noa-model-picker-list" : menuTitle ? "noa-approval-list" : undefined}>
-            {items.map((item) => (
+      {items.map((item, index) => (
       <div key={item.key}>
         {item.heading && (
-          <div className="px-2.5 pb-1 pt-2 text-caption text-[var(--sidebar-text-muted)]">{item.heading}</div>
+          hasHeader && index === 0 ? (
+            <button
+              type="button"
+              onClick={(e) => backToHeader(e.detail === 0)}
+              aria-label="Back to reasoning effort"
+              className="noa-model-picker-back"
+            >
+              <ChevronLeft size="xs" aria-hidden="true" />
+              <span>{item.heading}</span>
+            </button>
+          ) : (
+            <div className="px-2.5 pb-1 pt-2 text-caption text-[var(--sidebar-text-muted)]">{item.heading}</div>
+          )
         )}
         <button
           type="button"
