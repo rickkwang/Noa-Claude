@@ -22,6 +22,7 @@ import type {
 import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import type { Stream } from '@anthropic-ai/sdk/streaming.mjs'
 import { isOfficialGeminiChatEndpoint } from './openaiCompatibleHelpers.js'
+import { hasExhaustedQuota, MALFORMED_RESPONSE_MESSAGE } from './errorUtils.js'
 import { randomUUID } from 'crypto'
 import {
   getAPIProvider,
@@ -215,6 +216,7 @@ import {
 import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
+  EMPTY_RESPONSE_MESSAGE,
   getAssistantMessageFromError,
   getErrorMessageIfRefusal,
 } from './errors.js'
@@ -908,7 +910,7 @@ export async function* executeNonStreamingRequest(
 
       try {
         // biome-ignore lint/plugin: non-streaming API call
-        return await anthropic.beta.messages.create(
+        const response = await anthropic.beta.messages.create(
           {
             ...adjustedParams,
             model: normalizeModelStringForAPI(adjustedParams.model),
@@ -918,7 +920,22 @@ export async function* executeNonStreamingRequest(
             timeout: fallbackTimeoutMs,
           },
         )
+        if (
+          !Array.isArray(response?.content) ||
+          (!response.content.length && !response.stop_reason) ||
+          response.content.some(block =>
+            typeof block?.type !== 'string' ||
+            (block.type === 'text' && typeof block.text !== 'string') ||
+            (block.type === 'connector_text' && typeof block.connector_text !== 'string'),
+          )
+        ) {
+          throw new Error(MALFORMED_RESPONSE_MESSAGE)
+        }
+        return response
       } catch (err) {
+        if (err instanceof SyntaxError || (err instanceof Error && err.message === 'Failed to parse JSON')) {
+          throw new Error(MALFORMED_RESPONSE_MESSAGE)
+        }
         // User aborts are not errors — re-throw immediately without logging
         if (err instanceof APIUserAbortError) throw err
 
@@ -2373,6 +2390,8 @@ async function* queryModelAttempt(
         }
       }
 
+      if (hasExhaustedQuota(streamingError)) throw streamingError
+
       // When the flag is enabled, skip the non-streaming fallback and let the
       // error propagate to withRetry. The mid-stream fallback causes double tool
       // execution when streaming tool execution is active: the partial stream
@@ -2481,8 +2500,7 @@ async function* queryModelAttempt(
           { level: 'error' },
         )
         yield createAssistantAPIErrorMessage({
-          content:
-            'Noa Claude finished thinking but produced no response. Please retry your request.',
+          content: EMPTY_RESPONSE_MESSAGE,
           error: 'empty_response',
         })
       }
@@ -2575,8 +2593,7 @@ async function* queryModelAttempt(
             { level: 'error' },
           )
           yield createAssistantAPIErrorMessage({
-            content:
-              'Noa Claude finished thinking but produced no response. Please retry your request.',
+            content: EMPTY_RESPONSE_MESSAGE,
             error: 'empty_response',
           })
         }

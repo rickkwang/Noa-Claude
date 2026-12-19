@@ -40,7 +40,12 @@ import { disableKeepAlive } from '../../utils/proxy.js'
 import { sleep } from '../../utils/sleep.js'
 import type { ThinkingConfig } from '../../utils/thinking.js'
 import { REPEATED_529_ERROR_MESSAGE } from './errors.js'
-import { extractConnectionErrorDetails } from './errorUtils.js'
+import {
+  extractConnectionErrorDetails,
+  formatAPIError,
+  hasExhaustedQuota,
+  OVERAGE_DISABLED_REASON_HEADER,
+} from './errorUtils.js'
 
 const abortError = () => new APIUserAbortError()
 
@@ -248,7 +253,7 @@ export async function* withRetry<T>(
     } catch (error) {
       lastError = error
       logForDebugging(
-        `API error (attempt ${attempt}/${maxRetries + 1}): ${error instanceof APIError ? `${error.status} ${error.message}` : errorMessage(error)}`,
+        `API error (attempt ${attempt}/${maxRetries + 1}): ${error instanceof APIError ? formatAPIError(error) : errorMessage(error)}`,
         { level: 'error' },
       )
 
@@ -261,6 +266,26 @@ export async function* withRetry<T>(
       ) {
         client = null
         continue
+      }
+
+      // Fast-mode overage rejections still fall back to standard speed once;
+      // on the standard-speed attempt `wasFastModeActive` is false.
+      const isFastModeOverageFallback =
+        wasFastModeActive &&
+        !isPersistentRetryEnabled() &&
+        error instanceof APIError &&
+        error.status === 429 &&
+        error.headers?.get?.(OVERAGE_DISABLED_REASON_HEADER) != null
+
+      // These vetoes also apply before fast-mode and model fallback.
+      if (error instanceof APIError && (
+        (isTransientCapacityError(error) && error.headers?.get?.('x-should-retry') === 'false') ||
+        (error.status === 429 && !isFastModeOverageFallback && (
+          error.headers?.get?.(OVERAGE_DISABLED_REASON_HEADER) === 'org_level_disabled_until' ||
+          hasExhaustedQuota(error)
+        ))
+      )) {
+        throw new CannotRetryError(error, retryContext)
       }
 
       // Fast mode fallback: on 429/529, either wait and retry (short delays)
@@ -278,7 +303,7 @@ export async function* withRetry<T>(
         // If the 429 is specifically because extra usage (overage) is not
         // available, permanently disable fast mode with a specific message.
         const overageReason = error.headers?.get(
-          'anthropic-ratelimit-unified-overage-disabled-reason',
+          OVERAGE_DISABLED_REASON_HEADER,
         )
         if (overageReason !== null && overageReason !== undefined) {
           handleFastModeOverageRejection(overageReason)
@@ -724,8 +749,6 @@ function handleGcpCredentialError(error: unknown): boolean {
   return false
 }
 
-const OVERAGE_DISABLED_REASON_HEADER =
-  'anthropic-ratelimit-unified-overage-disabled-reason'
 const ORG_OVERAGE_DISABLED_REASONS = new Set([
   'org_spend_cap_reached',
 ])
@@ -774,25 +797,11 @@ function isPlainRateLimitError(error: APIError): boolean {
 }
 
 function shouldRetry(error: APIError): boolean {
-
-  if (
-    error.status === 429 &&
-    (error.error?.error?.details?.error_code === 'credits_required' ||
-      error.message?.toLowerCase().includes('usage credits are required') ||
-      error.message?.toLowerCase().includes('extra usage is required'))
-  ) {
-    const reason = error.headers?.get?.(OVERAGE_DISABLED_REASON_HEADER)
-    if (reason !== 'fetch_error' && reason !== 'org_level_disabled_until') {
-      return false
-    }
-  }
-
   if (isSpendCapOrCreditsError(error)) {
     return false
   }
 
-  // Persistent mode: 429/529 always retryable, bypass subscriber gates and
-  // x-should-retry header.
+  // Explicit capacity vetoes were checked before fast-mode and model fallback.
   if (isPersistentRetryEnabled() && isTransientCapacityError(error)) {
     return true
   }

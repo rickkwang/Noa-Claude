@@ -104,7 +104,7 @@ import {
 import {
   getPromptTooLongTokenGap,
   parsePromptTooLongTokenCounts,
-  PROMPT_TOO_LONG_ERROR_MESSAGE,
+  isRequestOverflowText,
   startsWithApiErrorPrefix,
 } from '../api/errors.js'
 import { notifyCompaction } from '../api/promptCacheBreakDetection.js'
@@ -552,7 +552,7 @@ export async function summarizeOpeningRoundForPTLRetry({
   const text = getAssistantMessageText(response)?.trim()
   if (
     !text ||
-    text.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE) ||
+    isRequestOverflowText(text) ||
     startsWithApiErrorPrefix(text)
   ) {
     logForDebugging(
@@ -936,7 +936,7 @@ export async function compactConversation(
         cacheSafeParams: retryCacheSafeParams,
       })
       summary = getAssistantMessageText(summaryResponse)
-      if (!summary?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)) {
+      if (!isRequestOverflowText(summary)) {
         // A reply without the requested <summary> envelope is asked for again
         // once, with instructions scoped to this reply only; plain text is not
         // a usable summary. Mirrors upstream's summary-block check.
@@ -1375,7 +1375,7 @@ export async function partialCompactConversation(
           cacheSafeParams: retryCacheSafeParams,
         })
         summary = getAssistantMessageText(summaryResponse)
-        if (!summary?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)) {
+        if (!isRequestOverflowText(summary)) {
           if (
             summary &&
             !startsWithApiErrorPrefix(summary) &&
@@ -1795,7 +1795,7 @@ export async function streamCompactSummary({
       // messages. Without this check, an aborted compact "succeeds" with
       // "Request was aborted." as the summary — the text doesn't start with
       // "API Error" so the caller's startsWithApiErrorPrefix guard misses it.
-      if (assistantMsg && !assistantMsg.isApiErrorMessage && assistantText?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)) {
+      if (assistantMsg && !assistantMsg.isApiErrorMessage && isRequestOverflowText(assistantText)) {
         return assistantMsg
       }
       if (assistantMsg && assistantText && !assistantMsg.isApiErrorMessage) {

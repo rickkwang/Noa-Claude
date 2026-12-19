@@ -3,6 +3,7 @@
 // max_output_tokens, temperature, top_p, metadata and previous_response_id,
 // and requires store:false + stream:true, so none of those are sent.
 import { createHash } from 'crypto'
+import { MALFORMED_RESPONSE_MESSAGE, providerErrorFields } from './errorUtils.js'
 
 // Reasoning items are replayed verbatim on later turns so the model keeps its
 // chain of thought across tool calls. They ride in the thinking block's
@@ -349,9 +350,10 @@ export async function* responsesStreamToAnthropic(
         case 'response.failed':
         case 'error': {
           const error = event.response?.error ?? event.error ?? event
-          throw new Error(
-            `OpenAI Responses error${error?.code ? ` (${error.code})` : ''}: ${error?.message ?? 'request failed'}`,
-          )
+          const fields = providerErrorFields(error)
+          throw Object.assign(new Error(
+            `OpenAI Responses error${fields.code ? ` (${fields.code})` : ''}: ${error?.message ?? 'request failed'}`,
+          ), { error: fields })
         }
       }
     }
@@ -408,6 +410,7 @@ export async function collectAnthropicMessage(
     }
   }
   if (!message?.stop_reason) {
+    if (!content.length) throw new Error(MALFORMED_RESPONSE_MESSAGE)
     throw new Error('OpenAI Responses stream ended before completion')
   }
   return { ...message, content: content.filter(Boolean) }

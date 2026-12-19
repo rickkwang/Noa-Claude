@@ -46,6 +46,7 @@ import type {
 import { logError } from './utils/log.js'
 import { NullBytePathError } from './utils/path.js'
 import {
+  EMPTY_RESPONSE_MESSAGE,
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   isPromptTooLongMessage,
 } from './services/api/errors.js'
@@ -1945,8 +1946,7 @@ async function* queryLoop(
           continue
         }
         yield createAssistantAPIErrorMessage({
-          content:
-            'Noa Claude finished thinking but produced no response. Please retry your request.',
+          content: EMPTY_RESPONSE_MESSAGE,
           error: 'empty_response',
         })
         return { reason: 'completed', failure: 'transient' }

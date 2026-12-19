@@ -56,7 +56,7 @@ import {
   getRateLimitErrorMessage,
   type OverageDisabledReason,
 } from '../claudeAiLimits.js'
-import { extractConnectionErrorDetails, formatAPIError } from './errorUtils.js'
+import { extractConnectionErrorDetails, formatAPIError, hasExhaustedQuota } from './errorUtils.js'
 
 export const API_ERROR_MESSAGE_PREFIX = 'API Error'
 
@@ -67,6 +67,12 @@ export function startsWithApiErrorPrefix(text: string): boolean {
   )
 }
 export const PROMPT_TOO_LONG_ERROR_MESSAGE = 'Prompt is too long'
+export const BODY_TOO_LARGE_MESSAGE = 'Request body too large (413). Reduce the request size or compact the conversation.'
+
+// Both limits can be relieved by compaction, but only one is a token limit.
+export function isRequestOverflowText(text: string | null | undefined): boolean {
+  return text === BODY_TOO_LARGE_MESSAGE || !!text?.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE)
+}
 
 export function isPromptTooLongMessage(msg: AssistantMessage): boolean {
   if (!msg.isApiErrorMessage) {
@@ -77,9 +83,7 @@ export function isPromptTooLongMessage(msg: AssistantMessage): boolean {
     return false
   }
   return content.some(
-    block =>
-      block.type === 'text' &&
-      block.text.startsWith(PROMPT_TOO_LONG_ERROR_MESSAGE),
+    block => block.type === 'text' && isRequestOverflowText(block.text),
   )
 }
 
@@ -250,7 +254,8 @@ export const CCR_AUTH_ERROR_MESSAGE =
 export const REPEATED_529_ERROR_MESSAGE = 'Repeated 529 Overloaded errors'
 export const CUSTOM_OFF_SWITCH_MESSAGE =
   'Opus is experiencing high load, please use /model to switch to Sonnet'
-export const API_TIMEOUT_ERROR_MESSAGE = 'Request timed out'
+export const API_TIMEOUT_ERROR_MESSAGE = 'Request timed out. Check your connection and proxy or gateway timeout settings.'
+export const EMPTY_RESPONSE_MESSAGE = 'The API returned no visible response. Please retry your request.'
 export function getPdfTooLargeErrorMessage(): string {
   const limits = `max ${API_PDF_MAX_PAGES} pages, ${formatFileSize(PDF_TARGET_RAW_SIZE)}`
   return getIsNonInteractiveSession()
@@ -307,7 +312,7 @@ export const OAUTH_ORG_NOT_ALLOWED_ERROR_MESSAGE =
 
 export function getTokenRevokedErrorMessage(): string {
   return getIsNonInteractiveSession()
-    ? 'Your account does not have access to Claude. Please login again or contact your administrator.'
+    ? 'OAuth token revoked. Sign in again with your provider.'
     : TOKEN_REVOKED_ERROR_MESSAGE
 }
 
@@ -484,6 +489,16 @@ function isLongContextCreditsError(message: string | undefined): boolean {
   )
 }
 
+function isForbiddenAuthError(error: APIError): boolean {
+  const body = error.error?.error ?? error.error
+  return (
+    [body?.type, body?.code, body?.details?.error_code].some(value =>
+      ['authentication_error', 'invalid_api_key', 'invalid_token', 'expired_token', 'token_expired'].includes(value),
+    ) ||
+    /unauthorized|invalid[ _-]api[ _-]key|invalid[ _-]token|expired[ _-]token|token (?:has )?expired|OAuth token has been revoked|OAuth authentication is currently not allowed|x-api-key/i.test(error.message)
+  )
+}
+
 export function getAssistantMessageFromError(
   error: unknown,
   model: string,
@@ -501,11 +516,12 @@ export function getAssistantMessageFromError(
     if (error.status === 403 && message.error === 'rate_limit') category = 'rate_limit'
     else if (error.status === 402 || error.message.includes('Your credit balance is too low') || isLongContextCreditsError(error.message)) category = 'credit'
     else if (isContextOverflowError(error) || isBareInputTooLongError(error) || error.status === 413) category = 'context'
-    else if (error.status === 401 || error.status === 403) category = 'auth'
+    else if (error.status === 401 || (error.status === 403 && (isForbiddenAuthError(error) || isCCRMode()))) category = 'auth'
     else if (error.status === 404 || error.message.toLowerCase().includes('invalid model name')) category = 'model'
     else if (error.status === 429) category = 'rate_limit'
     else if (error.status !== undefined && error.status >= 500) category = 'transient'
   }
+  if (category === 'other' && hasExhaustedQuota(error)) category = 'rate_limit'
   return { ...message, apiFailureCategory: category }
 }
 
@@ -803,7 +819,7 @@ function mapAssistantMessageFromError(
     }
     const mediaAloneOverLimit = mediaBytes >= mediaLimit
     return createAssistantAPIErrorMessage({
-      content: mediaAloneOverLimit ? getRequestTooLargeErrorMessage(null) : PROMPT_TOO_LONG_ERROR_MESSAGE,
+      content: mediaAloneOverLimit ? getRequestTooLargeErrorMessage(null) : BODY_TOO_LARGE_MESSAGE,
       error: 'invalid_request',
       errorDetails: mediaAloneOverLimit ? `${REQUEST_TOO_LARGE_DETAILS_PREFIX}${error.message}` : error.message,
     })
@@ -967,7 +983,7 @@ function mapAssistantMessageFromError(
     if (!isDirectFirstParty()) {
       return createAssistantAPIErrorMessage({
         error: 'invalid_request',
-        content: `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${error.message}`,
+        content: `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}`,
       })
     }
 
@@ -1012,9 +1028,16 @@ function mapAssistantMessageFromError(
     })
   }
 
-  // Generic handler for other 401/403 authentication errors
-  if (error instanceof APIError && error.status === 403 && error.message.includes("You've reached your weekly (7-day) usage limit")) {
-    return createAssistantAPIErrorMessage({ error: 'rate_limit', content: `Usage limit reached. ${API_ERROR_MESSAGE_PREFIX}: ${error.message}` })
+  if (error instanceof APIError && error.status === 403) {
+    if (error.message.includes("You've reached your weekly (7-day) usage limit")) {
+      return createAssistantAPIErrorMessage({ error: 'rate_limit', content: `Usage limit reached. ${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}` })
+    }
+    if (!isCCRMode() && !isForbiddenAuthError(error)) {
+      return createAssistantAPIErrorMessage({
+        error: 'invalid_request',
+        content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)} · Access denied. Check model permissions and organization policy.`,
+      })
+    }
   }
   if (
     error instanceof APIError &&
@@ -1037,8 +1060,8 @@ function mapAssistantMessageFromError(
       error: thirdParty ? 'invalid_request' : 'authentication_failed',
       content:
         getIsNonInteractiveSession() || thirdParty || isBareMode()
-          ? `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${error.message}`
-          : `Please run /login · ${API_ERROR_MESSAGE_PREFIX}: ${error.message}`,
+          ? `Failed to authenticate. ${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}`
+          : `Please run /login · ${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}`,
     })
   }
 
@@ -1075,8 +1098,21 @@ function mapAssistantMessageFromError(
 
   // Connection errors (non-timeout) — use formatAPIError for detailed messages
   if (error instanceof APIConnectionError) {
+    const code = extractConnectionErrorDetails(error)?.code
+    const hint = code === 'ECONNREFUSED' || code === 'ConnectionRefused'
+      ? ' · Connection refused. Check the API endpoint, proxy and firewall settings.'
+      : code === 'ECONNRESET'
+        ? ' · Connection dropped. Check the network and any proxy or gateway.'
+        : ''
     return createAssistantAPIErrorMessage({
-      content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}`,
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}${hint}`,
+      error: 'unknown',
+    })
+  }
+
+  if (error instanceof APIError && error.status >= 500) {
+    return createAssistantAPIErrorMessage({
+      content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)} · Server error. If it persists, check the provider or gateway.`,
       error: 'unknown',
     })
   }
@@ -1342,11 +1378,11 @@ export function classifyAPIError(error: unknown): string {
     return 'oauth_org_not_allowed'
   }
 
-  // Generic auth errors
-  if (
-    error instanceof APIError &&
-    (error.status === 401 || error.status === 403)
-  ) {
+  if (error instanceof APIError && error.status === 403) {
+    if (error.message.includes("You've reached your weekly (7-day) usage limit")) return 'rate_limit'
+    if (!isForbiddenAuthError(error) && !isCCRMode()) return 'permission_error'
+  }
+  if (error instanceof APIError && (error.status === 401 || error.status === 403)) {
     return 'auth_error'
   }
 

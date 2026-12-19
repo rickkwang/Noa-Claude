@@ -19,6 +19,7 @@ import {
   type GeminiToolThoughtSignature,
   resolveMaxTokensParam,
 } from './openaiCompatibleHelpers.js';
+import { MALFORMED_RESPONSE_MESSAGE, providerErrorFields } from './errorUtils.js'
 import {
   buildResponsesBody,
   collectAnthropicMessage,
@@ -81,7 +82,7 @@ type OpenAIStreamChunk = {
     prompt_tokens_details?: { cached_tokens?: number }
   }
   // Providers that signal failure inside a 200 SSE stream.
-  error?: { message?: string }
+  error?: { message?: string; type?: string; code?: string; details?: { error_code?: string } }
 }
 
 type AnthropicLikeMessage = {
@@ -576,10 +577,11 @@ async function* openaiStreamToAnthropic(
       // Some providers report failures as a 200 stream with an error object
       // mid-stream. Surface it so the caller's non-streaming fallback can
       // retry instead of silently ending the turn empty.
-      if (!chunk.choices && chunk.error) {
-        throw new Error(
-          `OpenAI-compatible stream error: ${chunk.error.message ?? JSON.stringify(chunk.error)}`,
-        )
+      if (!chunk.choices?.length && chunk.error) {
+        const fields = providerErrorFields(chunk.error)
+        throw Object.assign(new Error(
+          `OpenAI-compatible stream error: ${chunk.error.message ?? fields.code ?? fields.type}`,
+        ), { error: fields })
       }
 
       const chunkUsage = convertChunkUsage(chunk.usage)
@@ -924,6 +926,7 @@ class OpenAIShimMessages {
       }
 
       const data = await response.json()
+      if (!data?.choices?.[0]?.message) throw new Error(MALFORMED_RESPONSE_MESSAGE)
       return this._convertNonStreamingResponse(data, params.model)
     })().catch(error => {
       // As the SDK's makeRequest: an aborted caller gets APIUserAbortError,
@@ -1141,8 +1144,10 @@ class OpenAIShimMessages {
       // when the body is well-formed JSON; otherwise show just the
       // classification.
       let structuredMessage: string | undefined
+      let fields = providerErrorFields(null)
       try {
         const parsed = JSON.parse(errorBody)
+        fields = providerErrorFields(parsed?.error ?? parsed)
         const candidate =
           (typeof parsed?.error?.message === 'string' && parsed.error.message) ||
           (typeof parsed?.message === 'string' && parsed.message) ||
@@ -1160,7 +1165,7 @@ class OpenAIShimMessages {
       // and losing those fields.
       throw new APIError(
         response.status,
-        { error: { type: 'api_error', message } },
+        { error: { ...fields, message } },
         message,
         // eslint-disable-next-line eslint-plugin-n/no-unsupported-features/node-builtins
         new globalThis.Headers(response.headers),

@@ -1,6 +1,49 @@
 // @ts-nocheck
 import type { APIError } from '@anthropic-ai/sdk'
 
+export const MALFORMED_RESPONSE_MESSAGE =
+  'Empty or malformed API response (HTTP 200). Check the API endpoint and whether a proxy or gateway intercepted the request.'
+
+export const OVERAGE_DISABLED_REASON_HEADER =
+  'anthropic-ratelimit-unified-overage-disabled-reason'
+
+const EXHAUSTED_QUOTA_CODES = new Set([
+  'exceeded_current_quota_error',
+  'insufficient_quota',
+  'subscription_sharing_usage_limit_exceeded',
+  'billing_hard_limit_reached',
+])
+
+type ProviderError = { type?: unknown; code?: unknown; details?: { error_code?: unknown } }
+
+export function hasExhaustedQuota(error: unknown): boolean {
+  const failure = error as {
+    error?: ProviderError & { error?: ProviderError }
+    status?: number
+    headers?: Headers
+    message?: string
+  } | null
+  const body = failure?.error?.error ?? failure?.error
+  if (!body && failure?.status !== 429) return false
+  const codes = [body?.type, body?.code, body?.details?.error_code]
+  if (codes.some(code => typeof code === 'string' && EXHAUSTED_QUOTA_CODES.has(code))) return true
+  if (failure?.headers?.get?.(OVERAGE_DISABLED_REASON_HEADER) === 'fetch_error') return false
+  return codes.includes('credits_required') ||
+    (failure?.status === 429 && /usage credits are required|extra usage is required/i.test(failure.message ?? ''))
+}
+
+// Do not retain arbitrary provider fields in logged errors.
+export function providerErrorFields(body: ProviderError | null | undefined) {
+  const identifier = (value: unknown) =>
+    typeof value === 'string' && /^[\w.-]{1,100}$/.test(value) ? value : undefined
+  const detail = identifier(body?.details?.error_code)
+  return {
+    type: identifier(body?.type) ?? 'api_error',
+    code: identifier(body?.code),
+    ...(detail && { details: { error_code: detail } }),
+  }
+}
+
 // SSL/TLS error codes from OpenSSL (used by both Node.js and Bun)
 // See: https://www.openssl.org/docs/man3.1/man3/X509_STORE_CTX_get_error.html
 const SSL_ERROR_CODES = new Set([
@@ -106,7 +149,7 @@ export function getSSLErrorHint(error: unknown): string | null {
  * Returns the original message unchanged if no HTML is found.
  */
 function sanitizeMessageHTML(message: string): string {
-  if (message.includes('<!DOCTYPE html') || message.includes('<html')) {
+  if (/<(?:!doctype\s+html|html)\b/i.test(message)) {
     const titleMatch = message.match(/<title>([^<]+)<\/title>/)
     if (titleMatch && titleMatch[1]) {
       return titleMatch[1].trim()
@@ -273,8 +316,5 @@ export function formatAPIError(error: APIError): string {
   if (nestedMessage) return `${error.status} ${nestedMessage}`
 
   const sanitizedMessage = sanitizeAPIError(error)
-  // Use sanitized message if it's different from the original (i.e., HTML was sanitized)
-  return sanitizedMessage !== error.message && sanitizedMessage.length > 0
-    ? sanitizedMessage
-    : error.message
+  return sanitizedMessage || `HTTP ${error.status ?? 'error'}: unexpected HTML from the API or gateway`
 }

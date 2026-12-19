@@ -20,8 +20,30 @@ const model = 'claude-sonnet-4-6';
 // A 200k-window model, so a gateway naming a 1M model in its responses offers a "larger window".
 const modelFor = scenario => option('--model') || (scenario === 'gateway-model-name' ? 'claude-haiku-4-5' : scenario === 'preserved-thinking' || scenario === 'mode-bypass-opus55' ? 'claude-opus-5-5' : scenario === 'opus-1m-cache-off' ? 'claude-opus-4-6[1m]' : scenario === 'mandatory-thinking' ? 'kimi/k3.1-pro' : (scenario === 'agent-effort-plan' || scenario === 'plan-compact-overflow') ? 'opusplan' : scenario.startsWith('openai-responses') ? 'gpt-6.1-sol' : model);
 const sentinel = 'KEEP_IDENTIFIER=loop-sentinel-42';
+const apiFailures = {
+  'provider-exhausted': { status: 429, type: 'exceeded_current_quota_error', match: /429/ },
+  'provider-transient-limit': { status: 429, type: 'rate_limit_error', message: 'Temporary rate limit', requests: 2, match: /429/ },
+  'openai-exhausted': { status: 429, code: 'insufficient_quota', match: /429/ },
+  'openai-stream-quota': { status: 200, code: 'insufficient_quota', match: /Fixture rejection/ },
+  'openai-empty-choices-quota': { status: 200, choices: [], code: 'insufficient_quota', match: /Fixture rejection/ },
+  'openai-stream-credits': { status: 200, details: { error_code: 'credits_required' }, match: /Fixture rejection/ },
+  'provider-stream-credits': { status: 200, details: { error_code: 'credits_required' }, match: /Fixture rejection/ },
+  'provider-credit-fetch': { status: 429, details: { error_code: 'credits_required' }, headers: { 'anthropic-ratelimit-unified-overage-disabled-reason': 'fetch_error' }, requests: 2, match: /429/ },
+  'openai-overload-veto': { status: 429, type: 'overloaded_error', headers: { 'x-should-retry': 'false' }, match: /429/ },
+  'openai-invalid-token': { status: 403, code: 'invalid_token', message: 'Not valid', match: /failed to authenticate/i },
+  'gateway-auth-html': { status: 401, html: true, requests: 2, match: /401/ },
+  'openai-responses-quota': { status: 200, code: 'subscription_sharing_usage_limit_exceeded', match: /subscription_sharing_usage_limit_exceeded/ },
+  'openai-credits': { status: 429, details: { error_code: 'credits_required', private: 'PRIVATE_DETAIL' }, match: /429/ },
+  'provider-disabled': { status: 429, headers: { 'anthropic-ratelimit-unified-overage-disabled-reason': 'org_level_disabled_until' }, match: /429/ },
+  'overload-no-retry': { status: 529, type: 'overloaded_error', headers: { 'x-should-retry': 'false' }, match: /529.*gateway/i },
+  'gateway-html': { status: 200, html: true, requests: 2, match: /malformed.*200.*gateway/i },
+  'openai-forbidden': { status: 403, type: 'permission_error', match: /access denied/i },
+  'openai-auth-denied': { status: 403, type: 'authentication_error', match: /failed to authenticate/i },
+  'provider-revoked': { status: 403, message: 'OAuth token has been revoked', requests: 2, match: /OAuth token revoked/i },
+  'openai-body-limit': { status: 413, message: 'Request body too large', match: /request body too large/i },
+};
 const excluded = new Set((option('--exclude') || '').split(',').filter(Boolean));
-const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'agent-stop-cap', 'agent-stop-cap-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'hook-stop-cap', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
+const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'agent-stop-cap', 'agent-stop-cap-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', ...Object.keys(apiFailures), 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'hook-stop-cap', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
   // --shard K/N runs every Nth case starting at K, so CI can split the suite across runners.
   const shard = option('--shard')?.match(/^(\d+)\/(\d+)$/);
   return !shard || i % Number(shard[2]) === Number(shard[1]) - 1;
@@ -81,6 +103,22 @@ const server = createServer(async (req, res) => {
       res.writeHead(status, { 'content-type': 'application/json', 'retry-after': '0', 'x-should-retry': status === 529 ? 'true' : 'false' });
       res.end(JSON.stringify({ type: 'error', error: { type, message } }));
     };
+    const failure = apiFailures[active.case];
+    if (failure) {
+      const { status, type = 'api_error', message = 'Fixture rejection', code, details, headers } = failure;
+      const payload = JSON.stringify({ type: 'error', error: { type, code, message, details }, choices: failure.choices });
+      if (failure.html) {
+        res.writeHead(status, { 'content-type': 'text/html' });
+        res.end('<html>PRIVATE_DETAIL</html>');
+      } else if (status === 200) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(`event: error\ndata: ${payload}\n\n`);
+      } else {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers });
+        res.end(payload);
+      }
+      return;
+    }
     if (active.case === 'pdf-batch-reject' && active.phase !== 'reattach') {
       for (const [mi, m] of body.messages.entries()) {
         if (!Array.isArray(m.content)) continue;
@@ -600,6 +638,7 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
     ...(scenario==='mandatory-thinking' && {NOA_CLAUDE_PROVIDER_THINKING_MODELS:'kimi/k3.1-pro', NOA_CLAUDE_PROVIDER_REJECTS_DISABLED_THINKING_MODELS:'kimi/k3.1-pro', CLAUDE_CODE_DISABLE_THINKING:'1'}),
     CLAUDE_CONFIG_DIR: join(active.dir, 'config'), ANTHROPIC_API_KEY: 'local-e2e-dummy', ANTHROPIC_BASE_URL: baseUrl,
     ANTHROPIC_MODEL: modelFor(scenario), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
+    ...(apiFailures[scenario] && { CLAUDE_CODE_MAX_RETRIES: '1' }),
     ...(scenario === 'field-reject' && { CLAUDE_CODE_EXTRA_METADATA: '{"team":"fixture"}' }),
     ...(scenario.startsWith('openai-') && { CLAUDE_CODE_USE_OPENAI: '1', OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'local-e2e-dummy' }),
     ...(scenario === 'openai-tool-image' && { CLAUDE_CODE_OPENAI_TOOL_RESULT_IMAGES: '1' }),
@@ -974,8 +1013,13 @@ try {
           } else if (scenario.endsWith('-overflow')) {
             assert.equal(runResult.code, 0, `overflow surfaced as: ${runResult.result.result}`); assert.equal(runResult.result.result, 'AUDIT_OK');
             if (scenario === 'openai-overflow') assert.ok(active.requests.every(r => r.path.includes('/chat/completions')), 'request left the OpenAI-compatible transport');
-            assert.equal(active.summaries, scenario === 'compact-summary-cutoff-overflow' ? 5 : scenario === 'compact-summary-resume-overflow' ? 3 : 1, 'unexpected number of summary requests');
-            assert.equal(count, ['small-window-overflow', 'request-body-with-media-overflow'].includes(scenario) ? 5 : scenario === 'compact-summary-cutoff-overflow' ? 8 : scenario === 'compact-summary-resume-overflow' ? 6 : scenario === 'plan-compact-overflow' ? 3 : 4);
+            // Haiku starts at 128k, so there is no initial cap escalation before resuming.
+            const startsAtCap = scenario.startsWith('compact-summary-') && modelFor(scenario) === 'claude-haiku-5-5';
+            if (startsAtCap) assert.equal(active.requests.find(r => r.summary).body.max_tokens, 128000);
+            const summaries = scenario === 'compact-summary-cutoff-overflow' ? 5 : scenario === 'compact-summary-resume-overflow' ? 3 : 1;
+            const requests = ['small-window-overflow', 'request-body-with-media-overflow'].includes(scenario) ? 5 : scenario === 'plan-compact-overflow' ? 3 : summaries + 3;
+            assert.equal(active.summaries, summaries - Number(startsAtCap), 'unexpected number of summary requests');
+            assert.equal(count, requests - Number(startsAtCap));
             if (scenario === 'compact-summary-resume-overflow') {
               const retried = JSON.stringify(active.requests.at(-1).body.messages);
               assert.ok(retried.includes('SUMMARY_HEAD') && !retried.includes('TAIL_FRAGMENT'), 'compaction kept the resumed tail instead of the summary head');
@@ -1054,12 +1098,15 @@ try {
             assert.equal(completed.length, 2);
             assert.ok(active.requests.every(r => r.path.includes('/chat/completions')));
             assert.ok(JSON.stringify(completed[1].body.messages).includes('LOCAL_FIXTURE_42'));
-            const usage = runResult.result.modelUsage[model];
+            const usage = runResult.result.modelUsage[modelFor(scenario)];
             assert.equal(usage.inputTokens, 80, 'cached input was lost or subtracted twice');
             assert.equal(usage.cacheReadInputTokens, 120);
             assert.equal(usage.outputTokens, 20);
             assert.equal(usage.inputTokens + usage.cacheReadInputTokens, 200, 'prompt tokens were double-counted');
-            assert.ok(Math.abs(runResult.result.total_cost_usd - (80 * 3 + 120 * 0.3 + 20 * 15) / 1_000_000) < 1e-10);
+            const expectedCost = modelFor(scenario) === 'claude-haiku-5-5'
+              ? 80 * 0.1 + 120 * 0.01 + 20 * 0.5
+              : 80 * 3 + 120 * 0.3 + 20 * 15;
+            assert.ok(Math.abs(runResult.result.total_cost_usd - expectedCost / 1_000_000) < 1e-10);
             if (scenario === 'openai-usage') {
               assert.equal(runResult.result.usage.input_tokens, 80);
               assert.equal(runResult.result.usage.cache_read_input_tokens, 120);
@@ -1070,7 +1117,7 @@ try {
               assert.equal(responses.length, 2);
               assert.ok(responses.every(u => u.input_tokens === 40 && u.cache_read_input_tokens === 60 && u.output_tokens === 10));
             }
-          } else if (scenario.startsWith('openai-responses')) {
+          } else if (scenario.startsWith('openai-responses') && !apiFailures[scenario]) {
             assert.equal(runResult.code, 0, `run failed: ${runResult.result?.result}`); assert.equal(runResult.result.result, 'AUDIT_OK');
             assert.equal(active.requests.length, 2);
             for (const r of active.requests) {
@@ -1105,6 +1152,12 @@ try {
           } else if (scenario === 'field-reject') {
             assert.equal(runResult.code, 0, `field rejection surfaced as: ${runResult.result.result}`); assert.equal(runResult.result.result, 'AUDIT_OK'); assert.equal(count, 3);
             assert.ok(active.requests.slice(1).every(r => !('metadata' in r.body)), 'the rejected field was sent again on a later turn');
+          } else if (apiFailures[scenario]) {
+            assert.equal(runResult.code, 1);
+            assert.equal(runResult.result.is_error, true);
+            assert.equal(count, apiFailures[scenario].requests ?? 1);
+            assert.match(runResult.result.result, apiFailures[scenario].match);
+            assert.doesNotMatch(runResult.result.result, /PRIVATE_DETAIL/);
           } else if(scenario==='provider-quota') {
             assert.equal(runResult.code,1);assert.equal(runResult.result.is_error,true);assert.equal(runResult.result.terminal_reason,'api_error');assert.equal(count,1);assert.ok(runResult.result.result.includes('weekly (7-day) usage limit'));
             if(executable===entry)assert.ok(runResult.result.result.startsWith('Usage limit reached.'),'quota was reported as invalid authentication');
