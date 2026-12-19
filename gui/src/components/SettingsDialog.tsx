@@ -260,7 +260,7 @@ export function SettingsDialog({
           </button>
         </div>
         {/* Settings nav: 16px semibold title, a rounded-lg search, sentence-case group label, 30px rows. */}
-        <h2 className="mt-[15px] px-2 text-[16px] leading-6 font-medium">Settings</h2>
+        <h2 className="mt-[15px] px-2 text-heading leading-6 font-medium">Settings</h2>
         <label className="mt-[13px] flex h-[30px] items-center gap-2 rounded-lg bg-[var(--settings-fill-hover)] px-2 text-[var(--sidebar-text-muted)]">
           <Search size="sm" className="shrink-0" />
           <input
@@ -381,7 +381,7 @@ export function SettingsDialog({
         <main className="noa-settings-scroll noa-scroll-fade min-h-0 flex-1 overflow-y-auto px-5 pt-16 pb-16">
         <div className="mx-auto flex max-w-3xl flex-col gap-8">
           <div className="flex items-center justify-between gap-4">
-            <h1 className="noa-serif text-[26px] leading-8">{current?.label}</h1>
+            <h1 className="noa-serif text-title leading-8">{current?.label}</h1>
             {(page === "configuration" || page === "hooks" || page === "mcp") && (
               <button
                 type="button"

@@ -276,8 +276,9 @@ function ThemeInjector({ settings }: ThemeInjectorProps) {
         --text-chat-sm: ${Math.round(13 * textScale)}px;
         --text-caption: ${Math.round(12 * textScale)}px;
         --text-micro: ${Math.round(11 * textScale)}px;
-        --text-title: ${Math.round(26 * textScale)}px;
+        --text-heading: ${Math.round(16 * textScale)}px;
         --text-heading-sm: ${Math.round(18 * textScale)}px;
+        --text-title: ${Math.round(26 * textScale)}px;
         --code-font-size: ${codeFontSize}px;
         --font-mono: ${codeFontFamilyStyle};
         --font-serif: ${resolveFontFamily(settings.appearance.serifFont ?? SYSTEM_DEFAULT_FONT, SERIF_FONT_STACK)};

@@ -84,7 +84,7 @@ export function QueuedMessages({
   return (
     <section aria-label="Queued messages" className="noa-queued-messages flex max-h-[30dvh] flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)]">
       <span className="sr-only">{messages.length} queued</span>
-      {paused && <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 text-[length:var(--text-chat-sm)]">
+      {paused && <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 text-chat-sm">
         <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
         <span className="min-w-0 flex-1">Queue paused</span>
         <button type="button" disabled={editing} onClick={() => { onPaused(false); if (!busy) onRun() }} className="rounded-md px-2 py-1 hover:bg-[var(--fill-hover)] disabled:opacity-40">Resume</button>
@@ -107,11 +107,11 @@ export function QueuedMessages({
               onKeyDown={(event) => keyboard(event, index)}
               tabIndex={0}
               data-exiting={exiting[message.id] ? true : undefined}
-              className={`group/queue flex min-h-9 items-center gap-2 rounded-md py-0.5 text-[length:var(--text-chat-sm)] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${dragId === message.id ? "opacity-50" : ""}`}
+              className={`group/queue flex min-h-9 items-center gap-2 rounded-md py-0.5 text-chat-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${dragId === message.id ? "opacity-50" : ""}`}
             >
               <span className="relative flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--text-tertiary)]">
                 <Queue size="sm" className="group-hover/queue:opacity-0 group-focus-within/queue:opacity-0" />
-                <ArrowUpDown size="xs" className="absolute opacity-0 group-hover/queue:opacity-100 group-focus-within/queue:opacity-100" />
+                <ArrowUpDown size="sm" className="absolute opacity-0 group-hover/queue:opacity-100 group-focus-within/queue:opacity-100" />
               </span>
               <div className="min-w-0 flex-1">
                 {content.text && <p title={content.text} className="m-0 truncate">{content.text}</p>}

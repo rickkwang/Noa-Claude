@@ -69,7 +69,7 @@ export function SessionTitle({
                 setEditing(false)
               }
             }}
-            className="h-7 w-56 min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-2 text-[length:var(--text-chat-sm)] outline-none"
+            className="h-7 w-56 min-w-0 rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-2 text-chat-sm outline-none"
           />
           <button
             type="submit"
@@ -90,7 +90,7 @@ export function SessionTitle({
           aria-label={onRename ? "Rename task" : name}
           title={onRename ? `${name}\nClick to rename` : name}
           onClick={startEditing}
-          className="inline-flex h-7 min-w-0 max-w-[min(28vw,320px)] items-center rounded-md px-1 text-[length:var(--text-chat-sm)] leading-none text-[var(--sidebar-text)] enabled:hover:bg-[var(--fill-hover)]"
+          className="inline-flex h-7 min-w-0 max-w-[min(28vw,320px)] items-center rounded-md px-1 text-chat-sm leading-none text-[var(--sidebar-text)] enabled:hover:bg-[var(--fill-hover)]"
         >
           <span className="min-w-0 truncate leading-normal">{name}</span>
         </button>

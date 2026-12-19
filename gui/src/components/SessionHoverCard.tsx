@@ -77,7 +77,7 @@ function SessionHoverCard({ info, anchor, onEnter, onLeave }: { info: SessionCar
     <div ref={ref} role="tooltip" className="noa-session-card font-ui" style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
       <div className="flex min-w-0 items-baseline gap-3">
         <span className="noa-session-card-title">{info.title}</span>
-        {info.updatedAt !== undefined && <span className="shrink-0 text-xs leading-5 text-[var(--text-tertiary)]">{ageLabel(info.updatedAt)}</span>}
+        {info.updatedAt !== undefined && <span className="shrink-0 text-caption leading-5 text-[var(--text-tertiary)]">{ageLabel(info.updatedAt)}</span>}
       </div>
       {info.project && <CardRow icon={<Folder size="sm" />}>{info.project}</CardRow>}
       {info.worktree && <CardRow icon={<GitBranch size="sm" />}>{info.worktree}</CardRow>}

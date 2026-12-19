@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { ControlRequest } from "../agent/protocol"
 import type { AppSettings } from "../types"
-import { MoreHorizontal, RotateCcw } from "../lib/icons"
+import { MoreHorizontal, RotateCcw, type IconSize } from "../lib/icons"
 import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
 
 type TranscriptView = AppSettings["appearance"]["transcriptView"]
@@ -48,9 +48,9 @@ export function SessionActions({ disabled, transcriptView, defaultTranscriptView
   </>
 }
 
-export function RewindButton({ blocked, onClick }: { blocked?: string; onClick: () => void }) {
+export function RewindButton({ blocked, onClick, size = "sm" }: { blocked?: string; onClick: () => void; size?: IconSize }) {
   const label = blocked ?? "Rewind: take back this message and everything after it"
-  return <button type="button" data-rewind disabled={!!blocked} aria-label={label} title={label} onClick={onClick} className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:opacity-40"><RotateCcw size="sm" /></button>
+  return <button type="button" data-rewind disabled={!!blocked} aria-label={label} title={label} onClick={onClick} className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:opacity-40"><RotateCcw size={size} /></button>
 }
 
 export type RewindPreview = { canRewind?: boolean; filesChanged?: string[]; insertions?: number; deletions?: number; turnsRemoved?: number }

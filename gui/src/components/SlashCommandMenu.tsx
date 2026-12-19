@@ -126,7 +126,7 @@ export function SlashCommandMenu({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onSelect(command)}
                 title={command.description}
-                className={`noa-slash-option flex w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-left text-[13px] leading-[18px] ${i === index ? "is-selected" : ""} ${command.disabled ? "opacity-40" : ""}`}
+                className={`noa-slash-option flex w-full items-center gap-1.5 rounded-xl px-2.5 py-1 text-left text-chat-sm leading-[18px] ${i === index ? "is-selected" : ""} ${command.disabled ? "opacity-40" : ""}`}
               >
                 <CommandIcon command={command} />
                 <span className={`${command.description ? "max-w-[60%] flex-none" : "min-w-0 flex-1"} noa-slash-command-label truncate`}>

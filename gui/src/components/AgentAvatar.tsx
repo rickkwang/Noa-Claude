@@ -92,8 +92,8 @@ export function AgentAvatar({ clip, name, inset = 0, reduceMotion, visible, onOp
       {onOpen ? name && (
         // On dark themes the card color is too close to the page, so the pill takes a lighter fill.
         <div className={`-mt-1 flex w-max max-w-80 flex-col items-center overflow-hidden rounded-[15px] ${darkTheme ? "bg-[color-mix(in_srgb,var(--bg-primary)_88%,var(--text-primary))]" : "bg-[var(--bg-card)]"} px-3 py-1 font-ui shadow-[0_2px_8px_0_#11111214,0_2px_16px_0_#1111120a] transition-[opacity,translate] duration-200 starting:translate-y-1.5 starting:opacity-0`}>
-          <span className="max-w-full truncate text-[13px] font-medium leading-[18px] text-[var(--text-primary)]">{name}</span>
-          <span className={`block overflow-hidden whitespace-nowrap text-[11px] leading-[13px] transition-[width,height,opacity] duration-200 [interpolate-size:allow-keywords] ${STATUS[clip] ? "h-[13px] w-auto opacity-100" : "h-0 w-0 opacity-0"} ${statusColor}`}>{status.current}</span>
+          <span className="max-w-full truncate text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]">{name}</span>
+          <span className={`block overflow-hidden whitespace-nowrap text-micro leading-[13px] transition-[width,height,opacity] duration-200 [interpolate-size:allow-keywords] ${STATUS[clip] ? "h-[13px] w-auto opacity-100" : "h-0 w-0 opacity-0"} ${statusColor}`}>{status.current}</span>
         </div>
       ) : (
         <div className="flex min-w-0 flex-col gap-0.5">

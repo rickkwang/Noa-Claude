@@ -1880,7 +1880,7 @@ function Picker({
           setShowingModels(false)
           setOpen((o) => !o)
         }}
-        className={`flex min-w-0 items-center gap-1 whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[6px] p-0" : `h-[23px] rounded-[6px] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-[12px] font-normal leading-[16px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] disabled:opacity-40 ${
+        className={`flex min-w-0 items-center gap-1 whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[6px] p-0" : `h-[23px] rounded-[6px] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-caption font-normal leading-[16px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] disabled:opacity-40 ${
           tone === "danger" ? "text-[#C24444]" : iconOnly ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text,#52514E)]"
         }`}
       >

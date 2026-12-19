@@ -200,7 +200,7 @@ function SpeechBubble({ children, style, leaving, onDismiss }: { children: React
       onClick={onDismiss}
       style={style}
       data-leaving={leaving || undefined}
-      className="noa-mascot-bubble pointer-events-auto absolute isolate w-max max-w-[240px] cursor-default text-balance px-3 py-1.5 text-left text-[length:var(--text-chat-sm)] leading-5 text-[color-mix(in_srgb,var(--text-primary)_86%,transparent)]"
+      className="noa-mascot-bubble pointer-events-auto absolute isolate w-max max-w-[240px] cursor-default text-balance px-3 py-1.5 text-left text-chat-sm leading-5 text-[color-mix(in_srgb,var(--text-primary)_86%,transparent)]"
     >
       {size && (
         <svg aria-hidden="true" width={size.width} height={size.height} className="absolute inset-0 -z-10 overflow-visible">

@@ -154,11 +154,11 @@ function RedactedKey({ kind, value }: { kind: SecretKind; value: string }) {
       {revealed ? (
         <>
           <span className="break-all select-text text-[var(--text-primary)]">{value}</span>
-          <span className="shrink-0 font-ui text-[11px] text-[var(--text-tertiary)]">Hide</span>
+          <span className="shrink-0 font-ui text-micro text-[var(--text-tertiary)]">Hide</span>
         </>
       ) : (
         <>
-          <span aria-hidden="true" className="text-[11px] opacity-70">•••</span>
+          <span aria-hidden="true" className="text-micro opacity-70">•••</span>
           <span className="font-ui">Redacted {kind}</span>
         </>
       )}
@@ -180,7 +180,7 @@ function maskTextNode(text: string, keyPrefix: string | number, inLink = false):
               data-redacted-key={seg.kind}
               className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1.5 py-0.5 align-baseline font-ui text-[0.88em] leading-snug text-[var(--text-secondary)]"
             >
-              <span aria-hidden="true" className="text-[11px] opacity-70">•••</span>
+              <span aria-hidden="true" className="text-micro opacity-70">•••</span>
               <span>Redacted {seg.kind}</span>
             </span>
           )
@@ -454,7 +454,7 @@ export const CodeBlock = memo(function CodeBlock({ lang, code, complete = true, 
 
   return (
     <div className="noa-code-block group/code not-prose relative my-3 min-w-0 overflow-hidden rounded-[20px] border-0">
-      <div data-copy-exclude className="noa-code-block-header flex min-h-9 items-center gap-2 ps-3 pe-2 font-ui text-[length:var(--text-chat-sm)] font-medium text-[var(--text-primary)]">
+      <div data-copy-exclude className="noa-code-block-header flex min-h-9 items-center gap-2 ps-3 pe-2 font-ui text-chat-sm font-medium text-[var(--text-primary)]">
         <Code size="sm" className="shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{heading}</span>
         <button type="button" aria-label={wrap ? "Disable word wrap" : "Enable word wrap"} aria-pressed={wrap} title={wrap ? "Disable word wrap" : "Enable word wrap"} onClick={() => setCodeWrap(!wrap)} className="noa-code-block-wrap flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">

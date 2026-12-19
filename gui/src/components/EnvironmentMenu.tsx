@@ -137,7 +137,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
         aria-label="Configure local environment"
         aria-expanded={open}
         title={branch ? `Branch: ${branch}` : "Configure local environment"}
-        className={`flex h-[23px] items-center rounded-[6px] text-[12px] leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "pe-[9px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
+        className={`flex h-[23px] items-center rounded-[6px] text-caption leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "pe-[9px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
       >
         <span className="noa-agent-branch-icon grid w-[23px] shrink-0 place-items-center">
           <ComposerBranchIcon size="sm" />
@@ -217,7 +217,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate">{name}</span>
                         {name === git.current && git.uncommitted > 0 && (
-                          <span className="text-xs text-[var(--text-tertiary)]">Uncommitted: {files(git.uncommitted)}</span>
+                          <span className="text-caption text-[var(--text-tertiary)]">Uncommitted: {files(git.uncommitted)}</span>
                         )}
                       </span>
                       {name === git.current && <Check size="sm" className="noa-popup-menu-trailing" />}

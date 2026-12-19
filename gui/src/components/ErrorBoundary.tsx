@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<Props, State> {
             style={{ visibility: "visible" }}
             className={`${this.props.overlay ? "fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" : "h-screen w-screen bg-[var(--bg-primary,#F9F9F7)]"} flex items-center justify-center p-6 font-ui text-[var(--text-secondary,#60605E)]`}
           >
-            <div className="max-w-md rounded-xl border border-[var(--border-default,#E5E5E2)] bg-[var(--bg-card,#FFFFFF)] px-5 py-4 text-[length:var(--text-chat-sm,13px)]">
+            <div className="max-w-md rounded-xl border border-[var(--border-default,#E5E5E2)] bg-[var(--bg-card,#FFFFFF)] px-5 py-4 text-chat-sm">
               <p className="m-0 mb-1.5 font-medium text-[var(--text-primary,#2D2D2B)]">{title}</p>
               {this.state.error.message && <p className="m-0 mb-3 break-words text-caption">{this.state.error.message}</p>}
               <div className="flex items-center gap-2">
@@ -70,7 +70,7 @@ export class ErrorBoundary extends Component<Props, State> {
         )
       }
       return (
-        <div role="alert" className="my-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-4 py-3 text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]">
+        <div role="alert" className="my-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-4 py-3 text-chat-sm text-[var(--text-secondary)]">
           <p className="m-0 mb-2 font-medium text-[var(--text-primary)]">{title}</p>
           <button
             type="button"

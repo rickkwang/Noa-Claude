@@ -1150,7 +1150,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn} joinsPrevious={joinsPrevious}>
                 <ErrorBoundary resetKey={row.segment.id}>
                   <div className="noa-turn-item noa-virtual-turn" {...(settledTurn ? { "data-settled": "" } : undefined)}>
-                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-[12px] leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
+                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-caption leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
                     {renderSegment(row.segment, row.index)}
                   </div>
                 </ErrorBoundary>
@@ -1163,7 +1163,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (personalMode || !(lastTurn?.role === "assistant" && lastTurn.error)) && (
-          <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-[length:var(--text-chat-sm)] text-[var(--sidebar-text-muted,#898781)]">
+          <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-chat-sm text-[var(--sidebar-text-muted,#898781)]">
             {!turns.some(turn => turn.role === "assistant" && turn.error) && <span className="text-[#C24444]">{personalMode ? "Couldn’t finish that reply." : "Finished with an error"}</span>}
             <button
               type="button"
@@ -1452,7 +1452,7 @@ function PersonalThreadLinks({ links, onOpen }: { links: Map<string, string>; on
         <svg aria-hidden width="11" height="14" viewBox="0 0 11 14" fill="none" className="shrink-0 translate-y-[5px] text-current opacity-25">
           <path d="M10 1.25H8.5C4.5 1.25 1.5 4.25 1.5 8.25V12.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
-        <svg aria-hidden width="18" height="18" viewBox="0 0 1000 1000" fill="currentColor" className="shrink-0 translate-y-px"><path d="M898 475Q898 552 869 619.5Q840 687 788.5 738.5Q737 790 669.5 819Q602 848 525 848H181Q169 848 161 840.5Q153 833 152 822Q151 811 158 801L264 661Q256 671 257.5 682.5Q259 694 269 701Q268 701 250 684.5Q232 668 210 638Q189 609 170.5 567.5Q152 526 152 475Q152 395 181 327Q210 259 261.5 208.5Q313 158 380.5 130Q448 102 525 102Q602 102 669.5 131Q737 160 788.5 211.5Q840 263 869 330.5Q898 398 898 475ZM839 475Q839 410 815 353Q791 296 747.5 252.5Q704 209 647 185Q590 161 525 161Q460 161 403 184Q346 207 302.5 249.5Q259 292 235 349.5Q211 407 211 475Q211 513 225.5 546Q240 579 258 604Q276 629 290.5 642.5Q305 656 305 656Q315 663 316.5 675Q318 687 310 696L205 836Q212 827 210.5 816Q209 805 201 797Q193 789 181 789H525Q590 789 647 765Q704 741 747.5 697.5Q791 654 815 597Q839 540 839 475Z" /></svg>
+        <svg aria-hidden width="16" height="16" viewBox="0 0 1000 1000" fill="currentColor" className="shrink-0 translate-y-px"><path d="M898 475Q898 552 869 619.5Q840 687 788.5 738.5Q737 790 669.5 819Q602 848 525 848H181Q169 848 161 840.5Q153 833 152 822Q151 811 158 801L264 661Q256 671 257.5 682.5Q259 694 269 701Q268 701 250 684.5Q232 668 210 638Q189 609 170.5 567.5Q152 526 152 475Q152 395 181 327Q210 259 261.5 208.5Q313 158 380.5 130Q448 102 525 102Q602 102 669.5 131Q737 160 788.5 211.5Q840 263 869 330.5Q898 398 898 475ZM839 475Q839 410 815 353Q791 296 747.5 252.5Q704 209 647 185Q590 161 525 161Q460 161 403 184Q346 207 302.5 249.5Q259 292 235 349.5Q211 407 211 475Q211 513 225.5 546Q240 579 258 604Q276 629 290.5 642.5Q305 656 305 656Q315 663 316.5 675Q318 687 310 696L205 836Q212 827 210.5 816Q209 805 201 797Q193 789 181 789H525Q590 789 647 765Q704 741 747.5 697.5Q791 654 815 597Q839 540 839 475Z" /></svg>
         <span className="truncate">{title}</span>
         {status && <span className="shrink-0 text-[var(--text-secondary)]">· <span className={status === "New reply" ? "text-[light-dark(#2166ad,#80baff)]" : undefined}>{status}</span></span>}
       </button>
@@ -1669,7 +1669,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
 })
 
 function AssistantError({ text }: { text: string }) {
-  return <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size="sm" className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
+  return <div role="alert" className="flex items-start gap-2 text-chat-sm text-[#C24444]"><AlertTriangle size="sm" className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
 }
 
 function TurnError({ text, live, onRetry }: { text: string; live: boolean; onRetry?: () => void }) {
@@ -2026,7 +2026,7 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
             : <AnimatedToolIcon icon={<HeaderIcon size="sm" className="shrink-0" aria-hidden="true" />} animated={headerAnimated} active={live} size={16} />}
           <span className={`min-w-0 truncate ${live ? "noa-shimmer" : ""}`}>{live ? liveLabel : completedLabel}</span>
         </span>
-        <ChevronRight size="sm" className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size="xs" className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
         {() => (
@@ -2420,10 +2420,10 @@ function MessageActions({ text, kind = "assistant", personalMode = false, onEdit
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   if (!text || !complete) return null
-  const iconSize: IconSize = personalMode ? "xs" : kind === "assistant" ? "sm" : "xs"
+  const iconSize: IconSize = "sm"
   const copyLabel = kind === "user" ? "Copy message" : "Copy response"
   return (
-    <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-5 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
+    <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-6 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
       {kind === "user" && sentAt !== undefined && <time dateTime={new Date(sentAt).toISOString()} className="text-caption text-[var(--text-tertiary)]">{formatSentAt(sentAt)}</time>}
       <div className={kind === "user" ? "flex items-center" : "contents"}>
       <button
@@ -2441,7 +2441,7 @@ function MessageActions({ text, kind = "assistant", personalMode = false, onEdit
           setCopied(true)
           setTimeout(() => setCopied(false), 2000)
         }}
-        className={`${kind === "assistant" ? "size-5" : "size-6"} flex items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press`}
+        className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
         aria-label={copied ? "Copied" : copyLabel}
         title={copied ? "Copied" : copyLabel}
       >
@@ -2452,14 +2452,14 @@ function MessageActions({ text, kind = "assistant", personalMode = false, onEdit
         <button
           type="button"
           onClick={onRemember}
-          className={`${kind === "assistant" ? "size-5" : "size-6"} flex items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press`}
+          className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
           aria-label="Remember this"
           title="Remember this"
         >
           <Bookmark size={iconSize} />
         </button>
       )}
-      {onRewind && <RewindButton blocked={rewindBlocked} onClick={onRewind} />}
+      {onRewind && <RewindButton blocked={rewindBlocked} onClick={onRewind} size={iconSize} />}
       {onEdit && (
         <button
           type="button"

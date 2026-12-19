@@ -292,7 +292,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
             <ChevronLeft size="sm" />
             Scheduled
           </button>
-          <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">Create with Noa</h1>
+          <h1 className="m-0 noa-serif text-title leading-8 text-[var(--text-primary)]">Create with Noa</h1>
         </div>
         <div className="flex flex-col gap-2">
           <span className={fieldLabel}>What should run on a schedule?</span>
@@ -319,7 +319,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
             <ChevronLeft size="sm" />
             Scheduled
           </button>
-          <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">{draft.id ? "Edit scheduled task" : "New scheduled task"}</h1>
+          <h1 className="m-0 noa-serif text-title leading-8 text-[var(--text-primary)]">{draft.id ? "Edit scheduled task" : "New scheduled task"}</h1>
         </div>
         <div className="flex flex-col gap-6">
           <label className="flex flex-col gap-2">

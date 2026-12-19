@@ -635,7 +635,7 @@ function SidebarView({
           {personalUnreadCount > 0 && (
             <span
               data-personal-unread-badge=""
-              className="ms-auto shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-px text-[11px] font-medium leading-4 text-[var(--text-secondary)]"
+              className="ms-auto shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] px-1.5 py-px text-micro font-medium leading-4 text-[var(--text-secondary)]"
             >
               {personalUnreadCount > 99 ? "99+" : personalUnreadCount}
             </span>

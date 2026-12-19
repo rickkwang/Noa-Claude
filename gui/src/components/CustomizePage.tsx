@@ -285,7 +285,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
         <div className="flex items-center gap-3">
           <span className={`${tileClass} !size-12 rounded-xl`}><CubeIcon size="lg" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[18px] leading-6">{name}</span>
+            <span className="block truncate text-heading-sm leading-6">{name}</span>
             {marketplace && <span className="block truncate text-body text-[var(--sidebar-text-muted)]">{marketplace}</span>}
           </span>
           {entry ? (manageable(entry) ? (
@@ -581,9 +581,9 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
                 <button type="button" aria-label="Close" className={iconButton} onClick={() => setSkillName(undefined)}><X size="sm" /></button>
               </span>
             </div>
-            <h2 className="m-0 flex items-baseline gap-2 text-[18px] font-medium leading-6">
+            <h2 className="m-0 flex items-baseline gap-2 text-heading-sm font-medium leading-6">
               {titleCase(currentSkill.name)}
-              <span className="text-[16px] font-normal text-[var(--sidebar-text-muted)]">Skill</span>
+              <span className="text-heading font-normal text-[var(--sidebar-text-muted)]">Skill</span>
               {skillOff(currentSkill.name) && <span className="rounded-md border border-[var(--border-default)] px-1.5 text-caption font-normal text-[var(--sidebar-text-muted)]">Disabled</span>}
             </h2>
             <p className="noa-selectable m-0 whitespace-pre-wrap break-words text-body leading-[22px] text-[var(--sidebar-text-muted)]">{currentSkill.rawDescription ?? currentSkill.description}</p>

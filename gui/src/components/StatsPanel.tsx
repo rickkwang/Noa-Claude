@@ -110,10 +110,10 @@ const Heatmap = memo(function Heatmap({ days, summary }: { days: StatsSummary["d
       </div>
       {tip && createPortal(
         // Portaled to body: an ancestor's transform would otherwise become the containing block of this fixed element.
-        <span className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-[var(--text-primary)] px-2 py-1 text-[length:var(--text-micro)] text-[var(--bg-primary)]" style={{ left: tip.x, top: tip.y - 6 }}>{tip.text}</span>,
+        <span className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-[var(--text-primary)] px-2 py-1 text-micro text-[var(--bg-primary)]" style={{ left: tip.x, top: tip.y - 6 }}>{tip.text}</span>,
         document.body,
       )}
-      <div className="flex items-center justify-end gap-1 text-[length:var(--text-micro)] leading-none text-[var(--text-tertiary)]" aria-hidden="true">
+      <div className="flex items-center justify-end gap-1 text-micro leading-none text-[var(--text-tertiary)]" aria-hidden="true">
         Less
         <span className="flex gap-0.5">
           {LEVELS.map((_, level) => <span key={level} className="size-2 rounded-[2px]" style={{ background: cellBackground(level) }} />)}
@@ -157,8 +157,8 @@ function funFacts(stats: StatsSummary): string[] {
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="noa-stats-tile flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5">
-      <span className="truncate text-[length:var(--text-micro)] leading-normal text-[var(--text-tertiary)]">{label}</span>
-      <span className="truncate text-[length:var(--text-body)] font-medium leading-tight text-[var(--text-primary)]" title={value}>{value}</span>
+      <span className="truncate text-micro leading-normal text-[var(--text-tertiary)]">{label}</span>
+      <span className="truncate text-body font-medium leading-tight text-[var(--text-primary)]" title={value}>{value}</span>
     </div>
   )
 }
@@ -186,9 +186,9 @@ function DailyTokenChart({ stats }: { stats: StatsSummary }) {
   if (!days.length) return null
   return (
     <div className="flex flex-col gap-3">
-      <span className="text-[length:var(--text-caption)] text-[var(--text-primary)]">Tokens per day</span>
+      <span className="text-caption text-[var(--text-primary)]">Tokens per day</span>
       <div className="flex gap-2">
-        <div className="flex flex-col-reverse items-end justify-between text-[length:var(--text-micro)] leading-none text-[var(--text-tertiary)]" aria-hidden="true">
+        <div className="flex flex-col-reverse items-end justify-between text-micro leading-none text-[var(--text-tertiary)]" aria-hidden="true">
           {axis.map(tick => <span key={tick}>{compact(tick)}</span>)}
         </div>
         <div className="flex h-24 min-w-0 flex-1 items-end border-b border-[var(--border-default)]" role="img" aria-label="Daily tokens by model">
@@ -199,7 +199,7 @@ function DailyTokenChart({ stats }: { stats: StatsSummary }) {
           ))}
         </div>
       </div>
-      <div className="flex justify-between pl-8 text-[length:var(--text-micro)] text-[var(--text-tertiary)]" aria-hidden="true">
+      <div className="flex justify-between pl-8 text-micro text-[var(--text-tertiary)]" aria-hidden="true">
         <span>{shortDate(days[0]!.date)}</span>
         <span>{shortDate(days.at(-1)!.date)}</span>
       </div>
@@ -221,9 +221,9 @@ function ModelsView({ stats, rangeLabel }: { stats: StatsSummary; rangeLabel: st
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
-        <span className="truncate text-[length:var(--text-micro)] text-[var(--text-tertiary)]">Share of tokens · {rangeLabel}</span>
+        <span className="truncate text-micro text-[var(--text-tertiary)]">Share of tokens · {rangeLabel}</span>
         {rows.map((model, i) => (
-          <div key={model.name} className="flex flex-col gap-1 text-[length:var(--text-caption)]">
+          <div key={model.name} className="flex flex-col gap-1 text-caption">
             <div className="flex items-baseline justify-between gap-3">
               <span className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
                 <span className="size-2 shrink-0 rounded-[2px]" style={{ background: modelColor(i) }} aria-hidden="true" />
@@ -236,14 +236,14 @@ function ModelsView({ stats, rangeLabel }: { stats: StatsSummary; rangeLabel: st
             <div className="h-1 w-full overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)]" role="progressbar" aria-valuenow={Math.round((total ? model.tokens / total : 0) * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={model.name}>
               <div className="h-full rounded-full" style={{ width: `${total ? model.tokens / total * 100 : 0}%`, background: modelColor(i) }} />
             </div>
-            <span className="text-[length:var(--text-micro)] text-[var(--text-tertiary)]">
+            <span className="text-micro text-[var(--text-tertiary)]">
               {compact(model.usage.input)} in · {compact(model.usage.output)} out · {compact(model.usage.cacheRead)} cache read · {compact(model.usage.cacheWrite)} cache write
             </span>
           </div>
         ))}
-        {!models.length && <span className="text-[length:var(--text-caption)] text-[var(--text-tertiary)]">No model usage in this range</span>}
+        {!models.length && <span className="text-caption text-[var(--text-tertiary)]">No model usage in this range</span>}
         {models.length > MODEL_ROWS && (
-          <button type="button" onClick={() => setAll(value => !value)} aria-expanded={all} className="self-start text-[length:var(--text-caption)] text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
+          <button type="button" onClick={() => setAll(value => !value)} aria-expanded={all} className="self-start text-caption text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
             {all ? "Show less" : `Show ${models.length - MODEL_ROWS} more`}
           </button>
         )}
@@ -299,11 +299,11 @@ export function StatsPanel() {
     const facts = stats ? funFacts(stats) : []
     return facts.length ? facts[Math.floor(pickIndex * facts.length)] : null
   }, [stats, pickIndex])
-  if (failed && !stats) return <span className="text-[length:var(--text-caption)] text-[var(--text-tertiary)]">Couldn’t load usage stats</span>
+  if (failed && !stats) return <span className="text-caption text-[var(--text-tertiary)]">Couldn’t load usage stats</span>
 
   return (
     <section className="flex w-full max-w-[560px] flex-col items-center text-left" aria-label="Usage stats">
-      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-1.5 rounded-lg px-3 py-1 text-[length:var(--text-caption)] text-[var(--text-tertiary)]">
+      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-1.5 rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
         <span className={stats ? "" : "opacity-0"}>
           <span className="text-[var(--text-secondary)]">{stats?.allTimeMessages ?? "0"}</span> messages
           <span className="mx-1.5 opacity-60">·</span>
@@ -317,12 +317,12 @@ export function StatsPanel() {
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Stats view" onKeyDown={radioKeys(VIEWS, view, setView)}>
                 {VIEWS.map(item => (
-                  <button key={item.id} type="button" role="radio" aria-checked={view === item.id} tabIndex={view === item.id ? 0 : -1} onClick={() => setView(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-[length:var(--text-caption)]">{item.label}</button>
+                  <button key={item.id} type="button" role="radio" aria-checked={view === item.id} tabIndex={view === item.id ? 0 : -1} onClick={() => setView(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-caption">{item.label}</button>
                 ))}
               </div>
               <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Stats range" onKeyDown={radioKeys(RANGES, range, pick)}>
                 {RANGES.map(item => (
-                  <button key={item.id} type="button" role="radio" aria-checked={range === item.id} tabIndex={range === item.id ? 0 : -1} onClick={() => pick(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-[length:var(--text-caption)]">{item.label}</button>
+                  <button key={item.id} type="button" role="radio" aria-checked={range === item.id} tabIndex={range === item.id ? 0 : -1} onClick={() => pick(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-caption">{item.label}</button>
                 ))}
               </div>
             </div>
@@ -339,7 +339,7 @@ export function StatsPanel() {
                   <Metric label="Favorite model" value={stats?.favoriteModel ?? "–"} />
                 </div>
                 <Heatmap days={heat} summary={summary} />
-                {fact && <span className="text-[length:var(--text-micro)] text-[var(--text-tertiary)]">{fact}</span>}
+                {fact && <span className="text-micro text-[var(--text-tertiary)]">{fact}</span>}
               </>
             )}
           </div>

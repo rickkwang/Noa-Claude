@@ -160,7 +160,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
           <h3 className="m-0 break-words text-[length:var(--font-text-md-size)] font-medium leading-5">
             {permission.title ?? `Allow ${permission.toolName}?`}
           </h3>
-          {description && <p className="m-0 mt-0.5 text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]">{description}</p>}
+          {description && <p className="m-0 mt-0.5 text-chat-sm text-[var(--text-secondary)]">{description}</p>}
         </div>
         {(permission.decisionReason || !!properties.length) && (
           <dl className="noa-tool-approval-fields">

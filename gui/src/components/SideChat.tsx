@@ -87,7 +87,7 @@ export function SideChat({ chatKey, ready, draftKey, request, focusKey }: { chat
       {chat.error && <p className="shrink-0 px-5 pb-1.5 text-caption text-[var(--text-danger)] select-text">{chat.error}</p>}
       <div className="shrink-0 px-3 pb-3">
         {chat.queued.length > 0 && (
-          <section aria-label="Queued side questions" className="mb-2 flex max-h-[30dvh] flex-col overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1 text-[length:var(--text-chat-sm)] leading-5 text-[var(--text-secondary)]">
+          <section aria-label="Queued side questions" className="mb-2 flex max-h-[30dvh] flex-col overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1 text-chat-sm leading-5 text-[var(--text-secondary)]">
             {chat.queued.map((question, index) => (
               <div key={index} className="flex min-h-9 items-center gap-2">
                 <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />

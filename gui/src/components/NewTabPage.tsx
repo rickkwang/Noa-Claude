@@ -10,7 +10,7 @@ export interface NewTabTool {
 
 // A shortcut as separate key glyphs with a little space between them.
 export function ShortcutKeys({ keys }: { keys: string[] }) {
-  return <span className="flex shrink-0 items-center gap-[3px] text-[length:var(--text-chat-sm)] text-[var(--text-secondary,#60605E)]">{keys.map((key, index) => <span key={index}>{key}</span>)}</span>
+  return <span className="flex shrink-0 items-center gap-[3px] text-chat-sm text-[var(--text-secondary,#60605E)]">{keys.map((key, index) => <span key={index}>{key}</span>)}</span>
 }
 
 // An empty panel: the tools that can open as a tab, as one centered list with each tool's shortcut.
@@ -21,7 +21,7 @@ export function NewTabPage({ groups, onSelect, suggested = [], onOpenUrl, onDism
         {groups.flat().map((tool) => {
           const Icon = tool.icon
           return (
-            <button key={tool.id} type="button" onClick={() => onSelect(tool.id)} className="noa-new-tab-row flex h-8 w-full min-w-0 items-center gap-1 rounded-lg px-2 text-start text-[length:var(--text-chat-sm)] text-[var(--text-primary,#2D2D2B)]">
+            <button key={tool.id} type="button" onClick={() => onSelect(tool.id)} className="noa-new-tab-row flex h-8 w-full min-w-0 items-center gap-1 rounded-lg px-2 text-start text-chat-sm text-[var(--text-primary,#2D2D2B)]">
               <Icon size="sm" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{tool.title}</span>
               {tool.keys?.length ? <ShortcutKeys keys={tool.keys} /> : null}
@@ -30,10 +30,10 @@ export function NewTabPage({ groups, onSelect, suggested = [], onOpenUrl, onDism
         })}
       </nav>
       {suggested.length > 0 && <section className="mx-auto mt-8 flex w-full max-w-3xl flex-col gap-4" aria-label="Suggested websites">
-        <h3 className="m-0 ps-2 text-[length:var(--text-chat-sm)] font-normal text-[var(--text-primary)]">Suggested</h3>
+        <h3 className="m-0 ps-2 text-chat-sm font-normal text-[var(--text-primary)]">Suggested</h3>
         <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
           {suggested.map(url => <div key={url} className="noa-suggested-site relative min-w-0 rounded-xl">
-            <button type="button" title={url} onClick={() => onOpenUrl?.(url)} className="flex min-h-28 w-full flex-col items-center justify-center gap-4 rounded-xl px-8 py-5 text-[length:var(--text-chat-sm)] text-[var(--text-primary)]">
+            <button type="button" title={url} onClick={() => onOpenUrl?.(url)} className="flex min-h-28 w-full flex-col items-center justify-center gap-4 rounded-xl px-8 py-5 text-chat-sm text-[var(--text-primary)]">
               <Globe size="xl" className="text-[var(--text-secondary)]" />
               <span className="max-w-full truncate">{new URL(url).host}</span>
             </button>
