@@ -1009,7 +1009,8 @@ async function wrapWithSandbox(
   if (isSandboxingEnabled()) {
     if (initializationPromise) {
       await initializationPromise
-    } else {
+    }
+    if (!initializationPromise || lastInitializationError) {
       throw new Error(
         lastInitializationError
           ? `Sandbox failed to initialize: ${lastInitializationError}`
