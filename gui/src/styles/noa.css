@@ -1176,12 +1176,6 @@ html[data-translucent-sidebar="enabled"] *::after {
 /* The close button sits 2px inside the tab's right edge, whatever the tab's inset. */
 
 .noa-tab-close { color: var(--text-secondary, #60605E); transition: color 60ms var(--ease-out), background-color 60ms var(--ease-out); }
-/* The compact file tree leaves just enough room in the tab strip for the active tab and its close button. */
-[data-files-only] .noa-panel-strip { container-type: inline-size; }
-@container (max-width: 240px) {
-  [data-files-only] .noa-panel-strip [role="tab"] { padding-inline: 6px 24px; }
-  [data-files-only] .noa-panel-strip .noa-tab-close { inset-inline-end: 2px; width: 18px; }
-}
 /* A title cut off at 140px fades out over its last 1rem instead of ending in an ellipsis. */
 .noa-tab-title { display: block; min-width: 0; max-width: 140px; overflow: hidden; white-space: nowrap; text-overflow: clip; }
 .noa-tab-title[data-overflow] { mask-image: linear-gradient(to right, #000 calc(100% - 1rem), transparent); }

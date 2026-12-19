@@ -1476,10 +1476,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     RIGHT_PANEL_MIN_WIDTH,
     RIGHT_PANEL_MAX_WIDTH,
   )
-  const [filePreviewCwd, setFilePreviewCwd] = useState<string>()
-  const onFilePreviewChange = useCallback((cwd: string, selected: boolean) => {
-    setFilePreviewCwd(selected ? cwd : undefined)
-  }, [])
   // Dragging follows the pointer, so the column's width transition is off while a handle is held.
   const [resizing, setResizing] = useState(false)
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth)
@@ -1560,8 +1556,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const moving = resizing || windowResizing || splitMotionSuppressed
   const animate = moving ? "" : "transition-[width,--noa-edge-fade,border-radius,--noa-right-edge] duration-500 ease-in-out"
   // Closed panes keep their content width while the outer edge slides away.
-  const filesPanel = !columnProfile && !splitActive && rightTab === "files"
-  const filesOnlyPanel = filesPanel && filePreviewCwd !== session.cwd
   const chatMin = 352
   const sidebarTarget = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
   const sidebarWidth = sidebarOpen ? sidebarTarget : 0
@@ -1946,7 +1940,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       {/* The right column runs the full height too, so its cards start at the top edge. In split view each pane renders its own right panel instead. */}
       <div
         data-right-panel-container
-        data-files-only={filesOnlyPanel || undefined}
         data-flush={outerRightOpen ? undefined : true}
         inert={!outerRightOpen || customizeOpen ? true : undefined}
         className={`noa-right-surface absolute inset-y-0 right-0 z-30 overflow-hidden bg-[var(--surface-page,#F9F9F7)] ${splitActive && !columnProfile ? "hidden" : customizeOpen ? "invisible pointer-events-none" : ""} ${animate}`}
@@ -1969,7 +1962,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 cwd={session.cwd}
                 isPersonal={projects.some((project) => project.kind === "personal" && project.path === session.cwd)}
                 open={outerRightOpen && !columnProfile}
-                onFilePreviewChange={onFilePreviewChange}
                 tabs={rightTabs}
                 onTabs={setRightTabs}
                 newTab={rightNewTab}
