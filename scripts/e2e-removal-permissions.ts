@@ -8,6 +8,9 @@ import { createHash } from 'node:crypto'
 
 const artifacts = process.argv.includes('--artifacts') ? resolve(process.argv[process.argv.indexOf('--artifacts') + 1]!) : mkdtempSync(join(tmpdir(), 'noa-removal-e2e-'))
 mkdirSync(artifacts, { recursive: true })
+const project = join(artifacts, 'project')
+mkdirSync(project, { recursive: true })
+process.chdir(project)
 for (const name of Object.keys(process.env)) if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_)/.test(name)) delete process.env[name]
 process.env.CLAUDE_CONFIG_DIR = join(artifacts, 'config')
 ;(globalThis as any).MACRO = { VERSION: '1.17.0' }
