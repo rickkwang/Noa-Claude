@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type PointerEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
-import { ChevronDown, Plus, X } from "../lib/icons"
+import { ChevronDown, Plus, X, type IconSize } from "../lib/icons"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "./PopupMenu"
 
 export interface PanelTab {
   key: string
   title: string
-  icon: ComponentType<{ size?: number; className?: string }>
+  icon: ComponentType<{ size?: IconSize; className?: string }>
 }
 
 interface PanelTabStripProps {
@@ -217,7 +217,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-[13px] pe-[30px] text-start text-[length:var(--text-chat-sm)] ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
                     >
                       <span className="flex min-w-0 flex-1 items-center gap-[5px]">
-                        <Icon size={16} className="shrink-0" />
+                        <Icon size="sm" className="shrink-0" />
                         <span className="noa-tab-title">{tab.title}</span>
                       </span>
                     </button>
@@ -228,7 +228,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       onClick={() => onClose(tab.key)}
                       className={`noa-tab-close absolute end-[5px] top-1/2 z-30 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-md ${selected ? "" : "pointer-events-none opacity-0"} group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100`}
                     >
-                      <X size={14} />
+                      <X size="sm" />
                     </button>
                   </div>
                 </div>
@@ -248,7 +248,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
               style={controlStyle}
               className="noa-terminal-action flex size-7 shrink-0 items-center justify-center rounded-[10px]"
             >
-              <ChevronDown size={16} />
+              <ChevronDown size="sm" />
             </button>
           )}
           {onNew && <button
@@ -259,7 +259,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
             style={controlStyle}
             className="noa-terminal-action flex size-7 shrink-0 items-center justify-center rounded-[10px]"
           >
-            <Plus size={16} />
+            <Plus size="sm" />
           </button>}
         </div>
       </div>

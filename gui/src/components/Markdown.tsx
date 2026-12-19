@@ -455,14 +455,14 @@ export const CodeBlock = memo(function CodeBlock({ lang, code, complete = true, 
   return (
     <div className="noa-code-block group/code not-prose relative my-3 min-w-0 overflow-hidden rounded-[20px] border-0">
       <div data-copy-exclude className="noa-code-block-header flex min-h-9 items-center gap-2 ps-3 pe-2 font-ui text-[length:var(--text-chat-sm)] font-medium text-[var(--text-primary)]">
-        <Code size={16} className="shrink-0" aria-hidden="true" />
+        <Code size="sm" className="shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{heading}</span>
         <button type="button" aria-label={wrap ? "Disable word wrap" : "Enable word wrap"} aria-pressed={wrap} title={wrap ? "Disable word wrap" : "Enable word wrap"} onClick={() => setCodeWrap(!wrap)} className="noa-code-block-wrap flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">
-          {wrap ? <TextWrap size={16} /> : <TextOverflow size={16} />}
+          {wrap ? <TextWrap size="sm" /> : <TextOverflow size="sm" />}
         </button>
         {complete && ["html", "svg"].includes(lang.toLowerCase()) && <button type="button" onClick={() => setPreview(true)} className="noa-code-block-preview flex h-8 shrink-0 items-center rounded-lg px-2.5 text-caption text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">Preview</button>}
         {complete && code.trim().length > 0 && <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy code"} title={copyError ? "Copy failed. Try again." : copied ? "Copied" : "Copy code"} className="noa-code-block-copy flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
-          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? <Check size="sm" /> : <Copy size="sm" />}
         </button>}
       </div>
       {copyError && <span role="status" className="px-3 text-caption text-[#C24444]">Could not copy. Try again.</span>}

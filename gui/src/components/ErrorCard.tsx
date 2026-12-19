@@ -28,7 +28,7 @@ export function describeError(text: string): ErrorCopy {
 
 function ErrorIcon({ icon }: { icon: ErrorCopy["icon"] }) {
   const Icon = icon === "usage" ? Gauge : AlertTriangle
-  return <span className="flex h-5 shrink-0 items-center text-[var(--text-danger)]"><Icon size={16} /></span>
+  return <span className="flex h-5 shrink-0 items-center text-[var(--text-danger)]"><Icon size="sm" /></span>
 }
 
 // The latest failure, still waiting on the user.
@@ -69,7 +69,7 @@ export function ErrorMarker({ headline, icon = "warning", details }: { headline:
         <span className="min-w-0 break-words">{headline}</span>
         <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex shrink-0 items-center gap-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           View details
-          <ChevronRight size={12} className={open ? "rotate-90" : undefined} />
+          <ChevronRight size="xs" className={open ? "rotate-90" : undefined} />
         </button>
       </div>
       {open && <ErrorDetails text={details} className="self-stretch" />}
@@ -112,7 +112,7 @@ function ErrorDetails({ text, className }: { text: string; className: string }) 
         onClick={() => { void navigator.clipboard.writeText(text).then(() => setCopied("done"), () => setCopied("failed")) }}
         className="absolute end-1 top-1 flex size-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
       >
-        {copied === "done" ? <Check size={14} /> : <Copy size={14} />}
+        {copied === "done" ? <Check size="sm" /> : <Copy size="sm" />}
       </button>
     </div>
   )

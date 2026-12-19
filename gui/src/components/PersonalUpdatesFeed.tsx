@@ -66,7 +66,7 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
   const visible = [...recentGroups, ...visibleOlder].flatMap((group) => group.key === openGroup ? group.items : group.items.slice(0, 1))
   const clearControl = readRecent.length > 0 && (
     <button type="button" title="Briefings actions" aria-label="Briefings actions" aria-haspopup="menu" aria-expanded={!!clearMenu} disabled={changing} className="noa-briefing-toolbar-action" onClick={(event) => setClearMenu(event.currentTarget)}>
-      <MoreHorizontal size={15} />
+      <MoreHorizontal size="sm" />
     </button>
   )
   const unreadVisible = [...pending, ...visible]
@@ -155,7 +155,7 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
         })}>
           {options?.count && !open ? <span aria-hidden="true" className="noa-briefing-more">+{options.count}</span> : null}
           <time dateTime={new Date(update.at).toISOString()} title={new Date(update.at).toLocaleString()}>{timestamp}</time>
-          <span aria-hidden="true" className="noa-briefing-disclosure">{onToggle && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}</span>
+          <span aria-hidden="true" className="noa-briefing-disclosure">{onToggle && (open ? <ChevronDown size="xs" /> : <ChevronRight size="xs" />)}</span>
         </End>
       </div>
     )
@@ -266,7 +266,7 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
                   {!!olderGroups.length && (
                     <button type="button" aria-expanded={olderCount > 0} aria-controls="briefing-older" aria-label={quiet ? `Earlier notifications (${older.length})` : undefined} className="noa-briefing-history-toggle" onClick={() => setOlderCount(olderCount ? 0 : HISTORY_BATCH)}>
                       <span className="noa-briefing-history-label">Earlier{quiet && <span className="ms-1.5 tabular-nums opacity-70">{older.length}</span>}</span>
-                      <ChevronDown size={12} aria-hidden="true" />
+                      <ChevronDown size="xs" aria-hidden="true" />
                     </button>
                   )}
                   {!!undo.length && <span role="status" className="text-caption text-[var(--text-tertiary)]">Cleared <button type="button" disabled={changing} className={`ml-1 ${textAction} underline underline-offset-2`} onClick={() => void organize("restore", undo)}>Undo</button></span>}

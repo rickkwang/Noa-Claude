@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from "react-dom"
 import type { AgentState } from "../agent/reducer"
 import { fetchPlugins, fetchSkillsState, getCachedPlugins, getCachedSkillsState, runPluginAction, runSkillAction, type SkillsState, type PluginAction, type PluginCatalog } from "../api"
-import { ArrowUpDown, Check, ChevronDown, ChevronLeft, Download, PixelIcon, Plug, Plus, Search, Trash2, X } from "../lib/icons"
+import { ArrowUpDown, Check, ChevronDown, ChevronLeft, Download, PixelIcon, Plug, Plus, resolveIconSize, Search, Trash2, X, type IconSize } from "../lib/icons"
 import { useFlash } from "../hooks/useActionFeedback"
 import { useConfirm } from "./ConfirmDialog"
 import { Markdown } from "./Markdown"
@@ -20,10 +20,11 @@ const tileClass = "flex size-10 shrink-0 items-center justify-center rounded-xl 
 const PAGE_SIZE = 40
 const cardClass = "rounded-2xl bg-[color-mix(in_srgb,var(--text-primary)_4%,transparent)] transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]"
 
-function CubeIcon({ size = 18 }: { size?: number }) {
+function CubeIcon({ size = "md" }: { size?: IconSize }) {
+  const px = resolveIconSize(size)
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
-      <PixelIcon name="box" size={size} box={24} />
+    <svg width={px} height={px} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+      <PixelIcon name="box" size={px} box={24} />
       <path d="M12 3 19.5 7.2v8.6L12 20l-7.5-4.2V7.2L12 3Z" />
       <path d="M4.5 7.2 12 11.5l7.5-4.3M12 11.5V20" />
     </svg>
@@ -256,9 +257,9 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
   )
 
   const installControl = (id: string, name: string) => installedById.has(id)
-    ? <span aria-label="Installed" className="flex size-8 shrink-0 items-center justify-center text-[var(--sidebar-text-muted)]"><Check size={16} /></span>
+    ? <span aria-label="Installed" className="flex size-8 shrink-0 items-center justify-center text-[var(--sidebar-text-muted)]"><Check size="sm" /></span>
     : <button type="button" aria-label={`Install ${name}`} title="Install" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)] disabled:opacity-40" disabled={busyAny} onClick={() => run(`install:${id}`, "install", id, undefined, `Unable to install ${name}.`)}>
-        {busy === `install:${id}` ? <span className="text-caption">…</span> : <Plus size={16} />}
+        {busy === `install:${id}` ? <span className="text-caption">…</span> : <Plus size="sm" />}
       </button>
 
   const open = (id: string) => { setDetail(id); setError(undefined) }
@@ -282,7 +283,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     body = (
       <>
         <div className="flex items-center gap-3">
-          <span className={`${tileClass} !size-12 rounded-xl`}><CubeIcon size={22} /></span>
+          <span className={`${tileClass} !size-12 rounded-xl`}><CubeIcon size="lg" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[18px] leading-6">{name}</span>
             {marketplace && <span className="block truncate text-body text-[var(--sidebar-text-muted)]">{marketplace}</span>}
@@ -390,12 +391,12 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       const status = action?.label ?? statusLabel[server.status] ?? server.status
       return (
         <div key={server.name} data-connector={server.name} className={`flex items-start gap-3 p-3.5 ${cardClass}`}>
-          <span className={tileClass}><Plug size={18} /></span>
+          <span className={tileClass}><Plug size="md" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]">{server.name}</span>
             <span role="status" title={action?.failed ? status : undefined} className={`mt-0.5 block truncate text-caption leading-[17px] ${action?.failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{status}</span>
           </span>
-          {server.status !== "disabled" && server.status !== "pending" && <button type="button" className={outlineButton} disabled={mcpLocked} onClick={() => onChangeMcp(server.name)}>{mcpReconnected(mcpAction, server.name) ? <><Check size={14} />Reconnected</> : "Reconnect"}</button>}
+          {server.status !== "disabled" && server.status !== "pending" && <button type="button" className={outlineButton} disabled={mcpLocked} onClick={() => onChangeMcp(server.name)}>{mcpReconnected(mcpAction, server.name) ? <><Check size="sm" />Reconnected</> : "Reconnect"}</button>}
           <Toggle checked={server.status !== "disabled"} label={server.status === "disabled" ? "Enable connector" : "Disable connector"} onChange={(enabled) => onChangeMcp(server.name, enabled)} />
         </div>
       )
@@ -405,7 +406,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       const local = LOCAL_SOURCES.has(market.source)
       return (
         <div key={market.name} className="flex items-center gap-3.5 px-2 py-3.5">
-          <span className={`${tileClass} rounded-xl !border-transparent !bg-[var(--settings-fill-hover)]`}><Download size={18} /></span>
+          <span className={`${tileClass} rounded-xl !border-transparent !bg-[var(--settings-fill-hover)]`}><Download size="md" /></span>
           <span className="min-w-0 flex-1 pr-8">
             <span className="block truncate text-body leading-[22px] text-[var(--text-primary)]">{market.name}</span>
             <span className="block text-body leading-[22px] text-[var(--sidebar-text-muted)]">{available.filter((plugin) => plugin.marketplaceName === market.name).length} plugins</span>
@@ -418,10 +419,10 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             disabled={busyAny || local}
             onClick={() => void run(`update:${market.name}`, "marketplace-update", market.name, undefined, "Unable to upgrade the marketplace.").then((ok) => { if (ok) flashUpgraded(market.name) })}
           >
-            {busy === `update:${market.name}` ? "Upgrading…" : upgraded === market.name ? <><Check size={14} />Upgraded</> : "Upgrade"}
+            {busy === `update:${market.name}` ? "Upgrading…" : upgraded === market.name ? <><Check size="sm" />Upgraded</> : "Upgrade"}
           </button>
           <button type="button" aria-label={`Remove ${market.name}`} title="Remove marketplace" className={iconButton} disabled={busyAny} onClick={() => void removeMarketplace(market.name)}>
-            <Trash2 size={17} />
+            <Trash2 size="sm" />
           </button>
         </div>
       )
@@ -436,7 +437,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       <WorkspacePageTitle>Customize</WorkspacePageTitle>
       {(inDetail || marketView) && (
         <button type="button" className="-mt-2 inline-flex items-center gap-1 self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]" onClick={() => { if (inDetail) setDetail(undefined); else { setTab("plugins"); setBrowsing(true); setFilter("") } }}>
-          <ChevronLeft size={14} />
+          <ChevronLeft size="sm" />
           {inDetail ? (marketView ? "Marketplaces" : browsing ? "Discover" : "Plugins") : "Plugins"}
         </button>
       )}
@@ -480,7 +481,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
           {marketView && <span className="text-chat-sm font-medium text-[var(--text-primary)]">Marketplaces</span>}
           <span className="flex-1" />
           <label className="flex h-7 w-52 items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2.5 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
-            <Search size={13} className="shrink-0" />
+            <Search size="sm" className="shrink-0" />
             <input
               value={filter}
               onChange={(e) => { setFilter(e.target.value); setLimit(PAGE_SIZE) }}
@@ -490,16 +491,16 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             />
             {filter && (
               <button type="button" aria-label="Clear search" onClick={() => { setFilter(""); setLimit(PAGE_SIZE) }} className="rounded p-0.5 text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]">
-                <X size={12} />
+                <X size="xs" />
               </button>
             )}
           </label>
-          <button type="button" aria-label={descending ? "Sort A to Z" : "Sort Z to A"} title={descending ? "Sort A to Z" : "Sort Z to A"} className={iconButton} onClick={() => setDescending((value) => !value)}><ArrowUpDown size={14} /></button>
+          <button type="button" aria-label={descending ? "Sort A to Z" : "Sort Z to A"} title={descending ? "Sort A to Z" : "Sort Z to A"} className={iconButton} onClick={() => setDescending((value) => !value)}><ArrowUpDown size="sm" /></button>
           <div className="relative">
             <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} className={primaryButton} onClick={() => setMenuOpen((value) => !value)}>
-              <Plus size={14} />
+              <Plus size="sm" />
               Add
-              <ChevronDown size={14} />
+              <ChevronDown size="sm" />
             </button>
             {menuOpen && (
               <>
@@ -577,7 +578,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
                     )}
                   </>
                 )}
-                <button type="button" aria-label="Close" className={iconButton} onClick={() => setSkillName(undefined)}><X size={16} /></button>
+                <button type="button" aria-label="Close" className={iconButton} onClick={() => setSkillName(undefined)}><X size="sm" /></button>
               </span>
             </div>
             <h2 className="m-0 flex items-baseline gap-2 text-[18px] font-medium leading-6">
@@ -604,7 +605,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       {error && (
         <p role="alert" className="noa-selectable m-0 whitespace-pre-wrap rounded-xl bg-[color-mix(in_srgb,#C24444_10%,transparent)] px-3 py-2 text-body text-[#C24444]">{error}</p>
       )}
-      {notice && !error && <p role="status" className="m-0 inline-flex items-center gap-1.5 text-chat-sm text-[var(--sidebar-text-muted)]"><Check size={14} />{notice}</p>}
+      {notice && !error && <p role="status" className="m-0 inline-flex items-center gap-1.5 text-chat-sm text-[var(--sidebar-text-muted)]"><Check size="sm" />{notice}</p>}
       {body}
       {dialog}
     </>

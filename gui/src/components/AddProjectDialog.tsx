@@ -168,7 +168,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
           title="Close"
           className="noa-project-dialog__close"
         >
-          <X size={16} />
+          <X size="sm" />
         </button>
 
         <h2 id="add-project-title" className="noa-project-dialog__title">
@@ -180,7 +180,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
             <label htmlFor="project-name" className="sr-only">Project name</label>
             <div className="noa-project-dialog__input">
               <span className="noa-project-dialog__input-leading">
-                <Folder size={16} />
+                <Folder size="sm" />
               </span>
               <input
                 ref={nameRef}
@@ -213,7 +213,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
             >
               {paths.map((path, index) => (
                 <div key={path} className="noa-project-dialog__source-row">
-                  <Folder size={16} className="noa-project-dialog__source-icon" />
+                  <Folder size="sm" className="noa-project-dialog__source-icon" />
                   <span className="noa-project-dialog__source-name" title={path}>
                     {folderName(path)}
                   </span>
@@ -244,7 +244,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
                     title="Remove folder"
                     className="noa-project-dialog__remove"
                   >
-                    <X size={16} />
+                    <X size="sm" />
                   </button>
                 </div>
               ))}
@@ -256,7 +256,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
                 aria-label={paths.length ? "Add folder" : "Choose source folders"}
                 className={`noa-project-dialog__source-add${paths.length ? "" : " is-empty"}`}
               >
-                <FolderPlus size={16} />
+                <FolderPlus size="sm" />
                 <span>
                   {choosing
                     ? "Choosing folders…"
@@ -272,7 +272,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
             <div className="noa-project-dialog__status">
               {error && (
                 <p role="alert" className="noa-project-dialog__error">
-                  <AlertTriangle size={14} />
+                  <AlertTriangle size="sm" />
                   <span>{error}</span>
                 </p>
               )}
@@ -292,7 +292,7 @@ export function AddProjectDialog({ project, onAdd, onClose }: AddProjectDialogPr
                 aria-busy={busy || undefined}
                 className="noa-project-dialog__button is-primary"
               >
-                {busy && <Loader2 size={12} className="noa-project-dialog__spinner" />}
+                {busy && <Loader2 size="xs" className="noa-project-dialog__spinner" />}
                 <span>{project ? "Save project" : "Create project"}</span>
               </button>
             </div>

@@ -79,8 +79,8 @@ function SessionHoverCard({ info, anchor, onEnter, onLeave }: { info: SessionCar
         <span className="noa-session-card-title">{info.title}</span>
         {info.updatedAt !== undefined && <span className="shrink-0 text-xs leading-5 text-[var(--text-tertiary)]">{ageLabel(info.updatedAt)}</span>}
       </div>
-      {info.project && <CardRow icon={<Folder size={16} />}>{info.project}</CardRow>}
-      {info.worktree && <CardRow icon={<GitBranch size={16} />}>{info.worktree}</CardRow>}
+      {info.project && <CardRow icon={<Folder size="sm" />}>{info.project}</CardRow>}
+      {info.worktree && <CardRow icon={<GitBranch size="sm" />}>{info.worktree}</CardRow>}
     </div>,
     document.body,
   )

@@ -77,10 +77,10 @@ export function SessionTitle({
             disabled={saving || !draft.trim()}
             className="rounded-md p-1 disabled:opacity-40"
           >
-            <Check size={13} />
+            <Check size="xs" />
           </button>
           <button type="button" aria-label="Cancel rename" onClick={() => setEditing(false)} className="rounded-md p-1">
-            <X size={13} />
+            <X size="xs" />
           </button>
         </form>
       ) : (

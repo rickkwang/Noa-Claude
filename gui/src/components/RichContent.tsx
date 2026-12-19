@@ -34,7 +34,7 @@ export function PreviewDialog({ title, onClose, children }: { title: string; onC
     return () => dialog.close()
   }, [])
   return <dialog ref={ref} aria-label={title} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === event.currentTarget) onClose() }} className="noa-content-preview m-auto h-[min(85vh,900px)] w-[min(90vw,1200px)] max-w-none rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] p-0 text-[var(--text-primary)] backdrop:bg-black/40">
-    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose} className="-me-1.5 flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"><X size={18} /></button></div>
+    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose} className="-me-1.5 flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"><X size="md" /></button></div>
     <div className="h-[calc(100%_-_3rem)] overflow-auto p-5">{children}</div>
   </dialog>
 }
@@ -214,7 +214,7 @@ export function Widget({ callId, title, code, done }: { callId: string; title: s
   return <div className="not-prose my-2">
     <div data-copy-exclude className="mb-2 flex items-center gap-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
       <span title={title} className={`me-1 min-w-0 truncate ${done ? "" : "noa-shimmer"}`}>{done ? "Made a visual" : "Making a visual"}</span>
-      {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size={14} /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size={14} className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
+      {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size="sm" /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size="sm" className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
     </div>
     {source && <pre className="noa-selectable mb-2 max-h-80 overflow-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-[length:var(--code-font-size)]">{code}</pre>}
     <div className="overflow-hidden rounded-lg border border-[var(--border-default)] p-3">{visual ?? <WidgetFrame code={code} done={done} title={name} />}</div>
@@ -249,8 +249,8 @@ export function MarkdownTable({ children }: { children: ReactNode }) {
           else await navigator.clipboard.writeText(text)
           setError(false); setCopied(true); setTimeout(() => setCopied(false), 2000)
         } catch { setError(true) }
-      }}>{copied ? <Check size={15} /> : <Copy size={15} />}</button>
-      {overflowing && <button type="button" aria-label="Expand table" title="Expand table" onClick={() => setExpanded(true)} className="flex size-6 items-center justify-center rounded-md hover:text-[var(--text-primary)]"><ArrowUpRight size={15} /></button>}
+      }}>{copied ? <Check size="sm" /> : <Copy size="sm" />}</button>
+      {overflowing && <button type="button" aria-label="Expand table" title="Expand table" onClick={() => setExpanded(true)} className="flex size-6 items-center justify-center rounded-md hover:text-[var(--text-primary)]"><ArrowUpRight size="sm" /></button>}
     </div>
     {error && <span role="status" className="text-caption">Could not copy table.</span>}
     <div ref={ref} className="overflow-x-auto" role="region" aria-label="Table" tabIndex={0} onKeyDown={event => {

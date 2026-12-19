@@ -180,15 +180,15 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
                         {config.type === "http" ? "HTTP" : config.type === "sse" ? "SSE" : "Local command"}{config.command ? ` · ${config.command}` : ""}
                       </p>
                     </div>
-                    <button type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => editServer(name, config)}><Edit2 size={14} /></button>
-                    <button type="button" aria-label={`Remove ${name}`} title={`Remove ${name}`} className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-danger)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-danger)]/35" onClick={() => void save("remove", name)}><Trash2 size={14} /></button>
+                    <button type="button" aria-label={`Edit ${name}`} title={`Edit ${name}`} className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => editServer(name, config)}><Edit2 size="sm" /></button>
+                    <button type="button" aria-label={`Remove ${name}`} title={`Remove ${name}`} className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-danger)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-danger)]/35" onClick={() => void save("remove", name)}><Trash2 size="sm" /></button>
                   </div>
                 ))}
               </div>
             ) : (
               <p className="m-0 py-2 text-caption text-[var(--sidebar-text-muted)]">No custom servers in this scope.</p>
             )}
-            <button type="button" className={`${actionButton} self-start`} onClick={() => editServer()}><Plus size={14} />Add server</button>
+            <button type="button" className={`${actionButton} self-start`} onClick={() => editServer()}><Plus size="sm" />Add server</button>
           </>}
         </fieldset>}
         {!server && fieldError}
@@ -206,7 +206,7 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
       }
     }}>
       <div ref={serverPanel} role="dialog" aria-modal="true" aria-label={server.original ? `Edit ${server.name}` : "Add MCP server"} className="noa-confirm-dialog flex max-h-[calc(100vh-32px)] w-full max-w-[520px] flex-col rounded-2xl bg-[var(--bg-card)] font-ui">
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--divider-subtle)] p-5"><div><h2 className="m-0 text-body font-medium">{server.original ? "Edit MCP server" : "Add MCP server"}</h2><p className="m-0 mt-1 text-caption text-[var(--sidebar-text-muted)]">{scopeOptions.find(([value]) => value === scope)?.[1]}</p></div><button type="button" aria-label="Close server editor" disabled={pending} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => void closeServer()}><X size={14} /></button></header>
+        <header className="flex items-start justify-between gap-4 border-b border-[var(--divider-subtle)] p-5"><div><h2 className="m-0 text-body font-medium">{server.original ? "Edit MCP server" : "Add MCP server"}</h2><p className="m-0 mt-1 text-caption text-[var(--sidebar-text-muted)]">{scopeOptions.find(([value]) => value === scope)?.[1]}</p></div><button type="button" aria-label="Close server editor" disabled={pending} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => void closeServer()}><X size="sm" /></button></header>
         <fieldset disabled={disabled || pending} className="flex min-h-0 flex-col gap-3 overflow-y-auto p-5">
           <label className="flex flex-col gap-1.5 text-body">Server name<input autoComplete="off" aria-label="Server name" value={server.name} disabled={!!server.original} className={`${fieldInput} h-8`} onChange={event => setServer({ ...server, name: event.target.value })} /></label>
           <div className="flex items-center justify-between gap-2 text-body"><span>Transport</span><Select label="Server transport" value={server.config.type ?? "stdio"} options={[["stdio", "Local command"], ["http", "HTTP"], ["sse", "SSE"]]} onChange={type => configField("type", type)} /></div>

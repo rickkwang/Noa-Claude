@@ -167,7 +167,7 @@ export function PersonalPage({
                     className="noa-bubble-palette-swatch flex shrink-0 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]"
                     style={{ background: palette.fill, color: palette.text }}
                   >
-                    {selected && <Check size={10} />}
+                    {selected && <Check size="xs" />}
                   </span>
                   <span className="truncate">{preset.label}</span>
                 </button>

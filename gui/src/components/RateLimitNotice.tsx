@@ -25,13 +25,13 @@ export function RateLimitNotice({ info, onDismiss, inline = false }: { info: Rat
     : "flex min-h-9 items-center gap-2 rounded-xl bg-[var(--fill-hover)] py-1 pl-3 pr-1.5"
   return (
     <div role="status" className={`${frame} text-caption`}>
-      <Gauge size={14} className={`shrink-0 ${rejected ? "text-[#C24444]" : "text-[var(--text-secondary)]"}`} aria-hidden="true" />
+      <Gauge size="sm" className={`shrink-0 ${rejected ? "text-[#C24444]" : "text-[var(--text-secondary)]"}`} aria-hidden="true" />
       <span className={`min-w-0 truncate ${rejected ? "text-[#C24444]" : "text-[var(--text-primary)]"}`}>
         {rejected ? `You've hit your ${window}` : `Approaching your ${window}${used}`}
       </span>
       {reset && <span className="min-w-0 truncate text-[var(--text-tertiary)]">{reset}</span>}
       <button type="button" aria-label="Dismiss usage notice" onClick={onDismiss} className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
-        <X size={12} />
+        <X size="xs" />
       </button>
     </div>
   )

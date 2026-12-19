@@ -155,7 +155,7 @@ export function SearchDialog({ cwd, projects, sessions, onNewSession, onOpenFold
             {group.items.map(result => {
               const index = results.indexOf(result)
               return <button key={result.id} id={`${listId}-${index}`} type="button" role="option" aria-selected={index === active} tabIndex={-1} className="noa-search-result" onMouseMove={() => setSelected(result.id)} onClick={() => run(result)}>
-                <span className="noa-search-icon">{result.kind === "task" ? <MessageCircle size={16} /> : result.kind === "file" ? <FileGlyph name={result.path!} /> : result.kind === "text" ? <FileText size={16} /> : result.id === "new" ? <SquarePen size={16} /> : <Folder size={16} />}</span>
+                <span className="noa-search-icon">{result.kind === "task" ? <MessageCircle size="sm" /> : result.kind === "file" ? <FileGlyph name={result.path!} /> : result.kind === "text" ? <FileText size="sm" /> : result.id === "new" ? <SquarePen size="sm" /> : <Folder size="sm" />}</span>
                 <span className="noa-search-label">{result.label}</span>
                 {result.detail && <span className={`noa-search-detail${result.kind === "task" ? " is-project" : ""}`}>{result.detail}</span>}
                 {result.shortcut && <kbd>{result.shortcut}</kbd>}

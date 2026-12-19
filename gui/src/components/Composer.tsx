@@ -954,7 +954,7 @@ export const Composer = memo(function Composer({
                   onClick={() => pickMention(entry)}
                   className={`noa-slash-option flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-body ${i === mentionIndex ? "is-selected" : ""}`}
                 >
-                  <FileText size={15} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                  <FileText size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
                   <span className="min-w-0 truncate">{entry.name}</span>
                   {cut > 0 && <span className="min-w-0 flex-1 truncate text-right text-caption text-[var(--sidebar-text-muted)]">{entry.path.slice(0, cut + 1)}</span>}
                 </button>
@@ -994,7 +994,7 @@ export const Composer = memo(function Composer({
         <ComposerMascots visible={Boolean(newTask) && !personalMode} choice={mascot} greeting={greeting} typing={text.trim().length > 0} />
         {editDraft && !editDraft.silent && (
           <div className="flex items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
-            <Edit2 size={12} />
+            <Edit2 size="xs" />
             <span className="min-w-0 flex-1 truncate">{editDraft.label ?? "Edit and resend"}</span>
             <button
               type="button"
@@ -1008,7 +1008,7 @@ export const Composer = memo(function Composer({
               className="rounded p-0.5 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
               aria-label="Cancel edit"
             >
-              <X size={12} />
+              <X size="xs" />
             </button>
           </div>
         )}
@@ -1038,7 +1038,7 @@ export const Composer = memo(function Composer({
                   onClick={() => removeImage(image)}
                   className="noa-attachment-remove"
                 >
-                  <X size={10} />
+                  <X size="xs" />
                 </button>
               </div>
             ))}
@@ -1059,7 +1059,7 @@ export const Composer = memo(function Composer({
                 key={path}
                 className="flex max-w-full items-center gap-1 rounded-md bg-[var(--surface-page)] px-2 py-1 text-caption"
               >
-                <FileText size={12} />
+                <FileText size="xs" />
                 <span className="truncate" title={path}>
                   {path}
                 </span>
@@ -1067,7 +1067,7 @@ export const Composer = memo(function Composer({
                   aria-label={`Remove reference ${path}`}
                   onClick={() => setReferences((items) => items.filter((item) => item !== path))}
                 >
-                  <X size={11} />
+                  <X size="xs" />
                 </button>
               </span>
             ))}
@@ -1082,11 +1082,11 @@ export const Composer = memo(function Composer({
             label={<ComposerPlusIcon />}
             ariaLabel={personalMode ? "Add attachment" : "Add task context"}
             items={[
-              { key: "images", title: "Add photos", icon: <Photo size={16} />, active: false, onSelect: () => fileRef.current?.click() },
+              { key: "images", title: "Add photos", icon: <Photo size="sm" />, active: false, onSelect: () => fileRef.current?.click() },
               {
                 key: "files",
                 title: personalMode ? "Files" : "Files and folders",
-                icon: <FileText size={16} />,
+                icon: <FileText size="sm" />,
                 active: false,
                 onSelect: () => {
                   const el = textareaRef.current
@@ -1103,7 +1103,7 @@ export const Composer = memo(function Composer({
                 {
                   key: "skills",
                   title: "Skills",
-                  icon: <List size={16} />,
+                  icon: <List size="sm" />,
                   active: false,
                   onSelect: () => {
                     setBrowserSearch("")
@@ -1116,7 +1116,7 @@ export const Composer = memo(function Composer({
                 {
                   key: "commands",
                   title: "Commands",
-                  icon: <Terminal size={16} />,
+                  icon: <Terminal size="sm" />,
                   active: false,
                   onSelect: () => {
                     setBrowserSearch("")
@@ -1182,7 +1182,7 @@ export const Composer = memo(function Composer({
               ? <span aria-hidden="true" className="size-3 rounded-full border border-current border-r-transparent motion-safe:animate-spin" />
               : busy && !editDraft?.queued && empty
               ? <ComposerStopIcon />
-              : busy && !editDraft?.queued ? followUpMode === "steer" ? <Steer size={16} /> : <Queue size={16} /> : (
+              : busy && !editDraft?.queued ? followUpMode === "steer" ? <Steer size="sm" /> : <Queue size="sm" /> : (
                 <ComposerReturnIcon />
               )}
           </button>
@@ -1254,7 +1254,7 @@ export const Composer = memo(function Composer({
               hideChevron
               label={
                 <>
-                  <SlidersHorizontal size={14} className="noa-agent-mode-icon shrink-0" aria-hidden="true" />
+                  <SlidersHorizontal size="sm" className="noa-agent-mode-icon shrink-0" aria-hidden="true" />
                   <span className="noa-agent-mode-label">{currentMode?.label ?? "Permissions"}</span>
                 </>
               }
@@ -1309,7 +1309,7 @@ export const Composer = memo(function Composer({
                   >
                     <span>Context window</span>
                     <span className="ms-auto">{contextSummary(contextUsage)}</span>
-                    {!!contextUsage.categories?.length && <ChevronRight size={12} className={`shrink-0 transition-transform group-hover:text-[var(--text-primary)] ${contextBreakdown ? "rotate-90" : ""}`} />}
+                    {!!contextUsage.categories?.length && <ChevronRight size="xs" className={`shrink-0 transition-transform group-hover:text-[var(--text-primary)] ${contextBreakdown ? "rotate-90" : ""}`} />}
                   </button>
                   {contextBreakdown && contextUsage.categories?.length
                     ? <div className="px-2"><ContextUsageCard usage={contextUsage} inPopover /></div>
@@ -1491,7 +1491,7 @@ function EffortSlider({
         <button type="button" onClick={onToggleModels} aria-label="Select model" className="noa-model-picker-view">
           <span className="noa-model-picker-labels">
             <span className="noa-model-picker-model">{modelName}</span>
-            <ComposerChevronIcon width={12} height={12} />
+            <ComposerChevronIcon size="xs" />
           </span>
         </button>
         <button
@@ -1502,7 +1502,7 @@ function EffortSlider({
           onClick={() => commit(null)}
           className="noa-model-picker-reset"
         >
-          <RotateCcw size={14} />
+          <RotateCcw size="sm" />
         </button>
       </div>
       <div className="noa-model-picker-slider" data-active={active}>
@@ -1721,7 +1721,7 @@ function Picker({
           <span className={item.icon || menuTitle ? "noa-approval-text" : "contents"}>
             <span className={modelPicker ? "noa-model-picker-option-label" : item.icon || menuTitle ? undefined : "text-body font-medium"}>
               {item.leading ? <span className="flex min-w-0 items-center gap-2">{item.leading}<span className="truncate">{item.title}</span></span> : item.title}
-              {modelPicker && item.active && <Check size={16} aria-hidden="true" />}
+              {modelPicker && item.active && <Check size="sm" aria-hidden="true" />}
             </span>
             {item.description && (
               <span
@@ -1732,7 +1732,7 @@ function Picker({
               </span>
             )}
           </span>
-          {(item.icon || menuTitle) && item.active && <Check size={16} className="noa-approval-check" aria-hidden="true" />}
+          {(item.icon || menuTitle) && item.active && <Check size="sm" className="noa-approval-check" aria-hidden="true" />}
         </button>
       </div>
     ))}
@@ -1758,7 +1758,7 @@ function Picker({
         }`}
       >
         {label}
-        {!hideChevron && <ComposerChevronIcon className="size-4 shrink-0" />}
+        {!hideChevron && <ComposerChevronIcon size="sm" />}
       </button>
       {presence.mounted && (
         <div

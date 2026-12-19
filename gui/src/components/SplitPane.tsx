@@ -378,7 +378,7 @@ function SplitPaneView({
               data-overview-toggle=""
               aria-pressed={overviewVisible}
             >
-              <ListDetails size={16} />
+              <ListDetails size="sm" />
             </button>
             {!sideState.open && (
               <>
@@ -391,10 +391,10 @@ function SplitPaneView({
                   data-right-panel-toggle=""
                   aria-pressed={false}
                 >
-                  <SidebarClosed size={16} style={{ transform: "scaleX(-1)" }} />
+                  <SidebarClosed size="sm" style={{ transform: "scaleX(-1)" }} />
                 </button>
                 <button type="button" className={button} onClick={() => onClose(cwd, id)} title="Close pane" aria-label="Close pane">
-                  <X size={15} />
+                  <X size="sm" />
                 </button>
               </>
             )}
@@ -630,10 +630,10 @@ function SplitPaneView({
                     data-right-panel-toggle=""
                     aria-pressed={true}
                   >
-                    <SidebarOpen size={16} style={{ transform: "scaleX(-1)" }} />
+                    <SidebarOpen size="sm" style={{ transform: "scaleX(-1)" }} />
                   </button>
                   <button type="button" className={button} onClick={() => onClose(cwd, id)} title="Close pane" aria-label="Close pane">
-                    <X size={15} />
+                    <X size="sm" />
                   </button>
                 </div>
               }

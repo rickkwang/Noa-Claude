@@ -32,7 +32,7 @@ export function ThreadPane({ thread, onOpenFull }: { thread: { id: string; cwd: 
     <div role="group" aria-label="Thread" className="flex h-full min-h-0 flex-col font-ui">
       <div className="flex h-8 shrink-0 items-center justify-end px-2">
         <button type="button" onClick={onOpenFull} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
-          <ArrowUpRight size={12} />Open full view
+          <ArrowUpRight size="xs" />Open full view
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">

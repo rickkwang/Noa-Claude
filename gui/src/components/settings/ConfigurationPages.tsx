@@ -215,7 +215,7 @@ export function ConfigurationPage({
                   <span className={settingsRowLabel}>{label}</span>
                   <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                     {rules.length} {rules.length === 1 ? "rule" : "rules"}
-                    <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                    <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
                 <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
@@ -245,7 +245,7 @@ export function ConfigurationPage({
                 <span className={settingsRowLabel}>Recent blocks in this chat</span>
                 <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                   {autoModeDenials.length} {autoModeDenials.length === 1 ? "block" : "blocks"}
-                  <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                  <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                 </span>
               </summary>
               <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 text-caption leading-5">
@@ -288,7 +288,7 @@ export function ConfigurationPage({
                     <span className={settingsRowLabel}>{label}</span>
                     <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                       {rules.length} {rules.length === 1 ? "rule" : "rules"}
-                      <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                      <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                     </span>
                   </summary>
                   <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
@@ -376,7 +376,7 @@ export function McpPage({ agent, onChangeMcp }: { agent: AgentState; onChangeMcp
                   className={actionButton}
                   onClick={() => onChangeMcp(server.name)}
                 >
-                  {mcpReconnected(agent.mcpAction, server.name) ? <><Check size={14} />Reconnected</> : "Reconnect"}
+                  {mcpReconnected(agent.mcpAction, server.name) ? <><Check size="sm" />Reconnected</> : "Reconnect"}
                 </button>
                 <button
                   type="button"
@@ -419,7 +419,7 @@ export function HooksPage({ agent }: { agent: AgentState }) {
               <span className={settingsRowLabel}>{hook.event}</span>
               <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
                 {sourceLabels[hook.source] ?? hook.source} · {hook.type}
-                <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
+                <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
               </span>
             </summary>
             <div className="mx-4 ps-3 pb-3 text-caption text-[var(--sidebar-text-muted)]">

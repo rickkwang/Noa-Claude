@@ -1,12 +1,12 @@
 import type { CSSProperties, ReactNode } from "react"
-import { ArrowLeft, ArrowRight, PixelIcon, SidebarClosed, SidebarOpen, TitlebarChats } from "../lib/icons"
+import { ArrowLeft, ArrowRight, PixelIcon, resolveIconSize, SidebarClosed, SidebarOpen, TitlebarChats, type IconSize } from "../lib/icons"
 import { Segmented } from "./settings/controls"
 
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 
-export const TITLEBAR_ACTION_ICON_SIZE = 18
-const TITLEBAR_MODE_ICON_SIZE = 17
+export const TITLEBAR_ACTION_ICON_SIZE: IconSize = "sm"
+const TITLEBAR_MODE_ICON_SIZE: IconSize = "sm"
 
 export type AppMode = "coding" | "personal"
 
@@ -36,8 +36,9 @@ interface TopBarProps {
 }
 
 function CodingModeIcon() {
+  const px = resolveIconSize(TITLEBAR_MODE_ICON_SIZE)
   return (
-    <svg width={TITLEBAR_MODE_ICON_SIZE} height={TITLEBAR_MODE_ICON_SIZE} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <svg width={px} height={px} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
       <PixelIcon name="code" size={TITLEBAR_MODE_ICON_SIZE} box={20} small />
       <path d="M14.18 13.94Q14.004 14.117 13.75 14.117Q13.497 14.117 13.321 13.941Q13.123 13.765 13.123 13.501Q13.123 13.237 13.32 13.06L16.38 10L13.32 6.94Q13.123 6.764 13.123 6.5Q13.123 6.237 13.321 6.06Q13.497 5.883 13.75 5.883Q14.003 5.883 14.18 6.06L17.68 9.56Q17.877 9.736 17.877 10Q17.877 10.263 17.68 10.44ZM9.613 16.107Q9.57 16.349 9.362 16.501Q9.155 16.653 8.893 16.613Q8.651 16.57 8.499 16.362Q8.347 16.155 8.387 15.893L10.387 3.893Q10.43 3.651 10.638 3.499Q10.845 3.347 11.107 3.387Q11.349 3.43 11.501 3.638Q11.653 3.845 11.613 4.107ZM6.68 13.06Q6.877 13.236 6.877 13.5Q6.877 13.763 6.679 13.94Q6.503 14.117 6.25 14.117Q5.997 14.117 5.82 13.94L2.32 10.44Q2.123 10.264 2.123 10Q2.123 9.737 2.32 9.56L5.82 6.06Q5.996 5.883 6.25 5.883Q6.503 5.883 6.679 6.059Q6.877 6.235 6.877 6.499Q6.877 6.763 6.68 6.94L3.62 10Z" />
     </svg>

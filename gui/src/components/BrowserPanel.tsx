@@ -87,18 +87,18 @@ export function BrowserPanel({ cwd, tab, visible }: { cwd: string; tab: BrowserT
   return (
     <div className="flex h-full min-h-0 flex-col" data-browser-panel="">
       <div className="noa-browser-toolbar flex h-11 shrink-0 items-center gap-0.5 border-b border-[var(--border-light)] ps-[15px] pe-[13px]">
-        <button type="button" aria-label="Go back" title="Go back" disabled={!tab.canBack} onClick={() => void command('back')} className="noa-browser-action"><ArrowLeft size={15} /></button>
-        <button type="button" aria-label="Go forward" title="Go forward" disabled={!tab.canForward} onClick={() => void command('forward')} className="noa-browser-action"><ArrowRight size={15} /></button>
-        <button type="button" aria-label={tab.loading ? 'Stop loading' : 'Reload page'} title={tab.loading ? 'Stop loading' : 'Reload page'} disabled={!tab.url} onClick={() => tab.loading ? void command('stop') : void loadBrowser(cwd, tab)} className="noa-browser-action">{tab.loading ? <X size={15} /> : <RefreshCcw size={13} />}</button>
+        <button type="button" aria-label="Go back" title="Go back" disabled={!tab.canBack} onClick={() => void command('back')} className="noa-browser-action"><ArrowLeft size="sm" /></button>
+        <button type="button" aria-label="Go forward" title="Go forward" disabled={!tab.canForward} onClick={() => void command('forward')} className="noa-browser-action"><ArrowRight size="sm" /></button>
+        <button type="button" aria-label={tab.loading ? 'Stop loading' : 'Reload page'} title={tab.loading ? 'Stop loading' : 'Reload page'} disabled={!tab.url} onClick={() => tab.loading ? void command('stop') : void loadBrowser(cwd, tab)} className="noa-browser-action">{tab.loading ? <X size="sm" /> : <RefreshCcw size="sm" />}</button>
         <form className="noa-browser-address mx-1 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2" onSubmit={event => { event.preventDefault(); if (addressUrl(address)) event.currentTarget.querySelector('input')?.blur(); void loadBrowser(cwd, tab, address) }}>
-          <Globe size={13} className="shrink-0 text-[var(--text-tertiary)]" />
+          <Globe size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
           <input aria-label="Web address" placeholder="Enter a URL or localhost:3000" value={address} onChange={event => setAddress(event.target.value)} onFocus={event => { const input = event.target; setEditing(true); setAddress(tab.url || input.value); requestAnimationFrame(() => input.select()) }} onBlur={() => setEditing(false)} className="min-w-0 flex-1 bg-transparent text-[length:var(--text-chat-sm)] outline-none placeholder:text-[var(--text-tertiary)]" spellCheck={false} autoCapitalize="off" autoCorrect="off" />
         </form>
-        <button type="button" aria-label="Open in browser" title="Open in browser" disabled={!tab.url} onClick={() => void command('external')} className="noa-browser-action"><ExternalLink size={14} /></button>
+        <button type="button" aria-label="Open in browser" title="Open in browser" disabled={!tab.url} onClick={() => void command('external')} className="noa-browser-action"><ExternalLink size="sm" /></button>
       </div>
       <div ref={host} className="relative min-h-0 flex-1 overflow-hidden">
         {(!tab.url || tab.error || tab.loading) && <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center text-[length:var(--text-chat-sm)] text-[var(--text-secondary)]" role={tab.error ? 'alert' : 'status'}>
-          <Globe size={32} />
+          <Globe size="xxl" />
           <span>{tab.error || (tab.url ? 'Loading page…' : 'Open a web page')}</span>
           {!tab.url && !tab.error && <span className="text-[var(--text-tertiary)]">Enter any web address above, or start a server in the terminal to preview it.</span>}
           {tab.error && tab.url && <button type="button" onClick={() => void loadBrowser(cwd, tab)} className="underline underline-offset-2">Retry</button>}

@@ -170,7 +170,7 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
             title={action === "undo" ? "Undo" : "Reapply"}
           >
             {action === "reapply" ? "Reapply" : "Undo"}
-            {pending && <RotateCcw size={12} aria-hidden="true" className="animate-spin" />}
+            {pending && <RotateCcw size="xs" aria-hidden="true" className="animate-spin" />}
           </button>
         )}
       </div>
@@ -212,7 +212,7 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
         onMouseLeave={event => { if (!(event.relatedTarget instanceof Node && trigger.current?.contains(event.relatedTarget)) && !preview.current?.contains(document.activeElement)) hidePreview() }}>
         <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-2 text-body">
           <span className="min-w-0 flex-1"><MiddlePath path={previewFile.path} /></span><RowStats file={previewFile} />
-          <button type="button" aria-label="Close diff preview" onClick={hidePreview}><X size={14} /></button>
+          <button type="button" aria-label="Close diff preview" onClick={hidePreview}><X size="sm" /></button>
         </div>
         <div className="noa-panel-body is-code"><CodeView path={previewFile.path} content={previewPatch} diff /></div>
       </div>}
@@ -232,7 +232,7 @@ export function LiveDiffSummary({ diff, onOpen }: { diff: TurnDiff; onOpen: () =
       onClick={onOpen}
       aria-label={`${count} ${count === 1 ? "file" : "files"} changed. View changes`}
     >
-      <VectorIcon name="square-plus-minus" size={14} className="shrink-0" />
+      <VectorIcon name="square-plus-minus" size="sm" className="shrink-0" />
       <span className="noa-shimmer">{count} {count === 1 ? "file" : "files"} changed</span>
       <Stats file={diff} />
     </button>
@@ -253,7 +253,7 @@ export function DiffActionDialog({ action, result, onClose }: {
   if (result.ok) return (
     <div role="status" className="noa-turn-diff-notice noa-floating-panel fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-body text-[var(--text-primary)]">
       {reverted ? "Changes reverted" : "Changes reapplied"}
-      <button type="button" aria-label="Dismiss notification" onClick={onClose}><X size={14} /></button>
+      <button type="button" aria-label="Dismiss notification" onClick={onClose}><X size="sm" /></button>
     </div>
   )
   const title =

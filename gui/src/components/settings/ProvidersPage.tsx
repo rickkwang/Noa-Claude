@@ -113,7 +113,7 @@ function ProviderForm({
         </p>
         {onDelete && (
           <button type="button" className={dangerButton} disabled={pending} onClick={onDelete}>
-            <Trash2 size={14} />
+            <Trash2 size="sm" />
             Remove
           </button>
         )}
@@ -133,7 +133,7 @@ function ProviderForm({
           API key
           {provider?.hasKey && draft.apiKey === "" && (
             <span className="flex items-center gap-1 text-caption font-normal text-[var(--sidebar-text-muted)]">
-              <Check size={12} aria-hidden="true" />
+              <Check size="xs" aria-hidden="true" />
               Saved
             </span>
           )}
@@ -157,7 +157,7 @@ function ProviderForm({
               title={reveal ? "Hide API key" : "Show API key"}
               onClick={() => setReveal((r) => !r)}
             >
-              {reveal ? <EyeOff size={15} /> : <Eye size={15} />}
+              {reveal ? <EyeOff size="sm" /> : <Eye size="sm" />}
             </button>
           )}
         </span>
@@ -250,7 +250,7 @@ function ProviderForm({
       <div className="flex items-center gap-2 pt-1">
         {onDelete && (
           <button type="button" className={dangerButton} disabled={pending} onClick={onDelete}>
-            <Trash2 size={14} />
+            <Trash2 size="sm" />
             Remove
           </button>
         )}
@@ -383,7 +383,7 @@ export function ProvidersPage({
           const editable = p.id !== "__anthropic__"
           return (
             <div key={p.id}>
-              <Row label={p.name} description={detail} icon={<ProviderIcon type={p.type} size={16} />}>
+              <Row label={p.name} description={detail} icon={<ProviderIcon type={p.type} size="sm" />}>
                 <div className="flex shrink-0 items-center gap-2">
                   {editable && (
                     <button type="button" className={actionButton} aria-expanded={open === p.id} onClick={() => void toggle(p.id)}>
@@ -431,7 +431,7 @@ export function ProvidersPage({
           const formKey = `new:${entry.id ?? entry.type}`
           return (
             <div key={formKey}>
-              <Row label={entry.label} description={entry.keyless ? "Local · No API key" : regionalTypes.has(entry.type) ? entry.description : providerSetupHints[entry.type]} icon={<ProviderIcon type={entry.type} size={16} />}>
+              <Row label={entry.label} description={entry.keyless ? "Local · No API key" : regionalTypes.has(entry.type) ? entry.description : providerSetupHints[entry.type]} icon={<ProviderIcon type={entry.type} size="sm" />}>
                 <button type="button" className={actionButton} aria-expanded={open === formKey} onClick={() => void toggle(formKey)}>
                   Set up
                 </button>

@@ -24,7 +24,7 @@ import {
   type ActivityRun,
   type ThinkingBlock as ThinkingBlockData,
 } from "../agent/toolActivity"
-import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool, PixelIcon } from "../lib/icons"
+import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronRight, Copy, Edit2, FileText, Photo, RotateCcw, Search, Terminal, Tool, PixelIcon, type IconSize } from "../lib/icons"
 import { Collapsible } from "./Collapsible"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { copyContent } from "./RichContent"
@@ -1191,7 +1191,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       >
         {/* While the agent works the button shows working dots; hover swaps back to the arrow. */}
         {busy && <span className="noa-scroll-bottom-dots" aria-hidden="true"><span /><span /><span /></span>}
-        <ArrowDown size={14} className={busy ? "noa-scroll-bottom-arrow" : undefined} />
+        <ArrowDown size="sm" className={busy ? "noa-scroll-bottom-arrow" : undefined} />
       </button>
       {selection && <button ref={quoteButtonRef} type="button" className="noa-quote-popover absolute z-50 whitespace-nowrap rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2 text-caption shadow-lg" style={{ left: selection.left, top: selection.top }} onMouseDown={event => event.preventDefault()} onClick={() => { onQuote?.(selection.text); window.getSelection()?.removeAllRanges(); setSelection(undefined) }}>Quote selection</button>}
       {preview && <Lightbox items={preview.items} index={preview.index} onIndex={(index) => setPreview({ ...preview, index })} onClose={() => setPreview(undefined)} />}
@@ -1211,7 +1211,7 @@ function MessageReferences({ paths, onOpen }: { paths: string[]; onOpen?: (path:
           onClick={() => onOpen?.(path)}
           className="noa-press flex max-w-full items-center gap-1 rounded-md bg-[var(--fill-hover)] px-2 py-1 text-caption text-[var(--text-secondary)] enabled:hover:text-[var(--text-primary)]"
         >
-          <FileText size={12} className="shrink-0" aria-hidden="true" />
+          <FileText size="xs" className="shrink-0" aria-hidden="true" />
           <span className="truncate">{path}</span>
         </button>
       ))}
@@ -1669,7 +1669,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
 })
 
 function AssistantError({ text }: { text: string }) {
-  return <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size={16} className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
+  return <div role="alert" className="flex items-start gap-2 text-[length:var(--text-chat-sm)] text-[#C24444]"><AlertTriangle size="sm" className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
 }
 
 function TurnError({ text, live, onRetry }: { text: string; live: boolean; onRetry?: () => void }) {
@@ -2023,10 +2023,10 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {live && liveLabel === "Thinking"
             ? <WorkingOrb size={16} />
-            : <AnimatedToolIcon icon={<HeaderIcon size={16} className="shrink-0" aria-hidden="true" />} animated={headerAnimated} active={live} size={16} />}
+            : <AnimatedToolIcon icon={<HeaderIcon size="sm" className="shrink-0" aria-hidden="true" />} animated={headerAnimated} active={live} size={16} />}
           <span className={`min-w-0 truncate ${live ? "noa-shimmer" : ""}`}>{live ? liveLabel : completedLabel}</span>
         </span>
-        <ChevronRight size={14} className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size="sm" className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/activity:opacity-100 group-focus-visible/activity:opacity-100 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
         {() => (
@@ -2119,7 +2119,7 @@ function WorkedFor({ durationMs, count, stepCount, interrupted, collapsed, live,
     >
       <span className="flex items-center gap-1 whitespace-nowrap">
         {label}
-        <ChevronRight size={12} className={`opacity-0 transition-[transform,opacity] duration-150 group-hover/worked:opacity-100 group-focus-visible/worked:opacity-100 ${collapsed ? "" : "rotate-90"}`} />
+        <ChevronRight size="xs" className={`opacity-0 transition-[transform,opacity] duration-150 group-hover/worked:opacity-100 group-focus-visible/worked:opacity-100 ${collapsed ? "" : "rotate-90"}`} />
       </span>
       <span className="h-px w-full bg-[var(--divider-subtle)] opacity-65" aria-hidden="true" />
     </button>
@@ -2420,7 +2420,7 @@ function MessageActions({ text, kind = "assistant", personalMode = false, onEdit
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState(false)
   if (!text || !complete) return null
-  const iconSize = personalMode ? 13 : kind === "assistant" ? 16 : 13
+  const iconSize: IconSize = personalMode ? "xs" : kind === "assistant" ? "sm" : "xs"
   const copyLabel = kind === "user" ? "Copy message" : "Copy response"
   return (
     <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-5 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
@@ -2629,13 +2629,13 @@ function ProgressStatus({ block }: { block: Extract<Block, { kind: "compaction" 
   const label = block.kind === "retry" ? `Retrying ${block.attempt}/${block.maxRetries} · ${block.errorStatus ? `HTTP ${block.errorStatus} · ` : ""}${Math.ceil(block.delayMs / 1000)}s delay`
     : block.status === "running" ? `Compacting context${delayed ? " · This can take a few minutes" : ""}`
       : block.status === "unknown" ? "Compaction connection lost" : block.status === "stopped" ? "Compaction interrupted" : `${block.trigger === "auto" ? "Context automatically compacted" : "Context compacted"}${block.preTokens ? ` · from ${compactTokens(block.preTokens)} tokens` : ""}`
-  return <div role="status" className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size={16} />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
+  return <div role="status" className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size="sm" />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
 }
 
 // Plain secondary text; only a warning carries an icon.
 function NoticeLine({ block }: { block: Extract<Block, { kind: "notice" }> }) {
   return <div role="note" className="flex items-start gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)] select-text">
-    {block.level === "warning" && <span aria-hidden="true" className="flex h-5 shrink-0 items-center"><AlertTriangle size={16} /></span>}
+    {block.level === "warning" && <span aria-hidden="true" className="flex h-5 shrink-0 items-center"><AlertTriangle size="sm" /></span>}
     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{block.text}</span>
   </div>
 }
@@ -2658,7 +2658,7 @@ function RewindMarker({ block }: { block: Extract<Block, { kind: "rewind" }> }) 
     void action().catch(error => setError((error as Error).message)).finally(() => setPending(false))
   }
   return <div role="status" className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]">
-    <RotateCcw size={14} aria-hidden="true" />
+    <RotateCcw size="sm" aria-hidden="true" />
     <span>{isLive ? "Rewound to here" : "Rewound here · later messages were removed"}{block.at !== undefined && <> · <time dateTime={new Date(block.at).toISOString()}>{formatSentAt(block.at)}</time></>}</span>
     {action && <>
       <span aria-hidden="true">·</span>

@@ -99,7 +99,7 @@ export function TerminalPanel({ cwd, open, height, available, styleKey, focusKey
           onReorder={(id, to) => reorderTerminal(cwd, id, to)}
           trailing={
             <button type="button" aria-label="Hide bottom panel" title="Hide bottom panel" onClick={onHide} className="noa-terminal-action flex size-7 shrink-0 items-center justify-center rounded-[10px]">
-              <ChevronDown size={16} />
+              <ChevronDown size="sm" />
             </button>
           }
         />

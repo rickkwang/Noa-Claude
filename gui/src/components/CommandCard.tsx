@@ -81,7 +81,7 @@ function CopyText({ text, label }: { text: string; label: string }) {
       onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined)}
       className="flex size-6 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
     >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? <Check size="sm" /> : <Copy size="sm" />}
     </button>
   )
 }

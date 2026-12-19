@@ -309,7 +309,7 @@ export function StatsPanel() {
           <span className="mx-1.5 opacity-60">·</span>
           <span className="text-[var(--text-secondary)]">{stats?.currentStreak ?? 0}-day</span> streak
         </span>
-        <ChevronDown size={13} className="noa-stats-chevron" />
+        <ChevronDown size="xs" className="noa-stats-chevron" />
       </button>
       <div className="noa-stats-collapse w-full" data-open={open} inert={!open}>
         <div className="min-h-0 overflow-hidden">

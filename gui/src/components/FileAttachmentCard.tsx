@@ -28,16 +28,16 @@ export function FileAttachmentCard({ path, onRemove }: { path: string; onRemove:
     <div className="noa-attachment relative block h-[122px] w-40 shrink-0 select-none" title={path}>
       <div className="flex size-full flex-col overflow-hidden rounded-2xl bg-[var(--bg-secondary)]">
         <div className="flex h-[90px] shrink-0 items-center justify-center overflow-hidden text-[var(--text-tertiary)]">
-          {info?.thumbnail ? <img src={info.thumbnail} alt="" className="size-full object-cover object-left-top" /> : <Icon size={28} />}
+          {info?.thumbnail ? <img src={info.thumbnail} alt="" className="size-full object-cover object-left-top" /> : <Icon size="xl" />}
         </div>
         <div className="flex h-8 min-w-0 shrink-0 items-center gap-1 bg-[var(--bg-card)] px-2 text-[12px] leading-4 text-[var(--text-primary)]">
-          <Icon size={16} className={`shrink-0 ${pdf ? "text-[#E5483F]" : "text-[var(--text-secondary)]"}`} />
+          <Icon size="sm" className={`shrink-0 ${pdf ? "text-[#E5483F]" : "text-[var(--text-secondary)]"}`} />
           <span className="truncate">{name}</span>
         </div>
       </div>
       <span aria-hidden="true" className="noa-attachment-ring" />
       <button type="button" aria-label={`Remove file ${name}`} onClick={onRemove} className="noa-attachment-remove">
-        <X size={10} />
+        <X size="xs" />
       </button>
     </div>
   )

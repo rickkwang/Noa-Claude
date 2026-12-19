@@ -150,7 +150,7 @@ export function GeneralPage({
                   }}
                   className="inline-flex size-7 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35"
                 >
-                  <ChevronDown size={14} />
+                  <ChevronDown size="sm" />
                 </button>
                 {fontMenu && (
                   <PopupMenu

@@ -1,10 +1,10 @@
 import type { ComponentType } from "react"
-import { Globe, X } from "../lib/icons"
+import { Globe, X, type IconSize } from "../lib/icons"
 
 export interface NewTabTool {
   id: string
   title: string
-  icon: ComponentType<{ size?: number; className?: string }>
+  icon: ComponentType<{ size?: IconSize; className?: string }>
   keys?: string[]
 }
 
@@ -22,7 +22,7 @@ export function NewTabPage({ groups, onSelect, suggested = [], onOpenUrl, onDism
           const Icon = tool.icon
           return (
             <button key={tool.id} type="button" onClick={() => onSelect(tool.id)} className="noa-new-tab-row flex h-8 w-full min-w-0 items-center gap-1 rounded-lg px-2 text-start text-[length:var(--text-chat-sm)] text-[var(--text-primary,#2D2D2B)]">
-              <Icon size={16} className="shrink-0" />
+              <Icon size="sm" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{tool.title}</span>
               {tool.keys?.length ? <ShortcutKeys keys={tool.keys} /> : null}
             </button>
@@ -34,10 +34,10 @@ export function NewTabPage({ groups, onSelect, suggested = [], onOpenUrl, onDism
         <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
           {suggested.map(url => <div key={url} className="noa-suggested-site relative min-w-0 rounded-xl">
             <button type="button" title={url} onClick={() => onOpenUrl?.(url)} className="flex min-h-28 w-full flex-col items-center justify-center gap-4 rounded-xl px-8 py-5 text-[length:var(--text-chat-sm)] text-[var(--text-primary)]">
-              <Globe size={28} className="text-[var(--text-secondary)]" />
+              <Globe size="xl" className="text-[var(--text-secondary)]" />
               <span className="max-w-full truncate">{new URL(url).host}</span>
             </button>
-            <button type="button" aria-label={`Dismiss ${new URL(url).host} suggestion`} onClick={() => onDismissUrl?.(url)} className="noa-terminal-action absolute right-2 top-2 flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)]"><X size={14} /></button>
+            <button type="button" aria-label={`Dismiss ${new URL(url).host} suggestion`} onClick={() => onDismissUrl?.(url)} className="noa-terminal-action absolute right-2 top-2 flex size-6 items-center justify-center rounded-md text-[var(--text-tertiary)]"><X size="sm" /></button>
           </div>)}
         </div>
       </section>}

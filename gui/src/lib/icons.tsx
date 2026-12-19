@@ -6,7 +6,41 @@ import { GLYPHS } from './glyphs';
 import { iconImage, PIXEL_ICONS, pixelMarkup, pixelTransform } from './pixelIcons';
 import { vectorIcons, type VectorIconName } from './vectorIcons';
 
-type IconProps = { size?: number; className?: string; style?: CSSProperties };
+// Shared 4px-stepped icon size tiers:
+// - xs (12px): micro badges, chip dismiss buttons, compact disclosure chevrons
+// - sm (16px): default for titlebar, menus, lists, settings, search inputs, inline buttons
+// - md (20px): primary 32px+ action buttons, sidebar navigation, feature tiles, modal close
+// - lg (24px) / xl (28px) / xxl (32px): preview placeholders and empty states
+export const ICON_SIZES = {
+  xs: 12,
+  sm: 16,
+  md: 20,
+  lg: 24,
+  xl: 28,
+  xxl: 32,
+} as const
+
+export type IconSize = keyof typeof ICON_SIZES
+
+const ICON_SIZE_STEPS = Object.values(ICON_SIZES)
+
+export function resolveIconSize(size: IconSize | number = "sm"): number {
+  if (typeof size === "string") return ICON_SIZES[size]
+  if (size < ICON_SIZES.xs || size > ICON_SIZES.xxl) return size
+  if (size > ICON_SIZES.xs && size < ICON_SIZES.sm) return ICON_SIZES.sm
+  let closest: number = ICON_SIZES.xs
+  let bestDist = Infinity
+  for (const step of ICON_SIZE_STEPS) {
+    const dist = Math.abs(step - size)
+    if (dist <= bestDist) {
+      bestDist = dist
+      closest = step
+    }
+  }
+  return closest
+}
+
+type IconProps = { size?: IconSize; className?: string; style?: CSSProperties };
 
 // Both drawings of an icon, the System 7 one first. React re-parses innerHTML whenever this object's identity changes,
 // so each icon builds it once per size.
@@ -20,30 +54,32 @@ function iconHtml(name: string, body: string, box: number, smallPixel?: boolean)
 }
 
 // The System 7 drawing for an icon written as JSX; it goes first inside the <svg>.
-export function PixelIcon({ name, size = 16, box = 16, small }: { name: string; size?: number; box?: number; small?: boolean }) {
-  const image = small ? undefined : iconImage(name, size, box);
+export function PixelIcon({ name, size = "sm", box = 16, small }: { name: string; size?: IconSize | number; box?: number; small?: boolean }) {
+  const px = resolveIconSize(size);
+  const image = small ? undefined : iconImage(name, px, box);
   return <>
     {image && <image className="noa-pixel-icon" {...image} />}
-    <path className="noa-pixel-icon" fill="currentColor" stroke="none" transform={pixelTransform(size, box, small)} d={PIXEL_ICONS[name]} />
+    <path className="noa-pixel-icon" fill="currentColor" stroke="none" transform={pixelTransform(px, box, small)} d={PIXEL_ICONS[name]} />
   </>;
 }
 
-// Vector icons carry their own viewBox; the size defaults to 16px to match the glyphs.
+// Vector icons carry their own viewBox; the size defaults to sm (16px) to match the glyphs.
 function vectorIcon(name: VectorIconName, pixel: string = name, smallPixel?: boolean) {
   const { viewBox, body } = vectorIcons[name];
   const html = iconHtml(pixel, body, Number(viewBox.split(' ')[2]), smallPixel);
-  return function VectorGlyph({ size = 16, className, style }: IconProps) {
+  return function VectorGlyph({ size = "sm", className, style }: IconProps) {
+    const px = resolveIconSize(size);
     return (
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        width={size}
-        height={size}
+        width={px}
+        height={px}
         viewBox={viewBox}
         fill="currentColor"
         className={className}
         style={style}
         aria-hidden="true"
-        dangerouslySetInnerHTML={html(size)}
+        dangerouslySetInnerHTML={html(px)}
       />
     );
   };
@@ -52,18 +88,19 @@ function vectorIcon(name: VectorIconName, pixel: string = name, smallPixel?: boo
 // Glyphs are filled 16px artwork, so stroke props don't apply.
 function glyph(name: string, mirrored = false, pixel = name) {
   const html = iconHtml(pixel, GLYPHS[name]!, 16);
-  return function GlyphIcon({ size = 16, className, style }: IconProps) {
+  return function GlyphIcon({ size = "sm", className, style }: IconProps) {
+    const px = resolveIconSize(size);
     return (
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        width={size}
-        height={size}
+        width={px}
+        height={px}
         viewBox="0 0 16 16"
         fill="currentColor"
         className={className}
         style={mirrored ? { transform: "scaleX(-1)", ...style } : style}
         aria-hidden="true"
-        dangerouslySetInnerHTML={html(size)}
+        dangerouslySetInnerHTML={html(px)}
       />
     );
   };
@@ -106,12 +143,13 @@ export const Globe = vectorIcon("globe");
 export const ArrowUpRight = glyph("arrow-up-right-md");
 export const Expand = vectorIcon("arrows-expand");
 export const Eye = glyph("eye");
-export function EyeOff({ size = 16, className, style }: IconProps) {
+export function EyeOff({ size = "sm", className, style }: IconProps) {
+  const px = resolveIconSize(size);
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      width={size}
-      height={size}
+      width={px}
+      height={px}
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
@@ -122,7 +160,7 @@ export function EyeOff({ size = 16, className, style }: IconProps) {
       style={style}
       aria-hidden="true"
     >
-      <PixelIcon name="eye-off" size={size} />
+      <PixelIcon name="eye-off" size={px} />
       <path d="M6.59 6.59a2 2 0 0 0 2.82 2.82" />
       <path d="M10.73 10.73A6.8 6.8 0 0 1 8 11.33C4.8 11.33 2.4 8.9 1.33 8a11.3 11.3 0 0 1 2.75-2.88" />
       <path d="M6.4 4.82A6.5 6.5 0 0 1 8 4.67c3.2 0 5.6 2.43 6.67 3.33-.44.38-1.15 1.07-2.06 1.72" />

@@ -136,7 +136,7 @@ function Select({ width, children, ...props }: { width: string } & React.SelectH
   return (
     <div className={`relative shrink-0 ${width}`}>
       <select {...props} className={`${fieldInput} h-8 appearance-none pr-8`}>{children}</select>
-      <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--sidebar-text-muted)]" />
+      <ChevronDown size="sm" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--sidebar-text-muted)]" />
     </div>
   )
 }
@@ -147,9 +147,9 @@ function PromptBox({ label, value, onChange, placeholder, cwd, onCwd, projects, 
       <textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} rows={5} placeholder={placeholder} className="resize-none bg-transparent px-3 py-2.5 text-body leading-5 text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]" />
       <div className="flex items-center border-t border-[var(--border-default)] px-1.5 py-1.5">
         <div className="relative inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]">
-          <Folder size={14} />
+          <Folder size="sm" />
           {projectName(cwd)}
-          <ChevronDown size={12} />
+          <ChevronDown size="xs" />
           <select aria-label="Project" value={cwd} onChange={(e) => onCwd(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
             {projects.map((project) => <option key={project.path} value={project.path}>{project.name}</option>)}
           </select>
@@ -289,7 +289,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
       <>
         <div className="flex flex-col gap-2">
           <button type="button" className={backLink} onClick={close}>
-            <ChevronLeft size={14} />
+            <ChevronLeft size="sm" />
             Scheduled
           </button>
           <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">Create with Noa</h1>
@@ -316,7 +316,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
       <>
         <div className="flex flex-col gap-2">
           <button type="button" className={backLink} onClick={() => { setDraft(undefined); setError(undefined) }}>
-            <ChevronLeft size={14} />
+            <ChevronLeft size="sm" />
             Scheduled
           </button>
           <h1 className="m-0 noa-serif text-[26px] leading-8 text-[var(--text-primary)]">{draft.id ? "Edit scheduled task" : "New scheduled task"}</h1>
@@ -387,21 +387,21 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
         <div className="flex items-center gap-1">
           {(tasks?.length ?? 0) > 0 && (
             <>
-              <button type="button" aria-label="Search scheduled tasks" aria-pressed={searching} className={iconButton} onClick={() => { setSearching(!searching); setFilter("") }}><Search size={15} /></button>
-              <button type="button" aria-label="Filter scheduled tasks" aria-haspopup="menu" className={`${iconButton} ${status !== "all" ? "text-[var(--text-primary)]" : ""}`} onClick={open("filter")}><Filter size={15} /></button>
-              <button type="button" aria-label="Sort scheduled tasks" aria-haspopup="menu" className={iconButton} onClick={open("sort")}><ArrowUpDown size={15} /></button>
+              <button type="button" aria-label="Search scheduled tasks" aria-pressed={searching} className={iconButton} onClick={() => { setSearching(!searching); setFilter("") }}><Search size="sm" /></button>
+              <button type="button" aria-label="Filter scheduled tasks" aria-haspopup="menu" className={`${iconButton} ${status !== "all" ? "text-[var(--text-primary)]" : ""}`} onClick={open("filter")}><Filter size="sm" /></button>
+              <button type="button" aria-label="Sort scheduled tasks" aria-haspopup="menu" className={iconButton} onClick={open("sort")}><ArrowUpDown size="sm" /></button>
             </>
           )}
           <button type="button" aria-haspopup="menu" className={`${primaryButton} ml-1.5`} onClick={open("new")}>
             New task
-            <ChevronDown size={13} />
+            <ChevronDown size="xs" />
           </button>
         </div>
       </div>
       <p className="-mt-3 m-0 text-chat-sm text-[var(--sidebar-text-muted)]">Scheduled tasks run in the background while Noa stays in your menu bar and your computer is awake.</p>
       {searching && (tasks?.length ?? 0) > 0 && (
         <label className="flex h-7 w-full max-w-[320px] items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2.5 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
-          <Search size={13} className="shrink-0" />
+          <Search size="sm" className="shrink-0" />
           <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search scheduled tasks" aria-label="Search scheduled tasks" className="min-w-0 flex-1 bg-transparent text-chat-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]" />
         </label>
       )}
@@ -436,14 +436,14 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                       onClick={(e) => setMenu({ task, anchor: anchorBelow(e.currentTarget), trigger: e.currentTarget })}
                       className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]"
                     >
-                      <MoreHorizontal size={16} />
+                      <MoreHorizontal size="sm" />
                     </button>
                   </div>
                 </Row>
                 {!!task.runs?.length && (
                   <details className="group px-4 pb-3 text-caption text-[var(--sidebar-text-muted)]">
                     <summary className="inline-flex cursor-pointer list-none items-center gap-1 select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
-                      <ChevronRight size={12} className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
+                      <ChevronRight size="xs" className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
                       <span>Run history ({task.runs.length})</span>
                     </summary>
                     <ul className="mt-2 mb-0 flex list-none flex-col gap-1.5 border-t border-[var(--divider-subtle)] pt-2 pl-0">

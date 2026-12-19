@@ -677,7 +677,7 @@ function SidebarView({
                   className="group flex min-w-0 flex-1 items-center gap-1 pl-[5px] text-chat-sm text-[var(--text-tertiary,#898781)] font-ui"
                 >
                   Pinned
-                  <ChevronRight size={14} className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${pinsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`} />
+                  <ChevronRight size="sm" className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${pinsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`} />
                 </button>
               </div>
               <Collapsible open={pinsOpen} duration={300} fade>
@@ -795,14 +795,14 @@ function SidebarView({
             >
               Projects
               <ChevronRight
-                size={14}
+                size="sm"
                 className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${projectsOpen ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`}
               />
             </button>
             {/* Hidden until the header is hovered or focused. */}
             <span className="flex opacity-0 group-hover/projects:opacity-100 focus-within:opacity-100">
               <IconButton title="Add project folder" label="Add project" onClick={onAddProject}>
-                <FolderPlus size={14} />
+                <FolderPlus size="sm" />
               </IconButton>
             </span>
           </div>
@@ -928,7 +928,7 @@ function SidebarView({
                   Recents
                   {/* Expanded, the chevron shows only on hover, as in Codex. */}
                   <ChevronRight
-                    size={14}
+                    size="sm"
                     className={`shrink-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(.19,1,.22,1)] ${recentsPrefs.collapsed ? "" : "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}
                   />
                   {/* A collapsed list still shows that one of its tasks is working. */}
@@ -954,7 +954,7 @@ function SidebarView({
                       recentsMenu ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)]"
                     }`}
                   >
-                    <MoreHorizontal size={14} />
+                    <MoreHorizontal size="sm" />
                   </button>
                   {recentsMenu && (
                     <PopupMenu
@@ -1004,7 +1004,7 @@ function SidebarView({
                     label="New task"
                     onClick={() => onNewSession(recentsProject ?? undefined)}
                   >
-                    <SquarePen size={14} />
+                    <SquarePen size="sm" />
                   </IconButton>
                 </span>
               </div>
@@ -1062,7 +1062,7 @@ function SidebarView({
           data-sidebar-settings-row
           className="noa-sidebar-tree-item noa-sidebar-hover-surface-subtle flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary,#2D2D2B)]"
         >
-          <Settings size={14} className="shrink-0" />
+          <Settings size="sm" className="shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">Settings</span>
         </button>
         <UpdateButton />
@@ -1215,7 +1215,7 @@ function ProjectRow({
             }}
             className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size="sm" />
           </button>
           {menu && (
             <PopupMenu
@@ -1246,7 +1246,7 @@ function ProjectRow({
               }}
               className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
             >
-              <SquarePen size={14} />
+              <SquarePen size="sm" />
             </button>
           )}
         </span>
@@ -1437,7 +1437,7 @@ function SessionRow({
               }}
               className="-m-0.5 flex shrink-0 items-center justify-center rounded-md p-0.5 text-[var(--sidebar-text-muted,#898781)] noa-sidebar-hover-surface hover:text-[var(--text-primary,#2D2D2B)] noa-press"
             >
-              <ChevronRight size={14} className={`transition-transform duration-200 ease-[cubic-bezier(.4,0,.2,1)] ${forks.open ? "rotate-90" : ""}`} />
+              <ChevronRight size="sm" className={`transition-transform duration-200 ease-[cubic-bezier(.4,0,.2,1)] ${forks.open ? "rotate-90" : ""}`} />
             </button>
           </span>
         ) : (
@@ -1464,7 +1464,7 @@ function SessionRow({
                 : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
             }`}
           >
-            <MoreHorizontal size={14} />
+            <MoreHorizontal size="sm" />
           </button>
         </span>
       </div>

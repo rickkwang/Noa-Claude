@@ -24,9 +24,9 @@ const GLYPHS: Record<string, [typeof FileText, string]> = {
 }
 export function FileGlyph({ name }: { name: string }) {
   const glyph = GLYPHS[name.split(".").pop()?.toLowerCase() ?? ""]
-  if (!glyph) return <FileText size={15} />
+  if (!glyph) return <FileText size="sm" />
   const Glyph = glyph[0]
-  return <Glyph size={15} className={glyph[1]} />
+  return <Glyph size="sm" className={glyph[1]} />
 }
 // Middle truncation for path labels: the directory shrinks first, the file name stays whole.
 // `crumbs` spaces the separators ("src / app / file.ts") for a file header.
@@ -46,7 +46,7 @@ const GIT_MARK = {
 const toneOf = (status: string) => status.includes("D") ? "deleted" : status === "??" || status.includes("A") ? "added" : "modified"
 function GitMark({ status }: { status: string }) {
   const tone = toneOf(status)
-  return <svg width={20} height={20} viewBox="0 0 20 20" className={`noa-git-mark is-${tone}`} aria-label={tone}><PixelIcon name={`git-${tone}`} size={20} box={20} /><path d={GIT_MARK[tone]} fill="currentColor" /><path d={GIT_FRAME} fill="currentColor" /></svg>
+  return <svg width={20} height={20} viewBox="0 0 20 20" className={`noa-git-mark is-${tone}`} aria-label={tone}><PixelIcon name={`git-${tone}`} size="md" box={20} /><path d={GIT_MARK[tone]} fill="currentColor" /><path d={GIT_FRAME} fill="currentColor" /></svg>
 }
 type ChangeNode = { dirs: Map<string, ChangeNode>; files: Change[] }
 function changeTree(files: Change[]): ChangeNode {
@@ -479,7 +479,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     const activeRow = !opts.directory && !!selected && opts.menuPath === selected
     return <button key={key} type="button" className={`noa-file-row${tone ? ` is-${tone}` : ""}${sticky ? " is-sticky" : ""}${activeRow ? " is-active" : ""}`} aria-current={activeRow || undefined} role="treeitem" aria-expanded={opts.directory ? !!opts.opened : undefined} style={sticky} title={opts.title ?? key} data-tree-path={opts.treePath} onClick={opts.onClick} onContextMenu={menuPath === undefined ? undefined : (event) => openMenu(event, menuPath, !!opts.directory, !!opts.change?.status.includes("D"))}>
       {depth > 0 && <span className={`noa-file-guides${opts.directory ? " is-folder" : ""}`} aria-hidden="true">{Array.from({ length: depth }, (_, i) => <span key={i} />)}</span>}
-      <span className="noa-file-icon">{opts.directory ? <ChevronDown size={14} className={opts.opened ? undefined : "-rotate-90"} /> : <FileGlyph name={name} />}</span>
+      <span className="noa-file-icon">{opts.directory ? <ChevronDown size="sm" className={opts.opened ? undefined : "-rotate-90"} /> : <FileGlyph name={name} />}</span>
       <span className="noa-file-name">{opts.label ?? name}</span>
       {opts.stats && opts.change && !opts.change.binary && <span className="noa-row-stats">{opts.change.additions > 0 && <span className="is-added">+{opts.change.additions}</span>}{opts.change.deletions > 0 && <span className="is-removed">-{opts.change.deletions}</span>}</span>}
       {(opts.change || opts.marked) && <span className="noa-git-lane">{opts.change ? <GitMark status={opts.change.status} /> : <span className="noa-file-dot" aria-label="Contains changes" />}</span>}
@@ -582,17 +582,17 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]!.focus()
   }
   // Menu toggles show a trailing check like the app's other menus instead of a native checkbox.
-  const checkItem = (label: string, checked: boolean, toggle: () => void) => <button type="button" role="menuitemcheckbox" aria-checked={checked} className={button} onClick={toggle}>{label}<span className="noa-review-menu-check">{checked && <Check size={14} />}</span></button>
-  const treeToggle = <button type="button" className={`${button}${showTree ? " is-pressed" : ""}`} aria-label="Toggle file tree" title="Toggle file tree" aria-pressed={showTree} onClick={toggleTree}><ListDetails size={14} /></button>
+  const checkItem = (label: string, checked: boolean, toggle: () => void) => <button type="button" role="menuitemcheckbox" aria-checked={checked} className={button} onClick={toggle}>{label}<span className="noa-review-menu-check">{checked && <Check size="sm" />}</span></button>
+  const treeToggle = <button type="button" className={`${button}${showTree ? " is-pressed" : ""}`} aria-label="Toggle file tree" title="Toggle file tree" aria-pressed={showTree} onClick={toggleTree}><ListDetails size="sm" /></button>
   const fileHeaderItems = <>
-      {selected && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size={14} /></button>}
+      {selected && <button type="button" className={button} aria-label="Back to files" title="Back" onClick={() => select()}><ArrowLeft size="sm" /></button>}
       {selected && <span className="noa-panel-title" title={selectedChange?.oldPath ? `Renamed from ${selectedChange.oldPath}` : selected}><MiddlePath path={selected} crumbs /></span>}
       {selected && changes && view === "diff" && selectedChange && count(selectedChange)}
       {selected && editing && <><button type="button" className={`${button} is-text`} disabled={!!action} onClick={async () => { if (!dirty || (await confirm({ title: "Discard unsaved edits?", description: `Changes to ${selected} have not been saved.`, confirmLabel: "Discard", danger: true }))) { removeStorage(draftKey, sessionStorage); setEditing(false) } }}>Cancel</button><button type="button" className={`${button} is-text is-primary`} disabled={!dirty || !!action} onClick={save}>{action === "save" ? "Saving…" : "Save"}</button></>}
-      {selected && !editing && view === "file" && current?.kind === "text" && <button type="button" className={button} aria-label="Edit file" title="Edit" onClick={() => { setDraft(current.content ?? ""); setEditing(true) }}><SquarePen size={14} /></button>}
-      {selected && changes && !editing && <button type="button" className={button} aria-label={view === "diff" ? "Open file" : "Show diff"} title={view === "diff" ? "Open file" : "Show diff"} onClick={() => select(selected, view === "diff" ? "file" : "diff")}>{view === "diff" ? <ArrowUpRight size={14} /> : <PlusMinus size={14} />}</button>}
+      {selected && !editing && view === "file" && current?.kind === "text" && <button type="button" className={button} aria-label="Edit file" title="Edit" onClick={() => { setDraft(current.content ?? ""); setEditing(true) }}><SquarePen size="sm" /></button>}
+      {selected && changes && !editing && <button type="button" className={button} aria-label={view === "diff" ? "Open file" : "Show diff"} title={view === "diff" ? "Open file" : "Show diff"} onClick={() => select(selected, view === "diff" ? "file" : "diff")}>{view === "diff" ? <ArrowUpRight size="sm" /> : <PlusMinus size="sm" />}</button>}
       {selected && !editing && <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false; else menuArrows(event) }} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.open = false }}>
-        <summary role="button" className={button} aria-label="More actions" title="More actions"><MoreHorizontal size={16} /></summary>
+        <summary role="button" className={button} aria-label="More actions" title="More actions"><MoreHorizontal size="sm" /></summary>
         <div className="noa-review-menu-content noa-floating-panel" role="menu">
           {(view === "diff" || current?.kind === "text") && <button type="button" role="menuitem" className={button} onClick={() => setFindRequest((n) => n + 1)}>Find in file<kbd className="noa-review-menu-hint">⌘F</kbd></button>}
           {view === "file" && current?.kind === "text" && <>
@@ -626,24 +626,24 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {split && treeToggle}
   </>
   const fileHeader = selected ? <div className="noa-panel-toolbar noa-file-header">{fileHeaderItems}</div> : <div className="noa-panel-toolbar noa-file-header">
-      <span className="noa-panel-title" title={cwd}><span className="noa-branch">{currentStatus?.isGit && <GitBranch size={14} />}{currentStatus?.branch || "Changes"}</span></span>
+      <span className="noa-panel-title" title={cwd}><span className="noa-branch">{currentStatus?.isGit && <GitBranch size="sm" />}{currentStatus?.branch || "Changes"}</span></span>
       {currentStatus?.isGit && (currentStatus.additions > 0 || currentStatus.deletions > 0) && <span className="noa-row-stats"><span className="is-added">+{currentStatus.additions}</span><span className="is-removed">-{currentStatus.deletions}</span></span>}
-      <button type="button" className={button} aria-label="Refresh changes" title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size={14} /></button>
+      <button type="button" className={button} aria-label="Refresh changes" title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size="sm" /></button>
   </div>
-  const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size={16} />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
+  const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size="sm" />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
   const rootMenu = <>
         <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false }} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.open = false }}>
-          <summary role="button" className={button} aria-label="File actions" title="File actions"><MoreHorizontal size={16} /></summary>
+          <summary role="button" className={button} aria-label="File actions" title="File actions"><MoreHorizontal size="sm" /></summary>
           <div className="noa-review-menu-content noa-floating-panel">
-            <button type="button" className={button} disabled={editing || !!action || refreshing} onClick={refresh}><RefreshCcw size={13} />Refresh</button>
+            <button type="button" className={button} disabled={editing || !!action || refreshing} onClick={refresh}><RefreshCcw size="sm" />Refresh</button>
             <button type="button" className={button} disabled={expanded.size === 0} onClick={() => setExpanded(new Set())}>Collapse all</button>
-            <button type="button" className={button} onClick={copyPath}><Copy size={13} />Copy path</button>
+            <button type="button" className={button} onClick={copyPath}><Copy size="sm" />Copy path</button>
           </div>
         </details>
   </>
   const searchBar = <>
       <div className="noa-file-search">
-        <div className="noa-file-search-field"><Search size={14} /><input aria-label={changes ? "Filter changed files" : "Search files"} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={changes ? "Filter changed files" : "Filter, or ? to search in files"} /></div>
+        <div className="noa-file-search-field"><Search size="sm" /><input aria-label={changes ? "Filter changed files" : "Search files"} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={changes ? "Filter changed files" : "Filter, or ? to search in files"} /></div>
       </div>
   </>
   const treeTop = <>
@@ -660,9 +660,9 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
   </>
   const previewBody = current && (editing ? <textarea aria-label="Edit file content" className="noa-file-editor" value={draft} readOnly={action === "save"} onChange={(e) => setDraft(e.target.value)} spellCheck={false} /> : current.kind === "image" ? <div className="noa-image-preview"><img src={current.dataUrl} alt={selected} /></div> : current.kind === "binary" ? <p className="noa-panel-empty">Binary file cannot be previewed</p> : current.truncated ? <p className="noa-panel-empty">Diff too large to display. Open the file in your editor to review it.</p> : <Suspense fallback={<p className="noa-panel-empty">Loading code viewer…</p>}><CodeView focusRequest={lineTarget?.at} focusLine={lineTarget?.line} focusEndLine={lineTarget && "endLine" in lineTarget ? lineTarget.endLine : undefined} gotoRequest={gotoRequest} path={selected!} content={current.content ?? ""} diff={view === "diff"} split={sideBySide && canSplit} wrap={view === "diff" ? wordWrap : codeWrap} wordDiff={wordDiff} hideWhitespace={hideWhitespace} hunkScope={scope !== "all" && !readOnly && !selectedChange?.oldPath && !action ? scope : undefined} onHunkAction={gitAction} fullContent={fullDiff?.key === `${cwd}\0${scope}\0${selected}` ? fullDiff.content : undefined} onNeedFull={view === "diff" && !context ? () => setWantFull(true) : undefined} findRequest={findRequest} onCloseFind={() => setFindRequest(0)} /></Suspense>)
   const changeFilesTree = useMemo(() => changeTree(changeFiles), [changeFiles])
-  const listBody = changes ? !currentStatus ? !statusError && <p className="noa-panel-empty" role="status">Loading changes…</p> : currentStatus.isGit === false ? <div className="noa-panel-empty"><p>This folder is not a Git repository</p><button type="button" className={button} disabled={!!action} onClick={() => gitAction("init")}>Create Git repository</button></div> : <div ref={changeList} role="tree" aria-label="Changed files" className={`noa-file-tree${bareNames ? " is-bare-names" : ""}`} onKeyDown={onTreeKey}>{changeFiles.length ? fileTree ? changedRows(changeFilesTree, "", 0) : [...changeFiles].sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, 0, <MiddlePath path={file.path} />)) : <div className="noa-panel-empty">{!filter && <CheckCircle2 size={20} />}<p>{filter ? "No matching files" : scope === "staged" ? "No staged changes" : scope === "unstaged" ? "No unstaged changes" : readOnly ? "No differences" : "Working tree clean"}</p></div>}</div>
+  const listBody = changes ? !currentStatus ? !statusError && <p className="noa-panel-empty" role="status">Loading changes…</p> : currentStatus.isGit === false ? <div className="noa-panel-empty"><p>This folder is not a Git repository</p><button type="button" className={button} disabled={!!action} onClick={() => gitAction("init")}>Create Git repository</button></div> : <div ref={changeList} role="tree" aria-label="Changed files" className={`noa-file-tree${bareNames ? " is-bare-names" : ""}`} onKeyDown={onTreeKey}>{changeFiles.length ? fileTree ? changedRows(changeFilesTree, "", 0) : [...changeFiles].sort((a, b) => a.path.localeCompare(b.path)).map((file) => changedFile(file, 0, <MiddlePath path={file.path} />)) : <div className="noa-panel-empty">{!filter && <CheckCircle2 size="md" />}<p>{filter ? "No matching files" : scope === "staged" ? "No staged changes" : scope === "unstaged" ? "No unstaged changes" : readOnly ? "No differences" : "Working tree clean"}</p></div>}</div>
         : contentMode ? <div role="tree" aria-label="File content matches" className="noa-file-tree" onKeyDown={onTreeKey}>{contentResults}</div>
-        : <div role="tree" aria-label="Project files" className="noa-file-tree" onKeyDown={onTreeKey}>{!search && onOpenChanges && currentStatus?.isGit && <button type="button" role="treeitem" className="noa-file-row" onClick={() => onOpenChanges()}><span className="noa-file-icon"><ListDetails size={15} /></span><span className="noa-file-name">All changes</span></button>}
+        : <div role="tree" aria-label="Project files" className="noa-file-tree" onKeyDown={onTreeKey}>{!search && onOpenChanges && currentStatus?.isGit && <button type="button" role="treeitem" className="noa-file-row" onClick={() => onOpenChanges()}><span className="noa-file-icon"><ListDetails size="sm" /></span><span className="noa-file-name">All changes</span></button>}
           {sectioned && <>{section("@changed", "Changed files")}{!closed.has("@changed") && <div role="group">{changedRows(changeFilesTree)}</div>}
           <div className="noa-file-divider" role="none" />{section("@all", "All files")}</>}
           {(search || !closed.has("@all")) && (sectioned ? <div role="group">{treeRows("")}</div> : treeRows(""))}{loading && !tree[""] && <p className="noa-panel-empty" role="status">{search ? "Searching files…" : "Loading directory entries…"}</p>}{!loading && !error && (search ? !matches.length : !tree[""]?.length) && <p className="noa-panel-empty">{search ? "No matching files" : "No files in this folder"}</p>}</div>

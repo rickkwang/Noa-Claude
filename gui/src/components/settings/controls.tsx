@@ -204,7 +204,7 @@ export function Select({
       >
         {triggerLeading}
         <span className="truncate">{selectedLabel}</span>
-        <ChevronDown size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+        <ChevronDown size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
       </button>
       {menu && (
         <PopupMenu

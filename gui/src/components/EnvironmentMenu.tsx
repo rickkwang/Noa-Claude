@@ -140,7 +140,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
         className={`flex h-[23px] items-center rounded-[6px] text-[12px] leading-[16px] text-[var(--sidebar-text,#52514E)] transition-colors hover:bg-[var(--fill-hover)] ${branch ? "pe-[9px]" : "w-[23px]"} ${open ? "bg-[var(--fill-hover)]" : ""}`}
       >
         <span className="noa-agent-branch-icon grid w-[23px] shrink-0 place-items-center">
-          <ComposerBranchIcon className="size-3.5" />
+          <ComposerBranchIcon size="sm" />
         </span>
         {branch && <span className="noa-agent-branch-label min-w-0 truncate">{branch}</span>}
       </button>
@@ -163,7 +163,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                   title={!canToggleWorktree ? "Only a new task can start in a worktree" : state && !git?.hasCommits ? "Worktrees need a Git repository with a commit" : undefined}
                   onClick={() => void toggleWorktree()}
                 >
-                  <Worktree size={16} className="noa-popup-menu-icon" />
+                  <Worktree size="sm" className="noa-popup-menu-icon" />
                   <span className="noa-popup-menu-label">New worktree</span>
                   <span aria-hidden="true" className="noa-popup-switch" data-checked={worktree || undefined} />
                 </button>
@@ -176,15 +176,15 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                   <span className="noa-popup-menu-value min-w-0 max-w-32 truncate">
                     {git ? git.current ?? "Detached HEAD" : state ? "No git repo" : branch ?? "…"}
                   </span>
-                  {git && <ChevronRight size={16} className="noa-popup-menu-chevron shrink-0" />}
+                  {git && <ChevronRight size="sm" className="noa-popup-menu-chevron shrink-0" />}
                 </button>
               </div>
               <div className="noa-context-menu-entry">
                 <button type="button" disabled>
-                  <Settings size={16} className="noa-popup-menu-icon" />
+                  <Settings size="sm" className="noa-popup-menu-icon" />
                   <span className="noa-popup-menu-label">Environment</span>
                   <span className="noa-popup-menu-value">No environment</span>
-                  <ChevronRight size={16} className="noa-popup-menu-chevron shrink-0" />
+                  <ChevronRight size="sm" className="noa-popup-menu-chevron shrink-0" />
                 </button>
               </div>
             </>
@@ -193,7 +193,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
             <>
               {/* Menu search: the row padding, a leading tertiary search icon, no field chrome. */}
               <label className="flex items-center gap-1.5 px-2 py-[5px] text-[var(--text-tertiary)]">
-                <Search size={16} className="shrink-0" />
+                <Search size="sm" className="shrink-0" />
                 <input
                   autoFocus
                   value={search}
@@ -213,14 +213,14 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                       disabled={pending}
                       onClick={() => checkout(name)}
                     >
-                      <GitBranch size={name === git.current && git.uncommitted > 0 ? 18 : 14} className="noa-popup-menu-icon" />
+                      <GitBranch size={name === git.current && git.uncommitted > 0 ? "md" : "sm"} className="noa-popup-menu-icon" />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate">{name}</span>
                         {name === git.current && git.uncommitted > 0 && (
                           <span className="text-xs text-[var(--text-tertiary)]">Uncommitted: {files(git.uncommitted)}</span>
                         )}
                       </span>
-                      {name === git.current && <Check size={14} className="noa-popup-menu-trailing" />}
+                      {name === git.current && <Check size="sm" className="noa-popup-menu-trailing" />}
                     </button>
                   </div>
                 ))}
@@ -244,7 +244,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                     setView("create")
                   }}
                 >
-                  <Plus size={14} className="noa-popup-menu-icon" />
+                  <Plus size="sm" className="noa-popup-menu-icon" />
                   <span className="noa-popup-menu-label">Create and checkout new branch…</span>
                 </button>
               </div>

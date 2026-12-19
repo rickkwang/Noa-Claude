@@ -2118,7 +2118,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 onClick={() => setProfile(profileOpen ? undefined : "open")}
                 className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
               >
-                <User size={16} />
+                <User size="sm" />
               </button>
             )}
             <button
@@ -2238,7 +2238,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                       title="Close pane"
                       aria-label="Close pane"
                     >
-                      <X size={15} />
+                      <X size="sm" />
                     </button>
                   </>
                 )}
@@ -2406,7 +2406,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                       </button>
                     ))}
                     <button type="button" aria-label="Dismiss suggestions" title="Dismiss" onClick={() => markSteps(nextSteps, true)} className="flex size-6 items-center justify-center rounded-full text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
-                      <X size={12} />
+                      <X size="xs" />
                     </button>
                   </div>
                 )}
@@ -2575,7 +2575,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                         title="Close pane"
                         aria-label="Close pane"
                       >
-                        <X size={15} />
+                        <X size="sm" />
                       </button>
                     </div>
                   }

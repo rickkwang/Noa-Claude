@@ -106,9 +106,9 @@ function ConnectorCard({ icon: Icon = Plug, title, note, children }: { icon?: ty
   return (
     <details data-profile-connector-group="" className="group/connector">
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2.5 rounded-lg px-2 py-1.5 text-chat-sm text-[var(--text-primary)] hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden">
-        <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+        <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)] group-open/connector:rotate-90" />
+        <ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)] group-open/connector:rotate-90" />
       </summary>
       {note && (
         <p className="mt-0.5 flex min-h-9 items-center pe-2 ps-[34px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
@@ -165,12 +165,12 @@ function MacConnectorRow({
           expanded ? "bg-[var(--fill-hover)]" : ""
         }`}
       >
-        <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+        <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
         <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{title}</span>
         <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">{summary}</span>
         {expanded
-          ? <ChevronDown size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
-          : <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />}
+          ? <ChevronDown size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
+          : <ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />}
       </button>
       {expanded && (
         <div className="noa-profile-tree-branch flex flex-col gap-2.5 pb-2.5 pe-2 ps-[34px] pt-2">
@@ -253,7 +253,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
     <ConnectorCard icon={User} title="Website logins">
       {logins?.map((login) => (
         <div key={login.id} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-          <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
+          <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
             <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
@@ -277,7 +277,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             }}
             className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
           >
-            <Trash2 size={13} />
+            <Trash2 size="sm" />
           </button>
         </div>
       ))}
@@ -306,7 +306,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             onClick={() => setDraft({ origin: "", username: "", password: "" })}
             className={`${connectorChildRow} min-w-0 flex-1 cursor-pointer text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors enabled:hover:bg-[var(--fill-hover)] enabled:hover:text-[var(--text-primary)] disabled:cursor-default disabled:opacity-40`}
           >
-            <Plus size={16} className="shrink-0" />
+            <Plus size="sm" className="shrink-0" />
             <span>Add login</span>
           </button>
           <button
@@ -323,7 +323,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
               setMenu(menu ? undefined : { ...anchorBelow(trigger), left: trigger.getBoundingClientRect().right - 176 })
             }}
           >
-            <MoreHorizontal size={16} />
+            <MoreHorizontal size="sm" />
           </button>
           {menu && (
             <PopupMenu anchor={menu} trigger={menuTrigger.current} restoreFocusOnEscape label="Website login actions" minWidth={176} onClose={() => setMenu(undefined)} entries={[
@@ -605,7 +605,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
         <ConnectorCard icon={Globe} title="Browser sites">
           {state.browserSites.map((site) => (
             <div key={site} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-              <Globe size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{site}</span>
               <button
                 type="button"
@@ -615,7 +615,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
                 onClick={() => void mutate({ action: "remove-site", site })}
                 className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
               >
-                <Trash2 size={13} />
+                <Trash2 size="sm" />
               </button>
             </div>
           ))}
@@ -626,14 +626,14 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
         <ConnectorCard icon={Terminal} title="Agent actions">
           {TOOL_ACTIONS.map(([name, label, Icon]) => (
             <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-              <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label}</span>
               <Select compact value={state.toolAccess[name] ?? "ask"} options={TOOL_ACCESS} disabled={busy} label={`${label} access`} onChange={(next) => void setToolActionAccess(name, label, next as "allow" | "ask" | "deny")} />
             </div>
           ))}
           {Object.entries(state.toolAccess).filter(([name]) => !TOOL_ACTIONS.some(([known]) => known === name)).map(([name, access]) => (
             <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-              <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <Plug size="sm" className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{name} · {access === "allow" ? "always allowed" : "always denied"}</span>
               <button
                 type="button"
@@ -643,7 +643,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
                 onClick={() => void mutate({ action: "set-tool-action", name, access: "ask" })}
                 className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
               >
-                <Trash2 size={13} />
+                <Trash2 size="sm" />
               </button>
             </div>
           ))}
@@ -656,7 +656,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
             const label = SCHEDULE_ACTION_LABELS[name] ?? name
             return (
               <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-                <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
+                <Clock size="sm" className="shrink-0 text-[var(--icon-ink)]" />
                 <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{label} without asking</span>
                 <button
                   type="button"
@@ -666,7 +666,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
                   onClick={() => void mutate({ action: "remove-schedule-action", name })}
                   className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size="sm" />
                 </button>
               </div>
             )
@@ -696,7 +696,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
           const canRetry = current && (current.status === "failed" || !!action?.error)
           return (
             <div key={server.name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
-              <Plug size={16} className="shrink-0 text-[var(--icon-ink)]" />
+              <Plug size="sm" className="shrink-0 text-[var(--icon-ink)]" />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{server.name}</span>
                 <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]" title={server.host ?? (server.type === "stdio" ? "Local command" : undefined)} data-mcp-connection-status="" role="status">
@@ -711,7 +711,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
                 aria-label={`Remove ${server.name}`} title={`Remove ${server.name}`}
                 onClick={() => void mutate({ action: "remove-mcp", name: server.name })}
                 className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]">
-                <Trash2 size={13} />
+                <Trash2 size="sm" />
               </button>
             </div>
           )
@@ -817,7 +817,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
             onClick={() => setAdding(true)}
             className={`${connectorChildRow} w-full cursor-pointer text-left text-chat-sm text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]`}
           >
-            <Plus size={16} className="shrink-0" />
+            <Plus size="sm" className="shrink-0" />
             <span>Add MCP app</span>
           </button>
         )}

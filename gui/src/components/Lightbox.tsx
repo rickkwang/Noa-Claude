@@ -166,8 +166,8 @@ export function Lightbox({ items, index, onIndex, onClose }: {
       <div className="flex h-11 shrink-0 items-center gap-0.5 pl-[max(0.75rem,var(--noa-titlebar-inset))] pr-[15px] [&>*]:translate-y-[var(--noa-titlebar-lift,0px)]">
         <span className="min-w-0 flex-1 truncate text-caption text-white/70">{item?.name ?? item?.alt ?? "Image"}</span>
         {items.length > 1 && <span className="px-2 font-mono text-caption tabular-nums text-white/50">{index + 1} / {items.length}</span>}
-        {item && /^(?:data:image\/|blob:|\/api\/)/i.test(item.src) && <LightboxButton label="Save copy" onClick={() => { const link = document.createElement("a"); link.href = item.src; link.download = item.name ?? "image"; link.click() }}><Download size={16} /></LightboxButton>}
-        <LightboxButton label="Close" onClick={onClose} ref={closeRef}><X size={16} /></LightboxButton>
+        {item && /^(?:data:image\/|blob:|\/api\/)/i.test(item.src) && <LightboxButton label="Save copy" onClick={() => { const link = document.createElement("a"); link.href = item.src; link.download = item.name ?? "image"; link.click() }}><Download size="sm" /></LightboxButton>}
+        <LightboxButton label="Close" onClick={onClose} ref={closeRef}><X size="sm" /></LightboxButton>
       </div>
 
       <div
@@ -240,7 +240,7 @@ function LightboxArrow({ side, onClick }: { side: "left" | "right"; onClick: () 
       onClick={(event) => { event.stopPropagation(); onClick() }}
       className={`absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white/75 backdrop-blur-sm transition-colors hover:bg-black/55 hover:text-white noa-press ${side === "left" ? "left-3" : "right-3"}`}
     >
-      <Icon size={20} />
+      <Icon size="md" />
     </button>
   )
 }

@@ -25,14 +25,14 @@ const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 type Page = SettingsPageKey
 
 const PAGE_ICONS: Record<Page, ReactNode> = {
-  general: <Settings size={16} />,
-  appearance: <Palette size={16} />,
-  shortcuts: <Keyboard size={16} />,
-  personal: <MessageCircle size={16} />,
-  configuration: <SlidersHorizontal size={16} />,
-  providers: <Cloud size={16} />,
-  hooks: <List size={16} />,
-  mcp: <Plug size={16} />,
+  general: <Settings size="sm" />,
+  appearance: <Palette size="sm" />,
+  shortcuts: <Keyboard size="sm" />,
+  personal: <MessageCircle size="sm" />,
+  configuration: <SlidersHorizontal size="sm" />,
+  providers: <Cloud size="sm" />,
+  hooks: <List size="sm" />,
+  mcp: <Plug size="sm" />,
 }
 
 export function SettingsDialog({
@@ -256,13 +256,13 @@ export function SettingsDialog({
             style={noDragRegion}
             className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--settings-fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35"
           >
-            <ArrowLeft size={16} />
+            <ArrowLeft size="sm" />
           </button>
         </div>
         {/* Settings nav: 16px semibold title, a rounded-lg search, sentence-case group label, 30px rows. */}
         <h2 className="mt-[15px] px-2 text-[16px] leading-6 font-medium">Settings</h2>
         <label className="mt-[13px] flex h-[30px] items-center gap-2 rounded-lg bg-[var(--settings-fill-hover)] px-2 text-[var(--sidebar-text-muted)]">
-          <Search size={16} className="shrink-0" />
+          <Search size="sm" className="shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -303,7 +303,7 @@ export function SettingsDialog({
               onClick={() => setQuery("")}
               className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
             >
-              <X size={13} />
+              <X size="sm" />
             </button>
           )}
         </label>
@@ -389,7 +389,7 @@ export function SettingsDialog({
                 className={`${actionButton}${refresh === "failed" ? " !text-[var(--text-danger)]" : ""}`}
                 onClick={() => { setRefreshedPage(page); void runRefresh(page === "mcp" ? onRefreshMcp : onRefreshSettings) }}
               >
-                {refresh === "done" ? <Check size={14} /> : <RefreshCcw size={14} className={refresh === "pending" ? "animate-spin" : undefined} />}
+                {refresh === "done" ? <Check size="sm" /> : <RefreshCcw size="sm" className={refresh === "pending" ? "animate-spin" : undefined} />}
                 {{ idle: "Refresh", pending: "Refreshing…", done: "Refreshed", failed: "Refresh failed" }[refresh]}
               </button>
             )}

@@ -115,7 +115,7 @@ export function FileMenu({ cwd, target, onClose, onReference, onRevealInTree, on
             root.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus()
           }
         }}>
-        <span>{item.label}</span>{item.items && <ChevronRight size={12} />}
+        <span>{item.label}</span>{item.items && <ChevronRight size="xs" />}
       </button>
       {item.items && open === i && list(item.items, true)}
     </div>)}

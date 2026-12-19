@@ -28,9 +28,9 @@ export function SubagentActivity({ blocks, tasks = [], onOpenTask, details, trac
   const label = `${action} ${blocks.length === 1 ? "an agent" : `${blocks.length} agents`}`
   return <div data-subagent-group className="not-prose flex min-w-0 flex-col gap-2 text-[length:var(--font-text-md-size)] leading-5">
     <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} className="group/agents flex min-w-0 items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
-      <Users size={16} className="shrink-0" />
+      <Users size="sm" className="shrink-0" />
       <span className={action === "Creating" ? "noa-shimmer" : ""}>{label}</span>
-      <ChevronRight size={12} className={`shrink-0 opacity-0 group-hover/agents:opacity-100 group-focus-visible/agents:opacity-100 ${open ? "rotate-90" : ""}`} />
+      <ChevronRight size="xs" className={`shrink-0 opacity-0 group-hover/agents:opacity-100 group-focus-visible/agents:opacity-100 ${open ? "rotate-90" : ""}`} />
     </button>
     <Collapsible open={open}>
       <div data-agent-instructions className="ms-2 flex flex-col gap-1 border-l border-[var(--divider-subtle)] ps-3 text-[var(--text-secondary)]">

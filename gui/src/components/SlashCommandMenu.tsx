@@ -1,10 +1,10 @@
 import { useEffect, useRef, type KeyboardEvent } from "react"
 import type { ComposerCommand } from "../agent/commands"
-import { Check, ChevronRight } from "../lib/icons"
+import { Check, ChevronRight, type IconSize } from "../lib/icons"
 import type { VectorIconName } from "../lib/vectorIcons"
 import { VectorIcon } from "./VectorIcon"
 
-function CommandIcon({ command, size = 16 }: { command: ComposerCommand; size?: number }) {
+function CommandIcon({ command, size = "sm" }: { command: ComposerCommand; size?: IconSize }) {
   const name = command.name.toLowerCase()
   const icon: VectorIconName =
     command.action === "new" ? "plus-circle"
@@ -82,7 +82,7 @@ export function SlashCommandMenu({
     <div data-compact-commands={compact || undefined} data-state={closing ? "closing" : "open"} className="noa-slash-menu noa-floating-panel absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-panel bg-[var(--bg-card)]">
       {title && onQuery ? (
         <div className="flex h-9 items-center gap-2 px-3 text-[var(--sidebar-text-muted)]">
-          <VectorIcon name="search" size={15} className="shrink-0" />
+          <VectorIcon name="search" size="sm" className="shrink-0" />
           <input
             autoFocus
             role="combobox"
@@ -138,11 +138,11 @@ export function SlashCommandMenu({
                   </span>
                 ) : null}
                 {command.active ? (
-                  <Check size={14} className="shrink-0" />
+                  <Check size="sm" className="shrink-0" />
                 ) : command.action &&
                   ["model", "effort", "permissions", "skills", "help", "theme", "output-style", "advisor", "rewind", "memory"].includes(command.action) &&
                   command.value === undefined ? (
-                  <ChevronRight size={13} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                  <ChevronRight size="xs" className="shrink-0 text-[var(--sidebar-text-muted)]" />
                 ) : null}
               </button>
             </div>

@@ -90,11 +90,11 @@ export function SideChat({ chatKey, ready, draftKey, request, focusKey }: { chat
           <section aria-label="Queued side questions" className="mb-2 flex max-h-[30dvh] flex-col overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1 text-[length:var(--text-chat-sm)] leading-5 text-[var(--text-secondary)]">
             {chat.queued.map((question, index) => (
               <div key={index} className="flex min-h-9 items-center gap-2">
-                <Queue size={16} className="shrink-0 text-[var(--text-tertiary)]" />
+                <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
                 <p title={question} className="m-0 min-w-0 flex-1 truncate">{question}</p>
-                {ready && <button type="button" aria-label="Send queued question now" title={chat.thinking ? "Stop the current answer and send this now" : "Send now"} onClick={() => sendQueuedSideChatNow(chatKey, index, request)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Steer size={14} /></button>}
-                <button type="button" aria-label="Edit queued question" title="Edit" onClick={() => edit(index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Edit2 size={14} /></button>
-                <button type="button" aria-label="Remove queued question" onClick={() => takeQueuedSideChat(chatKey, index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><X size={14} /></button>
+                {ready && <button type="button" aria-label="Send queued question now" title={chat.thinking ? "Stop the current answer and send this now" : "Send now"} onClick={() => sendQueuedSideChatNow(chatKey, index, request)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Steer size="sm" /></button>}
+                <button type="button" aria-label="Edit queued question" title="Edit" onClick={() => edit(index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Edit2 size="sm" /></button>
+                <button type="button" aria-label="Remove queued question" onClick={() => takeQueuedSideChat(chatKey, index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><X size="sm" /></button>
               </div>
             ))}
             {!ready && <p className="m-0 pb-1 text-caption text-[var(--sidebar-text-muted)]">Sends when the side chat is ready</p>}

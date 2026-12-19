@@ -85,7 +85,7 @@ export function QueuedMessages({
     <section aria-label="Queued messages" className="noa-queued-messages flex max-h-[30dvh] flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)]">
       <span className="sr-only">{messages.length} queued</span>
       {paused && <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 text-[length:var(--text-chat-sm)]">
-        <Queue size={16} className="shrink-0 text-[var(--text-tertiary)]" />
+        <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
         <span className="min-w-0 flex-1">Queue paused</span>
         <button type="button" disabled={editing} onClick={() => { onPaused(false); if (!busy) onRun() }} className="rounded-md px-2 py-1 hover:bg-[var(--fill-hover)] disabled:opacity-40">Resume</button>
       </div>}
@@ -110,8 +110,8 @@ export function QueuedMessages({
               className={`group/queue flex min-h-9 items-center gap-2 rounded-md py-0.5 text-[length:var(--text-chat-sm)] leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${dragId === message.id ? "opacity-50" : ""}`}
             >
               <span className="relative flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--text-tertiary)]">
-                <Queue size={16} className="group-hover/queue:opacity-0 group-focus-within/queue:opacity-0" />
-                <ArrowUpDown size={13} className="absolute opacity-0 group-hover/queue:opacity-100 group-focus-within/queue:opacity-100" />
+                <Queue size="sm" className="group-hover/queue:opacity-0 group-focus-within/queue:opacity-0" />
+                <ArrowUpDown size="xs" className="absolute opacity-0 group-hover/queue:opacity-100 group-focus-within/queue:opacity-100" />
               </span>
               <div className="min-w-0 flex-1">
                 {content.text && <p title={content.text} className="m-0 truncate">{content.text}</p>}
@@ -133,13 +133,13 @@ export function QueuedMessages({
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <button type="button" disabled={editing} aria-label={busy ? "Steer current turn with queued message" : "Send queued message now"} title={busy ? "Submit without interrupting the model" : "Send now"} onClick={() => busy ? onSteer(message.id) : onRetry(message.id)} className="flex h-7 items-center gap-1 rounded-md px-2 hover:bg-[var(--fill-hover)] disabled:opacity-40">
-                  <Steer size={14} />{busy ? "Steer" : "Send now"}
+                  <Steer size="sm" />{busy ? "Steer" : "Send now"}
                 </button>
                 <button type="button" aria-label="Delete queued message" title="Delete" onClick={() => remove(message, index)} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)]">
-                  <Trash2 size={14} />
+                  <Trash2 size="sm" />
                 </button>
                 <button type="button" aria-label="More queued message actions" aria-haspopup="menu" aria-expanded={menu?.id === message.id} onClick={event => setMenu(menu?.id === message.id ? undefined : { id: message.id, anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)]">
-                  <MoreHorizontal size={14} />
+                  <MoreHorizontal size="sm" />
                 </button>
               </div>
             </div>

@@ -21,7 +21,7 @@ export function SessionActions({ disabled, transcriptView, defaultTranscriptView
   const [error, setError] = useState<string>()
   const trigger = useRef<HTMLButtonElement>(null)
   return <>
-    <button ref={trigger} type="button" aria-label="Task actions" aria-haspopup="menu" aria-expanded={!!anchor} title="Task actions" disabled={pending} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] disabled:opacity-40" onClick={event => setAnchor(anchor ? undefined : anchorBelow(event.currentTarget))}>{pending ? <span className="size-3 animate-spin rounded-full border border-current border-t-transparent" /> : <MoreHorizontal size={16} />}</button>
+    <button ref={trigger} type="button" aria-label="Task actions" aria-haspopup="menu" aria-expanded={!!anchor} title="Task actions" disabled={pending} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] disabled:opacity-40" onClick={event => setAnchor(anchor ? undefined : anchorBelow(event.currentTarget))}>{pending ? <span className="size-3 animate-spin rounded-full border border-current border-t-transparent" /> : <MoreHorizontal size="sm" />}</button>
     {anchor && <PopupMenu anchor={anchor} trigger={trigger.current} label="Task actions" minWidth={160} onClose={() => setAnchor(undefined)} entries={[
       ...(resolve ? [{ label: resolve.resolved ? "Reopen thread" : "Resolve thread", onSelect: () => { setAnchor(undefined); resolve.onSelect() } }] : []),
       { label: "Fork conversation", disabled, onSelect: () => {
@@ -50,7 +50,7 @@ export function SessionActions({ disabled, transcriptView, defaultTranscriptView
 
 export function RewindButton({ blocked, onClick }: { blocked?: string; onClick: () => void }) {
   const label = blocked ?? "Rewind: take back this message and everything after it"
-  return <button type="button" data-rewind disabled={!!blocked} aria-label={label} title={label} onClick={onClick} className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:opacity-40"><RotateCcw size={13} /></button>
+  return <button type="button" data-rewind disabled={!!blocked} aria-label={label} title={label} onClick={onClick} className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:opacity-40"><RotateCcw size="sm" /></button>
 }
 
 export type RewindPreview = { canRewind?: boolean; filesChanged?: string[]; insertions?: number; deletions?: number; turnsRemoved?: number }

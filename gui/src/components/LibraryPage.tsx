@@ -130,7 +130,7 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
           ))}
         </div>
         <label className="noa-library-control noa-library-search min-w-0 flex-1 gap-2 border border-[var(--border-default)]">
-          <SidebarSearch size={15} />
+          <SidebarSearch size="sm" />
           <input className="min-w-0 flex-1 bg-transparent outline-none" aria-label="Search library" placeholder="Search library" value={search} onChange={event => { setSearch(event.target.value); setLimit(PAGE_SIZE) }} />
         </label>
         {projectOptions.length > 1 && (
@@ -143,7 +143,7 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
       {error && <p role="alert" className="m-0 text-body text-[var(--text-danger)]">{error}</p>}
       {days.size === 0 && (type !== "Artifacts" || !loading) ? (
         <div className="noa-library-empty">
-          <SidebarLibrary size={24} />
+          <SidebarLibrary size="lg" />
           <strong>{search.trim() ? "No matching items" : type === "Artifacts" ? (canFindMoreFiles ? "No recent artifacts" : "No artifacts found") : "Nothing in your library yet"}</strong>
           {!search.trim() && !canFindMoreFiles && <p>{type === "Artifacts" ? "Files your agent creates in a project appear here." : "Your local conversations appear here by date."}</p>}
           {canFindMoreFiles && <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={scanMore}>{olderFilesLabel}</button>}
@@ -213,7 +213,7 @@ function LibraryPreview({ file, onClose, onOpenChat, onError }: {
           <h2 className="m-0 truncate text-body font-medium" title={file.title}>{file.title}</h2>
           <p className="m-0 truncate text-caption text-[var(--text-tertiary)]" title={file.path}>{file.path}</p>
         </div>
-        <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" aria-label="Close preview" onClick={onClose}><X size={15} /></button>
+        <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" aria-label="Close preview" onClick={onClose}><X size="sm" /></button>
       </header>
       <div className="max-h-[55vh] overflow-auto p-4 text-body">
         {preview?.kind === "text" ? <pre className="m-0 whitespace-pre-wrap break-words text-caption">{preview.content}</pre>

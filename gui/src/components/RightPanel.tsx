@@ -369,7 +369,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           )}
           {/* Claude Code's Changes pane menu: file list, fold, then display groups. */}
           <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false }}>
-            <summary role="button" className="noa-panel-button" aria-label="Diff options" title="Diff options"><MoreHorizontal size={16} /></summary>
+            <summary role="button" className="noa-panel-button" aria-label="Diff options" title="Diff options"><MoreHorizontal size="sm" /></summary>
             <div className="noa-review-menu-content noa-floating-panel">
               {changeMode === "working" && <>
                 <label className="noa-viewed-label"><input type="checkbox" checked={fileTree} onChange={(event) => setFileTree(event.target.checked)} />Group files by folder</label>

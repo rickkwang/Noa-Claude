@@ -48,7 +48,7 @@ export function ProjectPicker({
       className="noa-floating-panel absolute left-1/2 top-full z-50 mt-2 w-64 -translate-x-1/2 rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-left font-ui shadow-[var(--menu-shadow)]"
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5 text-[var(--sidebar-text-muted,#898781)]">
-        <Search size={14} className="shrink-0" />
+        <Search size="sm" className="shrink-0" />
         <input
           type="text"
           autoFocus
@@ -73,10 +73,10 @@ export function ProjectPicker({
           }`}
         >
           <span className="shrink-0 text-[var(--sidebar-text-muted,#898781)]">
-            <Folder size={14} />
+            <Folder size="sm" />
           </span>
           <span className="min-w-0 flex-1 truncate">{project.name}</span>
-          {activeCwd === project.path && <Check size={14} className="shrink-0" />}
+          {activeCwd === project.path && <Check size="sm" className="shrink-0" />}
         </button>
       ))}
       {matches.length === 0 && (
@@ -89,7 +89,7 @@ export function ProjectPicker({
         onClick={onAddProject}
         className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-body text-[var(--sidebar-text-muted,#898781)] hover:bg-[var(--fill-hover)]"
       >
-        <Plus size={14} className="shrink-0" />
+        <Plus size="sm" className="shrink-0" />
         New project
       </button>
     </div>

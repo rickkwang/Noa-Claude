@@ -176,13 +176,13 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                       <>
                         <span>{targetSummary}</span>
                         <details className="noa-tool-approval-disclosure">
-                          <summary>Element details<ChevronRight size={12} aria-hidden="true" /></summary>
+                          <summary>Element details<ChevronRight size="xs" aria-hidden="true" /></summary>
                           <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
                         </details>
                       </>
                     ) : (!shortInlineContent && key === "content") || typeof value === "object" || String(value).length > 120 ? (
                       <details className="noa-tool-approval-disclosure">
-                        <summary>{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}<ChevronRight size={12} aria-hidden="true" /></summary>
+                        <summary>{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}<ChevronRight size="xs" aria-hidden="true" /></summary>
                         <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
                       </details>
                     ) : formatValue(value)}
@@ -242,7 +242,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
               onClick={() => setMenuOpen((prev) => !prev)}
               className="noa-approval-button relative flex w-7 cursor-pointer items-center justify-center !rounded-s-none border border-transparent border-s-0 !px-0 text-[var(--surface-page)] enabled:hover:bg-[color-mix(in_srgb,var(--surface-page)_20%,transparent)] before:absolute before:start-0 before:inset-y-0 before:w-px before:bg-[color-mix(in_srgb,var(--surface-page)_22%,transparent)] before:content-['']"
             >
-              <ChevronDown size={14} className="opacity-50" aria-hidden="true" />
+              <ChevronDown size="sm" className="opacity-50" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -364,7 +364,7 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
       className="noa-floating-panel m-0 flex flex-col overflow-hidden rounded-lg bg-[var(--bg-card)] p-0 text-[var(--text-primary)]" style={{ position: "fixed", inset: "auto" }}
       onMouseLeave={event => { if (document.activeElement !== trigger.current && !preview.current?.contains(document.activeElement) && !(event.relatedTarget instanceof Node && trigger.current?.contains(event.relatedTarget))) setOpen(false) }}
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close() } }}>
-      <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-2 text-body"><span className="min-w-0 flex-1"><MiddlePath path={file} /></span>{counts}<button type="button" aria-label="Close diff preview" onClick={close}><X size={14} /></button></div>
+      <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-2 text-body"><span className="min-w-0 flex-1"><MiddlePath path={file} /></span>{counts}<button type="button" aria-label="Close diff preview" onClick={close}><X size="sm" /></button></div>
       <div className="noa-panel-body"><CodeView path={file} content={patch} diff /></div>
     </div>}
   </div>

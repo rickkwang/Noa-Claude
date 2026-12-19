@@ -85,7 +85,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
           setOpen((value) => !value)
         }}
         className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-sm px-3 py-1.5 text-left text-[length:var(--text-chat-sm)] leading-5 select-none text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
-        <AnimatedToolIcon icon={<Icon size={14} className="shrink-0" aria-hidden="true" />} animated={animatedIcon} active={live} size={14} />
+        <AnimatedToolIcon icon={<Icon size="sm" className="shrink-0" aria-hidden="true" />} animated={animatedIcon} active={live} size={16} />
         <span className={`min-w-0 flex-1 truncate ${live ? "noa-shimmer" : ""}`}>
           <span>{label.action}</span>
           {label.detail && <span> {label.detail}</span>}
@@ -102,7 +102,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
             {diffStats.deletions > 0 && <span className="ms-1 text-[var(--diff-removed,#C24444)]">-{diffStats.deletions}</span>}
           </span>
         )}
-        <ChevronRight size={12} className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/tool:opacity-100 group-focus-visible/tool:opacity-100 ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size="xs" className={`shrink-0 opacity-0 transition-[transform,opacity] duration-300 group-hover/tool:opacity-100 group-focus-visible/tool:opacity-100 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
         {() => (
@@ -186,7 +186,7 @@ function TaskTranscript({ blocks, tasks, active, completed, durationMs }: { bloc
     <div data-task-process className="noa-task-transcript min-w-0">
       <button type="button" aria-expanded={open} onClick={() => { toggled.current = true; setOpen(value => !value) }} className="group/task-process flex w-fit max-w-full min-w-0 items-center gap-2 text-left text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
         <span className={`shrink-0 ${active ? "noa-shimmer" : ""}`}>{label}</span>
-        <ChevronRight size={12} className={`shrink-0 ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size="xs" className={`shrink-0 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
         <div className="noa-activity-list noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] mt-2 flex max-h-56 flex-col gap-1 overflow-x-hidden overflow-y-auto leading-5">
@@ -388,7 +388,7 @@ function RawOutputDialog({ title, language, code, onClose }: {
         <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--divider-subtle)] px-3 text-body">
           <span className="truncate">{title}</span>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close raw output" className="rounded p-1 text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)]">
-            <X size={14} />
+            <X size="sm" />
           </button>
         </div>
         <div className="min-h-0 overflow-auto p-3">
@@ -470,7 +470,7 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
     : block.status === "error" ? `Exit code ${block.exitCode ?? "unknown"}`
     : block.status === "unknown" ? "Connection lost"
     : block.status === "stopped" || block.interrupted ? "Stopped"
-    : <><Check size={12} aria-hidden="true" />Success</>
+    : <><Check size="xs" aria-hidden="true" />Success</>
   const headerButton = "flex size-7 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
   const corner = "absolute end-2 top-0 flex size-6 items-center justify-center rounded-md text-[var(--sidebar-text-muted,#898781)] opacity-0 transition-opacity hover:bg-[var(--fill-hover)] focus-visible:opacity-100"
 
@@ -486,10 +486,10 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
             aria-label={copied === "all" ? "Copied shell contents" : "Copy shell contents"}
             title={copied === "all" ? "Copied shell contents" : "Copy shell contents"}
           >
-            {copied === "all" ? <Check size={14} /> : <Copy size={14} />}
+            {copied === "all" ? <Check size="sm" /> : <Copy size="sm" />}
           </button>
           <button type="button" onClick={onCollapse} className={headerButton} aria-label="Collapse shell" title="Collapse shell">
-            <ChevronUp size={14} />
+            <ChevronUp size="sm" />
           </button>
         </div>
         {status && <span className={`flex items-center gap-1 ${block.status === "error" && !denied ? "text-[#C24444]" : ""}`}>{status}</span>}
@@ -516,7 +516,7 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
           aria-label={copied === "command" ? "Copied command" : "Copy command"}
           title={copied === "command" ? "Copied command" : "Copy command"}
         >
-          {copied === "command" ? <Check size={12} /> : <Copy size={12} />}
+          {copied === "command" ? <Check size="xs" /> : <Copy size="xs" />}
         </button>
       </div>
       {output ? (
@@ -531,7 +531,7 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
             aria-label={copied === "output" ? "Copied output" : "Copy output"}
             title={copied === "output" ? "Copied output" : "Copy output"}
           >
-            {copied === "output" ? <Check size={12} /> : <Copy size={12} />}
+            {copied === "output" ? <Check size="xs" /> : <Copy size="xs" />}
           </button>
         </div>
       ) : block.status === "running" || denied ? null : (

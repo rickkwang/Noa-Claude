@@ -75,7 +75,7 @@ function StatusGlyph({ group, label, spin }: { group: Group; label: string; spin
       <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" pathLength="360" strokeDasharray="200 160" strokeDashoffset="-45" />
     </svg>
   </span>
-  if (group === "resolved") return <span role="img" aria-label={label} className="flex shrink-0 text-[var(--text-tertiary)]"><CheckCircle2 size={16} /></span>
+  if (group === "resolved") return <span role="img" aria-label={label} className="flex shrink-0 text-[var(--text-tertiary)]"><CheckCircle2 size="sm" /></span>
   if (group === "recent") return <svg {...common} className="shrink-0 text-[var(--text-tertiary)]">
     {DOTS.map(({ cx, cy }, i) => <circle key={i} cx={cx.toFixed(3)} cy={cy.toFixed(3)} r="1" fill="currentColor" />)}
   </svg>
@@ -180,7 +180,7 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
   return <div className="noa-threads-panel flex min-h-0 flex-1 flex-col font-ui text-chat-sm leading-5">
     <div className="px-3 pt-3 pb-1">
       <label className="flex h-[30px] items-center gap-[11px] rounded-lg bg-[var(--fill-hover)] px-[9px] text-body text-[var(--text-tertiary)]">
-        <Search size={14} />
+        <Search size="sm" />
         <input
           type="search"
           value={query}
@@ -201,7 +201,7 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
         return <section key={id} className="mb-4">
           <button type="button" data-flip={`group:${id}`} aria-expanded={open} onClick={() => toggle(id)} className="mb-1.5 flex h-6 items-center gap-1 rounded-md ps-[9px] pe-2 text-chat-sm text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
             {title} · {items.length}
-            <ChevronDown size={14} className={open ? "" : "-rotate-90"} />
+            <ChevronDown size="sm" className={open ? "" : "-rotate-90"} />
           </button>
           {open && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {/* Hover and selection cover the whole thread, PR line included; the PR line's padding keeps the rail's end clear of the next row. */}
@@ -231,7 +231,7 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
                 aria-haspopup="menu"
                 onClick={event => { const trigger = event.currentTarget; setMenu(current => current?.trigger === trigger ? undefined : { session, anchor: anchorBelow(trigger), trigger }) }}
                 className="absolute end-1.5 top-[7px] flex size-[22px] items-center justify-center rounded-md text-[var(--text-tertiary)] opacity-0 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
-              ><MoreHorizontal size={14} /></button>}
+              ><MoreHorizontal size="sm" /></button>}
               {/* Rail from under the status glyph, turning into the PR row. */}
               {session.pr && <span aria-hidden className="pointer-events-none absolute start-[15.5px] top-[30px] bottom-[14px] w-[16px] rounded-es-lg border-s border-b border-[var(--text-tertiary)] opacity-50" />}
               {session.pr && <div data-fade className="mt-0.5 flex h-5 items-center ps-[33px] text-chat-sm">

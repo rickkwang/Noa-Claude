@@ -359,7 +359,7 @@ export const MessageRail = memo(function MessageRail({ items, activeIds, session
                 })
               }}
             >
-              {previewBookmarked ? <BookmarkFilled size={16} /> : <Bookmark size={16} />}
+              {previewBookmarked ? <BookmarkFilled size="sm" /> : <Bookmark size="sm" />}
             </button>
           </div>
           {preview.preview ? <Markdown className="noa-message-rail-preview" text={preview.preview} /> : null}

@@ -88,7 +88,7 @@ export function EmptyState({
             {PERSONAL_PROMPTS.map(({ icon: Icon, label, hint, text }) => (
               <div key={label}>
                 <button type="button" onClick={() => onQuickPrompt(text)}>
-                  <Icon size={16} className="shrink-0" />
+                  <Icon size="sm" className="shrink-0" />
                   <span className="shrink-0">{label}</span>
                   <span className="noa-start-card-detail min-w-0 truncate">{hint}</span>
                 </button>
@@ -103,7 +103,7 @@ export function EmptyState({
               <div>
                 <button type="button" aria-expanded={!briefingsFolded} onClick={toggleBriefings}>
                   <span>Briefings</span>
-                  <ChevronDown size={12} className={`noa-start-card-detail shrink-0 transition-transform ${briefingsFolded ? "-rotate-90" : ""}`} />
+                  <ChevronDown size="xs" className={`noa-start-card-detail shrink-0 transition-transform ${briefingsFolded ? "-rotate-90" : ""}`} />
                   {briefingsFolded && pendingCount > 0 && <span className="noa-start-card-detail">{pendingCount} new</span>}
                 </button>
               </div>
@@ -114,7 +114,7 @@ export function EmptyState({
                 return (
                   <div key={update.id}>
                     <button type="button" onClick={() => onOpenBriefing(update.sessionId)} title={message}>
-                      <Icon size={16} className="shrink-0" />
+                      <Icon size="sm" className="shrink-0" />
                       <span className={`min-w-0 truncate ${unread ? "font-medium" : ""}`}>{title}</span>
                       {unread && <span className="sr-only">Unread</span>}
                       <span className={`shrink-0 ${failed ? "text-[var(--text-danger)]" : "noa-start-card-detail"}`}>

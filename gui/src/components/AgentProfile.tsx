@@ -59,13 +59,13 @@ function Row({ icon: Icon, title, detail, trailing, hint, failed, ...button }: {
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">) {
   return (
     <button type="button" title={hint} {...button} className="flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
-      <Icon size={16} className="shrink-0 text-[var(--icon-ink)]" />
+      <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{title}</span>
         {detail && <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{detail}</span>}
       </span>
       {trailing && <span className={`max-w-[45%] shrink-0 truncate text-caption tabular-nums ${failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{trailing}</span>}
-      <ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+      <ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
     </button>
   )
 }
@@ -129,7 +129,7 @@ function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActi
     const time = new Date(entry.at).toLocaleString()
     const title = grouped ? activityGroupTitle(entry.title, entries.length) : entry.title
     const content = <>
-      <Clock size={16} className="shrink-0 text-[var(--icon-ink)]" />
+      <Clock size="sm" className="shrink-0 text-[var(--icon-ink)]" />
       <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px]">{title}</span>
       <span title={time} className={`shrink-0 text-caption ${entry.outcome === "denied" ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{SHORT_OUTCOMES[entry.outcome]}</span>
     </>
@@ -143,7 +143,7 @@ function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActi
     return (
       <details key={key} data-activity-row="" className="group/event">
         <summary className={`${rowClass} cursor-pointer list-none hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden`}>
-          {content}<ChevronRight size={14} className="shrink-0 text-[var(--sidebar-text-muted)] group-open/event:rotate-90" />
+          {content}<ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)] group-open/event:rotate-90" />
         </summary>
         {grouped ? (
           <ul className={branchClass}>
@@ -412,7 +412,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}
         <div className="flex items-center gap-3 pr-2 pl-[13px]">
           {avatar}
-          <button type="button" className="noa-panel-button ml-auto size-6 !p-0" aria-label="Change avatar" title="Change avatar" onClick={onEditAvatar}><SquarePen size={14} /></button>
+          <button type="button" className="noa-panel-button ml-auto size-6 !p-0" aria-label="Change avatar" title="Change avatar" onClick={onEditAvatar}><SquarePen size="sm" /></button>
         </div>
         {error && !selected && <p className="px-[13px] pt-3 text-caption text-[var(--text-danger)]" role="alert">{error}</p>}
         <div className="mt-3">
@@ -472,7 +472,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       {memoryOpen && !selected && (
         <>
           <div className="noa-panel-toolbar noa-file-header">
-            <button type="button" className="noa-panel-button" aria-label="Back to profile" title="Back" onClick={showOverview}><ArrowLeft size={14} /></button>
+            <button type="button" className="noa-panel-button" aria-label="Back to profile" title="Back" onClick={showOverview}><ArrowLeft size="sm" /></button>
             <span className="noa-panel-title">Memory</span>
             <button
               ref={memoryMenuTrigger}
@@ -482,7 +482,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
               aria-haspopup="menu"
               aria-expanded={!!memoryMenu}
               onClick={(event) => setMemoryMenu(memoryMenu ? undefined : anchorBelow(event.currentTarget))}
-            ><MoreHorizontal size={16} /></button>
+            ><MoreHorizontal size="sm" /></button>
             {memoryMenu && <PopupMenu anchor={memoryMenu} trigger={memoryMenuTrigger.current} label="Memory actions" minWidth={150} onClose={() => setMemoryMenu(undefined)} entries={[
               { label: "Import memory", onSelect: () => { setImporting(""); setMemoryMenu(undefined) } },
               { kind: "separator" },
@@ -501,7 +501,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
               </div>
             ) : <>
               <label className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-default)] px-2 focus-within:border-[var(--accent-color)]">
-                <Search size={16} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+                <Search size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
                 <input type="search" value={query} placeholder="Search memories" aria-label="Search memories" spellCheck={false} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)]" />
               </label>
               <Group>
@@ -526,14 +526,14 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       {selected && (
         <>
           <div className="noa-panel-toolbar noa-file-header">
-            <button type="button" className="noa-panel-button" aria-label={memoryOpen || topic ? "Back to memory" : `Back to ${displayName}`} title="Back" onClick={backFromFile}><ArrowLeft size={14} /></button>
+            <button type="button" className="noa-panel-button" aria-label={memoryOpen || topic ? "Back to memory" : `Back to ${displayName}`} title="Back" onClick={backFromFile}><ArrowLeft size="sm" /></button>
             <span className="noa-panel-title" title={file ? `${file.path}${file.target ? ` → ${file.target}` : ""}` : undefined}>{topic?.replace(/\.md$/, "") ?? (memoryOpen && selected === "memory" ? "Memory index" : FILE_TITLES[selected])}</span>
             {file && (editing ? <>
               <button type="button" className="noa-panel-button is-text" disabled={saving} onClick={discard}>{dirty ? "Discard" : "Cancel"}</button>
               <button type="button" className="noa-panel-button is-text is-primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</button>
             </> : <>
-              {topic && <button type="button" className="noa-panel-button" aria-label="Forget this memory" title="Forget" onClick={() => void forget()}><Trash2 size={14} /></button>}
-              <button type="button" className="noa-panel-button" aria-label="Edit file" title="Edit" onClick={() => setEditing(true)}><SquarePen size={14} /></button>
+              {topic && <button type="button" className="noa-panel-button" aria-label="Forget this memory" title="Forget" onClick={() => void forget()}><Trash2 size="sm" /></button>}
+              <button type="button" className="noa-panel-button" aria-label="Edit file" title="Edit" onClick={() => setEditing(true)}><SquarePen size="sm" /></button>
             </>)}
           </div>
           {error && <p className="noa-panel-error" role="alert">{error}</p>}

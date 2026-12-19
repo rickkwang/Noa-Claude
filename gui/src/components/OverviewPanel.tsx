@@ -32,7 +32,7 @@ function RailCard({ id, title, summary, children, chrome }: { id: string; title:
     <div className="group/railtop relative flex min-h-7 min-w-0 items-center gap-2 px-1.5">
       <button type="button" aria-expanded={open} onClick={toggle} onContextMenu={(event) => { event.preventDefault(); chrome?.onMenu(event.clientX, event.clientY) }} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-start text-body font-medium text-[var(--text-primary)] hover:text-[var(--text-primary)]">
         <span className="shrink-0">{title}</span>
-        <span className={`flex size-4 shrink-0 items-center justify-center ${MUTED}`}><ChevronRight size={12} className={`transition-transform duration-[60ms] ease-out ${open ? "rotate-90" : ""}`} aria-hidden="true" /></span>
+        <span className={`flex size-4 shrink-0 items-center justify-center ${MUTED}`}><ChevronRight size="xs" className={`transition-transform duration-[60ms] ease-out ${open ? "rotate-90" : ""}`} aria-hidden="true" /></span>
         {summary !== undefined && <span className={`ms-auto min-w-0 truncate ps-2 font-normal ${MUTED} ${open ? "invisible" : "group-hover/railtop:opacity-0"}`}>{summary}</span>}
       </button>
       {chrome && <>
@@ -67,7 +67,7 @@ function ConnectorsCard({ state, chrome }: { state: AgentState; chrome?: CardChr
       {shown.map((server) => {
         const label = stateLabel(server.status)
         return <div key={server.name} className="flex min-h-7 min-w-0 items-center gap-[5px] px-2">
-          <Plug size={16} className={`shrink-0 ${MUTED}`} aria-hidden="true" />
+          <Plug size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{server.name}</span>
           {label && <span className={`shrink-0 ${label === "Unavailable" ? MUTED : "text-[#A8741A]"}`}>{label}</span>}
         </div>
@@ -94,7 +94,7 @@ function TasksCard({ tasks, chrome, onOpenTask, onStopTask }: { tasks: AgentTask
         const agent = isSubagentTask(task)
         const status = task.status === "unknown" ? "Disconnected" : task.status === "running" ? "Working" : task.status === "completed" ? "Done" : task.status === "failed" ? "Failed" : "Stopped"
         const label = <>
-          {agent ? <SubagentAvatar id={task.id} size={16} /> : <Terminal size={16} className={`shrink-0 ${MUTED}`} aria-hidden="true" />}
+          {agent ? <SubagentAvatar id={task.id} size={16} /> : <Terminal size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate text-[var(--text-primary)] ${task.status === "running" ? "noa-shimmer" : ""}`}>{task.description}</span>
         </>
         return <div key={task.id} data-overview-task={task.id} className="group/task flex min-h-7 min-w-0 items-center gap-[5px] rounded-md px-2 hover:bg-[var(--fill-hover)]" title={task.outputFile ? `Output: ${task.outputFile}` : undefined}>
@@ -273,7 +273,7 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
     </RailCard>,
     changes: changes?.isGit ? <RailCard id="changes" title="Changes" chrome={chromeFor("changes")} summary={<span><span className="text-[var(--diff-added,#3E8E57)]">+{changes.additions}</span> <span className="text-[var(--diff-removed,#C24444)]">−{changes.deletions}</span></span>}>
       <div className={iconRow}>
-        <PlusMinus size={16} className={`shrink-0 ${MUTED}`} aria-hidden="true" />
+        <PlusMinus size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         {changes.files.length ? <span className="shrink-0 whitespace-nowrap"><span className="text-[var(--diff-added,#3E8E57)]">+{changes.additions}</span> <span className="text-[var(--diff-removed,#C24444)]">−{changes.deletions}</span></span> : <span className={`min-w-0 truncate ${MUTED}`}>Working tree clean</span>}
         <button type="button" onClick={onOpenChanges} className="ms-auto h-6 shrink-0 whitespace-nowrap rounded-lg bg-[var(--fill-hover)] px-2.5 text-[var(--text-primary)] hover:bg-[var(--fill-hover)]">Review changes</button>
       </div>
@@ -288,12 +288,12 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
     </RailCard>,
     environment: <RailCard id="environment" title="Environment" chrome={chromeFor("environment")} summary={changes?.branch || cwd.split("/").filter(Boolean).pop()}>
       <div className={iconRow} title={cwd}>
-        <Folder size={16} className={`shrink-0 ${MUTED}`} aria-hidden="true" />
+        <Folder size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         <span className="shrink-0 text-[var(--text-primary)]">{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
         <span className={`min-w-0 truncate ${MUTED}`}>· {shortCwd}</span>
       </div>
       {changes?.isGit && changes.branch && <div className={iconRow} title="Current branch">
-        <GitBranch size={16} className={`shrink-0 ${MUTED}`} aria-hidden="true" />
+        <GitBranch size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         <span className="min-w-0 truncate text-[var(--text-primary)]">{changes.branch}</span>
       </div>}
     </RailCard>,

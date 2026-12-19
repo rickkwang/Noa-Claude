@@ -20,7 +20,7 @@ export function ContextCard({ data }: { data: ContextOutput }) {
         <span className="font-medium">Context window{data.model ? <span className="ms-2 font-normal text-[var(--sidebar-text-muted)]">{data.model}</span> : null}</span>
         <span className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
           {data.usedLabel} / {data.maxLabel} ({Math.round(data.percent)}%)
-          <ChevronDown size={14} className={open ? "rotate-180" : undefined} aria-hidden="true" />
+          <ChevronDown size="sm" className={open ? "rotate-180" : undefined} aria-hidden="true" />
         </span>
       </button>
       <div className="mt-3 flex h-2 gap-[2px]" role="meter" aria-label="Context usage" aria-valuenow={Math.round(data.percent)} aria-valuemin={0} aria-valuemax={100}>

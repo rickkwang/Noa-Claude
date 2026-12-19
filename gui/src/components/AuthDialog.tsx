@@ -84,7 +84,7 @@ export function AuthDialog({ auth, account, onClose, onRetry, onSubmitCode }: Au
           title="Close"
           className="noa-project-dialog__close"
         >
-          <X size={16} />
+          <X size="sm" />
         </button>
 
         <h2 id={titleId} className="noa-project-dialog__title">
@@ -113,7 +113,7 @@ export function AuthDialog({ auth, account, onClose, onRetry, onSubmitCode }: Au
           ) : auth.status === "starting" ? (
             <>
               <p className="noa-auth-dialog__status">
-                <Loader2 size={14} className="noa-project-dialog__spinner" />
+                <Loader2 size="sm" className="noa-project-dialog__spinner" />
                 Preparing secure browser sign-in…
               </p>
               <div className="noa-auth-dialog__actions">
@@ -124,7 +124,7 @@ export function AuthDialog({ auth, account, onClose, onRetry, onSubmitCode }: Au
             <>
               {waiting ? (
                 <p className="noa-auth-dialog__status">
-                  <Loader2 size={14} className="noa-project-dialog__spinner" />
+                  <Loader2 size="sm" className="noa-project-dialog__spinner" />
                   Waiting for you to sign in in your browser…
                 </p>
               ) : (

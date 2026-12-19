@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { Check, ChevronRight, Search, X } from "../lib/icons"
+import { Check, ChevronRight, Search, X, type IconSize } from "../lib/icons"
 
 // The sidebar and composer dropdown: optional leading icons, section headings,
 // a trailing check for the chosen option, and submenus that open beside their row.
@@ -11,7 +11,7 @@ type PopupMenuEntry =
       label: ReactNode
       leading?: ReactNode
       searchText?: string
-      icon?: ComponentType<{ size?: number; className?: string }>
+      icon?: ComponentType<{ size?: IconSize; className?: string }>
       checked?: boolean
       disabled?: boolean
       danger?: boolean
@@ -207,17 +207,17 @@ export function PopupMenu({
               }
             }}
           >
-            {Icon && <Icon size={16} className="noa-popup-menu-icon" />}
+            {Icon && <Icon size="sm" className="noa-popup-menu-icon" />}
             {entry.leading}
             <span className="noa-popup-menu-label">{entry.label}</span>
-            {entry.checked && <Check size={14} className="noa-popup-menu-trailing" />}
+            {entry.checked && <Check size="sm" className="noa-popup-menu-trailing" />}
             {entry.shortcut && <kbd className="noa-review-menu-hint">{entry.shortcut.toUpperCase()}</kbd>}
-            {hasSubmenu && <ChevronRight size={14} className="noa-popup-menu-trailing noa-popup-menu-chevron" />}
+            {hasSubmenu && <ChevronRight size="sm" className="noa-popup-menu-trailing noa-popup-menu-chevron" />}
           </button>
           {entry.onRemove && (
             <span className="absolute end-[3px] top-1/2 flex -translate-y-1/2">
               <button type="button" tabIndex={-1} aria-label={entry.removeLabel} onClick={entry.onRemove} className="noa-tab-close flex size-[22px] items-center justify-center rounded-md">
-                <X size={14} />
+                <X size="sm" />
               </button>
             </span>
           )}
@@ -239,7 +239,7 @@ export function PopupMenu({
       >
         {!nested && searchable && (
           <div className="mb-1 flex items-center gap-1.5 border-b border-[var(--divider-subtle)] px-2 py-1.5">
-            <Search size={13} className="shrink-0 text-[var(--sidebar-text-muted)]" />
+            <Search size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
             <input
               ref={searchInputRef}
               type="text"
@@ -278,7 +278,7 @@ export function PopupMenu({
                 }}
                 className="flex size-4 shrink-0 items-center justify-center rounded text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
               >
-                <X size={12} />
+                <X size="xs" />
               </button>
             )}
           </div>
