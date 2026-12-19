@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git commit-msg hook: commit messages must not describe work as an upstream port.
+# Install: ln -s ../../scripts/hooks/commit-msg .git/hooks/commit-msg
+pattern='\bupstream\b.{0,40}\bport(s|ed|ing)?\b|\bport(s|ed|ing)?\b.{0,40}\bupstream\b|\bported from\b'
+# Drop the verbose diff below the scissors line and comment lines.
+message=$(sed '/^# -\{24\} >8 -\{24\}$/,$d' "$1" | grep -v '^#')
+if printf '%s\n' "$message" | grep -Eiq "$pattern"; then
+  echo "commit-msg: describe what changed, not that it was ported from upstream:" >&2
+  printf '%s\n' "$message" | grep -Ein "$pattern" >&2
+  exit 1
+fi
