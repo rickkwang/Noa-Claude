@@ -210,7 +210,7 @@ const LOW_BUG_FLAGS = `Flag runtime-correctness bugs visible from the hunk alone
 const LOW_SCOPE = `Do not flag style, naming, performance, missing tests, or anything outside the changed lines.`
 const LOW_LINE = `one line each: \`path/to/file.ext:123 — what's wrong and the concrete failure\``
 
-function lowPrompt(cell: 'low' | 'low-sonnet5' | 'o48-low-v1' | 'bugs-low-v1', cap: number | 'all' | undefined): string {
+function lowPrompt(cell: 'low' | 'low-sonnet5' | 'o48-low-v1' | 'default-low', cap: number | 'all' | undefined): string {
   const read = `## Review at low effort: one diff pass, no verification
 ${LOW_READ}${cell === 'o48-low-v1' ? '' : LOW_SKIP_TESTS}`
   let output: string
@@ -220,7 +220,7 @@ ${LOW_READ}${cell === 'o48-low-v1' ? '' : LOW_SKIP_TESTS}`
     const c = cap ?? 8
     const floor = c === 'all' ? 4 : Math.min(4, c)
     output = `Output ${findingCount(c)}, most severe first, ${LOW_LINE}. Target at least min(files_changed, ${floor}) findings; if you see fewer, widen to other hunks in the same diff before stopping. If fewer than ${floor} genuine findings exist, output what you have.`
-  } else if (cell === 'bugs-low-v1') {
+  } else if (cell === 'default-low') {
     output = `Output ${findingCount(cap ?? 4)}, most severe first, one line each: \`path/to/file.ext:123 — important|pre_existing|nit — what's wrong and the concrete failure. Fix: the change to make, or what to check if you are not sure\`. Every line carries one of those three words: ${SEVERITY_WORDS} If nothing qualifies, output exactly \`(none)\`.`
   } else {
     output = `Output ${findingCount(cap ?? 4)}, most severe first, ${LOW_LINE}. If nothing qualifies, output exactly \`(none)\`.`
@@ -284,11 +284,11 @@ ${DEDUP} Re-check each remaining candidate yourself against the diff before keep
   ].filter(Boolean).join('\n\n')
 }
 
-type InlineCell = 'o48-med-v1' | 'o48-high-v1' | 'o48-xhigh-v1' | 'bugs-conventions-v1' | 'bugs-conventions-xhigh-v1'
+type InlineCell = 'o48-med-v1' | 'o48-high-v1' | 'o48-xhigh-v1' | 'default-inline' | 'default-inline-xhigh'
 
 // Inline recipe: every angle in the reviewer's own context, dedup only, with a findings floor.
 function inlinePrompt(cell: InlineCell, cap: number | 'all', userRules: string): string {
-  const deep = cell === 'o48-xhigh-v1' || cell === 'bugs-conventions-xhigh-v1'
+  const deep = cell === 'o48-xhigh-v1' || cell === 'default-inline-xhigh'
   const perAngle = deep ? 8 : 6
   const defaultCap = CELL_DEFAULT_CAP[cell]!
   const floor = Math.max(1, Math.floor((cap === 'all' ? defaultCap : Math.min(cap, defaultCap)) / 2))
@@ -322,7 +322,7 @@ type Cell =
   | 'medium' | 'high' | 'xhigh' | 'max'
   | 'o48-med-v1' | 'o48-high-v1' | 'o48-xhigh-v1'
   | 'o5-bmin'
-  | 'bugs-low-v1' | 'bugs-conventions-v1' | 'bugs-conventions-xhigh-v1' | 'bugs-conventions-max-v1'
+  | 'default-low' | 'default-inline' | 'default-inline-xhigh' | 'default-max'
 type Route = { cell: Cell; finderBudgetHint?: boolean; lowEffortModel?: boolean }
 
 // Default finding caps per recipe; `--max-findings` overrides them. low-sonnet5 has no maximum.
@@ -331,18 +331,18 @@ const CELL_DEFAULT_CAP: Record<Cell, number | undefined> = {
   medium: 8, high: 10, xhigh: 15, max: 15,
   'o48-med-v1': 8, 'o48-high-v1': 10, 'o48-xhigh-v1': 15,
   'o5-bmin': 15,
-  'bugs-low-v1': 4, 'bugs-conventions-v1': 10, 'bugs-conventions-xhigh-v1': 15, 'bugs-conventions-max-v1': 15,
+  'default-low': 4, 'default-inline': 10, 'default-inline-xhigh': 15, 'default-max': 15,
 }
 const MINIMAL_MAX_FINDINGS = 32
 
 // Recipe per model family and effort level; unlisted models use `default`.
 const ROUTES: Record<string, Record<ReviewEffort, Route>> = {
   default: {
-    low: { cell: 'bugs-low-v1' },
-    medium: { cell: 'bugs-conventions-v1' },
-    high: { cell: 'bugs-conventions-v1' },
-    xhigh: { cell: 'bugs-conventions-xhigh-v1' },
-    max: { cell: 'bugs-conventions-max-v1' },
+    low: { cell: 'default-low' },
+    medium: { cell: 'default-inline' },
+    high: { cell: 'default-inline' },
+    xhigh: { cell: 'default-inline-xhigh' },
+    max: { cell: 'default-max' },
   },
   'claude-sonnet-5': {
     // Sonnet 5 runs the low recipe at medium model effort.
@@ -378,13 +378,13 @@ function tierTag(cell: Cell, hasAgent: boolean): string {
     case 'low':
     case 'o48-low-v1':
       return 'low effort → 1 diff pass → no verify'
-    case 'bugs-low-v1':
+    case 'default-low':
       return 'low effort → 1 diff pass (bugs) → no verify'
-    case 'bugs-conventions-v1':
+    case 'default-inline':
       return `high effort → ${angleCount(false)} inline angles (bugs + conventions) → dedup (no verify)`
-    case 'bugs-conventions-xhigh-v1':
+    case 'default-inline-xhigh':
       return `xhigh effort → ${angleCount(true)} inline angles (bugs + conventions) → dedup (no verify) → sweep`
-    case 'bugs-conventions-max-v1':
+    case 'default-max':
       return hasAgent
         ? `max effort → ${angleCount(true, true)} angles × 8 candidates → 1-vote verify → sweep`
         : `max effort → ${AGENT_TOOL_NAME} tool unavailable → single-pass inline`
@@ -417,20 +417,20 @@ function recipePrompt(cell: Cell, cap: number | 'all' | undefined, hasAgent: boo
     case 'low':
     case 'low-sonnet5':
     case 'o48-low-v1':
-    case 'bugs-low-v1':
+    case 'default-low':
       return lowPrompt(cell, cap)
     case 'medium':
     case 'high':
     case 'xhigh':
     case 'max':
       return hasAgent ? fanOutPrompt(cell, c, userRules) : singlePassPrompt(cell, c, userRules)
-    case 'bugs-conventions-max-v1':
+    case 'default-max':
       return hasAgent ? fanOutPrompt('max', c, userRules) : singlePassPrompt('max', c, userRules)
     case 'o48-med-v1':
     case 'o48-high-v1':
     case 'o48-xhigh-v1':
-    case 'bugs-conventions-v1':
-    case 'bugs-conventions-xhigh-v1':
+    case 'default-inline':
+    case 'default-inline-xhigh':
       return inlinePrompt(cell, c, userRules)
     case 'o5-bmin':
       return minimalPrompt(c)
@@ -723,9 +723,9 @@ function diffSourceSection(source: DiffSource, args: ParsedArgs): string {
     ? `If that leaves you without the diff, because a command was refused or failed, stop: post nothing, change no file, and reply with only this sentence, word for word, and no list of findings, not even an empty one: "${failed}, so nothing was reviewed."`
     : args.comment
       ? `If that leaves you without the diff, because a command was refused or failed, go on as if this section were not here: follow the instructions below, and post the findings as they say. Then open your final reply with this sentence, word for word: "${failed}, so this review and its comments are of the checked-out code."`
-      : `If that leaves you without the diff, because a command was refused or failed, run the \`git diff\` commands below as if no target had been passed, and review the checked-out branch instead. Then open your final reply with these two sentences, word for word, above the findings, and keep the json fence where the output below shows one: "${failed}. This review is of the checked-out branch instead, which may not be that ${source.noun}."
+      : `If that leaves you without the diff, because a command was refused or failed, run the \`git diff\` commands below as if no target had been passed, and review the uncommitted changes in this checkout instead. Then open your final reply with these two sentences, word for word, above the findings, and keep the json fence where the output below shows one: "${failed}. This review is of the uncommitted changes in this checkout instead, which may not be part of that ${source.noun}."
 
-Two cases end the review instead: the command answers that there is no such ${source.noun}, or, falling back, you find that the checked-out branch has no diff. Then reply with only one sentence that says which, and no list of findings, not even an empty one.`
+Two cases end the review instead: the command answers that there is no such ${source.noun}, or, falling back, you find that this checkout has no uncommitted changes. Then reply with only one sentence that says which, and no list of findings, not even an empty one.`
   const withoutPrDiff = source.withoutPrDiff
     ? `\nSome sessions have a gh with no \`pr diff\` command. Only if gh itself says so, run this in its place, alone too:\n\n\`\`\`\n${source.withoutPrDiff}\n\`\`\`\n`
     : ''
