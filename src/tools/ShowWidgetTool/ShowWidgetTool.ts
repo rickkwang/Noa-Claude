@@ -1,3 +1,4 @@
+import { compileVisual, isNativeVisual } from './visualProgram.js'
 import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -7,7 +8,14 @@ export const SHOW_WIDGET_TOOL_NAME = 'ShowWidget'
 
 const DESCRIPTION = `Show the user an inline visual (a chart, diagram, illustration or small interactive widget) that renders live in the chat while the code streams. Use it when a picture explains something better than prose or a table: numbers over time or across categories, an architecture or flow, a comparison, a process. Don't use it for plain text, for code the user should copy, or for files that belong in the project.
 
-widget_code is an HTML fragment, or a single <svg>, placed in a sandboxed frame 550px wide (narrower in split view) inside a bordered card; its height follows the content.
+Prefer native widget_code for adjustable quantities, short document comparisons and numeric trends. Write <UI> then up to 64 self-closing components in display order, then </UI>. Use unique IDs starting with a letter, quoted XML attributes, escape &, < and double quotes. Keep numbers and products within ±9007199254740991. No scripts, expressions or nesting. Use only the needed components from these examples:
+<UI><Slider id="n" label="Servings" min="1" max="12" value="3"/><Metric id="flour" label="Flour" from="n" value="75" unit="g"/></UI>
+Slider values are integers. Metric multiplies value by the earlier slider named in from, or shows value alone if from is omitted.
+<UI><Text id="intro" value="Launch date"/><Diff id="change" before="Tuesday" after="Thursday"/></UI>
+<UI><Trend id="sales" label="Sales" labels="Jan,Feb,Mar" values="3,7,5" unit="USD"/></UI>
+Trend takes 2-100 comma-separated numbers and optional matching labels. Limit native visuals to 32K characters and 8K per component.
+
+For other visuals, widget_code is an HTML fragment, or a single <svg>, placed in a sandboxed frame 550px wide (narrower in split view) inside a bordered card; its height follows the content.
 - Visual only: write all explanation, headings and summaries as normal text outside the call. No titles or paragraphs inside the visual.
 - Write markup first and <script> elements last: the fragment renders progressively as it streams, and scripts run only once the call is complete. Draw static content as markup, not from a script. Prefer inline style="..." over <style>, and keep any <style> short.
 - No <html>, <head> or <body>, no wrapper with a background, no outer border or padding: the card provides them. Leave the background transparent.
@@ -22,7 +30,7 @@ widget_code is an HTML fragment, or a single <svg>, placed in a sandboxed frame 
 - There is no network access except <script src> from cdnjs.cloudflare.com, cdn.jsdelivr.net or unpkg.com with an exact version. No fetch, forms, storage, or external images and fonts.
 - Label chart axes and units.
 
-Once the call returns, the visual is already on screen: don't repeat its content in text, only add what it doesn't show.`
+Once the call succeeds, don't repeat its content in text, only add what it doesn't show.`
 
 const inputSchema = lazySchema(() =>
   z.strictObject({
@@ -33,7 +41,7 @@ const inputSchema = lazySchema(() =>
     widget_code: z
       .string()
       .min(1)
-      .describe('HTML fragment or <svg> to render; scripts last'),
+      .describe('Native <UI> components, HTML fragment or <svg>; scripts last for HTML'),
   }),
 )
 type InputSchema = ReturnType<typeof inputSchema>
@@ -75,6 +83,16 @@ export const ShowWidgetTool = buildTool({
   renderToolUseMessage(input) {
     return input.title ?? ''
   },
+  async validateInput({ widget_code }) {
+    if (isNativeVisual(widget_code) && compileVisual(widget_code, true).invalid) {
+      return {
+        result: false,
+        errorCode: 1,
+        message: 'Invalid native visual. Retry with <UI> containing only self-closing Slider, Metric, Text, Diff or Trend components. Check unique ids, XML escaping, numeric limits and references to earlier sliders. If the data cannot be represented exactly, answer in text.',
+      }
+    }
+    return { result: true }
+  },
   async call(input) {
     return { data: { title: input.title } }
   },
@@ -83,7 +101,7 @@ export const ShowWidgetTool = buildTool({
       tool_use_id: toolUseID,
       type: 'tool_result',
       content:
-        "The visual is rendered and shown to the user. Don't repeat its content in text.",
+        "The visual was submitted for display. Don't repeat its content in text.",
     }
   },
 } satisfies ToolDef<InputSchema, Output>)

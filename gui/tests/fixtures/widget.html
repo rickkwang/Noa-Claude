@@ -1,0 +1,144 @@
+<!doctype html>
+<meta charset="utf-8">
+<div id="root" style="width:min(550px,100%);margin:auto;padding:12px;color:var(--text-primary)"></div>
+<script type="module">
+import "../../src/styles/noa.css"
+import { createElement as h } from "react"
+import { createRoot } from "react-dom/client"
+import { flushSync } from "react-dom"
+import ThemeInjector from "../../src/theme/ThemeInjector"
+import { defaultSettings } from "../../src/theme/settings"
+import { ToolCard } from "../../src/components/ToolCard"
+import { reducer, initialState } from "../../src/agent/reducer"
+import { MessageList } from "../../src/components/MessageList"
+
+const host = document.getElementById("root")
+const root = createRoot(host)
+const theme = location.search.includes("dark") ? "dark" : "light"
+host.style.width = theme === "dark" ? "320px" : "550px"
+const denseCode = `<UI><Trend id="t" label="Days" values="${Array.from({length:100}, (_, i) => i).join(',')}"/></UI>`
+const checks = []
+const failures = []
+function check(name, ok) {
+  if (!ok) failures.push(name)
+  checks.push(name)
+}
+function render(code, done = false, id = "a") {
+  const input = { title: "Example", widget_code: code }
+  const block = { kind: "tool", name: "ShowWidget", id, status: done ? "done" : "running",
+    input: done ? input : {}, partialJson: done ? "" : JSON.stringify(input).slice(0, -2) }
+  flushSync(() => root.render([h(ThemeInjector, { key: "theme", settings: { ...defaultSettings, appearance: { ...defaultSettings.appearance, theme } } }), h(ToolCard, { key: "card", block })]))
+}
+function slide(input, value) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, value)
+  flushSync(() => input.dispatchEvent(new Event("input", { bubbles: true })))
+}
+const click = element => flushSync(() => element.click())
+try {
+  const start = '<UI><Slider id="n" label="Servings" min="1" max="12" value="3"/>'
+  const end = '<Metric id="a" from="n" label="Flour" value="75" unit="g"/><Metric id="b" from="n" label="Water" value="45" unit="g"/><Diff id="date" before="Launch Tuesday" after="Launch Thursday"/><Trend id="t" label="Sales" labels="Jan,Feb,Mar,Apr" values="20,32,27,41" unit="USD"/></UI>'
+  let state = reducer(initialState, { type: "user-sent", id: "request", text: "Scale the recipe" })
+  const agent = message => { state = reducer(state, { type: "agent", message: { ...message, parent_tool_use_id: null }, at: Date.now() }) }
+  const stream = event => agent({ type: "stream_event", event })
+  const paint = (turns = state.turns, sessionId = "one") => flushSync(() => root.render(h("div", { style: { display: "flex", height: 650 } }, h(MessageList, { sessionId, turns, busy: state.busy, readingWidth: 550 }))))
+  const call = { type: "tool_use", name: "ShowWidget", id: "visual", input: {} }
+  const input = { title: "Recipe", widget_code: start + end }
+  const json = JSON.stringify(input)
+  const split = json.indexOf("<Metric")
+  stream({ type: "message_start", message: { id: "answer" } })
+  stream({ type: "content_block_start", index: 0, content_block: call })
+  const chunk = partial_json => stream({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json } })
+  chunk(json.slice(0, split))
+  paint()
+  const live = host.querySelector('input[aria-label="Servings"]')
+  if (!live) throw Error("missing streamed slider")
+  slide(live, 7)
+  chunk(json.slice(split))
+  paint()
+  agent({ type: "assistant", message: { id: "answer", content: [{ ...call, input }] } })
+  stream({ type: "content_block_stop", index: 0 })
+  paint()
+  agent({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: call.id, content: "Rendered" }] } })
+  agent({ type: "result", subtype: "success", result: "", duration_ms: 10, total_cost_usd: 0 })
+  paint()
+  check("lifecycle", live.isConnected && live.value === "7" && host.innerText.includes("525 g") && host.innerText.includes("Made a visual"))
+  click(host.querySelector('[aria-label="Point 2: Feb"]'))
+  paint([])
+  check("row-unmounted", !live.isConnected)
+  paint()
+  check("restore", host.querySelector('input[aria-label="Servings"]')?.value === "7" && host.innerText.includes("Feb · 32 USD"))
+  paint(state.turns, "two")
+  check("session", host.querySelector('input[aria-label="Servings"]')?.value === "3" && host.innerText.includes("Apr · 41 USD"))
+  render('<UI><Trend id="t" label="Visits" values="9007199254740990,9007199254740991"/></UI>', true, "adjacent")
+  check("adjacent", host.querySelectorAll("svg line").length === 2)
+  render('<UI><Metric id="n" label="Count" value="9007199254740993"/></UI>', true, "unsafe")
+  check("unsafe", !host.querySelector("output") && !!host.querySelector('[role="status"]'))
+  render('<UI><Trend id="t" label="Amount" values="1000000.1,1000000.2"/></UI>', true, "decimal")
+  check("decimal", [...host.querySelectorAll("span")].some(s => s.textContent.trim() === "+0.1"))
+  render('<UI><Diff id="d" before="first\n\tsecond" after="first second"/></UI>', true, "multiline")
+  click(host.querySelectorAll('button[aria-pressed]')[1])
+  check("whitespace", host.textContent.includes("first\n\tsecond"))
+  render('<UI><Metric id="m" value="1234567890123" label="Total"/><Trend id="t" label="Visits" values="1000000,1000001,1000002"/></UI>', true, "numbers")
+  check("ticks", [1000000,1000001,1000002].every(n => [...host.querySelectorAll('span')].some(s => s.textContent === String(n))))
+  check("metric", host.innerText.includes("1234567890123"))
+  render(denseCode, true, "dense")
+  const scrubber = host.querySelector('input[type=range]')
+  check("dense", scrubber && scrubber.clientWidth >= 100 && scrubber.clientHeight >= 24)
+  if (scrubber) {
+    slide(scrubber, 49)
+    check("middle", host.innerText.includes("50 · 49"))
+    const points = host.querySelectorAll('[aria-label="Select data point"] button')
+    check("point-row", points.length === 8 && points[0].offsetTop === points[7].offsetTop)
+    click(points[4])
+    check("point-sync", scrubber.value === "50" && host.innerText.includes("51 · 50"))
+  }
+  render(start)
+  const slider = host.querySelector("input")
+  slider.focus()
+  slide(slider, 7)
+  for (let i = 1; i <= end.length; i++) render(start + end.slice(0, i))
+  render(start + end, true)
+  check("stream", document.activeElement === slider && slider.value === "7" && host.innerText.includes("525 g"))
+  click(host.querySelector('[aria-label="Expand visual"]'))
+  const preview = document.querySelectorAll("input")[1]
+  check("expand", preview.value === "7")
+  slide(preview, 12)
+  click(document.querySelector('[aria-label="Close preview"]'))
+  check("sync", slider.value === "12" && host.innerText.includes("540 g"))
+  const step = direction => host.querySelector(`[aria-label="${direction} Servings"]`)
+  check("max", step("Increase").disabled)
+  click(step("Decrease"))
+  check("decrease", slider.value === "11" && host.innerText.includes("825 g"))
+  click(step("Increase"))
+  check("increase", slider.value === "12")
+  render(start + end, true, "b")
+  check("isolation", host.querySelector("input").value === "3")
+  render('<UI><Text id="ok" value="Kept"/><Text id="bad" onclick="x" value="Bad"/><Unknown id="x"/></UI>', true, "c")
+  check("invalid", host.innerText.includes("Kept") && !host.innerText.includes("Bad") && !!host.querySelector('[role="status"]') && !host.querySelector('iframe'))
+  render('<svg></svg>', true, "d")
+  check("legacy", host.querySelector("iframe").getAttribute("sandbox") === "allow-scripts")
+  render(start + end, true, "e")
+  slide(host.querySelector("input"), 7)
+  const buttons = host.querySelectorAll("button[aria-pressed]")
+  click(buttons[1])
+  check("original", !host.innerText.includes("Thursday"))
+  click(buttons[2])
+  check("revised", !host.innerText.includes("Tuesday"))
+  click(buttons[0])
+  check("diff", host.querySelector("ins") && host.querySelector("del"))
+  click(host.querySelector('[aria-label="Point 3: Mar"]'))
+  check("shortcut", host.innerText.includes("Mar · 27 USD") && buttons[5].getAttribute("aria-pressed") === "true")
+  click(buttons[4])
+  check("trend", host.innerText.includes("Feb · 32 USD"))
+  check("width", host.scrollWidth <= host.clientWidth && host.getBoundingClientRect().right <= innerWidth && [...host.querySelectorAll("output,button,input")].every(node => node.getBoundingClientRect().right <= host.getBoundingClientRect().right))
+  if (location.search.includes("dense")) {
+    render(denseCode, true, "inspect")
+    slide(host.querySelector('input'), 49)
+  }
+  if (failures.length) throw Error(failures.join(" "))
+  document.body.dataset.result = `PASS ${checks.join(" ")}`
+} catch (error) {
+  document.body.dataset.result = `FAIL ${error.message}`
+  console.error(error)
+}
+</script>

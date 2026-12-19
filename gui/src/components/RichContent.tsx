@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useVisual } from "./NativeVisual"
 import katex from "katex"
 import "katex/dist/katex.min.css"
 import { ArrowUpRight, Check, ChevronDown, Copy, Expand, X } from "../lib/icons"
@@ -205,18 +206,19 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
 const WIDGET_BUTTON = "flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"
 
 // A visual the agent drew with ShowWidget; it streams in as the call's arguments arrive.
-export function Widget({ title, code, done }: { title: string; code: string; done: boolean }) {
+export function Widget({ callId, title, code, done }: { callId: string; title: string; code: string; done: boolean }) {
   const [source, setSource] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const name = title || "Visual"
+  const visual = useVisual(callId, code, done)
   return <div className="not-prose my-2">
     <div data-copy-exclude className="mb-2 flex items-center gap-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
       <span title={title} className={`me-1 min-w-0 truncate ${done ? "" : "noa-shimmer"}`}>{done ? "Made a visual" : "Making a visual"}</span>
       {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size={14} /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size={14} className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
     </div>
     {source && <pre className="noa-selectable mb-2 max-h-80 overflow-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-[length:var(--code-font-size)]">{code}</pre>}
-    <div className="overflow-hidden rounded-lg border border-[var(--border-default)] p-3"><WidgetFrame code={code} done={done} title={name} /></div>
-    {expanded && <PreviewDialog title={name} onClose={() => setExpanded(false)}><WidgetFrame code={code} done title={name} /></PreviewDialog>}
+    <div className="overflow-hidden rounded-lg border border-[var(--border-default)] p-3">{visual ?? <WidgetFrame code={code} done={done} title={name} />}</div>
+    {expanded && <PreviewDialog title={name} onClose={() => setExpanded(false)}>{visual ?? <WidgetFrame code={code} done title={name} />}</PreviewDialog>}
   </div>
 }
 

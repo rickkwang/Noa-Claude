@@ -70,7 +70,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
   if (block.name === "ShowWidget") {
     const done = typeof block.input.widget_code === "string"
     const input = done ? block.input : partialInput(block.partialJson, ["title", "widget_code"])
-    if (typeof input.widget_code === "string" && input.widget_code) return <Widget title={typeof input.title === "string" ? input.title : ""} code={input.widget_code} done={done} />
+    if (typeof input.widget_code === "string" && input.widget_code) return <Widget key={block.id} callId={block.id} title={typeof input.title === "string" ? input.title : ""} code={input.widget_code} done={done} />
   }
   if ((block.name === "Agent" || block.name === "Task") && (!autoModeDenial || task)) return <SubagentActivity blocks={[block]} tasks={tasks ?? (task ? [task] : [])} onOpenTask={onOpenTask} details={!onOpenTask && task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} /> : undefined} />
 

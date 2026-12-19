@@ -28,6 +28,7 @@ import { ArrowDown, AlertTriangle, BookOpen, Bookmark, Check, ChevronRight, Copy
 import { Collapsible } from "./Collapsible"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { copyContent } from "./RichContent"
+import { createVisualSession, VisualSession } from "./NativeVisual"
 import { linkThreads, Markdown, OutputContext } from "./Markdown"
 import { MessageRail, type MessageRailItem } from "./MessageRail"
 import { AnimatedToolIcon, summaryAnimatedIcon, toolAnimatedIcon } from "./AnimatedToolIcon"
@@ -113,6 +114,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const layoutRef = useRef<HTMLDivElement>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const quoteButtonRef = useRef<HTMLButtonElement>(null)
+  const visualSession = useMemo(createVisualSession, [sessionId, cwd])
   const scrollKey = sessionId ? `${cwd}:${sessionId}` : undefined
   const savedScroll = scrollKey ? scrollPositions.get(scrollKey) : undefined
   const pinnedRef = useRef(savedScroll?.pinned ?? true)
@@ -1093,7 +1095,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const rewindMarkers = useMemo(() => ({ live: lastBlock?.kind === "rewind" ? lastBlock : undefined, blocked: rewindBlocked, onUndo: onUndoRewind }), [lastBlock, rewindBlocked, onUndoRewind])
 
   return (
-    <RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div ref={transcriptRef} className="noa-transcript relative flex min-h-0 flex-1 flex-col">
+    <VisualSession value={visualSession}><RewindMarkerContext value={rewindMarkers}><OutputContext value={outputContext}><div ref={transcriptRef} className="noa-transcript relative flex min-h-0 flex-1 flex-col">
     <div
       ref={scrollRef}
       onScroll={onScroll}
@@ -1193,7 +1195,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       </button>
       {selection && <button ref={quoteButtonRef} type="button" className="noa-quote-popover absolute z-50 whitespace-nowrap rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2 text-caption shadow-lg" style={{ left: selection.left, top: selection.top }} onMouseDown={event => event.preventDefault()} onClick={() => { onQuote?.(selection.text); window.getSelection()?.removeAllRanges(); setSelection(undefined) }}>Quote selection</button>}
       {preview && <Lightbox items={preview.items} index={preview.index} onIndex={(index) => setPreview({ ...preview, index })} onClose={() => setPreview(undefined)} />}
-    </div></OutputContext></RewindMarkerContext>
+    </div></OutputContext></RewindMarkerContext></VisualSession>
   )
 }
 
