@@ -1,6 +1,7 @@
 // Reads the agent's transcripts (<config>/projects/<sanitized cwd>/<id>.jsonl)
 // so the GUI can list past sessions and rebuild their history.
 import { closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { createHash, type Hash } from "node:crypto"
 import { StringDecoder } from "node:string_decoder"
 import { open, type FileHandle } from "node:fs/promises"
 import { execFile } from "node:child_process"
@@ -250,23 +251,32 @@ function transcriptOwner(file: string): string | undefined {
   return undefined
 }
 
-interface ReadPosition { ino: number; size: number; nextOffset: number }
+interface ReadPosition { ino: number; size: number; nextOffset: number; prefixHash?: string }
 
-// Whether the file only grew since it was read. A rewrite replaces the inode, and a truncation followed by a
-// longer append no longer has the newline that ended the part already read.
-function onlyAppended(file: string, info: { ino: number; size: number }, read: ReadPosition): boolean {
-  if (info.ino !== read.ino || info.size <= read.size) return false
-  if (read.nextOffset === 0) return true
+// Return a SHA-256 state seeded with the validated prefix so appended bytes can extend it in one pass.
+function onlyAppended(file: string, info: { ino: number; size: number }, read: ReadPosition): Hash | undefined {
+  if (info.ino !== read.ino || info.size <= read.size) return undefined
+  if (read.nextOffset === 0) return createHash("sha256")
+  if (!read.prefixHash) return undefined
   const fd = openSync(file, "r")
   try {
-    const last = Buffer.allocUnsafe(1)
-    return readSync(fd, last, 0, 1, read.nextOffset - 1) === 1 && last[0] === 0x0a
+    const hash = createHash("sha256")
+    const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, read.nextOffset))
+    let position = 0
+    while (position < read.nextOffset) {
+      const toRead = Math.min(buffer.length, read.nextOffset - position)
+      const size = readSync(fd, buffer, 0, toRead, position)
+      if (size === 0) return undefined
+      hash.update(buffer.subarray(0, size))
+      position += size
+    }
+    return hash.copy().digest("hex") === read.prefixHash ? hash : undefined
   } finally { closeSync(fd) }
 }
 
 // Read complete newline-terminated JSONL entries starting at a byte offset, returning the next byte offset after the last newline.
 // Any trailing non-newline JSON line is returned separately so incremental counters/state never double-apply it.
-function readEntriesSince(file: string, offset = 0): { entries: Entry[]; nextOffset: number; trailing?: Entry } {
+function readEntriesSince(file: string, offset = 0, hash: Hash = createHash("sha256")): { entries: Entry[]; nextOffset: number; trailing?: Entry; prefixHash: string } {
   const fd = openSync(file, "r")
   const buffer = Buffer.alloc(64 * 1024)
   let chunks: Buffer[] = []
@@ -287,6 +297,9 @@ function readEntriesSince(file: string, offset = 0): { entries: Entry[]; nextOff
       while ((nl = slice.indexOf(0x0a, start)) !== -1) {
         const part = slice.subarray(start, nl)
         const parsed = parseBuffer(chunks.length ? Buffer.concat([...chunks, part]) : part)
+        for (const chunk of chunks) hash.update(chunk)
+        hash.update(part)
+        hash.update("\n")
         if (parsed) entries.push(parsed)
         chunks = []
         nextOffset = position + nl + 1
@@ -297,7 +310,7 @@ function readEntriesSince(file: string, offset = 0): { entries: Entry[]; nextOff
     }
     if (chunks.length) trailing = parseBuffer(Buffer.concat(chunks))
   } finally { closeSync(fd) }
-  return { entries, nextOffset, trailing }
+  return { entries, nextOffset, trailing, prefixHash: hash.digest("hex") }
 }
 
 function entryTime(entry: Entry): number | undefined {
@@ -391,11 +404,11 @@ export function countUserTurns(cwd: string, id: string): number {
   const info = statSync(file)
   const cached = turnCountCache.get(file)
   if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs) return cached.count + cached.trailingCount
-  const incremental = cached && onlyAppended(file, info, cached)
-  const { entries, nextOffset, trailing } = readEntriesSince(file, incremental ? cached.nextOffset : 0)
-  const count = (incremental ? cached.count : 0) + countUserTurnEntries(entries)
+  const prefixHashState = cached && onlyAppended(file, info, cached)
+  const { entries, nextOffset, trailing, prefixHash } = readEntriesSince(file, prefixHashState ? cached.nextOffset : 0, prefixHashState)
+  const count = (prefixHashState ? cached.count : 0) + countUserTurnEntries(entries)
   const trailingCount = trailing ? countUserTurnEntries([trailing]) : 0
-  turnCountCache.set(file, { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, nextOffset, count, trailingCount })
+  turnCountCache.set(file, { ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, nextOffset, prefixHash, count, trailingCount })
   if (turnCountCache.size > TURN_COUNT_CACHE_MAX) {
     const oldest = turnCountCache.keys().next().value
     if (oldest !== undefined) turnCountCache.delete(oldest)
@@ -436,8 +449,9 @@ export function listSessions(cwd: string): SessionSummary[] {
     if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
     if (!cached || cached.size !== file.size || cached.mtimeMs !== file.updatedAt) {
-      const incremental = Boolean(cached && onlyAppended(file.path, file, cached))
-      const { entries, nextOffset } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0)
+      const prefixHashState = cached && onlyAppended(file.path, file, cached)
+      const incremental = Boolean(prefixHashState)
+      const { entries, nextOffset, prefixHash } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0, prefixHashState)
       let owner: string | undefined = incremental ? cached!.owner : undefined
       let first: string | null = incremental ? (cached!.first ?? null) : null
       let started: number | undefined = incremental ? cached!.createdAt : undefined
@@ -489,6 +503,7 @@ export function listSessions(cwd: string): SessionSummary[] {
         size: file.size,
         mtimeMs: file.updatedAt,
         nextOffset,
+        prefixHash,
         createdAt: started ?? file.birthtimeMs,
         owner,
         first: first ?? undefined,

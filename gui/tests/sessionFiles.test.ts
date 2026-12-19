@@ -45,6 +45,28 @@ test("turn counts follow a transcript that was rewritten or cut instead of appen
   expect(countUserTurns(root, id)).toBe(2)
 })
 
+test("same-inode title rewrites followed by growth invalidate the summary cache", () => {
+  const id = "33333333-3333-4333-8333-333333333333"
+  const file = transcript(id, user("a", "before"))
+  expect(listSessions(root).find((session) => session.id === id)?.title).toBe("before")
+  writeFileSync(file, user("a", "after!"))
+  appendFileSync(file, user("b", "next"))
+  expect(listSessions(root).find((session) => session.id === id)?.title).toBe("after!")
+})
+
+test("same-inode user-record rewrites followed by growth invalidate turn counts", () => {
+  const id = "44444444-4444-4444-8444-444444444444"
+  const original = user("a", "one")
+  const replacement = `${JSON.stringify({ type: "assistant", uuid: "a", cwd: root, timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [] } })}\n`
+  const paddedOriginal = `${original.trimEnd()}${" ".repeat(replacement.length - original.length)}\n`
+  expect(Buffer.byteLength(paddedOriginal)).toBe(Buffer.byteLength(replacement))
+  const file = transcript(id, paddedOriginal)
+  expect(countUserTurns(root, id)).toBe(1)
+  writeFileSync(file, replacement)
+  appendFileSync(file, user("b", "two"))
+  expect(countUserTurns(root, id)).toBe(1)
+})
+
 test("atomic writes keep symlinks and permissions", () => {
   const target = join(root, "target.json"), link = join(root, "link.json")
   writeFileSync(target, "old")
