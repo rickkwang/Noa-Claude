@@ -15,6 +15,7 @@ export const SandboxNetworkConfigSchema = lazySchema(() =>
   z
     .object({
       allowedDomains: z.array(z.string()).optional(),
+      deniedDomains: z.array(z.string()).optional(),
       allowManagedDomainsOnly: z
         .boolean()
         .optional()
@@ -35,6 +36,18 @@ export const SandboxNetworkConfigSchema = lazySchema(() =>
           'If true, allow all Unix sockets (disables blocking on both platforms).',
         ),
       allowLocalBinding: z.boolean().optional(),
+      allowLocalPorts: z
+        .array(z.number().int().min(1).max(65535))
+        .optional()
+        .describe(
+          'Localhost TCP ports that sandboxed commands may connect to without opening all local bindings.',
+        ),
+      allowMachLookup: z
+        .array(z.string())
+        .optional()
+        .describe(
+          'macOS only: Additional Mach/XPC service names (or prefix ending with *) allowed for mach-lookup.',
+        ),
       httpProxyPort: z.number().optional(),
       socksProxyPort: z.number().optional(),
     })
@@ -80,6 +93,18 @@ export const SandboxFilesystemConfigSchema = lazySchema(() =>
         .optional()
         .describe(
           'When true (set in managed settings), only allowRead paths from policySettings are used.',
+        ),
+      allowGitConfig: z
+        .boolean()
+        .optional()
+        .describe(
+          'Allow writes to .git/config within writable directories. Default: false.',
+        ),
+      disabled: z
+        .boolean()
+        .optional()
+        .describe(
+          'Disable filesystem confinement while keeping other sandbox restrictions active. Default: false.',
         ),
     })
     .optional(),
@@ -130,6 +155,12 @@ export const SandboxSettingsSchema = lazySchema(() =>
             'Needed for Go-based CLI tools (gh, gcloud, terraform, etc.) to verify TLS certificates ' +
             'when using httpProxyPort with a MITM proxy and custom CA. ' +
             '**Reduces security** — opens a potential data exfiltration vector through the trustd service. Default: false',
+        ),
+      allowAppleEvents: z
+        .boolean()
+        .optional()
+        .describe(
+          'macOS only: Allow Apple Events and Launch Services open requests (open/osascript) inside the sandbox. Default: false.',
         ),
       excludedCommands: z.array(z.string()).optional(),
       ripgrep: z

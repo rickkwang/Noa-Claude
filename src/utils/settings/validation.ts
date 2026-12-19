@@ -331,20 +331,18 @@ export function collectAmbiguousDomainWarnings(
     sandbox && typeof sandbox === 'object'
       ? (sandbox as Record<string, unknown>).network
       : undefined
-  const allowedDomains =
-    network && typeof network === 'object'
-      ? (network as Record<string, unknown>).allowedDomains
-      : undefined
-  if (Array.isArray(allowedDomains)) {
-    for (const domain of allowedDomains) {
-      if (typeof domain === 'string' && hasUnbracketedIpv6Literal(domain)) {
-        warnings.push(
-          ambiguousDomainWarning(
-            domain,
-            filePath,
-            'sandbox.network.allowedDomains',
-          ),
-        )
+  for (const field of ['allowedDomains', 'deniedDomains'] as const) {
+    const domains =
+      network && typeof network === 'object'
+        ? (network as Record<string, unknown>)[field]
+        : undefined
+    if (Array.isArray(domains)) {
+      for (const domain of domains) {
+        if (typeof domain === 'string' && hasUnbracketedIpv6Literal(domain)) {
+          warnings.push(
+            ambiguousDomainWarning(domain, filePath, `sandbox.network.${field}`),
+          )
+        }
       }
     }
   }

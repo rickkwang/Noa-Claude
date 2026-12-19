@@ -20,6 +20,12 @@ import {
   SandboxRuntimeConfigSchema,
   SandboxViolationStore,
 } from '@anthropic-ai/sandbox-runtime'
+import {
+  globBaseDirIsRoot,
+  globPatternBaseDir,
+  normalizePathForSandbox,
+  walkGlobPattern,
+} from '@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-utils.js'
 import { EventEmitter } from 'events'
 import { rmSync, statSync } from 'fs'
 import { readFile } from 'fs/promises'
@@ -36,6 +42,9 @@ import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
 import {
+  getProjectFileCandidates,
+  getProjectMcpPathCandidates,
+  getProjectScheduledTasksPathCandidates,
   getProjectSettingsRelativePathCandidates,
   getProjectSubdirCandidates,
 } from '../productPaths.js'
@@ -268,6 +277,10 @@ export function convertToSandboxRuntimeConfig(
     }
   }
 
+  for (const domain of settings.sandbox?.network?.deniedDomains || []) {
+    deniedDomains.push(domain)
+  }
+
   for (const ruleString of permissions.deny || []) {
     const rule = permissionRuleValueFromString(ruleString)
     if (
@@ -306,17 +319,26 @@ export function convertToSandboxRuntimeConfig(
     }
   }
 
-  // Block writes to project skills in both original and current working
-  // directories. Skills have the same privilege level as commands/agents
-  // (auto-discovered, auto-loaded, full agent capabilities), so both the
-  // product and legacy project skill directories need OS-level protection.
-  for (const skillsDir of getProjectSubdirCandidates(originalCwd, 'skills')) {
-    denyWrite.push(skillsDir)
-  }
-  if (cwd !== originalCwd) {
-    for (const skillsDir of getProjectSubdirCandidates(cwd, 'skills')) {
-      denyWrite.push(skillsDir)
+  // Keep auto-loaded project configuration behind the same approval boundary in Bash and file tools.
+  const projectConfigDenyDirs = [
+    'agents',
+    'commands',
+    'hooks',
+    'output-styles',
+    'routines',
+    'rules',
+    'skills',
+    'workflows',
+  ]
+  for (const projectDir of new Set([originalCwd, cwd])) {
+    for (const subdir of projectConfigDenyDirs) {
+      denyWrite.push(...getProjectSubdirCandidates(projectDir, subdir))
     }
+    denyWrite.push(
+      ...getProjectFileCandidates(projectDir, 'loop.md'),
+      ...getProjectMcpPathCandidates(projectDir),
+      ...getProjectScheduledTasksPathCandidates(projectDir),
+    )
   }
 
   // SECURITY: Git's is_git_directory() treats cwd as a bare repo if it has
@@ -428,6 +450,8 @@ export function convertToSandboxRuntimeConfig(
       allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
       allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
       allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
+      allowLocalPorts: settings.sandbox?.network?.allowLocalPorts,
+      allowMachLookup: settings.sandbox?.network?.allowMachLookup,
       httpProxyPort: settings.sandbox?.network?.httpProxyPort,
       socksProxyPort: settings.sandbox?.network?.socksProxyPort,
     },
@@ -436,11 +460,14 @@ export function convertToSandboxRuntimeConfig(
       allowRead,
       allowWrite,
       denyWrite,
+      allowGitConfig: settings.sandbox?.filesystem?.allowGitConfig,
+      disabled: settings.sandbox?.filesystem?.disabled,
     },
     ignoreViolations: settings.sandbox?.ignoreViolations,
     enableWeakerNestedSandbox: settings.sandbox?.enableWeakerNestedSandbox,
     enableWeakerNetworkIsolation:
       settings.sandbox?.enableWeakerNetworkIsolation,
+    allowAppleEvents: settings.sandbox?.allowAppleEvents,
     ripgrep: ripgrepConfig,
   }
 }
@@ -767,6 +794,58 @@ function getExcludedCommands(): string[] {
   return settings?.sandbox?.excludedCommands ?? []
 }
 
+function assertReadDenyTargetsAreNotHardLinked(
+  customConfig?: Partial<SandboxRuntimeConfig>,
+): void {
+  const customFilesystem = customConfig?.filesystem as
+    | {
+        disabled?: boolean
+        denyRead?: Array<string | { path: string; literal?: boolean }>
+      }
+    | undefined
+  const fsDisabled =
+    customFilesystem?.disabled ??
+    getSettings_DEPRECATED()?.sandbox?.filesystem?.disabled
+  if (getPlatform() !== 'macos' || fsDisabled) {
+    return
+  }
+  const denyRead = customFilesystem?.denyRead ?? getSafeFsReadConfig().denyOnly
+  for (const entry of denyRead) {
+    const pathPattern = typeof entry === 'string' ? entry : entry.path
+    const expandedPath = expandPath(pathPattern, getCwdState())
+    let paths: string[]
+    if (typeof entry !== 'string' || !/[*?[\]]/.test(pathPattern)) {
+      paths = [expandedPath]
+    } else {
+      const normalized = normalizePathForSandbox(expandedPath)
+      if (globBaseDirIsRoot(globPatternBaseDir(normalized))) {
+        throw new Error(
+          `Sandbox deny refused: cannot audit hardlinks for root glob '${pathPattern}'`,
+        )
+      }
+      const walk = walkGlobPattern(expandedPath, {
+        followSymlinkedDirectories: true,
+      })
+      if (walk.unlisted.length > 0 || walk.uninspectableLinks.size > 0) {
+        throw new Error(
+          `Sandbox deny refused: could not fully audit hardlinks for '${pathPattern}'`,
+        )
+      }
+      paths = walk.matches
+    }
+    for (const path of paths) {
+      // eslint-disable-next-line custom-rules/no-sync-fs -- the command must be rejected before it is spawned
+      const stat = statSync(path, { throwIfNoEntry: false })
+      if (stat?.isFile() && stat.nlink > 1) {
+        throw new Error(
+          `Sandbox deny refused: '${path}' has ${stat.nlink} hardlink(s); ` +
+            'the deny would be kept or removed through one name only',
+        )
+      }
+    }
+  }
+}
+
 /**
  * Wrap command with sandbox, optionally specifying the shell to use
  */
@@ -784,6 +863,8 @@ async function wrapWithSandbox(
       throw new Error('Sandbox failed to initialize. ')
     }
   }
+
+  assertReadDenyTargetsAreNotHardLinked(customConfig)
 
   return callBaseSandboxMethod<Promise<string>>(
     'wrapWithSandbox',
@@ -1155,6 +1236,19 @@ export function getSandboxRuntimeCompatibility(): {
   }
 }
 
+const MACOS_SANDBOX_EXEC_FAILURE_RE =
+  /^(?:sandbox-exec: (?<refused>data object length \d+ exceeds maximum \(\d+\)|profile too large|Error reading string|(?<nested>sandbox_apply: Operation not permitted)|(?<vague>profile compilation failed|sandbox_apply: Invalid argument))|(?<aborted>Assertion failed: \(diff <= INSTR_JUMP_\w+\)))/m
+
+function annotateMacOSSandboxExecFailure(stderr: string): string {
+  if (getPlatform() !== 'macos' || !stderr) return stderr
+  const match = stderr.match(MACOS_SANDBOX_EXEC_FAILURE_RE)
+  if (!match) return stderr
+  const detail = match.groups?.nested
+    ? 'macOS sandbox-exec cannot start inside another sandbox; the command did not run.'
+    : 'macOS sandbox-exec failed to compile or apply the sandbox profile; the command did not run.'
+  return `${stderr}\n<sandbox_startup_error>\n${detail}\n</sandbox_startup_error>`
+}
+
 /**
  * Claude CLI sandbox manager - wraps sandbox-runtime with Claude-specific features
  */
@@ -1205,11 +1299,13 @@ export const SandboxManager: ISandboxManager = {
       fallbackSandboxViolationStore,
     ),
   annotateStderrWithSandboxFailures: (command: string, stderr: string): string =>
-    callBaseSandboxMethod(
-      'annotateStderrWithSandboxFailures',
-      stderr,
-      command,
-      stderr,
+    annotateMacOSSandboxExecFailure(
+      callBaseSandboxMethod(
+        'annotateStderrWithSandboxFailures',
+        stderr,
+        command,
+        stderr,
+      ),
     ),
   cleanupAfterCommand: (): void => {
     callBaseSandboxMethod('cleanupAfterCommand', undefined)

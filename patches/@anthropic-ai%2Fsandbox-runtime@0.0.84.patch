@@ -1,0 +1,67 @@
+diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
+index 81c8d7818998f62cdccc832db6ce264eb11eda45..bc40a3e2aae88e5ea1bbff4005fd69df5fd847ca 100644
+--- a/dist/sandbox/macos-sandbox-utils.js
++++ b/dist/sandbox/macos-sandbox-utils.js
+@@ -798,13 +798,14 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+             ? [
+                 // ps is setuid, and macOS does not run those in a sandbox.
+                 '(allow process-exec* (literal "/bin/ps") (with no-sandbox))',
+-                // Only asks whether a process runs. Language servers exit when
+-                // their parent seems not to.
+-                '(allow signal (signal-number 0))',
+             ]
+             : []),
+         '(allow process-info* (target same-sandbox))',
++        "(if (defined? 'process-info-listpids) (allow process-info-listpids))",
+         '(allow signal (target same-sandbox))',
++        // Only asks whether a process runs. Language servers exit when
++        // their parent seems not to.
++        '(allow signal (signal-number 0))',
+         '(allow mach-priv-task-port (target same-sandbox))',
+         '',
+         '; User preferences',
+@@ -933,8 +934,11 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+         '  (sysctl-name-prefix "kern.proc.all")',
+         '  (sysctl-name-prefix "kern.proc.pgrp.")',
+         '  (sysctl-name-prefix "kern.proc.pid.")',
++        '  (sysctl-name-prefix "kern.procargs")',
+         '  (sysctl-name-prefix "machdep.cpu.")',
+         '  (sysctl-name-prefix "net.routetable.")',
++        '  (sysctl-name-prefix "sysctl.name.")',
++        '  (sysctl-name-prefix "sysctl.oidfmt.")',
+         ')',
+         '',
+         '; V8 thread calculations',
+@@ -1087,10 +1091,13 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+         profile.push(
+         // The user's tmux runs what it is sent outside the sandbox. Its socket
+         // must not be moved to where a command may connect.
+-        `(deny file-write-unlink (regex #"^/private/tmp/tmux-[0-9]+(/|$)") (with message "${logTag}"))`, 
+-        // Typing into the user's terminal. Last, so nothing above allows it again.
+-        `(if (defined? 'TIOCSTI) (deny file-ioctl (ioctl-command TIOCSTI) (with message "${logTag}")))`);
++        `(deny file-write-unlink (regex #"^/private/tmp/tmux-[0-9]+(/|$)") (with message "${logTag}"))`);
+     }
++    // Protect launchd socket directories from creation or unlinking.
++    profile.push(`(deny file-write-create file-write-unlink (regex #"^/private/(tmp|var/run)/com[.]apple[.]launchd[.]") (with message "${logTag}"))`);
++    // Keep terminal and device denies after the broader tty and pty allows.
++    profile.push(`(deny file-ioctl (ioctl-command 2147578994) (with message "${logTag}"))`);
++    profile.push(`(deny file-ioctl (regex #"^/dev/bpf") (with message "${logTag}"))`);
+     return profile.join('\n');
+ }
+ /**
+@@ -1195,6 +1202,15 @@ export function wrapCommandWithSandboxMacOS(params) {
+         // Node's fetch reads the proxy variables only with this set.
+         'NODE_USE_ENV_PROXY=1');
+     }
++    if (caCertPath !== undefined) {
++        // Allow Go runtimes to honor SSL_CERT_FILE on macOS without requiring trustd.
++        const inheritedGodebug = unsetEnvVars?.includes('GODEBUG') ? undefined : process.env.GODEBUG;
++        const godebugParts = inheritedGodebug
++            ? inheritedGodebug.split(',').filter(part => part && !part.startsWith('x509sslcertoverrideplatform='))
++            : [];
++        godebugParts.push('x509sslcertoverrideplatform=1');
++        proxyEnvArgs.push(`GODEBUG=${godebugParts.join(',')}`);
++    }
+     // JAVA_TOOL_OPTIONS carries two things for JVMs in the sandbox:
+     //
+     // - The proxy agent jar (see java-proxy-agent.ts): JVMs ignore the proxy

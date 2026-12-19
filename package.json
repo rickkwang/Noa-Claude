@@ -63,7 +63,7 @@
     "@anthropic-ai/bedrock-sdk": "^1.3.1",
     "@anthropic-ai/foundry-sdk": "^1.2.1",
     "@anthropic-ai/mcpb": "file:./vendor/anthropic-ai-mcpb",
-    "@anthropic-ai/sandbox-runtime": "^0.0.71",
+    "@anthropic-ai/sandbox-runtime": "^0.0.84",
     "@anthropic-ai/sdk": "^1.21.0",
     "@anthropic-ai/vertex-sdk": "^1.2.1",
     "@aws-sdk/client-bedrock": "^3.700.0",
@@ -130,5 +130,8 @@
   "trustedDependencies": [
     "@anthropic-ai/sdk",
     "@modelcontextprotocol/sdk"
-  ]
+  ],
+  "patchedDependencies": {
+    "@anthropic-ai/sandbox-runtime@0.0.84": "patches/@anthropic-ai%2Fsandbox-runtime@0.0.84.patch"
+  }
 }

@@ -681,6 +681,7 @@ export function getManagedSettingsKeysForLogging(
       'autoAllowBashIfSandboxed',
       'enableWeakerNestedSandbox',
       'enableWeakerNetworkIsolation',
+      'allowAppleEvents',
       'ripgrep',
     ]),
     // For hooks, we use z.record with enum keys, so we validate separately
