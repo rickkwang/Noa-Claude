@@ -98,29 +98,12 @@ Scan for the classic pitfalls of the diff's language and framework: JS falsy-zer
 const ANGLE_WRAPPER = `### Angle E — wrapper/proxy correctness
 When the diff adds or modifies a type that wraps another (cache, proxy, decorator, adapter), check that every method routes to the wrapped instance and not back through a registry, session, or global. A caching provider that resolves IDs via \`session.get(...)\` instead of \`delegate.get(...)\` re-enters the cache or recurses. Also check that the wrapper forwards every method its callers use.`
 
-const ANGLE_REUSE = `### Reuse
-The angles above hunt for bugs; this one and the next two hunt for cleanup in the changed code. Flag new code that re-implements something the codebase already has. Grep shared and utility modules and files adjacent to the change, and name the existing helper to call instead.`
-
-const ANGLE_SIMPLIFICATION = `### Simplification
-Flag unnecessary complexity the diff adds: redundant or derivable state, copy-paste with slight variation, deep nesting, dead code left behind. Name the simpler form that does the same job.`
-
-const ANGLE_EFFICIENCY = `### Efficiency
-Flag wasted work the diff introduces: redundant computation or repeated I/O, independent operations run sequentially, blocking work added to startup or hot paths. Also flag long-lived objects built from closures or captured environments, which keep the whole enclosing scope alive; prefer a class or struct that copies only the fields it needs. Name the cheaper alternative.`
-
-const ANGLE_ALTITUDE = `### Altitude
-Check that each change fixes the root cause at the right depth rather than patching a symptom with a fragile bandaid. Special cases layered on shared infrastructure are a sign the fix is not deep enough: prefer the simpler, more general change to the underlying mechanism, and name it.`
-
 const CONVENTIONS_RULE = `Flag a violation only when you can quote the exact rule and the exact line that breaks it. No style preferences and no "spirit of the doc" inferences. Name the CLAUDE.md path and quote the rule in the finding. If no CLAUDE.md applies, return nothing for this angle.`
 
-const conventionsAngle = (userRules: string) => `### Conventions (CLAUDE.md)
-Find the CLAUDE.md files that govern the changed code: the user-level ${userRules}, the repo-root CLAUDE.md, and any CLAUDE.md or CLAUDE.local.md in a directory that is an ancestor of a changed file (it applies only to files at or below it). ${CONVENTIONS_RULE}`
-
-// The bugs-* recipes take the user-level file from context so the reviewer never reads outside the repo.
+// The user-level file comes from context only, so the reviewer never reads outside the repo.
 const contextConventionsAngle = (userRules: string) => `### Conventions (CLAUDE.md)
 Find the CLAUDE.md files that govern the changed code: the repo-root CLAUDE.md, and any CLAUDE.md or CLAUDE.local.md in a directory that is an ancestor of a changed file (it applies only to files at or below it). Search for them in a command of its own, not on the \`git diff\` line, with every pattern quoted. Read each one that exists. The user-level ${userRules} governs too, but take it only from your context, where the session puts it if it exists: if it is not shown there, skip it, and never search for it, list it, or read it. Then check the diff for clear violations of the rules these files state.
 ${CONVENTIONS_RULE}`
-
-const CLEANUP_SHAPE = `Cleanup, altitude, and conventions candidates use the same \`file\`/\`line\`/\`summary\` shape; in \`failure_scenario\`, state the concrete cost (what is duplicated, wasted, harder to maintain, or which CLAUDE.md rule is broken) instead of a crash. Correctness bugs always outrank cleanup, altitude, and conventions findings when the output cap forces a cut.`
 
 const conventionsShape = (whose: string) => `Conventions candidates use ${whose} \`file\`/\`line\`/\`summary\` shape; in \`failure_scenario\`, state which CLAUDE.md rule is broken instead of a crash. Correctness bugs always outrank conventions findings when the output cap forces a cut.`
 
@@ -180,20 +163,18 @@ function bugAngles(deep: boolean): string[] {
   return [ANGLE_LINE_SCAN, ANGLE_REMOVED_BEHAVIOR, ANGLE_CROSS_FILE, ...(deep ? [ANGLE_PITFALLS, ANGLE_WRAPPER] : [])]
 }
 
-function otherAngles(bugsOnly: boolean, userRules: string): string[] {
-  return bugsOnly
-    ? [contextConventionsAngle(userRules)]
-    : [ANGLE_REUSE, ANGLE_SIMPLIFICATION, ANGLE_EFFICIENCY, ANGLE_ALTITUDE, conventionsAngle(userRules)]
+function otherAngles(userRules: string): string[] {
+  return [contextConventionsAngle(userRules)]
 }
 
-function angleSet(deep: boolean, userRules: string, bugsOnly = false): string {
-  return [...bugAngles(deep), ...otherAngles(bugsOnly, userRules)].join('\n\n')
+function angleSet(deep: boolean, userRules: string): string {
+  return [...bugAngles(deep), ...otherAngles(userRules)].join('\n\n')
 }
 
 // `bug+other` when `split`, else the total; counts come from the angle lists so tags and prompts cannot drift.
-function angleCount(deep: boolean, bugsOnly: boolean, split = false): string {
+function angleCount(deep: boolean, split = false): string {
   const bugs = bugAngles(deep).length
-  const other = otherAngles(bugsOnly, '').length
+  const other = otherAngles('').length
   return split ? `${bugs}+${other}` : String(bugs + other)
 }
 
@@ -226,7 +207,6 @@ ${target}Return ${size} as a JSON array in a \`\`\`json block, ranked most sever
 const LOW_READ = `Read the diff. With a path target, also read its untracked files in full as new-file additions. No subagents, and no full reads of tracked files.`
 const LOW_SKIP_TESTS = ` Skip test and fixture hunks (\`test/\`, \`spec/\`, \`__tests__/\`, \`*_test.*\`, \`*.test.*\`, \`fixtures/\`, \`testdata/\`); test-file changes are not reviewed at this level.`
 const LOW_BUG_FLAGS = `Flag runtime-correctness bugs visible from the hunk alone: inverted or wrong conditions, off-by-one, null/undefined dereference where the adjacent lines show the value can be absent, removed guards, falsy-zero checks, missing \`await\`, wrong-variable copy-paste, errors swallowed in a catch that should propagate.`
-const LOW_CLEANUP_FLAGS = ` Also flag, still from the hunk alone, new code that duplicates a helper visible in the diff context, and dead code the diff leaves behind.`
 const LOW_SCOPE = `Do not flag style, naming, performance, missing tests, or anything outside the changed lines.`
 const LOW_LINE = `one line each: \`path/to/file.ext:123 — what's wrong and the concrete failure\``
 
@@ -245,17 +225,16 @@ ${LOW_READ}${cell === 'o48-low-v1' ? '' : LOW_SKIP_TESTS}`
   } else {
     output = `Output ${findingCount(cap ?? 4)}, most severe first, ${LOW_LINE}. If nothing qualifies, output exactly \`(none)\`.`
   }
-  const bugsOnly = cell === 'bugs-low-v1'
-  const flags = `${LOW_BUG_FLAGS}${bugsOnly ? '' : LOW_CLEANUP_FLAGS}\n${LOW_SCOPE}`
+  const flags = `${LOW_BUG_FLAGS}\n${LOW_SCOPE}`
   return [gatherSection(), read, flags, `${output} ${NO_REPORT_TOOL}`].join('\n\n')
 }
 
 // Agent-backed recipe: parallel finder subagents, one verifier per candidate, and a sweep at xhigh and max.
-// `bugsOnly` keeps only the correctness angles plus conventions and labels each finding with a severity.
-function fanOutPrompt(effort: 'medium' | 'high' | 'xhigh' | 'max', cap: number | 'all', userRules: string, bugsOnly = false): string {
+// Every recipe keeps only the correctness angles plus conventions and labels each finding with a severity; cleanup belongs to /simplify.
+function fanOutPrompt(effort: 'medium' | 'high' | 'xhigh' | 'max', cap: number | 'all', userRules: string): string {
   const deep = effort === 'xhigh' || effort === 'max'
   const perAngle = deep ? 8 : 6
-  const angles = angleCount(deep, bugsOnly)
+  const angles = angleCount(deep)
   const lead = effort === 'medium' ? LEAD_PRECISION : effort === 'high' ? LEAD_HIGH : leadDeep(effort)
   const verify = effort === 'high'
     ? `## Phase 2 — Verify (1 vote, recall-biased)
@@ -269,39 +248,39 @@ ${DEDUP} For each remaining candidate, run one verifier via the ${AGENT_TOOL_NAM
 ${VERDICT_STATES}
 
 Keep candidates where the vote is CONFIRMED or PLAUSIBLE.${deep ? ' This is recall mode: a single non-REFUTED vote carries the finding. Do not drop on uncertainty.' : ''}`
-  const shape = bugsOnly ? conventionsShape("the output's") : CLEANUP_SHAPE
+  const shape = conventionsShape("the output's")
   return [
     lead,
     gatherSection(),
     `## Phase 1 — Find candidates (${angles} angles, up to ${perAngle} each)
 Run the ${angles} finder angles via the ${AGENT_TOOL_NAME} tool, all in one message so they run in parallel. Give each the full diff and the instructions for its angle. Each surfaces up to ${perAngle} candidate findings with \`file\`, \`line\`, a one-line \`summary\`, and a concrete \`failure_scenario\`.${deep ? ` ${NO_SUPPRESSION}` : ''}`,
-    angleSet(deep, userRules, bugsOnly),
+    angleSet(deep, userRules),
     deep ? shape : `${shape}\n${PASS_THROUGH}`,
     verify,
     deep ? sweepSection(true) : undefined,
-    bugsOnly ? SEVERITY_AFTER_SWEEP : undefined,
-    outputSection(cap, undefined, bugsOnly),
+    SEVERITY_AFTER_SWEEP,
+    outputSection(cap, undefined, true),
   ].filter(Boolean).join('\n\n')
 }
 
 // The agent-backed recipe when the Agent tool is missing: every angle in one context, self-checked.
-function singlePassPrompt(effort: 'medium' | 'high' | 'xhigh' | 'max', cap: number | 'all', userRules: string, bugsOnly = false): string {
+function singlePassPrompt(effort: 'medium' | 'high' | 'xhigh' | 'max', cap: number | 'all', userRules: string): string {
   const deep = effort === 'xhigh' || effort === 'max'
-  const angles = angleCount(deep, bugsOnly)
+  const angles = angleCount(deep)
   const lead = effort === 'medium' ? LEAD_PRECISION : effort === 'high' ? LEAD_HIGH : leadDeep(effort)
   return [
     lead,
     `The ${AGENT_TOOL_NAME} tool is not available here, so the multi-agent fan-out and subagent verify pass cannot run. Work through every angle yourself, in this same context, in one pass; do not skip angles for lack of fan-out. Re-check each candidate against the diff before keeping it; drop anything you cannot back up with a concrete failure scenario.`,
     gatherSection(),
     `## Phase 1 — Find candidates (${angles} angles, single pass)
-Work through the ${angles} angles yourself, in sequence; do not spawn subagents. Each surfaces candidate findings with \`file\`, \`line\`, a ${bugsOnly ? 'short' : 'one-line'} \`summary\`, and a concrete \`failure_scenario\`.`,
-    angleSet(deep, userRules, bugsOnly),
-    bugsOnly ? conventionsShape('the same') : CLEANUP_SHAPE,
+Work through the ${angles} angles yourself, in sequence; do not spawn subagents. Each surfaces candidate findings with \`file\`, \`line\`, a short \`summary\`, and a concrete \`failure_scenario\`.`,
+    angleSet(deep, userRules),
+    conventionsShape('the same'),
     `## Phase 2 — Dedup and self-check (no subagent verify)
 ${DEDUP} Re-check each remaining candidate yourself against the diff before keeping it.`,
     deep ? sweepSection(false) : undefined,
-    bugsOnly ? SEVERITY_AFTER_SWEEP : undefined,
-    `${outputSection(cap, undefined, bugsOnly)}\nState clearly in your report that this was a single-pass review done without the ${AGENT_TOOL_NAME} tool, not the full multi-agent fan-out.`,
+    SEVERITY_AFTER_SWEEP,
+    `${outputSection(cap, undefined, true)}\nState clearly in your report that this was a single-pass review done without the ${AGENT_TOOL_NAME} tool, not the full multi-agent fan-out.`,
   ].filter(Boolean).join('\n\n')
 }
 
@@ -310,23 +289,22 @@ type InlineCell = 'o48-med-v1' | 'o48-high-v1' | 'o48-xhigh-v1' | 'bugs-conventi
 // Inline recipe: every angle in the reviewer's own context, dedup only, with a findings floor.
 function inlinePrompt(cell: InlineCell, cap: number | 'all', userRules: string): string {
   const deep = cell === 'o48-xhigh-v1' || cell === 'bugs-conventions-xhigh-v1'
-  const bugsOnly = cell.startsWith('bugs-')
   const perAngle = deep ? 8 : 6
   const defaultCap = CELL_DEFAULT_CAP[cell]!
   const floor = Math.max(1, Math.floor((cap === 'all' ? defaultCap : Math.min(cap, defaultCap)) / 2))
-  const shape = bugsOnly ? conventionsShape(deep ? "the output's" : 'the same') : CLEANUP_SHAPE
+  const shape = conventionsShape(deep ? "the output's" : 'the same')
   return [
     cell === 'o48-med-v1' ? LEAD_CORRECTNESS : deep ? leadDeep('xhigh') : LEAD_HIGH,
     gatherSection(),
-    `## Phase 1 — Find candidates (${angleCount(deep, bugsOnly)} angles, up to ${perAngle} each)
-Work through each angle yourself, in sequence, in this context; do not spawn subagents for them. Each surfaces up to ${perAngle} candidate findings with \`file\`, \`line\`, a ${bugsOnly ? 'short' : 'one-line'} \`summary\`, and a concrete \`failure_scenario\`.${deep ? ` ${NO_SUPPRESSION}` : ''}`,
-    angleSet(deep, userRules, bugsOnly),
-    deep && !bugsOnly ? shape : `${shape}\n${PASS_THROUGH}`,
+    `## Phase 1 — Find candidates (${angleCount(deep)} angles, up to ${perAngle} each)
+Work through each angle yourself, in sequence, in this context; do not spawn subagents for them. Each surfaces up to ${perAngle} candidate findings with \`file\`, \`line\`, a short \`summary\`, and a concrete \`failure_scenario\`.${deep ? ` ${NO_SUPPRESSION}` : ''}`,
+    angleSet(deep, userRules),
+    `${shape}\n${PASS_THROUGH}`,
     `## Phase 2 — Dedup only (no verify)
-Pool all candidates. ${DEDUP} Do not run verifiers and do not re-judge.${bugsOnly && !deep ? ' Give each finding that is left its `severity`, as Output defines it.' : ''} Sort by severity.${deep ? ' Do not drop on uncertainty.' : ''}`,
+Pool all candidates. ${DEDUP} Do not run verifiers and do not re-judge.${!deep ? ' Give each finding that is left its `severity`, as Output defines it.' : ''} Sort by severity.${deep ? ' Do not drop on uncertainty.' : ''}`,
     deep ? sweepSection(false) : undefined,
-    bugsOnly && deep ? SEVERITY_AFTER_SWEEP : undefined,
-    outputSection(cap, floor, bugsOnly),
+    deep ? SEVERITY_AFTER_SWEEP : undefined,
+    outputSection(cap, floor, true),
   ].filter(Boolean).join('\n\n')
 }
 
@@ -403,31 +381,31 @@ function tierTag(cell: Cell, hasAgent: boolean): string {
     case 'bugs-low-v1':
       return 'low effort → 1 diff pass (bugs) → no verify'
     case 'bugs-conventions-v1':
-      return `high effort → ${angleCount(false, true)} inline angles (bugs + conventions) → dedup (no verify)`
+      return `high effort → ${angleCount(false)} inline angles (bugs + conventions) → dedup (no verify)`
     case 'bugs-conventions-xhigh-v1':
-      return `xhigh effort → ${angleCount(true, true)} inline angles (bugs + conventions) → dedup (no verify) → sweep`
+      return `xhigh effort → ${angleCount(true)} inline angles (bugs + conventions) → dedup (no verify) → sweep`
     case 'bugs-conventions-max-v1':
       return hasAgent
-        ? `max effort → ${angleCount(true, true, true)} angles × 8 candidates → 1-vote verify → sweep`
+        ? `max effort → ${angleCount(true, true)} angles × 8 candidates → 1-vote verify → sweep`
         : `max effort → ${AGENT_TOOL_NAME} tool unavailable → single-pass inline`
     case 'low-sonnet5':
       return 'low effort → 1 diff pass → no verify → ≥min(files,4) findings'
     case 'medium':
     case 'high':
       return hasAgent
-        ? `${cell} effort → ${angleCount(false, false, true)} angles × 6 candidates → 1-vote verify${cell === 'high' ? ' (recall-biased)' : ''}`
+        ? `${cell} effort → ${angleCount(false, true)} angles × 6 candidates → 1-vote verify${cell === 'high' ? ' (recall-biased)' : ''}`
         : `${cell} effort → ${AGENT_TOOL_NAME} tool unavailable → single-pass inline`
     case 'xhigh':
     case 'max':
       return hasAgent
-        ? `${cell} effort → ${angleCount(true, false, true)} angles × 8 candidates → 1-vote verify → sweep`
+        ? `${cell} effort → ${angleCount(true, true)} angles × 8 candidates → 1-vote verify → sweep`
         : `${cell} effort → ${AGENT_TOOL_NAME} tool unavailable → single-pass inline`
     case 'o48-med-v1':
-      return `medium effort → ${angleCount(false, false)} inline angles → dedup (no verify)`
+      return `medium effort → ${angleCount(false)} inline angles → dedup (no verify)`
     case 'o48-high-v1':
-      return `high effort → ${angleCount(false, false)} inline angles → dedup (no verify)`
+      return `high effort → ${angleCount(false)} inline angles → dedup (no verify)`
     case 'o48-xhigh-v1':
-      return `xhigh effort → ${angleCount(true, false)} inline angles → dedup (no verify) → sweep`
+      return `xhigh effort → ${angleCount(true)} inline angles → dedup (no verify) → sweep`
     case 'o5-bmin':
       return 'minimal prompt → single careful diff pass'
   }
@@ -447,7 +425,7 @@ function recipePrompt(cell: Cell, cap: number | 'all' | undefined, hasAgent: boo
     case 'max':
       return hasAgent ? fanOutPrompt(cell, c, userRules) : singlePassPrompt(cell, c, userRules)
     case 'bugs-conventions-max-v1':
-      return hasAgent ? fanOutPrompt('max', c, userRules, true) : singlePassPrompt('max', c, userRules, true)
+      return hasAgent ? fanOutPrompt('max', c, userRules) : singlePassPrompt('max', c, userRules)
     case 'o48-med-v1':
     case 'o48-high-v1':
     case 'o48-xhigh-v1':
@@ -778,16 +756,16 @@ function postNotice(args: ParsedArgs, gitlab: boolean): string {
   return `(The typed \`--post\` applies only to the cloud review, which is not available here, and was ignored: ${comment}. Open your report with one short line telling the user this; that opening line reaches them with the findings.)`
 }
 
-function actionSections(args: ParsedArgs, localPathTarget: boolean, gitlab: boolean, bugsOnly: boolean): string {
+function actionSections(args: ParsedArgs, localPathTarget: boolean, gitlab: boolean): string {
   const sections: string[] = []
   if (args.comment && gitlab) {
     const id = mergeRequestId(args.target)
     const project = mergeRequestProject(args.target)
     sections.push(`## Posting to GitLab (--comment)
-The \`--comment\` flag was passed. After producing the findings list, if the review target is a GitLab merge request, post the findings as one general MR note via \`glab mr note${id ? ` ${id}` : ''}${project ? ` -R ${project}` : ''} -m "<body>"\`${project ? '' : " from inside that project's checkout"} (every finding with its file:line, the issue, and the suggested fix).${bugsOnly ? ` ${SEVERITY_IN_WORDS}` : ''} glab has no single verb for line-anchored comments; those require \`glab api projects/:id/merge_requests/:iid/discussions\`, so post the general note unless the user asks for inline threads. If glab is not available in this session, print the findings instead. If the target is not an MR, print the findings and note that \`--comment\` was ignored.`)
+The \`--comment\` flag was passed. After producing the findings list, if the review target is a GitLab merge request, post the findings as one general MR note via \`glab mr note${id ? ` ${id}` : ''}${project ? ` -R ${project}` : ''} -m "<body>"\`${project ? '' : " from inside that project's checkout"} (every finding with its file:line, the issue, and the suggested fix). ${SEVERITY_IN_WORDS} glab has no single verb for line-anchored comments; those require \`glab api projects/:id/merge_requests/:iid/discussions\`, so post the general note unless the user asks for inline threads. If glab is not available in this session, print the findings instead. If the target is not an MR, print the findings and note that \`--comment\` was ignored.`)
   } else if (args.comment) {
     sections.push(`## Posting to GitHub (--comment)
-The \`--comment\` flag was passed. After producing the findings list, if the review target is a GitHub PR, post each finding as an inline PR comment via \`mcp__github_inline_comment__create_inline_comment\` (one call per finding; include a suggestion block only when it fully fixes the issue).${bugsOnly ? ` ${SEVERITY_IN_WORDS}` : ''} If that tool is not available in this session, fall back to \`gh api\` (repos/{owner}/{repo}/pulls/{pr}/comments) or print the findings instead. If the target is not a PR, print the findings and note that \`--comment\` was ignored.`)
+The \`--comment\` flag was passed. After producing the findings list, if the review target is a GitHub PR, post each finding as an inline PR comment via \`mcp__github_inline_comment__create_inline_comment\` (one call per finding; include a suggestion block only when it fully fixes the issue). ${SEVERITY_IN_WORDS} If that tool is not available in this session, fall back to \`gh api\` (repos/{owner}/{repo}/pulls/{pr}/comments) or print the findings instead. If the target is not a PR, print the findings and note that \`--comment\` was ignored.`)
   }
   if (args.fix) {
     // --fix edits the working tree, so it only runs on the local changes that are checked out.
@@ -796,7 +774,7 @@ The \`--comment\` flag was passed. After producing the findings list, if the rev
         ? `## Applying fixes (--fix)
 --fix only applies to the local changes. Target \`${args.target}\` is not a confirmed path in the current working directory, so change no files and say so.`
         : `## Applying fixes (--fix)
-The \`--fix\` flag was passed. After producing the findings list, apply the findings to the working tree instead of stopping at the report: fix each one directly, ${bugsOnly ? 'whatever its kind or severity' : 'correctness bugs and cleanups alike'}.${localPathTarget ? ` Restrict edits to the reviewed target \`${args.target}\`.` : ''} Skip any finding whose fix would change intended behavior, require changes well outside the reviewed diff, or that you judge to be a false positive; note the skip rather than arguing with it. Finish with a brief summary of what was fixed and what was skipped.`,
+The \`--fix\` flag was passed. After producing the findings list, apply the findings to the working tree instead of stopping at the report: fix each one directly, whatever its kind or severity.${localPathTarget ? ` Restrict edits to the reviewed target \`${args.target}\`.` : ''} Skip any finding whose fix would change intended behavior, require changes well outside the reviewed diff, or that you judge to be a false positive; note the skip rather than arguing with it. Finish with a brief summary of what was fixed and what was skipped.`,
     )
   }
   return sections.join('\n\n')
@@ -990,7 +968,7 @@ export function registerCodeReviewSkill(): void {
         `\`${tierTag(route.cell, hasAgent)}${capTag(cap.stated ?? CELL_DEFAULT_CAP[route.cell])}\``,
         baseReviewRules,
         recipePrompt(route.cell, cap.stated, hasAgent, join(getClaudeConfigHomeDir(), 'CLAUDE.md')),
-        actionSections(args, localPathTarget, gitlab, route.cell.startsWith('bugs-')),
+        actionSections(args, localPathTarget, gitlab),
       ].filter(Boolean).join('\n\n')
       return [{ type: 'text', text: prompt }]
     },

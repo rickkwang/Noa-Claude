@@ -9,6 +9,7 @@
 - TUI performance and scrolling: clipped visible rows first while preserving selection boundaries and tab alignment, stabilized streaming Markdown line endings, avoided flashing loading placeholders on tab switches, and fixed fullscreen scroll viewport visibility and cursor parking.
 - Safety: sandboxed Bash commands now ask before removing the workspace instead of bypassing the dangerous-removal check.
 - Reviews: `/code-review` without a target now reviews only uncommitted changes (`git diff HEAD`); commits, including unpushed ones, are reviewed by naming a branch or PR.
+- Reviews: every `/code-review` recipe now looks for bugs and CLAUDE.md violations only; the reuse, simplification, efficiency and altitude passes belong to `/simplify`. User-level CLAUDE.md rules come from context and are never searched for.
 
 ### Desktop app (gui-macos13-v1.33.0)
 
