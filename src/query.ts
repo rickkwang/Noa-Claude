@@ -487,7 +487,7 @@ export class StopHookLimitError extends Error {}
 // Task consumers use for-await, which discards the query's terminal value.
 export async function* queryForTask(params: QueryParams) {
   const terminal = yield* query(params)
-  if (terminal.reason === 'stop_hook_block_limit' && !params.toolUseContext.abortController.signal.aborted) {
+  if (terminal?.reason === 'stop_hook_block_limit' && !params.toolUseContext.abortController.signal.aborted) {
     const hook = params.toolUseContext.agentId ? 'SubagentStop' : 'Stop'
     throw new StopHookLimitError(`${hook} retry limit reached. The task did not pass verification.`)
   }
