@@ -109,9 +109,14 @@ import type { AppSettings } from "./types"
 import { ListDetails, SidebarClosed, SidebarOpen, User, X } from "./lib/icons"
 
 // Noa's default layout widths.
-const SIDEBAR_DEFAULT_WIDTH = 340
-const RIGHT_PANEL_DEFAULT_WIDTH = 280
-const RIGHT_PANEL_MIN_WIDTH = 240
+const SIDEBAR_DEFAULT_WIDTH = 344
+const SIDEBAR_MIN_WIDTH = 250
+const SIDEBAR_MAX_WIDTH = 420
+const RIGHT_PANEL_MIN_WIDTH = 320
+const RIGHT_PANEL_DEFAULT_MAX = 400
+const RIGHT_PANEL_MAX_WIDTH = 640
+const rightPanelDefaultWidth = (workspaceWidth: number) =>
+  Math.round(Math.min(RIGHT_PANEL_DEFAULT_MAX, Math.max(RIGHT_PANEL_MIN_WIDTH, workspaceWidth * 0.45)))
 const DAY_MS = 864e5
 // Keeps a subtree's last render while a pane or the window is being resized. Nothing inside depends on the widths,
 // and re-rendering the sidebar, transcript and right panel on every drag frame made resizing stutter.
@@ -1463,9 +1468,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       else if (action === "reload") reloadCommands()
     }),
   }
-  const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, 240, 520)
+  const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
   // Keep the existing Files width preference, but share it across all right panel tabs.
-  const rightPanel = usePanelWidth("noa-agent.filesOnlyWidth", RIGHT_PANEL_DEFAULT_WIDTH, RIGHT_PANEL_MIN_WIDTH, Infinity)
+  const rightPanel = usePanelWidth(
+    "noa-agent.filesOnlyWidth",
+    rightPanelDefaultWidth(Math.max(0, window.innerWidth - sidebar.width)),
+    RIGHT_PANEL_MIN_WIDTH,
+    RIGHT_PANEL_MAX_WIDTH,
+  )
   const [filePreviewCwd, setFilePreviewCwd] = useState<string>()
   const onFilePreviewChange = useCallback((cwd: string, selected: boolean) => {
     setFilePreviewCwd(selected ? cwd : undefined)
@@ -1553,10 +1563,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const filesPanel = !columnProfile && !splitActive && rightTab === "files"
   const filesOnlyPanel = filesPanel && filePreviewCwd !== session.cwd
   const chatMin = 352
-  const sidebarTarget = Math.round(Math.max(240, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
+  const sidebarTarget = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
   const sidebarWidth = sidebarOpen ? sidebarTarget : 0
   const workspaceWidth = windowWidth - sidebarWidth
-  const rightMax = Math.max(RIGHT_PANEL_MIN_WIDTH, workspaceWidth - chatMin)
+  const rightMax = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(RIGHT_PANEL_MAX_WIDTH, workspaceWidth - chatMin))
   const rightTarget = Math.min(rightPanel.width, rightMax)
   const resizableRight = rightMax > RIGHT_PANEL_MIN_WIDTH
   const [personalAgentName, setPersonalAgentName] = useState("Noa")
@@ -1916,7 +1926,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           label="Resize right panel"
           grow={-1}
           width={rightWidth}
-          defaultWidth={RIGHT_PANEL_DEFAULT_WIDTH}
+          defaultWidth={rightPanelDefaultWidth(workspaceWidth)}
           onResize={(width) => rightPanel.set(Math.min(width, rightMax))}
           onDraggingChange={setResizing}
           style={{ top: 44, right: rightWidth - 4, zIndex: 40 }}

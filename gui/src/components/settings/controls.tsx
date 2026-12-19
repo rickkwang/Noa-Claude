@@ -254,7 +254,7 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
     return () => observer.disconnect()
   }, [value, options])
   return (
-    <div ref={ref} className={`noa-segmented relative ${fullWidth ? "flex w-full" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
+    <div ref={ref} className={`noa-segmented relative ${fullWidth ? "flex w-full min-w-0" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
       {thumb && (
         <span
           aria-hidden="true"
@@ -269,12 +269,12 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
           onClick={() => onChange(v)}
           aria-pressed={value === v}
           aria-label={icon ? label : undefined}
-          title={icon ? label : undefined}
-          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] text-chat-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${fullWidth ? "flex-1 px-2.5" : icon ? "aspect-square" : "px-2.5"} ${
+          title={icon || fullWidth ? label : undefined}
+          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] text-chat-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${fullWidth ? "min-w-0 flex-auto px-2" : icon ? "aspect-square" : "px-2.5"} ${
             value === v ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          {icon ?? label}
+          {icon ?? (fullWidth ? <span className="truncate">{label}</span> : label)}
         </button>
       ))}
     </div>
