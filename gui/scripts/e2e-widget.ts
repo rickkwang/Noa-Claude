@@ -8,7 +8,11 @@ import { ShowWidgetTool } from "../../src/tools/ShowWidgetTool/ShowWidgetTool"
 const chrome = Bun.which("chromium") ?? Bun.which("google-chrome") ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 const output = mkdtempSync(join(tmpdir(), "noa-widget-"))
 const revision = Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout.toString().trim()
-const server = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false } })
+// Vite reads port 0 as unset and falls back to the dev server's 5173, so reserve a free port first.
+const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+const port = probe.port
+probe.stop(true)
+const server = await createServer({ server: { host: "127.0.0.1", port, strictPort: true, hmr: false } })
 const results: Record<string, unknown> = {}
 console.log(output)
 try {
@@ -23,6 +27,21 @@ try {
     ['<UI><Text id="t" value="unfinished"/>', false],
     ['<UI><Trend id="t" label="Count" values="1,9007199254740993"/></UI>', false],
     ['<UI><Text id="t" value="first"/><Text id="t" value="second"/></UI>', false],
+    ['<UI><Column><Row><Node label="Client"/><Arrow label="Hello"/><Node label="Server" tone="accent"/></Row></Column></UI>', true],
+    ['<UI><Grid columns="2"><Text value="Go"/><Bar label="Speed" value="8" max="10" tone="success"/><Text value="Rust"/><Bar label="Safety" value="95"/></Grid></UI>', true],
+    ['<UI><Bar label="Over" value="11" max="10"/></UI>', false],
+    ['<UI><Sequence actors="Client|Server"><Message from="Client" to="Server" label="Hello"/><Message from="Server" to="Client"/></Sequence></UI>', true],
+    ['<UI><Sequence actors="Client|Server"><Message from="Client" to="Proxy"/></Sequence></UI>', false],
+    ['<UI><Column><Message from="A" to="B"/></Column></UI>', false],
+    ['<UI><Sequence actors="A|B"><Text value="x"/></Sequence></UI>', false],
+    ['<UI><Commits branches="main|feature"><Commit label="A" branch="main"/><Commit label="C\'" branch="feature" tone="success"/></Commits></UI>', true],
+    ['<UI><Commits branches="main"><Commit label="A" branch="dev"/></Commits></UI>', false],
+    ['<UI><Grid columns="2"><Text value=""/><Text value="Go" tone="strong"/></Grid></UI>', true],
+    ['<UI><Card title="Before"><Row><Node label="A"/></Row></UI>', false],
+    ['<UI><Row><Node label="A"/></Column></UI>', false],
+    ['<UI><Row/></UI>', false],
+    ['<UI><Slider label="Size" min="1" max="8" value="3"/></UI>', false],
+    ['<UI><Row><Row><Row><Row><Row><Node label="deep"/></Row></Row></Row></Row></Row></UI>', false],
   ] as const
   for (const [widget_code, expected] of cases) {
     const result = await ShowWidgetTool.validateInput!({ title: "Example", widget_code }, {} as never)

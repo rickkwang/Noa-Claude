@@ -1,8 +1,18 @@
 import { diffWordsWithSpace } from "diff"
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { compileVisual, isNativeVisual, type ElementSpec, type Program } from "../../../src/tools/ShowWidgetTool/visualProgram"
 
 type Edits = Record<string, number>
+
+const TONE = {
+  neutral: "border-[var(--border-default)] bg-[var(--fill-hover)]",
+  accent: "border-[color-mix(in_srgb,var(--accent-color)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-color)_10%,transparent)]",
+  success: "border-green-600/40 bg-green-600/10",
+  warning: "border-amber-500/40 bg-amber-500/10",
+  danger: "border-red-600/40 bg-red-600/10",
+  muted: "border-dashed border-[var(--border-default)] text-[var(--text-secondary)]",
+}
+const BAR = { neutral: "bg-[var(--text-secondary)]", accent: "bg-[var(--accent-color)]", success: "bg-green-600", warning: "bg-amber-500", danger: "bg-red-600", muted: "bg-[var(--text-tertiary,var(--text-secondary))]" }
 export const VisualSession = createContext<Map<string, Edits> | null>(null)
 export function createVisualSession() {
   return new Map<string, Edits>()
@@ -101,16 +111,54 @@ export function useVisual(callId: string, code: string, done: boolean) {
   const { edits } = snapshot
   if (!program) return code.trim() && "<UI>".startsWith(code.trim()) && !done ? <div aria-busy="true" /> : null
   const sliders = new Map<string, number>()
-  return <div className="space-y-4 [overflow-wrap:anywhere] tabular-nums">
-    {program.items.map(item => {
-      const key = `${item.type}:${item.id}`
+  // Components without an id are keyed by position; only stateful ones need ids.
+  const render = (item: ElementSpec, path: string, direction: "row" | "column"): ReactNode => {
+      const key = item.id ? `${item.type}:${item.id}` : `${item.type}@${path}`
+      const children = "children" in item ? item.children : []
+      const nested = (dir: "row" | "column") => children.map((child, i) => render(child, `${path}.${i}`, dir))
       const select = (value: number) => {
         const next = { ...edits, [key]: value }
         session?.set(callId, next)
         setSnapshot({ session, edits: next })
       }
       switch (item.type) {
-        case "Text": return <div key={key}>{item.value}</div>
+        case "Row": return <div key={key} className="flex flex-wrap items-center gap-2">{nested("row")}</div>
+        case "Column": return <div key={key} className="flex flex-col items-start gap-2">{nested("column")}</div>
+        case "Card": return <section key={key} className="min-w-0 flex-1 space-y-3 self-stretch rounded-xl border border-[var(--border-default)] p-3">
+          {item.title && <h4 className="text-sm font-semibold">{item.title}</h4>}{nested("column")}</section>
+        case "Grid": return <div key={key} className="grid gap-x-4 gap-y-2 text-sm" style={{ gridTemplateColumns: `repeat(${item.columns}, minmax(0, auto))` }}>{nested("row")}</div>
+        case "Node": return <div key={key} className={`rounded-lg border px-3 py-1.5 ${TONE[item.tone ?? "neutral"]}`}>
+          <div className="text-sm font-medium">{item.label}</div>{item.sub && <div className="text-xs text-[var(--text-secondary)]">{item.sub}</div>}</div>
+        case "Arrow": return direction === "row"
+          ? <div key={key} className="flex min-w-12 flex-col items-center text-xs text-[var(--text-secondary)]">{item.label && <span>{item.label}</span>}<span aria-hidden="true" className="text-base leading-none">⟶</span></div>
+          : <div key={key} className="flex items-center gap-2 ps-4 text-xs text-[var(--text-secondary)]"><span aria-hidden="true" className="text-base leading-none">↓</span>{item.label && <span>{item.label}</span>}</div>
+        case "Sequence": {
+          const column = (actor: string) => item.actors.indexOf(actor)
+          const messages = item.children.flatMap(child => child.type === "Message" ? [child] : [])
+          return <div key={key} className="grid min-w-0 flex-1 gap-y-1 text-sm" style={{ gridTemplateColumns: `repeat(${item.actors.length * 2}, minmax(0, 1fr))` }}>
+            {item.actors.map((actor, index) => <div key={`a${index}`} className="mx-1 truncate rounded-lg border border-[var(--border-default)] bg-[var(--fill-hover)] px-2 py-1 text-center font-medium" style={{ gridColumn: `${index * 2 + 1} / span 2`, gridRow: 1 }}>{actor}</div>)}
+            {item.actors.map((_, index) => <div key={`l${index}`} aria-hidden="true" className="mx-auto w-px bg-[var(--border-default)]" style={{ gridColumn: `${index * 2 + 1} / span 2`, gridRow: `2 / ${messages.length + 2}` }} />)}
+            {messages.map((message, index) => {
+              const from = column(message.from), to = column(message.to)
+              return <div key={`m${index}`} className="flex flex-col items-center px-1 text-xs" style={{ gridColumn: `${Math.min(from, to) * 2 + 2} / ${Math.max(from, to) * 2 + 2}`, gridRow: index + 2 }}>
+                {message.label && <span className="max-w-full text-center break-words">{message.label}</span>}
+                <span className="sr-only">{`${message.from} → ${message.to}`}</span><span aria-hidden="true" className="flex w-full items-center text-[var(--text-secondary)]">{to < from && <span aria-hidden="true">◀</span>}<span className="h-px flex-1 bg-current" />{to > from && <span aria-hidden="true">▶</span>}</span></div>
+            })}</div>
+        }
+        case "Commits": {
+          const commits = item.children.flatMap(child => child.type === "Commit" ? [child] : [])
+          return <div key={key} className="grid min-w-0 flex-1 gap-y-1.5 text-sm" style={{ gridTemplateColumns: `repeat(${item.actors.length}, minmax(0, 1fr))` }}>
+            {item.actors.map((branch, index) => <div key={`b${index}`} className="truncate px-1 text-center text-xs font-medium text-[var(--text-secondary)]" style={{ gridColumn: index + 1, gridRow: 1 }}>{branch}</div>)}
+            {item.actors.map((_, index) => <div key={`l${index}`} aria-hidden="true" className="mx-auto w-0.5 rounded bg-[var(--border-default)]" style={{ gridColumn: index + 1, gridRow: `2 / ${commits.length + 2}` }} />)}
+            {commits.map((commit, index) => <div key={`c${index}`} className={`z-[1] mx-auto max-w-full rounded-full border px-2.5 py-0.5 text-center ${TONE[commit.tone ?? "neutral"]} bg-[var(--background-primary,var(--fill-hover))]`} style={{ gridColumn: item.actors.indexOf(commit.branch) + 1, gridRow: index + 2 }}>
+              <span className="font-medium">{commit.label}</span>{commit.sub && <span className="ms-1 text-xs text-[var(--text-secondary)]">{commit.sub}</span>}</div>)}</div>
+        }
+        case "Commit":
+        case "Message": return null
+        case "Bar": return <div key={key} className="min-w-40 flex-1 text-sm">
+          <div className="flex justify-between gap-2"><span>{item.label}</span><span className="tabular-nums text-[var(--text-secondary)]">{item.value}{item.max === 100 ? "%" : ` / ${item.max}`}</span></div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--border-default)]"><div className={`h-full rounded-full ${BAR[item.tone ?? "accent"]}`} style={{ width: `${(item.value / item.max) * 100}%` }} /></div></div>
+        case "Text": return <div key={key} className={item.tone === "strong" ? "font-semibold" : item.tone === "muted" ? "text-[var(--text-secondary)]" : undefined}>{item.value}</div>
         case "Slider": {
           const value = Math.max(item.min, Math.min(item.max, edits[key] ?? item.value))
           sliders.set(item.id, value)
@@ -131,7 +179,9 @@ export function useVisual(callId: string, code: string, done: boolean) {
         case "Diff": return <Comparison key={key} item={item} mode={edits[key] ?? 0} select={select} />
         case "Trend": return <Trend key={key} item={item} index={Math.min(edits[key] ?? Infinity, item.values.length - 1)} select={select} />
       }
-    })}
+  }
+  return <div className="space-y-4 [overflow-wrap:anywhere] tabular-nums">
+    {program.items.map((item, i) => render(item, String(i), "column"))}
     {program.invalid && <div role="status" className="text-sm text-[var(--text-secondary)]">Some content could not be displayed.</div>}
   </div>
 }

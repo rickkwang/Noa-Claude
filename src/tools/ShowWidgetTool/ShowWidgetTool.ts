@@ -8,14 +8,18 @@ export const SHOW_WIDGET_TOOL_NAME = 'ShowWidget'
 
 const DESCRIPTION = `Show the user an inline visual (a chart, diagram, illustration or small interactive widget) that renders live in the chat while the code streams. Use it when a picture explains something better than prose or a table: numbers over time or across categories, an architecture or flow, a comparison, a process. Don't use it for plain text, for code the user should copy, or for files that belong in the project.
 
-Prefer native widget_code for adjustable quantities, short document comparisons and numeric trends. Write <UI> then up to 64 self-closing components in display order, then </UI>. Use unique IDs starting with a letter, quoted XML attributes, escape &, < and double quotes. Keep numbers and products within ±9007199254740991. No scripts, expressions or nesting. Use only the needed components from these examples:
+Prefer native widget_code: it styles itself, so write structure only. Use it for flows, sequences, before/after states, comparison tables, adjustable quantities, document changes and numeric trends. Write <UI>, then up to 128 components in display order, then </UI>. Row, Column, Card (optional title) and Grid (columns 2-6, filled row by row) contain other components, nest up to 4 deep and need closing tags; every other component is self-closing. Slider, Diff and Trend need unique IDs starting with a letter; other IDs are optional. Use quoted XML attributes and escape &, < and double quotes. Keep numbers and products within ±9007199254740991. No scripts, styles or expressions. Use only the needed components from these examples:
+<UI><Sequence actors="Client|Server"><Message from="Client" to="Server" label="ClientHello"/><Message from="Server" to="Client" label="ServerHello"/></Sequence></UI>
+Sequence draws a sequence diagram: actors separated by |, holding only self-closing Message elements with from, to and optional label; use it for protocols and request flows. Commits draws commit history in branch lanes: branches separated by |, holding only self-closing Commit elements (label, branch, optional sub and tone) listed oldest first; put two Commits in Cards for before/after history, e.g. <Commits branches="main|feature"><Commit label="A" branch="main"/><Commit label="B" branch="feature"/></Commits>. Node is a labeled box with optional sub text and tone (accent, success, warning, danger or muted). Arrow points right inside a Row and down elsewhere. Text takes tone strong or muted. Bar shows a labeled proportion: <Bar label="Speed" value="8" max="10" tone="success"/> (max defaults to 100, shown as a percent); for scores and comparisons, put several Bar components directly inside a Card or Column (there is no Bars container).
+<UI><Grid columns="3"><Text value=""/><Text value="Go" tone="strong"/><Text value="Rust" tone="strong"/><Text value="Speed"/><Text value="Fast"/><Text value="Fastest"/></Grid></UI>
+<UI><Row><Card title="Before"><Row><Node label="A"/><Arrow/><Node label="B"/></Row></Card><Card title="After"><Row><Node label="A"/><Arrow/><Node label="B2" tone="success"/></Row></Card></Row></UI>
 <UI><Slider id="n" label="Servings" min="1" max="12" value="3"/><Metric id="flour" label="Flour" from="n" value="75" unit="g"/></UI>
 Slider values are integers. Metric multiplies value by the earlier slider named in from, or shows value alone if from is omitted.
 <UI><Text id="intro" value="Launch date"/><Diff id="change" before="Tuesday" after="Thursday"/></UI>
 <UI><Trend id="sales" label="Sales" labels="Jan,Feb,Mar" values="3,7,5" unit="USD"/></UI>
 Trend takes 2-100 comma-separated numbers and optional matching labels. Limit native visuals to 32K characters and 8K per component.
 
-For other visuals, widget_code is an HTML fragment, or a single <svg>, placed in a sandboxed frame 550px wide (narrower in split view) inside a bordered card; its height follows the content.
+Use HTML only for what native components cannot show: formulas, free-form drawings, charts other than a trend, or library-driven visuals. Then widget_code is an HTML fragment, or a single <svg>, placed in a sandboxed frame 550px wide (narrower in split view) inside a bordered card; its height follows the content.
 - Visual only: write all explanation, headings and summaries as normal text outside the call. No titles or paragraphs inside the visual.
 - Write markup first and <script> elements last: the fragment renders progressively as it streams, and scripts run only once the call is complete. Draw static content as markup, not from a script. Prefer inline style="..." over <style>, and keep any <style> short.
 - No <html>, <head> or <body>, no wrapper with a background, no outer border or padding: the card provides them. Leave the background transparent.
@@ -84,11 +88,12 @@ export const ShowWidgetTool = buildTool({
     return input.title ?? ''
   },
   async validateInput({ widget_code }) {
-    if (isNativeVisual(widget_code) && compileVisual(widget_code, true).invalid) {
+    const compiled = isNativeVisual(widget_code) ? compileVisual(widget_code, true) : undefined
+    if (compiled?.invalid) {
       return {
         result: false,
         errorCode: 1,
-        message: 'Invalid native visual. Retry with <UI> containing only self-closing Slider, Metric, Text, Diff or Trend components. Check unique ids, XML escaping, numeric limits and references to earlier sliders. If the data cannot be represented exactly, answer in text.',
+        message: 'Invalid native visual. Retry with <UI> containing only Row, Column, Card, Grid, Sequence and Commits containers with closing tags, and self-closing Node, Arrow, Message, Commit, Bar, Text, Slider, Metric, Diff or Trend components. Check required and unique ids, XML escaping, nesting depth, numeric limits and references to earlier sliders. If the data cannot be represented exactly, answer in text.' + (compiled.problem ? ` First rejected tag: ${compiled.problem}` : ''),
       }
     }
     return { result: true }
