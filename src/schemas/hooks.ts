@@ -33,6 +33,12 @@ function buildHookSchemas() {
   const BashCommandHookSchema = z.object({
     type: z.literal('command').describe('Shell command hook type'),
     command: z.string().describe('Shell command to execute'),
+    args: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Argument list for exec form. When present, `command` is the executable (resolved on PATH) and runs without a shell; ${VAR} references to the hook environment are expanded in `command` and `args`.',
+      ),
     if: IfConditionSchema(),
     shell: z
       .enum(SHELL_TYPES)

@@ -51,6 +51,19 @@ async function check(name: string, run: () => Promise<object>) {
   finally { await registry.finalizePendingAsyncHooks() }
 }
 
+await check('exec form passes args without a shell', async () => {
+  const out = join(artifacts, 'exec-form.txt')
+  const hostile = 'a b;$(touch injected)'
+  configure({ type: 'command', command: 'sh', args: ['-c', 'printf "%s|%s" "$0" "$1" > "$2"', '${CLAUDE_PROJECT_DIR}', hostile, out] })
+  await dispatch()
+  await waitFor(() => existsSync(out))
+  assert.equal(readFileSync(out, 'utf8'), `${artifacts}|${hostile}`, 'args were re-parsed or ${VAR} was not expanded')
+  assert.equal(existsSync(join(artifacts, 'injected')), false, 'an argument was executed by a shell')
+  configure({ type: 'command', command: 'noa-missing-exec-form-binary', args: [] })
+  await dispatch()
+  return { out: readFileSync(out, 'utf8'), missingExecutable: 'non-fatal' }
+})
+
 await check('async deadline', async () => {
   const pidFile = join(artifacts, 'deadline.pid')
   configure({ type: 'command', command: `echo $$ > ${quote(pidFile)}; sleep 2`, timeout: 0.1, async: true })

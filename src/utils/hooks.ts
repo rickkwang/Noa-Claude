@@ -849,6 +849,15 @@ async function execCommandHook(
   // entered value containing the literal text ${CLAUDE_PLUGIN_ROOT} is treated
   // as opaque — not re-interpreted as a template.
   let command = hook.command
+  // Exec form: `command` is the executable and `args` its argv; no shell.
+  const execArgs = hook.args
+  let args = execArgs ? [...execArgs] : undefined
+  if (execArgs && isPowerShell) {
+    throw new Error(
+      `Hook "${hook.command}" sets both args and shell: 'powershell'. ` +
+        `Put the program in "command" and its arguments in "args", or use a PowerShell command string without "args".`,
+    )
+  }
   let pluginOpts: ReturnType<typeof loadPluginOptions> | undefined
   if (pluginRoot) {
     // Plugin directory gone (orphan GC race, concurrent session deleted it):
@@ -871,24 +880,25 @@ async function execCommandHook(
     // form .replace() so paths containing $ aren't mangled by $-pattern
     // interpretation (rare but possible: \\server\c$\plugin).
     const rootPath = toHookPath(pluginRoot)
-    command = command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, () => rootPath)
-    if (pluginId) {
-      const dataPath = toHookPath(getPluginDataDir(pluginId))
-      command = command.replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, () => dataPath)
-    }
-    if (pluginId) {
-      pluginOpts = loadPluginOptions(pluginId)
+    const dataPath = pluginId ? toHookPath(getPluginDataDir(pluginId)) : undefined
+    if (pluginId) pluginOpts = loadPluginOptions(pluginId)
+    const substitute = (value: string) => {
+      let next = value.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, () => rootPath)
+      if (dataPath) next = next.replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, () => dataPath)
       // Throws if a referenced key is missing — that means the hook uses a key
       // that's either not declared in manifest.userConfig or not yet configured.
       // Caught upstream like any other hook exec failure.
-      command = substituteUserConfigVariables(command, pluginOpts)
+      if (pluginOpts) next = substituteUserConfigVariables(next, pluginOpts)
+      return next
     }
+    command = substitute(command)
+    if (args) args = args.map(substitute)
   }
 
   // On Windows (bash only), auto-prepend `bash` for .sh scripts so they
   // execute instead of opening in the default file handler. PowerShell
   // runs .ps1 files natively — no prepend needed.
-  if (isWindows && !isPowerShell && command.trim().match(/\.sh(\s|$|")/)) {
+  if (!args && isWindows && !isPowerShell && command.trim().match(/\.sh(\s|$|")/)) {
     if (!command.trim().startsWith('bash ')) {
       command = `bash ${command}`
     }
@@ -899,7 +909,7 @@ async function execCommandHook(
   // PowerShell — see design §8.1. For now PS hooks ignore the prefix;
   // a CLAUDE_CODE_PS_SHELL_PREFIX (or shell-aware prefix) is a follow-up.
   const finalCommand =
-    !isPowerShell && process.env.CLAUDE_CODE_SHELL_PREFIX
+    !args && !isPowerShell && process.env.CLAUDE_CODE_SHELL_PREFIX
       ? formatShellPrefixCommand(process.env.CLAUDE_CODE_SHELL_PREFIX, command)
       : command
 
@@ -984,7 +994,19 @@ async function execCommandHook(
   // startup, which will exit first. Relaxing that is phase 1 of the
   // design's implementation order (separate PR).
   let child: ChildProcessWithoutNullStreams
-  if (shellType === 'powershell') {
+  if (args) {
+    // Expand ${NAME} from the hook environment; unknown names stay literal.
+    const expand = (value: string) =>
+      value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        envVars[name] ?? match,
+      )
+    child = spawn(expand(finalCommand), args.map(expand), {
+      env: envVars,
+      cwd: safeCwd,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    }) as ChildProcessWithoutNullStreams
+  } else if (shellType === 'powershell') {
     const pwshPath = await getCachedPowerShellPath()
     if (!pwshPath) {
       throw new Error(
@@ -1845,7 +1867,7 @@ export async function getMatchingHooks(
           .map(m => [
             hookDedupKey(
               m,
-              `${m.hook.shell ?? DEFAULT_HOOK_SHELL}\0${m.hook.command}\0${getIfCondition(m.hook)}`,
+              `${m.hook.shell ?? DEFAULT_HOOK_SHELL}\0${m.hook.command}\0${JSON.stringify(m.hook.args ?? null)}\0${getIfCondition(m.hook)}`,
             ),
             m,
           ]),
