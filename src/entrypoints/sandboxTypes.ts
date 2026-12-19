@@ -115,6 +115,13 @@ export const SandboxNetworkConfigSchema = lazySchema(() =>
     .object({
       allowedDomains: z.array(z.string()).optional(),
       deniedDomains: z.array(z.string()).optional(),
+      strictAllowlist: z
+        .boolean()
+        .optional()
+        .describe(
+          'When true in user, --settings or managed settings, allowedDomains and WebFetch(domain:...) allow rules from project and local settings are ignored, ' +
+            'and requests to hosts outside the allowlist are refused without a prompt or classifier review. A project or local file cannot set it.',
+        ),
       allowManagedDomainsOnly: z
         .boolean()
         .optional()

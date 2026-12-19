@@ -228,6 +228,24 @@ export function shouldAllowManagedSandboxDomainsOnly(): boolean {
   )
 }
 
+const STRICT_ALLOWLIST_SOURCES = [
+  'userSettings',
+  'flagSettings',
+  'policySettings',
+] as const
+
+/**
+ * sandbox.network.strictAllowlist from a source a repository cannot write.
+ * Under it, the configured allowlist is the whole allowlist: project and local
+ * settings cannot add hosts and no host is granted on a prompt.
+ */
+export function isStrictSandboxAllowlist(): boolean {
+  return STRICT_ALLOWLIST_SOURCES.some(
+    source =>
+      getSettingsForSource(source)?.sandbox?.network?.strictAllowlist === true,
+  )
+}
+
 function shouldAllowManagedReadPathsOnly(): boolean {
   return (
     getSettingsForSource('policySettings')?.sandbox?.filesystem
@@ -264,6 +282,23 @@ export function convertToSandboxRuntimeConfig(
         rule.ruleContent?.startsWith('domain:')
       ) {
         allowedDomains.push(rule.ruleContent.substring('domain:'.length))
+      }
+    }
+  } else if (isStrictSandboxAllowlist()) {
+    for (const source of STRICT_ALLOWLIST_SOURCES) {
+      const sourceSettings = getSettingsForSource(source)
+      for (const domain of sourceSettings?.sandbox?.network?.allowedDomains ||
+        []) {
+        allowedDomains.push(domain)
+      }
+      for (const ruleString of sourceSettings?.permissions?.allow || []) {
+        const rule = permissionRuleValueFromString(ruleString)
+        if (
+          rule.toolName === WEB_FETCH_TOOL_NAME &&
+          rule.ruleContent?.startsWith('domain:')
+        ) {
+          allowedDomains.push(rule.ruleContent.substring('domain:'.length))
+        }
       }
     }
   } else {
@@ -1056,6 +1091,12 @@ async function initialize(
         if (shouldAllowManagedSandboxDomainsOnly()) {
           logForDebugging(
             `[sandbox] Blocked network request to ${host ?? 'unknown'} (allowManagedDomainsOnly)`,
+          )
+          return false
+        }
+        if (isStrictSandboxAllowlist()) {
+          logForDebugging(
+            `[sandbox] Blocked network request to ${host ?? 'unknown'} (strictAllowlist)`,
           )
           return false
         }
