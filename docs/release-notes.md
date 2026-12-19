@@ -10,6 +10,7 @@
 - Safety: sandboxed Bash commands now ask before removing the workspace instead of bypassing the dangerous-removal check.
 - Reviews: `/code-review` without a target now reviews only uncommitted changes (`git diff HEAD`); commits, including unpushed ones, are reviewed by naming a branch or PR.
 - Reviews: every `/code-review` recipe now looks for bugs and CLAUDE.md violations only; the reuse, simplification, efficiency and altitude passes belong to `/simplify`. User-level CLAUDE.md rules come from context and are never searched for.
+- Skills: the model's skill listing now puts user and project skills first, sorted by name within each skills directory, ahead of bundled skills, and `/code-review` carries a fuller description of its scope, flags and `/simplify` for cleanups.
 
 ### Desktop app (gui-macos13-v1.33.0)
 

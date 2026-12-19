@@ -925,14 +925,15 @@ export function registerCodeReviewSkill(): void {
   registerBundledSkill({
     name: 'code-review',
     aliases: ['review'],
-    description: 'Review uncommitted changes or a PR for bugs',
+    // An over-budget skill listing cuts every entry to 250 characters, so the scope and levels come first and the flags after.
+    description:
+      'Review the uncommitted changes, or a PR number/branch/path target, for correctness bugs (plus, from medium up on most models, broken CLAUDE.md rules; for cleanups, see /simplify) at the effort level given first, before any target (low|medium|high|xhigh|max: from few high-confidence findings to many, some uncertain); with no level given, it reuses the level you typed last. Pass --comment to post findings as inline PR comments, or --fix to apply them to the working tree after the review. Pass --max-findings <n> to report up to n findings, or --max-findings all for every finding. The choice stays until you pass --max-findings default.',
     argumentHint:
       '[low|medium|high|xhigh|max] [--fix] [--comment] [--max-findings <n|all|default>] [pr# | branch | path]',
     context: 'fork',
     formatForegroundForkResult: formatReviewResult,
-    // An over-budget skill listing falls back to 250 characters per entry, so the argument format stays terse.
     whenToUse:
-      'args: optional level first (low|medium|high|xhigh|max), then --fix, --comment, --max-findings <n|all>, and a PR number, branch or path; no prose. Use max only when explicitly asked.',
+      'Use the max level only when the user, or instructions such as CLAUDE.md or a skill, explicitly ask for it, never on your own judgment: it is the costliest level and starts many reviewer subagents.',
     // Only levels and limits the user typed interactively are remembered; model-started and --print reviews leave them alone.
     onUserTypedArgs: (raw: string) => persistArgs(parseCodeReviewArgs(raw)),
     // The forked reviewer runs at the level the user typed (or typed last time), mapped per model.

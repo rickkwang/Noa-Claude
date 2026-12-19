@@ -444,8 +444,14 @@ async function loadSkillsFromSkillsDir(
     return []
   }
 
+  // Directory order is filesystem-dependent; list skills by name so the model's
+  // skill listing is stable across machines.
+  const sortedEntries = [...entries].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  )
+
   const results = await Promise.all(
-    entries.map(async (entry): Promise<SkillWithPath | null> => {
+    sortedEntries.map(async (entry): Promise<SkillWithPath | null> => {
       try {
         // Only support directory format: skill-name/SKILL.md
         if (!entry.isDirectory() && !entry.isSymbolicLink()) {

@@ -457,7 +457,7 @@ export function getMcpSkillCommands(
 export const getSkillToolCommands = memoize(
   async (cwd: string): Promise<Command[]> => {
     const allCommands = await getCommands(cwd)
-    return allCommands.filter(
+    const listed = allCommands.filter(
       cmd =>
         cmd.type === 'prompt' &&
         !cmd.disableModelInvocation &&
@@ -471,6 +471,13 @@ export const getSkillToolCommands = memoize(
           cmd.hasUserSpecifiedDescription ||
           cmd.whenToUse),
     )
+    // List user and project skills first so a task they cover is not shadowed by a
+    // bundled skill with similar keywords. Only the listing order changes: name
+    // lookup still scans getCommands() order, so a skill dir entry cannot replace
+    // a bundled command of the same name.
+    const fromSkillDirs = (cmd: Command) =>
+      cmd.loadedFrom === 'skills' || cmd.loadedFrom === 'commands_DEPRECATED'
+    return [...listed.filter(fromSkillDirs), ...listed.filter(cmd => !fromSkillDirs(cmd))]
   },
 )
 
