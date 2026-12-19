@@ -417,20 +417,10 @@ export function findOverlyBroadBashPermissions(
   return overlyBroad
 }
 
-/**
- * Type guard to check if a PermissionRuleSource is a valid PermissionUpdateDestination.
- * Sources like 'flagSettings', 'policySettings', and 'command' are not valid destinations.
- */
-function isPermissionUpdateDestination(
-  source: PermissionRuleSource,
-): source is PermissionUpdateDestination {
-  return [
-    'userSettings',
-    'projectSettings',
-    'localSettings',
-    'session',
-    'cliArg',
-  ].includes(source)
+// A slash command's allowed tools are reset every turn, so stashing them would
+// let leaving auto mode restore rules of a command that has already finished.
+function isStrippableSource(source: PermissionRuleSource): boolean {
+  return source !== 'command'
 }
 
 /**
@@ -441,16 +431,15 @@ export function removeDangerousPermissions(
   context: ToolPermissionContext,
   dangerousPermissions: DangerousPermissionInfo[],
 ): ToolPermissionContext {
-  // Group dangerous rules by their source (destination for updates)
+  // Group dangerous rules by their source. The update below changes only the
+  // in-memory context, so rules from --settings and managed policy are removed
+  // too; skipping them let those rules bypass the classifier.
   const rulesBySource = new Map<
-    PermissionUpdateDestination,
+    PermissionRuleSource,
     PermissionRuleValue[]
   >()
   for (const perm of dangerousPermissions) {
-    // Skip sources that can't be persisted (flagSettings, policySettings, command)
-    if (!isPermissionUpdateDestination(perm.source)) {
-      continue
-    }
+    if (!isStrippableSource(perm.source)) continue
     const destination = perm.source
     const existing = rulesBySource.get(destination) || []
     existing.push(perm.ruleValue)
@@ -463,7 +452,7 @@ export function removeDangerousPermissions(
       type: 'removeRules' as const,
       rules,
       behavior: 'allow' as const,
-      destination,
+      destination: destination as PermissionUpdateDestination,
     })
   }
 
@@ -506,10 +495,10 @@ export function stripDangerousPermissionsForAutoMode(
       `Ignoring dangerous permission ${permission.ruleDisplay} from ${permission.sourceDisplay} (bypasses classifier)`,
     )
   }
-  // Mirror removeDangerousPermissions' source filter so stash == what was actually removed.
+  // Stash what was removed, by source, so leaving auto mode restores it.
   const stripped: ToolPermissionRulesBySource = {}
   for (const perm of dangerousPermissions) {
-    if (!isPermissionUpdateDestination(perm.source)) continue
+    if (!isStrippableSource(perm.source)) continue
     ;(stripped[perm.source] ??= []).push(
       permissionRuleValueToString(perm.ruleValue),
     )

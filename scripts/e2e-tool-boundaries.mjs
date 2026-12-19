@@ -45,6 +45,8 @@ const cases = [
   { name: 'bash-allow-rule-skips-classifier', tool: 'Bash', auto: 'blocked', bash: { command: 'git checkout -- .', allowRule: true, expect: 'ran' } },
   { name: 'bash-classify-all-blocked', tool: 'Bash', auto: 'blocked', bash: { command: 'git checkout -- .', allowRule: true, classifyAll: true, expect: 'classifier-blocked' } },
   { name: 'bash-classify-all-allowed', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout -- .', allowRule: true, classifyAll: true, expect: 'ran' } },
+  { name: 'bash-classify-all-flag-rule', tool: 'Bash', auto: 'blocked', bash: { command: 'git checkout -- .', flagAllowRule: 'Bash(git checkout:*)', classifyAll: true, expect: 'classifier-blocked' } },
+  { name: 'bash-flag-interpreter-rule-stripped', tool: 'Bash', auto: 'blocked', bash: { command: "sh -c 'git checkout -- .'", flagAllowRule: 'Bash(sh:*)', expect: 'classifier-blocked' } },
   { name: 'bash-interpreter-rule-stripped', tool: 'Bash', auto: 'blocked', bash: { command: "sh -c 'git checkout -- .'", allowRule: 'Bash(sh:*)', expect: 'classifier-blocked' } },
   { name: 'bash-deny-rule', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout -- .', denyRules: true, expect: 'rule-denied' } },
   { name: 'bash-deny-rule-checkout-dot', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout .', denyRules: true, expect: 'rule-denied' } },
@@ -163,6 +165,8 @@ async function run(scenario) {
       ] } }));
     }
     command[command.indexOf('--setting-sources') + 1] = 'user,project';
+    // --settings rules come from flagSettings, which the persisted-source strip used to skip.
+    if (scenario.bash.flagAllowRule) command.push('--settings', JSON.stringify({ permissions: { allow: [scenario.bash.flagAllowRule] } }));
   }
   if (!scenario.auto) command.push('--allowedTools', scenario.tool === 'NotebookEdit' ? 'Read,NotebookEdit' : scenario.tool);
   // Write and Edit share the Edit filesystem permission rules.
