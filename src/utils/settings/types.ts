@@ -1230,6 +1230,12 @@ export const SettingsSchema = lazySchema(() =>
                   .describe(
                     'Model override for the auto mode safety classifier (e.g. a fast, reliable model alias or full model name)',
                   ),
+                classifyAllShell: z
+                  .boolean()
+                  .optional()
+                  .describe(
+                    'When true, every Bash/PowerShell allow rule is suspended while auto mode is active so all shell commands are routed through the classifier (higher safety, more classifier calls). Default: false.',
+                  ),
               })
               .optional()
               .describe('Auto mode classifier prompt customization'),

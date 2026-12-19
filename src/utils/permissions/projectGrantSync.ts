@@ -1,3 +1,4 @@
+import { feature } from 'bun:bundle'
 import { resolve } from 'path'
 import { getOriginalCwd } from '../../bootstrap/state.js'
 import type { ToolPermissionContext } from '../../Tool.js'
@@ -6,6 +7,7 @@ import { expandPath } from '../path.js'
 import { parseSettingsFile } from '../settings/settings.js'
 import { resetSettingsCache } from '../settings/settingsCache.js'
 import { loadAllPermissionRulesFromDisk } from './permissionsLoader.js'
+import { stripDangerousPermissionsForAutoMode } from './permissionSetup.js'
 import { syncPermissionRulesFromDisk } from './permissions.js'
 import {
   isProjectGrantSourceGated,
@@ -46,9 +48,17 @@ export function syncProjectGrants(
       directories.set(absolute, { path: absolute, source } as AdditionalWorkingDirectory)
     }
   }
-  const synced = syncPermissionRulesFromDisk(
+  let synced = syncPermissionRulesFromDisk(
     context,
     loadAllPermissionRulesFromDisk(),
   )
+  // The sync re-adds allow rules that auto mode stripped at startup; strip
+  // them again so they cannot bypass the classifier.
+  if (
+    feature('AUTO_MODE') &&
+    (synced.mode === 'auto' || synced.strippedDangerousRules)
+  ) {
+    synced = stripDangerousPermissionsForAutoMode(synced)
+  }
   return { ...synced, additionalWorkingDirectories: directories }
 }

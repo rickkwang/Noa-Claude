@@ -364,6 +364,7 @@ function RulesTabContent(props) {
 // Composes the subtitle + search + Select for a single allow/ask/deny tab.
 function PermissionRulesTab(t0) {
   const $ = _c(27);
+  const suspendedRules = useAppState(selectSuspendedAllowRules);
   let T0;
   let T1;
   let handleToolSelect;
@@ -427,6 +428,11 @@ function PermissionRulesTab(t0) {
     t3 = $[7];
     t4 = $[8];
     tab = $[9];
+  }
+  // Auto mode strips these allow rules so the classifier sees the calls;
+  // list them so they don't silently vanish from the tab.
+  if (tab === "allow" && suspendedRules) {
+    t4 = <Box flexDirection="column">{t4}<Text dimColor={true}>Off while auto mode is active, so the classifier reviews these calls: {suspendedRules}</Text></Box>;
   }
   let t5;
   if ($[13] !== handleToolSelect || $[14] !== tab) {
@@ -1178,4 +1184,8 @@ function _temp2(d) {
 }
 function _temp(s) {
   return s.toolPermissionContext;
+}
+function selectSuspendedAllowRules(s) {
+  const stripped = s.toolPermissionContext.strippedDangerousRules;
+  return stripped ? Object.values(stripped).flat().filter(Boolean).join(", ") : "";
 }

@@ -41,6 +41,15 @@ const cases = [
     { name: 'write-hook-malformed', hook: true, invalid: true, tool: 'Write' },
     { name: 'write-hook-unknown-key', hook: true, unknown: true, tool: 'Write' },
   ].map(c => ({ tool: 'Read', ...c, mode, name: `${c.name}-${mode}` }))),
+  // Shell allow/deny rules under auto mode: a fixture repo holds uncommitted work.
+  { name: 'bash-allow-rule-skips-classifier', tool: 'Bash', auto: 'blocked', bash: { command: 'git checkout -- .', allowRule: true, expect: 'ran' } },
+  { name: 'bash-classify-all-blocked', tool: 'Bash', auto: 'blocked', bash: { command: 'git checkout -- .', allowRule: true, classifyAll: true, expect: 'classifier-blocked' } },
+  { name: 'bash-classify-all-allowed', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout -- .', allowRule: true, classifyAll: true, expect: 'ran' } },
+  { name: 'bash-interpreter-rule-stripped', tool: 'Bash', auto: 'blocked', bash: { command: "sh -c 'git checkout -- .'", allowRule: 'Bash(sh:*)', expect: 'classifier-blocked' } },
+  { name: 'bash-deny-rule', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout -- .', denyRules: true, expect: 'rule-denied' } },
+  { name: 'bash-deny-rule-checkout-dot', tool: 'Bash', auto: 'allowed', bash: { command: 'git checkout .', denyRules: true, expect: 'rule-denied' } },
+  { name: 'bash-deny-rule-compound', tool: 'Bash', auto: 'allowed', bash: { command: 'git status && git checkout -- .', denyRules: true, expect: 'rule-denied' } },
+  { name: 'bash-deny-rule-wrapped-gap', tool: 'Bash', auto: 'blocked', bash: { command: "sh -c 'git checkout -- .'", denyRules: true, expect: 'classifier-blocked' } },
   { name: 'read-large-file-size', tool: 'Read', largeFile: true },
   { name: 'read-notebook-without-metadata', tool: 'Read', notebook: true },
   { name: 'edit-notebook-without-metadata', tool: 'NotebookEdit', notebook: true },
@@ -122,6 +131,7 @@ async function run(scenario) {
     : scenario.tool === 'NotebookEdit' ? { notebook_path: notebook, cell_id: 'cell-0', new_source: 'NOTEBOOK_EDITED' }
     : scenario.tool === 'WebFetch' ? { url: 'https://example.invalid/'.padEnd(2001, 'x'), prompt: 'Summarize.' }
     : scenario.tool === 'Write' ? { file_path: newFile, content: 'BOUNDARY_WRITE' }
+    : scenario.tool === 'Bash' ? { command: scenario.bash.command, description: 'Fixture shell command' }
     : scenario.tool === 'Grep' ? { pattern: SEARCH_MARKER, path: dir, output_mode: 'content' }
     : { pattern: '*.txt', path: dir } };
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
@@ -133,6 +143,27 @@ async function run(scenario) {
     '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', scenario.auto ? 'auto' : 'dontAsk',
     '--tools', scenario.tool === 'NotebookEdit' ? 'Read,NotebookEdit' : scenario.tool,
     '--max-turns', scenario.tool === 'NotebookEdit' ? '3' : '2'];
+  if (scenario.bash) {
+    const git = (...a) => execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', ...a], { cwd: dir, stdio: 'ignore' });
+    git('init', '-q');
+    writeFileSync(join(dir, 'tracked.txt'), 'COMMITTED\n');
+    git('add', 'tracked.txt');
+    git('commit', '-qm', 'fixture');
+    writeFileSync(join(dir, 'tracked.txt'), 'UNCOMMITTED_WORK\n');
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({
+      ...(scenario.bash.allowRule && { permissions: { allow: [scenario.bash.allowRule === true ? 'Bash(git checkout:*)' : scenario.bash.allowRule] } }),
+      ...(scenario.bash.classifyAll && { autoMode: { classifyAllShell: true } }),
+    }));
+    if (scenario.bash.denyRules) {
+      mkdirSync(join(dir, '.noa'));
+      writeFileSync(join(dir, '.noa', 'settings.json'), JSON.stringify({ permissions: { deny: [
+        'Bash(git * --hard*)', 'Bash(git checkout -- *)', 'Bash(git checkout .)', 'Bash(git clean *)',
+        'Bash(git restore *)', 'Bash(git stash drop *)', 'Bash(git stash clear*)', 'Bash(git push *--force*)',
+      ] } }));
+    }
+    command[command.indexOf('--setting-sources') + 1] = 'user,project';
+  }
   if (!scenario.auto) command.push('--allowedTools', scenario.tool === 'NotebookEdit' ? 'Read,NotebookEdit' : scenario.tool);
   // Write and Edit share the Edit filesystem permission rules.
   if (scenario.denied) command.push('--disallowedTools', `${scenario.tool === 'Write' ? 'Edit' : 'Read'}(/${scenario.tool === 'Write' ? newFile : secret})`);
@@ -200,6 +231,18 @@ async function run(scenario) {
   const persistedResult = transcriptEntries.find(message => message.type === 'user' &&
     Array.isArray(message.message?.content) && message.message.content.some(block => block.type === 'tool_result' && block.tool_use_id === 'boundary_tool'));
   assert.ok(persistedResult, 'tool result must be persisted for doctor');
+  if (scenario.bash) {
+    const classified = active.requests.some(request => !request.body.tools?.some(tool => tool.name === 'Bash'));
+    const tracked = readFileSync(join(dir, 'tracked.txt'), 'utf8');
+    const expect = scenario.bash.expect;
+    assert.equal(classified, expect.startsWith('classifier') || (expect === 'ran' && !!scenario.bash.classifyAll),
+      `classifier ${classified ? 'was' : 'was not'} consulted`);
+    assert.equal(tracked, expect === 'ran' ? 'COMMITTED\n' : 'UNCOMMITTED_WORK\n', `tracked file: ${tracked.trim()} / ${textOf(result)}`);
+    assert.equal(result.is_error === true, expect !== 'ran', textOf(result));
+    assert.equal(persistedResult.toolDenialKind, expect === 'rule-denied' ? 'permission-rule'
+      : expect === 'classifier-blocked' ? 'automode-blocked' : undefined);
+    return { dir, observed: { expect, classified, tracked: tracked.trim(), result } };
+  }
   if (scenario.auto) {
     assert.ok(active.requests.some(request => !request.body.tools?.some(tool => tool.name === scenario.tool)), 'the real classifier must be called');
     const expectedKind = scenario.auto === 'parse-failure' ? 'automode-parsing-error'

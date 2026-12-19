@@ -1075,6 +1075,26 @@ export function getAutoModeConfig():
 }
 
 /**
+ * Whether autoMode.classifyAllShell is set in a trusted settings source.
+ * Read from the same sources as getAutoModeConfig: a project file cannot
+ * change how the classifier is consulted.
+ */
+export function isAutoModeClassifyAllShellEnabled(): boolean {
+  if (!feature('AUTO_MODE')) return false
+  for (const source of [
+    'userSettings',
+    'localSettings',
+    'flagSettings',
+    'policySettings',
+  ] as const) {
+    const autoMode = (getSettingsForSource(source) as Record<string, any> | null)
+      ?.autoMode
+    if (autoMode?.classifyAllShell === true) return true
+  }
+  return false
+}
+
+/**
  * Check if any raw settings file contains a specific key, regardless of validation.
  * This is useful for detecting user intent even when settings validation fails.
  * For example, if a user set cleanupPeriodDays but has validation errors elsewhere,

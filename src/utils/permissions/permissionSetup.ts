@@ -27,6 +27,7 @@ import {
   getSettingsFilePathForSource,
   getSettingsForSource,
   getUseAutoModeDuringPlan,
+  isAutoModeClassifyAllShellEnabled,
   hasAutoModeOptIn,
   hasSkipDangerousModePermissionPrompt,
 } from '../settings/settings.js'
@@ -271,6 +272,14 @@ function isDangerousClassifierPermission(
   toolName: string,
   ruleContent: string | undefined,
 ): boolean {
+  // autoMode.classifyAllShell suspends every shell allow rule while auto mode
+  // is active, so each shell command reaches the classifier.
+  if (
+    (toolName === BASH_TOOL_NAME || toolName === POWERSHELL_TOOL_NAME) &&
+    isAutoModeClassifyAllShellEnabled()
+  ) {
+    return true
+  }
   return (
     isDangerousBashPermission(toolName, ruleContent) ||
     isDangerousPowerShellPermission(toolName, ruleContent) ||

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { feature } from 'bun:bundle'
 import type { AppState } from '../../state/AppState.js'
 import { clearCommandMemoizationCaches } from '../../commands.js'
 import { logForDebugging } from '../debug.js'
@@ -8,6 +9,7 @@ import {
   findOverlyBroadBashPermissions,
   isBypassPermissionsModeDisabled,
   removeDangerousPermissions,
+  stripDangerousPermissionsForAutoMode,
   transitionPlanAutoMode,
 } from '../permissions/permissionSetup.js'
 import { syncPermissionRulesFromDisk } from '../permissions/permissions.js'
@@ -50,7 +52,12 @@ export function applySettingsChange(
       updatedRules,
     )
 
-    // Ant-only: re-strip overly broad Bash allow rules after settings sync
+    // The sync re-adds allow rules that auto mode stripped (dangerous
+    // interpreter rules, or every shell rule under autoMode.classifyAllShell).
+    // Re-strip so a settings edit mid-session cannot bypass the classifier.
+    if (feature('AUTO_MODE') && newContext.mode === 'auto') {
+      newContext = stripDangerousPermissionsForAutoMode(newContext)
+    }
 
     if (
       newContext.isBypassPermissionsModeAvailable &&
