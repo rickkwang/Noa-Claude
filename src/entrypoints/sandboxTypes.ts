@@ -8,6 +8,105 @@
 import { z } from 'zod/v4'
 import { lazySchema } from '../utils/lazySchema.js'
 
+const SandboxCredentialModeSchema = z.enum(['deny', 'mask'])
+const SandboxExtractNoMatchSchema = z.enum(['warn', 'deny', 'error'])
+const SandboxSigv4PolicySchema = z.enum(['deny', 'passthrough'])
+const SandboxEnvVarNameSchema = z
+  .string()
+  .regex(
+    /^[A-Za-z_][A-Za-z0-9_]*$/,
+    'Environment variable name must start with a letter or underscore and contain only letters, digits, and underscores',
+  )
+
+/**
+ * TLS-termination configuration schema for sandbox network proxy.
+ */
+export const SandboxTlsTerminateConfigSchema = lazySchema(() =>
+  z
+    .object({
+      caCertPath: z.string().min(1).optional(),
+      caKeyPath: z.string().min(1).optional(),
+      excludeDomains: z.array(z.string()).optional(),
+      extraCaCertPaths: z.array(z.string().min(1)).optional(),
+      maxTunnels: z.number().int().min(1).max(65536).optional(),
+      handshakeTimeoutMs: z.number().int().min(100).max(600000).optional(),
+    })
+    .refine(o => !o.caCertPath === !o.caKeyPath, {
+      message: 'caCertPath and caKeyPath must be provided together',
+    }),
+)
+
+/**
+ * Credential handling configuration schema for sandbox.
+ */
+export const SandboxCredentialsConfigSchema = lazySchema(() =>
+  z
+    .object({
+      preset: z
+        .enum(['standard', 'none'])
+        .optional()
+        .describe(
+          'Optional credential deny preset. "standard" adds common local credential paths (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, ~/.npmrc, etc.) with mode "deny". Default: "none".',
+        ),
+      files: z
+        .array(
+          z
+            .object({
+              path: z.string().min(1),
+              mode: SandboxCredentialModeSchema,
+              extract: z.string().min(1).optional(),
+              onExtractNoMatch: SandboxExtractNoMatchSchema.optional(),
+              decode: z.enum(['jwt']).optional(),
+              maskClaims: z.array(z.string().min(1)).min(1).optional(),
+              maskDuplicates: z.boolean().optional(),
+              injectHosts: z.array(z.string()).optional(),
+            })
+            .refine(o => !o.maskClaims || o.decode !== undefined, {
+              message: 'maskClaims requires decode to be set',
+            }),
+        )
+        .optional(),
+      envVars: z
+        .array(
+          z
+            .object({
+              name: SandboxEnvVarNameSchema,
+              mode: SandboxCredentialModeSchema,
+              extract: z.string().min(1).optional(),
+              onExtractNoMatch: SandboxExtractNoMatchSchema.optional(),
+              decode: z.enum(['jwt']).optional(),
+              maskClaims: z.array(z.string().min(1)).min(1).optional(),
+              injectHosts: z.array(z.string()).optional(),
+            })
+            .refine(o => !o.maskClaims || o.decode !== undefined, {
+              message: 'maskClaims requires decode to be set',
+            }),
+        )
+        .optional(),
+      allowPlaintextInject: z.boolean().optional(),
+      awsPairs: z
+        .array(
+          z
+            .object({
+              accessKeyIdVar: SandboxEnvVarNameSchema,
+              secretAccessKeyVar: SandboxEnvVarNameSchema,
+              sessionTokenVar: SandboxEnvVarNameSchema.optional(),
+            })
+            .strict(),
+        )
+        .optional(),
+      sigv4: z
+        .object({
+          streaming: SandboxSigv4PolicySchema.optional(),
+          presigned: SandboxSigv4PolicySchema.optional(),
+          sigv4a: SandboxSigv4PolicySchema.optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+)
+
 /**
  * Network configuration schema for sandbox.
  */
@@ -50,6 +149,7 @@ export const SandboxNetworkConfigSchema = lazySchema(() =>
         ),
       httpProxyPort: z.number().optional(),
       socksProxyPort: z.number().optional(),
+      tlsTerminate: SandboxTlsTerminateConfigSchema().optional(),
     })
     .optional(),
 )
@@ -145,6 +245,7 @@ export const SandboxSettingsSchema = lazySchema(() =>
         ),
       network: SandboxNetworkConfigSchema(),
       filesystem: SandboxFilesystemConfigSchema(),
+      credentials: SandboxCredentialsConfigSchema().optional(),
       ignoreViolations: z.record(z.string(), z.array(z.string())).optional(),
       enableWeakerNestedSandbox: z.boolean().optional(),
       enableWeakerNetworkIsolation: z
@@ -184,4 +285,10 @@ export type SandboxFilesystemConfig = NonNullable<
 >
 export type SandboxIgnoreViolations = NonNullable<
   SandboxSettings['ignoreViolations']
+>
+export type SandboxTlsTerminateConfig = z.infer<
+  ReturnType<typeof SandboxTlsTerminateConfigSchema>
+>
+export type SandboxCredentialsConfig = z.infer<
+  ReturnType<typeof SandboxCredentialsConfigSchema>
 >

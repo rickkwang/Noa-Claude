@@ -52,6 +52,10 @@ process.env.HOME = home
 process.env.CLAUDE_CONFIG_DIR = config
 process.env.CLAUDE_CODE_SHELL = '/bin/zsh'
 process.env.SHELL = '/bin/zsh'
+const denyFixture = ['deny', 'fixture', 'value'].join('-')
+const maskFixture = ['mask', 'fixture', 'value'].join('-')
+process.env.SANDBOX_E2E_DENY_VAR = denyFixture
+process.env.SANDBOX_E2E_MASK_VAR = maskFixture
 writeFileSync(
   join(config, 'settings.json'),
   JSON.stringify({
@@ -65,6 +69,12 @@ writeFileSync(
         allowMachLookup: ['com.example.probe'],
       },
       filesystem: readPolicy,
+      credentials: {
+        envVars: [
+          { name: 'SANDBOX_E2E_DENY_VAR', mode: 'deny' },
+          { name: 'SANDBOX_E2E_MASK_VAR', mode: 'mask' },
+        ],
+      },
     },
   }),
 )
@@ -188,6 +198,55 @@ try {
         allowAppleEvents: true,
         deniesFollowPtyAllow: true,
       })
+
+      const credEnvResult = await runSandboxed(
+        'printf "%s|%s" "${SANDBOX_E2E_DENY_VAR:-UNSET}" "${SANDBOX_E2E_MASK_VAR:-UNSET}"',
+      )
+      assert.equal(credEnvResult.code, 0)
+      const credEnvLine = credEnvResult.stdout.trim().split('\n').at(-1) ?? ''
+      const [seenDeny, seenMask] = credEnvLine.split('|')
+      assert.equal(seenDeny, 'UNSET')
+      assert.notEqual(seenMask, 'UNSET')
+      assert.notEqual(seenMask, maskFixture)
+
+      const { convertToSandboxRuntimeConfig, SandboxRuntimeConfigSchema } =
+        await import('../src/utils/sandbox/sandbox-adapter.js')
+      const tlsConverted = convertToSandboxRuntimeConfig({
+        sandbox: {
+          network: {
+            allowedDomains: ['example.com'],
+            tlsTerminate: {
+              caCertPath: join(artifacts, 'ca.pem'),
+              caKeyPath: join(artifacts, 'ca.key'),
+              excludeDomains: ['pinned.example'],
+            },
+          },
+          credentials: {
+            preset: 'standard',
+          },
+        },
+      })
+      assert.deepEqual(
+        (tlsConverted.network as { tlsTerminate?: unknown }).tlsTerminate,
+        {
+          caCertPath: join(artifacts, 'ca.pem'),
+          caKeyPath: join(artifacts, 'ca.key'),
+          excludeDomains: ['pinned.example'],
+        },
+      )
+      const presetParsed = (
+        SandboxRuntimeConfigSchema as { safeParse: (v: unknown) => { success: boolean } }
+      ).safeParse(tlsConverted)
+      assert.equal(presetParsed.success, true)
+      const presetCreds = (tlsConverted.credentials ?? {}) as Record<string, unknown>
+      const presetFiles = (
+        presetCreds.files as Array<{ path: string; mode: string }> | undefined
+      ) ?? []
+      assert.equal(
+        presetFiles.some(f => f.path.endsWith('/.ssh') && f.mode === 'deny'),
+        true,
+      )
+      assert.equal('preset' in presetCreds, false)
 
       const { wrapCommandWithSandboxMacOS } = await import(
         '@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js'

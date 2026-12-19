@@ -60,6 +60,10 @@ import {
   updateSettingsForSource,
 } from '../settings/settings.js'
 import type { SettingsJson } from '../settings/types.js'
+import type {
+  SandboxCredentialsConfig,
+  SandboxTlsTerminateConfig,
+} from '../../entrypoints/sandboxTypes.js'
 import { collectAmbiguousDomainWarnings } from '../settings/validation.js'
 import type { ValidationError } from '../settings/validation.js'
 
@@ -298,6 +302,10 @@ export function convertToSandboxRuntimeConfig(
   const denyWrite: string[] = []
   const denyRead: string[] = []
   const allowRead: string[] = []
+  const credentialFiles: NonNullable<SandboxCredentialsConfig['files']> = []
+  const credentialEnvVars: NonNullable<SandboxCredentialsConfig['envVars']> = []
+  const credentialAwsPairs: NonNullable<SandboxCredentialsConfig['awsPairs']> = []
+  let resolvedTlsTerminate: SandboxTlsTerminateConfig | undefined
 
   // Always deny writes to settings.json files to prevent sandbox escape
   // This blocks settings in the original working directory (where Claude Code started)
@@ -433,6 +441,53 @@ export function convertToSandboxRuntimeConfig(
         }
       }
     }
+
+    const sourceTls = sourceSettings?.sandbox?.network?.tlsTerminate
+    if (sourceTls) {
+      resolvedTlsTerminate = {
+        ...resolvedTlsTerminate,
+        ...sourceTls,
+        ...(sourceTls.caCertPath && {
+          caCertPath: resolveSandboxFilesystemPath(
+            sourceTls.caCertPath,
+            source,
+          ),
+        }),
+        ...(sourceTls.caKeyPath && {
+          caKeyPath: resolveSandboxFilesystemPath(sourceTls.caKeyPath, source),
+        }),
+        ...(sourceTls.excludeDomains && {
+          excludeDomains: [
+            ...(resolvedTlsTerminate?.excludeDomains ?? []),
+            ...sourceTls.excludeDomains,
+          ],
+        }),
+        ...(sourceTls.extraCaCertPaths && {
+          extraCaCertPaths: [
+            ...(resolvedTlsTerminate?.extraCaCertPaths ?? []),
+            ...sourceTls.extraCaCertPaths.map(p =>
+              resolveSandboxFilesystemPath(p, source),
+            ),
+          ],
+        }),
+      }
+    }
+
+    const sourceCreds = sourceSettings?.sandbox?.credentials
+    if (sourceCreds) {
+      for (const file of sourceCreds.files || []) {
+        credentialFiles.push({
+          ...file,
+          path: resolveSandboxFilesystemPath(file.path, source),
+        })
+      }
+      for (const envVar of sourceCreds.envVars || []) {
+        credentialEnvVars.push(envVar)
+      }
+      for (const pair of sourceCreds.awsPairs || []) {
+        credentialAwsPairs.push(pair)
+      }
+    }
   }
   // Ripgrep config for sandbox. User settings take priority; otherwise pass our rg.
   // In embedded mode (argv0='rg' dispatch), sandbox-runtime spawns with argv0 set.
@@ -442,6 +497,55 @@ export function convertToSandboxRuntimeConfig(
     args: rgArgs,
     argv0,
   }
+
+  const mergedCredentials = settings.sandbox?.credentials
+  const presetCredentialFiles: NonNullable<SandboxCredentialsConfig['files']> =
+    mergedCredentials?.preset === 'standard'
+      ? STANDARD_CREDENTIAL_DENY_PATHS.map(p => ({
+          path: expandPath(p, cwd),
+          mode: 'deny' as const,
+        }))
+      : []
+  const explicitCredentialFiles =
+    credentialFiles.length > 0 ? credentialFiles : (mergedCredentials?.files ?? [])
+  const explicitFilePaths = new Set(explicitCredentialFiles.map(f => f.path))
+  const finalCredentialFiles = [
+    ...explicitCredentialFiles,
+    ...presetCredentialFiles.filter(f => !explicitFilePaths.has(f.path)),
+  ]
+  const finalCredentialEnvVars =
+    credentialEnvVars.length > 0
+      ? credentialEnvVars
+      : (mergedCredentials?.envVars ?? [])
+  const finalCredentialAwsPairs =
+    credentialAwsPairs.length > 0
+      ? credentialAwsPairs
+      : (mergedCredentials?.awsPairs ?? [])
+  const hasCredentials =
+    finalCredentialFiles.length > 0 ||
+    finalCredentialEnvVars.length > 0 ||
+    finalCredentialAwsPairs.length > 0 ||
+    mergedCredentials?.allowPlaintextInject !== undefined ||
+    mergedCredentials?.sigv4 !== undefined
+  const credentialsConfig: SandboxRuntimeConfig['credentials'] = hasCredentials
+    ? {
+        ...(finalCredentialFiles.length > 0 && { files: finalCredentialFiles }),
+        ...(finalCredentialEnvVars.length > 0 && {
+          envVars: finalCredentialEnvVars,
+        }),
+        ...(finalCredentialAwsPairs.length > 0 && {
+          awsPairs: finalCredentialAwsPairs,
+        }),
+        ...(mergedCredentials?.allowPlaintextInject !== undefined && {
+          allowPlaintextInject: mergedCredentials.allowPlaintextInject,
+        }),
+        ...(mergedCredentials?.sigv4 !== undefined && {
+          sigv4: mergedCredentials.sigv4,
+        }),
+      }
+    : undefined
+  const finalTlsTerminate =
+    resolvedTlsTerminate ?? settings.sandbox?.network?.tlsTerminate
 
   return {
     network: {
@@ -454,6 +558,9 @@ export function convertToSandboxRuntimeConfig(
       allowMachLookup: settings.sandbox?.network?.allowMachLookup,
       httpProxyPort: settings.sandbox?.network?.httpProxyPort,
       socksProxyPort: settings.sandbox?.network?.socksProxyPort,
+      ...(finalTlsTerminate !== undefined && {
+        tlsTerminate: finalTlsTerminate,
+      }),
     },
     filesystem: {
       denyRead,
@@ -463,6 +570,7 @@ export function convertToSandboxRuntimeConfig(
       allowGitConfig: settings.sandbox?.filesystem?.allowGitConfig,
       disabled: settings.sandbox?.filesystem?.disabled,
     },
+    ...(credentialsConfig !== undefined && { credentials: credentialsConfig }),
     ignoreViolations: settings.sandbox?.ignoreViolations,
     enableWeakerNestedSandbox: settings.sandbox?.enableWeakerNestedSandbox,
     enableWeakerNetworkIsolation:
@@ -476,7 +584,21 @@ export function convertToSandboxRuntimeConfig(
 // Claude CLI-specific state
 // ============================================================================
 
+const STANDARD_CREDENTIAL_DENY_PATHS = [
+  '~/.ssh',
+  '~/.aws',
+  '~/.gnupg',
+  '~/.kube',
+  '~/.docker/config.json',
+  '~/.npmrc',
+  '~/.pypirc',
+  '~/.netrc',
+  '~/.config/gh',
+  '~/.config/gcloud',
+] as const
+
 let initializationPromise: Promise<void> | undefined
+let lastInitializationError: string | undefined
 let settingsSubscriptionCleanup: (() => void) | undefined
 
 // Cached main repo path for git worktrees, resolved once during initialize().
@@ -685,6 +807,10 @@ function getSandboxUnavailableReason(): string | undefined {
     return `sandbox.enabled is set but dependencies are missing: ${(deps.errors ?? []).join(', ')} · ${hint}`
   }
 
+  if (lastInitializationError) {
+    return `sandbox.enabled is set but initialization failed: ${lastInitializationError}`
+  }
+
   return undefined
 }
 
@@ -809,7 +935,31 @@ function assertReadDenyTargetsAreNotHardLinked(
   if (getPlatform() !== 'macos' || fsDisabled) {
     return
   }
-  const denyRead = customFilesystem?.denyRead ?? getSafeFsReadConfig().denyOnly
+  const customCredentialFiles = (
+    customConfig?.credentials as { files?: Array<{ path: string }> } | undefined
+  )?.files
+  let credentialDenyPaths: string[]
+  if (customCredentialFiles) {
+    credentialDenyPaths = customCredentialFiles.map(f => f.path)
+  } else {
+    credentialDenyPaths = []
+    for (const source of SETTING_SOURCES) {
+      const sourceFiles = getSettingsForSource(source)?.sandbox?.credentials?.files
+      for (const file of sourceFiles || []) {
+        credentialDenyPaths.push(resolveSandboxFilesystemPath(file.path, source))
+      }
+    }
+    if (getSettings_DEPRECATED()?.sandbox?.credentials?.preset === 'standard') {
+      const cwd = getCwdState()
+      for (const p of STANDARD_CREDENTIAL_DENY_PATHS) {
+        credentialDenyPaths.push(expandPath(p, cwd))
+      }
+    }
+  }
+  const denyRead = [
+    ...(customFilesystem?.denyRead ?? getSafeFsReadConfig().denyOnly),
+    ...credentialDenyPaths,
+  ]
   for (const entry of denyRead) {
     const pathPattern = typeof entry === 'string' ? entry : entry.path
     const expandedPath = expandPath(pathPattern, getCwdState())
@@ -860,7 +1010,11 @@ async function wrapWithSandbox(
     if (initializationPromise) {
       await initializationPromise
     } else {
-      throw new Error('Sandbox failed to initialize. ')
+      throw new Error(
+        lastInitializationError
+          ? `Sandbox failed to initialize: ${lastInitializationError}`
+          : 'Sandbox failed to initialize.',
+      )
     }
   }
 
@@ -910,6 +1064,7 @@ async function initialize(
 
   // Create the initialization promise synchronously (before any await) to prevent
   // race conditions where wrapWithSandbox() is called before the promise is assigned.
+  lastInitializationError = undefined
   initializationPromise = (async () => {
     try {
       // Resolve worktree main repo path once before building config.
@@ -941,9 +1096,10 @@ async function initialize(
     } catch (error) {
       // Clear the promise on error so initialization can be retried
       initializationPromise = undefined
+      lastInitializationError = errorMessage(error)
 
       // Log error but don't throw - let sandboxing fail gracefully
-      logForDebugging(`Failed to initialize sandbox: ${errorMessage(error)}`)
+      logForDebugging(`Failed to initialize sandbox: ${lastInitializationError}`)
     }
   })()
 
@@ -974,6 +1130,7 @@ async function reset(): Promise<void> {
   checkDependencies.cache.clear?.()
   isSupportedPlatform.cache.clear?.()
   initializationPromise = undefined
+  lastInitializationError = undefined
 
   // Reset the base sandbox manager
   return callBaseSandboxMethod<Promise<void>>('reset', Promise.resolve())
