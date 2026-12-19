@@ -5,7 +5,7 @@ import { Segmented } from "./settings/controls"
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
 const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 
-export const TITLEBAR_ACTION_ICON_SIZE: IconSize = "sm"
+export const TITLEBAR_ACTION_ICON_SIZE: IconSize = "md"
 const TITLEBAR_MODE_ICON_SIZE: IconSize = "sm"
 
 export type AppMode = "coding" | "personal"
@@ -64,7 +64,7 @@ export default function TopBar({
   resizing,
 }: TopBarProps) {
   const buttonClass =
-    "flex h-6 w-6 cursor-pointer items-center justify-center rounded-md transition-colors text-[var(--icon-ink,#52514E)] hover:text-[var(--text-primary,#2D2D2B)] hover:bg-[var(--fill-hover)]"
+    "flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors text-[var(--icon-ink,#52514E)] hover:text-[var(--text-primary,#2D2D2B)] hover:bg-[var(--fill-hover)]"
   const modePill = (
     <div className="[&>.noa-segmented]:gap-0.5" style={noDragRegion}>
       <Segmented

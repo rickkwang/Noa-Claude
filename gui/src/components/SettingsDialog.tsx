@@ -256,7 +256,7 @@ export function SettingsDialog({
             style={noDragRegion}
             className="flex size-7 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--settings-fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35"
           >
-            <ArrowLeft size="sm" />
+            <ArrowLeft size="md" />
           </button>
         </div>
         {/* Settings nav: 16px semibold title, a rounded-lg search, sentence-case group label, 30px rows. */}
@@ -303,7 +303,7 @@ export function SettingsDialog({
               onClick={() => setQuery("")}
               className="flex size-5 shrink-0 items-center justify-center rounded text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
             >
-              <X size="sm" />
+              <X size="xs" />
             </button>
           )}
         </label>
