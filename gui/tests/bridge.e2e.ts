@@ -842,22 +842,14 @@ try {
   assert.ok(existsSync(join(directory, "personal-write.txt")))
   assert.equal(fileCards().length, 0)
   vaultDone = vaultTurn("GUI_PERSONAL_WRITE_MCP")
-  if (process.platform === "darwin") {
-    // On macOS the CLI settings deny Edit of the connector settings outright,
-    // so the guarded write is refused without a card instead of asking.
-    await wait(vaultDone, "a change to Personal connector settings is refused despite Always allow")
-    assert.equal(fileCards().length, 0)
-    assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
-    assert.match(JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /denied|not allowed|permission/i)
-  } else {
-    await wait(() => fileCards().length === 1, "a change to Personal connector settings asks despite Always allow")
-    assert.equal(fileCards()[0].message.request.permission_suggestions, undefined, "A guarded file offers no Always allow")
-    vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: fileCards()[0].message.request_id, response: { behavior: "deny", message: "No" } } })
-    await wait(vaultDone, "the denied change returns to the agent")
-    assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
-  }
+  // CLI settings deny Edit of Personal connector settings outright on all platforms,
+  // so the guarded write is refused without a card despite Always allow.
+  await wait(vaultDone, "a change to Personal connector settings is refused despite Always allow")
+  assert.equal(fileCards().length, 0)
+  assert.equal(existsSync(join(personal.cwd, "mcp.json")), false)
+  assert.match(JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /denied|not allowed|permission/i)
   await connectors({ action: "set-tool-action", name: "files", access: "ask" })
-  console.log("PASS Always allow for files skips the card for ordinary files but still asks before guarded ones")
+  console.log("PASS Always allow for files skips the card for ordinary files but refuses guarded ones")
   vaultDone = vaultTurn("GUI_PERSONAL_BASH_OSASCRIPT")
   await wait(vaultDone, "a Mac app script is refused")
   assert.equal(commandCards().length, 1, "Scripting a Mac app is refused even with commands always allowed")
