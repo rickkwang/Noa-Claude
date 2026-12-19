@@ -10,7 +10,8 @@
 The lean and verbose prompts are intended to match the reference except for these deliberate differences:
 
 - Environment section: no "most recent Claude models" / fast-mode lines, and "available as a CLI in the terminal" only. Third-party models must not be told they are Claude (`src/test/constants/prompts.test.ts` asserts this).
-- Not ported because upstream gates them on GrowthBook, which Noa does not fetch: the `<pasted_content>` Harness bullet and `user_privacy`. `task_continuity` is dead upstream (its predicate returns false) and `leanRewrite` is off for every catalog model.
+- `user_privacy` is ported (emitted in both tiers after the pronoun guidance and action caution). The `<pasted_content>` Harness bullet is not ported: Noa does not wrap pasted text in `<pasted_content>` tags, so the instruction would describe markup the model never sees. `task_continuity` is dead upstream (its predicate returns false) and `leanRewrite` is off for every catalog model.
+- `original_games` stays on the Fable 5.2 / Mythos 5.2 bundle only; Opus 5.5's prompt bundle does not include it in Noa.
 - `ScheduleWakeup` and the dynamic `/loop` prompt: no `noop` parameter (Noa does not collapse quiet ticks), no autonomous-loop sentinel (a bare `/loop` passes `/loop`), no cloud/brief/PR-label sections, and only the 5-minute and 1-hour cache-TTL variants.
 - Noa-only tools and parameters, so their descriptions have no upstream text: `SendMessage` (continues subagents without agent teams), `ListAgents`, `EnterWorktree` `path`, `ExitWorktree`.
 - Verbose `WebSearch`: softer Sources rule, and "US-only" only when Anthropic's search backs the call.

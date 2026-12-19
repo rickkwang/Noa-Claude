@@ -42,6 +42,7 @@ import {
   DELIVERING_WORK_SECTION,
   OPUS5_REDUCED_DELEGATION_SECTION,
   PRONOUNS_SECTION,
+  USER_PRIVACY_SECTION,
   SUBAGENT_AUTHORITY_NOTICE,
   WRITING_FOR_USER_SECTION,
   ORIGINAL_GAMES_SECTION,
@@ -170,6 +171,7 @@ export function buildDynamicSystemPromptSections(params: {
     systemPromptSection(actionCautionName, () =>
       getActionCautionSection(model),
     ),
+    systemPromptSection('user_privacy', () => USER_PRIVACY_SECTION),
     // Upstream order: identity, then the research-limit note, both ahead of
     // session guidance. Deterministic by model name, so the key carries the
     // model rather than a bit.

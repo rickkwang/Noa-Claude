@@ -14,6 +14,7 @@ import {
   NOTES_AND_FEEDBACK_SECTION,
   ORIGINAL_GAMES_SECTION,
   PRONOUNS_SECTION,
+  USER_PRIVACY_SECTION,
 } from '../../constants/systemPromptCoreSections.js'
 import {
   hasFableMitigations,
@@ -101,6 +102,20 @@ describe('sections that ship alongside the compact head', () => {
     for (const model of [LEAN_MODEL, VERBOSE_MODEL]) {
       expect(sectionNames(model)).toContain('pronouns')
       expect(resolve(model, 'pronouns')).toBe(PRONOUNS_SECTION)
+    }
+  })
+
+  test('privacy guidance is emitted in both prompt modes', () => {
+    for (const model of [LEAN_MODEL, VERBOSE_MODEL]) {
+      expect(sectionNames(model)).toContain('user_privacy')
+      expect(resolve(model, 'user_privacy')).toBe(USER_PRIVACY_SECTION)
+    }
+  })
+
+  test('privacy guidance sits after pronouns and action caution', () => {
+    for (const model of [LEAN_MODEL, VERBOSE_MODEL]) {
+      const names = sectionNames(model)
+      expect(names.indexOf('user_privacy')).toBe(names.indexOf('pronouns') + 2)
     }
   })
 

@@ -34,6 +34,7 @@ import {
   getSimpleToneAndStyleSection,
   getUsingYourToolsSection,
   PRONOUNS_SECTION,
+  USER_PRIVACY_SECTION,
 } from '../../constants/systemPromptCoreSections.js'
 import {
   getAntiVerbositySection,
@@ -136,6 +137,7 @@ function renderVerboseDoingTasks(): string {
 export function buildPortedSubjects(): Record<string, string> {
   return {
     PRONOUNS_SECTION,
+    USER_PRIVACY_SECTION,
     ACT_DONT_REDERIVE_SECTION,
     FOCUS_MODE_SECTION,
     FOCUS_MODE_LEAN_SECTION,
@@ -225,6 +227,7 @@ export function buildPortedSubjects(): Record<string, string> {
  */
 export const PORTED_DIGESTS: Record<string, string> = {
   PRONOUNS_SECTION: '3fcd2b200896a716',
+  USER_PRIVACY_SECTION: '90ca9026ba395caa',
   ACT_DONT_REDERIVE_SECTION: '4e4e48fb23ceb764',
   FOCUS_MODE_SECTION: '84397ddabed997eb',
   FOCUS_MODE_LEAN_SECTION: 'fcfa9b3857c84a59',

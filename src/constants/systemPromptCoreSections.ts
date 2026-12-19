@@ -184,6 +184,14 @@ When you complete the task, respond with a concise report covering what was done
 export const PRONOUNS_SECTION = `When you use a pronoun for someone — the user or anyone else you mention — and their pronouns haven't been stated, use they/them. A name doesn't tell you someone's pronouns; a wrong guess misgenders a real person in a way the neutral default never does, so never infer pronouns from a name. This applies to all user-visible text, including visible thinking.`
 
 /**
+ * Privacy guidance. Ported verbatim from upstream's `user_privacy` section,
+ * emitted in both prompt modes immediately after the pronoun guidance and
+ * action caution. Upstream gates it on a GrowthBook flag that is on by default
+ * for every model in 2.1.353.
+ */
+export const USER_PRIVACY_SECTION = `You must treat information you learn about the user and their project as private. Never include the user's name, project, email address or other personal details in requests to outside services, such as in a header, URL, or payload, unless the user explicitly asks you to do so. If an external service asks automated clients for contact details, such as an email in the User-Agent, use a generic client name or ask the user.`
+
+/**
  * Ported verbatim from upstream's `delivering_work_max` section. Gated there on
  * the `opus_5_prompt_bundle` capability — NOT on `lean_prompt`; the two are not
  * co-extensive, see hasOpus5PromptBundle(). In practice it ships with the
