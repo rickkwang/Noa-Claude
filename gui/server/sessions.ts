@@ -811,14 +811,27 @@ async function restoreAgentHistory(items: HistoryItem[], cwd: string, session: s
 const HISTORY_CACHE_MAX = 32
 const historyCache = new Map<string, { key: string; items: HistoryItem[]; contextUsage?: ContextUsage }>()
 const historyInFlight = new Map<string, Promise<{ items: HistoryItem[]; contextUsage?: ContextUsage } | null>>()
-let contextWindowFnPromise: Promise<(model: string, betas: string[]) => number> | undefined
+let contextWindowHelpersPromise: Promise<{
+  getWindow: (model: string, betas: string[]) => number
+  resolveAutoCompact: (model: string) => { window: number; source: ContextUsage["autocompactSource"] }
+}> | undefined
 
-function loadContextWindowFn() {
-  const modulePath = "../../src/utils/context"
-  return (contextWindowFnPromise ??= import(modulePath).then(
-    (mod) => mod.getContextWindowForModel as (model: string, betas: string[]) => number,
-    () => () => 200_000,
-  ))
+function loadContextWindowHelpers() {
+  const contextPath = "../../src/utils/context"
+  const compactPath = "../../src/services/compact/autoCompact"
+  return (contextWindowHelpersPromise ??= Promise.all([
+    import(contextPath).then(
+      (mod) => mod.getContextWindowForModel as (model: string, betas: string[]) => number,
+      () => () => 200_000,
+    ),
+    import(compactPath).then(
+      (mod) => mod.resolveAutoCompactWindow as (model: string) => { window: number; source: ContextUsage["autocompactSource"] },
+      () => undefined,
+    ),
+  ]).then(([getWindow, resolveAutoCompact]) => ({
+    getWindow,
+    resolveAutoCompact: resolveAutoCompact ?? ((model: string) => ({ window: getWindow(model, []) || 200_000, source: "auto" })),
+  })))
 }
 
 async function transcriptContextUsage(entries: Entry[]): Promise<ContextUsage | undefined> {
@@ -834,12 +847,17 @@ async function transcriptContextUsage(entries: Entry[]): Promise<ContextUsage | 
     const cacheRead = typeof u.cache_read_input_tokens === "number" ? u.cache_read_input_tokens : 0
     const totalTokens = input + cacheCreate + cacheRead + output
     if (totalTokens <= 0) continue
-    const getWindow = await loadContextWindowFn()
-    const maxTokens = getWindow(model, []) || 200_000
+    const { getWindow, resolveAutoCompact } = await loadContextWindowHelpers()
+    const modelMaxTokens = getWindow(model, []) || 200_000
+    const resolution = resolveAutoCompact(model)
+    const maxTokens = resolution.window || modelMaxTokens
     const percentage = Math.min(100, Math.round((totalTokens / maxTokens) * 1000) / 10)
     return {
       totalTokens,
       maxTokens,
+      rawMaxTokens: maxTokens,
+      modelMaxTokens,
+      autocompactSource: resolution.source,
       percentage,
       model,
       apiUsage: { input_tokens: input, output_tokens: output, cache_creation_input_tokens: cacheCreate, cache_read_input_tokens: cacheRead },

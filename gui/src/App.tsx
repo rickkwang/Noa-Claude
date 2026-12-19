@@ -351,7 +351,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   useEffect(() => { setFocusTask(undefined) }, [session.key])
   useEffect(() => { setTurnDiff(undefined) }, [session.key])
 
-  const { state, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
+  const { state, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, interrupt, answerPermission, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, setAutoCompactWindow, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication } =
     useAgent({
       cwd: session.cwd,
       resume: session.resume,
@@ -2437,6 +2437,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   newTask={isNewTask}
                   personalMode={appMode === "personal"}
                   contextUsage={settings.composer.showContextUsage ? state.contextUsage : undefined}
+                  onAutoCompactWindow={setAutoCompactWindow}
                   sendShortcut={settings.composer.sendShortcut}
                   followUpMode={settings.composer.followUpMode}
                   showFullAccess={settings.composer.showFullAccess}

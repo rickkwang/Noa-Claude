@@ -39,6 +39,8 @@ function persistStoredContext() {
         percentage: u.percentage,
         model: u.model,
         ...(u.rawMaxTokens !== undefined ? { rawMaxTokens: u.rawMaxTokens } : {}),
+        ...(u.modelMaxTokens !== undefined ? { modelMaxTokens: u.modelMaxTokens } : {}),
+        ...(u.autocompactSource !== undefined ? { autocompactSource: u.autocompactSource } : {}),
         ...(u.isAutoCompactEnabled !== undefined ? { isAutoCompactEnabled: u.isAutoCompactEnabled } : {}),
         ...(u.autoCompactThreshold !== undefined ? { autoCompactThreshold: u.autoCompactThreshold } : {}),
       }])

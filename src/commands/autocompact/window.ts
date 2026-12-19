@@ -57,16 +57,23 @@ export const SOURCE_LABEL: Record<AutoCompactWindowSource, string> = {
  * Saves the window for the model (or `auto`) and returns the message upstream
  * prints: it names the setting, and says when a higher-priority override wins.
  */
-export async function applyAutoCompactWindow(
+export function setAutoCompactWindowForModel(
   raw: string,
   model: string,
-): Promise<string> {
+): { ok: true; message: string } | { ok: false; error: string } {
   if (resolveAutoCompactWindow(model).source === 'env') {
-    return 'CLAUDE_CODE_AUTO_COMPACT_WINDOW is set and takes precedence. Unset it to change this setting.'
+    return {
+      ok: false,
+      error:
+        'CLAUDE_CODE_AUTO_COMPACT_WINDOW is set and takes precedence. Unset it to change this setting.',
+    }
   }
   const parsed = parseWindowArg(raw)
   if (parsed === null) {
-    return `Couldn't parse '${raw}'. Expected 'auto' or 100k–1M tokens (e.g. 500k, 200000, or 200 as shorthand)`
+    return {
+      ok: false,
+      error: `Couldn't parse '${raw}'. Expected 'auto' or 100k–1M tokens (e.g. 500k, 200000, or 200 as shorthand)`,
+    }
   }
   const key = getEffortModelKey(model)
   // Personal sessions write to their workspace-local settings so Coding/CLI's global userSettings stay untouched.
@@ -78,7 +85,7 @@ export async function applyAutoCompactWindow(
       [key]: { ...current.modelSettings?.[key], autoCompactWindow: parsed },
     },
   }))
-  if (error) return `Couldn't save setting: ${error.message}`
+  if (error) return { ok: false, error: `Couldn't save setting: ${error.message}` }
 
   const after = resolveAutoCompactWindow(model)
   const name = getMarketingNameForModel(key) ?? key
@@ -88,15 +95,29 @@ export async function applyAutoCompactWindow(
     (after.source === 'settings' ? after.configured : undefined) !== savedValue
   const override = `, but a higher-priority override is active (${formatTokens(after.window)} tokens)`
   if (parsed === 'auto') {
-    return overridden
-      ? `${message} set to auto in settings${override}`
-      : `${message} set to auto${after.source === 'experiment' ? ` (${formatTokens(after.window)} tokens)` : ''}`
+    return {
+      ok: true,
+      message: overridden
+        ? `${message} set to auto in settings${override}`
+        : `${message} set to auto${after.source === 'experiment' ? ` (${formatTokens(after.window)} tokens)` : ''}`,
+    }
   }
   const capped =
     !overridden && after.window < parsed
       ? ` (capped to model limit of ${formatTokens(after.window)})`
       : ''
-  return `${message} set to ${formatTokens(parsed)} tokens${overridden ? override : capped}`
+  return {
+    ok: true,
+    message: `${message} set to ${formatTokens(parsed)} tokens${overridden ? override : capped}`,
+  }
+}
+
+export async function applyAutoCompactWindow(
+  raw: string,
+  model: string,
+): Promise<string> {
+  const result = setAutoCompactWindowForModel(raw, model)
+  return result.ok ? result.message : result.error
 }
 
 /**

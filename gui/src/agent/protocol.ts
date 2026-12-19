@@ -112,6 +112,7 @@ export interface ContextUsage {
   percentage: number
   model: string
   rawMaxTokens?: number
+  modelMaxTokens?: number
   // Present only for Anthropic subscription auth; utilization is a 0-1 fraction, resets_at is epoch seconds.
   rateLimitsError?: string
   rateLimits?: { five_hour?: { utilization: number; resets_at: number }; seven_day?: { utilization: number; resets_at: number } }
@@ -306,6 +307,7 @@ export type ControlRequest =
   | { subtype: "provider_delete"; providerId: string }
   | { subtype: "set_permission_mode"; mode: PermissionMode }
   | { subtype: "get_context_usage"; detail?: "summary" | "full" }
+  | { subtype: "set_auto_compact_window"; window: "auto" | number }
   | { subtype: "side_question"; question: string; history: { question: string; response: string }[] }
   | { subtype: "mcp_status" }
   | { subtype: "mcp_reconnect"; serverName: string }

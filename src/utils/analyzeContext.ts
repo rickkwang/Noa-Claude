@@ -7,6 +7,8 @@ import {
 } from 'src/constants/prompts.js'
 import { getCommandName } from '../commands.js'
 import { getSystemContext } from '../context.js'
+import { getSdkBetas } from '../bootstrap/state.js'
+import { getContextWindowForModel } from './context.js'
 import {
   AUTOCOMPACT_BUFFER_TOKENS,
   getEffectiveContextWindowSize,
@@ -361,6 +363,7 @@ export interface ContextData {
   readonly totalTokens: number
   readonly maxTokens: number
   readonly rawMaxTokens: number
+  readonly modelMaxTokens?: number
   readonly autocompactSource: AutoCompactWindowSource
   readonly percentage: number
   readonly gridRows: GridSquare[][]
@@ -1206,6 +1209,7 @@ export async function analyzeContextUsage(
   const effectiveWindowOverride = isAutoCompact
     ? (lowerAutoPreview ?? requestedWindow)
     : undefined
+  const modelMaxTokens = getContextWindowForModel(runtimeModel, getSdkBetas())
   const windowResolution = resolveAutoCompactWindow(
     runtimeModel,
     effectiveWindowOverride,
@@ -1637,6 +1641,7 @@ export async function analyzeContextUsage(
     totalTokens: finalTotalTokens,
     maxTokens: contextWindow,
     rawMaxTokens: contextWindow,
+    modelMaxTokens,
     autocompactSource,
     percentage: Math.round((finalTotalTokens / contextWindow) * 100),
     gridRows,

@@ -16,6 +16,7 @@ import { PlanUsageRows, UsageBar, compactTokens, contextSummary, hasPlanUsage, u
 import { Lightbox } from "./Lightbox"
 import { useConfirm } from "./ConfirmDialog"
 import { EnvironmentMenu } from "./EnvironmentMenu"
+import { anchorBelow, PopupMenu, type PopupMenuAnchor } from "./PopupMenu"
 import {
   ComposerChevronIcon,
   ComposerPlusIcon,
@@ -132,6 +133,7 @@ interface ComposerProps {
   mascot?: AppSettings["composer"]["mascot"]
   greeting?: Greeting
   contextUsage?: ContextUsage
+  onAutoCompactWindow?: (window: "auto" | number) => Promise<void>
   // Usage-limit notice: shown in the environment strip for new tasks, above the composer otherwise.
   rateLimit?: RateLimitInfo
   onDismissRateLimit?: () => void
@@ -197,6 +199,7 @@ export const Composer = memo(function Composer({
   newTask,
   personalMode = false,
   contextUsage,
+  onAutoCompactWindow,
   sendShortcut = "enter",
   followUpMode = "queue",
   showFullAccess = false,
@@ -251,14 +254,25 @@ export const Composer = memo(function Composer({
   }, [imagesLoaded, images, draftKey])
   const [contextOpen, setContextOpen] = useState(false)
   const [contextBreakdown, setContextBreakdown] = useState(false)
+  const [autoCompactMenu, setAutoCompactMenu] = useState<PopupMenuAnchor>()
+  const [autoCompactSaving, setAutoCompactSaving] = useState(false)
+  const autoCompactTriggerRef = useRef<HTMLButtonElement>(null)
   const contextRef = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    if (!contextOpen) return
+    if (!contextOpen) {
+      setAutoCompactMenu(undefined)
+      return
+    }
     const closeOutside = (event: globalThis.PointerEvent) => {
-      if (!contextRef.current?.contains(event.target as Node)) setContextOpen(false)
+      const target = event.target as Node | null
+      if (target instanceof Element && target.closest(".noa-popup-menu")) return
+      if (!contextRef.current?.contains(target)) setContextOpen(false)
     }
     const closeOnEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setContextOpen(false)
+      if (event.key === "Escape") {
+        if (autoCompactMenu) setAutoCompactMenu(undefined)
+        else setContextOpen(false)
+      }
     }
     document.addEventListener("pointerdown", closeOutside)
     document.addEventListener("keydown", closeOnEscape)
@@ -266,7 +280,7 @@ export const Composer = memo(function Composer({
       document.removeEventListener("pointerdown", closeOutside)
       document.removeEventListener("keydown", closeOnEscape)
     }
-  }, [contextOpen])
+  }, [contextOpen, autoCompactMenu])
   useEffect(() => setContextOpen(false), [draftKey])
   const [attachmentError, setAttachmentError] = useState<string>()
   const [loadingImages, setLoadingImages] = useState(false)
@@ -474,6 +488,41 @@ export const Composer = memo(function Composer({
     const step = 10 ** (String(Math.floor(left)).length - 2)
     return `${compactTokens(Math.floor(left / step) * step)} until auto-compact`
   })()
+  const autoCompactSetting = (() => {
+    if (!contextUsage || contextUsage.isAutoCompactEnabled === false) return null
+    const currentWindow = contextUsage.rawMaxTokens ?? contextUsage.maxTokens
+    const modelCeiling = Math.max(contextUsage.modelMaxTokens ?? currentWindow, currentWindow)
+    const source = contextUsage.autocompactSource
+    if (modelCeiling <= 200_000 && source !== "settings" && source !== "env") return null
+    const userSet = source === "settings"
+    const envLocked = source === "env"
+    const presets = [1_000_000, 500_000, 400_000, 300_000]
+    const windows = [...new Set([...presets.filter((w) => w <= modelCeiling), ...(userSet || envLocked ? [currentWindow] : [])])].sort((a, b) => b - a)
+    const cappedBelowModel = modelCeiling > currentWindow && compactTokens(modelCeiling) !== compactTokens(currentWindow)
+    const label = userSet || envLocked
+      ? compactTokens(currentWindow)
+      : cappedBelowModel
+        ? `Auto (${compactTokens(currentWindow)})`
+        : "Auto"
+    const caption = autoCompactSaving
+      ? "Updating…"
+      : envLocked
+        ? "Controlled by CLAUDE_CODE_AUTO_COMPACT_WINDOW"
+        : cappedBelowModel
+          ? `Model limit ${compactTokens(modelCeiling)} · compacts before ${compactTokens(currentWindow)}`
+          : "Compacts automatically when context approaches this limit"
+    return { currentWindow, modelCeiling, userSet, envLocked, windows, label, caption }
+  })()
+  const pickAutoCompactWindow = (next: "auto" | number) => {
+    setAutoCompactMenu(undefined)
+    if (!onAutoCompactWindow || !autoCompactSetting) return
+    const same = next === "auto" ? !autoCompactSetting.userSet : autoCompactSetting.userSet && autoCompactSetting.currentWindow === next
+    if (same) return
+    setAutoCompactSaving(true)
+    void onAutoCompactWindow(next)
+      .catch((error) => onNotice?.(error instanceof Error ? error.message : "Could not update auto-compact window."))
+      .finally(() => setAutoCompactSaving(false))
+  }
   const currentMode = MODE_OPTIONS.find((m) => m.value === (mode ?? "default"))
   // Auto stays listed (greyed out) when the model can't run it; it is hidden only while the model list is loading.
   const autoUnsupported = !!currentModel && !currentModel.supportsAutoMode
@@ -1327,6 +1376,59 @@ export const Composer = memo(function Composer({
                         Compact
                       </button>
                     </span>
+                  )}
+                  {autoCompactSetting && (
+                    <>
+                      <span className="mx-4 my-1 h-px shrink-0 bg-[var(--border-default)]" />
+                      <div className="flex flex-col gap-0.5 px-4 py-1" data-auto-compact-setting="">
+                        <div className="flex min-h-5 items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-[var(--text-primary)]">Auto-compact window</span>
+                          <button
+                            ref={autoCompactTriggerRef}
+                            type="button"
+                            data-auto-compact-trigger=""
+                            aria-label="Auto-compact window"
+                            aria-haspopup="menu"
+                            aria-expanded={!!autoCompactMenu}
+                            disabled={autoCompactSetting.envLocked || autoCompactSaving || disabled || !!readOnly || !onAutoCompactWindow}
+                            title={autoCompactSetting.envLocked ? "Controlled by CLAUDE_CODE_AUTO_COMPACT_WINDOW" : undefined}
+                            onClick={() => {
+                              if (autoCompactMenu) { setAutoCompactMenu(undefined); return }
+                              if (autoCompactTriggerRef.current) setAutoCompactMenu(anchorBelow(autoCompactTriggerRef.current))
+                            }}
+                            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                          >
+                            <span>{autoCompactSetting.label}</span>
+                            <ComposerChevronIcon size="xs" className="text-[var(--sidebar-text-muted)]" />
+                          </button>
+                        </div>
+                        <span className="text-[var(--sidebar-text-muted)]">{autoCompactSetting.caption}</span>
+                      </div>
+                      {autoCompactMenu && (
+                        <PopupMenu
+                          anchor={autoCompactMenu}
+                          label="Auto-compact window"
+                          trigger={autoCompactTriggerRef.current}
+                          minWidth={160}
+                          onClose={() => setAutoCompactMenu(undefined)}
+                          entries={[
+                            {
+                              key: "auto",
+                              label: "Auto",
+                              checked: !autoCompactSetting.userSet && !autoCompactSetting.envLocked,
+                              onSelect: () => pickAutoCompactWindow("auto"),
+                            },
+                            ...autoCompactSetting.windows.map((w) => ({
+                              key: String(w),
+                              label: compactTokens(w),
+                              checked: autoCompactSetting.userSet && autoCompactSetting.currentWindow === w,
+                              disabled: w !== autoCompactSetting.currentWindow && contextUsage.totalTokens >= w,
+                              onSelect: () => pickAutoCompactWindow(w),
+                            })),
+                          ]}
+                        />
+                      )}
+                    </>
                   )}
                   {hasPlanUsage(contextUsage) && (
                     <>

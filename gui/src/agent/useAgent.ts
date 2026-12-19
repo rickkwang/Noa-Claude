@@ -769,6 +769,13 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
   }, [control])
   const refreshMcp = useCallback(() => request({ subtype: "mcp_status" }, { expects: "mcp_status" }).then(() => true, () => false), [request])
   const refreshContext = useCallback(() => control({ subtype: "get_context_usage", detail: "full" }, "context_usage"), [control])
+  const setAutoCompactWindow = useCallback(
+    async (window: "auto" | number) => {
+      await request({ subtype: "set_auto_compact_window", window })
+      refreshContext()
+    },
+    [request, refreshContext],
+  )
 
   const answerPermission = useCallback(
     (permission: Permission, allow: boolean, remember: boolean, updatedInput?: Record<string, unknown>, updatedPermissions?: unknown[]) => {
@@ -876,7 +883,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     measuredCards.current = measuredCards.current.filter(card => !ready.includes(card))
     for (const card of ready) card.show(state)
   }, [state.contextLoading, state.contextUpdatedAt, state.contextError, state.connection])
-  return { state: renderedToken === sessionToken ? state : initialState, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
+  return { state: renderedToken === sessionToken ? state : initialState, notify, addCommandCard, afterContextRefresh, request, sendMessage, reloadCommands, loadEarlier, compactView, answerElicitation, removeQueued, moveQueued, updateQueued, steerQueued, setQueuePaused, runQueued, stopTask, interrupt, answerPermission, setModel, setProvider, saveProvider, fetchProviderModels, deleteProvider, setPermissionMode, setEffort, setOutputStyle, refreshSettings, changeMcp, refreshContext, setAutoCompactWindow, refreshMcp, turnDiffAction, clearDiffAction, startAuthentication, submitAuthenticationCode, closeAuthentication }
 }
 
 export function parseAuthorizationCode(raw: string): { authorizationCode: string; state: string } | undefined {

@@ -199,6 +199,17 @@ export const SDKControlGetContextUsageRequestSchema = lazySchema(() =>
     ),
 )
 
+export const SDKControlSetAutoCompactWindowRequestSchema = lazySchema(() =>
+  z
+    .object({
+      subtype: z.literal('set_auto_compact_window'),
+      window: z.union([z.literal('auto'), z.number().int().positive()]),
+    })
+    .describe(
+      'Sets or resets the auto-compact context window for the active model.',
+    ),
+)
+
 const ContextCategorySchema = lazySchema(() =>
   z.object({
     id: z.string().optional(),
@@ -228,6 +239,7 @@ export const SDKControlGetContextUsageResponseSchema = lazySchema(() =>
       totalTokens: z.number(),
       maxTokens: z.number(),
       rawMaxTokens: z.number(),
+      modelMaxTokens: z.number().optional(),
       autocompactSource: z
         .enum(['env', 'settings', 'experiment', 'model-default', 'unknown-model', 'auto'])
         .optional(),
@@ -636,6 +648,7 @@ export const SDKControlRequestInnerSchema = lazySchema(() =>
     SDKControlStopTaskRequestSchema(),
     SDKControlApplyFlagSettingsRequestSchema(),
     SDKControlGetSettingsRequestSchema(),
+    SDKControlSetAutoCompactWindowRequestSchema(),
     SDKControlElicitationRequestSchema(),
   ]),
 )

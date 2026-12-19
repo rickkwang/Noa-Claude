@@ -3187,6 +3187,24 @@ function runHeadlessStreaming(
           injectModelSwitchBreadcrumbs(requestedModel, model)
 
           sendControlResponseSuccess(message)
+        } else if (message.request.subtype === 'set_auto_compact_window') {
+          try {
+            const rawWindow = message.request.window
+            const { setAutoCompactWindowForModel } = await import(
+              'src/commands/autocompact/window.js'
+            )
+            const result = setAutoCompactWindowForModel(
+              String(rawWindow),
+              getMainLoopModel(),
+            )
+            if (!result.ok) {
+              sendControlResponseError(message, result.error)
+            } else {
+              sendControlResponseSuccess(message, { message: result.message })
+            }
+          } catch (error) {
+            sendControlResponseError(message, errorMessage(error))
+          }
         } else if (message.request.subtype === 'set_provider') {
           try {
             if (running) {
