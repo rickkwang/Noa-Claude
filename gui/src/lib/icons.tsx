@@ -6,15 +6,15 @@ import { GLYPHS } from './glyphs';
 import { iconImage, PIXEL_ICONS, pixelMarkup, pixelTransform } from './pixelIcons';
 import { vectorIcons, type VectorIconName } from './vectorIcons';
 
-// Shared 4px-stepped icon size tiers:
+// Shared icon size tiers (md is 18px to match the tighter 16px-viewBox optical fill of our SVG glyphs):
 // - xs (12px): micro badges, chip dismiss buttons, compact disclosure chevrons
-// - sm (16px): default for titlebar, menus, lists, settings, search inputs, inline buttons
-// - md (20px): primary 32px+ action buttons, sidebar navigation, feature tiles, modal close
+// - sm (16px): default for menus, lists, settings, search inputs, inline buttons
+// - md (18px): titlebar actions, primary composer buttons, feature tiles, modal close
 // - lg (24px) / xl (28px) / xxl (32px): preview placeholders and empty states
 export const ICON_SIZES = {
   xs: 12,
   sm: 16,
-  md: 20,
+  md: 18,
   lg: 24,
   xl: 28,
   xxl: 32,

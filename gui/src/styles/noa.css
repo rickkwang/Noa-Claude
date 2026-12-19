@@ -24,11 +24,11 @@
   --noa-popover-shadow: 0 0 0 1px var(--noa-popover-edge), 0 8px 24px #0000001f, 0 2px 6px #00000014;
   --noa-icon-xs: 12px;
   --noa-icon-sm: 16px;
-  --noa-icon-md: 20px;
+  --noa-icon-md: 18px;
   --noa-icon-lg: 24px;
   --noa-icon-xl: 28px;
   --noa-icon-xxl: 32px;
-  --noa-menu-icon-size: var(--noa-icon-md);
+  --noa-menu-icon-size: 20px;
   --noa-menu-icon-gap: 8px;
   --noa-menu-line-height: calc(var(--text-body) + 6px);
   --menu-item-radius: 12px;
