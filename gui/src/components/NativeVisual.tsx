@@ -1,6 +1,6 @@
 import { diffWordsWithSpace } from "diff"
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { compileVisual, isNativeVisual, type ElementSpec, type Program } from "../../../src/tools/ShowWidgetTool/visualProgram"
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
+import { compileVisual, isNativeVisual, type ElementSpec } from "../../../src/tools/ShowWidgetTool/visualProgram"
 
 type Edits = Record<string, number>
 
@@ -101,9 +101,7 @@ function Trend({ item, index, select }: { item: Extract<ElementSpec, { type: "Tr
 }
 
 export function useVisual(callId: string, code: string, done: boolean) {
-  const previous = useRef<Program | undefined>(undefined)
-  const program = useMemo(() => isNativeVisual(code) ? compileVisual(code, done, previous.current) : undefined, [code, done])
-  useLayoutEffect(() => { previous.current = program }, [program])
+  const program = useMemo(() => isNativeVisual(code) ? compileVisual(code, done) : undefined, [code, done])
   const session = useContext(VisualSession)
   const [snapshot, setSnapshot] = useState<{ session: typeof session; edits: Edits }>(() => ({ session, edits: session?.get(callId) ?? {} }))
   // Virtual rows unmount offscreen. Keep only user edits, scoped to this transcript.
@@ -112,10 +110,10 @@ export function useVisual(callId: string, code: string, done: boolean) {
   if (!program) return code.trim() && "<UI>".startsWith(code.trim()) && !done ? <div aria-busy="true" /> : null
   const sliders = new Map<string, number>()
   // Components without an id are keyed by position; only stateful ones need ids.
-  const render = (item: ElementSpec, path: string, direction: "row" | "column"): ReactNode => {
+  const render = (item: ElementSpec, path: string, layout: "row" | "column" | "grid"): ReactNode => {
       const key = item.id ? `${item.type}:${item.id}` : `${item.type}@${path}`
       const children = "children" in item ? item.children : []
-      const nested = (dir: "row" | "column") => children.map((child, i) => render(child, `${path}.${i}`, dir))
+      const nested = (next: "row" | "column" | "grid") => children.map((child, i) => render(child, `${path}.${i}`, next))
       const select = (value: number) => {
         const next = { ...edits, [key]: value }
         session?.set(callId, next)
@@ -123,13 +121,17 @@ export function useVisual(callId: string, code: string, done: boolean) {
       }
       switch (item.type) {
         case "Row": return <div key={key} className="flex flex-wrap items-center gap-2">{nested("row")}</div>
-        case "Column": return <div key={key} className="flex flex-col items-start gap-2">{nested("column")}</div>
-        case "Card": return <section key={key} className="min-w-0 flex-1 space-y-3 self-stretch rounded-xl border border-[var(--border-default)] p-3">
+        case "Column": return <div key={key} className="flex flex-col gap-2">{nested("column")}</div>
+        case "Card": return <section key={key} className={`${layout === "row" ? "min-w-[min(100%,8rem)]" : "min-w-0"} flex-1 space-y-3 self-stretch rounded-xl border border-[var(--border-default)] p-3`}>
           {item.title && <h4 className="text-sm font-semibold">{item.title}</h4>}{nested("column")}</section>
-        case "Grid": return <div key={key} className="grid gap-x-4 gap-y-2 text-sm" style={{ gridTemplateColumns: `repeat(${item.columns}, minmax(0, auto))` }}>{nested("row")}</div>
-        case "Node": return <div key={key} className={`rounded-lg border px-3 py-1.5 ${TONE[item.tone ?? "neutral"]}`}>
+        case "Grid": {
+          const labelCol = item.children.length > 0 && item.children.every((child, i) => i % item.columns !== 0 || child.type === "Text")
+          const gridTemplateColumns = labelCol ? `minmax(0, auto) repeat(${item.columns - 1}, minmax(0, 1fr))` : `repeat(${item.columns}, minmax(0, 1fr))`
+          return <div key={key} className="grid gap-x-4 gap-y-2 text-sm" style={{ gridTemplateColumns }}>{nested("grid")}</div>
+        }
+        case "Node": return <div key={key} className={`w-fit rounded-lg border px-3 py-1.5 ${TONE[item.tone ?? "neutral"]}`}>
           <div className="text-sm font-medium">{item.label}</div>{item.sub && <div className="text-xs text-[var(--text-secondary)]">{item.sub}</div>}</div>
-        case "Arrow": return direction === "row"
+        case "Arrow": return layout !== "column"
           ? <div key={key} className="flex min-w-12 flex-col items-center text-xs text-[var(--text-secondary)]">{item.label && <span>{item.label}</span>}<span aria-hidden="true" className="text-base leading-none">⟶</span></div>
           : <div key={key} className="flex items-center gap-2 ps-4 text-xs text-[var(--text-secondary)]"><span aria-hidden="true" className="text-base leading-none">↓</span>{item.label && <span>{item.label}</span>}</div>
         case "Sequence": {
@@ -150,12 +152,15 @@ export function useVisual(callId: string, code: string, done: boolean) {
           return <div key={key} className="grid min-w-0 flex-1 gap-y-1.5 text-sm" style={{ gridTemplateColumns: `repeat(${item.actors.length}, minmax(0, 1fr))` }}>
             {item.actors.map((branch, index) => <div key={`b${index}`} className="truncate px-1 text-center text-xs font-medium text-[var(--text-secondary)]" style={{ gridColumn: index + 1, gridRow: 1 }}>{branch}</div>)}
             {item.actors.map((_, index) => <div key={`l${index}`} aria-hidden="true" className="mx-auto w-0.5 rounded bg-[var(--border-default)]" style={{ gridColumn: index + 1, gridRow: `2 / ${commits.length + 2}` }} />)}
-            {commits.map((commit, index) => <div key={`c${index}`} className={`z-[1] mx-auto max-w-full rounded-full border px-2.5 py-0.5 text-center ${TONE[commit.tone ?? "neutral"]} bg-[var(--background-primary,var(--fill-hover))]`} style={{ gridColumn: item.actors.indexOf(commit.branch) + 1, gridRow: index + 2 }}>
-              <span className="font-medium">{commit.label}</span>{commit.sub && <span className="ms-1 text-xs text-[var(--text-secondary)]">{commit.sub}</span>}</div>)}</div>
+            {commits.map((commit, index) => <div key={`c${index}`} className="z-[1] mx-auto max-w-full rounded-full bg-[var(--bg-primary)]" style={{ gridColumn: item.actors.indexOf(commit.branch) + 1, gridRow: index + 2 }}>
+              <div className={`rounded-full border px-2.5 py-0.5 text-center ${TONE[commit.tone ?? "neutral"]}`}>
+                <span className="font-medium">{commit.label}</span>{commit.sub && <span className="ms-1 text-xs text-[var(--text-secondary)]">{commit.sub}</span>}
+              </div>
+            </div>)}</div>
         }
         case "Commit":
         case "Message": return null
-        case "Bar": return <div key={key} className="min-w-40 flex-1 text-sm">
+        case "Bar": return <div key={key} className={`${layout === "row" ? "min-w-[min(100%,8rem)]" : "min-w-0"} flex-1 text-sm`}>
           <div className="flex justify-between gap-2"><span>{item.label}</span><span className="tabular-nums text-[var(--text-secondary)]">{item.value}{item.max === 100 ? "%" : ` / ${item.max}`}</span></div>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--border-default)]"><div className={`h-full rounded-full ${BAR[item.tone ?? "accent"]}`} style={{ width: `${(item.value / item.max) * 100}%` }} /></div></div>
         case "Text": return <div key={key} className={item.tone === "strong" ? "font-semibold" : item.tone === "muted" ? "text-[var(--text-secondary)]" : undefined}>{item.value}</div>

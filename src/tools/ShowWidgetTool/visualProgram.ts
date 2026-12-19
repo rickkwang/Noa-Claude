@@ -111,7 +111,7 @@ function parseElement(tag: string, prior: ElementSpec[], open = false): ElementS
       if (from && props.to && from !== props.to && only("from", "to", "label")) return { type, id, from, to: props.to, label }
       break
     case "Bar": {
-      const amount = value?.trim() ? Number(value) : NaN, max = Number(props.max ?? "100")
+      const amount = number(value), max = props.max === undefined ? 100 : number(props.max)
       if (label && only("label", "value", "max", "tone") && Number.isFinite(amount) && Number.isFinite(max) && max > 0 && amount >= 0 && amount <= max && (tone === undefined || TONES.has(tone)))
         return { type, id, label, value: amount, max, tone: tone as Tone | undefined }
       break
@@ -145,14 +145,14 @@ export function isNativeVisual(code: string) {
   return code.trimStart().startsWith("<UI>")
 }
 
-export type Program = { prefix: string; items: ElementSpec[]; invalid: boolean; problem?: string }
+export type Program = { items: ElementSpec[]; invalid: boolean; problem?: string }
 
 const MAX_ELEMENTS = 128
 
 // Parses the whole source on each call; 32K characters parse in well under a
 // millisecond. While streaming, containers still open render as if closed, so
-// partial output shows at once. `previous` is accepted for callers that pass it.
-export function compileVisual(code: string, done: boolean, _previous?: Program): Program {
+// partial output shows at once.
+export function compileVisual(code: string, done: boolean): Program {
   const input = code.trimStart()
   const source = input.slice(0, 32768)
   const items: ElementSpec[] = []
@@ -162,7 +162,7 @@ export function compileVisual(code: string, done: boolean, _previous?: Program):
   let cursor = 4 // <UI>
   let invalid = false
   const token = /\s*(?:<\/([A-Za-z]+)\s*>|<[A-Za-z]+(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>)/y
-  while (cursor < source.length && all.length < MAX_ELEMENTS) {
+  while (cursor < source.length) {
     token.lastIndex = cursor
     const match = token.exec(source)
     if (!match || match[0].length > 8192) break
@@ -174,10 +174,11 @@ export function compileVisual(code: string, done: boolean, _previous?: Program):
       else { invalid = true; problem ??= match[0].trim() }
       continue
     }
+    const reject = () => { invalid = true; problem ??= match[0].trim() }
+    if (all.length >= MAX_ELEMENTS) { reject(); break }
     const open = match[2] !== "/"
     const item = open && stack.length >= MAX_DEPTH ? undefined : parseElement(match[0].trim(), all, open)
     const parent = stack.at(-1)
-    const reject = () => { invalid = true; problem ??= match[0].trim() }
     if (item && (item.type === "Message") !== (parent?.type === "Sequence")) { reject(); continue }
     if (item && (item.type === "Commit") !== (parent?.type === "Commits")) { reject(); continue }
     if (item?.type === "Commit" && parent?.type === "Commits" && !parent.actors.includes(item.branch)) { reject(); continue }
@@ -189,7 +190,6 @@ export function compileVisual(code: string, done: boolean, _previous?: Program):
   }
   const rest = source.slice(cursor).trim()
   return {
-    prefix: source.slice(0, cursor),
     items,
     problem: problem?.slice(0, 160),
     invalid: invalid || input.length > source.length || (done && (!all.length || stack.length > 0 || rest !== "</UI>")),

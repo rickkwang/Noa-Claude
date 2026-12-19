@@ -131,6 +131,29 @@ try {
   click(buttons[4])
   check("trend", host.innerText.includes("Feb · 32 USD"))
   check("width", host.scrollWidth <= host.clientWidth && host.getBoundingClientRect().right <= innerWidth && [...host.querySelectorAll("output,button,input")].every(node => node.getBoundingClientRect().right <= host.getBoundingClientRect().right))
+  const composable = [
+    '<UI>',
+    '<Column>',
+    '<Row><Node label="Client" sub="Browser"/><Arrow label="HTTPS"/><Node label="Server" sub="TLS 1.3" tone="accent"/></Row>',
+    '<Sequence actors="Client|Server"><Message from="Client" to="Server" label="ClientHello"/><Message from="Server" to="Client" label="ServerHello"/></Sequence>',
+    '<Row>',
+    '<Card title="Before"><Commits branches="main|feature"><Commit label="A" branch="main"/><Commit label="B" branch="main"/><Commit label="C" branch="feature" tone="warning"/></Commits></Card>',
+    '<Card title="After"><Commits branches="main|feature"><Commit label="A" branch="main"/><Commit label="B" branch="main"/><Commit label="C\'" branch="feature" tone="success"/></Commits></Card>',
+    '</Row>',
+    '<Card title="Scores"><Column><Bar label="Speed" value="8" max="10" tone="success"/><Bar label="Safety" value="95" tone="accent"/></Column></Card>',
+    '<Grid columns="2"><Text value="Go" tone="strong"/><Bar label="Throughput" value="88" tone="accent"/><Text value="Rust" tone="strong"/><Bar label="Memory" value="96" tone="success"/></Grid>',
+    '</Column>',
+    '</UI>',
+  ].join("")
+  render(composable, true, "composable")
+  const barWidths = [...host.querySelectorAll("section")].at(-1)?.querySelectorAll(":scope > div > div")
+  const stretched = barWidths?.length === 2 && Math.abs(barWidths[0].getBoundingClientRect().width - barWidths[1].getBoundingClientRect().width) < 1 && barWidths[0].getBoundingClientRect().width > 120
+  check("composable", !host.querySelector('[role="status"]') && host.innerText.includes("ClientHello") && host.innerText.includes("C'") && host.innerText.includes("8 / 10") && host.innerText.includes("95%") && stretched)
+  check("composable-width", host.scrollWidth <= host.clientWidth && host.getBoundingClientRect().right <= innerWidth)
+  render('<UI><Row><Card title="One"><Text value="A"/></Card><Card title="Two"><Text value="B"/></Card><Card title="Three"><Text value="C"/></Card></Row></UI>', true, "wrap")
+  const rowCards = [...host.querySelectorAll("section")]
+  check("row-wrap", rowCards.length === 3 && (theme === "dark" ? rowCards[2].offsetTop > rowCards[0].offsetTop : rowCards[2].offsetTop === rowCards[0].offsetTop))
+  render(composable, true, "composable-final")
   if (location.search.includes("dense")) {
     render(denseCode, true, "inspect")
     slide(host.querySelector('input'), 49)
