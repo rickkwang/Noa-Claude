@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { isPersonalSession } from '../bootstrap/state.js'
 import { logForDebugging } from '../utils/debug.js'
 import { errorMessage } from '../utils/errors.js'
 import { getDefaultSonnetModel } from '../utils/model/model.js'
@@ -17,13 +18,16 @@ export type RelevantMemory = {
   mtimeMs: number
 }
 
-const SELECT_MEMORIES_SYSTEM_PROMPT = `You are selecting memories that will be useful to Noa Claude as it processes a user's query. You will be given the user's query and a list of available memory files with their filenames and descriptions.
+function getSelectMemoriesSystemPrompt(): string {
+  const agent = isPersonalSession() ? 'the assistant' : 'Noa Claude'
+  return `You are selecting memories that will be useful to ${agent} as it processes a user's query. You will be given the user's query and a list of available memory files with their filenames and descriptions.
 
-Return a JSON object with a single key "selected_memories" containing a list of filenames for the memories that will clearly be useful to Noa Claude as it processes the user's query (up to 5). Only include memories that you are certain will be helpful based on their name and description.
+Return a JSON object with a single key "selected_memories" containing a list of filenames for the memories that will clearly be useful to ${agent} as it processes the user's query (up to 5). Only include memories that you are certain will be helpful based on their name and description.
 - If you are unsure if a memory will be useful in processing the user's query, then do not include it in your list. Be selective and discerning.
 - If there are no memories in the list that would clearly be useful, feel free to return an empty list: {"selected_memories": []}.
-- If a list of recently-used tools is provided, do not select memories that are usage reference or API documentation for those tools (Noa Claude is already exercising them). DO still select memories containing warnings, gotchas, or known issues about those tools — active use is exactly when those matter.
+- If a list of recently-used tools is provided, do not select memories that are usage reference or API documentation for those tools (${agent} is already exercising them). DO still select memories containing warnings, gotchas, or known issues about those tools — active use is exactly when those matter.
 `
+}
 
 /**
  * Parse the selector model's JSON response defensively — handles both strict
@@ -159,7 +163,7 @@ async function selectRelevantMemories(
     const supportsStructuredOutputs = modelSupportsStructuredOutputs(model)
     const result = await sideQuery({
       model,
-      system: SELECT_MEMORIES_SYSTEM_PROMPT,
+      system: getSelectMemoriesSystemPrompt(),
       skipSystemPromptPrefix: true,
       messages: [
         {

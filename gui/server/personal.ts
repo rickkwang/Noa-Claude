@@ -274,6 +274,7 @@ export function personalCliSettings(): Record<string, unknown> {
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
     includeGitInstructions,
+    disableAllHooks: true,
     permissions: { ask: ["Bash"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
     ...(process.platform === "darwin" && {
       sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },

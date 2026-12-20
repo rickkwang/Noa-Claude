@@ -122,6 +122,7 @@ import {
   getAfkModeHeaderLatched,
   getFastModeHeaderLatched,
   getSessionId,
+  isPersonalSession,
   setAfkModeHeaderLatched,
   setFastModeHeaderLatched,
   setLastMainRequestId,
@@ -1331,10 +1332,12 @@ async function* queryModelAttempt(
   systemPrompt = asSystemPrompt(
     [
       getAttributionHeader(fingerprint),
-      getCLISyspromptPrefix({
-        isNonInteractive: options.isNonInteractiveSession,
-        hasAppendSystemPrompt: options.hasAppendSystemPrompt,
-      }),
+      isPersonalSession()
+        ? ''
+        : getCLISyspromptPrefix({
+            isNonInteractive: options.isNonInteractiveSession,
+            hasAppendSystemPrompt: options.hasAppendSystemPrompt,
+          }),
       ...systemPrompt,
       ...(advisorModel ? [ADVISOR_TOOL_INSTRUCTIONS] : []),
     ].filter(Boolean),

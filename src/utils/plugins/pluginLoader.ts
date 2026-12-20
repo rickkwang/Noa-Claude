@@ -48,7 +48,7 @@ import {
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
 import { satisfies as semverSatisfies, validRange } from 'semver'
-import { getInlinePlugins } from '../../bootstrap/state.js'
+import { getInlinePlugins, isPersonalSession } from '../../bootstrap/state.js'
 import {
   BUILTIN_MARKETPLACE_NAME,
   getBuiltinPlugins,
@@ -3277,10 +3277,11 @@ async function assemblePluginLoadResult(
     errors: PluginError[]
   }>,
 ): Promise<PluginLoadResult> {
-  // --safe-mode: installed and session plugins are customizations. Returning
-  // an empty result here empties every consumer (commands, skills, agents,
-  // output styles, hooks, MCP) without changing each one.
-  if (isSafeMode()) {
+  // --safe-mode and Personal sessions: installed and session plugins are
+  // coding customizations. Returning an empty result here empties every
+  // consumer (commands, skills, agents, output styles, hooks, MCP) without
+  // changing each one.
+  if (isSafeMode() || isPersonalSession()) {
     return { enabled: [], disabled: [], errors: [] }
   }
   // Load marketplace plugins and session-only plugins in parallel.
