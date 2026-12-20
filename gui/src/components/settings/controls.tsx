@@ -254,11 +254,11 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
     return () => observer.disconnect()
   }, [value, options])
   return (
-    <div ref={ref} className={`noa-segmented relative ${fullWidth ? "flex w-full min-w-0" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px`}>
+    <div ref={ref} className={`noa-segmented relative ${fullWidth ? "flex w-full min-w-0" : "inline-flex shrink-0"} h-7 items-stretch rounded-[10px] bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] p-px [contain:layout_paint]`}>
       {thumb && (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute bottom-px left-0 top-px rounded-[9px] bg-[var(--bg-card,#fff)] shadow-[inset_0_0_0_1px_var(--border-default),0_1px_2px_rgb(0_0_0/0.05)] ${thumb.animate ? "transition-[transform,width] duration-150 ease-out" : ""}`}
+          className={`pointer-events-none absolute bottom-px left-0 top-px rounded-[9px] bg-[var(--bg-card,#fff)] shadow-[inset_0_0_0_1px_var(--border-default),0_1px_2px_rgb(0_0_0/0.05)] will-change-transform ${thumb.animate ? "transition-[transform,width] duration-150 ease-out" : ""}`}
           style={{ width: thumb.width, transform: `translateX(${thumb.left}px)` }}
         />
       )}
@@ -295,7 +295,7 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
     >
       <span
         aria-hidden="true"
-        className={`size-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-[cubic-bezier(0,0,0.2,1)] ${checked ? "translate-x-[14px]" : "translate-x-[2px]"}`}
+        className={`size-4 rounded-full bg-white shadow-sm will-change-transform transition-transform duration-150 ease-[cubic-bezier(0,0,0.2,1)] ${checked ? "translate-x-[14px]" : "translate-x-[2px]"}`}
       />
     </button>
   )
