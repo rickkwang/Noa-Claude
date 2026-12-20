@@ -1026,13 +1026,13 @@ html[data-translucent-sidebar="enabled"] *::after {
 /* Typography's default headings/code/quote inks are near-black (#111827), which reads as black text in dark mode. */
 .prose { --tw-prose-bold: currentColor; --tw-prose-headings: currentColor; --tw-prose-code: currentColor; --tw-prose-quotes: currentColor; --tw-prose-th-borders: var(--divider-subtle); }
 
-/* ── Preview heading scale: Obsidian 1.14's. */
-.prose h1 { font-size: 1.618em; line-height: 1.2; font-weight: var(--noa-h1-weight); }
-.prose h2 { font-size: 1.462em; line-height: 1.2; font-weight: var(--noa-h2-weight); }
-.prose h3 { font-size: 1.318em; line-height: 1.3; font-weight: var(--noa-h3-weight); }
-.prose h4 { font-size: 1.188em; line-height: 1.4; font-weight: var(--noa-h4-weight); }
-.prose h5 { font-size: 1.076em; line-height: 1.5; font-weight: var(--noa-h5-weight); }
-.prose h6 { font-size: 1em; line-height: 1.5; font-weight: var(--noa-h6-weight); }
+/* ── Preview heading scale aligned to prose hierarchy. */
+.prose h1 { font-size: 1.75em; line-height: 1.25; font-weight: var(--noa-h1-weight); }
+.prose h2 { font-size: 1.375em; line-height: 1.25; font-weight: var(--noa-h2-weight); }
+.prose h3 { font-size: 1.125em; line-height: 1.3; font-weight: var(--noa-h3-weight); }
+.prose h4 { font-size: 1em; line-height: 1.3; font-weight: var(--noa-h4-weight); }
+.prose h5 { font-size: 0.875em; line-height: 1.3; font-weight: var(--noa-h5-weight); }
+.prose h6 { font-size: 0.875em; line-height: 1.3; font-weight: var(--noa-h6-weight); }
 
 /* ── Preview heading spacing: Obsidian's model: 1rem above and below, 2.5rem section break after body content. rem keeps it constant across sizes. */
 .prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { margin-block: 1rem; }
@@ -2408,7 +2408,7 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   --text-heading: calc(var(--text-body) + 2px);
   --text-heading-sm: calc(var(--text-body) + 4px);
   --font-text-md-size: var(--coding-prose-size, 15px);
-  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
+  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.6);
 }
 .noa-user-message-bubble {
   background: rgb(11 11 11 / 5%);
@@ -3100,8 +3100,7 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
   .noa-user-message-bubble:not([data-emoji-only]) > .noa-output-markdown
 ) {
   --font-text-md-size: var(--coding-prose-size, 15px);
-  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.4);
-  &:lang(zh, ja, ko) { --font-text-md-line-height: calc(var(--font-text-md-size) * 1.6); }
+  --font-text-md-line-height: calc(var(--font-text-md-size) * 1.6);
 }
 :root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble:not([data-emoji-only])) > .noa-output-markdown {
   color: var(--coding-prose-ink, var(--text-primary));
@@ -3109,12 +3108,15 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
 :root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble) > .noa-output-markdown > p + p {
   margin-block-start: .75em;
 }
+:root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble) > .noa-output-markdown > :is(ul, ol, table) + :is(p, ul, ol, blockquote, pre, table) {
+  margin-block-start: 1.5em;
+}
 .noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 28px; }
 :root:not([data-appearance-preset="system7"]) :is(.noa-composer-editor-text, .noa-appearance-prose-preview) {
   font-size: var(--coding-prose-size, 15px);
 }
 :root:not([data-appearance-preset="system7"]) .noa-composer-editor-text {
-  line-height: 1.4;
+  line-height: 1.6;
 }
 /* Keep the text ink aligned to the flanking buttons as transcript size changes.
    An equal and opposite inset preserves the total vertical padding. */
