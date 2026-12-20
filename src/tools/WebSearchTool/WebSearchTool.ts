@@ -253,6 +253,9 @@ export const WebSearchTool = buildTool({
     const summary = getToolUseSummary(input)
     return summary ? `Searching for ${summary}` : 'Searching the web'
   },
+  isEnabled() {
+    return isSearchAvailable()
+  },
   get inputSchema(): InputSchema {
     return inputSchema()
   },
@@ -301,8 +304,8 @@ export const WebSearchTool = buildTool({
     return ''
   },
   async validateInput(input) {
-    // The tool stays registered where no search path exists, so a search
-    // attempt can tell the user how to enable one.
+    // Keep a defensive validation guard for callers that invoke the tool
+    // directly or retain a stale tool pool after provider settings change.
     if (!isSearchAvailable()) {
       return {
         result: false,
