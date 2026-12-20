@@ -514,13 +514,23 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (const id of heightsRef.current.keys()) {
       if (!active.has(id)) heightsRef.current.delete(id)
     }
+    for (const id of animatedRefsTurnIds.current) {
+      if (!active.has(id)) animatedRefsTurnIds.current.delete(id)
+    }
   }, [segments])
   const tail = segments.at(-1)
   const waitingForReply = personalMode && busy && (!!tail || !!activePromptId)
-  // Read receipts are session-only: a message sent in this session shows Delivered once its bubble has landed, then
-  // Read once the assistant has taken it in, and folds away when the typing bubble or a reply arrives.
+  // Read receipts are session-only: a message sent in this session shows Read once its bubble has landed, and folds
+  // away when the typing bubble or a reply arrives.
   const [receipts, setReceipts] = useState(() => personalReceipts.snapshot())
   const updateReceipt = useCallback((id: string, patch: { landed?: boolean; readAt?: number; dismissed?: boolean }) => {
+    const prev = personalReceipts.get(id)
+    if (
+      prev
+      && (patch.landed === undefined || prev.landed === patch.landed)
+      && (patch.readAt === undefined || prev.readAt === patch.readAt)
+      && (patch.dismissed === undefined || prev.dismissed === patch.dismissed)
+    ) return
     const next = personalReceipts.update(id, patch)
     setReceipts(previous => new Map(previous).set(id, next))
   }, [])
@@ -553,34 +563,32 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
     [waitingForReply, segments, inFlightPersonalReplies],
   )
-  const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" && !segment.local ? index : last, -1)
-  const latestUserId = lastUserIndex >= 0 ? segments[lastUserIndex]!.id : undefined
-  const latestUserReceipt = latestUserId ? receipts.get(latestUserId) : undefined
-  // A prompt reply marks the message read immediately; otherwise, once the sent bubble has landed and the assistant
-  // is actively handling the turn, transition Delivered to Read after a short reading beat before the typing bubble appears.
-  const hasPromptReply = personalMode && lastUserIndex >= 0 && segments.slice(lastUserIndex + 1).some(isPromptReply)
-  useEffect(() => {
-    if (!personalMode || !latestUserId) return
-    const current = personalReceipts.get(latestUserId)
-    if (!current || current.readAt !== undefined) return
-    if (hasPromptReply) {
-      updateReceipt(latestUserId, { readAt: Date.now() })
-      return
+  const { lastUserIndex, lastUserSegment } = useMemo(() => {
+    let index = -1
+    let latest: Segment | undefined
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const segment = segments[i]!
+      if (segment.role !== "user") continue
+      latest ??= segment
+      if (!segment.local) { index = i; break }
     }
-    if (!current.landed || !waitingForReply) return
-    const timer = window.setTimeout(() => {
-      if (personalReceipts.get(latestUserId)?.readAt === undefined) {
-        updateReceipt(latestUserId, { readAt: Date.now() })
+    return { lastUserIndex: index, lastUserSegment: latest }
+  }, [segments])
+  const latestUserId = lastUserIndex >= 0 ? segments[lastUserIndex]!.id : undefined
+  const { visibleReply, visibleReplyIndex } = useMemo(() => {
+    if (!personalMode) return { visibleReply: undefined, visibleReplyIndex: -1 }
+    for (let i = segments.length - 1; i >= 0; i--) {
+      const segment = segments[i]!
+      if (segment.role === "assistant" && !pendingPersonalReplies.has(segment.id)) {
+        return { visibleReply: segment, visibleReplyIndex: i }
       }
-    }, RECEIPT_READ_DELAY_MS)
-    return () => window.clearTimeout(timer)
-  }, [personalMode, latestUserId, latestUserReceipt?.landed, latestUserReceipt?.readAt, hasPromptReply, waitingForReply, updateReceipt])
-  const visibleReply = personalMode
-    ? segments.findLast((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
-    : undefined
+    }
+    return { visibleReply: undefined, visibleReplyIndex: -1 }
+  }, [personalMode, segments, pendingPersonalReplies])
+  const visibleReplyLive = Boolean(visibleReply && inFlightPersonalReplies.has(visibleReply.id))
   const visibleReplyBubbles = useMemo(() => {
     if (!visibleReply) return [] as string[]
-    const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
+    const content = personalReplyContent(visibleReply, visibleReply.interrupted, visibleReplyLive)
     const bubbles: string[] = []
     for (const block of content.blocks) {
       if (block.kind !== "text") continue
@@ -590,14 +598,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     if (content.receipt) bubbles.push(content.receipt)
     return bubbles
-  }, [visibleReply, inFlightPersonalReplies])
+  }, [visibleReply, visibleReplyLive])
   const totalVisibleReplyBubbles = visibleReplyBubbles.length
-  const lastUserSegment = useMemo(() => {
-    for (let i = segments.length - 1; i >= 0; i--) {
-      if (segments[i]!.role === "user") return segments[i]
-    }
-    return undefined
-  }, [segments])
   const mountedAtRef = useRef(Date.now())
   const settledTurnIds = useRef(new Set<string>())
   const justSentLatest = lastUserSegment?.role === "user" && !!lastUserSegment.sentAt && Date.now() - lastUserSegment.sentAt < 3000
@@ -605,7 +607,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const wasPendingReplies = useRef(new Set<string>())
   // Stagger multi-bubble bursts on a live Personal reply so fast models deliver one bubble at a time
   // instead of popping 3–4 bubbles onto the screen in a single frame.
-  const visibleReplyIndex = visibleReply ? segments.lastIndexOf(visibleReply) : -1
   const visibleReplyAtTail = visibleReplyIndex >= 0 && visibleReplyIndex > lastUserIndex
   const canStaggerVisibleReply = Boolean(
     personalMode
@@ -714,6 +715,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [segments, measured, turnGap, pendingPersonalReplies, drift])
   offsetsRef.current = offsets
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
+  const layoutHeightRef = useRef(layoutHeight)
+  layoutHeightRef.current = layoutHeight
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
   const visible = visibleTurnRange(
     layout,
@@ -817,7 +820,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!personalMode || sentUser?.role !== "user") return
     const entry = personalReceipts.get(sentUser.id)
     if (!entry || entry.landed || flyingIds.current.has(sentUser.id) || pendingSend.current?.id === sentUser.id) return
-    updateReceipt(sentUser.id, { landed: true })
+    updateReceipt(sentUser.id, { landed: true, readAt: entry.readAt ?? Date.now() })
   }, [personalMode, sentUser?.id, sentUser?.role, updateReceipt])
   const seenUserId = useRef(sentUser?.id)
   const pendingSend = useRef<{ id: string; scrollTop: number; origin: DOMRect; held: HTMLElement[]; timer: number; landed: () => void }>(undefined)
@@ -833,7 +836,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (justSent) {
         const id = sentUser.id
         // The receipt waits for the bubble to land, the way the reply side waits for the sent message to settle.
-        const landed = () => { if (!personalReceipts.get(id)?.landed) updateReceipt(id, { landed: true }) }
+        const landed = () => {
+          const current = personalReceipts.get(id)
+          if (!current?.landed) updateReceipt(id, { landed: true, readAt: current?.readAt ?? Date.now() })
+        }
         if (!isReducedMotion() && composer) {
           const timer = window.setTimeout(() => {
             const pending = pendingSend.current
@@ -886,13 +892,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const seenReply = useRef<{ id?: string; count: number }>({ id: visibleReply?.id, count: visibleReplyCount })
   // Where the typing bubble rests, in scroll-content coordinates, so a reply can grow out of it. Read only once its
   // entrance has settled: mid-entrance it is shifted and scaled.
-  const workingOrigin = useRef<{ left: number; top: number; width: number; height: number } | undefined>(undefined)
+  const workingOrigin = useRef<{ left: number; top: number; width: number; height: number; layoutHeight: number } | undefined>(undefined)
   const recordWorkingOrigin = useCallback(() => {
     const el = scrollRef.current
     const bubble = el?.querySelector<HTMLElement>("[data-personal-working]")
     if (!el || !bubble || bubble.parentElement?.getAnimations({ subtree: true }).some((animation) => animation.playState === "running" && !(animation instanceof CSSAnimation && animation.effect?.getTiming().iterations === Infinity))) return
     const rect = bubble.getBoundingClientRect()
-    workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height }
+    workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height, layoutHeight: layoutHeightRef.current }
   }, [])
   const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; prevHeight?: number; origin?: DOMRect; continuation?: boolean; held: HTMLElement[]; timer: number }>(undefined)
   const animatedRefsTurnIds = useRef(new Set<string>())
@@ -909,7 +915,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const resting = workingOrigin.current
     const origin = resting && new DOMRect(resting.left, resting.top - scrollBeforeCommit.current, resting.width, resting.height)
     const workingEl = waitingForReply ? el.querySelector<HTMLElement>("[data-personal-working]") : null
-    if (workingEl) recordWorkingOrigin()
+    if (!workingEl) workingOrigin.current = undefined
+    else if (!workingOrigin.current || workingOrigin.current.layoutHeight !== layoutHeight) recordWorkingOrigin()
     const sameReply = visibleReply?.id === seenReply.current.id
     const hasNewBubbles = !!visibleReply && (
       !sameReply
@@ -957,8 +964,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     const pending = pendingReceive.current
     if (!pending) return
-    const rows = [...el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")]
-    const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
+    const row = el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(pending.id)}"]`)
     const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
     const bubbles = allBubbles.slice(pending.fromIndex)
     const sources: HTMLElement[] = []
@@ -970,8 +976,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         sources.push(...referenceNodes)
       }
     }
-    const others = rows.filter((item) => item !== row)
-    const shift = el.scrollTop - pending.scrollTop
     const measuredHeight = heightsRef.current.get(pending.id)
     const waitingForMeasure = !pending.continuation && (
       measuredHeight === undefined || (pending.prevHeight !== undefined && measuredHeight === pending.prevHeight)
@@ -989,14 +993,20 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     for (const item of pending.held) item.style.removeProperty("visibility")
     if (!bubbles.length) return
     if (referenceNodes.length) animatedRefsTurnIds.current.add(pending.id)
+    const shift = el.scrollTop - pending.scrollTop
     for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
     // When a later bubble appends inside the same turn, slide earlier bubbles in that turn together with the rows above.
-    const priorBubbleRows = pending.fromIndex > 0
-      ? [...row.querySelectorAll<HTMLElement>(".noa-personal-bubble-row")].slice(0, pending.fromIndex)
-      : []
-    const shifted = pending.continuation
-      ? []
-      : [...others, ...priorBubbleRows].map((element) => ({ element, offset: shift }))
+    const shifted: { element: HTMLElement; offset: number }[] = []
+    if (!pending.continuation && shift) {
+      for (const item of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+        if (item !== row) shifted.push({ element: item, offset: shift })
+      }
+      if (pending.fromIndex > 0) {
+        const bubbleRows = row.querySelectorAll<HTMLElement>(".noa-personal-bubble-row")
+        const count = Math.min(pending.fromIndex, bubbleRows.length)
+        for (let i = 0; i < count; i++) shifted.push({ element: bubbleRows[i]!, offset: shift })
+      }
+    }
     animatePersonalReceive(bubbles, shifted, { origin: pending.origin, sources })
   })
 
@@ -1199,7 +1209,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               onCancelInlineEdit={isEditingInline ? () => setInlineEditId(undefined) : undefined}
             />
           )}
-          {receipt?.landed && !isEditingInline && <PersonalReadReceipt readAt={receipt.readAt} hidden={replyShown || Boolean(receipt.dismissed)} />}
+          {receipt?.landed && receipt.readAt !== undefined && !isEditingInline && <PersonalReadReceipt readAt={receipt.readAt} hidden={replyShown || Boolean(receipt.dismissed)} />}
           {!isEditingInline && (
             <MessageActions
               text={prose}
@@ -2528,12 +2538,10 @@ const TOOL_GLYPH_MIN_DWELL_MS = 450
 // the first bubble after a message waits longer than one that follows a bubble already on screen.
 const TYPING_FIRST_REVEAL_MS = 1500
 const TYPING_NEXT_REVEAL_MS = 600
-// Short reading beat after the sent bubble lands so Delivered is readable before transitioning to Read.
-const RECEIPT_READ_DELAY_MS = 450
 // Longer than the send flight, so it only lands a receipt whose flight never settled.
 const FLIGHT_SETTLE_FALLBACK_MS = 1000
 
-function PersonalReadReceipt({ readAt, hidden }: { readAt?: number; hidden: boolean }) {
+function PersonalReadReceipt({ readAt, hidden }: { readAt: number; hidden: boolean }) {
   // Mounted collapsed, then shown one painted frame later so the row opens instead of appearing.
   const [entered, setEntered] = useState(false)
   useEffect(() => {
@@ -2541,14 +2549,12 @@ function PersonalReadReceipt({ readAt, hidden }: { readAt?: number; hidden: bool
     const outer = requestAnimationFrame(() => { inner = requestAnimationFrame(() => setEntered(true)) })
     return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
   }, [])
-  const state = readAt === undefined ? "delivered" : "read"
-  const time = readAt === undefined ? "" : new Date(readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+  const time = new Date(readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
   return (
-    <div className="noa-personal-receipt" data-state={state} {...(entered && !hidden ? { "data-shown": "" } : undefined)} role="status">
+    <div className="noa-personal-receipt" {...(entered && !hidden ? { "data-shown": "" } : undefined)} role="status">
       <div className="noa-personal-receipt-clip">
         <div className="noa-personal-receipt-content">
-          <span data-label="delivered" aria-hidden={state !== "delivered"}>Delivered</span>
-          <span data-label="read" aria-hidden={state !== "read"}>{time ? `Read ${time}` : "Read"}</span>
+          <span>Read {time}</span>
         </div>
       </div>
     </div>

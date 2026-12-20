@@ -104,17 +104,33 @@ const graphemeSegmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter =
 
 const EMOJI_GRAPHEME_RE = /^(?:\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]{2}|[#*0-9]\uFE0F?\u20E3)(?:\uFE0F|\u200D|\p{Emoji_Modifier}|\p{Extended_Pictographic}|[\u{E0020}-\u{E007F}])*$/u
 
+const EMOJI_CACHE_LIMIT = 128
+const emojiOnlyCache = new Map<string, boolean>()
+
 // True when a message consists solely of 1–3 standalone emoji (no prose, punctuation, or markdown).
 export function isEmojiOnlyMessage(text: string): boolean {
+  const cached = emojiOnlyCache.get(text)
+  if (cached !== undefined) return cached
   const trimmed = text.trim()
   if (!trimmed || trimmed.length > 48) return false
+  // Fast reject pure ASCII prose without invoking Intl.Segmenter (keycap emoji always include U+20E3 > 0x7f).
+  let hasNonAscii = false
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed.charCodeAt(i) > 0x7f) { hasNonAscii = true; break }
+  }
+  if (!hasNonAscii) return false
   const compact = trimmed.replace(/\s+/g, "")
   if (!compact) return false
   const graphemes = graphemeSegmenter
     ? [...graphemeSegmenter.segment(compact)].map((s) => s.segment)
     : [...compact]
-  if (graphemes.length < 1 || graphemes.length > 3) return false
-  return graphemes.every((g) => EMOJI_GRAPHEME_RE.test(g))
+  const result = graphemes.length >= 1 && graphemes.length <= 3 && graphemes.every((g) => EMOJI_GRAPHEME_RE.test(g))
+  if (emojiOnlyCache.size >= EMOJI_CACHE_LIMIT) {
+    const oldest = emojiOnlyCache.keys().next().value
+    if (oldest !== undefined) emojiOnlyCache.delete(oldest)
+  }
+  emojiOnlyCache.set(text, result)
+  return result
 }
 
 const TABLE_LINE_RE = /^\|.+\|/m
@@ -131,10 +147,25 @@ function isLinkDefinitionChunk(chunk: string): boolean {
   return lines.length > 0 && lines.every((line) => LINK_DEF_LINE_RE.test(line))
 }
 
+const PARAGRAPH_CACHE_LIMIT = 128
+const paragraphCache = new Map<string, string[]>()
+
 // Splits a conversational Personal reply into natural short bubbles on blank lines while keeping
 // fenced code blocks, tables, and list groups intact. Standalone thematic breaks become bubble
 // boundaries rather than empty bubbles, and are only preserved inside a merged final bubble.
 export function splitPersonalParagraphs(text: string): string[] {
+  const cached = paragraphCache.get(text)
+  if (cached) return cached
+  const result = splitPersonalParagraphsUncached(text)
+  if (paragraphCache.size >= PARAGRAPH_CACHE_LIMIT) {
+    const oldest = paragraphCache.keys().next().value
+    if (oldest !== undefined) paragraphCache.delete(oldest)
+  }
+  paragraphCache.set(text, result)
+  return result
+}
+
+function splitPersonalParagraphsUncached(text: string): string[] {
   const normalized = text.replace(/\r\n?/g, "\n").trim()
   if (!normalized) return []
 
@@ -209,12 +240,23 @@ const PERSONAL_BUBBLE_STAGGER_MAX_MS = 820
 
 export function personalBubbleStaggerMs(previousBubbleText: string): number {
   const trimmed = previousBubbleText.trim()
-  if (!trimmed) return PERSONAL_BUBBLE_STAGGER_MIN_MS
-  if (isEmojiOnlyMessage(trimmed) || /^(```|~~~|\|)/.test(trimmed)) return 480
-  return Math.max(
-    PERSONAL_BUBBLE_STAGGER_MIN_MS,
-    Math.min(PERSONAL_BUBBLE_STAGGER_MAX_MS, Math.round(360 + trimmed.length * 6.5)),
-  )
+  const len = trimmed.length
+  if (!len) return PERSONAL_BUBBLE_STAGGER_MIN_MS
+  const first = trimmed.charCodeAt(0)
+  if (
+    first === 0x7c /* | */
+    || (first === 0x60 /* ` */ && trimmed.startsWith("```"))
+    || (first === 0x7e /* ~ */ && trimmed.startsWith("~~~"))
+    || (len <= 48 && isEmojiOnlyMessage(trimmed))
+  ) {
+    return 480
+  }
+  const raw = Math.round(360 + len * 6.5)
+  return raw < PERSONAL_BUBBLE_STAGGER_MIN_MS
+    ? PERSONAL_BUBBLE_STAGGER_MIN_MS
+    : raw > PERSONAL_BUBBLE_STAGGER_MAX_MS
+      ? PERSONAL_BUBBLE_STAGGER_MAX_MS
+      : raw
 }
 
 // Extracts a leading Markdown blockquote (e.g. from Composer Quote) into a dedicated quoteLine slot.
