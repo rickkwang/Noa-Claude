@@ -16,6 +16,7 @@ import type {
 } from "./protocol"
 import { initialState, reducer, type Permission, type AgentState, type McpAction, type CommandCard } from "./reducer"
 import { loadCachedHistory, readCachedContextUsage, readCachedHistory, writeCachedContextUsage, writeCachedHistory } from "./historyCache"
+import { personalReceipts } from "../lib/personalReceipts"
 
 interface AgentOptions {
   cwd?: string
@@ -351,6 +352,8 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
           dispatch({ type: "history", items: envelope.items, before: envelope.before, prepend: envelope.prepend })
           break
         case "user":
+          // A message this window sent starts a receipt; the transcript marks it landed once its bubble is in place.
+          if (!envelope.synthetic) personalReceipts.markSent(envelope.id)
           dispatch({ type: "user-sent", id: envelope.id, content: envelope.content, sentAt: envelope.at, synthetic: envelope.synthetic })
           break
         case "queue":

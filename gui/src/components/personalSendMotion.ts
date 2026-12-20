@@ -115,7 +115,7 @@ export function animatePersonalSend(
   origin: DOMRect,
   rows: { element: HTMLElement; offset: number }[],
   options: { hasImages?: boolean } = {},
-): void {
+): Promise<void> {
   for (const { element, offset } of rows) {
     if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], MAKE_ROOM)
   }
@@ -136,8 +136,9 @@ export function animatePersonalSend(
         { duration: 180, easing: "ease-out", fill: "both" },
       )
       void fade.finished.catch(() => {}).finally(() => fade.cancel())
+      return fade.finished.then(() => {}, () => {})
     }
-    return
+    return Promise.resolve()
   }
   const text = bubble.querySelector<HTMLElement>(".noa-output-markdown")
   const extra = Math.min(MAX_WIDEN_PX, Math.max(0, origin.width - target.width))
@@ -170,6 +171,7 @@ export function animatePersonalSend(
     bubble.style.removeProperty("transform-origin")
     text?.style.removeProperty("width")
   })
+  return fly.finished.then(() => {}, () => {})
 }
 
 // The typing bubble becomes the reply: the reply's fill starts clipped to the typing bubble where it sat and opens to
