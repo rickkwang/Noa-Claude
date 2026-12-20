@@ -54,6 +54,7 @@ import { DEFAULT_RIGHT_TABS, RightPanel, type PanelTab, type RightTab } from "./
 import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./components/OverviewPanel"
 import { ResizeHandle } from "./components/ResizeHandle"
 import { usePanelWidth } from "./hooks/usePanelWidth"
+import { useDesktopZoomFactor } from "./hooks/useDesktopZoomFactor"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./components/TerminalPanel"
 import { openTerminal, setTerminalFontFamily, terminalTabs } from "./lib/terminalSessions"
 import { openBrowser, projectBrowser } from "./lib/browserTabs"
@@ -63,7 +64,7 @@ import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./h
 import { Sidebar } from "./components/Sidebar"
 import { LibraryPage } from "./components/LibraryPage"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
-import TopBar, { TITLEBAR_ACTION_ICON_SIZE, type AppMode } from "./components/TopBar"
+import TopBar, { TITLEBAR_ACTION_ICON_SIZE, TITLEBAR_INSET, TITLEBAR_MODE_PILL_ANCHOR, TITLEBAR_MODE_PILL_GAP, TITLEBAR_NAV_WIDTH, type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
 import { CustomizePage } from "./components/CustomizePage"
@@ -1468,7 +1469,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       else if (action === "reload") reloadCommands()
     }),
   }
-  const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+  // The mode switch rides the sidebar's right end, so the sidebar is never narrower than the titlebar's own controls
+  // plus the switch. The inset term grows as zoom drops, since that clearance is fixed on screen.
+  const zoomFactor = useDesktopZoomFactor()
+  const sidebarMinWidth = Math.max(
+    SIDEBAR_MIN_WIDTH,
+    Math.ceil(TITLEBAR_INSET / Math.min(zoomFactor, 1) + TITLEBAR_NAV_WIDTH + TITLEBAR_MODE_PILL_GAP + TITLEBAR_MODE_PILL_ANCHOR),
+  )
+  const sidebar = usePanelWidth("noa-agent.sidebarWidth", SIDEBAR_DEFAULT_WIDTH, sidebarMinWidth, SIDEBAR_MAX_WIDTH)
   // Keep the existing Files width preference, but share it across all right panel tabs.
   const rightPanel = usePanelWidth(
     "noa-agent.filesOnlyWidth",
@@ -1557,7 +1565,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const animate = moving ? "" : "transition-[width,--noa-edge-fade,border-radius,--noa-right-edge] duration-500 ease-in-out"
   // Closed panes keep their content width while the outer edge slides away.
   const chatMin = 352
-  const sidebarTarget = Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
+  const sidebarTarget = Math.round(Math.max(sidebarMinWidth, Math.min(sidebar.width, windowWidth - (outerRightOpen ? RIGHT_PANEL_MIN_WIDTH + chatMin : chatMin))))
   const sidebarWidth = sidebarOpen ? sidebarTarget : 0
   const workspaceWidth = windowWidth - sidebarWidth
   const rightMax = Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(RIGHT_PANEL_MAX_WIDTH, workspaceWidth - chatMin))

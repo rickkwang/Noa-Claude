@@ -8,6 +8,19 @@ const noDragRegion = { WebkitAppRegion: "no-drag" } as CSSProperties
 export const TITLEBAR_ACTION_ICON_SIZE: IconSize = "md"
 const TITLEBAR_MODE_ICON_SIZE: IconSize = "sm"
 
+// The left cluster's geometry, shared with App so the sidebar can never be narrower than the cluster plus the mode switch.
+/** Mirrors --noa-titlebar-inset in noa.css: window edge to the first control, at zoom 1. */
+export const TITLEBAR_INSET = 92
+/** Three 28px buttons and the two 8px gaps between them. */
+export const TITLEBAR_NAV_WIDTH = 100
+/** Forward button to the mode switch, sized so the visible gap matches the ones inside the cluster. */
+export const TITLEBAR_MODE_PILL_GAP = 15
+/** The mode switch's track: two 24px segments with 2px of padding and a 2px gap. */
+const TITLEBAR_MODE_PILL_WIDTH = 54
+/** How far the mode switch sits from the sidebar's right edge. */
+const TITLEBAR_MODE_PILL_END = 6
+export const TITLEBAR_MODE_PILL_ANCHOR = TITLEBAR_MODE_PILL_WIDTH + TITLEBAR_MODE_PILL_END
+
 export type AppMode = "coding" | "personal"
 
 interface TopBarProps {
@@ -66,7 +79,8 @@ export default function TopBar({
   const buttonClass =
     "flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors text-[var(--icon-ink,#52514E)] hover:text-[var(--text-primary,#2D2D2B)] hover:bg-[var(--fill-hover)]"
   const modePill = (
-    <div className="[&>.noa-segmented]:gap-0.5" style={noDragRegion}>
+    // A flex wrapper keeps the switch out of a line box, whose extra descent would lift it off the buttons' centre line.
+    <div className="flex [&>.noa-segmented]:gap-0.5" style={noDragRegion}>
       <Segmented
         value={appMode}
         options={[
@@ -86,7 +100,7 @@ export default function TopBar({
       <div aria-hidden="true" className="absolute inset-y-0 left-0 z-0" style={{ ...dragRegion, right: rightWidth }} />
       <div className="flex min-w-0 items-center justify-start pl-[var(--noa-titlebar-inset)] pr-4">
         <div
-          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-1.5"
+          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-2"
           style={{ ...noDragRegion, transform: "translateY(var(--noa-titlebar-lift, 0px))" }}
         >
           <button
@@ -128,7 +142,9 @@ export default function TopBar({
         <div
           className={`absolute inset-y-0 flex items-center ${sidebarOpen ? "pointer-events-auto" : "pointer-events-none"} ${resizing ? "" : "transition-opacity duration-500 ease-in-out"}`}
           style={{
-            left: Math.max(156, (sidebarTarget ?? sidebarWidth) - 60),
+            // The switch rides the sidebar's right end, but never closer to the nav cluster than the cluster's own gaps;
+            // the inset term keeps that clearance fixed on screen while the rest of the titlebar scales with zoom.
+            left: `max(calc(var(--noa-titlebar-inset) + ${TITLEBAR_NAV_WIDTH + TITLEBAR_MODE_PILL_GAP}px), ${(sidebarTarget ?? sidebarWidth) - TITLEBAR_MODE_PILL_ANCHOR}px)`,
             opacity: sidebarOpen ? 1 : 0,
             transform: "translateY(var(--noa-titlebar-lift, 0px))",
           }}

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react"
 
-// The width is remembered per viewer; a missing or out-of-range value falls back to the default.
+// The width is remembered per viewer; a missing value falls back to the default, and a saved one that the current
+// bounds no longer allow is clamped, so raising a minimum does not reset the column to the default.
 export function usePanelWidth(storageKey: string, defaultWidth: number, minimumWidth: number, maximumWidth: number) {
   const [width, setWidth] = useState(() => {
     try {
       const saved = Number(localStorage.getItem(storageKey))
-      return saved >= minimumWidth && saved <= maximumWidth ? saved : defaultWidth
+      if (!Number.isFinite(saved) || localStorage.getItem(storageKey) === null) return defaultWidth
+      return Math.max(minimumWidth, Math.min(maximumWidth, saved))
     } catch {
       return defaultWidth
     }

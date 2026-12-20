@@ -381,7 +381,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
    trafficLightPosition.x in electron/main.cjs. */
 :root { --noa-titlebar-inset: 0.5rem; }
 /* --noa-zoom-factor comes from preload.cjs: below zoom 1 the native buttons don't shrink, so neither may their clearance. */
-:root[data-desktop="true"] { --noa-titlebar-inset: calc(85.5px / min(var(--noa-zoom-factor, 1), 1)); }
+:root[data-desktop="true"] { --noa-titlebar-inset: calc(92px / min(var(--noa-zoom-factor, 1), 1)); }
 /* The native controls are centred 22 macOS points from the window edge (15pt origin + 7pt radius).
    Their position doesn't change with Electron's page zoom. */
 :root[data-desktop="true"] {
