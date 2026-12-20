@@ -128,7 +128,7 @@ export default function TopBar({
         <div
           className={`absolute inset-y-0 flex items-center ${sidebarOpen ? "pointer-events-auto" : "pointer-events-none"} ${resizing ? "" : "transition-opacity duration-500 ease-in-out"}`}
           style={{
-            left: Math.max(156, (sidebarTarget ?? sidebarWidth) - 62),
+            left: Math.max(156, (sidebarTarget ?? sidebarWidth) - 60),
             opacity: sidebarOpen ? 1 : 0,
             transform: "translateY(var(--noa-titlebar-lift, 0px))",
           }}

@@ -5054,3 +5054,30 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 ) {
   border: 0;
 }
+
+/* Titlebar mode switch (System 7 keeps its own chrome): square icon-only segments as in the reference, a 2px inset
+   for breathing room, and concentric radii (8px track, 6px thumb and segments). */
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented { border-radius: 8px; padding: 2px; }
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span { top: 2px; bottom: 2px; }
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span,
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > button { border-radius: 6px; }
+/* Same paint on solid and glass sidebars: an ink-alpha track (10% light, 5% dark) that darkens whatever is beneath
+   it, no track border, a thumb that is opaque card white in light mode or a 20% ink wash in dark mode, outlined by a
+   1px ink ring and no drop shadow, and both icons in primary ink so only the thumb marks the selection. */
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > button { color: var(--text-primary); }
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span {
+  background: var(--bg-card, #fff);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+:root[data-theme="dark"]:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented,
+:root:not([data-appearance-preset="system7"]) [data-theme="dark"] [data-titlebar] .noa-segmented {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+:root[data-theme="dark"]:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span,
+:root:not([data-appearance-preset="system7"]) [data-theme="dark"] [data-titlebar] .noa-segmented > span {
+  background: color-mix(in srgb, var(--text-primary) 20%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 20%, transparent);
+}
