@@ -104,7 +104,7 @@ function waitForCallback(
   state: string,
   authorizeUrl: string,
   signal: AbortSignal | undefined,
-): Promise<{ code: string; clientId: string }> {
+): Promise<{ code: string; clientId?: string }> {
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const url = new URL(req.url ?? '', REDIRECT_URI)
@@ -118,14 +118,14 @@ function waitForCallback(
       }
       const error = url.searchParams.get('error')
       const code = url.searchParams.get('code')
-      const clientId = url.searchParams.get('client_id')
-      const ok = !error && code && clientId
+      const clientId = url.searchParams.get('client_id')?.trim() || undefined
+      const ok = !error && Boolean(code)
       res
         .writeHead(ok ? 200 : 400, { 'Content-Type': 'text/plain; charset=utf-8' })
         .end(ok ? 'ChatGPT connected. You can close this window.' : 'ChatGPT was not connected.')
       finish()
-      if (ok) resolve({ code, clientId })
-      else reject(new Error(error ? `ChatGPT sign-in failed: ${error}` : 'ChatGPT sign-in returned no client ID'))
+      if (ok && code) resolve({ code, clientId })
+      else reject(new Error(error ? `ChatGPT sign-in failed: ${error}` : 'ChatGPT sign-in returned no authorization code'))
     })
     const onAbort = () => {
       finish()
@@ -162,10 +162,11 @@ export async function loginWithChatGPT(options: {
   const verifier = randomToken()
   const state = randomToken()
   const nonce = randomToken()
+  const registeredClientId = existing?.clientId?.trim() || undefined
   const url = new URL(AUTHORIZE_URL)
   url.search = new URLSearchParams({
-    // Placeholder that registers a client; the issued id comes back in the callback.
-    client_id: 'dynamic_agent_client',
+    // Register only on the first sign-in; returning sign-ins reuse the issued id.
+    client_id: registeredClientId ?? 'dynamic_agent_client',
     agent_name_hint: 'Noa',
     ext_agent_host_id: hostId,
     response_type: 'code',
@@ -179,19 +180,31 @@ export async function loginWithChatGPT(options: {
   }).toString()
   options.onAuthUrl(url.toString())
 
-  const { code, clientId } = await waitForCallback(state, url.toString(), options.signal)
-  const { tokens, idToken } = await requestToken({
-    grant_type: 'authorization_code',
-    client_id: clientId,
-    code,
-    code_verifier: verifier,
-    redirect_uri: REDIRECT_URI,
-    resource: RESOURCE,
-  })
-  if (idTokenNonce(idToken) !== nonce) {
-    throw new Error('ChatGPT sign-in returned an ID token for a different request')
+  try {
+    const { code, clientId: callbackClientId } = await waitForCallback(state, url.toString(), options.signal)
+    const clientId = callbackClientId ?? registeredClientId
+    if (!clientId) {
+      throw new Error('ChatGPT sign-in returned no issued client ID')
+    }
+    const { tokens, idToken } = await requestToken({
+      grant_type: 'authorization_code',
+      client_id: clientId,
+      code,
+      code_verifier: verifier,
+      redirect_uri: REDIRECT_URI,
+      resource: RESOURCE,
+    })
+    if (idTokenNonce(idToken) !== nonce) {
+      throw new Error('ChatGPT sign-in returned an ID token for a different request')
+    }
+    await writeAuth({ hostId, clientId, ...tokens })
+  } catch (err) {
+    // If a stored client_id was revoked, drop it so the next sign-in re-registers.
+    if (registeredClientId && err instanceof Error && err.message.includes('invalid_client')) {
+      await writeAuth({ hostId })
+    }
+    throw err
   }
-  await writeAuth({ hostId, clientId, ...tokens })
 }
 
 let inFlightRefresh: Promise<string> | null = null
