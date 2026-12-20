@@ -377,19 +377,19 @@ export function AppearancePage({
   return (
     <>
       <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-4">
-        <div className="flex items-center justify-between text-caption text-[var(--sidebar-text-muted)]">
+        <div className="flex items-center justify-between text-caption leading-4 text-[var(--sidebar-text-muted)]">
           <span>Preview · {isDark ? "Dark" : "Light"}</span>
           {appearance.theme === "system" && <span>Following system</span>}
         </div>
         <p
-          className="noa-appearance-prose-preview m-0 text-[var(--text-primary)]"
+          className="noa-appearance-prose-preview m-0 h-7 truncate leading-7 text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-content)" }}
         >
           Run <span className="font-medium" style={{ color: "var(--skill-color)" }}>/review</span> before merging —{" "}
           <span className="font-medium" style={{ color: "var(--accent-color)" }}>2 files</span> updated cleanly.
         </p>
         <pre
-          className="m-0 overflow-x-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 leading-relaxed"
+          className="m-0 h-[108px] overflow-auto rounded-xl border border-[var(--border-default)] bg-[var(--bg-primary)] px-3 py-2 leading-[calc(var(--code-font-size,13px)+7px)]"
           style={{ fontFamily: "var(--font-mono)", fontSize: "var(--code-font-size)" }}
         >
           <code className="block">

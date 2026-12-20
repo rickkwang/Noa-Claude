@@ -3108,9 +3108,11 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
 :root:not([data-appearance-preset="system7"]) .noa-agent-scroll:not([data-personal-chat]) :is(.noa-response-text, .noa-user-message-bubble) > .noa-output-markdown > p + p {
   margin-block-start: .75em;
 }
-.noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 1.5; }
+.noa-appearance-prose-preview { font-size: var(--transcript-text-size, 14px); line-height: 28px; }
 :root:not([data-appearance-preset="system7"]) :is(.noa-composer-editor-text, .noa-appearance-prose-preview) {
   font-size: var(--coding-prose-size, 15px);
+}
+:root:not([data-appearance-preset="system7"]) .noa-composer-editor-text {
   line-height: 1.4;
 }
 /* Keep the text ink aligned to the flanking buttons as transcript size changes.
