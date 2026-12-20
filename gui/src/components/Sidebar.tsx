@@ -718,7 +718,7 @@ function SidebarView({
                 <div data-sidebar-section-heading="flush" className="h-[30px] flex items-center pl-[15px] pr-3">
                   <span data-sidebar-section-label className="text-chat-sm text-[var(--text-tertiary,#898781)] font-ui">Chats</span>
                 </div>
-                <div className="flex flex-col gap-px pb-2 pt-0.5">
+                <div className="flex flex-col gap-px pb-2 pt-px">
                   {families.length === 0 ? (
                     <p data-sidebar-text-empty className="m-0 px-[15px] py-2 text-caption text-[var(--sidebar-text-muted,#898781)]">
                       No chats yet.
@@ -846,7 +846,7 @@ function SidebarView({
                     onOpenCoordinator={() => onOpenCoordinator(project.path)}
                   />
                   <Collapsible open={isOpen} duration={300} fade>
-                    <div className="flex flex-col gap-px pb-2 pt-1">
+                    <div className="flex flex-col gap-px pb-2 pt-px">
                       {(unfolded.has(project.path) ? families : families.slice(0, TASK_PREVIEW)).map(({ session, forks }) => (
                         <div key={session.id} className="relative flex flex-col gap-px">
                         <SessionRow
