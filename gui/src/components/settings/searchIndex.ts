@@ -45,11 +45,13 @@ export function buildSettingsSearchIndex({
   supportsSidebarTranslucency,
   supportsDesktopZoom = false,
   providers,
+  personalMode = false,
 }: {
   soundEnabled: boolean
   supportsSidebarTranslucency: boolean
   supportsDesktopZoom?: boolean
   providers: readonly ProviderInfo[]
+  personalMode?: boolean
 }): { page: SettingsPageMeta; rows: SearchRowEntry[] }[] {
   const pageByKey = Object.fromEntries(SETTINGS_PAGES.map((page) => [page.key, page])) as Record<
     SettingsPageKey,
@@ -163,14 +165,20 @@ export function buildSettingsSearchIndex({
       rows: [
         { label: "Model", keywords: ["current model", "session", "chat"] },
         { label: "Reasoning effort", keywords: ["thinking"] },
-        { label: "Output style", keywords: ["session", "chat"] },
-        { label: "Current permissions", keywords: ["session", "chat", "mode"] },
+        ...(!personalMode
+          ? [
+              { label: "Output style", keywords: ["session", "chat"] },
+              { label: "Current permissions", keywords: ["session", "chat", "mode"] },
+            ]
+          : []),
         { label: "Default permissions", keywords: ["mode", "auto", "manual", "plan"] },
         { label: "Bypass permissions", keywords: ["full access", "dangerous", "skip"] },
         { label: "Default output style" },
         { label: "Configuration sources" },
         { label: "Permission rules", keywords: ["allow", "ask", "deny"] },
-        { label: "Edit permission rules", keywords: ["saved rules", "local", "project", "user"] },
+        ...(!personalMode
+          ? [{ label: "Edit permission rules", keywords: ["saved rules", "local", "project", "user"] }]
+          : []),
       ],
     },
     {

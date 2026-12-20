@@ -2837,6 +2837,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           onChange={setSettings}
           onClose={() => { setSettingsOpen(false); setSettingsSignIn(false); setSettingsPage(undefined) }}
           signIn={settingsSignIn}
+          personalMode={appMode === "personal"}
           initialPage={settingsPage ?? (appMode === "personal" ? "personal" : undefined)}
           account={state.account}
           auth={state.auth}

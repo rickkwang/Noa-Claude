@@ -53,6 +53,7 @@ export function RefreshBar({ agent }: { agent: AgentState }) {
 export function ConfigurationPage({
   agent,
   settings,
+  personalMode = false,
   onChange,
   onModel,
   onEffort,
@@ -61,6 +62,7 @@ export function ConfigurationPage({
 }: {
   agent: AgentState
   settings: AppSettings
+  personalMode?: boolean
   onChange: (settings: AppSettings) => void
   onModel: (model: string) => void
   onEffort: (effort: string | null) => void
@@ -88,12 +90,12 @@ export function ConfigurationPage({
       autoModeRules?.environment?.length,
   )
   const showAutoModeSection =
-    agent.permissionMode === "auto" || hasAutoModeRules || autoModeDenials.length > 0
+    !personalMode && (agent.permissionMode === "auto" || hasAutoModeRules || autoModeDenials.length > 0)
 
   return (
     <>
       <Section title="Current chat">
-        <Row label="Model">
+        <Row label="Model" description="For this chat only. Set the default model in Providers.">
           <Select
             value={activeModel?.value ?? agent.model ?? ""}
             options={modelOptions}
@@ -101,7 +103,7 @@ export function ConfigurationPage({
             onChange={onModel}
           />
         </Row>
-        <Row label="Reasoning effort">
+        <Row label="Reasoning effort" description="For this chat only.">
           <Select
             value={agent.effort ?? "default"}
             options={effortOptions}
@@ -109,36 +111,40 @@ export function ConfigurationPage({
             onChange={(value) => onEffort(value === "default" ? null : value)}
           />
         </Row>
-        <Row label="Output style" description={outputStyleDescription(agent.outputStyle)}>
-          <Select
-            value={agent.outputStyle ?? "default"}
-            options={outputStyleOptions(agent.outputStyle)}
-            disabled={locked}
-            onChange={onOutputStyle}
-          />
-        </Row>
-        <Row
-          label="Current permissions"
-          description="Subject to managed policies and model limits."
-        >
-          <Select
-            value={agent.permissionMode ?? "default"}
-            options={[
-              ...(agent.permissionMode && !permissionOptions.some(([mode]) => mode === agent.permissionMode)
-                ? [[agent.permissionMode, agent.permissionMode === "bypassPermissions" ? "Bypass permissions" : agent.permissionMode] as [string, string]]
-                : []),
-              ...permissionOptions.filter(
-                ([mode]) =>
-                  mode !== "inherit" &&
-                  (mode !== "auto" || activeModel?.supportsAutoMode !== false || agent.permissionMode === "auto")
-              ),
-            ]}
-            disabled={disconnected}
-            onChange={(value) => onMode(value as PermissionMode)}
-          />
-        </Row>
+        {!personalMode && (
+          <Row label="Output style" description={outputStyleDescription(agent.outputStyle) ?? "For this chat only."}>
+            <Select
+              value={agent.outputStyle ?? "default"}
+              options={outputStyleOptions(agent.outputStyle)}
+              disabled={locked}
+              onChange={onOutputStyle}
+            />
+          </Row>
+        )}
+        {!personalMode && (
+          <Row
+            label="Current permissions"
+            description="For this chat only. Subject to managed policies and model limits."
+          >
+            <Select
+              value={agent.permissionMode ?? "default"}
+              options={[
+                ...(agent.permissionMode && !permissionOptions.some(([mode]) => mode === agent.permissionMode)
+                  ? [[agent.permissionMode, agent.permissionMode === "bypassPermissions" ? "Bypass permissions" : agent.permissionMode] as [string, string]]
+                  : []),
+                ...permissionOptions.filter(
+                  ([mode]) =>
+                    mode !== "inherit" &&
+                    (mode !== "auto" || activeModel?.supportsAutoMode !== false || agent.permissionMode === "auto")
+                ),
+              ]}
+              disabled={disconnected}
+              onChange={(value) => onMode(value as PermissionMode)}
+            />
+          </Row>
+        )}
       </Section>
-      <Section title="Defaults & access">
+      <Section title={personalMode ? "Coding defaults & access" : "Defaults & access"}>
         <Row
           label="Default permissions"
           description="Noa reads and edits files in its workspace and asks before going further. Follow Noa settings uses permissions.defaultMode."
@@ -167,7 +173,7 @@ export function ConfigurationPage({
             }}
           />
         </Row>
-        <Row label="Default output style" description="For new chats.">
+        <Row label="Default output style" description={personalMode ? "For new Coding chats." : "For new chats."}>
           <Select
             value={settings.agent.outputStyle}
             options={[["inherit", "Follow Noa settings"], ...outputStyleOptions(settings.agent.outputStyle === "inherit" ? undefined : settings.agent.outputStyle)]}

@@ -1662,6 +1662,12 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       }
       run.model = model
     }
+    if (message.type === "control_request" && message.request.subtype === "apply_flag_settings") {
+      const settings = (message.request as { settings?: Record<string, unknown> }).settings
+      if (!run.personal && settings && typeof settings.outputStyle === "string") {
+        run.outputStyle = settings.outputStyle === "default" ? undefined : settings.outputStyle
+      }
+    }
     if (message.type === "control_request" && message.request.subtype === "set_provider") {
       if (run.personal) {
         const providerId = message.request.providerId

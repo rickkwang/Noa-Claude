@@ -61,6 +61,7 @@ export function SettingsDialog({
   onSubmitAuthenticationCode,
   onCloseAuthentication,
   signIn,
+  personalMode = false,
   initialPage,
 }: {
   // The main sidebar's width: the settings nav takes the sidebar's place.
@@ -92,6 +93,7 @@ export function SettingsDialog({
   onCloseAuthentication: () => void
   // Opened from /login: start sign-in right away.
   signIn?: boolean
+  personalMode?: boolean
 }) {
   const [page, setPage] = useState<Page>(initialPage ?? "general")
   const [visitedPages, setVisitedPages] = useState<Set<Page>>(() => new Set([initialPage ?? "general"]))
@@ -149,8 +151,9 @@ export function SettingsDialog({
       supportsSidebarTranslucency: sidebarTranslucencySupported,
       supportsDesktopZoom: desktopZoomSupported,
       providers: agent.providers,
+      personalMode,
     }),
-    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, desktopZoomSupported, agent.providers],
+    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, desktopZoomSupported, agent.providers, personalMode],
   )
   const searchResults = useMemo(
     () => (query.trim() ? filterSettingsSearch(searchIndex, query) : []),
@@ -422,7 +425,21 @@ export function SettingsDialog({
             <RefreshBar agent={agent} />
           )}
           {visitedPages.has("configuration") && (
-            <div style={{ display: page === "configuration" ? "contents" : "none" }}><ConfigurationPage agent={agent} settings={settings} onChange={onChange} onModel={onModel} onEffort={onEffort} onOutputStyle={onOutputStyle} onMode={onMode} /><ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} /></div>
+            <div style={{ display: page === "configuration" ? "contents" : "none" }}>
+              <ConfigurationPage
+                agent={agent}
+                settings={settings}
+                personalMode={personalMode}
+                onChange={onChange}
+                onModel={onModel}
+                onEffort={onEffort}
+                onOutputStyle={onOutputStyle}
+                onMode={onMode}
+              />
+              {!personalMode && (
+                <ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} />
+              )}
+            </div>
           )}
           {visitedPages.has("providers") && (
             <div style={{ display: page === "providers" ? "contents" : "none" }}>
