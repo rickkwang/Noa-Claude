@@ -203,6 +203,18 @@ describe("personal agent settings", () => {
     expect(splitPersonalParagraphs("看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```")).toEqual(["看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```"])
     const story = "那给你讲一个真实发生过的事吧。\n\n" + "这是一个很长的睡前故事段落，".repeat(20) + "\n\n睡吧，晚安。"
     expect(splitPersonalParagraphs(story).length).toBe(3)
+    expect(splitPersonalParagraphs("好，我选**统计力学 / 概率论**。下面先讲寓言。\n\n---\n\n**掷币村**\n\n第一段。\n\n第二段。\n\n---\n\n结语。")).toEqual([
+      "好，我选**统计力学 / 概率论**。下面先讲寓言。",
+      "**掷币村**",
+      "第一段。",
+      "第二段。\n\n---\n\n结语。",
+    ])
+    expect(splitPersonalParagraphs("---")).toEqual([])
+    expect(splitPersonalParagraphs("***\n\n正文\n\n___")).toEqual(["正文"])
+    expect(splitPersonalParagraphs("Title\n---\n\nBody")).toEqual(["Title\n---", "Body"])
+    expect(splitPersonalParagraphs("See [guide][1].\n\n[1]: https://example.com")).toEqual(["See [guide][1].\n\n[1]: https://example.com"])
+    expect(splitPersonalParagraphs("[Note]: This is a note about ergodicity.")).toEqual(["[Note]: This is a note about ergodicity."])
+    expect(splitPersonalParagraphs("[Step 1]: Do this first\n\n[Step 2]: Do this next")).toEqual(["[Step 1]: Do this first", "[Step 2]: Do this next"])
   })
 
   test("extracts leading blockquote into quoteLine slot", () => {

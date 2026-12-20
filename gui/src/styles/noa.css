@@ -2650,6 +2650,8 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 }
 [data-personal-chat] .noa-output-markdown hr {
   margin: 10px 0;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  opacity: 1;
 }
 [data-personal-chat] .noa-output-markdown :not(pre) > code {
   font-size: 0.9em;

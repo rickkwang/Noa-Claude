@@ -118,15 +118,27 @@ export function isEmojiOnlyMessage(text: string): boolean {
 }
 
 const TABLE_LINE_RE = /^\|.+\|/m
+const THEMATIC_BREAK_LINE_RE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
+const LINK_DEF_LINE_RE = /^ {0,3}\[[^\]]+\]:[ \t]*(?:<[^>\n]*>|[^\s<>]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/
+
+function isThematicBreakChunk(chunk: string): boolean {
+  const lines = chunk.split("\n")
+  return lines.length > 0 && lines.every((line) => THEMATIC_BREAK_LINE_RE.test(line))
+}
+
+function isLinkDefinitionChunk(chunk: string): boolean {
+  const lines = chunk.split("\n")
+  return lines.length > 0 && lines.every((line) => LINK_DEF_LINE_RE.test(line))
+}
 
 // Splits a conversational Personal reply into natural short bubbles on blank lines while keeping
-// fenced code blocks, tables, and list groups intact.
+// fenced code blocks, tables, and list groups intact. Standalone thematic breaks become bubble
+// boundaries rather than empty bubbles, and are only preserved inside a merged final bubble.
 export function splitPersonalParagraphs(text: string): string[] {
-  const trimmed = text.trim()
-  if (!trimmed) return []
-  if (!trimmed.includes("\n\n")) return [trimmed]
+  const normalized = text.replace(/\r\n?/g, "\n").trim()
+  if (!normalized) return []
 
-  const lines = trimmed.split("\n")
+  const lines = normalized.split("\n")
   const chunks: string[] = []
   let current: string[] = []
   let inFence = false
@@ -151,27 +163,43 @@ export function splitPersonalParagraphs(text: string): string[] {
   }
   flush()
 
-  if (chunks.length <= 1) return [trimmed]
-
-  // Keep a short lead-in line ending with ":" or "：" attached to a following list/code/table chunk.
-  const merged: string[] = []
+  // Keep a short lead-in line ending with ":" or "：" attached to a following list/code/table chunk,
+  // absorb standalone thematic breaks into bubble boundaries, and keep link definitions attached.
+  const merged: { text: string; precededByBreak: boolean }[] = []
+  let pendingBreak = false
   for (const chunk of chunks) {
-    const prev = merged[merged.length - 1]
-    const isStructured = /^([-*+]|\d+\.|```|~~~|\|)/.test(chunk)
-    if (prev && isStructured && /[:：]$/.test(prev) && prev.length <= 80) {
-      merged[merged.length - 1] = `${prev}\n\n${chunk}`
-    } else if (prev && TABLE_LINE_RE.test(prev) && TABLE_LINE_RE.test(chunk)) {
-      merged[merged.length - 1] = `${prev}\n${chunk}`
-    } else {
-      merged.push(chunk)
+    if (isThematicBreakChunk(chunk)) {
+      pendingBreak = true
+      continue
     }
+    const prev = merged[merged.length - 1]
+    if (isLinkDefinitionChunk(chunk)) {
+      if (prev) prev.text = `${prev.text}\n\n${chunk}`
+      continue
+    }
+    const isStructured = /^([-*+]|\d+\.|```|~~~|\|)/.test(chunk)
+    if (prev && !pendingBreak && isStructured && /[:：]$/.test(prev.text) && prev.text.length <= 80) {
+      prev.text = `${prev.text}\n\n${chunk}`
+    } else if (prev && !pendingBreak && TABLE_LINE_RE.test(prev.text) && TABLE_LINE_RE.test(chunk)) {
+      prev.text = `${prev.text}\n${chunk}`
+    } else {
+      merged.push({ text: chunk, precededByBreak: pendingBreak && merged.length > 0 })
+    }
+    pendingBreak = false
   }
+
+  if (merged.length === 0) return []
 
   // Cap at 4 bubbles so multi-paragraph replies stay crisp without fragmenting into a wall of pills.
   if (merged.length > 4) {
-    return [...merged.slice(0, 3), merged.slice(3).join("\n\n")]
+    const tail = merged.slice(3)
+    const combinedTail = tail.reduce(
+      (acc, item, index) => (index === 0 ? item.text : `${acc}${item.precededByBreak ? "\n\n---\n\n" : "\n\n"}${item.text}`),
+      "",
+    )
+    return [merged[0]!.text, merged[1]!.text, merged[2]!.text, combinedTail]
   }
-  return merged
+  return merged.map((item) => item.text)
 }
 
 // Adaptive pause between consecutive Personal assistant bubbles so fast replies feel conversational
