@@ -84,7 +84,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
           userToggled.current = true
           setOpen((value) => !value)
         }}
-        className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-sm px-3 py-1.5 text-left text-chat-sm leading-5 select-none text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
+        className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-chat-sm leading-5 select-none text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
         <AnimatedToolIcon icon={<Icon size="sm" className="shrink-0" aria-hidden="true" />} animated={animatedIcon} active={live} size={16} />
         <span className={`min-w-0 flex-1 truncate ${live ? "noa-shimmer" : ""}`}>
           <span>{label.action}</span>

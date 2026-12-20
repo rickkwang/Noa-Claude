@@ -1923,11 +1923,11 @@ kbd.noa-review-menu-hint { font-family: inherit; }
   margin-inline: auto;
   padding-inline: var(--noa-column-gutter);
 }
-/* Tool hover/focus hit areas should not bleed outside the shared chat column. */
-.noa-agent-scroll:not([data-personal-chat]) [data-tool-activity] > button {
-  width: 100%;
-  margin-inline: 0;
-  padding-inline: 0 4px;
+/* Keep tool icons flush with prose while giving the hover surface breathing room. */
+.noa-agent-scroll:not([data-personal-chat]) :where([data-tool-activity]) > button {
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding-inline: 8px;
 }
 .noa-conversation-footer { position: absolute; inset-inline: var(--noa-scrollbar-strip) calc(var(--noa-scrollbar-strip) + var(--noa-overview-dock, 0px)); bottom: 0; z-index: 20; display: flex; max-height: 100%; flex-direction: column; padding: 32px 0 8px; border-bottom-left-radius: var(--noa-surface-radius); background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 32px); pointer-events: none; }
 .noa-conversation-footer > * { min-height: 0; pointer-events: auto; }
@@ -2349,10 +2349,11 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 }
 
 .noa-activity-list > [data-tool-activity] > button {
-  width: 100%;
-  min-height: 20px;
-  margin-inline: 0;
-  padding: 0;
+  width: calc(100% + 8px);
+  min-height: 28px;
+  margin-inline: -8px 0;
+  padding: 4px 8px;
+  border-radius: 8px;
   font-size: var(--font-text-md-size);
   color: var(--text-secondary);
 }

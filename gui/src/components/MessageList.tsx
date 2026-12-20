@@ -2030,7 +2030,7 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
       </button>
       <Collapsible open={open}>
         {() => (
-          <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-1 overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
+          <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-0.5 overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 pe-1 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
             {blocks.flatMap((block, i) => {
               if (block.kind === "thinking") return [<ThinkingActivity key={`thinking-${i}`} block={block} expanded={showThinking} />]
               // A command that only reads, searches or lists shows one row per action once it finishes;
