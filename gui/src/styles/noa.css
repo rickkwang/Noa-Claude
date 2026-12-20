@@ -2498,6 +2498,10 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   background: var(--personal-received-fill);
   --text-primary: var(--personal-received-text);
   --accent-color: var(--personal-received-text);
+  transition: border-radius 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .noa-personal-received { transition: none; }
 }
 /* Consecutive reply bubbles in the same turn flatten their touching left corners into a cohesive group. */
 [data-response-content] > .noa-personal-bubble-row:has(> .noa-personal-received:not([data-emoji-only])):has(+ .noa-personal-bubble-row > .noa-personal-received:not([data-emoji-only])) > .noa-personal-received {

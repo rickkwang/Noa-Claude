@@ -174,6 +174,21 @@ export function splitPersonalParagraphs(text: string): string[] {
   return merged
 }
 
+// Adaptive pause between consecutive Personal assistant bubbles so fast replies feel conversational
+// without dragging out multi-paragraph answers.
+const PERSONAL_BUBBLE_STAGGER_MIN_MS = 440
+const PERSONAL_BUBBLE_STAGGER_MAX_MS = 820
+
+export function personalBubbleStaggerMs(previousBubbleText: string): number {
+  const trimmed = previousBubbleText.trim()
+  if (!trimmed) return PERSONAL_BUBBLE_STAGGER_MIN_MS
+  if (isEmojiOnlyMessage(trimmed) || /^(```|~~~|\|)/.test(trimmed)) return 480
+  return Math.max(
+    PERSONAL_BUBBLE_STAGGER_MIN_MS,
+    Math.min(PERSONAL_BUBBLE_STAGGER_MAX_MS, Math.round(360 + trimmed.length * 6.5)),
+  )
+}
+
 // Extracts a leading Markdown blockquote (e.g. from Composer Quote) into a dedicated quoteLine slot.
 export function splitLeadingQuote(text: string): { quote?: string; body: string } {
   const trimmed = text.trim()

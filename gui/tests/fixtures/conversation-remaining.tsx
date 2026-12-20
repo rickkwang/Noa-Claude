@@ -823,7 +823,23 @@ window.runPersonalDeliveryChecks = async () => {
   await paint()
   textBlock("answer-one", 0, first.join("\n\n"), 10)
   await paint()
-  const allAtOnce = snapshot() === ["First prompt", ...first].join("|")
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches
+  const staggeredFirstBubble = reducedMotion
+    ? snapshot() === ["First prompt", ...first].join("|")
+    : snapshot() === ["First prompt", first[0]].join("|")
+  let staggeredSecondBubble = true
+  if (!reducedMotion) {
+    staggeredSecondBubble = await new Promise<boolean>((resolve) => {
+      const deadline = performance.now() + 1200
+      const check = () => {
+        const seen = visible()
+        if (seen.length >= 3 && seen[1] === first[0] && seen[2] === first[1]) return resolve(true)
+        if (performance.now() > deadline) return resolve(false)
+        requestAnimationFrame(check)
+      }
+      requestAnimationFrame(check)
+    })
+  }
   user("personal-two", "Second prompt", 30)
   await paint()
   const beforeLate = snapshot() === ["First prompt", ...first, "Second prompt"].join("|")
@@ -882,7 +898,7 @@ window.runPersonalDeliveryChecks = async () => {
   const preservesFinalResultAfterSteering = snapshot() === [
     "First prompt", "First progress.", "Second prompt", "Final answer for the second prompt.",
   ].join("|")
-  return { allAtOnce, beforeLate, afterSecondPrompt, noDuplicate, liveOrder, lateAtBottom, newerStreamIntact, afterBoth, reloadKeepsOrder,
+  return { staggeredFirstBubble, staggeredSecondBubble, beforeLate, afterSecondPrompt, noDuplicate, liveOrder, lateAtBottom, newerStreamIntact, afterBoth, reloadKeepsOrder,
     lateEntranceHonorsMotionPreference, lateBubblesShareInnerCorners, earlierGroupDoesNotCrossAUserMessage, preservesFinalResultAfterSteering }
 }
 

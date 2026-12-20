@@ -39,7 +39,7 @@ import { splitReferences } from "../lib/references"
 import { contextCardFor } from "./ContextCard"
 import { CommandCardView, compactTokens } from "./CommandCard"
 import { animatePersonalReceive, animatePersonalSend, isReducedMotion } from "./personalSendMotion"
-import { isEmojiOnlyMessage, splitLeadingQuote, splitPersonalParagraphs } from "../lib/personalBubbles"
+import { isEmojiOnlyMessage, personalBubbleStaggerMs, splitLeadingQuote, splitPersonalParagraphs } from "../lib/personalBubbles"
 import { personalTimeline, type PersonalTimelineTurn } from "../lib/personalTimeline"
 import { stripAnsi } from "../lib/contextOutput"
 import { RewindButton } from "./SessionActions"
@@ -545,25 +545,24 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
     [waitingForReply, segments, inFlightPersonalReplies],
   )
+  const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" && !segment.local ? index : last, -1)
   const visibleReply = personalMode
     ? segments.findLast((segment): segment is AssistantSegmentData => segment.role === "assistant" && !pendingPersonalReplies.has(segment.id))
     : undefined
-  const visibleReplyCount = visibleReply
-    ? (() => {
-        const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
-        let count = content.receipt ? 1 : 0
-        for (const block of content.blocks) {
-          if (block.kind !== "text") continue
-          const cleaned = stripAnsi(block.text)
-          count += contextCardFor(cleaned) ? 1 : splitPersonalParagraphs(cleaned).length
-        }
-        return count
-      })()
-    : 0
-  // A newly published bubble takes the typing bubble's place in the same frame; while the reply goes on, the typing
-  // bubble comes back below it after the delay. When switching back into an already-running chat, show the typing
-  // bubble immediately in place without replaying its entrance animation.
-  const replySignature = `${visibleReply?.id}:${visibleReplyCount}`
+  const visibleReplyBubbles = useMemo(() => {
+    if (!visibleReply) return [] as string[]
+    const content = personalReplyContent(visibleReply, visibleReply.interrupted, inFlightPersonalReplies.has(visibleReply.id))
+    const bubbles: string[] = []
+    for (const block of content.blocks) {
+      if (block.kind !== "text") continue
+      const cleaned = stripAnsi(block.text)
+      if (contextCardFor(cleaned)) bubbles.push(cleaned)
+      else bubbles.push(...splitPersonalParagraphs(cleaned))
+    }
+    if (content.receipt) bubbles.push(content.receipt)
+    return bubbles
+  }, [visibleReply, inFlightPersonalReplies])
+  const totalVisibleReplyBubbles = visibleReplyBubbles.length
   const lastUserSegment = useMemo(() => {
     for (let i = segments.length - 1; i >= 0; i--) {
       if (segments[i]!.role === "user") return segments[i]
@@ -574,12 +573,70 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const settledTurnIds = useRef(new Set<string>())
   const justSentLatest = lastUserSegment?.role === "user" && !!lastUserSegment.sentAt && Date.now() - lastUserSegment.sentAt < 3000
   const isHydratingMount = !justSentLatest && Date.now() - mountedAtRef.current < 800
+  const wasPendingReplies = useRef(new Set<string>())
+  // Stagger multi-bubble bursts on a live Personal reply so fast models deliver one bubble at a time
+  // instead of popping 3–4 bubbles onto the screen in a single frame.
+  const visibleReplyIndex = visibleReply ? segments.lastIndexOf(visibleReply) : -1
+  const visibleReplyAtTail = visibleReplyIndex >= 0 && visibleReplyIndex > lastUserIndex
+  const canStaggerVisibleReply = Boolean(
+    personalMode
+    && visibleReply
+    && visibleReplyAtTail
+    && !isReducedMotion()
+    && !isHydratingMount
+    && !historyLoading
+    && (wasPendingReplies.current.has(visibleReply.id) || inFlightPersonalReplies.has(visibleReply.id) || Boolean(visibleReply.continuationOf)),
+  )
+  const [stagger, setStagger] = useState<{ id: string; shown: number } | undefined>(undefined)
+  const staggerRef = useRef<{ id: string; shown: number } | undefined>(undefined)
+  const prevTotalRef = useRef<{ id?: string; total: number }>({ id: visibleReply?.id, total: totalVisibleReplyBubbles })
+  let visibleReplyCount = totalVisibleReplyBubbles
+  if (canStaggerVisibleReply && visibleReply && totalVisibleReplyBubbles > 1) {
+    const sameId = staggerRef.current?.id === visibleReply.id
+    if (sameId && staggerRef.current!.shown < totalVisibleReplyBubbles) {
+      const fromState = stagger?.id === visibleReply.id ? stagger.shown : 0
+      const shown = Math.max(staggerRef.current!.shown, fromState)
+      visibleReplyCount = Math.min(totalVisibleReplyBubbles, shown)
+      staggerRef.current = visibleReplyCount < totalVisibleReplyBubbles ? { id: visibleReply.id, shown: visibleReplyCount } : undefined
+    } else {
+      const prevTotal = prevTotalRef.current.id === visibleReply.id ? prevTotalRef.current.total : 0
+      if (totalVisibleReplyBubbles > prevTotal + 1) {
+        const shown = prevTotal + 1
+        staggerRef.current = { id: visibleReply.id, shown }
+        visibleReplyCount = shown
+      } else {
+        staggerRef.current = undefined
+      }
+    }
+  } else {
+    staggerRef.current = undefined
+  }
+  const isStaggering = Boolean(visibleReply && visibleReplyCount < totalVisibleReplyBubbles)
+  useEffect(() => {
+    prevTotalRef.current = { id: visibleReply?.id, total: totalVisibleReplyBubbles }
+    if (!canStaggerVisibleReply || !visibleReply || visibleReplyCount >= totalVisibleReplyBubbles) {
+      if (stagger) setStagger(undefined)
+      return
+    }
+    const previousText = visibleReplyBubbles[visibleReplyCount - 1] ?? ""
+    const delay = personalBubbleStaggerMs(previousText)
+    const id = visibleReply.id
+    const nextShown = visibleReplyCount + 1
+    const timer = window.setTimeout(() => {
+      setStagger((current) => (current?.id === id && current.shown >= nextShown ? current : { id, shown: nextShown }))
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [canStaggerVisibleReply, visibleReply?.id, visibleReplyCount, totalVisibleReplyBubbles])
+  // A newly published bubble takes the typing bubble's place in the same frame; while the reply goes on, the typing
+  // bubble comes back below it after the delay. When switching back into an already-running chat, show the typing
+  // bubble immediately in place without replaying its entrance animation.
+  const replySignature = `${visibleReply?.id}:${visibleReplyCount}`
   const settledReplySignatureRef = useRef<string | undefined>(undefined)
   if (waitingForReply && isHydratingMount) {
     settledReplySignatureRef.current = replySignature
   }
   const typingSettled = waitingForReply && settledReplySignatureRef.current === replySignature
-  const typingRevealed = waitingForReply && (typingSettled || typingRevealedAt === replySignature)
+  const typingRevealed = waitingForReply && !isStaggering && (typingSettled || typingRevealedAt === replySignature)
   useEffect(() => {
     if (!waitingForReply) {
       settledReplySignatureRef.current = undefined
@@ -631,9 +688,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         const blockSize = entry.borderBoxSize?.[0]?.blockSize
         queue(entry.target as HTMLElement, blockSize !== undefined ? Math.round(blockSize) : undefined)
       }
-      // Outside a reply, lay out rows that changed size (a visual that just loaded) before paint, so they never
-      // overlap their neighbors for a frame.
-      if (!busyRef.current && measureFrame.current !== undefined) {
+      // Outside a reply (or while a newly revealed Personal bubble is waiting to animate), lay out rows that changed
+      // size before paint so they never overlap neighbors or jump a frame ahead of their receive motion.
+      if ((!busyRef.current || pendingReceive.current) && measureFrame.current !== undefined) {
         cancelAnimationFrame(measureFrame.current)
         flushSync(commit)
       }
@@ -693,8 +750,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     return () => observer.disconnect()
   }, [])
 
-  const lastUserIndex = segments.reduce((last, segment, index) => segment.role === "user" && !segment.local ? index : last, -1)
-
   // A message the person just sent in a Personal chat flies in from the composer. Until its row is mounted and
   // measured, the bubble stays hidden and the rows already on screen are held where they were painted.
   const sentUser = personalMode && lastUserIndex >= 0 ? segments[lastUserIndex] : undefined
@@ -746,7 +801,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
   // A reply that just finished in a Personal chat grows out of the typing bubble, or springs in from the bottom-left.
   const seenReply = useRef<{ id?: string; count: number }>({ id: visibleReply?.id, count: visibleReplyCount })
-  const wasPendingReplies = useRef(new Set<string>())
   // Where the typing bubble rests, in scroll-content coordinates, so a reply can grow out of it. Read only once its
   // entrance has settled: mid-entrance it is shifted and scaled.
   const workingOrigin = useRef<{ left: number; top: number; width: number; height: number } | undefined>(undefined)
@@ -757,7 +811,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const rect = bubble.getBoundingClientRect()
     workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height }
   }, [])
-  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; origin?: DOMRect; continuation?: boolean; timer: number }>(undefined)
+  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; prevHeight?: number; origin?: DOMRect; continuation?: boolean; held: HTMLElement[]; timer: number }>(undefined)
+  const animatedRefsTurnIds = useRef(new Set<string>())
   useEffect(() => () => {
     if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
     if (pendingSend.current) window.clearTimeout(pendingSend.current.timer)
@@ -783,16 +838,36 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
       const wasPending = wasPendingReplies.current.has(visibleReply.id)
       const continuation = Boolean(visibleReply.continuationOf)
-      if (!inFlightPersonalReplies.has(visibleReply.id)) wasPendingReplies.current.delete(visibleReply.id)
-      if (inFlightPersonalReplies.size === 0) wasPendingReplies.current.clear()
+      if (!inFlightPersonalReplies.has(visibleReply.id) && !isStaggering) wasPendingReplies.current.delete(visibleReply.id)
+      if (inFlightPersonalReplies.size === 0 && !isStaggering) wasPendingReplies.current.clear()
       if (!workingEl) workingOrigin.current = undefined
-      if (!isReducedMotion() && (wasPending || continuation) && !isHydratingMount && !historyLoading) {
-        if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
+      if (!isReducedMotion() && (wasPending || continuation) && (visibleReplyAtTail || continuation) && !isHydratingMount && !historyLoading) {
+        if (pendingReceive.current) {
+          for (const item of pendingReceive.current.held) item.style.removeProperty("visibility")
+          window.clearTimeout(pendingReceive.current.timer)
+        }
         const id = visibleReply.id
+        const prevHeight = fromIndex > 0 ? heightsRef.current.get(id) : undefined
         const timer = window.setTimeout(() => {
-          if (pendingReceive.current?.id === id) pendingReceive.current = undefined
+          const current = pendingReceive.current
+          if (current?.id !== id) return
+          for (const item of current.held) item.style.removeProperty("visibility")
+          pendingReceive.current = undefined
         }, 500)
-        pendingReceive.current = { id, fromIndex, scrollTop: scrollBeforeCommit.current, origin: continuation ? undefined : origin, continuation, timer }
+        pendingReceive.current = {
+          id,
+          fromIndex,
+          scrollTop: scrollBeforeCommit.current,
+          prevHeight,
+          origin: continuation || fromIndex > 0 ? undefined : origin,
+          continuation,
+          held: [],
+          timer,
+        }
+      } else if (pendingReceive.current?.id === visibleReply.id) {
+        for (const item of pendingReceive.current.held) item.style.removeProperty("visibility")
+        window.clearTimeout(pendingReceive.current.timer)
+        pendingReceive.current = undefined
       }
     } else if (visibleReply && !sameReply) {
       seenReply.current = { id: visibleReply.id, count: visibleReplyCount }
@@ -803,18 +878,43 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
     const allBubbles = row ? [...row.querySelectorAll<HTMLElement>(".noa-personal-received")] : []
     const bubbles = allBubbles.slice(pending.fromIndex)
-    const sources = pending.fromIndex === 0 && row
-      ? [...row.querySelectorAll<HTMLElement>("[data-personal-source], [data-bubble-references]")]
-      : []
+    const sources: HTMLElement[] = []
+    let referenceNodes: HTMLElement[] = []
+    if (row) {
+      if (pending.fromIndex === 0) sources.push(...row.querySelectorAll<HTMLElement>("[data-personal-source]"))
+      if (!isStaggering && !animatedRefsTurnIds.current.has(pending.id)) {
+        referenceNodes = [...row.querySelectorAll<HTMLElement>("[data-bubble-references]")]
+        sources.push(...referenceNodes)
+      }
+    }
     const others = rows.filter((item) => item !== row)
     const shift = el.scrollTop - pending.scrollTop
+    const measuredHeight = heightsRef.current.get(pending.id)
+    const waitingForMeasure = !pending.continuation && (
+      measuredHeight === undefined || (pending.prevHeight !== undefined && measuredHeight === pending.prevHeight)
+    )
     // A late bubble has no typing origin to measure. Animate it before its first paint.
-    if (!row || (!pending.continuation && !heightsRef.current.has(pending.id))) return
+    if (!row || waitingForMeasure) {
+      for (const item of pending.held) item.style.removeProperty("visibility")
+      const toHold = [...bubbles, ...sources]
+      for (const item of toHold) item.style.visibility = "hidden"
+      pending.held = toHold
+      return
+    }
     pendingReceive.current = undefined
     window.clearTimeout(pending.timer)
+    for (const item of pending.held) item.style.removeProperty("visibility")
     if (!bubbles.length) return
+    if (referenceNodes.length) animatedRefsTurnIds.current.add(pending.id)
     for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
-    animatePersonalReceive(bubbles, pending.continuation ? [] : others.map((element) => ({ element, offset: shift })), { origin: pending.origin, sources })
+    // When a later bubble appends inside the same turn, slide earlier bubbles in that turn together with the rows above.
+    const priorBubbleRows = pending.fromIndex > 0
+      ? [...row.querySelectorAll<HTMLElement>(".noa-personal-bubble-row")].slice(0, pending.fromIndex)
+      : []
+    const shifted = pending.continuation
+      ? []
+      : [...others, ...priorBubbleRows].map((element) => ({ element, offset: shift }))
+    animatePersonalReceive(bubbles, shifted, { origin: pending.origin, sources })
   })
 
   // The rail previews each prompt with the final answer of the reply that follows it.
@@ -1062,6 +1162,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           live={live}
           interrupted={interrupted}
           sources={sources}
+          maxBubbles={segment.id === visibleReply?.id && isStaggering ? visibleReplyCount : undefined}
           onOpenThread={onOpenThread}
           onRemember={!busy && onRemember ? stableRemember : undefined}
         />
@@ -1603,17 +1704,21 @@ function PersonalMessageGroup({
   )
 }
 
-const PersonalReply = memo(function PersonalReply({ segment, live = false, interrupted, sources, onOpenThread, onRemember }: {
+const PersonalReply = memo(function PersonalReply({ segment, live = false, interrupted, sources, maxBubbles, onOpenThread, onRemember }: {
   segment: AssistantSegmentData
   live?: boolean
   interrupted?: boolean
   // Threads whose update this reply answers.
   sources?: { title?: string; id?: string }[]
+  // Caps revealed bubbles while a multi-bubble burst is pacing in one by one.
+  maxBubbles?: number
   onOpenThread?: (id: string) => void
   onRemember?: (text: string) => void
 }) {
   const { blocks, receipt, links } = personalReplyContent(segment, interrupted, live)
   const references = useMemo(() => personalReplyReferences(segment.blocks).filter(ref => !links.size || ref.label !== "Coding"), [segment.blocks, links.size])
+  const revealing = maxBubbles !== undefined
+  let remaining = maxBubbles ?? Number.POSITIVE_INFINITY
   const items: ReactNode[] = []
   if (links.size && onOpenThread) items.push(<PersonalThreadLinks key="threads" links={links} onOpen={onOpenThread} />)
   let messages: string[] = []
@@ -1630,14 +1735,15 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
     const groupMessages = messages
     const groupSource = source
     source = false
+    const settledFinal = isFinalGroup && !revealing
     items.push(
       <PersonalMessageGroup
         key={items.length}
         messages={groupMessages}
-        live={live}
+        live={live || revealing}
         firstGroup={!items.length}
-        lastGroup={isFinalGroup && !references.length && !groupSource && !receipt && !segment.error}
-        references={isFinalGroup ? references : undefined}
+        lastGroup={settledFinal && !references.length && !groupSource && !receipt && !segment.error}
+        references={settledFinal ? references : undefined}
         source={groupSource}
         onRemember={onRemember}
       />,
@@ -1646,24 +1752,26 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
   }
   for (const block of blocks) {
     if (block.kind === "text") {
+      if (remaining <= 0) break
       const cleaned = stripAnsi(block.text)
-      if (contextCardFor(cleaned)) {
-        messages.push(cleaned)
-      } else {
-        messages.push(...splitPersonalParagraphs(cleaned))
-      }
+      const parts = contextCardFor(cleaned) ? [cleaned] : splitPersonalParagraphs(cleaned)
+      const slice = parts.slice(0, remaining)
+      messages.push(...slice)
+      remaining -= slice.length
       continue
     }
+    if (remaining <= 0) break
     addMessageGroup(false)
     if (block.kind === "tool") items.push(<ToolCard key={items.length} block={block} />)
   }
   addMessageGroup(true)
-  if (!items.length && !receipt && !segment.error) return null
+  const showReceipt = Boolean(receipt && remaining > 0)
+  if (!items.length && !showReceipt && !segment.error) return null
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       {items}
-      {receipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt} /></div>}
-      {segment.error && <AssistantError text={segment.error} />}
+      {showReceipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt!} /></div>}
+      {!revealing && segment.error && <AssistantError text={segment.error} />}
     </div>
   )
 })
