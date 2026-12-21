@@ -14,6 +14,7 @@ import { c as _c } from "react/compiler-runtime";
  */
 import * as React from 'react';
 import { useCallback, useMemo, useState } from 'react';
+import { areNonManagedHooksDisabled } from '../../utils/hooks/hooksConfigSnapshot.js';
 import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js';
 import { useAppState, useAppStateStore } from 'src/state/AppState.js';
 import type { CommandResultDisplay } from '../../commands.js';
@@ -72,7 +73,7 @@ export function HooksConfigMenu(t0) {
     t2 = source => {
       if (source === "policySettings") {
         const settings_0 = getSettings_DEPRECATED();
-        const hooksDisabled_0 = settings_0?.disableAllHooks === true;
+        const hooksDisabled_0 = settings_0?.disableAllHooks === true || areNonManagedHooksDisabled();
         setDisabledByPolicy(hooksDisabled_0 && getSettingsForSource("policySettings")?.disableAllHooks === true);
         setRestrictedByPolicy(getSettingsForSource("policySettings")?.allowManagedHooksOnly === true);
       }
@@ -256,7 +257,7 @@ export function HooksConfigMenu(t0) {
   }
   const hookEventMetadata = t19;
   const settings_1 = getSettings_DEPRECATED();
-  const hooksDisabled_1 = settings_1?.disableAllHooks === true;
+  const hooksDisabled_1 = settings_1?.disableAllHooks === true || areNonManagedHooksDisabled();
   let t20;
   if ($[33] !== hooksByEventAndMatcher) {
     const byEvent = {};
@@ -573,6 +574,6 @@ function _temp2() {
 }
 function _temp() {
   const settings = getSettings_DEPRECATED();
-  const hooksDisabled = settings?.disableAllHooks === true;
+  const hooksDisabled = settings?.disableAllHooks === true || areNonManagedHooksDisabled();
   return hooksDisabled && getSettingsForSource("policySettings")?.disableAllHooks === true;
 }

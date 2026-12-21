@@ -201,6 +201,8 @@ export const INTERRUPT_MESSAGE_FOR_TOOL_USE =
  */
 export const TURN_ENDED_FOR_MESSAGE_TOOL_RESULT =
   '[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing refused it; re-run it if still needed.]'
+export const USER_STOPPED_RUNNING_TOOL_RESULT =
+  '[Tool call stopped while running: the user stopped the turn, not refused this call before it ran. It may have run in part or in full, so check whether it took effect before relying on it or running it again.]'
 export const TOOL_CALL_INTERRUPTED_RESULT =
   "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]"
 export const TOOL_CALL_RESULT_NOT_IN_COPY =
@@ -734,6 +736,9 @@ const TOOL_CALL_INTERRUPTED_MARKERS = [
   INTERRUPT_MESSAGE_FOR_TOOL_USE,
   TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
   TOOL_CALL_INTERRUPTED_RESULT,
+  USER_STOPPED_RUNNING_TOOL_RESULT,
+  SIBLING_NOT_RUN_MESSAGE,
+  SIBLING_STOPPED_MESSAGE,
   TOOL_CALL_RESULT_NOT_IN_COPY,
   CANCEL_MESSAGE,
   TOOL_CALL_SKIPPED_BY_DENIAL_RESULT,

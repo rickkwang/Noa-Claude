@@ -24,6 +24,9 @@ const textOfMessage = m => typeof m?.content === 'string' ? m.content
   : (m?.content || []).map(b => b.type === 'text' ? b.text : b.type === 'tool_result' ? JSON.stringify(b.content) : '').join(' ');
 
 const cases = [
+  // Esc while a command is already running: it was stopped, not refused.
+  { name: 'esc-running-command', kind: 'running' },
+  { name: 'esc-running-command-nonstreaming', kind: 'running', nonstreaming: true },
   { name: 'reject-one-of-batch', kind: 'reject' },
   { name: 'reject-one-of-batch-nonstreaming', kind: 'reject', nonstreaming: true },
   { name: 'esc-with-queued-prompt', kind: 'esc' },
@@ -60,7 +63,9 @@ const server = createServer(async (req, res) => {
     stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 0 } };
   emit('message_start', { message: base });
   let content;
-  if (active.kind === 'reject' && lastText.includes('FIRST_PROMPT') && !hasResults) {
+  if (active.kind === 'running' && lastText.includes('FIRST_PROMPT') && !hasResults) {
+    content = [{ type: 'tool_use', id: 'call_run', name: 'Bash', input: { command: 'touch started.txt; sleep 20', description: 'Long fixture' } }];
+  } else if (active.kind === 'reject' && lastText.includes('FIRST_PROMPT') && !hasResults) {
     content = ['one', 'two', 'three'].map((n, i) => ({ type: 'tool_use', id: `call_${n}`, name: 'Bash',
       input: { command: `echo ${n} > ${n}.txt`, description: `Write ${n}` } }));
   } else if (active.kind === 'report' && lastText.includes('FIRST_PROMPT') && !hasResults) {
@@ -104,7 +109,7 @@ async function run(scenario) {
     projects: { [realpathSync(work)]: { hasTrustDialogAccepted: true, allowedTools: [], mcpContextUris: [] } } });
   writeFileSync(join(config, '.config.json'), globalConfig);
   writeFileSync(join(config, '.claude.json'), globalConfig);
-  writeFileSync(join(config, 'settings.json'), JSON.stringify({ permissions: scenario.kind === 'report' ? { allow: ['Bash'] } : { ask: ['Bash'] } }));
+  writeFileSync(join(config, 'settings.json'), JSON.stringify({ permissions: scenario.kind === 'report' || scenario.kind === 'running' ? { allow: ['Bash'] } : { ask: ['Bash'] } }));
   const env = { PATH: process.env.PATH, HOME: home, SHELL: process.env.SHELL || '/bin/zsh', TERM: 'xterm-256color',
     CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config, ANTHROPIC_API_KEY: 'sk-noa-e2e',
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, NOA_CLAUDE_NO_FLICKER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
@@ -151,6 +156,20 @@ async function run(scenario) {
         assert.doesNotMatch(results[id], /doesn't want to proceed|rejected/i, `${id} is reported as rejected: ${results[id]}`);
         assert.match(results[id], /did not run|not run|skipped/i, `${id} does not say it did not run: ${results[id]}`);
       }
+    } else if (scenario.kind === 'running') {
+      await wait('running', () => existsSync(join(work, 'started.txt')), 15000);
+      await sleep(800);
+      tmux('send-keys', '-t', 'ui', 'Escape');
+      await sleep(1500);
+      tmux('send-keys', '-t', 'ui', '-l', 'NEXT_PROMPT');
+      tmux('send-keys', '-t', 'ui', 'Enter');
+      await wait('next', () => active.requests.some(r => textOfMessage(r.messages.at(-1)).includes('NEXT_PROMPT')), 15000);
+      const req = active.requests.find(r => textOfMessage(r.messages.at(-1)).includes('NEXT_PROMPT'));
+      const result = req.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).find(b => b.tool_use_id === 'call_run');
+      observed.result = typeof result?.content === 'string' ? result.content : JSON.stringify(result?.content);
+      assert.ok(observed.result, 'the stopped command has no result');
+      assert.doesNotMatch(observed.result, /rejected|doesn't want to proceed|NOT written/i, `a started command is reported as refused: ${observed.result}`);
+      assert.match(observed.result, /interrupt|stopped/i, `the result does not say the command was stopped: ${observed.result}`);
     } else if (scenario.kind === 'report') {
       await wait('turn-held', s => s.includes('WORKING_ON_FIRST'));
       tmux('send-keys', '-t', 'ui', 'Escape');

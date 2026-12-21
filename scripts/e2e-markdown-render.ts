@@ -60,4 +60,16 @@ for (const component of [StreamingMarkdown, Markdown]) {
   console.log(`Formatted ${text.length} characters in ${ms.toFixed(0)}ms`)
 }
 console.log('Streaming and final Markdown matched at 80, 40 and 120 columns')
+// A link ends where CJK text or full-width punctuation follows it; CJK in a path stays.
+process.env.FORCE_HYPERLINK = '1'
+{
+  const targets = (text: string) => [...applyMarkdown(text, 'dark').matchAll(/\x1b]8;[^;]*;([^\x07]*)\x07/g)].map(m => m[1]).filter(Boolean)
+  for (const [text, href] of [
+    ['打开 http://localhost:3000这个地址看看', 'http://localhost:3000'],
+    ['见 https://example.com/docs。然后', 'https://example.com/docs'],
+    ['看 https://zh.wikipedia.org/wiki/中文 页面', 'https://zh.wikipedia.org/wiki/中文'],
+    ['见 https://en.wikipedia.org/wiki/Foo_(bar)。', 'https://en.wikipedia.org/wiki/Foo_(bar)'],
+  ] as const) assert.deepEqual(targets(text), [href], `link target for ${text}`)
+  console.log('Link targets stop before CJK text')
+}
 process.exit(0)

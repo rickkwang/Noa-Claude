@@ -1751,6 +1751,9 @@ async function* queryModelAttempt(
   let ttftMs = 0
   let partialMessage: BetaMessage | undefined = undefined
   const contentBlocks: (BetaContentBlock | ConnectorTextBlock)[] = []
+  // Some gateways send a tool call's whole input in content_block_start and
+  // no input_json_delta; keep it for blocks whose deltas never arrive.
+  const startInputs = new Map<number, unknown>()
   let usage: NonNullableUsage = EMPTY_USAGE
   let stopReason: BetaStopReason | null = null
   let sawMessageStop = false
@@ -2009,6 +2012,7 @@ async function* queryModelAttempt(
           case 'content_block_start':
             switch (part.content_block.type) {
               case 'tool_use':
+                startInputs.set(part.index, part.content_block.input)
                 contentBlocks[part.index] = {
                   ...part.content_block,
                   input: '',
@@ -2127,6 +2131,16 @@ async function* queryModelAttempt(
             }
             if (!partialMessage) {
               throw new Error('Message not found')
+            }
+            const startInput = startInputs.get(part.index)
+            if (
+              contentBlock.type === 'tool_use' &&
+              contentBlock.input === '' &&
+              startInput &&
+              typeof startInput === 'object' &&
+              Object.keys(startInput).length > 0
+            ) {
+              contentBlock.input = JSON.stringify(startInput)
             }
             const m: AssistantMessage = {
               message: {
@@ -2891,9 +2905,10 @@ export function buildSystemPromptBlocks(
   },
 ): TextBlockParam[] {
   // IMPORTANT: Do not add any more blocks for caching or you will get a 400
+  // A whitespace-only block (e.g. --system-prompt "   ") is rejected by the API.
   return splitSysPromptPrefix(systemPrompt, {
     skipGlobalCacheForSystemPrompt: options?.skipGlobalCacheForSystemPrompt,
-  }).map(block => {
+  }).filter(block => block.text.trim() !== '').map(block => {
     return {
       type: 'text' as const,
       text: block.text,

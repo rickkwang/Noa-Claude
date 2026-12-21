@@ -67,7 +67,39 @@ const withinParagraph = (start: (source: string) => number | undefined) => (sour
   return start(end < 0 ? source : source.slice(0, end + 1))
 }
 
+// GFM autolinks run until whitespace, so CJK text or full-width punctuation
+// written right after a URL ("http://localhost:3000这个地址") lands inside the
+// link. End the link at full-width punctuation anywhere, and at CJK letters in
+// the host part; CJK in a path ("/wiki/中文") stays part of the link.
+const FULLWIDTH_PUNCTUATION = /[\u3000-\u303F\uFE30-\uFE4F\uFF00-\uFFEF]/
+const CJK_LETTER = /[\u2E80-\u2FFF\u3040-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF]/
+function autolinkBeforeCjk(src: string) {
+  const match = /^(?:https?:\/\/|www\.)[^\s<]+/i.exec(src)
+  if (!match) return false
+  const url = match[0]
+  const pathStart = url.indexOf('/', url.indexOf('//') + 2)
+  const hostEnd = pathStart === -1 ? url.length : pathStart
+  const cuts = [url.search(FULLWIDTH_PUNCTUATION), url.slice(0, hostEnd).search(CJK_LETTER)].filter(i => i !== -1)
+  if (cuts.length === 0) return false
+  const cut = Math.min(...cuts)
+  // Trim trailing punctuation as GFM does; a ")" goes only when unbalanced.
+  let text = url.slice(0, cut)
+  for (;;) {
+    const trimmed = text.replace(/[.,;:!?'"*_~\]]+$/, '')
+    const unbalanced = trimmed.endsWith(')') && trimmed.split(')').length > trimmed.split('(').length
+    const next = unbalanced ? trimmed.slice(0, -1) : trimmed
+    if (next === text) break
+    text = next
+  }
+  if (!/^(?:https?:\/\/|www\.)./i.test(text)) return false
+  const href = /^www\./i.test(text) ? `http://${text}` : text
+  return { type: 'link' as const, raw: text, text, href, tokens: [{ type: 'text' as const, raw: text, text }] }
+}
+
 const markdown = new Marked({ gfm: true, breaks: true, tokenizer: {
+  url(source) {
+    return autolinkBeforeCjk(source)
+  },
   lheading(source) {
     const candidate = this.rules.block.lheading.exec(source)
     if (!candidate || displayStart(candidate[0]) !== undefined) return

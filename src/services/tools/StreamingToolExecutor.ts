@@ -6,6 +6,7 @@ import {
   REJECT_MESSAGE,
   SIBLING_NOT_RUN_MESSAGE,
   SIBLING_STOPPED_MESSAGE,
+  USER_STOPPED_RUNNING_TOOL_RESULT,
   TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
   withMemoryCorrectionHint,
 } from 'src/utils/messages.js'
@@ -229,6 +230,23 @@ export class StreamingToolExecutor {
           ],
           toolUseResult: text,
           toolDenialKind: 'cancelled',
+          sourceToolAssistantUUID: assistantMessage.uuid,
+        })
+      }
+      // A call that had already started was stopped, not refused: saying it
+      // was rejected can make the model redo work that already happened.
+      if (started) {
+        return createUserMessage({
+          content: [
+            {
+              type: 'tool_result',
+              content: USER_STOPPED_RUNNING_TOOL_RESULT,
+              is_error: true,
+              tool_use_id: toolUseId,
+            },
+          ],
+          toolUseResult: USER_STOPPED_RUNNING_TOOL_RESULT,
+          toolDenialKind: 'interrupted',
           sourceToolAssistantUUID: assistantMessage.uuid,
         })
       }

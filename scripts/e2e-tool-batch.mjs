@@ -42,6 +42,21 @@ const cases = [
     { name: 'Grep', input: { pattern: 'MARKER' } },
     { name: 'Glob', input: { pattern: '*.txt' } },
   ] },
+  // Some gateways send a tool call's whole input in content_block_start, with no deltas.
+  { name: 'gateway-whole-input', tools: 'Read', whole: true, calls: dir => [
+    { name: 'Read', input: { file_path: join(dir, 'marker.txt') } },
+  ] },
+  // The final reply's text must survive a trailing thinking block, and every text part counts.
+  { name: 'print-result-thinking', tools: 'Read', calls: () => [], final: [
+    { type: 'text', text: 'ANSWER_PART_ONE' }, { type: 'text', text: ' CONTINUED' }, { type: 'thinking', thinking: 'interleaved' },
+    { type: 'text', text: 'ANSWER_PART_TWO' }, { type: 'thinking', thinking: 'trailing' },
+  ] },
+  // A whitespace-only --system-prompt must not reach the API as a blank text block.
+  { name: 'whitespace-system-prompt', tools: 'Read', calls: () => [], args: ['--system-prompt', '   '] },
+  // disableAllHooks in user settings wins over a project that turns it back off.
+  { name: 'user-disables-hooks', tools: 'Read', calls: () => [], hooksFixture: true },
+  // With --setting-sources excluding user settings, their disableAllHooks must not drop --settings hooks.
+  { name: 'isolated-settings-hooks', tools: 'Read', calls: () => [], hooksFixture: 'flag' },
 ].filter(c => !option('--case') || c.name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 
@@ -67,10 +82,11 @@ const server = createServer(async (req, res) => {
     const body = JSON.parse(raw);
     active.requests.push(body);
     const results = resultsOf(body);
-    const call = body.tools?.length && !results.length;
+    const planned = active.calls(active.dir);
+    const call = body.tools?.length && !results.length && planned.length > 0;
     const content = call
-      ? active.calls(active.dir).map((c, i) => ({ type: 'tool_use', id: `batch_${i}`, ...c }))
-      : [{ type: 'text', text: 'BATCH_DONE' }];
+      ? planned.map((c, i) => ({ type: 'tool_use', id: `batch_${i}`, ...c }))
+      : active.final ?? [{ type: 'text', text: 'BATCH_DONE' }];
     if (call && active.session) rmSync(active.cwd, { recursive: true, force: true });
     if (call && active.name === 'sleep-then-read') {
       setTimeout(() => writeFileSync(join(active.dir, 'state.txt'), 'AFTER_WAIT\n'), 1000);
@@ -86,10 +102,18 @@ const server = createServer(async (req, res) => {
     const emit = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     emit('message_start', { message: { ...message, content: [], stop_reason: null } });
     content.forEach((block, index) => {
-      emit('content_block_start', { index, content_block: block.type === 'tool_use' ? { ...block, input: {} } : { type: 'text', text: '' } });
-      emit('content_block_delta', { index, delta: block.type === 'tool_use'
-        ? { type: 'input_json_delta', partial_json: JSON.stringify(block.input) }
-        : { type: 'text_delta', text: block.text } });
+      if (block.type === 'thinking') {
+        emit('content_block_start', { index, content_block: { type: 'thinking', thinking: '', signature: '' } });
+        emit('content_block_delta', { index, delta: { type: 'thinking_delta', thinking: block.thinking } });
+        emit('content_block_delta', { index, delta: { type: 'signature_delta', signature: 'fixture-signature' } });
+      } else if (block.type === 'tool_use' && active.whole) {
+        emit('content_block_start', { index, content_block: block });
+      } else {
+        emit('content_block_start', { index, content_block: block.type === 'tool_use' ? { ...block, input: {} } : { type: 'text', text: '' } });
+        emit('content_block_delta', { index, delta: block.type === 'tool_use'
+          ? { type: 'input_json_delta', partial_json: JSON.stringify(block.input) }
+          : { type: 'text_delta', text: block.text } });
+      }
       emit('content_block_stop', { index });
     });
     emit('message_delta', { delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 10 } });
@@ -120,7 +144,12 @@ async function run(scenario) {
   const home = join(dir, 'home');
   mkdirSync(config, { recursive: true });
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(config, 'settings.json'), '{}');
+  writeFileSync(join(config, 'settings.json'), scenario.hooksFixture ? JSON.stringify({ disableAllHooks: true }) : '{}');
+  if (scenario.hooksFixture === true) {
+    mkdirSync(join(cwd, '.noa'), { recursive: true });
+    writeFileSync(join(cwd, '.noa', 'settings.json'), JSON.stringify({ disableAllHooks: false, hooks: { UserPromptSubmit: [{ hooks: [
+      { type: 'command', command: `touch ${JSON.stringify(join(dir, 'HOOK_RAN'))}` }] }] } }));
+  }
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
     ['PATH', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL'].includes(k)));
   Object.assign(env, { HOME: home, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config, ANTHROPIC_API_KEY: 'isolated-dummy',
@@ -128,7 +157,10 @@ async function run(scenario) {
   if (scenario.search) Object.assign(env, { NOA_CLAUDE_WEB_SEARCH_BACKEND: 'searxng', NOA_CLAUDE_WEB_SEARCH_URL: base });
   const command = ['--print', 'Run the fixture batch.', '--verbose', '--output-format', 'stream-json',
     '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk',
-    '--tools', scenario.tools, '--allowedTools', scenario.tools, '--max-turns', '2'];
+    '--tools', scenario.tools, '--allowedTools', scenario.tools, '--max-turns', '2', ...(scenario.args ?? [])];
+  if (scenario.hooksFixture === true) command[command.indexOf('--setting-sources') + 1] = 'user,project';
+  if (scenario.hooksFixture === 'flag') command.push('--settings', JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [
+    { type: 'command', command: `touch ${JSON.stringify(join(dir, 'HOOK_RAN'))}` }] }] } }));
   const child = spawn(entry, command, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', d => { stdout += d; });
@@ -139,7 +171,9 @@ async function run(scenario) {
   writeFileSync(join(dir, 'requests.json'), JSON.stringify(active.requests, null, 2));
   const last = active.requests.at(-1) || {};
   const results = Object.fromEntries(resultsOf(last).map(r => [r.tool_use_id, textOf(r)]));
-  const observed = { exitCode, results, searches: active.searches,
+  const finalResult = stdout.trim().split('\n').map(l => { try { return JSON.parse(l); } catch { return {}; } }).findLast(e => e.type === 'result');
+  const observed = { exitCode, results, searches: active.searches, result: finalResult?.result, system: active.requests[0]?.system,
+    hookRan: existsSync(join(dir, 'HOOK_RAN')),
     files: { keep: existsSync(join(work, 'data', 'keep', 'a.tmp')), other: existsSync(join(work, 'data', 'other', 'b.tmp')) } };
   writeFileSync(join(dir, 'observed.json'), JSON.stringify(observed, null, 2));
   assert.equal(active.serverError, undefined, active.serverError);
@@ -149,6 +183,17 @@ async function run(scenario) {
     assert.match(results.batch_0, /-prune does nothing with -delete/, 'refusal text missing');
   } else if (scenario.name === 'sleep-then-read') {
     assert.match(results.batch_1, /AFTER_WAIT/, `Read ran before the sleep ended: ${results.batch_1}`);
+  } else if (scenario.name === 'gateway-whole-input') {
+    assert.match(results.batch_0, /MARKER/, `whole-input tool call lost its input: ${results.batch_0}`);
+  } else if (scenario.name === 'print-result-thinking') {
+    assert.equal(observed.result, 'ANSWER_PART_ONE CONTINUED\n\nANSWER_PART_TWO', `-p result lost or repeated the answer: ${JSON.stringify(observed.result)}`);
+  } else if (scenario.name === 'whitespace-system-prompt') {
+    const blank = (observed.system ?? []).filter(b => typeof b.text === 'string' && !b.text.trim());
+    assert.equal(blank.length, 0, `blank system block sent: ${JSON.stringify(observed.system)}`);
+  } else if (scenario.name === 'user-disables-hooks') {
+    assert.equal(observed.hookRan, false, 'a project re-enabled hooks that user settings disabled');
+  } else if (scenario.name === 'isolated-settings-hooks') {
+    assert.equal(observed.hookRan, true, 'excluded user settings still disabled --settings hooks');
   } else if (scenario.name === 'search-missing-cwd') {
     for (const id of ['batch_0', 'batch_1']) {
       assert.doesNotMatch(results[id], /No files found|No matches found/i, `${id} hid the missing folder: ${results[id]}`);

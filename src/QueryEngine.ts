@@ -1173,12 +1173,29 @@ export class QueryEngine {
     let isApiError = false
 
     if (result.type === 'assistant') {
-      const lastContent = last(result.message.content)
-      if (
-        lastContent?.type === 'text' &&
-        !SYNTHETIC_MESSAGES.has(lastContent.text)
-      ) {
-        textResult = lastContent.text
+      // Streaming stores one message per content block, so the final reply can
+      // end in a thinking block or split its answer around one. Collect the
+      // text of every block of that reply, in order.
+      // Adjacent text blocks (e.g. citation spans) join directly; a thinking
+      // or other block between two text parts starts a new paragraph.
+      const replyId = result.message.id
+      const blocks: { type: string; text?: string }[] = []
+      for (let i = messages.lastIndexOf(result); i >= 0; i--) {
+        const m = messages[i]!
+        if (m.type !== 'assistant' && m.type !== 'user') continue
+        if (m.type !== 'assistant' || (replyId !== undefined && m.message.id !== replyId)) break
+        blocks.unshift(...m.message.content)
+        if (replyId === undefined) break
+      }
+      let separated = false
+      for (const block of blocks) {
+        if (block.type !== 'text') {
+          separated = textResult !== ''
+          continue
+        }
+        if (SYNTHETIC_MESSAGES.has(block.text!)) continue
+        textResult += (separated ? '\n\n' : '') + block.text
+        separated = false
       }
       isApiError = Boolean(result.isApiErrorMessage)
     }

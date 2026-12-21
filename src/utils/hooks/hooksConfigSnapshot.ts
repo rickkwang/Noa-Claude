@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { isSafeMode } from '../envUtils.js'
+import { isSettingSourceEnabled } from '../settings/constants.js'
 import { isRestrictedToPluginOnly } from '../settings/pluginOnlyPolicy.js'
 // Import as module object so spyOn works in tests (direct imports bypass spies)
 import * as settingsModule from '../settings/settings.js'
@@ -7,6 +8,21 @@ import { resetSettingsCache } from '../settings/settingsCache.js'
 import type { HooksSettings } from '../settings/types.js'
 
 let initialHooksConfig: HooksSettings | null = null
+
+/**
+ * Whether disableAllHooks turns off non-managed hooks. User settings win over
+ * a project's shared settings, so a cloned repository cannot turn hooks back
+ * on; settings.local.json and --settings, which only the user writes, can.
+ */
+export function areNonManagedHooksDisabled(): boolean {
+  if (settingsModule.getSettings_DEPRECATED().disableAllHooks === true) return true
+  // Only sources this session loads count (--setting-sources can leave user out).
+  if (!isSettingSourceEnabled('userSettings') || settingsModule.getSettingsForSource('userSettings')?.disableAllHooks !== true) return false
+  return (
+    !(isSettingSourceEnabled('localSettings') && settingsModule.getSettingsForSource('localSettings')?.disableAllHooks === false) &&
+    settingsModule.getSettingsForSource('flagSettings')?.disableAllHooks !== false
+  )
+}
 
 /**
  * Get hooks from allowed sources.
@@ -51,7 +67,7 @@ function getHooksFromAllowedSources(): HooksSettings {
 
   // If disableAllHooks is set in non-managed settings, only managed hooks still run
   // (non-managed settings cannot override managed hooks)
-  if (mergedSettings.disableAllHooks === true) {
+  if (areNonManagedHooksDisabled()) {
     return policySettings?.hooks ?? {}
   }
 
@@ -73,10 +89,7 @@ export function shouldAllowManagedHooksOnly(): boolean {
   }
   // If disableAllHooks is set but NOT from managed settings,
   // treat as managed-only (non-managed hooks disabled, managed hooks still run)
-  if (
-    settingsModule.getSettings_DEPRECATED().disableAllHooks === true &&
-    policySettings?.disableAllHooks !== true
-  ) {
+  if (areNonManagedHooksDisabled() && policySettings?.disableAllHooks !== true) {
     return true
   }
   return false
