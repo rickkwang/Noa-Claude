@@ -1179,7 +1179,7 @@ export const SettingsSchema = lazySchema(() =>
         .boolean()
         .optional()
         .describe(
-          'Show thinking summaries in the transcript view (ctrl+o). Default: false.',
+          'Show thinking summaries in the transcript view (ctrl+o). When off, newer models still return their progress notes there. Default: false.',
         ),
       skipDangerousModePermissionPrompt: z
         .boolean()

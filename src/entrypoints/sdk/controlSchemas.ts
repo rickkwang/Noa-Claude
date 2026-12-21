@@ -158,10 +158,14 @@ export const SDKControlSetMaxThinkingTokensRequestSchema = lazySchema(() =>
   z
     .object({
       subtype: z.literal('set_max_thinking_tokens'),
-      max_thinking_tokens: z.number().nullable(),
+      max_thinking_tokens: z.number().nullable().optional(),
+      thinking_display: z
+        .enum(['summarized', 'updates', 'omitted'])
+        .nullable()
+        .optional(),
     })
     .describe(
-      'Sets the maximum number of thinking tokens for extended thinking.',
+      'Sets the thinking token budget and, for the rest of the session, what thinking text to return. A field left out stays as it is; a null thinking_display restores the default.',
     ),
 )
 

@@ -134,6 +134,7 @@ import {
   FAST_MODE_BETA_HEADER,
   PROMPT_CACHING_SCOPE_BETA_HEADER,
   REDACT_THINKING_BETA_HEADER,
+  THINKING_DISPLAY_UPDATES_BETA_HEADER,
   STRUCTURED_OUTPUTS_BETA_HEADER,
   TASK_BUDGETS_BETA_HEADER,
   THINKING_BINDING_CONTROLS_BETA_HEADER,
@@ -176,6 +177,8 @@ import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
 import {
   effortRejectedWithDisabledThinking,
   getHeadlessOmitsThinkingDisplay,
+  getSessionThinkingDisplay,
+  modelSupportsProgressUpdates,
   MAX_EFFORT_WITH_DISABLED_THINKING,
   modelOmitsThinkingByDefault,
   modelRequiresExplicitThinkingDisable,
@@ -1584,14 +1587,16 @@ async function* queryModelAttempt(
       ) {
         // For models that support adaptive thinking, always use adaptive
         // thinking without a budget. On models that omit thinking content by
-        // default (Opus 4.7+), opt into summarized display so the user-facing
-        // "Thinking…" UI shows progress instead of streaming empty blocks.
+        // default (Opus 4.7+), ask for text: progress notes only when the
+        // updates beta is on, otherwise summaries.
         thinking = {
           type: 'adaptive',
           ...(modelOmitsThinkingByDefault(apiModel) && {
-            display: 'summarized',
+            display: betasParams.includes(THINKING_DISPLAY_UPDATES_BETA_HEADER)
+              ? 'updates'
+              : 'summarized',
           }),
-        } satisfies BetaMessageStreamParams['thinking']
+        } as BetaMessageStreamParams['thinking']
       } else {
         // For models that do not support adaptive thinking, use the default
         // thinking budget unless explicitly specified.
@@ -1649,6 +1654,32 @@ async function* queryModelAttempt(
         ...(thinking ?? { type: 'adaptive' }),
         block_binding: { prefix_mismatch_behavior: 'drop_block' },
       } satisfies BetaMessageStreamParams['thinking']
+    }
+
+    // A control client's choice of display. Once it has asked, the updates beta
+    // stays on for this model so only the display value changes between turns.
+    const requestedDisplay = getSessionThinkingDisplay()
+    if (
+      thinking &&
+      thinking.type !== 'disabled' &&
+      requestedDisplay !== undefined &&
+      modelOmitsThinkingByDefault(apiModel)
+    ) {
+      const takesUpdates =
+        isDirectFirstParty() &&
+        shouldIncludeFirstPartyOnlyBetas() &&
+        modelSupportsProgressUpdates(apiModel)
+      if (takesUpdates && !betasParams.includes(THINKING_DISPLAY_UPDATES_BETA_HEADER)) {
+        betasParams.push(THINKING_DISPLAY_UPDATES_BETA_HEADER)
+      }
+      // showThinkingSummaries is the user's own choice and outranks a client's.
+      if (
+        requestedDisplay !== null &&
+        (requestedDisplay !== 'updates' ||
+          (takesUpdates && getInitialSettings().showThinkingSummaries !== true))
+      ) {
+        thinking = { ...thinking, display: requestedDisplay } as typeof thinking
+      }
     }
 
     // `display` is only sent where it is already known to be accepted: the
@@ -1964,6 +1995,10 @@ async function* queryModelAttempt(
       let totalStallTime = 0
       let stallCount = 0
 
+      // Time spent in thinking blocks not yet reported on a block with text.
+      let thinkingStartedAt: number | undefined
+      let unreportedThinkingMs = 0
+
       for await (const part of stream) {
         resetStreamIdleTimer()
         const now = Date.now()
@@ -2053,6 +2088,7 @@ async function* queryModelAttempt(
                 }
                 break
               case 'thinking':
+                thinkingStartedAt = Date.now()
                 contentBlocks[part.index] = {
                   ...part.content_block,
                   // also awkward
@@ -2126,6 +2162,9 @@ async function* queryModelAttempt(
                   contentBlock.signature = delta.signature
                   break
                 case 'thinking_delta':
+                  // Token estimates also arrive on redacted blocks, which
+                  // hold no text.
+                  if (contentBlock.type === 'redacted_thinking') break
                   if (contentBlock.type !== 'thinking') {
                     throw new Error('Content block is not a thinking block')
                   }
@@ -2155,7 +2194,16 @@ async function* queryModelAttempt(
             ) {
               contentBlock.input = JSON.stringify(startInput)
             }
+            let thoughtMs: number | undefined
+            if (contentBlock.type === 'thinking') {
+              unreportedThinkingMs += Date.now() - (thinkingStartedAt ?? Date.now())
+              if (contentBlock.thinking.trim()) {
+                thoughtMs = unreportedThinkingMs
+                unreportedThinkingMs = 0
+              }
+            }
             const m: AssistantMessage = {
+              ...(thoughtMs !== undefined && { thoughtMs }),
               message: {
                 ...partialMessage,
                 content: normalizeContentFromAPI(

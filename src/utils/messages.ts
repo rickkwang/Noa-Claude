@@ -910,6 +910,7 @@ export function normalizeMessages(messages: Message[]): NormalizedMessage[] {
             error: message.error,
             isApiErrorMessage: message.isApiErrorMessage,
             advisorModel: message.advisorModel,
+            thoughtMs: message.thoughtMs,
           } as NormalizedAssistantMessage
         })
       }
@@ -3077,6 +3078,12 @@ export type StreamingToolUse = {
 /**
  * Handles messages from a stream, updating response length for deltas and appending completed messages
  */
+/** Per-stream bookkeeping for the lengths handleMessageFromStream reports. */
+export type StreamLengthState = {
+  /** The thinking block now streaming has reported token estimates. */
+  thinkingHasEstimate?: boolean
+}
+
 export function handleMessageFromStream(
   message:
     | Message
@@ -3093,6 +3100,8 @@ export function handleMessageFromStream(
   onTombstone?: (message: Message) => void,
   onApiMetrics?: (metrics: { ttftMs: number }) => void,
   onStreamingText?: (f: (current: string | null) => string | null) => void,
+  // Hold one per stream; concurrent streams must not share it.
+  lengthState: StreamLengthState = {},
 ): void {
   if (
     message.type !== 'stream_event' &&
@@ -3145,6 +3154,7 @@ export function handleMessageFromStream(
       switch (message.event.content_block.type) {
         case 'thinking':
         case 'redacted_thinking':
+          lengthState.thinkingHasEstimate = false
           onSetStreamMode('thinking')
           return
         case 'text':
@@ -3206,9 +3216,20 @@ export function handleMessageFromStream(
           })
           return
         }
-        case 'thinking_delta':
-          onUpdateLength(message.event.delta.thinking)
+        case 'thinking_delta': {
+          const delta = message.event.delta as {
+            thinking: string
+            estimated_tokens?: number | null
+          }
+          if (delta.estimated_tokens) {
+            lengthState.thinkingHasEstimate = true
+            // The counter reads four characters as one token.
+            onUpdateLength(' '.repeat(delta.estimated_tokens * 4))
+          }
+          // A summary that follows estimates was already counted.
+          if (!lengthState.thinkingHasEstimate) onUpdateLength(delta.thinking)
           return
+        }
         case 'signature_delta':
           // Signatures are cryptographic authentication strings, not model
           // output. Excluding them from onUpdateLength prevents them from

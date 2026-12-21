@@ -575,6 +575,7 @@ function scanBashResultForGitOps(
 }
 
 type GroupAccumulator = {
+  thoughtMs: number
   messages: CollapsibleMessage[]
   searchCount: number
   readFilePaths: Set<string>
@@ -621,6 +622,7 @@ type GroupAccumulator = {
 function createEmptyGroup(): GroupAccumulator {
   const group: GroupAccumulator = {
     messages: [],
+    thoughtMs: 0,
     searchCount: 0,
     readFilePaths: new Set(),
     readOperationCount: 0,
@@ -692,6 +694,7 @@ function createCollapsedGroup(
     : 0
   const result: CollapsedReadSearchGroup = {
     type: 'collapsed_read_search',
+    ...(group.thoughtMs > 0 && { thoughtMs: group.thoughtMs }),
     // Subtract memory + team memory counts so regular counts only reflect non-memory operations
     searchCount: Math.max(
       0,
@@ -762,6 +765,18 @@ export function collapseReadSearchGroups(
   const result: RenderableMessage[] = []
   let currentGroup = createEmptyGroup()
   let deferredSkippable: RenderableMessage[] = []
+  // A "Thought for" line that the next collapsed summary takes over.
+  let pendingThought: RenderableMessage | undefined
+
+  function absorbThought(): void {
+    if (pendingThought?.type !== 'assistant') return
+    currentGroup.thoughtMs += pendingThought.thoughtMs ?? 0
+    for (const list of [result, deferredSkippable]) {
+      const at = list.indexOf(pendingThought)
+      if (at !== -1) list[at] = { ...pendingThought, thoughtMs: undefined }
+    }
+    pendingThought = undefined
+  }
 
   function flushGroup(): void {
     if (currentGroup.messages.length === 0) {
@@ -776,7 +791,18 @@ export function collapseReadSearchGroups(
   }
 
   for (const msg of messages) {
+    if (msg.type === 'assistant' && msg.thoughtMs !== undefined) {
+      pendingThought = msg
+    } else if (
+      isTextBreaker(msg) ||
+      isNonCollapsibleToolUse(msg, tools) ||
+      // A new prompt or interrupt starts another turn.
+      (msg.type === 'user' && !msg.message.content.some?.(block => block.type === 'tool_result'))
+    ) {
+      pendingThought = undefined
+    }
     if (isCollapsibleToolUse(msg, tools)) {
+      absorbThought()
       // This is a collapsible tool use - type predicate narrows to CollapsibleMessage
       const toolInfo = getCollapsibleToolInfo(msg, tools)!
 

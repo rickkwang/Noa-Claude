@@ -17,7 +17,7 @@ import { useStalledAnimation } from './useStalledAnimation.js';
 import { interpolateColor, parseRGB, toRGBColor } from './utils.js';
 const SEP_WIDTH = stringWidth(' · ');
 const THINKING_BARE_WIDTH = stringWidth('thinking');
-const SHOW_TOKENS_AFTER_MS = 30_000;
+const SHOW_TOKENS_AFTER_MS = 1_000;
 
 // Thinking shimmer constants. Previously lived in a separate ThinkingShimmerText
 // component with its own useAnimationFrame(50) — inlined here to reuse the
@@ -164,7 +164,7 @@ export function SpinnerAnimationRow({
   const {
     isStalled,
     stalledIntensity
-  } = useStalledAnimation(time, currentResponseLength, hasActiveTools || leaderIsIdle, reducedMotion);
+  } = useStalledAnimation(time, currentResponseLength, hasActiveTools || leaderIsIdle || mode === 'thinking', reducedMotion);
   const frame = reducedMotion ? 0 : Math.floor(time / 120);
   // message is stable within a turn; stringWidth is expensive enough (Bun native
   // call per code point) to memoize explicitly across the animation loop.

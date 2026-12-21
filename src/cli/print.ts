@@ -287,7 +287,7 @@ import {
   parseEffortValue,
   resolveAppliedEffort,
 } from 'src/utils/effort.js'
-import { modelSupportsAdaptiveThinking } from 'src/utils/thinking.js'
+import { modelSupportsAdaptiveThinking, setSessionThinkingDisplay } from 'src/utils/thinking.js'
 import { modelEnforcesThinkingPrefixBinding, modelSupportsAutoMode } from 'src/utils/betas.js'
 import { isKimiCodeEndpoint, kimiCodeModelNotice } from 'src/utils/model/providerModels.js'
 import { ensureModelStringsInitialized } from 'src/utils/model/modelStrings.js'
@@ -3351,7 +3351,12 @@ function runHeadlessStreaming(
             sendControlResponseError(message, errorMessage(error))
           }
         } else if (message.request.subtype === 'set_max_thinking_tokens') {
-          if (message.request.max_thinking_tokens === null) {
+          if (message.request.thinking_display !== undefined) {
+            setSessionThinkingDisplay(message.request.thinking_display)
+          }
+          if (message.request.max_thinking_tokens === undefined) {
+            // A display-only change leaves the budget alone.
+          } else if (message.request.max_thinking_tokens === null) {
             options.thinkingConfig = undefined
           } else if (message.request.max_thinking_tokens === 0) {
             options.thinkingConfig = { type: 'disabled' }

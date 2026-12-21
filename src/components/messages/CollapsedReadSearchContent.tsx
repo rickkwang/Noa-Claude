@@ -241,6 +241,9 @@ export function CollapsedReadSearchContent({
         {isFirst ? verb[0]!.toUpperCase() + verb.slice(1) : verb} {body}
       </Text>);
   }
+  if (message.thoughtMs !== undefined && message.thoughtMs >= 500) {
+    pushPart('thought', 'thought for', <Text>{formatDuration(Math.max(1, Math.round(message.thoughtMs / 1000)) * 1000)}</Text>);
+  }
   if (editFileCount > 0) {
     pushPart('edit', isActiveGroup ? 'editing' : 'edited', <Text>
         <Text bold>{editFileCount}</Text> {editFileCount === 1 ? 'file' : 'files'}

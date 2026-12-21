@@ -41,7 +41,8 @@ import {
   normalizeMessages,
   stripSignatureBlocks,
 } from './messages.js'
-import { getActiveChatReasoningSignature } from './model/providers.js'
+import { getMainLoopModel } from './model/model.js'
+import { getActiveChatReasoningSignature, getAPIProvider } from './model/providers.js'
 import { copyPlanForResume } from './plans.js'
 import {
   dropRepeatedSessionStartContext,
@@ -318,23 +319,23 @@ export function deserializeMessagesWithInterruptDetection(
       filteredToolUses,
     ) as NormalizedMessage[]
 
-    // Strip every thinking block from the resumed history. A thinking block's
-    // signature is bound to the API key/context that produced it; the transcript
-    // is append-only, so a session that switched model/provider (or whose token
-    // changed between runs) has signatures on disk that the current key can't
-    // validate, yielding a 400 ("Invalid signature in thinking block") on the
-    // next request — most visibly during /compact, which replays full history.
-    // In-session switches strip signatures from memory (onProviderSwitch), but
-    // never rewrite the transcript, so resume is the gap. We drop all thinking
-    // unconditionally (valid signatures too) because blocks carry no provider
-    // fingerprint to distinguish stale from current; the cost is losing
-    // interleaved-thinking continuity across a resume, which is acceptable since
-    // resume already starts a fresh context.
-    // The active endpoint's Chat Completions reasoning is kept: DeepSeek
-    // requires it on replayed tool-call turns.
-    const filteredSignatures = stripSignatureBlocks(
-      filteredThinking,
-      getActiveChatReasoningSignature(),
+    // A thinking signature is bound to the key and provider that produced it.
+    // Claude turns resumed by a Claude model over the Messages API keep theirs,
+    // directly or through a gateway; if the endpoint rejects them, query.ts
+    // strips them and retries. Anything else drops all thinking, except the
+    // active endpoint's Chat Completions reasoning, which DeepSeek requires on
+    // replayed tool-call turns.
+    const chatReasoningSignature = getActiveChatReasoningSignature()
+    const keepClaudeThinking =
+      getAPIProvider() === 'firstParty' &&
+      chatReasoningSignature === undefined &&
+      getMainLoopModel().startsWith('claude-')
+    const filteredSignatures = filteredThinking.map(message =>
+      keepClaudeThinking &&
+      message.type === 'assistant' &&
+      message.message.model?.startsWith('claude-')
+        ? message
+        : stripSignatureBlocks([message], chatReasoningSignature)[0]!,
     ) as NormalizedMessage[]
 
     // Filter out assistant messages with only whitespace text content.

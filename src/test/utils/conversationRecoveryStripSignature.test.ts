@@ -29,7 +29,7 @@ function thinkingBlocksIn(
 }
 
 describe('deserializeMessages — strips thinking signatures on resume', () => {
-  test('drops a valid-signature thinking block (stale after a provider switch)', () => {
+  test('drops a valid-signature thinking block that no Claude model is recorded on', () => {
     // A signature generated under one API key/provider fails validation after a
     // mid-session switch; the append-only transcript still carries it, so resume
     // would replay it and 400. It must not survive deserialization.

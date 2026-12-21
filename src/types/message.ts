@@ -115,6 +115,8 @@ export type ApiFailureCategory =
   | 'other'
 
 export type AssistantMessage = MessageBase & {
+  /** Thinking time to report where the thinking itself is not shown. */
+  thoughtMs?: number
   type: 'assistant'
   uuid: UUID
   timestamp: string
@@ -280,6 +282,8 @@ export type SystemMicrocompactBoundaryMessage = SystemMessage & {
 }
 
 export type CollapsedReadSearchGroup = MessageBase & {
+  /** Thinking time to report where the thinking itself is not shown. */
+  thoughtMs?: number
   type: 'collapsed_read_search_group'
   reads: unknown[]
 }

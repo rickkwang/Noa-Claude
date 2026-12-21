@@ -48,7 +48,7 @@ const guardedFetch = (async (input: any, init: any) => {
   if (!body.stream) return Response.json({ ...message, content: [{ type: 'text', text: 'DONE' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 1 } })
   if (recoveryStage) recoveryCalls++
   if (recoveryStage && recoveryCalls === 2) {
-    return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'Invalid signature in thinking block' } }, { status: 400 })
+    return Response.json({ type: 'error', error: { type: 'invalid_request_error', message: process.env.E2E_REJECTION ?? 'Invalid signature in thinking block' } }, { status: 400 })
   }
   if (microcompactStage) microcompactCalls++
   const toolTurn = microcompactStage ? microcompactCalls <= 2 : recoveryStage && [1, 3].includes(recoveryCalls)

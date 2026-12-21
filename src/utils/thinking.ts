@@ -196,6 +196,34 @@ export function modelOmitsThinkingByDefault(model: string): boolean {
   )
 }
 
+// Models that accept `display: 'updates'`, which returns only the notes written
+// between tool calls. The preview model predates the setting.
+export function modelSupportsProgressUpdates(model: string): boolean {
+  return (
+    modelOmitsThinkingByDefault(model) &&
+    !model.includes('mythos-preview')
+  )
+}
+
+export type SessionThinkingDisplay = 'summarized' | 'updates' | 'omitted'
+
+// What a control client asked for. undefined: never asked. null: asked, then
+// returned to the default handling.
+let sessionThinkingDisplay: SessionThinkingDisplay | null | undefined
+
+export function setSessionThinkingDisplay(
+  value: SessionThinkingDisplay | null | undefined,
+): void {
+  sessionThinkingDisplay = value
+}
+
+export function getSessionThinkingDisplay():
+  | SessionThinkingDisplay
+  | null
+  | undefined {
+  return sessionThinkingDisplay
+}
+
 // Print mode with text output (or non-verbose json) never shows thinking, so
 // the request asks for it to be omitted instead of streaming text nobody reads.
 // Set once by the headless entrypoint; stream-json keeps the model default.

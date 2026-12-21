@@ -6,7 +6,8 @@ import type { ImageBlockParam, TextBlockParam, ThinkingBlockParam, ToolResultBlo
 import * as React from 'react';
 import type { Command } from '../commands.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
-import { Box } from '../ink.js';
+import { Box, Text } from '../ink.js';
+import { formatDuration } from '../utils/format.js';
 import type { Tools } from '../Tool.js';
 import { type ConnectorTextBlock, isConnectorTextBlock } from '../types/connectorText.js';
 import type { AssistantMessage, AttachmentMessage as AttachmentMessageType, CollapsedReadSearchGroup as CollapsedReadSearchGroupType, GroupedToolUseMessage as GroupedToolUseMessageType, NormalizedUserMessage, ProgressMessage, SystemMessage } from '../types/message.js';
@@ -95,6 +96,15 @@ function MessageImpl(t0) {
       }
     case "assistant":
       {
+        // Outside the transcript view a thinking block that has text, such as
+        // a progress note, is one line saying how long the thinking took.
+        if (!isTranscriptMode && !verbose && message.message.content[0]?.type === "thinking") {
+          const ms = message.thoughtMs;
+          if (ms === undefined || ms < 500) {
+            return null;
+          }
+          return <Box marginTop={addMargin ? 1 : 0} paddingLeft={2}><Text dimColor={true}>Thought for {formatDuration(Math.max(1, Math.round(ms / 1000)) * 1000)}</Text></Box>;
+        }
         const t2 = containerWidth ?? "100%";
         let t3;
         if ($[5] !== addMargin || $[6] !== commands || $[7] !== inProgressToolUseIDs || $[8] !== isTranscriptMode || $[10] !== lookups || $[11] !== message.advisorModel || $[12] !== message.message.content || $[13] !== message.uuid || $[14] !== onOpenRateLimitOptions || $[15] !== progressMessagesForMessage || $[16] !== shouldAnimate || $[17] !== shouldShowDot || $[18] !== tools || $[19] !== verbose || $[20] !== width) {
@@ -564,6 +574,8 @@ export function areMessagePropsEqual(prev: Props, next: Props): boolean {
   if (prev.containerWidth !== next.containerWidth) return false;
   // Focus view re-annotates a static turn_duration row with its hidden count.
   if (prev.message.briefHiddenCount !== next.message.briefHiddenCount) return false;
+  // A collapsed summary takes over a static thought line.
+  if (prev.message.thoughtMs !== next.message.thoughtMs) return false;
   if (prev.isStatic && next.isStatic) return true;
   return false;
 }

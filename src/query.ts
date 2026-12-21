@@ -1,4 +1,5 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
+import { getAPIProvider, isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
 import type {
   ToolResultBlockParam,
   ToolUseBlock,
@@ -226,7 +227,20 @@ const MAX_MALFORMED_TOOL_USE_RETRIES = 2
 const TRUNCATED_RESUME_PROMPT = 'Your response above was cut off mid-stream. Resume directly from where it stops — no apology, no recap. If none of it survived, answer the request from the start.'
 // A subagent delivers only its final message, so it rewrites the whole answer.
 const TRUNCATED_REWRITE_PROMPT = 'Your response above was cut off mid-stream and only your next message is delivered. Write the complete response again from the start — no apology, no mention of the cut-off.'
-const INVALID_THINKING_SIGNATURE = /invalid `?signature`? in `?thinking`? block/i
+// The second wording is the prefix check: the system prompt, tools or history
+// changed since the block was produced.
+const INVALID_THINKING_SIGNATURE = /invalid `?signature`? in `?thinking`? block|bound to a different conversation/i
+// Gateways word a rejected thinking block in their own way, so through one any
+// 400 that mentions thinking counts. A false match costs one retried request.
+function isThinkingRejection(error: string): boolean {
+  if (INVALID_THINKING_SIGNATURE.test(error)) return true
+  return (
+    getAPIProvider() === 'firstParty' &&
+    !isFirstPartyAnthropicBaseUrl() &&
+    /\b400\b/.test(error) &&
+    /thinking|signature/i.test(error)
+  )
+}
 const EMPTY_TEXT_BLOCK_ERROR =
   /text content blocks must (?:be non-empty|contain non-whitespace text)/i
 
@@ -1893,7 +1907,7 @@ async function* queryLoop(
       if (
         lastMessage?.isApiErrorMessage &&
         !hasRetriedThinkingSignature &&
-        INVALID_THINKING_SIGNATURE.test(JSON.stringify(lastMessage.message.content))
+        isThinkingRejection(JSON.stringify(lastMessage.message.content))
       ) {
         hasRetriedThinkingSignature = true
         yield { type: 'tombstone' as const, message: lastMessage }

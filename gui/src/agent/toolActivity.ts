@@ -681,6 +681,8 @@ export function groupActivityBlocks(blocks: Block[]): ActivityUnit[] {
       continue
     }
     if (block.kind === "thinking") {
+      // A finished block without text has nothing to open.
+      if (block.done && !block.text.trim()) continue
       flush()
       units.push({ kind: "thinking", block })
       continue

@@ -167,6 +167,7 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
       let hitMaxTurns = false
 
       // Use query() for multi-turn execution
+      const lengthState = {}
       for await (const message of query({
         messages: agentMessages,
         systemPrompt,
@@ -186,6 +187,10 @@ When done, return your result using the ${SYNTHETIC_OUTPUT_TOOL_NAME} tool with:
             ),
           toolUseContext.setStreamMode ?? (() => {}),
           () => {}, // onStreamingToolUses - not needed for hooks
+          undefined,
+          undefined,
+          undefined,
+          lengthState,
         )
 
         // Skip streaming events for further processing

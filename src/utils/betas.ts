@@ -10,6 +10,8 @@ import {
   INTERLEAVED_THINKING_BETA_HEADER,
   PROMPT_CACHING_SCOPE_BETA_HEADER,
   REDACT_THINKING_BETA_HEADER,
+  THINKING_DISPLAY_UPDATES_BETA_HEADER,
+  THINKING_TOKEN_COUNT_BETA_HEADER,
   STRUCTURED_OUTPUTS_BETA_HEADER,
   SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER,
   THINKING_BINDING_CONTROLS_BETA_HEADER,
@@ -17,6 +19,7 @@ import {
   TOOL_SEARCH_BETA_HEADER_3P,
   WEB_SEARCH_BETA_HEADER,
 } from '../constants/betas.js'
+import { modelSupportsProgressUpdates } from './thinking.js'
 import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
 import { isClaudeAISubscriber } from './auth.js'
 import { has1mContext } from './context.js'
@@ -493,19 +496,24 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     betaHeaders.push(THINKING_BINDING_CONTROLS_BETA_HEADER)
   }
 
-  // Skip the API-side Haiku thinking summarizer — the summary is only used
-  // for ctrl+o display, which interactive users rarely open. The API returns
-  // redacted_thinking blocks instead; AssistantRedactedThinkingMessage already
-  // renders those as a stub. SDK / print-mode keep summaries because callers
-  // may iterate over thinking content. Users can opt back in via settings.json
-  // showThinkingSummaries.
+  // Interactive sessions only show reasoning in the transcript view, so they
+  // don't ask for it unless showThinkingSummaries is set. Models with progress
+  // updates still return those notes; older ones return nothing readable.
+  // SDK and print mode keep summaries because callers may read thinking text.
   if (
     includeFirstPartyOnlyBetas &&
     modelSupportsISP(model) &&
-    !getIsNonInteractiveSession() &&
-    getInitialSettings().showThinkingSummaries !== true
+    !getIsNonInteractiveSession()
   ) {
-    betaHeaders.push(REDACT_THINKING_BETA_HEADER)
+    // Without this a long thinking block streams no sign of progress.
+    if (isDirectFirstParty()) betaHeaders.push(THINKING_TOKEN_COUNT_BETA_HEADER)
+    if (getInitialSettings().showThinkingSummaries !== true) {
+      betaHeaders.push(
+        isDirectFirstParty() && modelSupportsProgressUpdates(model)
+          ? THINKING_DISPLAY_UPDATES_BETA_HEADER
+          : REDACT_THINKING_BETA_HEADER,
+      )
+    }
   }
 
   // POC: server-side connector-text summarization (anti-distillation). The
