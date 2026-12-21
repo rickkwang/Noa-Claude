@@ -219,7 +219,9 @@ const provider = Bun.serve({
     // GUI_SEND_TWICE first asks for a decision without choices, which is refused, then sends twice to probe the one-message-per-run cap.
     const sendResults = JSON.stringify(body.messages).split('"tool_use_id":"send_').length - 1
     const sendTwice = JSON.stringify(body.messages).includes("GUI_SEND_TWICE") && sendResults < 3
-    const personalTool = (!hasResult && JSON.stringify(last).includes("GUI_SEND_TO_USER")) || sendTwice
+    // The Briefings digest quotes earlier entries, whose titles echo their prompts; only the user's own text may trigger a send.
+    const withoutDigest = JSON.stringify(last).replace(/<personal-updates-context[\s\S]*?<\/personal-updates-context[^>]*>/g, "")
+    const personalTool = (!hasResult && withoutDigest.includes("GUI_SEND_TO_USER")) || sendTwice
       ? { type: "tool_use", id: `send_${calls}`, name: "mcp__personal_agent__send_to_user", input: { message: sendTwice ? "Twice briefing" : "Routine news GUI_VAULT_WRITE_RELAYED", needs_decision: sendTwice && sendResults === 0 } }
       : !hasResult && JSON.stringify(last).includes("GUI_SEARCH_CHATS")
         ? { type: "tool_use", id: `search_${calls}`, name: "mcp__personal_agent__search_chats", input: { query: "gui_vault_write_one" } }
