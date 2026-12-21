@@ -64,11 +64,11 @@
   "dependencies": {
     "@alcalzone/ansi-tokenize": "^0.1.3",
     "@anthropic-ai/bedrock-sdk": "^1.3.1",
-    "@anthropic-ai/foundry-sdk": "^1.2.1",
+    "@anthropic-ai/foundry-sdk": "^1.2.2",
     "@anthropic-ai/mcpb": "file:./vendor/anthropic-ai-mcpb",
     "@anthropic-ai/sandbox-runtime": "^0.0.84",
-    "@anthropic-ai/sdk": "^1.21.0",
-    "@anthropic-ai/vertex-sdk": "^1.2.1",
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@anthropic-ai/vertex-sdk": "^1.2.2",
     "@aws-sdk/client-bedrock": "^3.700.0",
     "@aws-sdk/client-bedrock-runtime": "^3.700.0",
     "@aws-sdk/client-sts": "^3.1022.0",
@@ -136,5 +136,8 @@
   ],
   "patchedDependencies": {
     "@anthropic-ai/sandbox-runtime@0.0.84": "patches/@anthropic-ai%2Fsandbox-runtime@0.0.84.patch"
+  },
+  "overrides": {
+    "@anthropic-ai/sdk": "^1.24.0"
   }
 }
