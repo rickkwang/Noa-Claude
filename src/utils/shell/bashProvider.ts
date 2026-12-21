@@ -37,6 +37,11 @@ import type { ShellProvider } from './shellProvider.js'
  *
  * When no shell prefix is set, we use the appropriate command for the detected shell.
  */
+const FIND_PRUNE_DELETE_GUARD =
+  `{ typeset -f find >/dev/null 2>&1 || function find { case " $* " in *' -prune '*) case " $* " in *' -delete '*) ` +
+  `echo "find: -prune does nothing with -delete, because -delete visits each folder's contents first. Nothing was deleted. Use -exec rm {} + in place of -delete." >&2; return 2;; esac;; esac; ` +
+  `command find "$@"; }; } 2>/dev/null || true`
+
 function getDisableExtglobCommand(shellPath: string): string | null {
   // When CLAUDE_CODE_SHELL_PREFIX is set, the wrapper may use a different shell
   // than shellPath, so we include both bash and zsh commands
@@ -178,6 +183,12 @@ export async function createBashShellProvider(
       if (disableExtglobCmd) {
         commandParts.push(disableExtglobCmd)
       }
+
+      // -delete makes find visit a folder's contents before the folder, so
+      // -prune never fires and the pruned folder is emptied. Refuse that pair.
+      // Defined here rather than in the snapshot so it survives a missing one;
+      // a user's own find function or alias is left alone and wins.
+      commandParts.push(FIND_PRUNE_DELETE_GUARD)
 
       // When sourcing a file with aliases, they won't be expanded in the same command line
       // because the shell parses the entire line before execution. Using eval after

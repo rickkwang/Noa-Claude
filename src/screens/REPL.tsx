@@ -194,7 +194,7 @@ import { type IDEExtensionInstallationStatus, closeOpenDiffs, getConnectedIdeCli
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js';
 import exit from '../commands/exit/index.js';
 import { getCurrentWorktreeSession } from '../utils/worktree.js';
-import { popAllEditable, enqueue, type SetAppState, getCommandQueue, getMainThreadQueueLength, removeByFilter } from '../utils/messageQueueManager.js';
+import { popAllEditable, enqueue, type SetAppState, getCommandQueue, getMainThreadQueueLength, removeByFilter, holdQueueAfterStop, releaseQueueHold, isQueueHeldAfterStop } from '../utils/messageQueueManager.js';
 import { useCommandQueue } from '../hooks/useCommandQueue.js';
 import { consumeGoalWake, getGoalWakeDelay } from '../utils/goalRuntime.js';
 import { SessionBackgroundHint } from '../components/SessionBackgroundHint.js';
@@ -1896,7 +1896,7 @@ export function REPL({
     if (was !== now) repinScroll();
     prevDialogRef.current = focusedInputDialog;
   }, [focusedInputDialog, repinScroll]);
-  function onCancel() {
+  function onCancel(options?: { userStop?: boolean }) {
     if (focusedInputDialog === 'elicitation') {
       // Elicitation dialog handles its own Escape, and closing it shouldn't affect any loading state.
       return;
@@ -1913,6 +1913,13 @@ export function REPL({
     // Esc also ends a dynamic /loop: its pending wakeup would otherwise fire
     // again right after the user took control back.
     cancelLoopWakeups();
+    // Stopping a running turn means stopping: prompts typed during it go back
+    // to the input box, and task reports or goal wakes wait for user input.
+    // Rewind and edit also call onCancel and restore their own text instead.
+    if (options?.userStop && (queryGuard.isActive || (abortController && !abortController.signal.aborted))) {
+      holdQueueAfterStop();
+      handleQueuedCommandOnCancel();
+    }
     queryGuard.forceEnd();
     skipIdleCheckRef.current = false;
 
@@ -1979,7 +1986,7 @@ export function REPL({
   // CancelRequestHandler props - rendered inside KeybindingSetup
   const cancelRequestProps = {
     setToolUseConfirmQueue,
-    onCancel,
+    onCancel: () => onCancel({ userStop: true }),
     onAgentsKilled: () => setMessages(prev => [...prev, createAgentsKilledMessage()]),
     isMessageSelectorVisible: isMessageSelectorVisible || !!showBashesDialog,
     screen,
@@ -2900,6 +2907,7 @@ export function REPL({
     if (!isFullscreenModal) repinScroll();
 
     proactiveModule?.resumeProactive();
+    releaseQueueHold();
 
     // Handle immediate commands - these bypass the queue and execute right away
     // even while Noa Claude is processing. Commands opt-in via `immediate: true`.
@@ -3699,7 +3707,7 @@ export function REPL({
     const delay = getGoalWakeDelay(threadGoal);
     if (delay === null) return;
     const timer = setTimeout(() => {
-      if (queryGuard.isActive || getMainThreadQueueLength() || focusedInputDialogRef.current !== undefined || inputValueRef.current.trim() || store.getState().viewingAgentTaskId || store.getState().toolPermissionContext.mode === 'plan') return;
+      if (queryGuard.isActive || isQueueHeldAfterStop() || getMainThreadQueueLength() || focusedInputDialogRef.current !== undefined || inputValueRef.current.trim() || store.getState().viewingAgentTaskId || store.getState().toolPermissionContext.mode === 'plan') return;
       const prompt = consumeGoalWake({ goal: threadGoal, getAppState: store.getState, setAppState });
       if (!prompt) return;
       enqueue({ mode: 'prompt', value: prompt, uuid: randomUUID(), priority: 'later', isMeta: true, skipSlashCommands: true, goalWake: { createdAt: threadGoal.createdAt, objective: threadGoal.objective, waitForTaskId: threadGoal.waitForTaskId } });

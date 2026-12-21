@@ -1,8 +1,11 @@
 import type { ToolUseBlock } from '@anthropic-ai/sdk/resources/index.mjs'
 import {
   createUserMessage,
+  isStoppedBySiblingRejection,
   isTurnEndedForMessage,
   REJECT_MESSAGE,
+  SIBLING_NOT_RUN_MESSAGE,
+  SIBLING_STOPPED_MESSAGE,
   TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
   withMemoryCorrectionHint,
 } from 'src/utils/messages.js'
@@ -203,23 +206,28 @@ export class StreamingToolExecutor {
     toolUseId: string,
     reason: 'user_interrupted' | 'streaming_fallback',
     assistantMessage: AssistantMessage,
+    started = false,
   ): Message {
     // For user interruptions (ESC to reject), use REJECT_MESSAGE so the UI shows
     // "User rejected edit" instead of "Error editing file"
     if (reason === 'user_interrupted') {
       // Send-now ended the turn to deliver the user's next message: not a
       // rejection, so don't tell the model to stop and wait.
-      if (isTurnEndedForMessage(this.toolUseContext.abortController.signal)) {
+      const stoppedBySibling = isStoppedBySiblingRejection(this.toolUseContext.abortController.signal)
+      if (isTurnEndedForMessage(this.toolUseContext.abortController.signal) || stoppedBySibling) {
+        const text = stoppedBySibling
+          ? started ? SIBLING_STOPPED_MESSAGE : SIBLING_NOT_RUN_MESSAGE
+          : TURN_ENDED_FOR_MESSAGE_TOOL_RESULT
         return createUserMessage({
           content: [
             {
               type: 'tool_result',
-              content: TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
+              content: text,
               is_error: true,
               tool_use_id: toolUseId,
             },
           ],
-          toolUseResult: TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
+          toolUseResult: text,
           toolDenialKind: 'cancelled',
           sourceToolAssistantUUID: assistantMessage.uuid,
         })
@@ -439,6 +447,7 @@ export class StreamingToolExecutor {
                 tool.id,
                 abortReason,
                 tool.assistantMessage,
+                true,
               ),
             )
             break

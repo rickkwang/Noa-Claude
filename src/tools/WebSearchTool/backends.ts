@@ -83,6 +83,20 @@ export function getConfiguredSearchBackend(
   return null
 }
 
+/**
+ * Turns a site the model wrote as a URL or wildcard into the bare form the
+ * native tool accepts ("example.com" or "example.com/path"); subdomains are
+ * matched either way.
+ */
+export function normalizeSearchDomain(domain: string): string {
+  return domain.trim().toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+    .replace(/^\*?\./, '')
+    .replace(/[?#].*$/, '')
+    .replace(/\/+$/, '')
+    .replace(/^\*$/, '')
+}
+
 function hostMatches(url: string, domains: string[]): boolean {
   let host: string
   try {
@@ -91,8 +105,17 @@ function hostMatches(url: string, domains: string[]): boolean {
     return false
   }
   return domains.some(domain => {
-    const d = domain.trim().toLowerCase().replace(/^\*?\./, '')
-    return host === d || host.endsWith('.' + d)
+    const d = normalizeSearchDomain(domain)
+    if (!d) return false
+    const slash = d.indexOf('/')
+    const hostPart = (slash === -1 ? d : d.slice(0, slash)).replace(/:\d+$/, '')
+    const pathPart = slash === -1 ? '' : d.slice(slash)
+    if (pathPart) {
+      let path: string
+      try { path = new URL(url).pathname.toLowerCase() } catch { return false }
+      if (path !== pathPart && !path.startsWith(pathPart + '/')) return false
+    }
+    return host === hostPart || host.endsWith('.' + hostPart)
   })
 }
 

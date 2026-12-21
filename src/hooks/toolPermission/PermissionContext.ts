@@ -20,9 +20,12 @@ import { setClassifierApproval } from '../../utils/classifierApprovals.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { executePermissionRequestHooks } from '../../utils/hooks.js'
 import {
+  isStoppedBySiblingRejection,
   REJECT_MESSAGE,
   REJECT_MESSAGE_WITH_REASON_PREFIX,
+  SIBLING_NOT_RUN_MESSAGE,
   SUBAGENT_REJECT_MESSAGE,
+  TOOL_REJECTED_ABORT_REASON,
   SUBAGENT_REJECT_MESSAGE_WITH_REASON_PREFIX,
   withMemoryCorrectionHint,
 } from '../../utils/messages.js'
@@ -101,6 +104,10 @@ function createPermissionContext(
     },
     resolveIfAborted(resolve: (decision: PermissionDecision) => void) {
       if (!toolUseContext.abortController.signal.aborted) return false
+      if (isStoppedBySiblingRejection(toolUseContext.abortController.signal)) {
+        resolve({ behavior: 'ask', message: SIBLING_NOT_RUN_MESSAGE, toolDenialKind: 'cancelled' })
+        return true
+      }
       resolve(this.cancelAndAbort(undefined, true))
       return true
     },
@@ -120,7 +127,9 @@ function createPermissionContext(
         logForDebugging(
           `Aborting: tool=${tool.name} isAbort=${isAbort} hasFeedback=${!!feedback} isSubagent=${sub}`,
         )
-        toolUseContext.abortController.abort()
+        // A plain No stops the turn; the reason lets the other calls of this
+        // reply say they did not run instead of claiming they were refused.
+        toolUseContext.abortController.abort(isAbort ? undefined : TOOL_REJECTED_ABORT_REASON)
       }
       return {
         behavior: 'ask',

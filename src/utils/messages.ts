@@ -220,6 +220,16 @@ export function markTurnEndedForMessage(signal: AbortSignal | undefined): void {
 export function isTurnEndedForMessage(signal: AbortSignal): boolean {
   return turnsEndedForMessage.has(signal)
 }
+// Abort reason when the user says No to one call: the other calls of the same
+// reply did not run because the turn stopped, not because they were refused.
+export const TOOL_REJECTED_ABORT_REASON = 'tool-rejected'
+export const SIBLING_NOT_RUN_MESSAGE =
+  '[Tool call not run: the user said No to another call in this batch, which stopped the turn before this one ran. Nothing refused this call itself and it had no effects.]'
+export const SIBLING_STOPPED_MESSAGE =
+  '[Tool call stopped partway: the user said No to another call in this batch, which stopped the turn while this one was running. Nothing refused this call itself, but it may have had partial effects; check before relying on them.]'
+export function isStoppedBySiblingRejection(signal: AbortSignal): boolean {
+  return signal.aborted && signal.reason === TOOL_REJECTED_ABORT_REASON
+}
 export const CANCEL_MESSAGE =
   "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed."
 export const REJECT_MESSAGE =

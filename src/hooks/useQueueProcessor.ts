@@ -3,6 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { QueuedCommand } from '../types/textInputTypes.js'
 import {
   getCommandQueueSnapshot,
+  isQueueHeldAfterStop,
   subscribeToCommandQueue,
 } from '../utils/messageQueueManager.js'
 import type { QueryGuard } from '../utils/QueryGuard.js'
@@ -50,6 +51,7 @@ export function useQueueProcessor({
     if (isQueryActive) return
     if (hasActiveLocalJsxUI) return
     if (queueSnapshot.length === 0) return
+    if (isQueueHeldAfterStop()) return
 
     // Reservation is now owned by handlePromptSubmit (inside executeUserInput's
     // try block). The sync chain executeQueuedInput → handlePromptSubmit →

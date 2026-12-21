@@ -31,6 +31,8 @@ import {
   clearCommandQueue,
   enqueuePendingNotification,
   getMainThreadQueueLength,
+  isQueueHeldAfterStop,
+  isQueuedCommandEditable,
 } from '../utils/messageQueueManager.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 
@@ -79,8 +81,10 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   } = props
   const store = useAppStateStore()
   const setAppState = useSetAppState()
+  // Items held after a stop are not the user's to pop; they must not keep
+  // Esc bound here, or double-Esc and Esc-to-clear stop reaching the prompt.
   const queuedCommandsLength = useCommandQueue().filter(
-    cmd => cmd.agentId === undefined,
+    cmd => cmd.agentId === undefined && (!isQueueHeldAfterStop() || isQueuedCommandEditable(cmd)),
   ).length
   const { addNotification, removeNotification } = useNotifications()
   const lastKillAgentsPressRef = useRef<number>(0)
@@ -103,7 +107,7 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
     }
 
     // Priority 2: Pop queue when Claude is idle (no running task to cancel)
-    if (getMainThreadQueueLength() > 0) {
+    if (queuedCommandsLength > 0) {
       if (popCommandFromQueue) {
         popCommandFromQueue()
         return

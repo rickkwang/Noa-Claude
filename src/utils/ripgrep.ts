@@ -1,5 +1,6 @@
 import type { ChildProcess, ExecFileException } from 'child_process'
 import { execFile, spawn } from 'child_process'
+import { existsSync } from 'fs'
 import memoize from 'lodash-es/memoize.js'
 import { homedir } from 'os'
 import * as path from 'path'
@@ -33,8 +34,20 @@ const RIPGREP_NOT_FOUND_MESSAGE =
  * Wrap an ENOENT spawn failure with an actionable install message.
  * Other errors pass through unchanged.
  */
-function wrapRipgrepSpawnError(error: NodeJS.ErrnoException): Error {
+function wrapRipgrepSpawnError(error: NodeJS.ErrnoException, cwd?: string): Error {
   if (error.code === 'ENOENT') {
+    // spawn also fails with ENOENT when the folder it runs in is gone, for
+    // example after the session's folder was renamed or removed.
+    let dir: string | undefined
+    try { dir = cwd ?? process.cwd() } catch { dir = cwd }
+    if (!dir || !existsSync(dir)) {
+      const wrapped: NodeJS.ErrnoException = new Error(
+        `Directory does not exist: ${dir ?? 'the current working directory'}. It may have been moved or deleted; pass an existing path.`,
+        { cause: error },
+      )
+      wrapped.code = 'ENOENT'
+      return wrapped
+    }
     const wrapped: NodeJS.ErrnoException = new Error(
       RIPGREP_NOT_FOUND_MESSAGE,
       { cause: error },
@@ -304,7 +317,7 @@ export async function ripGrep(
       if (CRITICAL_ERROR_CODES.includes(error.code as string)) {
         // ENOENT means rg itself is missing — replace the bare spawn error
         // with an actionable install message
-        reject(wrapRipgrepSpawnError(error as NodeJS.ErrnoException))
+        reject(wrapRipgrepSpawnError(error as NodeJS.ErrnoException, cwd))
         return
       }
 

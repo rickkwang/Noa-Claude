@@ -35,6 +35,7 @@ import {
   getConfiguredSearchBackend,
   searchWithBackend,
   searchWithGemini,
+  normalizeSearchDomain,
 } from './backends.js'
 import { getWebSearchPrompt, WEB_SEARCH_TOOL_NAME } from './prompt.js'
 import {
@@ -332,7 +333,12 @@ export const WebSearchTool = buildTool({
     }
     return { result: true }
   },
-  async call(input, context, _canUseTool, _parentMessage, onProgress) {
+  async call(rawInput, context, _canUseTool, _parentMessage, onProgress) {
+    const input = {
+      ...rawInput,
+      ...(rawInput.allowed_domains && { allowed_domains: rawInput.allowed_domains.map(normalizeSearchDomain).filter(Boolean) }),
+      ...(rawInput.blocked_domains && { blocked_domains: rawInput.blocked_domains.map(normalizeSearchDomain).filter(Boolean) }),
+    }
     const startTime = performance.now()
     const { query } = input
 

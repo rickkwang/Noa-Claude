@@ -44,7 +44,9 @@ import {
 } from '../../utils/toolName.js'
 import {
   CANCEL_MESSAGE,
+  isStoppedBySiblingRejection,
   isTurnEndedForMessage,
+  SIBLING_NOT_RUN_MESSAGE,
   TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
   createProgressMessage,
   createStopHookSummaryMessage,
@@ -249,8 +251,9 @@ export async function* runToolUse(
       // A turn ended to deliver a message (send-now, background handoff) was
       // not the user declining this tool: don't tell the model to stop.
       const endedForMessage = isTurnEndedForMessage(toolUseContext.abortController.signal)
-      const cancelText = endedForMessage ? TURN_ENDED_FOR_MESSAGE_TOOL_RESULT : CANCEL_MESSAGE
-      content.content = endedForMessage ? cancelText : withMemoryCorrectionHint(cancelText)
+      const stoppedBySibling = isStoppedBySiblingRejection(toolUseContext.abortController.signal)
+      const cancelText = endedForMessage ? TURN_ENDED_FOR_MESSAGE_TOOL_RESULT : stoppedBySibling ? SIBLING_NOT_RUN_MESSAGE : CANCEL_MESSAGE
+      content.content = endedForMessage || stoppedBySibling ? cancelText : withMemoryCorrectionHint(cancelText)
       yield {
         message: createUserMessage({
           content: [content],

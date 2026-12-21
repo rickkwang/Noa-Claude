@@ -60,6 +60,32 @@ function notifySubscribers(): void {
   queueChanged.emit()
 }
 
+// After the user stops a turn, system items (task reports, goal wakes, peer
+// and channel messages) wait instead of starting work again on their own.
+// Any user input, whatever route it arrives by, ends the hold.
+let heldAfterStop = false
+
+function isUserInput(cmd: QueuedCommand): boolean {
+  return (cmd.mode === 'prompt' || cmd.mode === 'bash') && !cmd.isMeta && !cmd.goalWake &&
+    (!cmd.origin || cmd.origin.kind === 'human')
+}
+
+export function holdQueueAfterStop(): void {
+  if (heldAfterStop) return
+  heldAfterStop = true
+  notifySubscribers()
+}
+
+export function releaseQueueHold(): void {
+  if (!heldAfterStop) return
+  heldAfterStop = false
+  notifySubscribers()
+}
+
+export function isQueueHeldAfterStop(): boolean {
+  return heldAfterStop
+}
+
 // ============================================================================
 // useSyncExternalStore interface
 // ============================================================================
@@ -126,6 +152,7 @@ export function hasCommandsInQueue(): boolean {
  * Defaults priority to 'next' (processed before task notifications).
  */
 export function enqueue(command: QueuedCommand): void {
+  if (isUserInput(command)) heldAfterStop = false
   commandQueue.push({ ...command, priority: command.priority ?? 'next' })
   notifySubscribers()
   logOperation(

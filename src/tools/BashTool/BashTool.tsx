@@ -516,6 +516,9 @@ export const BashTool = buildTool({
     return getSimplePrompt(model);
   },
   isConcurrencySafe(input) {
+    // A sleep is read-only but exists to delay what comes next: calls after it
+    // in the same reply must wait for it instead of running alongside.
+    if (splitCommand_DEPRECATED(input.command).some(part => /^\s*(?:(?:command|builtin|exec|nohup|env|nice|timeout\s+\S+)\s+)*(?:\S*\/)?sleep(\s|$)/.test(part))) return false;
     return this.isReadOnly?.(input) ?? false;
   },
   isReadOnly(input) {
