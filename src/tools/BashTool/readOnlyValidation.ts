@@ -1667,6 +1667,25 @@ function containsUnquotedExpansion(command: string): boolean {
 }
 
 /**
+ * A bare `NAME=value` subcommand (as in `X=1; ls`) sets a shell variable and
+ * runs nothing. It counts as read-only when the value is plain text with no
+ * quoting or expansion, and NAME can neither steer the shell (lookup paths,
+ * startup files, word splitting) nor reach a later command: an assignment to a
+ * variable that is already exported replaces what that command inherits, so
+ * names present in the environment and tool-specific prefixes are refused.
+ */
+const SHELL_BEHAVIOR_VARS =
+  /^(?:PATH|IFS|HOME|ENV|CDPATH|FPATH|GLOBIGNORE|SHELLOPTS|BASHOPTS|PROMPT_COMMAND|PS[0-9]|MAIL|MAILPATH|TMPDIR|SHELL|ZDOTDIR|PAGER|MANPAGER|EDITOR|VISUAL|TERM\w*|(?:LD|DYLD|GIT|NODE|BASH|NPM|XDG|SSH|GPG|AWS)_\w*|(?:PYTHON|RUBY|PERL|JAVA|LESS|MAN|GREP)\w*)$/
+function isPlainShellAssignment(command: string): boolean {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)=([A-Za-z0-9_@%+:,./-]*)$/.exec(
+    command.trim(),
+  )
+  if (match === null) return false
+  const name = match[1]!
+  return !SHELL_BEHAVIOR_VARS.test(name) && !(name in process.env)
+}
+
+/**
  * Checks if a single command string is read-only based on READONLY_COMMAND_REGEXES.
  * Internal helper function that validates individual commands.
  *
@@ -1969,7 +1988,7 @@ export function checkReadOnlyConstraints(
       if (bashCommandIsSafe_DEPRECATED(subcmd).behavior !== 'passthrough') {
         return false
       }
-      return isCommandReadOnly(subcmd)
+      return isPlainShellAssignment(subcmd) || isCommandReadOnly(subcmd)
     },
   )
 

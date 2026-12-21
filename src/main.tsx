@@ -450,6 +450,15 @@ export async function main() {
   }
   captureBgJobEnv();
 
+  // A "~" in these variables is never expanded (no shell is involved), so each
+  // project would get its own literal "~" folder instead of the home directory.
+  for (const name of ['CLAUDE_CODE_PRODUCT_DIR', 'CLAUDE_CONFIG_DIR'] as const) {
+    if (process.env[name]?.startsWith('~')) {
+      process.stderr.write(`Warning: ${name}="${process.env[name]}" starts with "~", which is not expanded, so a "~" folder is created inside each project. Use an absolute path.\n`);
+      break;
+    }
+  }
+
   // SECURITY: Prevent Windows from executing commands from current directory
   // This must be set before ANY command execution to prevent PATH hijacking attacks
   // See: https://docs.microsoft.com/en-us/windows/win32/api/processenv/nf-processenv-searchpathw

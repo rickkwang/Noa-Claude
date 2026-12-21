@@ -10,7 +10,11 @@ import {
 } from '../permissions/PermissionMode.js'
 import { MarketplaceSourceSchema } from '../plugins/schemas.js'
 import { CLAUDE_CODE_SETTINGS_SCHEMA_URL } from './constants.js'
-import { PermissionRuleSchema } from './permissionValidation.js'
+import {
+  AllowRuleSchema,
+  AskRuleSchema,
+  DenyRuleSchema,
+} from './permissionValidation.js'
 
 // Auto-compact window: a token count (100k–1M) or "auto" for the window tuned
 // for the model. Shared by the top-level setting and per-model entries.
@@ -51,15 +55,15 @@ export const PermissionsSchema = lazySchema(() =>
   z
     .object({
       allow: z
-        .array(PermissionRuleSchema())
+        .array(AllowRuleSchema())
         .optional()
         .describe('List of permission rules for allowed operations'),
       deny: z
-        .array(PermissionRuleSchema())
+        .array(DenyRuleSchema())
         .optional()
         .describe('List of permission rules for denied operations'),
       ask: z
-        .array(PermissionRuleSchema())
+        .array(AskRuleSchema())
         .optional()
         .describe(
           'List of permission rules that should always prompt for confirmation',

@@ -58,7 +58,8 @@
     "e2e:sandbox-startup": "NODE_ENV=development bun ./scripts/e2e-sandbox-shell-startup.ts",
     "e2e:removal": "NODE_ENV=development bun ./scripts/e2e-removal-permissions.ts",
     "e2e:tool-batch": "node ./scripts/e2e-tool-batch.mjs",
-    "e2e:turn-stop": "node ./scripts/e2e-turn-stop.mjs"
+    "e2e:turn-stop": "node ./scripts/e2e-turn-stop.mjs",
+    "e2e:permission-rules": "node ./scripts/e2e-permission-rules.mjs"
   },
   "dependencies": {
     "@alcalzone/ansi-tokenize": "^0.1.3",

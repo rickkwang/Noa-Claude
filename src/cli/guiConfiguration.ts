@@ -32,7 +32,7 @@ export async function guiConfiguration(request: {
         const value = request.value[key]
         if (!Array.isArray(value) || !value.every(rule => typeof rule === 'string' && rule.trim() && !rule.includes('\n'))) throw new Error(`Invalid ${key} rules.`)
         for (const rule of value as string[]) {
-          const check = validatePermissionRule(rule)
+          const check = validatePermissionRule(rule, key as 'allow' | 'ask' | 'deny')
           if (!check.valid) throw new Error(`Invalid ${key} rule "${rule}": ${check.error}`)
         }
         rules[key] = [...new Set(value as string[])]

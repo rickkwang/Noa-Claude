@@ -53,6 +53,7 @@ import {
   permissionRuleValueFromString,
   permissionRuleValueToString,
 } from './permissionRuleParser.js'
+import { matchWildcardPattern } from './shellRuleMatching.js'
 import {
   deletePermissionRuleFromSettings,
   type PermissionRuleFromEditableSettings,
@@ -314,8 +315,44 @@ export function toolAlwaysAllowedRule(
 export function getDenyRuleForTool(
   context: ToolPermissionContext,
   tool: Pick<Tool, 'name' | 'mcpInfo'>,
+  input?: { [key: string]: unknown },
 ): PermissionRule | null {
-  return getDenyRules(context).find(rule => toolMatchesRule(tool, rule)) || null
+  return (
+    getDenyRules(context).find(
+      rule =>
+        toolMatchesRule(tool, rule) || mcpParamRuleMatches(tool, rule, input),
+    ) || null
+  )
+}
+
+/**
+ * MCP deny/ask rules may narrow to one input parameter, e.g.
+ * "mcp__github__create_pull_request(repo:acme*)". The part before the first
+ * colon names the parameter; the rest is a wildcard pattern for its value.
+ * An array parameter matches when any element does; other non-string values
+ * are matched by their JSON text. Allow rules never narrow this way.
+ */
+function mcpParamRuleMatches(
+  tool: Pick<Tool, 'name' | 'mcpInfo'>,
+  rule: PermissionRule,
+  input: { [key: string]: unknown } | undefined,
+): boolean {
+  const content = rule.ruleValue.ruleContent
+  if (content === undefined || input === undefined) return false
+  if (rule.ruleValue.toolName !== getToolNameForPermissionCheck(tool)) {
+    return false
+  }
+  if (mcpInfoFromString(rule.ruleValue.toolName) === null) return false
+  const colon = content.indexOf(':')
+  if (colon <= 0) return false
+  const param = content.slice(0, colon).trim()
+  const pattern = content.slice(colon + 1)
+  if (!Object.hasOwn(input, param)) return false
+  const text = (v: unknown): string =>
+    typeof v === 'string' ? v : JSON.stringify(v) ?? String(v)
+  const value = input[param]
+  const candidates = Array.isArray(value) ? value.map(text) : [text(value)]
+  return candidates.some(c => matchWildcardPattern(pattern, c))
 }
 
 /**
@@ -324,8 +361,14 @@ export function getDenyRuleForTool(
 export function getAskRuleForTool(
   context: ToolPermissionContext,
   tool: Pick<Tool, 'name' | 'mcpInfo'>,
+  input?: { [key: string]: unknown },
 ): PermissionRule | null {
-  return getAskRules(context).find(rule => toolMatchesRule(tool, rule)) || null
+  return (
+    getAskRules(context).find(
+      rule =>
+        toolMatchesRule(tool, rule) || mcpParamRuleMatches(tool, rule, input),
+    ) || null
+  )
 }
 
 /**
@@ -1192,7 +1235,7 @@ export async function checkRuleBasedPermissions(
   const appState = context.getAppState()
 
   // 1a. Entire tool is denied by rule
-  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool)
+  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool, input)
   if (denyRule) {
     return {
       behavior: 'deny',
@@ -1206,7 +1249,7 @@ export async function checkRuleBasedPermissions(
 
   // 1b. Entire tool has an ask rule
   let wholeToolAsk: PermissionRule | undefined
-  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
+  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool, input)
   if (askRule) {
     const canSandboxAutoAllow =
       tool.name === BASH_TOOL_NAME &&
@@ -1293,7 +1336,7 @@ async function hasPermissionsToUseToolInner(
 
   // 1. Check if the tool is denied
   // 1a. Entire tool is denied
-  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool)
+  const denyRule = getDenyRuleForTool(appState.toolPermissionContext, tool, input)
   if (denyRule) {
     return {
       behavior: 'deny',
@@ -1307,7 +1350,7 @@ async function hasPermissionsToUseToolInner(
 
   // 1b. Check if the entire tool should always ask for permission
   let wholeToolAsk: PermissionRule | undefined
-  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool)
+  const askRule = getAskRuleForTool(appState.toolPermissionContext, tool, input)
   if (askRule) {
     // When autoAllowBashIfSandboxed is on, sandboxed commands skip the ask rule and
     // auto-allow via Bash's checkPermissions. Commands that won't be sandboxed (excluded

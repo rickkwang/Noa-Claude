@@ -56,7 +56,10 @@ function hasUnescapedEmptyParens(str: string): boolean {
 /**
  * Validates permission rule format and content
  */
-export function validatePermissionRule(rule: string): {
+export function validatePermissionRule(
+  rule: string,
+  behavior?: 'allow' | 'deny' | 'ask',
+): {
   valid: boolean
   error?: string
   suggestion?: string
@@ -111,6 +114,16 @@ export function validatePermissionRule(rule: string): {
     // MCP rules cannot have any pattern/content (parentheses)
     // Check both parsed content and raw string since the parser normalizes
     // standalone wildcards (e.g., "mcp__server(*)") to undefined ruleContent
+    // A deny or ask rule may narrow one tool to one parameter, as
+    // "mcp__server__tool(param:pattern)". Allow rules stay whole-tool, so a
+    // pattern can never widen what runs without asking.
+    const narrowsParam =
+      (behavior === 'deny' || behavior === 'ask') &&
+      mcpInfo.toolName !== undefined &&
+      mcpInfo.toolName !== '*' &&
+      parsed.ruleContent !== undefined &&
+      /^[A-Za-z_][\w.-]*:\S/.test(parsed.ruleContent)
+    if (narrowsParam) return { valid: true }
     if (parsed.ruleContent !== undefined || countUnescapedChar(rule, '(') > 0) {
       return {
         valid: false,
@@ -241,9 +254,10 @@ export function validatePermissionRule(rule: string): {
 /**
  * Custom Zod schema for permission rule arrays
  */
-export const PermissionRuleSchema = lazySchema(() =>
+const permissionRuleSchemaFor = (behavior?: 'allow' | 'deny' | 'ask') =>
+  lazySchema(() =>
   z.string().superRefine((val, ctx) => {
-    const result = validatePermissionRule(val)
+    const result = validatePermissionRule(val, behavior)
     if (!result.valid) {
       let message = result.error!
       if (result.suggestion) {
@@ -260,3 +274,7 @@ export const PermissionRuleSchema = lazySchema(() =>
     }
   }),
 )
+
+export const AllowRuleSchema = permissionRuleSchemaFor('allow')
+export const DenyRuleSchema = permissionRuleSchemaFor('deny')
+export const AskRuleSchema = permissionRuleSchemaFor('ask')
