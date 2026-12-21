@@ -53,7 +53,7 @@ export const defaultShortcuts: ShortcutBindings = {
 }
 
 // Off macOS, "mod" and "ctrl" are the same key; normalizing lets conflict checks compare them correctly.
-export function normalizeBinding(binding: string): string {
+function normalizeBinding(binding: string): string {
   if (isMac) return binding
   return binding.split('+').map((part) => (part === 'mod' ? 'ctrl' : part)).join('+')
 }

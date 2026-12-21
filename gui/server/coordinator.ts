@@ -68,7 +68,7 @@ function addThread(project: string, thread: Thread) {
 }
 
 // Sets or clears (at undefined) a thread's reminder; the thread joins the coordinator's list if it was started elsewhere.
-export function setReminder(project: string, thread: { id: string; cwd: string }, at: number | undefined, note?: string) {
+function setReminder(project: string, thread: { id: string; cwd: string }, at: number | undefined, note?: string) {
   if (at !== undefined && !(at > Date.now())) throw new Error("The reminder time must be in the future.")
   const store = readStore()
   const record = store[canonicalCwd(project)]
@@ -82,7 +82,7 @@ export function setReminder(project: string, thread: { id: string; cwd: string }
 }
 
 // Marks a thread resolved, or reopens it (resolved false).
-export function setResolved(project: string, thread: { id: string; cwd: string }, resolved: boolean) {
+function setResolved(project: string, thread: { id: string; cwd: string }, resolved: boolean) {
   const store = readStore()
   const record = store[canonicalCwd(project)]
   if (!record) throw new Error("This project has no coordinator yet.")

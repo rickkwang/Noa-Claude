@@ -18,7 +18,7 @@ export interface ThemePresetDefinition {
   dark?: ThemeTokens & { codeThemeId?: string };
 }
 
-export const DEFAULT_PRESET_ID = 'noa';
+const DEFAULT_PRESET_ID = 'noa';
 
 /**
  * Built-in presets: Noa (aligned with Codex's Absolutely tokens) first,

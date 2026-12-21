@@ -56,7 +56,7 @@ export interface ParsedFeed {
   items: FeedItem[]
 }
 
-export function isPrivateIp(rawIp: string): boolean {
+function isPrivateIp(rawIp: string): boolean {
   const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, "")
   if (ip.startsWith("::ffff:")) {
     const mapped = ip.slice(7)
@@ -89,7 +89,7 @@ export function isPrivateIp(rawIp: string): boolean {
 type ResolveFeedHost = (host: string) => Promise<{ address: string }[]>
 const resolveFeedHost: ResolveFeedHost = host => lookup(host, { all: true })
 
-export async function validatePublicFeedUrl(raw: string, resolveHost = resolveFeedHost): Promise<URL> {
+async function validatePublicFeedUrl(raw: string, resolveHost = resolveFeedHost): Promise<URL> {
   const parsed = URL.parse(raw.trim())
   if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
     throw new Error("Enter a full public HTTP or HTTPS URL.")
@@ -221,7 +221,7 @@ function resolveItemUrl(raw: string | undefined, baseUrl?: string): string {
   }
 }
 
-export function parseFeedContent(raw: string, baseUrl?: string): ParsedFeed {
+function parseFeedContent(raw: string, baseUrl?: string): ParsedFeed {
   const trimmed = raw.trim()
   if (trimmed.startsWith("{")) {
     const json = JSON.parse(trimmed) as { title?: unknown; items?: unknown[] }

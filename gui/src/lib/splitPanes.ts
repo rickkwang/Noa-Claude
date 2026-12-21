@@ -24,7 +24,7 @@ export type MoveDir = "left" | "right" | "up" | "down"
 
 const STORAGE_KEY = "noa-agent.splitView"
 export const ROW_SPLIT = { min: 0.15, max: 0.85, default: 0.5 }
-export const COLUMN_MIN_WIDTH = 360
+const COLUMN_MIN_WIDTH = 360
 const MAX_COLUMNS = 5
 
 const emptyLayout: SplitLayout = { panes: [], weights: [], rowSplit: ROW_SPLIT.default, focusedIndex: 0 }
@@ -92,11 +92,11 @@ export function sameTask(a: SplitTask, b: SplitTask) {
   return a.cwd === b.cwd && a.id === b.id
 }
 
-export function samePos(a: PanePos, b: PanePos) {
+function samePos(a: PanePos, b: PanePos) {
   return a.col === b.col && a.row === b.row
 }
 
-export function paneAt(panes: SplitPane[], pos: PanePos) {
+function paneAt(panes: SplitPane[], pos: PanePos) {
   return panes.findIndex((pane) => pane.pos.col === pos.col && pane.pos.row === pos.row)
 }
 
@@ -104,7 +104,7 @@ export function isColStacked(panes: SplitPane[], col: number) {
   return panes.some((pane) => pane.pos.col === col && pane.pos.row === 1)
 }
 
-export function sortedPanes(panes: SplitPane[]) {
+function sortedPanes(panes: SplitPane[]) {
   return panes
     .map((pane, index) => ({ pane, paneIndex: index + 1 }))
     .sort((a, b) => a.pane.pos.col - b.pane.pos.col || a.pane.pos.row - b.pane.pos.row)
@@ -116,7 +116,7 @@ export function paneIndexOf(panes: SplitPane[], task: SplitTask, primary?: Split
   return idx === -1 ? undefined : idx + 1
 }
 
-export function posOfPane(panes: SplitPane[], paneIndex: number): PanePos | undefined {
+function posOfPane(panes: SplitPane[], paneIndex: number): PanePos | undefined {
   if (paneIndex === 0) return { col: 0, row: 0 }
   return panes[paneIndex - 1]?.pos
 }
@@ -198,7 +198,7 @@ export function closePrimaryPane(layout: SplitLayout): { layout: SplitLayout; pr
   }
 }
 
-export function nextAvailableSlot(panes: SplitPane[], maxColumns: number): PanePos | undefined {
+function nextAvailableSlot(panes: SplitPane[], maxColumns: number): PanePos | undefined {
   const count = columnCount(panes)
   if (count < maxColumns) return { col: count, row: 0 }
   for (let col = 0; col < count; col++) {

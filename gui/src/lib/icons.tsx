@@ -11,7 +11,7 @@ import { vectorIcons, type VectorIconName } from './vectorIcons';
 // - sm (16px): default for menus, lists, settings, search inputs, inline buttons
 // - md (18px): titlebar actions, primary composer buttons, feature tiles, modal close
 // - lg (24px) / xl (28px) / xxl (32px): preview placeholders and empty states
-export const ICON_SIZES = {
+const ICON_SIZES = {
   xs: 12,
   sm: 16,
   md: 18,

@@ -1180,7 +1180,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         <div className="group/message flex flex-col items-end gap-1">
           <span className="text-caption text-[var(--text-tertiary)]">From coordinator</span>
           <UserBubble text={relay.text} fold={!personalMode} />
-          <MessageActions text={relay.text} kind="user" personalMode={personalMode} sentAt={personalMode ? undefined : segment.sentAt} />
+          <MessageActions text={relay.text} kind="user" sentAt={personalMode ? undefined : segment.sentAt} />
         </div>
       )
     }
@@ -1214,7 +1214,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
             <MessageActions
               text={prose}
               kind="user"
-              personalMode={personalMode}
               // Personal chats date messages with dividers only, and omit coding-style rewind and user-side remember.
               sentAt={personalMode ? undefined : segment.sentAt}
               onRewind={!personalMode && onRewind && !segment.local ? () => onRewind(segment.id, segment.text, segment.images) : undefined}
@@ -1783,7 +1782,7 @@ function PersonalMessageGroup({
               >
                 {card ?? <Markdown text={message} />}
               </div>
-              {!live && <MessageActions text={message} personalMode onRemember={onRemember ? () => onRemember(message) : undefined} />}
+              {!live && <MessageActions text={message} onRemember={onRemember ? () => onRemember(message) : undefined} />}
             </div>
           )
         })}
@@ -2634,11 +2633,10 @@ function formatSentAt(sentAt: number, now = new Date()): string {
   return date.toLocaleString(undefined, { ...time, month: "short", day: "numeric" })
 }
 
-function MessageActions({ text, kind = "assistant", personalMode = false, onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember }: {
+function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember }: {
   text: string
   onRemember?: () => void
   kind?: "user" | "assistant"
-  personalMode?: boolean
   onRewind?: () => void
   rewindBlocked?: string
   onEdit?: () => void

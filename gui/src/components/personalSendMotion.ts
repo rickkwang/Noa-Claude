@@ -200,7 +200,7 @@ function morphFromTyping(bubble: HTMLElement, rect: DOMRect, origin: DOMRect, sh
 }
 
 // The reply takes the typing bubble's place when it starts at the same left edge, within the scroll shift of where it was.
-export function landsOnTyping(rect: DOMRect, origin: DOMRect, shift: number): boolean {
+function landsOnTyping(rect: DOMRect, origin: DOMRect, shift: number): boolean {
   return rect.height > 0 && Math.abs(origin.left - rect.left) <= 12 && Math.abs(origin.top - rect.top - shift) <= 24
 }
 

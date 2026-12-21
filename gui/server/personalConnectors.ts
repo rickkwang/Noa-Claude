@@ -65,7 +65,7 @@ export function connectorsConfigPath(): string {
   return join(personalDir(), "connectors.json")
 }
 
-export function personalMcpFilePath(): string {
+function personalMcpFilePath(): string {
   return join(personalDir(), "mcp.json")
 }
 

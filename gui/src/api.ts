@@ -462,7 +462,6 @@ export const changePersonalBriefings = (action: "read" | "shelve" | "shelve-read
   apiFetch<PersonalUpdatesState & { changedIds: string[] }>("/api/personal/updates", jsonInit({ action, ids }), "Could not update Briefings")
 export const answerPersonalUpdate = (id: string, choice: string) => apiFetch<PersonalUpdatesState>("/api/personal/updates", jsonInit({ action: "answer", id, choice }), "Could not send your choice")
 const quietHoursResource = cachedResource(() => apiFetch<QuietHoursState>("/api/personal/quiet-hours", undefined, "Could not load quiet hours"))
-export const getCachedQuietHours = quietHoursResource.get
 export const fetchQuietHours = quietHoursResource.fetch
 export const prefetchQuietHours = quietHoursResource.prefetch
 export const updateQuietHours = (patch: Partial<Pick<QuietHoursState, "enabled" | "start" | "end">>) =>

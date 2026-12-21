@@ -426,7 +426,7 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
 const CODE_WORDS = /验证码|校验码|动态码|动态密码|确认码|认证码|安全码|verification code|security code|confirmation code|login code|sign-in code|one-time (?:code|password|passcode)|passcode|\botp\b|\b2fa\b|your (?:\w+ )?code is/i
 const CODE = /(?<!\d|\d[.,])\d{4,8}(?!\d|[.,]\d)/
 const LINK_WORDS = /magic link|sign-in link|login link|登录链接|reset your password|重置密码|verify your email|验证邮箱/i
-export function mayHoldSecret(text: string): boolean {
+function mayHoldSecret(text: string): boolean {
   return (CODE_WORDS.test(text) && CODE.test(text)) || (LINK_WORDS.test(text) && /https?:\/\//i.test(text))
 }
 function hiddenSecret(app: "Messages" | "Mail"): string {
@@ -1764,7 +1764,7 @@ async function contactsSearch(args: Record<string, unknown>) {
   return { count: contacts.length, contacts }
 }
 
-export function resolveObsidianVault(rawPath: string): string {
+function resolveObsidianVault(rawPath: string): string {
   const expanded = expandHomePath(rawPath)
   if (!expanded || !existsSync(expanded) || !statSync(expanded).isDirectory()) {
     throw new Error("Obsidian vault path is not configured or does not exist.")

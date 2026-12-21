@@ -10,11 +10,11 @@ const COMPILE_TIMEOUT_MS = 60_000
 
 let compileInFlight: Promise<string> | null = null
 
-export function macHelperSourcePath(): string {
+function macHelperSourcePath(): string {
   return resolve(import.meta.dir, "native", "noa-mac-helper.swift")
 }
 
-export function resolvePackagedMacHelperPath(): string | undefined {
+function resolvePackagedMacHelperPath(): string | undefined {
   const candidates = [
     process.env.NOA_MAC_HELPER_PATH,
     // Packaged app layout: Contents/Resources/repo/gui/server/main.js -> Contents/Resources/mac-helper/noa-mac-helper

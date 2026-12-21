@@ -166,7 +166,7 @@ export function isScheduledBriefing(update: Pick<PersonalUpdate, "scheduleId" | 
   return Boolean(update.scheduleId && (update.result === "reported" || update.choices?.length))
 }
 
-export function savedBriefingSessions(): Set<string> {
+function savedBriefingSessions(): Set<string> {
   return new Set(listPersonalUpdates().filter(isScheduledBriefing).map(update => update.sessionId))
 }
 

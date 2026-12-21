@@ -19,7 +19,7 @@ const HIGHLIGHT_LINES_CACHE_MAX = 120
 const highlightedLinesCache = new Map<string, string[]>()
 
 // Keep multiline token spans balanced when each source line becomes its own grid row.
-export function highlightedLines(content: string, path: string): string[] {
+function highlightedLines(content: string, path: string): string[] {
   const language = highlightLanguageForPath(path) ?? ""
   const key = `${language}\0${content}`
   const cached = highlightedLinesCache.get(key)

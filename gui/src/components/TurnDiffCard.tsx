@@ -11,7 +11,7 @@ import { OutputContext } from "./Markdown"
 const PATCH_INDEX_CACHE_MAX = 32
 const patchIndexCache = new Map<string, Map<string, string>>()
 
-export function extractFilePatch(fullPatch: string, path: string): string {
+function extractFilePatch(fullPatch: string, path: string): string {
   let index = patchIndexCache.get(fullPatch)
   if (!index) {
     index = new Map<string, string>()
