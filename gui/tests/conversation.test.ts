@@ -148,10 +148,17 @@ test("incremental Markdown remains equivalent across lists, tables, fences, math
     "Before\n\n```ts\nlet a = 1\n\nlet b = 2\n```\n\nAfter\n\nEnd",
     "Before\n\n$$\na+b\n\nc+d\n$$\n\nAfter\n\nEnd",
     "[Earlier][ref]\n\nSecond\n\nThird\n\n[ref]: https://example.com\n",
+    "Lead\n\n- one\n- **two**\n  - nested\n- three\n- four\n\n- loose\n- six\n\n1. first\n2. second\n3. third\n4. fourth\n\nEnd.",
+    "| A | B |\n|---|:-:|\n| 1 | a \\| b |\n| <kbd>K</kbd> | `c` |\n| 3 | 4 |\n| 5 | 6 |\n\nEnd.",
+    "Unclosed <code>*tag*\n\n# Heading *one*\n\n- *a*\n- *b*\n- *c*\n- *d*\n\nEnd *here*.",
+    "- a\n- b\n- c\n\n--\n\nEnd.",
+    "- a\n- a\n- a\n2. two\n   text\n2. two\ntext <code>*q*\ntext <code>*q*\n   text\n- a\n- a\n- a\n- a\n\nEnd.",
+    "Steps so far:\n2. second\n- bullet\n\nMore text\n\nEnd.",
+    "- <a href=x>open\n- http://a.b\n- http://c.d\n- http://e.f\n- http://g.h",
   ]
   for (const text of examples) {
     const cache = { text: "", tokens: [] as ReturnType<typeof parseBlocks>[number][] }
-    for (let length = 1; length <= text.length; length += 3) {
+    for (let length = 1; length <= text.length; length++) {
       const prefix = text.slice(0, length)
       expect(JSON.stringify(parseStreaming(prefix, cache))).toBe(JSON.stringify(parseBlocks(prefix)))
     }

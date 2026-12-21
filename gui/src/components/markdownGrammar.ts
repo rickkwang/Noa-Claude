@@ -1,4 +1,4 @@
-import { Lexer, Marked, type Token } from "marked"
+import { Lexer, Marked, type Token, type Tokens } from "marked"
 
 export const MAX_INLINE_LINE = 16_384
 
@@ -182,19 +182,107 @@ export function containsDef(tokens: Token[]): boolean {
     || ("items" in token && Array.isArray(token.items) && containsDef(token.items)))
 }
 
-export interface MarkdownPrefix { text: string; tokens: Token[]; hasUnsafe?: boolean; checkedLen?: number }
+type ListToken = Tokens.List
+type TableToken = Tokens.Table
+
+// The list or table still growing at the end of a stream. Its finished items or rows are kept, so a new chunk
+// parses only the last few of them instead of the whole block.
+type OpenBlock =
+  | { kind: "list"; lead: Token[]; raw: string; list: ListToken; items: Tokens.ListItem[]; loose: boolean }
+  | { kind: "table"; lead: Token[]; raw: string; table: TableToken; head: string; rows: Tokens.TableCell[][] }
+
+export interface MarkdownPrefix { text: string; tokens: Token[]; hasUnsafe?: boolean; checkedLen?: number; open?: OpenBlock }
 
 const REF_DEF_LINE = /^ {0,3}\[[^\]\n]+\]:/m
 const SAFE_FOLLOWERS = new Set(["heading", "hr", "table", "code", "paragraph", "mathBlock", "detailsBlock"])
+// Kept out of the finished part: the text that follows can still change what the last two are.
+const OPEN_TAIL = 2
+
+const bulletOf = (raw: string) => /^ {0,3}(?:\d{1,9}([.)])|([*+-]))/.exec(raw)?.slice(1).find(Boolean)
+const looseItem = (item: Tokens.ListItem) => /\n[ \t]*\n[ \t]*$/.test(item.raw)
+  || item.tokens.some(token => token.type === "space" && /\n.*\n/.test(token.raw))
+
+// Marked carries an unclosed <a>, <pre>, <code>, <kbd> or <script> into the text after it, so what follows one cannot
+// be parsed apart from it. Each inline tag records that state as it stood after the tag; the last one decides.
+function leavesTagOpen(tokens: Token[]): boolean {
+  let open = false
+  const visit = (token: any) => {
+    if (token.type === "html" && "inLink" in token) open = token.inLink || token.inRawBlock
+    token.tokens?.forEach(visit)
+    token.items?.forEach(visit)
+    if (token.type === "table") [token.header, ...token.rows].forEach(row => row.forEach(visit))
+  }
+  tokens.forEach(visit)
+  return open
+}
+
+// Parses only what follows the finished part of the open block, then joins the two. Undefined when they do not fit.
+function resumeOpenBlock(tail: string, open: OpenBlock): Token[] | undefined {
+  if (!tail.startsWith(open.raw)) return
+  const rest = tail.slice(open.raw.length)
+  const [next, ...after] = parseBlocks(open.kind === "table" ? open.head + rest : rest)
+  if (open.kind === "table") {
+    const table = next as TableToken | undefined
+    if (table?.type !== "table" || !table.raw.startsWith(open.head) || !table.rows.length) return
+    return [...open.lead, { ...open.table, raw: open.raw.slice(open.raw.length - open.table.raw.length) + table.raw.slice(open.head.length), rows: [...open.rows, ...table.rows] }, ...after]
+  }
+  const list = next as ListToken | undefined
+  if (list?.type !== "list" || bulletOf(list.raw) !== bulletOf(open.list.raw)) return
+  const loose = open.loose || list.loose
+  const settle = (item: Tokens.ListItem) => item.loose === loose ? item : { ...item, loose }
+  // Settled once here, so later chunks do not copy every finished item again.
+  if (open.items.some(item => item.loose !== loose)) open.items = open.items.map(settle)
+  return [...open.lead, { ...open.list, raw: open.list.raw + list.raw, loose, items: [...open.items, ...list.items.map(settle)] }, ...after]
+}
+
+// Moves the finished items or rows of the block ending `tokens` into the open block.
+function openBlock(tail: string, tokens: Token[], open: OpenBlock | undefined): OpenBlock | undefined {
+  const last = tokens.at(-1)
+  if (last?.type === "list") {
+    const list = last as ListToken
+    const known = open?.kind === "list" && tokens.length === open.lead.length + 1 ? open : undefined
+    const finished = list.items.slice(known?.items.length ?? 0, -OPEN_TAIL)
+    if (!finished.length || leavesTagOpen([...(known ? [] : tokens.slice(0, -1)), ...finished])) return open
+    const added = finished.map(item => item.raw).join("")
+    const lead = known?.lead ?? tokens.slice(0, -1)
+    const raw = (known?.raw ?? lead.map(token => token.raw).join("")) + added
+    if (!tail.startsWith(raw)) return
+    return {
+      kind: "list", lead, raw,
+      list: { ...list, raw: (known?.list.raw ?? "") + added, items: [] },
+      items: [...(known?.items ?? []), ...finished],
+      loose: (known?.loose ?? false) || finished.some(looseItem),
+    }
+  }
+  if (last?.type === "table") {
+    const table = last as TableToken
+    const known = open?.kind === "table" && tokens.length === open.lead.length + 1 ? open : undefined
+    const from = known?.rows.length ?? 0
+    const finished = table.rows.slice(from, -OPEN_TAIL)
+    if (!finished.length || leavesTagOpen([...(known ? [] : tokens.slice(0, -1)), { ...table, rows: finished }])) return open
+    let at = known?.table.raw.length ?? 0
+    const line = () => { at = table.raw.indexOf("\n", at) + 1 }
+    let head = known?.head
+    if (head === undefined) { line(); line(); head = table.raw.slice(0, at) }
+    for (let i = 0; i < finished.length; i++) line()
+    const lead = known?.lead ?? tokens.slice(0, -1)
+    const done = table.raw.slice(0, at)
+    const raw = lead.map(token => token.raw).join("") + done
+    if (!tail.startsWith(raw)) return
+    return { kind: "table", lead, raw, head, table: { ...table, raw: done, rows: [] }, rows: [...(known?.rows ?? []), ...finished] }
+  }
+  return open
+}
 
 // Retain the final two tokens: a paragraph can still become a table or setext heading.
 // Freeze completed prefix tokens even in messages with lists, code, math, or brackets,
 // invalidating only if a reference-link definition appears later or the tail is still open.
 export function parseStreaming(text: string, cache: MarkdownPrefix): Token[] {
-  const matchesPrefix = cache.text.length > 0 && text.startsWith(cache.text)
+  const matchesPrefix = cache.text.length > 0 || cache.open ? text.startsWith(cache.text + (cache.open?.raw ?? "")) : false
   if (!matchesPrefix) {
     cache.text = ""
     cache.tokens = []
+    cache.open = undefined
     cache.hasUnsafe = false
     cache.checkedLen = 0
   }
@@ -208,19 +296,23 @@ export function parseStreaming(text: string, cache: MarkdownPrefix): Token[] {
     }
     cache.checkedLen = text.length
   }
-  if (cache.hasUnsafe) {
+  const parseWhole = () => {
     cache.text = ""
     cache.tokens = []
+    cache.open = undefined
     return parseBlocks(text)
   }
+  if (cache.hasUnsafe) return parseWhole()
   const tail = cache.text.length === 0 ? text : text.slice(cache.text.length)
-  const tokens = parseBlocks(tail)
+  let tokens = cache.open && resumeOpenBlock(tail, cache.open)
+  if (!tokens) {
+    cache.open = undefined
+    tokens = parseBlocks(tail)
+  }
   // Catch multiline or escaped reference definitions that the fast single-line regex skips.
   if (containsDef(tokens)) {
-    cache.text = ""
-    cache.tokens = []
     cache.hasUnsafe = true
-    return parseBlocks(text)
+    return parseWhole()
   }
   const combined = [...cache.tokens, ...tokens]
   // Find the furthest safe cut point at least 2 tokens before the end where the next token cannot extend the previous one.
@@ -232,14 +324,22 @@ export function parseStreaming(text: string, cache: MarkdownPrefix): Token[] {
     if (!prevOpen || SAFE_FOLLOWERS.has(next.type)) break
     freezeCount--
   }
+  // A paragraph directly followed by another, or by a list not starting at 1, is one the parser split at a possible
+  // block start; more text can rejoin them.
+  const split = tokens.findIndex((token, i) => i > 0 && tokens[i - 1]!.type === "paragraph"
+    && (token.type === "paragraph" || (token.type === "list" && token.ordered && token.start !== 1)))
+  if (split > 0) freezeCount = Math.min(freezeCount, split - 1)
   // Never freeze across an unclosed fenced/math/details block at the tail.
   if (freezeCount > 0) {
     const stable = tokens.slice(0, freezeCount)
     const raw = stable.map(token => token.raw).join("")
-    if (tail.startsWith(raw) && !/<details\b(?![\s\S]*<\/details>)/i.test(raw)) {
+    if (tail.startsWith(raw) && !leavesTagOpen(stable) && !/<details\b(?![\s\S]*<\/details>)/i.test(raw)) {
       cache.text += raw
       cache.tokens.push(...stable)
+      cache.open = undefined
+      return combined
     }
   }
+  if (split < 0) cache.open = openBlock(tail, tokens, cache.open)
   return combined
 }
