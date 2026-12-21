@@ -35,6 +35,10 @@ type ChatGPTAuth = {
   // Stable per installation; OpenAI binds usage settings to it.
   hostId: string
   clientId?: string
+  accountId?: string
+  issuer?: string
+  grantedScopes?: string[]
+  idToken?: string
   accessToken?: string
   refreshToken?: string
   expiresAt?: number
@@ -136,7 +140,7 @@ function randomToken(): string {
 
 async function requestToken(
   params: Record<string, string>,
-): Promise<{ tokens: Pick<ChatGPTAuth, 'accessToken' | 'refreshToken' | 'expiresAt'>; idToken?: string }> {
+): Promise<{ tokens: Pick<ChatGPTAuth, 'accessToken' | 'refreshToken' | 'expiresAt'>; idToken?: string; grantedScopes: string[] }> {
   const response = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: {
@@ -168,16 +172,56 @@ async function requestToken(
       expiresAt: Date.now() + data.expires_in * 1000,
     },
     idToken: typeof data.id_token === 'string' ? data.id_token : undefined,
+    grantedScopes: String(data.scope ?? '').split(/\s+/).filter(Boolean),
   }
 }
 
-function idTokenNonce(idToken: string | undefined): unknown {
+const OPENAI_ISSUER = 'https://auth.openai.com'
+const OPENAI_JWKS_URL = `${OPENAI_ISSUER}/.well-known/jwks.json`
+
+type IdTokenClaims = { sub?: unknown; iss?: unknown; aud?: unknown; exp?: unknown; nonce?: unknown }
+
+function decodeJwtPart(value: string): Record<string, unknown> {
   try {
-    const payload = idToken?.split('.')[1]
-    return payload ? JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).nonce : undefined
+    const parsed = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
   } catch {
-    return undefined
+    // Fall through to the shared error below.
   }
+  throw new Error('ChatGPT sign-in returned an invalid ID token')
+}
+
+async function validateIdToken(idToken: string | undefined, clientId: string, nonce: string): Promise<IdTokenClaims> {
+  if (!idToken) throw new Error('ChatGPT sign-in returned no ID token')
+  const parts = idToken.split('.')
+  if (parts.length !== 3) throw new Error('ChatGPT sign-in returned an invalid ID token')
+  const [encodedHeader, encodedClaims, encodedSignature] = parts
+  if (!encodedHeader || !encodedClaims || !encodedSignature) throw new Error('ChatGPT sign-in returned an invalid ID token')
+  const header = decodeJwtPart(encodedHeader)
+  const claims = decodeJwtPart(encodedClaims) as IdTokenClaims
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string') {
+    throw new Error('ChatGPT sign-in returned an unsupported ID token')
+  }
+  if (claims.iss !== OPENAI_ISSUER ||
+      (claims.aud !== clientId && !(Array.isArray(claims.aud) && claims.aud.includes(clientId))) ||
+      typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now() || claims.nonce !== nonce ||
+      typeof claims.sub !== 'string') {
+    throw new Error('ChatGPT sign-in returned an invalid ID token claims set')
+  }
+  const jwks = await fetch(OPENAI_JWKS_URL, { signal: AbortSignal.timeout(10_000) }).then(response => {
+    if (!response.ok) throw new Error(`ChatGPT ID token keys request failed (${response.status})`)
+    return response.json() as Promise<{ keys?: Array<Record<string, unknown>> }>
+  })
+  const jwk = jwks.keys?.find(key => key.kid === header.kid && key.kty === 'RSA')
+  if (!jwk) throw new Error('ChatGPT ID token signing key was not found')
+  const key = await crypto.subtle.importKey('jwk', jwk as JsonWebKey, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify'])
+  const valid = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5', key,
+    Uint8Array.from(Buffer.from(encodedSignature, 'base64url')),
+    new TextEncoder().encode(`${encodedHeader}.${encodedClaims}`),
+  )
+  if (!valid) throw new Error('ChatGPT sign-in returned an invalid ID token signature')
+  return claims
 }
 
 function waitForCallback(
@@ -262,11 +306,14 @@ export async function loginWithChatGPT(options: {
 
   try {
     const { code, clientId: callbackClientId } = await waitForCallback(state, url.toString(), options.signal)
+    if (callbackClientId && registeredClientId && callbackClientId !== registeredClientId) {
+      throw new Error('ChatGPT sign-in returned a different client ID')
+    }
     const clientId = callbackClientId ?? registeredClientId
     if (!clientId) {
       throw new Error('ChatGPT sign-in returned no issued client ID')
     }
-    const { tokens, idToken } = await requestToken({
+    const { tokens, idToken, grantedScopes } = await requestToken({
       grant_type: 'authorization_code',
       client_id: clientId,
       code,
@@ -274,10 +321,16 @@ export async function loginWithChatGPT(options: {
       redirect_uri: REDIRECT_URI,
       resource: RESOURCE,
     })
-    if (idTokenNonce(idToken) !== nonce) {
-      throw new Error('ChatGPT sign-in returned an ID token for a different request')
-    }
-    await writeAuth({ hostId, clientId, ...tokens })
+    const claims = await validateIdToken(idToken, clientId, nonce)
+    await writeAuth({
+      hostId,
+      clientId,
+      accountId: claims.sub as string,
+      issuer: claims.iss as string,
+      grantedScopes,
+      idToken,
+      ...tokens,
+    })
   } catch (err) {
     // If a stored client_id was revoked, drop it so the next sign-in re-registers.
     if (registeredClientId && err instanceof Error && err.message.includes('invalid_client')) {
