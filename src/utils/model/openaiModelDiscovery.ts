@@ -60,6 +60,13 @@ function getModelListUrls(baseUrl: string): string[] {
   return primary === secondary ? [primary] : [primary, secondary]
 }
 
+// The Codex backend has no documented model-list endpoint, and its token is
+// rejected by api.openai.com, so discovery is skipped there.
+async function codexBackendSelected(): Promise<boolean> {
+  const { codexBackendActive } = await import('../../services/api/chatgptAuth.js')
+  return codexBackendActive()
+}
+
 async function getChatGPTAuthHeaders(): Promise<Record<string, string>> {
   const { getChatGPTAccessToken } = await import(
     '../../services/api/chatgptAuth.js'
@@ -250,6 +257,9 @@ export async function discoverOpenAICompatibleCatalog(): Promise<
   // Azure's data-plane catalogue lists base models, not the user's deployments.
   if (azureOpenAIEndpoint(baseUrl)) return { options: [] }
   const scope = getOpenAIModelDiscoveryScope(baseUrl)
+  if (process.env.NOA_CLAUDE_OPENAI_AUTH === 'chatgpt' && (await codexBackendSelected())) {
+    return { options: [] }
+  }
   const headers =
     process.env.NOA_CLAUDE_OPENAI_AUTH === 'chatgpt'
       ? await getChatGPTAuthHeaders()
@@ -346,6 +356,7 @@ export async function discoverProviderModelNames({
       return tagsUrl ? fetchOllamaModels(tagsUrl, {}) : []
     }
     case 'chatgpt':
+      if (await codexBackendSelected()) return []
       return (await fetchOpenAIModels(
         getModelListUrls(normalizedBaseUrl),
         await getChatGPTAuthHeaders(),

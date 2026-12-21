@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'crypto'
-import { mkdir, readFile, rename, writeFile } from 'fs/promises'
+import { mkdir, open, readFile, rename, writeFile } from 'fs/promises'
 import { createServer } from 'http'
 import { dirname, join } from 'path'
+import { homedir } from 'os'
 import { openBrowser } from '../../utils/browser.js'
 import { getClaudeConfigHomeDir } from '../../utils/envUtils.js'
 import * as lockfile from '../../utils/lockfile.js'
@@ -19,6 +20,15 @@ const REDIRECT_URI = `http://127.0.0.1:${CALLBACK_PORT}${CALLBACK_PATH}`
 const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPE = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const REFRESH_MARGIN_MS = 3 * 60 * 1000
+const CODEX_TOKEN_URL = 'https://auth.openai.com/oauth/token'
+
+/** Opt-in: use the official Codex CLI's ChatGPT sign-in instead of Noa's own. */
+export function codexCredentialsRequested(): boolean {
+  return (
+    process.env.NOA_CLAUDE_CHATGPT_CREDENTIALS === 'codex' ||
+    process.env.CODEX_CREDENTIAL_SOURCE === 'oauth'
+  )
+}
 const SIGN_IN_HINT = 'Run /login and choose ChatGPT to sign in again.'
 
 type ChatGPTAuth = {
@@ -28,6 +38,76 @@ type ChatGPTAuth = {
   accessToken?: string
   refreshToken?: string
   expiresAt?: number
+}
+
+type CodexAuth = {
+  auth_mode?: string
+  last_refresh?: string
+  tokens?: {
+    access_token?: string
+    refresh_token?: string
+    account_id?: string
+    id_token?: string
+    oauth_provenance?: unknown
+    [key: string]: unknown
+  }
+  oauth_provenance?: {
+    client_id?: string
+    [key: string]: unknown
+  }
+  [key: string]: unknown
+}
+
+function codexClientId(auth: CodexAuth): string | undefined {
+  const provenance = auth.tokens?.oauth_provenance ?? auth.oauth_provenance
+  const fromFile =
+    provenance && typeof provenance === 'object'
+      ? (provenance as { client_id?: unknown }).client_id
+      : undefined
+  return (
+    (typeof fromFile === 'string' ? fromFile.trim() : '') ||
+    process.env.CODEX_CLIENT_ID?.trim() ||
+    undefined
+  )
+}
+
+function codexAuthPath(): string {
+  return join(process.env.CODEX_HOME?.trim() || join(homedir(), '.codex'), 'auth.json')
+}
+
+async function readCodexAuth(): Promise<CodexAuth | null> {
+  if (!codexCredentialsRequested()) return null
+  try {
+    return JSON.parse(await readFile(codexAuthPath(), 'utf8')) as CodexAuth
+  } catch {
+    return null
+  }
+}
+
+async function writeCodexAuth(auth: CodexAuth): Promise<void> {
+  const path = codexAuthPath()
+  await mkdir(dirname(path), { recursive: true })
+  const tmp = `${path}.${process.pid}.tmp`
+  const handle = await open(tmp, 'w', 0o600)
+  try {
+    await handle.writeFile(JSON.stringify(auth, null, 2))
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await rename(tmp, path)
+}
+
+function jwtExpiry(token: string | undefined): number | undefined {
+  if (!token) return undefined
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return undefined
+    const exp = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')).exp
+    return typeof exp === 'number' ? exp * 1000 : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function authPath(): string {
@@ -208,6 +288,66 @@ export async function loginWithChatGPT(options: {
 }
 
 let inFlightRefresh: Promise<string> | null = null
+let inFlightCodexRefresh: Promise<string> | null = null
+
+async function refreshCodexAccessToken(expectedToken?: string): Promise<string> {
+  const path = codexAuthPath()
+  const release = await lockfile.lock(path, {
+    realpath: false,
+    // Codex keeps its own empty `auth.json.lock` file; proper-lockfile's default
+    // lock directory would collide with it and never be acquired.
+    lockfilePath: join(dirname(path), 'auth.noa-refresh.lock'),
+    retries: { retries: 30, minTimeout: 50, maxTimeout: 500 },
+  })
+  try {
+    const auth = await readCodexAuth()
+    const tokens = auth?.tokens
+    if (auth?.auth_mode !== 'chatgpt' || !tokens?.access_token || !tokens.refresh_token) {
+      throw new Error(`Codex ChatGPT credentials are unavailable. ${SIGN_IN_HINT}`)
+    }
+    // Another request may have refreshed the rejected token while this one waited.
+    if (expectedToken && tokens.access_token !== expectedToken) return tokens.access_token
+
+    const clientId = codexClientId(auth)
+    if (!clientId) throw new Error('Codex OAuth credentials have no client ID. Sign in again.')
+    const response = await fetch(process.env.CODEX_REFRESH_TOKEN_URL_OVERRIDE?.trim() || CODEX_TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+        refresh_reason: expectedToken ? 'forced' : 'proactive_expiry',
+      }),
+    })
+    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>
+    if (!response.ok || typeof data.access_token !== 'string') {
+      // The official Codex client rotates the same refresh token. If it won
+      // the race, the file already holds a newer access token: use that.
+      const latest = (await readCodexAuth())?.tokens?.access_token
+      if (latest && latest !== tokens.access_token && latest !== expectedToken) return latest
+      const code = typeof data.error === 'string' ? `: ${data.error}` : ''
+      throw new Error(`Codex token refresh failed (${response.status})${code}. ${SIGN_IN_HINT}`)
+    }
+    const refreshedTokens = {
+      ...tokens,
+      access_token: data.access_token,
+      ...(typeof data.refresh_token === 'string' ? { refresh_token: data.refresh_token } : {}),
+      ...(typeof data.id_token === 'string' ? { id_token: data.id_token } : {}),
+    }
+    await writeCodexAuth({
+      ...auth,
+      last_refresh: new Date().toISOString(),
+      tokens: refreshedTokens,
+    })
+    return refreshedTokens.access_token
+  } finally {
+    await release()
+  }
+}
 
 async function refreshAccessToken(): Promise<string> {
   // Refresh tokens rotate, so concurrent Noa processes must not both spend the
@@ -239,8 +379,24 @@ async function refreshAccessToken(): Promise<string> {
   }
 }
 
-/** A valid access token for api.openai.com, refreshed when close to expiry. */
-export async function getChatGPTAccessToken(): Promise<string> {
+/** A valid access token for ChatGPT/Codex, refreshed when close to expiry. */
+export async function getChatGPTAccessToken(preloaded?: CodexAuth | null): Promise<string> {
+  const codex = preloaded === undefined ? await readCodexAuth() : preloaded
+  const codexToken = codex?.tokens?.access_token
+  if (codex?.auth_mode === 'chatgpt' && codexToken) {
+    if ((jwtExpiry(codexToken) ?? 0) - REFRESH_MARGIN_MS > Date.now()) return codexToken
+    inFlightCodexRefresh ??= refreshCodexAccessToken().finally(() => {
+      inFlightCodexRefresh = null
+    })
+    return inFlightCodexRefresh
+  }
+  if (codexCredentialsRequested()) {
+    throw new Error(
+      'Codex ChatGPT credentials not found in auth.json. Sign in with the Codex CLI ' +
+        '(`codex login`) and set cli_auth_credentials_store = "file"; keyring storage is not supported.',
+    )
+  }
+
   const auth = await readAuth()
   if (!auth?.accessToken) {
     throw new Error(`Not signed in to ChatGPT. ${SIGN_IN_HINT}`)
@@ -252,6 +408,43 @@ export async function getChatGPTAccessToken(): Promise<string> {
     inFlightRefresh = null
   })
   return inFlightRefresh
+}
+
+/**
+ * Resolves the ChatGPT token together with the backend it is valid for, from
+ * one credential read, so the two cannot disagree if Codex signs out between.
+ */
+export async function resolveChatGPTCredential(): Promise<{
+  accessToken: string
+  codexBackend: boolean
+  accountId?: string
+}> {
+  const codex = await readCodexAuth()
+  const codexBackend =
+    codex?.auth_mode === 'chatgpt' && typeof codex.tokens?.access_token === 'string'
+  const accessToken = await getChatGPTAccessToken(codex)
+  if (!codexBackend) return { accessToken, codexBackend: false }
+  return { accessToken, codexBackend: true, accountId: codex?.tokens?.account_id }
+}
+
+/** Refreshes Codex credentials after the backend rejects the current token. */
+export async function refreshCodexChatGPTAccessToken(rejectedToken: string): Promise<string> {
+  inFlightCodexRefresh ??= refreshCodexAccessToken(rejectedToken).finally(() => {
+    inFlightCodexRefresh = null
+  })
+  return inFlightCodexRefresh
+}
+
+/** True when requests go to the Codex backend with the official Codex credential. */
+export async function codexBackendActive(): Promise<boolean> {
+  const codex = await readCodexAuth()
+  return codex?.auth_mode === 'chatgpt' && typeof codex.tokens?.access_token === 'string'
+}
+
+/** Returns the account id selected by the official Codex login. */
+export async function getChatGPTAccountId(): Promise<string | undefined> {
+  const codex = await readCodexAuth()
+  return codex?.auth_mode === 'chatgpt' ? codex.tokens?.account_id : undefined
 }
 
 /** Forces the next getChatGPTAccessToken() to refresh after the API rejected `token`. */

@@ -142,6 +142,18 @@ export function isGeminiOpenAIBaseUrl(baseUrl: string): boolean {
   )
 }
 
+// A proxy in OPENAI_BASE_URL is honored; the public OpenAI API host is not
+// the Codex backend, so it (or an unset value) selects the default.
+function codexBackendBaseUrl(configured: string | undefined): string {
+  const fallback = 'https://chatgpt.com/backend-api/codex'
+  if (!configured?.trim()) return fallback
+  try {
+    return new URL(configured).hostname === 'api.openai.com' ? fallback : configured
+  } catch {
+    return fallback
+  }
+}
+
 export async function getAnthropicClient({
   apiKey,
   maxRetries,
@@ -388,23 +400,54 @@ export async function getAnthropicClient({
 
   if (isEnvTruthy(process.env.CLAUDE_CODE_USE_OPENAI)) {
     if (process.env.NOA_CLAUDE_OPENAI_AUTH === 'chatgpt') {
-      // ChatGPT plan usage: OAuth token, Responses API only. Resolved per
-      // client so a token near expiry is refreshed before the request.
-      const { expireChatGPTAccessToken, getChatGPTAccessToken } = await import('./chatgptAuth.js')
-      const accessToken = await getChatGPTAccessToken()
+      // Prefer the official Codex OAuth credential when it is already present;
+      // its token is accepted by chatgpt.com/backend-api/codex, while Noa's
+      // standalone SIWC token is only accepted by api.openai.com/v1.
+      const {
+        expireChatGPTAccessToken,
+        refreshCodexChatGPTAccessToken,
+        resolveChatGPTCredential,
+      } = await import('./chatgptAuth.js')
+      const credential = await resolveChatGPTCredential()
+      const accessToken = credential.accessToken
+      const useCodexBackend = credential.codexBackend
+      const sessionId = getSessionId()
+      const accountId = credential.accountId || process.env.CHATGPT_ACCOUNT_ID?.trim()
       const baseFetch = (resolvedFetch as typeof fetch | undefined) ?? globalThis.fetch
       return createOpenAIShimClient({
         apiKey: accessToken,
-        baseURL: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
-        // Codex sends this header: ChatGPT derives prompt-cache affinity from it.
-        defaultHeaders: { ...defaultHeaders, 'session-id': getSessionId() },
+        baseURL: useCodexBackend
+          ? codexBackendBaseUrl(process.env.OPENAI_BASE_URL)
+          : process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+        defaultHeaders: useCodexBackend
+          ? {
+              ...defaultHeaders,
+              ...(accountId ? { 'chatgpt-account-id': accountId } : {}),
+              'session-id': sessionId,
+              'OpenAI-Beta': 'responses=experimental',
+              Accept: 'text/event-stream',
+              'x-client-request-id': sessionId,
+            }
+          : { ...defaultHeaders, 'session-id': sessionId },
         timeoutMs: parseInt(process.env.API_TIMEOUT_MS || String(600 * 1000), 10),
         // A token revoked before its expiry still 401s; expire it so the
         // retry's fresh client refreshes instead of resending it.
         fetchOverride: (async (input, init) => {
           const response = await baseFetch(input, init)
-          if (response.status === 401) await expireChatGPTAccessToken(accessToken)
-          return response
+          if (response.status !== 401) return response
+          if (!useCodexBackend) {
+            await expireChatGPTAccessToken(accessToken)
+            return response
+          }
+          // A streamed body is consumed by the first attempt and cannot be replayed.
+          const body = init?.body
+          if (body != null && typeof body !== 'string' && !(body instanceof URLSearchParams)) {
+            return response
+          }
+          const refreshedToken = await refreshCodexChatGPTAccessToken(accessToken)
+          const retryHeaders = new Headers(init?.headers)
+          retryHeaders.set('Authorization', `Bearer ${refreshedToken}`)
+          return baseFetch(input, { ...init, headers: retryHeaders })
         }) as typeof fetch,
         responsesApi: true,
       }) as unknown as Anthropic
