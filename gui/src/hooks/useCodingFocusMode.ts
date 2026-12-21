@@ -5,6 +5,15 @@ type Request = (request: ControlRequest, options?: { timeoutMs?: number }) => Pr
 type Sync = { runtime: string; focused: boolean; status: "pending" | "confirmed" | "failed" }
 const retryDelays = [150, 350]
 
+// Views that show reasoning need its summaries; the others only the progress notes.
+// A failure keeps the CLI's summaries, so it never holds back sending.
+export function useThinkingDisplay(ready: boolean, view: string, runtime: string, request: Request) {
+  const thinking_display = view === "thinking" || view === "verbose" ? "summarized" : "updates"
+  useEffect(() => {
+    if (ready) void request({ subtype: "set_max_thinking_tokens", thinking_display }, { timeoutMs: 5000 }).catch(() => {})
+  }, [ready, thinking_display, runtime, request])
+}
+
 // Apply on each new ready connection. A reattached CLI can still have its previous mode.
 export function useCodingFocusMode(ready: boolean, focused: boolean, runtime: string, request: Request) {
   const [sync, setSync] = useState<Sync>()

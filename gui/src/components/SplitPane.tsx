@@ -1,4 +1,4 @@
-import { useCodingFocusMode } from "../hooks/useCodingFocusMode"
+import { useCodingFocusMode, useThinkingDisplay } from "../hooks/useCodingFocusMode"
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import { useAgent } from "../agent/useAgent"
 import { isSubagentTask } from "../agent/reducer"
@@ -96,6 +96,7 @@ function SplitPaneView({
   })
 
   const codingModeSync = useCodingFocusMode(state.connection === "ready" && !personalMode, transcriptView === "focus", runtimeId, request)
+  useThinkingDisplay(state.connection === "ready" && !personalMode, transcriptView, runtimeId, request)
 
   // Per-session right sidebar state (open, width share, tabs, active tab).
   const [sideState, setSideState] = useState(() => loadPaneSideState(id))

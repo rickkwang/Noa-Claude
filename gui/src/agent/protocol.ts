@@ -315,6 +315,7 @@ export type ControlRequest =
   | { subtype: "get_settings" }
   | { subtype: "reload_plugins" }
   | { subtype: "apply_flag_settings"; settings: { effortLevel?: string | null; outputStyle?: string | null; model?: string | null; viewMode?: "focus" | "default" } }
+  | { subtype: "set_max_thinking_tokens"; thinking_display: "summarized" | "updates" }
   | { subtype: "claude_authenticate"; loginWithClaudeAi?: boolean }
   | { subtype: "claude_oauth_callback"; authorizationCode: string; state: string }
   | { subtype: "claude_oauth_wait_for_completion" }

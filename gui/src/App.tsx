@@ -1,4 +1,4 @@
-import { useCodingFocusMode } from "./hooks/useCodingFocusMode"
+import { useCodingFocusMode, useThinkingDisplay } from "./hooks/useCodingFocusMode"
 import { ElicitationCard } from "./components/ElicitationCard"
 import { ErrorCard } from "./components/ErrorCard"
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
@@ -423,6 +423,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [page, state.connection, refreshMcp])
   const transcriptView = (activeId ? sessionTranscriptViews[activeId] : undefined) ?? settings.appearance.transcriptView
   const codingModeSync = useCodingFocusMode(state.connection === "ready" && appMode === "coding", transcriptView === "focus", session.runtimeId, request)
+  useThinkingDisplay(state.connection === "ready" && appMode === "coding", transcriptView, session.runtimeId, request)
   useEffect(() => {
     fetchProjects().then(setProjects)
   }, [])

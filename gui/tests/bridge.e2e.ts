@@ -1095,6 +1095,9 @@ try {
   await first.request({ subtype: "apply_flag_settings", settings: { outputStyle: "Explanatory" } } as any)
   assert.equal((await first.request({ subtype: "get_settings" })).effective.outputStyle, "Explanatory")
   await first.request({ subtype: "apply_flag_settings", settings: { outputStyle: null } } as any)
+  // The transcript view picks the thinking display; a rejected request would block sending.
+  await first.request({ subtype: "set_max_thinking_tokens", thinking_display: "updates" })
+  await first.request({ subtype: "set_max_thinking_tokens", thinking_display: "summarized" })
   assert.equal((await first.request({ subtype: "get_settings" })).effective.outputStyle, undefined)
   console.log("PASS output style set through flag settings is reported by get_settings and cleared by null")
   const styled = connect(crypto.randomUUID(), undefined, cwd, "Explanatory")
