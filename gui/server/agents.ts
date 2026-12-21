@@ -849,12 +849,14 @@ function holderStatus(pid: number, sessionId: string): { held: boolean; status?:
   }
   return { held: claimHolder(sessionId) === pid }
 }
+const MAX_FOLLOW_DELAY_MS = 5_000
 // Shows the holder's transcript as it grows; once the holder lets go, the client reconnects and resumes normally.
 function followExternal(ws: ServerWebSocket<SocketData>, sessionId: string, holder: { pid: number; status?: string }) {
   const path = transcriptPath(ws.data.cwd, sessionId)
   let size = -1
   let status = holder.status
   let refreshing = false
+  let nextLoadAt = 0
   ws.send(JSON.stringify({ kind: "external", pid: holder.pid, status }))
   const tick = async () => {
     if (ws.readyState !== 1) return clearInterval(timer)
@@ -870,12 +872,20 @@ function followExternal(ws: ServerWebSocket<SocketData>, sessionId: string, hold
       if (current.status && current.status !== status) {
         status = current.status
         ws.send(JSON.stringify({ kind: "external", pid: holder.pid, status }))
+        // A turn that just ended wrote its reply; show it with the new status.
+        nextLoadAt = 0
       }
       let next = size
       try { next = statSync(path).size } catch {}
-      if (next !== size) {
-        size = next
+      if (next !== size && performance.now() >= nextLoadAt) {
+        const started = performance.now()
+        // Holds if the load fails, which is then tried again.
+        nextLoadAt = started + MAX_FOLLOW_DELAY_MS
         const items = await loadHistory(ws.data.cwd, sessionId)
+        size = next
+        // Each load reads the whole transcript, so a large one is followed less often instead of keeping the bridge busy.
+        const loaded = performance.now()
+        nextLoadAt = loaded + Math.min((loaded - started) * 4, MAX_FOLLOW_DELAY_MS)
         if (items) ws.data.following = items
         if (items && ws.readyState === 1) ws.send(JSON.stringify({ kind: "history", ...historyPage(items) }))
       }

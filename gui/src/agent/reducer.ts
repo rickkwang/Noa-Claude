@@ -475,9 +475,9 @@ export function reducer(state: AgentState, action: Action): AgentState {
         tasks: state.tasks.map(task => task.status === "running" || task.status === "unknown" ? { ...task, status: "stopped", turns: settlePending(task.turns, "stopped") } : task), error: error ?? state.error }
     }
     case "connection": {
-      const turns = action.status === "closed" ? settlePending(state.turns, "unknown") : state.turns
+      let turns = action.status === "closed" ? settlePending(state.turns, "unknown") : state.turns
       const last = turns.at(-1)
-      if (action.status === "closed" && state.busy && last?.role === "assistant") turns[turns.length - 1] = { ...last, incomplete: true }
+      if (action.status === "closed" && state.busy && last?.role === "assistant") turns = [...turns.slice(0, -1), { ...last, incomplete: true }]
       return {
         ...state,
         connection: action.status,

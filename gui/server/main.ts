@@ -564,7 +564,9 @@ Bun.serve<BridgeSocketData>({
       const cwd = resolveCwd(url.searchParams.get("cwd"))
       if (!cwd) return json({ error: "cwd is not a directory" }, 400)
       if (!inListedProject(cwd)) return json({ error: "Only listed projects are accessible" }, 403)
-      return sessionRequest(req, cwd, decodeURIComponent(historyMatch[1]!))
+      let id: string
+      try { id = decodeURIComponent(historyMatch[1]!) } catch { return json({ error: "Invalid task id" }, 400) }
+      return sessionRequest(req, cwd, id)
     }
 
     return serveStatic(url.pathname, req)

@@ -205,7 +205,7 @@ interface Entry {
   level?: string
   tag?: string
   compactMetadata?: { trigger?: "manual" | "auto"; preTokens?: number }
-  rewindMetadata?: { filesRestored?: boolean }
+  rewindMetadata?: { filesRestored?: boolean; removedUuids?: string[] }
   rewindUndoMetadata?: { rewindUuids?: string[] }
   message?: { id?: string; content?: unknown }
   toolUseResult?: unknown
@@ -418,6 +418,89 @@ export function countUserTurns(cwd: string, id: string): number {
 
 const turnErrorCache = new Map<string, { size: number; mtimeMs: number; promptId: string | undefined; result: { error?: string } }>()
 
+interface TranscriptFile { id: string; path: string; ino: number; size: number; updatedAt: number; birthtimeMs: number }
+
+// Reads only what was appended since `cached`, or the whole file when it was rewritten.
+function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEntry | undefined): SessionSummaryCacheEntry {
+  const prefixHashState = cached && onlyAppended(file.path, file, cached)
+  const incremental = Boolean(prefixHashState)
+  const { entries, nextOffset, prefixHash } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0, prefixHashState)
+  // A rewind, or undoing one, changes which of the earlier turns count.
+  if (incremental && entries.some((entry) => entry.rewindMetadata || entry.rewindUndoMetadata)) return summarizeTranscript(file, undefined)
+  const rewinds = activeRewinds(entries)
+  const removed = new Set(rewinds.flatMap((entry) => entry.rewindMetadata!.removedUuids ?? []))
+  let owner: string | undefined = incremental ? cached!.owner : undefined
+  let first: string | null = incremental ? (cached!.first ?? null) : null
+  let started: number | undefined = incremental ? cached!.createdAt : undefined
+  let forkedFrom: string | undefined = incremental ? cached!.forkedFrom : undefined
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    if (owner === undefined && typeof entry.cwd === "string") owner = canonicalCwd(entry.cwd)
+    if (first === null && !isCommandEntry(entry)) first = userText(entry)
+    if (started === undefined && entry.timestamp !== undefined) {
+      const t = Date.parse(String(entry.timestamp))
+      if (Number.isFinite(t)) started = t
+    }
+    if (forkedFrom === undefined && entry.forkedFrom?.sessionId) forkedFrom = entry.forkedFrom.sessionId
+    if (owner !== undefined && first !== null && started !== undefined && forkedFrom !== undefined) break
+  }
+  let customTitle: string | undefined
+  let aiTitle: string | undefined
+  let lastPrompt: string | undefined
+  let lastPromptId: string | undefined
+  let lastReplyId: string | undefined
+  let foundLastPromptId = false
+  let rewound = false
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (rewinds.includes(entry)) rewound = true
+    if (customTitle === undefined && entry.type === "custom-title") customTitle = entry.customTitle?.trim() || ""
+    if (aiTitle === undefined && entry.type === "ai-title") aiTitle = entry.aiTitle?.trim() || ""
+    if (lastPrompt === undefined && entry.type === "last-prompt") lastPrompt = entry.lastPrompt
+    if (!foundLastPromptId && !lastReplyId && !rewound && entry.type === "assistant" && !entry.isSidechain && !entry.isApiErrorMessage &&
+      Array.isArray(entry.message?.content) && entry.message.content.some(block => block?.type === "text" && block.text?.trim())) {
+      lastReplyId = entry.uuid
+    }
+    if (!foundLastPromptId && !removed.has(entry.uuid ?? "") && userText(entry) !== null) {
+      lastPromptId = entry.uuid
+      foundLastPromptId = true
+    }
+    if (customTitle !== undefined && aiTitle !== undefined && lastPrompt !== undefined && foundLastPromptId) break
+  }
+  if (incremental) {
+    if (customTitle === undefined) customTitle = cached!.customTitle
+    if (aiTitle === undefined) aiTitle = cached!.aiTitle
+    if (lastPrompt === undefined) lastPrompt = cached!.lastPrompt
+    if (!foundLastPromptId) lastPromptId = cached!.lastPromptId
+  }
+  const stepState: StepState = incremental ? cached!.stepState : { steps: new Map(), pending: new Map() }
+  const reply = latestReply(entries)
+  const nextSummary = reply === undefined && incremental ? cached!.summary : summaryLine(reply)
+  const nextProgress = entries.length > 0 ? currentStep(entries, stepState) : (incremental ? cached!.progress : undefined)
+  const nextPr = pullRequest(entries) ?? (incremental ? cached!.pr : undefined)
+  return {
+    ino: file.ino,
+    size: file.size,
+    mtimeMs: file.updatedAt,
+    nextOffset,
+    prefixHash,
+    createdAt: started ?? file.birthtimeMs,
+    owner,
+    first: first ?? undefined,
+    customTitle,
+    aiTitle,
+    lastPrompt,
+    title: customTitle || aiTitle || (lastPrompt ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
+    summary: nextSummary,
+    progress: nextProgress,
+    stepState,
+    lastPromptId,
+    lastReplyId: lastReplyId ?? (incremental && !foundLastPromptId ? cached!.lastReplyId : undefined),
+    pr: nextPr,
+    forkedFrom,
+  }
+}
+
 export function listSessions(cwd: string): SessionSummary[] {
   const dir = projectDir(cwd)
   if (!existsSync(dir)) return []
@@ -428,7 +511,7 @@ export function listSessions(cwd: string): SessionSummary[] {
   const dirNames = readdirSync(dir)
   const turnResultFiles = new Set<string>()
   const existingPaths = new Set<string>()
-  const files: { id: string; path: string; ino: number; size: number; updatedAt: number; birthtimeMs: number }[] = []
+  const files: TranscriptFile[] = []
   for (const file of dirNames) {
     if (file.endsWith(".turn-results.jsonl")) {
       turnResultFiles.add(file)
@@ -439,7 +522,8 @@ export function listSessions(cwd: string): SessionSummary[] {
     if (!SESSION_ID.test(id)) continue
     const path = join(dir, file)
     existingPaths.add(path)
-    const info = statSync(path)
+    const info = statSync(path, { throwIfNoEntry: false })
+    if (!info) continue
     files.push({ id, path, ino: info.ino, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs })
   }
   files.sort((a, b) => b.updatedAt - a.updatedAt)
@@ -449,77 +533,13 @@ export function listSessions(cwd: string): SessionSummary[] {
     if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
     if (!cached || cached.size !== file.size || cached.mtimeMs !== file.updatedAt) {
-      const prefixHashState = cached && onlyAppended(file.path, file, cached)
-      const incremental = Boolean(prefixHashState)
-      const { entries, nextOffset, prefixHash } = readEntriesSince(file.path, incremental ? cached!.nextOffset : 0, prefixHashState)
-      let owner: string | undefined = incremental ? cached!.owner : undefined
-      let first: string | null = incremental ? (cached!.first ?? null) : null
-      let started: number | undefined = incremental ? cached!.createdAt : undefined
-      let forkedFrom: string | undefined = incremental ? cached!.forkedFrom : undefined
-      for (let i = 0; i < entries.length; i++) {
-        const entry = entries[i]!
-        if (owner === undefined && typeof entry.cwd === "string") owner = canonicalCwd(entry.cwd)
-        if (first === null && !isCommandEntry(entry)) first = userText(entry)
-        if (started === undefined && entry.timestamp !== undefined) {
-          const t = Date.parse(String(entry.timestamp))
-          if (Number.isFinite(t)) started = t
-        }
-        if (forkedFrom === undefined && entry.forkedFrom?.sessionId) forkedFrom = entry.forkedFrom.sessionId
-        if (owner !== undefined && first !== null && started !== undefined && forkedFrom !== undefined) break
+      // One that cannot be read must not hide the rest: keep what was last known, unless it was deleted since the scan.
+      try {
+        cached = summarizeTranscript(file, cached)
+        cache.set(file.path, cached)
+      } catch (error) {
+        if (!cached || (error as NodeJS.ErrnoException).code === "ENOENT") continue
       }
-      let customTitle: string | undefined
-      let aiTitle: string | undefined
-      let lastPrompt: string | undefined
-      let lastPromptId: string | undefined
-      let lastReplyId: string | undefined
-      let foundLastPromptId = false
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const entry = entries[i]!
-        if (customTitle === undefined && entry.type === "custom-title") customTitle = entry.customTitle?.trim() || ""
-        if (aiTitle === undefined && entry.type === "ai-title") aiTitle = entry.aiTitle?.trim() || ""
-        if (lastPrompt === undefined && entry.type === "last-prompt") lastPrompt = entry.lastPrompt
-        if (!foundLastPromptId && !lastReplyId && entry.type === "assistant" && !entry.isSidechain && !entry.isApiErrorMessage &&
-          Array.isArray(entry.message?.content) && entry.message.content.some(block => block?.type === "text" && block.text?.trim())) {
-          lastReplyId = entry.uuid
-        }
-        if (!foundLastPromptId && userText(entry) !== null) {
-          lastPromptId = entry.uuid
-          foundLastPromptId = true
-        }
-        if (customTitle !== undefined && aiTitle !== undefined && lastPrompt !== undefined && foundLastPromptId) break
-      }
-      if (incremental) {
-        if (customTitle === undefined) customTitle = cached!.customTitle
-        if (aiTitle === undefined) aiTitle = cached!.aiTitle
-        if (lastPrompt === undefined) lastPrompt = cached!.lastPrompt
-        if (!foundLastPromptId) lastPromptId = cached!.lastPromptId
-      }
-      const stepState: StepState = incremental ? cached!.stepState : { steps: new Map(), pending: new Map() }
-      const nextSummary = summaryLine(entries) ?? (incremental ? cached!.summary : undefined)
-      const nextProgress = entries.length > 0 ? currentStep(entries, stepState) : (incremental ? cached!.progress : undefined)
-      const nextPr = pullRequest(entries) ?? (incremental ? cached!.pr : undefined)
-      cached = {
-        ino: file.ino,
-        size: file.size,
-        mtimeMs: file.updatedAt,
-        nextOffset,
-        prefixHash,
-        createdAt: started ?? file.birthtimeMs,
-        owner,
-        first: first ?? undefined,
-        customTitle,
-        aiTitle,
-        lastPrompt,
-        title: customTitle || aiTitle || (lastPrompt ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
-        summary: nextSummary,
-        progress: nextProgress,
-        stepState,
-        lastPromptId,
-        lastReplyId: lastReplyId ?? (incremental && !foundLastPromptId ? cached!.lastReplyId : undefined),
-        pr: nextPr,
-        forkedFrom,
-      }
-      cache.set(file.path, cached)
     }
     if (cached.owner && cached.owner !== currentOwner) continue
     if (!cached.title) continue
@@ -527,7 +547,7 @@ export function listSessions(cwd: string): SessionSummary[] {
     sessions.push({
       id: file.id,
       title: cached.title,
-      updatedAt: file.updatedAt,
+      updatedAt: cached.mtimeMs,
       createdAt: cached.createdAt,
       ...(cached.summary && { summary: cached.summary }),
       ...(cached.lastPromptId && { lastPromptId: cached.lastPromptId }),
@@ -553,7 +573,8 @@ function turnError(dir: string, id: string, promptId: string | undefined): { err
     return cached.result
   }
   let result: { error?: string } = {}
-  const lines = readFileSync(file, "utf8").split("\n")
+  let lines: string[]
+  try { lines = readFileSync(file, "utf8").split("\n") } catch { return result }
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!
     if (!line) continue
@@ -569,30 +590,34 @@ function turnError(dir: string, id: string, promptId: string | undefined): { err
   return result
 }
 
-// The latest turn's last reply, unless a later rewind discarded it. A turn still under way has none until it
-// writes one, rather than showing the previous turn's.
-// The latest turn's last reply text; none once a rewind took that turn back.
-function latestReply(entries: Entry[]): string | undefined {
+// Rewinds still in effect: those not undone later.
+function activeRewinds(entries: Entry[]): Entry[] {
   const undone = new Set(entries.flatMap((entry) => entry.rewindUndoMetadata?.rewindUuids ?? []))
+  return entries.filter((entry) => entry.type === "system" && entry.rewindMetadata && !undone.has(entry.uuid ?? ""))
+}
+
+// The latest turn's last reply text. Null when that turn has none: it is still under way, or a rewind took it back.
+// Undefined when these entries do not say, so what came before them still holds.
+function latestReply(entries: Entry[]): string | null | undefined {
+  const rewinds = activeRewinds(entries)
   let text: string | undefined
   for (let i = entries.length - 1; i >= 0 && !text; i--) {
     const entry = entries[i]!
-    if (entry.type === "system" && entry.rewindMetadata && !undone.has(entry.uuid ?? "")) return undefined
-    if (userText(entry) !== null) break
+    if (rewinds.includes(entry)) return null
+    if (userText(entry) !== null) return null
     if (entry.type === "assistant" && !entry.isSidechain && Array.isArray(entry.message?.content)) {
       text = (entry.message.content as any[]).filter((block) => block?.type === "text").map((block) => String(block.text)).join("\n")
     }
   }
-  return text
+  return text || undefined
 }
 
 export function lastReply(cwd: string, id: string): string | undefined {
   const file = transcriptPath(cwd, id)
-  return SESSION_ID.test(id) && existsSync(file) ? latestReply(readEntries(file)) : undefined
+  return SESSION_ID.test(id) && existsSync(file) ? latestReply(readEntries(file)) ?? undefined : undefined
 }
 
-function summaryLine(entries: Entry[]): string | undefined {
-  const text = latestReply(entries)
+function summaryLine(text: string | null | undefined): string | undefined {
   // Skip headings, bold labels, tables and code; prefer a sentence over a lead-in ending in a colon.
   const lines = (text ?? "").split("\n").map((line) => line.trim()).filter((line) => line && !/^(#|\||```|\*\*[^*]+\*\*:?$)/.test(line))
     .map((line) => line.replace(/^[>*\-\s]+|^\d+\.\s+/g, "").replace(/[*_`]/g, "").trim()).filter(Boolean)

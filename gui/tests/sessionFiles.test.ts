@@ -5,12 +5,16 @@ import { dirname, join } from "node:path"
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "noa-session-files-")))
 const previous = process.env.CLAUDE_CONFIG_DIR
+const previousProduct = process.env.CLAUDE_CODE_PRODUCT_DIR
 process.env.CLAUDE_CONFIG_DIR = join(root, "config")
+// It wins over CLAUDE_CONFIG_DIR, so a run started from inside Noa would write these fixtures to the real user directory.
+delete process.env.CLAUDE_CODE_PRODUCT_DIR
 const { appendTurnDiff, countUserTurns, listSessions, readTurnDiffs, renameSession, transcriptPath } = await import("../server/sessions")
 const { writeFileAtomic } = await import("../server/safeWrite")
 afterAll(() => {
   if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
   else process.env.CLAUDE_CONFIG_DIR = previous
+  if (previousProduct !== undefined) process.env.CLAUDE_CODE_PRODUCT_DIR = previousProduct
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -76,4 +80,88 @@ test("atomic writes keep symlinks and permissions", () => {
   expect(lstatSync(link).isSymbolicLink()).toBe(true)
   expect(readFileSync(target, "utf8")).toBe("new")
   expect(statSync(target).mode & 0o777).toBe(0o640)
+})
+
+const reply = (uuid: string, text: string) => `${JSON.stringify({ type: "assistant", uuid, cwd: root, timestamp: "2026-01-01T00:00:01.000Z", message: { role: "assistant", content: [{ type: "text", text }] } })}\n`
+
+test("a growing transcript keeps the same summary a fresh read gives", () => {
+  const id = "55555555-5555-4555-8555-555555555555", fresh = "66666666-6666-4666-8666-666666666666"
+  const line = (entry: object) => `${JSON.stringify(entry)}\n`
+  const steps = [
+    [user("u1", "one"), undefined],
+    [reply("a1", "First answer."), "First answer."],
+    [line({ type: "ai-title", aiTitle: "Title" }), "First answer."],
+    [user("u2", "two"), undefined],
+    [line({ type: "ai-title", aiTitle: "Later" }), undefined],
+    [reply("a2", "Second answer."), "Second answer."],
+    [reply("a3", "# Heading only"), undefined],
+    [reply("a4", "Third answer."), "Third answer."],
+    [line({ type: "system", uuid: "r1", rewindMetadata: {} }), undefined],
+    [line({ type: "system", uuid: "r2", rewindUndoMetadata: { rewindUuids: ["r1"] } }), "Third answer."],
+  ] as const
+  const summary = (session: string) => listSessions(root).find((item) => item.id === session)?.summary
+  const file = transcript(id, "")
+  let content = ""
+  for (const [added, expected] of steps) {
+    content += added
+    appendFileSync(file, added)
+    rmSync(transcript(fresh, ""))
+    listSessions(root)
+    transcript(fresh, content)
+    expect(summary(fresh)).toBe(expected)
+    expect(summary(id)).toBe(expected)
+  }
+})
+
+test("one unreadable transcript does not hide the other tasks", () => {
+  const id = "77777777-7777-4777-8777-777777777777"
+  const gone = transcriptPath(root, "88888888-8888-4888-8888-888888888888")
+  const locked = transcript("99999999-9999-4999-8999-999999999999", user("b", "locked"))
+  transcript(id, user("a", "still listed"))
+  symlinkSync(join(root, "missing"), gone)
+  chmodSync(locked, 0)
+  try {
+    expect(listSessions(root).some((session) => session.id === id)).toBe(true)
+  } finally {
+    rmSync(gone)
+    rmSync(locked)
+  }
+})
+
+test("a listed task stays while its files cannot be read, and leaves once deleted", () => {
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+  const listed = () => listSessions(root).find((session) => session.id === id)
+  const file = transcript(id, user("a", "known"))
+  const results = file.replace(".jsonl", ".turn-results.jsonl")
+  writeFileSync(results, "")
+  const known = listed()
+  appendFileSync(file, user("b", "unseen"))
+  chmodSync(file, 0)
+  chmodSync(results, 0)
+  try {
+    // Root reads the file anyway, and then lists the new prompt.
+    if (process.getuid?.() !== 0) expect(listed()).toEqual(known)
+  } finally {
+    chmodSync(file, 0o600)
+  }
+  expect(listed()?.lastPromptId).toBe("b")
+  rmSync(file)
+  rmSync(results)
+  expect(listed()).toBeUndefined()
+})
+
+test("rewinding a failed turn clears its error until the rewind is undone", () => {
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+  const line = (entry: object) => `${JSON.stringify(entry)}\n`
+  const state = () => {
+    const { lastPromptId, lastReplyId, error } = listSessions(root).find((session) => session.id === id)!
+    return { lastPromptId, lastReplyId, error }
+  }
+  const file = transcript(id, user("p1", "one") + reply("a1", "Fine.") + user("p2", "two"))
+  writeFileSync(file.replace(".jsonl", ".turn-results.jsonl"), line({ index: 2, userMessageId: "p2", durationMs: 1, error: "boom" }))
+  expect(state()).toEqual({ lastPromptId: "p2", lastReplyId: undefined, error: "boom" })
+  appendFileSync(file, line({ type: "system", uuid: "r1", rewindMetadata: { removedUuids: ["p2"] } }))
+  expect(state()).toEqual({ lastPromptId: "p1", lastReplyId: undefined, error: undefined })
+  appendFileSync(file, line({ type: "system", uuid: "r2", rewindUndoMetadata: { rewindUuids: ["r1"] } }))
+  expect(state()).toEqual({ lastPromptId: "p2", lastReplyId: undefined, error: "boom" })
 })
