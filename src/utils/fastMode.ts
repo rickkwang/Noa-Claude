@@ -16,13 +16,15 @@ import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
 import { isEnvTruthy } from './envUtils.js'
 import {
-  getDefaultOpusModel,
+  getCanonicalName,
   getMarketingNameForModel,
   getDefaultMainLoopModelSetting,
-  isOpus1mMergeEnabled,
+  getUserSpecifiedModelSetting,
   type ModelSetting,
   parseUserSpecifiedModel,
 } from './model/model.js'
+import { isModelAllowed } from './model/modelAllowlist.js'
+import { getModelStrings } from './model/modelStrings.js'
 import { getAPIProvider, isDirectFirstParty } from './model/providers.js'
 import { isEssentialTrafficOnly } from './privacyLevel.js'
 import {
@@ -120,11 +122,10 @@ export function getFastModeUnavailableReason(): string | null {
 // @[MODEL LAUNCH]: Update supported Fast Mode models.
 /**
  * Display name of the model fast mode runs on: the given model when it
- * supports fast mode itself, otherwise whatever the `opus` alias resolves to
- * (getFastModeModel).
+ * supports fast mode itself, otherwise the pinned Opus 5.5 fast-mode target.
  */
 export function getFastModeModelDisplay(model?: ModelSetting): string {
-  const opus = getMarketingNameForModel(getDefaultOpusModel()) ?? 'Opus'
+  const opus = getMarketingNameForModel(getModelStrings().opus55) ?? 'Opus 5.5'
   if (!isFastModeSupportedByModel(model)) return opus
   return (
     getMarketingNameForModel(
@@ -134,7 +135,7 @@ export function getFastModeModelDisplay(model?: ModelSetting): string {
 }
 
 export function getFastModeModel(): string {
-  return 'opus' + (isOpus1mMergeEnabled() ? '[1m]' : '')
+  return getModelStrings().opus55
 }
 
 export function getInitialFastModeSetting(model: ModelSetting): boolean {
@@ -155,6 +156,42 @@ export function getInitialFastModeSetting(model: ModelSetting): boolean {
   return settings.fastMode === true
 }
 
+/**
+ * The model a new session starts on when fast mode is on but the default Opus
+ * can't run it: Opus 5.5, so the saved preference keeps working. Undefined
+ * leaves the model alone. Only the built-in default and a saved `opus` alias
+ * qualify; `--model`, ANTHROPIC_MODEL, a pinned default or an explicit id is
+ * the user's own choice.
+ */
+export function getFastModeStartupModel(): string | undefined {
+  if (
+    process.env.ANTHROPIC_MODEL ||
+    process.env.ANTHROPIC_DEFAULT_MODEL ||
+    process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
+  ) {
+    return undefined
+  }
+  const setting = getUserSpecifiedModelSetting()
+  if (setting && !/^opus(\[1m\])?$/i.test(setting.trim())) return undefined
+  const current = parseUserSpecifiedModel(
+    setting ?? getDefaultMainLoopModelSetting(),
+  )
+  if (getCanonicalName(current) !== 'claude-opus-5-6') return undefined
+  // The org check hasn't run yet at startup, and until it does fast mode looks
+  // available. Switch only on a remembered yes, so an account without fast mode
+  // isn't moved to the older model for nothing.
+  if (
+    getGlobalConfig().penguinModeOrgEnabled !== true &&
+    !isEnvTruthy(process.env.CLAUDE_CODE_SKIP_FAST_MODE_NETWORK_ERRORS)
+  ) {
+    return undefined
+  }
+  const target = getFastModeModel()
+  return isModelAllowed(target) && getInitialFastModeSetting(target)
+    ? target
+    : undefined
+}
+
 export function isFastModeSupportedByModel(
   modelSetting: ModelSetting,
 ): boolean {
@@ -164,16 +201,11 @@ export function isFastModeSupportedByModel(
   const model = modelSetting ?? getDefaultMainLoopModelSetting()
   const parsedModel = parseUserSpecifiedModel(model)
   const lower = parsedModel.toLowerCase()
-  // Opus 4.7 is absent on purpose: its fast mode was removed upstream and
-  // `speed: "fast"` on 4.7 now errors. 4.7 is no longer any tier's default,
-  // but it is still a selectable model (CLAUDE_OPUS_4_7_CONFIG), so leaving it
-  // here would send `speed: "fast"` and fail the request for anyone who picks
-  // it with fast mode on.
-  // 'claude-opus-5' also matches Opus 5.5, which keeps fast mode ($8/$40).
-  // Fable 5.2 / Mythos 5.2 also support it, at $16/$80 (the fast branch of getModelCosts).
+  // Opus 4.7 and 4.8 fast mode has been removed. Opus 5.6 is deliberately
+  // absent: the `claude-opus-5` family prefix must not opt it into `speed`.
   return (
-    lower.includes('opus-4-8') ||
-    lower.includes('claude-opus-5') ||
+    lower.includes('claude-opus-5-5') ||
+    /claude-opus-5(?:\D|$)/.test(lower) && !lower.includes('claude-opus-5-') ||
     lower.includes('fable-5-2') ||
     lower.includes('mythos-5-2')
   )

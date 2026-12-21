@@ -36,6 +36,9 @@ export type Continue =
   // The response was stopped by a refusal before any tool call was
   // dispatched; retry once on the same model with that noted.
   | { reason: 'refusal_retry' }
+  // Structured output ended with stop_reason schema_enforcement_failed;
+  // discard it and resend the same request once.
+  | { reason: 'schema_enforcement_failed_retry' }
   // The stream was cut after output (subagent / non-interactive): ask to resume.
   | { reason: 'truncated_response_recovery'; attempt: number }
   // A thinking signature was rejected: resend without thinking blocks.
@@ -100,6 +103,8 @@ export type State = {
   hasRetriedEmptyResponse: boolean
   // Spent once per query() call, not per turn: a second refusal surfaces.
   hasRetriedRefusal: boolean
+  // Spent once per query() call: a second schema failure surfaces as an error.
+  hasRetriedSchemaFailure: boolean
   hasAttemptedReactiveCompact: boolean
   maxOutputTokensOverride: number | undefined
   pendingToolUseSummary: Promise<ToolUseSummaryMessage | null> | undefined
@@ -150,6 +155,7 @@ export function nextState(
     malformedToolUseRetryCount: prev.malformedToolUseRetryCount,
     hasRetriedEmptyResponse: prev.hasRetriedEmptyResponse,
     hasRetriedRefusal: prev.hasRetriedRefusal,
+    hasRetriedSchemaFailure: prev.hasRetriedSchemaFailure,
     hasAttemptedReactiveCompact: prev.hasAttemptedReactiveCompact,
     stopHookBlockingCount: prev.stopHookBlockingCount,
     turnCount: prev.turnCount,

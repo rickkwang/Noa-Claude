@@ -18,7 +18,7 @@ const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'n
 mkdirSync(artifacts, { recursive: true });
 const model = 'claude-sonnet-4-6';
 // A 200k-window model, so a gateway naming a 1M model in its responses offers a "larger window".
-const modelFor = scenario => option('--model') || (scenario === 'gateway-model-name' ? 'claude-haiku-4-5' : scenario === 'preserved-thinking' || scenario === 'mode-bypass-opus55' ? 'claude-opus-5-5' : scenario === 'opus-1m-cache-off' ? 'claude-opus-4-6[1m]' : scenario === 'mandatory-thinking' ? 'kimi/k3.1-pro' : (scenario === 'agent-effort-plan' || scenario === 'plan-compact-overflow') ? 'opusplan' : scenario.startsWith('openai-responses') ? 'gpt-6.1-sol' : model);
+const modelFor = scenario => option('--model') || (scenario === 'gateway-model-name' ? 'claude-haiku-4-5' : scenario === 'schema-failed' || scenario === 'schema-failed-twice' ? 'claude-opus-5-6' : scenario === 'preserved-thinking' ? 'claude-opus-5-6' : scenario === 'mode-bypass-opus55' ? 'claude-opus-5-5' : scenario === 'mode-bypass-opus56' ? 'claude-opus-5-6' : scenario === 'opus-1m-cache-off' ? 'claude-opus-4-6[1m]' : scenario === 'mandatory-thinking' ? 'kimi/k3.1-pro' : (scenario === 'agent-effort-plan' || scenario === 'plan-compact-overflow') ? 'opusplan' : scenario.startsWith('openai-responses') ? 'gpt-6.1-sol' : model);
 const sentinel = 'KEEP_IDENTIFIER=loop-sentinel-42';
 const apiFailures = {
   'provider-exhausted': { status: 429, type: 'exceeded_current_quota_error', match: /429/ },
@@ -43,7 +43,7 @@ const apiFailures = {
   'openai-body-limit': { status: 413, message: 'Request body too large', match: /request body too large/i },
 };
 const excluded = new Set((option('--exclude') || '').split(',').filter(Boolean));
-const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'agent-stop-cap', 'agent-stop-cap-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', ...Object.keys(apiFailures), 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'hook-block', 'hook-stop-cap', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
+const cases = ['agent-nested', 'agent-budget', 'agent-budget-resume', 'agent-stop-pending', 'agent-owned-results', 'agent-owned-auto', 'auto-plan-race', 'auto-stage2-error', 'agent-cascade-stop', 'agent-schema', 'agent-schema-bg', 'agent-stop-cap', 'agent-stop-cap-bg', 'hook-output', 'hook-output-null', 'blocking-limit', 'image-error', 'small-window-overflow', 'read', 'read-repeat', 'large-output', 'max-turns', 'malformed', 'empty', 'alternating', 'fallback', 'provider-quota', ...Object.keys(apiFailures), 'refusal', 'refusal-repeat', 'truncated', 'tool-input-streaming', 'tool-input-nonstream', 'stale-signature', 'budget-streaming', 'budget-nonstream', 'permission-deny', 'deny-rule', 'mode-auto', 'mode-bypass', 'mode-bypass-off', 'mode-bypass-opus55', 'mode-bypass-opus56', 'hook-block', 'hook-stop-cap', 'compact-resume', 'task-crud', 'task-metadata-race', 'task-dependency-race', 'goal-child-usage', 'agent-custom-fork', 'agent-bypass-blocked', 'agent-bypass-auto', 'agent-effort', 'agent-effort-plan', 'hook-composition', 'tombstone-resume', 'concurrency-streaming', 'concurrency-nonstream', 'background-deadline', 'monitor', 'monitor-timeout', 'monitor-persistent', 'monitor-after-turn', 'cron', 'cron-disabled', 'cron-durable', 'cron-wakeup', 'cron-resume', 'cron-resume-compact', 'cron-resume-missed', 'cron-resume-fork', 'cron-resume-handover', 'cron-wrapper', 'openai-overflow', 'openai-usage', 'openai-usage-nonstream', 'openai-tools', 'openai-tool-image', 'openai-tool-image-text-only', 'openai-max-tokens-cap', 'openai-max-tokens-vllm', 'openai-responses', 'openai-responses-effort', 'bedrock-overflow', 'bedrock-bare-overflow', 'bedrock-media-overflow', 'request-body-overflow', 'request-body-with-media-overflow', 'compact-summary-cutoff-overflow', 'compact-summary-resume-overflow', 'plan-compact-overflow', 'pdf-batch-reject', 'opus-1m-cache-off', 'field-reject', 'extra-body-sampling', 'schema-failed', 'schema-failed-twice', 'gateway-model-name', 'preserved-thinking', 'mandatory-thinking'].filter(name => !excluded.has(name)).filter(name => !option('--case') || name === option('--case')).filter((_, i) => {
   // --shard K/N runs every Nth case starting at K, so CI can split the suite across runners.
   const shard = option('--shard')?.match(/^(\d+)\/(\d+)$/);
   return !shard || i % Number(shard[2]) === Number(shard[1]) - 1;
@@ -99,10 +99,10 @@ const server = createServer(async (req, res) => {
     const child = customChild || bypassAgentChild || effortChild || active.case === 'goal-child-usage' && (lastText.includes('CHILD_USAGE_FIXTURE') || body.messages?.at(-1)?.content?.some?.(b => b.type === 'tool_result' && b.tool_use_id === 'child_read'));
     active.requests.at(-1).child = child;
     const n = active.requests.filter(r => active.case !== 'openai-usage-nonstream' || !r.body.stream).filter(r => (harness || active.case.startsWith('hook-') || active.case.startsWith('concurrency-') || active.case === 'background-deadline' || active.case.startsWith('monitor')) ? r.body.tools?.length && !r.child : !r.summary).length;
-    const error = (status, type, message) => {
+    function error(status, type, message) {
       res.writeHead(status, { 'content-type': 'application/json', 'retry-after': '0', 'x-should-retry': status === 529 ? 'true' : 'false' });
       res.end(JSON.stringify({ type: 'error', error: { type, message } }));
-    };
+    }
     const failure = apiFailures[active.case];
     if (failure) {
       const { status, type = 'api_error', message = 'Fixture rejection', code, details, headers } = failure;
@@ -419,6 +419,12 @@ const server = createServer(async (req, res) => {
       content = [{ type: 'text', text: 'AUDIT_OK' }]; stop = 'end_turn';
     } else if (active.case === 'preserved-thinking' && n <= 3) {
       content = [{ type: 'thinking', thinking: '', signature: `pt-sig-${n}` }, { type: 'tool_use', id: `toolu_pt_${n}`, name: 'Read', input: { file_path: join(active.dir, `pt${n}.txt`) } }]; stop = 'tool_use';
+    } else if ((active.case === 'schema-failed' && n === 1) || (active.case === 'schema-failed-twice' && n <= 2)) {
+      content = [
+        { type: 'text', text: 'Partial schema output.' },
+        { type: 'tool_use', id: `toolu_schema_failed_${n}`, name: 'Bash', input: { command: 'printf ran > schema-ran.txt' } },
+      ];
+      stop = 'schema_enforcement_failed';
     } else if ((active.case === 'refusal' && n === 1) || active.case === 'refusal-repeat') {
       content = [{ type: 'text', text: 'Partial answer.' }]; stop = 'refusal';
     } else if (active.case.startsWith('budget-')) {
@@ -507,7 +513,7 @@ const server = createServer(async (req, res) => {
     } else if (active.case === 'pdf-batch-reject' && (n === 1 || lastText.includes('Read a fresh batch.'))) {
       content = ['rejected', 'valid'].map(name => ({ type: 'tool_use', id: `pdf_${name}`, name: 'Read', input: { file_path: join(active.dir, `${name}.pdf`) } }));
       stop = 'tool_use';
-    } else if (active.case === 'max-turns' || (active.case === 'read-repeat' && n <= 2) || ((active.case === 'read' || active.case.startsWith('mode-') || active.case.startsWith('openai-usage') || active.case === 'openai-tools' || active.case.startsWith('openai-max-tokens') || active.case.startsWith('openai-responses') || active.case.endsWith('-overflow') || active.case.startsWith('hook-')) && n === 1) || (active.case === 'compact-resume' && n <= 3) || (active.case === 'field-reject' && n === 2)) {
+    } else if (active.case === 'max-turns' || (active.case === 'read-repeat' && n <= 2) || ((active.case === 'read' || active.case === 'extra-body-sampling' || active.case.startsWith('mode-') || active.case.startsWith('openai-usage') || active.case === 'openai-tools' || active.case.startsWith('openai-max-tokens') || active.case.startsWith('openai-responses') || active.case.endsWith('-overflow') || active.case.startsWith('hook-')) && n === 1) || (active.case === 'compact-resume' && n <= 3) || (active.case === 'field-reject' && n === 2)) {
       content = [
         ...(active.case === 'compact-resume' ? [{ type: 'text', text: 'prior-context '.repeat(5000) }] : []),
         // GPT and Kimi fill optional arguments with "" (pages: "" must not fail Read).
@@ -632,7 +638,7 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
     ...(scenario === 'cron-disabled' && { CLAUDE_CODE_DISABLE_CRON: '1' }),
     ...(scenario === 'mode-bypass' && { NOA_CLAUDE_BASH_FIRST: '1', NOA_CLAUDE_BASH_FIRST_VARIANT: 'relaxed' }),
     // The upstream identity policy trusts the local base URL's model id, so Opus 5.5 gets the default steer with no override.
-    ...(scenario === 'mode-bypass-opus55' && { NOA_CLAUDE_THIRD_PARTY_PROMPT_POLICY: 'upstream' }),
+    ...((scenario === 'mode-bypass-opus55' || scenario === 'mode-bypass-opus56') && { NOA_CLAUDE_THIRD_PARTY_PROMPT_POLICY: 'upstream' }),
     // Size-based microcompact fires on the second large tool result here.
     ...(scenario==='preserved-thinking' && {CLAUDE_CODE_SIZE_MICROCOMPACT_PCT:'1', CLAUDE_CODE_SIZE_MICROCOMPACT_KEEP:'1'}),
     ...(scenario==='mandatory-thinking' && {NOA_CLAUDE_PROVIDER_THINKING_MODELS:'kimi/k3.1-pro', NOA_CLAUDE_PROVIDER_REJECTS_DISABLED_THINKING_MODELS:'kimi/k3.1-pro', CLAUDE_CODE_DISABLE_THINKING:'1'}),
@@ -640,6 +646,11 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
     ANTHROPIC_MODEL: modelFor(scenario), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
     ...(apiFailures[scenario] && { CLAUDE_CODE_MAX_RETRIES: '1' }),
     ...(scenario === 'field-reject' && { CLAUDE_CODE_EXTRA_METADATA: '{"team":"fixture"}' }),
+    // The API only reports schema_enforcement_failed for an output format or a strict tool.
+    ...(scenario.startsWith('schema-failed') && { CLAUDE_CODE_EXTRA_BODY: '{"output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}}}' }),
+    ...(scenario === 'extra-body-sampling' && { CLAUDE_CODE_EXTRA_BODY: '{"temperature":0.2,"top_p":0.5,"top_k":5,"stop_sequences":["EXTRA_BODY_STOP"]}' }),
+    // Sampling fields are dropped for the first-party API only, so keep that identity and proxy to the mock.
+    ...(scenario === 'extra-body-sampling' && { ANTHROPIC_BASE_URL: 'http://api.anthropic.com', HTTP_PROXY: baseUrl, NO_PROXY: '', no_proxy: '' }),
     ...(scenario.startsWith('openai-') && { CLAUDE_CODE_USE_OPENAI: '1', OPENAI_BASE_URL: `${baseUrl}/v1`, OPENAI_API_KEY: 'local-e2e-dummy' }),
     ...(scenario === 'openai-tool-image' && { CLAUDE_CODE_OPENAI_TOOL_RESULT_IMAGES: '1' }),
     ...(scenario.startsWith('openai-responses') && { NOA_CLAUDE_OPENAI_AUTH: 'chatgpt' }),
@@ -666,7 +677,7 @@ async function run(executable, scenario, extra = [], input = 'Run the local loop
   if (scenario === 'fallback') command.push('--fallback-model', 'claude-haiku-4-5');
   // An allow rule that the narrower deny rule must still beat.
   if (scenario === 'deny-rule') command.push('--allowedTools', 'Bash', '--disallowedTools', 'Bash(printf:*)');
-  if (scenario === 'background-deadline' || scenario === 'small-window-overflow') command.push('--allowedTools', 'Bash');
+  if (scenario === 'background-deadline' || scenario === 'small-window-overflow' || scenario === 'schema-failed' || scenario === 'schema-failed-twice') command.push('--allowedTools', 'Bash');
   if (scenario === 'agent-cascade-stop') command.push('--allowedTools', 'Bash,TaskStop');
   // A slow worktree hook holds the parent inside its Agent call while it is stopped.
   if (scenario === 'agent-stop-pending') command.push('--allowedTools', 'Bash,TaskStop', '--settings', JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: [{ type: 'command', command: `touch '${join(active.dir, 'wt-started')}'; sleep 2; mkdir -p '${join(active.dir, 'wt')}'; echo '${join(active.dir, 'wt')}'` }] }] } }));
@@ -1194,7 +1205,7 @@ try {
               // A local base URL is an untrusted identity, so the Bash-first steer stays off.
               assert.ok(!firstTurn.includes('through the Bash tool'));
               assert.ok(!firstTurn.includes('The user chose continuous, autonomous execution'));
-            } else if (scenario === 'mode-bypass' || scenario === 'mode-bypass-opus55') {
+            } else if (scenario === 'mode-bypass' || scenario === 'mode-bypass-opus55' || scenario === 'mode-bypass-opus56') {
               assert.ok(firstTurn.includes('While bypass permissions mode is active:'));
               assert.ok(firstTurn.includes('You can do much of your work through the Bash tool'));
               assert.ok(!firstTurn.includes('Do your work through the Bash tool wherever'));
@@ -1234,6 +1245,21 @@ try {
               assert.equal(request.body.thinking?.type, 'enabled', 'always-on model allowed disabled thinking');
               assert.ok(request.body.thinking.budget_tokens > 0, 'enabled thinking has no budget');
             }
+          } else if (scenario === 'schema-failed') {
+            // The schema failure is discarded and resent once; the retry's
+            // AUDIT_OK is the answer, and the failed turn's tool never runs.
+            assert.equal(runResult.code, 0);
+            assert.equal(runResult.result.result, 'AUDIT_OK');
+            assert.equal(count, 2, 'schema failure was not retried exactly once');
+            assert.ok(!JSON.stringify(active.requests[1].body.messages).includes('Partial schema output'), 'retry carried the failed response');
+            assert.equal(existsSync(join(dir, 'schema-ran.txt')), false, 'tool call from the schema-failed response ran');
+          } else if (scenario === 'schema-failed-twice') {
+            assert.equal(runResult.code, 1);
+            assert.equal(runResult.result.is_error, true);
+            assert.equal(runResult.result.terminal_reason, 'api_error');
+            assert.equal(count, 2, 'schema failure retried more than once');
+            assert.match(runResult.result.result, /did not match the required output schema/);
+            assert.equal(existsSync(join(dir, 'schema-ran.txt')), false, 'tool call from the schema-failed response ran');
           } else if (scenario === 'preserved-thinking') {
             // Thinking blocks are bound to every earlier byte on Opus 5.5 and peers:
             // each request must resend the previous one's messages unchanged.
@@ -1354,6 +1380,12 @@ try {
             if (scenario === 'truncated') assert.ok(JSON.stringify(active.requests[1].body.messages).includes('cut off mid-stream'), 'truncated output was returned as complete');
             if (scenario === 'refusal') assert.ok(JSON.stringify(active.requests[1].body.messages).includes('stopped by a safety classifier'), 'retry did not tell the model why it stopped');
             if (scenario === 'read') assert.ok(JSON.stringify(active.requests[1].body.messages).includes('LOCAL_FIXTURE_42'), 'actual Read result missing');
+            if (scenario === 'extra-body-sampling') {
+              for (const request of active.requests) {
+                for (const field of ['temperature', 'top_p', 'top_k']) assert.ok(!(field in request.body), `${field} leaked through CLAUDE_CODE_EXTRA_BODY`);
+                assert.deepEqual(request.body.stop_sequences, ['EXTRA_BODY_STOP'], 'unrelated extra-body fields were stripped');
+              }
+            }
           }
         }
         assert.equal(active.transportError, undefined);

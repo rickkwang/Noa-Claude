@@ -78,6 +78,19 @@ const BUILT_IN_PROMPT_CAPABILITIES: Record<
     fable52PromptBundle: false,
     haiku55EarlyStopping: false,
   },
+  // Opus 5.6 declares `lean_prompt` plus its own `opus_5_6_prompt_bundle`.
+  // That bundle's ported parts (the shorter action-caution paragraph and
+  // Bash-first steering in the relaxed variant) are read through
+  // hasOpus56PromptBundle(); the row carries no bundle bit, like Opus 5.5, and
+  // stays explicit for third-party upstream policy.
+  'claude-opus-5-6': {
+    leanPrompt: true,
+    opus5PromptBundle: false,
+    fable5Mitigations: false,
+    fable51PromptBundle: false,
+    fable52PromptBundle: false,
+    haiku55EarlyStopping: false,
+  },
   // Opus 5.5 declares `lean_prompt` plus its own `opus_5_5_prompt_bundle`
   // not Opus 5's bundle. That bundle switches on harness behaviour only
   // (silent-turn reminder, hook-notice visibility, Bash-first steering); the
@@ -98,6 +111,17 @@ const BUILT_IN_PROMPT_CAPABILITIES: Record<
   // capabilities (silent_turn_reminder, org_locked_thinking) are harness
   // behaviour with no ported counterpart here, so no bundle bit is set.
   'claude-sonnet-5-5': {
+    leanPrompt: true,
+    opus5PromptBundle: false,
+    fable5Mitigations: false,
+    fable51PromptBundle: false,
+    fable52PromptBundle: false,
+    haiku55EarlyStopping: false,
+  },
+  // Sonnet 5.6 also declares `lean_prompt`. Of its own prompt text Noa carries
+  // only the shorter action-caution paragraph (hasShortActionCaution()); the
+  // rest is deliberately left out, see src/constants/CLAUDE.md.
+  'claude-sonnet-5-6': {
     leanPrompt: true,
     opus5PromptBundle: false,
     fable5Mitigations: false,
@@ -447,6 +471,35 @@ export function hasOpus55PromptBundle(model: string | undefined): boolean {
 }
 
 /**
+ * Whether the model carries upstream's `opus_5_6_prompt_bundle` capability,
+ * which Opus 5.6 alone declares. Noa reads it for the
+ * shorter `action_caution` paragraph (shared with Sonnet 5.6, see
+ * hasShortActionCaution()) and the Bash-first steer (on, relaxed variant). Trust gating matches
+ * hasOpus55PromptBundle().
+ */
+export function hasOpus56PromptBundle(model: string | undefined): boolean {
+  if (!model) return false
+  if (isUntrustedModelIdentity() && !trustsThirdPartyModelIdentity()) {
+    return false
+  }
+  return getCanonicalName(model) === 'claude-opus-5-6'
+}
+
+/**
+ * Whether the model gets the action-caution paragraph without its
+ * confirm-first sentence: Opus 5.6 and Sonnet 5.6. Trust gating matches
+ * hasOpus55PromptBundle().
+ */
+export function hasShortActionCaution(model: string | undefined): boolean {
+  if (hasOpus56PromptBundle(model)) return true
+  if (!model) return false
+  if (isUntrustedModelIdentity() && !trustsThirdPartyModelIdentity()) {
+    return false
+  }
+  return getCanonicalName(model) === 'claude-sonnet-5-6'
+}
+
+/**
  * Whether the model carries upstream's `fable_5_1_prompt_bundle` capability.
  *
  * Upstream's gate is `!WAt() && hasCapability(model, 'fable_5_1_prompt_bundle')`
@@ -674,7 +727,9 @@ export function getAntiVerbositySection(model: string | undefined): string | nul
 export function getActionCautionSection(model: string | undefined): string | null {
   if (!shouldUseCompactSystemPrompt(model)) return null
 
-  return `For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.`
+  const shared = `Sending content to an external service publishes it; it may be cached or indexed even if later deleted. Before deleting or overwriting, look at the target. Report outcomes faithfully: if tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.`
+  if (hasShortActionCaution(model)) return shared
+  return `For actions that are hard to reverse or outward-facing, confirm first unless durably authorized or explicitly told to proceed without asking; approval in one context doesn't extend to the next. ${shared}`
 }
 
 /**

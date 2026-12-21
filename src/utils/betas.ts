@@ -21,7 +21,8 @@ import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
 import { isClaudeAISubscriber } from './auth.js'
 import { has1mContext } from './context.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
-import { getCanonicalName } from './model/model.js'
+import { safeParseJSON } from './json.js'
+import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import {
   getAPIProvider,
@@ -178,6 +179,8 @@ export function modelRejectsForcedToolChoice(model: string): boolean {
     canonical.includes('claude-mythos-5-1') ||
     canonical.includes('claude-mythos-5-2') ||
     canonical.includes('claude-opus-5-5') ||
+    canonical.includes('claude-opus-5-6') ||
+    canonical.includes('claude-sonnet-5-6') ||
     canonical.includes('claude-sonnet-5-5')
   )
 }
@@ -208,8 +211,42 @@ export function modelEnforcesThinkingPrefixBinding(model: string): boolean {
     canonical.includes('claude-fable-5-2') ||
     canonical.includes('claude-mythos-5-2') ||
     canonical.includes('claude-opus-5-5') ||
+    canonical.includes('claude-opus-5-6') ||
+    canonical.includes('claude-sonnet-5-6') ||
     canonical.includes('claude-sonnet-5-5') ||
     canonical.includes('claude-haiku-5-5')
+  )
+}
+
+/** Models whose structured output can end without matching its schema. */
+export function modelCanReturnSchemaEnforcementFailure(model: string): boolean {
+  // Resolve aliases (`opus`, `opusplan`, …) first: the query loop passes the
+  // user setting, which may still be an alias rather than a full model id.
+  const canonical = getCanonicalName(parseUserSpecifiedModel(model))
+  return (
+    canonical === 'claude-opus-5-6' || canonical === 'claude-sonnet-5-6'
+  )
+}
+
+/**
+ * Whether a main-loop request to this model can end with
+ * `schema_enforcement_failed`. The API only reports it for an output format or
+ * a strict tool. Noa sends no strict tools (`strictToolsEnabled` in api.ts is
+ * off) and the main loop sets no format, so CLAUDE_CODE_EXTRA_BODY is the only
+ * source; extend this when either of those changes.
+ */
+export function requestCanEndWithSchemaFailure(model: string): boolean {
+  const raw = process.env.CLAUDE_CODE_EXTRA_BODY
+  if (!raw || !modelCanReturnSchemaEnforcementFailure(model)) return false
+  const body = safeParseJSON(raw, false) as {
+    output_config?: { format?: unknown }
+    output_format?: unknown
+    tools?: unknown
+  } | null
+  return Boolean(
+    body?.output_config?.format ||
+      body?.output_format ||
+      (Array.isArray(body?.tools) && body.tools.some(t => t?.strict === true)),
   )
 }
 
@@ -242,12 +279,14 @@ const EAGER_INPUT_STREAMING_VERTEX = new Set([
   'claude-sonnet-4-6',
   'claude-sonnet-5',
   'claude-sonnet-5-5',
+  'claude-sonnet-5-6',
   'claude-opus-4-5',
   'claude-opus-4-6',
   'claude-opus-4-7',
   'claude-opus-4-8',
   'claude-opus-5',
   'claude-opus-5-5',
+  'claude-opus-5-6',
   'claude-fable-5',
   'claude-fable-5-1',
   'claude-fable-5-2',
@@ -256,10 +295,12 @@ const EAGER_INPUT_STREAMING_BEDROCK = new Set([
   'claude-sonnet-4-6',
   'claude-sonnet-5',
   'claude-sonnet-5-5',
+  'claude-sonnet-5-6',
   'claude-opus-4-7',
   'claude-opus-4-8',
   'claude-opus-5',
   'claude-opus-5-5',
+  'claude-opus-5-6',
   'claude-fable-5',
   'claude-fable-5-1',
   'claude-fable-5-2',

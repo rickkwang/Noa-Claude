@@ -36,7 +36,7 @@ const original = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))
 beforeEach(() => {
   // getDefaultSonnetModel() prefers ANTHROPIC_DEFAULT_SONNET_MODEL over the
   // built-in default — an ambient value (e.g. from an active provider
-  // profile) would replace the 'claude-sonnet-5-5' these tests assert.
+  // profile) would replace the 'claude-sonnet-5-6' these tests assert.
   delete process.env.ANTHROPIC_DEFAULT_SONNET_MODEL
   delete process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
   delete process.env.ANTHROPIC_DEFAULT_HAIKU_MODEL
@@ -96,16 +96,15 @@ describe('provider switch cache clearing', () => {
   test('rebuilds provider-specific model IDs after switching providers', () => {
     delete process.env.CLAUDE_CODE_USE_BEDROCK
     clearProviderSwitchCaches()
-    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-6')
 
     process.env.CLAUDE_CODE_USE_BEDROCK = '1'
     clearProviderSwitchCaches()
-    // Upstream pins every cloud provider's sonnet alias to 4.5, not 4.6.
-    expect(getDefaultSonnetModel()).toContain('claude-sonnet-4-5')
+    expect(getDefaultSonnetModel()).toContain('claude-sonnet-5-6')
 
     delete process.env.CLAUDE_CODE_USE_BEDROCK
     clearProviderSwitchCaches()
-    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-6')
   })
 
   test('ignores an in-flight Bedrock cache fill after switching providers', async () => {
@@ -130,7 +129,7 @@ describe('provider switch cache clearing', () => {
     delete process.env.CLAUDE_CODE_USE_BEDROCK
     clearProviderSwitchCaches()
     await ensureModelStringsInitialized()
-    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-6')
 
     resolveProfiles([
       'us.anthropic.claude-sonnet-4-6-v1:0',
@@ -138,7 +137,7 @@ describe('provider switch cache clearing', () => {
     ])
     await staleInitialization
 
-    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-6')
   })
 })
 
@@ -153,10 +152,10 @@ describe('Bedrock inference profile selection', () => {
 
   test("prefers the region's profile group", async () => {
     await useBedrock('eu-west-1', [
-      'us.anthropic.claude-opus-5-5',
-      'eu.anthropic.claude-opus-5-5',
+      'us.anthropic.claude-opus-5-6',
+      'eu.anthropic.claude-opus-5-6',
     ])
-    expect(getDefaultOpusModel()).toBe('eu.anthropic.claude-opus-5-5')
+    expect(getDefaultOpusModel()).toBe('eu.anthropic.claude-opus-5-6')
   })
 
   test("a subagent keeps its own profile when the parent's group lacks it", async () => {

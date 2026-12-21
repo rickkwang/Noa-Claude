@@ -65,7 +65,7 @@ import { checkHasTrustDialogAccepted, getGlobalConfig, isAutoUpdaterDisabled, sa
 import { isFocusViewOn } from './utils/focusView.js';
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js';
 import { parseEffortValue } from './utils/effort.js';
-import { getInitialFastModeSetting, isFastModeEnabled, prefetchFastModeStatus, resolveFastModeStatusFromCache } from './utils/fastMode.js';
+import { getFastModeStartupModel, getInitialFastModeSetting, isFastModeEnabled, prefetchFastModeStatus, resolveFastModeStatusFromCache } from './utils/fastMode.js';
 import { applyConfigEnvironmentVariables } from './utils/managedEnv.js';
 import { createSystemMessage, createUserMessage } from './utils/messages.js';
 import { getPlatform } from './utils/platform.js';
@@ -1670,6 +1670,10 @@ async function run(): Promise<CommanderCommand> {
     let effectiveModel = userSpecifiedModel;
     if (!effectiveModel && mainThreadAgentDefinition?.model && mainThreadAgentDefinition.model !== 'inherit') {
       effectiveModel = parseUserSpecifiedModel(mainThreadAgentDefinition.model);
+    }
+    // New sessions only: a resumed conversation keeps the model it ran on.
+    if (!effectiveModel && !options.continue && !options.resume && !options.fromPr && !teleport) {
+      effectiveModel = getFastModeStartupModel();
     }
     setMainLoopModelOverride(effectiveModel);
 

@@ -25,6 +25,7 @@ import {
   hasFable52PromptBundle,
   getFableIdentitySection,
   LLM_RND_CAPABILITIES_SECTION,
+  hasShortActionCaution,
   allowsWriteWithoutPriorRead,
   hasFableMitigations,
   hasHaiku55EarlyStoppingGuidance,
@@ -150,9 +151,13 @@ export function buildDynamicSystemPromptSections(params: {
   const haiku55EarlyStopping = hasHaiku55EarlyStoppingGuidance(model)
   const autoCompactEnabled = isAutoCompactEnabled()
   const bundleSuffix = bundle ? ':L' : ''
-  // Emitted only under the lean prompt, with the same wording for every lean
-  // model, so the lean bit is the whole key.
-  const actionCautionName = lean ? 'action_caution:L' : 'action_caution'
+  // Emitted only under the lean prompt, in two wordings, so the key carries
+  // the lean bit and which wording applies.
+  const actionCautionName = lean
+    ? hasShortActionCaution(model)
+      ? 'action_caution:L:short'
+      : 'action_caution:L'
+    : 'action_caution'
 
   // Upstream's first dynamic section, ahead of the pronoun guidance. Several
   // possible texts (the Fable branches, the verbose one, nothing), so the key

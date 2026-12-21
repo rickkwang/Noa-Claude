@@ -45,6 +45,7 @@ import {
 import { isMemoryFilePath } from '../../utils/claudemd.js'
 import { COMPACT_MAX_OUTPUT_TOKENS } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
+import { resolveAppliedEffort } from '../../utils/effort.js'
 import { hasExactErrorMessage } from '../../utils/errors.js'
 import {
   cacheToObject,
@@ -61,6 +62,7 @@ import {
   executePreCompactHooks,
 } from '../../utils/hooks.js'
 import { logError } from '../../utils/log.js'
+import { getCanonicalName } from '../../utils/model/model.js'
 import {
   createCompactBoundaryMessage,
   createUserMessage,
@@ -1844,6 +1846,18 @@ export async function streamCompactSummary({
         : [FileReadTool]
 
       try {
+        // Opus 5.6 compaction summaries are longer than Opus 5.5's. At xhigh /
+        // max effort a 20K ceiling can leave the streamed summary empty or
+        // cut off without an error, so give it 64K there.
+        const compactEffort = resolveAppliedEffort(
+          model,
+          appState.effortValue,
+        )
+        const compactMaxOutputTokens =
+          getCanonicalName(model) === 'claude-opus-5-6' &&
+          (compactEffort === 'xhigh' || compactEffort === 'max')
+            ? 64_000
+            : COMPACT_MAX_OUTPUT_TOKENS
         const streamingGen = queryModelWithStreaming({
           // Thinking blocks are stripped here (signatures would 400 on replay) —
           // see buildCompactSummaryMessages for the full rationale.
@@ -1869,7 +1883,7 @@ export async function streamCompactSummary({
             isNonInteractiveSession: context.options.isNonInteractiveSession,
             hasAppendSystemPrompt: !!context.options.appendSystemPrompt,
             maxOutputTokensOverride: Math.min(
-              COMPACT_MAX_OUTPUT_TOKENS,
+              compactMaxOutputTokens,
               getMaxOutputTokensForModel(model),
             ),
             querySource: 'compact',

@@ -204,6 +204,7 @@ const VERTEX_REGION_OVERRIDES: ReadonlyArray<[string, string]> = [
   ['claude-fable-5-2', 'VERTEX_REGION_CLAUDE_FABLE_5_2'],
   ['claude-fable-5-1', 'VERTEX_REGION_CLAUDE_FABLE_5_1'],
   ['claude-fable-5', 'VERTEX_REGION_CLAUDE_FABLE_5'],
+  ['claude-opus-5-6', 'VERTEX_REGION_CLAUDE_5_6_OPUS'],
   ['claude-opus-5-5', 'VERTEX_REGION_CLAUDE_5_5_OPUS'],
   ['claude-opus-5', 'VERTEX_REGION_CLAUDE_5_OPUS'],
   ['claude-opus-4-8', 'VERTEX_REGION_CLAUDE_4_8_OPUS'],
@@ -212,6 +213,7 @@ const VERTEX_REGION_OVERRIDES: ReadonlyArray<[string, string]> = [
   ['claude-opus-4-5', 'VERTEX_REGION_CLAUDE_4_5_OPUS'],
   ['claude-opus-4-1', 'VERTEX_REGION_CLAUDE_4_1_OPUS'],
   ['claude-opus-4', 'VERTEX_REGION_CLAUDE_4_0_OPUS'],
+  ['claude-sonnet-5-6', 'VERTEX_REGION_CLAUDE_5_6_SONNET'],
   ['claude-sonnet-5-5', 'VERTEX_REGION_CLAUDE_5_5_SONNET'],
   ['claude-sonnet-5', 'VERTEX_REGION_CLAUDE_5_SONNET'],
   ['claude-sonnet-4-6', 'VERTEX_REGION_CLAUDE_4_6_SONNET'],
@@ -231,6 +233,15 @@ export function getVertexRegionForModel(
       model.startsWith(prefix),
     )
     if (match) {
+      // The 5.6 models reuse the region configured for 5.5 unless their own
+      // override is set, so a data-residency choice carries over.
+      const inherited =
+        match[0] === 'claude-opus-5-6'
+          ? process.env.VERTEX_REGION_CLAUDE_5_5_OPUS
+          : match[0] === 'claude-sonnet-5-6'
+            ? process.env.VERTEX_REGION_CLAUDE_5_5_SONNET
+            : undefined
+      if (inherited) return process.env[match[1]] || inherited
       return process.env[match[1]] || getDefaultVertexRegion()
     }
   }

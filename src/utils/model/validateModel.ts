@@ -188,11 +188,17 @@ function get3PFallbackSuggestion(model: string | undefined): string | undefined 
   if (lowerModel.includes('haiku-5-5') || lowerModel.includes('haiku_5_5')) {
     return getModelStrings().haiku45
   }
+  if (lowerModel.includes('sonnet-5-6') || lowerModel.includes('sonnet_5_6')) {
+    return getModelStrings().sonnet55
+  }
   if (lowerModel.includes('sonnet-5-5') || lowerModel.includes('sonnet_5_5')) {
     return getModelStrings().sonnet5
   }
   if (lowerModel.includes('sonnet-5') || lowerModel.includes('sonnet_5')) {
     return getModelStrings().sonnet46
+  }
+  if (lowerModel.includes('opus-5-6') || lowerModel.includes('opus_5_6')) {
+    return getModelStrings().opus55
   }
   if (lowerModel.includes('opus-5-5') || lowerModel.includes('opus_5_5')) {
     return getModelStrings().opus5

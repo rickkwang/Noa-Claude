@@ -181,4 +181,12 @@ describe('ported lean text inside interpolated descriptions', () => {
     // Upstream sends the same sentence to lean models without the bundle.
     expect(getActionCautionSection(UNBUNDLED_MODEL)).toBe(withBundle)
   })
+
+  test('Opus 5.6 uses its bundle\'s shorter action-caution paragraph', () => {
+    const caution = getActionCautionSection('claude-opus-5-6')
+    expect(caution).toStartWith(
+      'Sending content to an external service publishes it; it may be cached or indexed even if later deleted.',
+    )
+    expect(caution).not.toContain('For actions that are hard to reverse')
+  })
 })

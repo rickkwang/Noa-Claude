@@ -147,6 +147,8 @@ const ADVISOR_RANKS: Record<string, number> = {
   'claude-sonnet-5-5': 6,
   'claude-opus-5': 7,
   'claude-opus-5-5': 7,
+  'claude-opus-5-6': 7,
+  'claude-sonnet-5-6': 7,
   'claude-fable-5': 8,
   'claude-mythos-5': 8,
   'claude-fable-5-1': 9,

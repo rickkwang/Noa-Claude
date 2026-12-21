@@ -13,12 +13,12 @@ import type { LocalJSXCommandOnDone } from '../../types/command.js';
 import { clearFastModeCooldown, getFastModeModelDisplay, getFastModeModel, getFastModeRuntimeState, getFastModeUnavailableReason, isFastModeEnabled, isFastModeSupportedByModel, prefetchFastModeStatus } from '../../utils/fastMode.js';
 import { formatDuration } from '../../utils/format.js';
 import { formatModelPricing, getOpusCostTierForModel } from '../../utils/modelCost.js';
-import { getDefaultOpusModel, parseUserSpecifiedModel } from '../../utils/model/model.js';
+import { parseUserSpecifiedModel } from '../../utils/model/model.js';
 // The model fast mode will actually run on: the current one when it supports
-// fast mode (Opus 4.8 / 5 / 5.5 price differently), else the `opus` default
-// that applyFastMode switches to.
+// fast mode (Opus 5 / 5.5 price differently), else the fast-mode target
+// (Opus 5.5) that applyFastMode switches to.
 function getFastModePricing(currentModel: string | null | undefined): string {
-  const model = currentModel && isFastModeSupportedByModel(currentModel) ? parseUserSpecifiedModel(currentModel) : getDefaultOpusModel();
+  const model = currentModel && isFastModeSupportedByModel(currentModel) ? parseUserSpecifiedModel(currentModel) : getFastModeModel();
   return formatModelPricing(getOpusCostTierForModel(model, true));
 }
 import { updateSettingsForSource } from '../../utils/settings/settings.js';

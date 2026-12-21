@@ -165,7 +165,7 @@ try {
         const readConfig = () => JSON.parse(readFileSync(join(config, '.config.json'), 'utf8'));
         // env -i: the tmux server inherits the caller's environment, and a caller
         // running inside Noa (CLAUDE_CODE_PRODUCT_DIR) would point the TUI at the real config.
-        tmux('new-session', '-d', '-s', 'cd', '-x', '120', '-y', '40', ['cd', sh(project), '&&', 'env', '-i', 'TERM=xterm-256color', ...Object.entries(env).map(([k, v]) => sh(k + '=' + v)), sh(entry), '--model', c.worktreeExit ? 'claude-haiku-5-5' : c.effortState ? 'claude-opus-5' : 'claude-opus-5-5', ...(c.effortState ? ['--effort', 'high'] : []), ...(c.tmuxMode ? ['--dangerously-skip-permissions'] : []), ...(c.worktreeExit ? ['--worktree', 'fixture'] : [])].join(' ') + (c.worktreeExit ? '; printf "\\nCLI_EXIT=%s\\n" "$?"; read -r fixture_end' : ''));
+        tmux('new-session', '-d', '-s', 'cd', '-x', '120', '-y', '40', ['cd', sh(project), '&&', 'env', '-i', 'TERM=xterm-256color', ...Object.entries(env).map(([k, v]) => sh(k + '=' + v)), sh(entry), '--model', c.worktreeExit ? 'claude-haiku-5-5' : c.effortState ? 'claude-opus-5' : 'claude-opus-5-6', ...(c.effortState ? ['--effort', 'high'] : []), ...(c.tmuxMode ? ['--dangerously-skip-permissions'] : []), ...(c.worktreeExit ? ['--worktree', 'fixture'] : [])].join(' ') + (c.worktreeExit ? '; printf "\\nCLI_EXIT=%s\\n" "$?"; read -r fixture_end' : ''));
         try {
           await until('prompt', () => /shift\+tab to cycle/.test(screen()));
           if (c.effortState) {
@@ -338,7 +338,7 @@ try {
         assert.equal(observation.projects[realpathSync(project)].hasTrustDialogAccepted, true);
         results.push({ name: c.name, passed: true }); console.log('PASS ' + c.name); continue;
       }
-      const args = ['--print', 'Reply BOUNDARY_OK.', '--output-format', 'json', '--model', 'claude-opus-5-5', '--permission-mode', 'dontAsk'];
+      const args = ['--print', 'Reply BOUNDARY_OK.', '--output-format', 'json', '--model', 'claude-opus-5-6', '--permission-mode', 'dontAsk'];
       const child = spawn(entry, args, { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '', stderr = ''; child.stdout.on('data', d => stdout += d); child.stderr.on('data', d => stderr += d);
       const timer = setTimeout(() => child.kill('SIGKILL'), 20000);

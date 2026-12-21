@@ -57,6 +57,12 @@ describe('the version Noa reports to the Anthropic API', () => {
     )
   })
 
+  test('reports the upstream build that ships Opus 5.6', () => {
+    expect(rank(CLAUDE_CODE_COMPAT_VERSION)).toBeGreaterThanOrEqual(
+      rank('2.1.354'),
+    )
+  })
+
   test('honours the override, ignoring blank values', () => {
     process.env.NOA_CLAUDE_API_CLIENT_VERSION = '2.1.251'
     expect(getApiClientVersion()).toBe('2.1.251')

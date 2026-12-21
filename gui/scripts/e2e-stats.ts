@@ -23,7 +23,7 @@ function session(days: number, model: string, outputTokens: number, messages: nu
     : { type: "user", uuid: crypto.randomUUID(), sessionId: id, timestamp: daysAgo(days, i), message: { role: "user", content: "hi" } }))
   writeFileSync(join(project, `${id}.jsonl`), `${lines.join("\n")}\n`)
 }
-session(0, "claude-opus-5-5", 100, 3)
+session(0, "claude-opus-5-6", 100, 3)
 session(20, "claude-sonnet-5-5", 5000, 2)
 session(60, "claude-sonnet-5-5", 5000, 2)
 
@@ -51,7 +51,7 @@ try {
   const week = await stats("7d")
   assert.equal(week.range, "7d")
   assert.equal(week.totalSessions, "1")
-  assert.equal(week.favoriteModel, "Opus 5.5")
+  assert.equal(week.favoriteModel, "Opus 5.6")
   assert.equal(week.activeDays, 1)
   assert.equal((week.days as unknown[]).length, 1)
   // The title summary stays all-time whatever the range.

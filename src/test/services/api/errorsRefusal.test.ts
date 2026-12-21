@@ -45,8 +45,8 @@ describe('refusal model suggestion', () => {
     process.env.CLAUDE_CODE_USE_BEDROCK = '1'
     const content = getTextContent('us.anthropic.claude-opus-4-7-v1:0')
 
-    expect(content).toContain('claude-sonnet-4-5')
-    expect(content).not.toContain('claude-sonnet-5')
+    expect(content).toContain('claude-sonnet-5-6')
+    expect(content).not.toContain('claude-sonnet-4')
   })
 
   test('does not recommend a Claude model on OpenAI-compatible providers', () => {

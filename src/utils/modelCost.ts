@@ -15,6 +15,7 @@ import {
   CLAUDE_OPUS_4_8_CONFIG,
   CLAUDE_OPUS_5_CONFIG,
   CLAUDE_OPUS_5_5_CONFIG,
+  CLAUDE_OPUS_5_6_CONFIG,
   CLAUDE_OPUS_4_CONFIG,
   CLAUDE_FABLE_5_1_CONFIG,
   CLAUDE_FABLE_5_2_CONFIG,
@@ -23,6 +24,7 @@ import {
   CLAUDE_SONNET_4_6_CONFIG,
   CLAUDE_SONNET_5_CONFIG,
   CLAUDE_SONNET_5_5_CONFIG,
+  CLAUDE_SONNET_5_6_CONFIG,
   CLAUDE_SONNET_4_CONFIG,
 } from './model/configs.js'
 import {
@@ -66,6 +68,18 @@ export const COST_TIER_2_10 = {
   promptCacheWriteTokens: 2.5,
   promptCacheWrite1hTokens: 4,
   promptCacheReadTokens: 0.2,
+  webSearchRequests: 0.01,
+} as const satisfies ModelCosts
+
+// Pricing tier for Sonnet 5.5 / 5.6: $2 input / $10 output per Mtok, with
+// cache reads at $0.10 (upstream `tier_2_10_cache_read_0_10`; Sonnet 5.5's
+// reads dropped from $0.20 to $0.10).
+export const COST_TIER_2_10_CACHE_READ_0_10 = {
+  inputTokens: 2,
+  outputTokens: 10,
+  promptCacheWriteTokens: 2.5,
+  promptCacheWrite1hTokens: 4,
+  promptCacheReadTokens: 0.1,
   webSearchRequests: 0.01,
 } as const satisfies ModelCosts
 
@@ -121,7 +135,7 @@ export const COST_TIER_10_50_CHEAP_CACHE = {
   webSearchRequests: 0.01,
 } as const satisfies ModelCosts
 
-// Pricing tier for Opus 5.5: $4 input / $20 output per Mtok, $0.20 cache reads.
+// Pricing tier for Opus 5.5 / 5.6: $4 input / $20 output per Mtok, $0.20 cache reads.
 export const COST_TIER_4_20 = {
   inputTokens: 4,
   outputTokens: 20,
@@ -249,6 +263,9 @@ export function getOpusCostTierForModel(
   fastMode: boolean,
 ): ModelCosts {
   const canonical = getCanonicalName(model)
+  if (canonical === firstPartyNameToCanonical(CLAUDE_OPUS_5_6_CONFIG.firstParty)) {
+    return COST_TIER_4_20
+  }
   if (canonical === firstPartyNameToCanonical(CLAUDE_OPUS_5_5_CONFIG.firstParty)) {
     return getOpus55CostTier(fastMode)
   }
@@ -282,6 +299,8 @@ export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
     COST_TIER_3_15,
   [firstPartyNameToCanonical(CLAUDE_SONNET_5_5_CONFIG.firstParty)]:
     COST_TIER_3_15,
+  [firstPartyNameToCanonical(CLAUDE_SONNET_5_6_CONFIG.firstParty)]:
+    COST_TIER_3_15,
   [firstPartyNameToCanonical(CLAUDE_OPUS_4_CONFIG.firstParty)]: COST_TIER_15_75,
   [firstPartyNameToCanonical(CLAUDE_OPUS_4_1_CONFIG.firstParty)]:
     COST_TIER_15_75,
@@ -295,6 +314,7 @@ export const MODEL_COSTS: Record<ModelShortName, ModelCosts> = {
     COST_TIER_5_25,
   [firstPartyNameToCanonical(CLAUDE_OPUS_5_CONFIG.firstParty)]: COST_TIER_5_25,
   [firstPartyNameToCanonical(CLAUDE_OPUS_5_5_CONFIG.firstParty)]: COST_TIER_4_20,
+  [firstPartyNameToCanonical(CLAUDE_OPUS_5_6_CONFIG.firstParty)]: COST_TIER_4_20,
   [firstPartyNameToCanonical(CLAUDE_FABLE_5_CONFIG.firstParty)]: COST_TIER_10_50,
   [firstPartyNameToCanonical(CLAUDE_FABLE_5_1_CONFIG.firstParty)]:
     COST_TIER_10_50_CHEAP_CACHE,
@@ -335,16 +355,24 @@ function tokensToUSDCost(modelCosts: ModelCosts, usage: Usage): number {
 export function getModelCosts(model: string, usage: Usage): ModelCosts {
   const shortName = getCanonicalName(model)
 
-  // Sonnet 5 / 5.5's $2/$10 applies on direct first party only: a proxy or
-  // partner endpoint on ANTHROPIC_BASE_URL bills at its own rates, so those fall
-  // through to MODEL_COSTS' conservative Sonnet entry.
-  if (
-    (shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_CONFIG.firstParty) ||
+  // Sonnet 5 / 5.5 / 5.6's $2/$10 applies on direct first party only: a proxy
+  // or partner endpoint on ANTHROPIC_BASE_URL bills at its own rates, so those
+  // fall through to MODEL_COSTS' conservative Sonnet entry. Sonnet 5.5 and 5.6
+  // read the cache at $0.10/Mtok; Sonnet 5 keeps $0.20.
+  if (isDirectFirstParty()) {
+    if (
+      shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_CONFIG.firstParty)
+    ) {
+      return COST_TIER_2_10
+    }
+    if (
       shortName ===
-        firstPartyNameToCanonical(CLAUDE_SONNET_5_5_CONFIG.firstParty)) &&
-    isDirectFirstParty()
-  ) {
-    return COST_TIER_2_10
+        firstPartyNameToCanonical(CLAUDE_SONNET_5_5_CONFIG.firstParty) ||
+      shortName ===
+        firstPartyNameToCanonical(CLAUDE_SONNET_5_6_CONFIG.firstParty)
+    ) {
+      return COST_TIER_2_10_CACHE_READ_0_10
+    }
   }
 
   if (shortName === firstPartyNameToCanonical(CLAUDE_HAIKU_5_5_CONFIG.firstParty)) {
@@ -460,7 +488,8 @@ export function getModelPricingString(model: string): string | undefined {
   const shortName = getCanonicalName(model)
   if (
     shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_CONFIG.firstParty) ||
-    shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_5_CONFIG.firstParty)
+    shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_5_CONFIG.firstParty) ||
+    shortName === firstPartyNameToCanonical(CLAUDE_SONNET_5_6_CONFIG.firstParty)
   ) {
     return formatModelPricing(COST_TIER_2_10)
   }

@@ -17,6 +17,7 @@ import { checkOpus1mAccess, checkSonnet1mAccess } from './check1mAccess.js'
 import { getAPIProvider, isDirectFirstParty } from './providers.js'
 import { isModelAllowed } from './modelAllowlist.js'
 import {
+  getAliasDefaultKey,
   getCanonicalName,
   getClaudeAiUserDefaultModelDescription,
   getDefaultSonnetModel,
@@ -148,10 +149,10 @@ function getCustomSonnetOption(): ModelOption | undefined {
 // are the versioned marketing names ("Opus 5.5"), descriptions the catalog's
 // per-model strings. Values stay Noa-side: family aliases on 1P so the pick
 // tracks the alias across launches, pinned full ids on 3P.
+// Overflow row: Sonnet 5.5 pinned by id (the `sonnet` alias resolves to 5.6).
 function getSonnet55Option(): ModelOption {
-  const is3P = getAPIProvider() !== 'firstParty'
   return {
-    value: is3P ? getModelStrings().sonnet55 : 'sonnet',
+    value: getModelStrings().sonnet55,
     label: 'Sonnet 5.5',
     description: 'Most efficient for simpler tasks',
     descriptionForModel:
@@ -159,7 +160,18 @@ function getSonnet55Option(): ModelOption {
   }
 }
 
-// Overflow row: the `sonnet` alias now resolves to 5.5, so Sonnet 5 is only
+function getSonnet56Option(): ModelOption {
+  const is3P = getAPIProvider() !== 'firstParty'
+  return {
+    value: is3P ? getModelStrings().sonnet56 : 'sonnet',
+    label: 'Sonnet 5.6',
+    description: 'Most efficient for simpler tasks',
+    descriptionForModel:
+      'Sonnet 5.6 - most efficient for simpler tasks. Generally recommended for most coding tasks',
+  }
+}
+
+// Overflow row: the `sonnet` alias now resolves to 5.6, so Sonnet 5 is only
 // reachable by its full id.
 function getSonnet5Option(): ModelOption {
   return {
@@ -252,14 +264,24 @@ function getOpus5Option(fastMode = false): ModelOption {
   }
 }
 
-function getOpus55Option(fastMode = false): ModelOption {
-  const is3P = getAPIProvider() !== 'firstParty'
-  const model = getModelStrings().opus55
+// Overflow row: Opus 5.5 pinned by id (the `opus` alias resolves to 5.6).
+function getOpus55Option(): ModelOption {
   return {
-    value: is3P ? model : 'opus',
+    value: getModelStrings().opus55,
     label: 'Opus 5.5',
     description: 'For complex work and everyday tasks',
     descriptionForModel: 'Opus 5.5 - for complex work and everyday tasks',
+  }
+}
+
+function getOpus56Option(fastMode = false): ModelOption {
+  const is3P = getAPIProvider() !== 'firstParty'
+  const model = getModelStrings().opus56
+  return {
+    value: is3P ? model : 'opus',
+    label: 'Opus 5.6',
+    description: 'For complex work and everyday tasks',
+    descriptionForModel: 'Opus 5.6 - for complex work and everyday tasks',
   }
 }
 
@@ -381,7 +403,7 @@ function getHaikuOption(): ModelOption {
 function getMaxOpusOption(fastMode = false): ModelOption {
   return {
     value: 'opus',
-    label: 'Opus 5.5',
+    label: 'Opus 5.6',
     description: 'For complex work and everyday tasks',
   }
 }
@@ -404,9 +426,9 @@ function getMergedOpus1MOption(fastMode = false): ModelOption {
   }
 }
 
-const MaxSonnet55Option: ModelOption = {
+const MaxSonnet56Option: ModelOption = {
   value: 'sonnet',
-  label: 'Sonnet 5.5',
+  label: 'Sonnet 5.6',
   description: 'Most efficient for simpler tasks',
 }
 
@@ -417,8 +439,8 @@ function getOpusAliasOption(fastMode: boolean): ModelOption {
   }
   const subscriber = isSubscriberSafe()
   const model = getDefaultOpusModel()
-  if (model === getModelStrings().opus55) {
-    return subscriber ? getMaxOpusOption() : getOpus55Option(fastMode)
+  if (model === getModelStrings().opus56) {
+    return subscriber ? getMaxOpusOption() : getOpus56Option(fastMode)
   }
   const name = getMarketingNameForModel(model) ?? 'Opus'
   return {
@@ -432,8 +454,8 @@ function getOpusAliasOption(fastMode: boolean): ModelOption {
 /** Explicit `sonnet` alias row for a first-party picker. */
 function getSonnetAliasOption(): ModelOption {
   const model = getDefaultSonnetModel()
-  if (model === getModelStrings().sonnet55) {
-    return isSubscriberSafe() ? MaxSonnet55Option : getSonnet55Option()
+  if (model === getModelStrings().sonnet56) {
+    return isSubscriberSafe() ? MaxSonnet56Option : getSonnet56Option()
   }
   const name = getMarketingNameForModel(model) ?? 'Sonnet'
   return {
@@ -521,17 +543,19 @@ function getProviderProfileOptions(): ModelOption[] {
 
 /**
  * Previous-generation rows, in the upstream catalog's overflow order
- * (Fable 5.1, Haiku 4.5, Sonnet 5, Opus 5, Fable 5, Opus 4.8, Opus 4.7,
- * Opus 4.6, Sonnet 4.6). Every value pins a full model id — the family aliases
- * resolve to the current generation, so only a literal id reaches these.
- * Offered on every tier, not just 3P: the upstream picker lists them for
- * first-party accounts too (10 rows visible, rest behind scroll).
+ * (Fable 5.1, Haiku 4.5, Sonnet 5, Sonnet 5.5, Opus 5.5, Opus 5, Fable 5,
+ * Opus 4.8, Opus 4.7, Opus 4.6, Sonnet 4.6). Every value pins a full model id
+ * — the family aliases resolve to the current generation, so only a literal id
+ * reaches these. Offered on every tier, not just 3P: the upstream picker lists
+ * them for first-party accounts too (10 rows visible, rest behind scroll).
  */
 function getOverflowOptions(fastMode = false): ModelOption[] {
   return [
     getFable51Option(),
     getHaiku45OverflowOption(),
     getSonnet5Option(),
+    getSonnet55Option(),
+    getOpus55Option(),
     getOpus5Option(fastMode),
     getFable5Option(),
     getOpus48Option(fastMode),
@@ -562,7 +586,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
         premiumOptions.push(getMergedOpus1MOption(fastMode))
       }
 
-      premiumOptions.push(MaxSonnet55Option)
+      premiumOptions.push(MaxSonnet56Option)
       premiumOptions.push(getFable52Option())
 
       premiumOptions.push(MaxHaiku55Option)
@@ -585,7 +609,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return withDefaultFamilyRow(standardOptions, 'sonnet', fastMode)
   }
 
-  // PAYG 1P API: Default + Opus 5.5 + Sonnet 5.5 + Fable 5.1 + Haiku +
+  // PAYG 1P API: Default + Opus 5.6 + Sonnet 5.6 + Fable 5.2 + Haiku +
   // overflow rows. Sonnet 4.6 keeps the sole "(1M context)" row — the only
   // listed model whose 1M window is still an opt-in.
   if (getAPIProvider() === 'firstParty') {
@@ -593,7 +617,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     if (isOpus1mMergeEnabled()) {
       payg1POptions.push(getMergedOpus1MOption(fastMode))
     }
-    payg1POptions.push(getSonnet55Option())
+    payg1POptions.push(getSonnet56Option())
     payg1POptions.push(getFable52Option())
     payg1POptions.push(getHaikuOption())
     payg1POptions.push(...getOverflowOptions(fastMode))
@@ -603,7 +627,7 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
     return withDefaultFamilyRow(payg1POptions, 'opus', fastMode)
   }
 
-  // PAYG 3P: main rows in catalog order (Opus 5.5, Sonnet 5.5, Fable 5.1,
+  // PAYG 3P: main rows in catalog order (Opus 5.6, Sonnet 5.6, Fable 5.2,
   // Haiku) + the full overflow set. Provider defaults come from ALIAS_DEFAULTS
   // in model.ts, not from this list.
   const payg3pOptions = [getDefaultOptionForUser(fastMode)]
@@ -612,20 +636,24 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
   if (customOpus !== undefined) {
     payg3pOptions.push(customOpus)
   } else {
-    // Opus 5.5 is the Bedrock/Vertex default (Foundry gets 4.6), so it must be
-    // reachable from the picker — without this row a third-party user who
-    // switches away from the default cannot switch back without typing the
-    // full model id.
-    payg3pOptions.push(getOpus55Option(fastMode))
+    // Foundry and Bedrock regions without a 5.6 profile stay on Opus 5.5.
+    payg3pOptions.push(
+      getAliasDefaultKey('opus') === 'opus56'
+        ? getOpus56Option(fastMode)
+        : getOpus55Option(),
+    )
   }
 
   const customSonnet = getCustomSonnetOption()
   if (customSonnet !== undefined) {
     payg3pOptions.push(customSonnet)
   } else {
-    // Sonnet 5.5 is not the third-party default (upstream's alias table pins
-    // every cloud provider to Sonnet 4.5), so it needs its own row.
-    payg3pOptions.push(getSonnet55Option())
+    // Sonnet 5.6 everywhere except Bedrock regions without a 5.6 profile.
+    payg3pOptions.push(
+      getAliasDefaultKey('sonnet') === 'sonnet56'
+        ? getSonnet56Option()
+        : getSonnet55Option(),
+    )
   }
 
   payg3pOptions.push(getFable52Option())
@@ -642,7 +670,9 @@ function getModelOptionsBase(fastMode = false): ModelOption[] {
   // pre-rework 3P list likewise kept the other family's rows when a custom
   // model replaced one family). The 4.6 [1m] opt-in rows sit right after
   // their base rows, matching upstream's 3P list.
-  const overflow = getOverflowOptions(fastMode)
+  const overflow = getOverflowOptions(fastMode).filter(
+    o => !payg3pOptions.some(main => main.value === o.value),
+  )
   if (checkSonnet1mAccess()) {
     const idx = overflow.findIndex(o => o.value === getModelStrings().sonnet46)
     overflow.splice(

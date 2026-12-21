@@ -9,10 +9,16 @@ afterEach(() => {
 })
 
 describe('isFastModeSupportedByModel', () => {
-  test('Opus 4.8 and Opus 5 support fast mode', () => {
+  test('Opus 5 and Opus 5.5 support fast mode', () => {
     delete process.env.CLAUDE_CODE_DISABLE_FAST_MODE
-    expect(isFastModeSupportedByModel('claude-opus-4-8')).toBe(true)
     expect(isFastModeSupportedByModel('claude-opus-5')).toBe(true)
+    expect(isFastModeSupportedByModel('claude-opus-5-5')).toBe(true)
+  })
+
+  test('Opus 4.8 and Opus 5.6 do not support fast mode', () => {
+    delete process.env.CLAUDE_CODE_DISABLE_FAST_MODE
+    expect(isFastModeSupportedByModel('claude-opus-4-8')).toBe(false)
+    expect(isFastModeSupportedByModel('claude-opus-5-6')).toBe(false)
   })
 
   /**
@@ -41,6 +47,6 @@ describe('isFastModeSupportedByModel', () => {
   test('the kill switch disables fast mode for every model', () => {
     process.env.CLAUDE_CODE_DISABLE_FAST_MODE = '1'
     expect(isFastModeSupportedByModel('claude-opus-5')).toBe(false)
-    expect(isFastModeSupportedByModel('claude-opus-4-8')).toBe(false)
+    expect(isFastModeSupportedByModel('claude-opus-5-5')).toBe(false)
   })
 })

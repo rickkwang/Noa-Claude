@@ -2,6 +2,7 @@ import { APIError } from '@anthropic-ai/sdk'
 import { getMaxThinkingTokensForModel } from '../../utils/context.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { getAPIProvider } from '../../utils/model/providers.js'
+import { modelThinkingCannotBeDisabled } from '../../utils/thinking.js'
 
 // Request fields an endpoint rejected with a 400, per provider, base URL and
 // model, for the rest of the process. Requests leave them out from then on, so
@@ -165,6 +166,10 @@ function rewriteThinking(
   if (!thinking) return thinking
   if (fields.has('thinking.type:adaptive') && fields.has('thinking.type:enabled')) return undefined
   if (thinking.type === 'adaptive' && fields.has('thinking.type:adaptive')) {
+    // Always-on models also reject the manual budget fallback. Omitting the
+    // field retains their server-side adaptive default instead of causing a
+    // second, guaranteed 400.
+    if (modelThinkingCannotBeDisabled(model)) return undefined
     return {
       type: 'enabled',
       budget_tokens: Math.min(maxTokens - 1, getMaxThinkingTokensForModel(model)),

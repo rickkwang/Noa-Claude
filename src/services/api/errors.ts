@@ -59,6 +59,24 @@ import {
 import { extractConnectionErrorDetails, formatAPIError, hasExhaustedQuota } from './errorUtils.js'
 
 export const API_ERROR_MESSAGE_PREFIX = 'API Error'
+export const SCHEMA_ENFORCEMENT_FAILED = 'schema_enforcement_failed'
+
+export class SchemaEnforcementFailedError extends Error {
+  constructor() {
+    super(
+      'The model response did not match the required output schema; the partial response was discarded.',
+    )
+    this.name = 'SchemaEnforcementFailedError'
+  }
+}
+
+export function createSchemaEnforcementFailedMessage(): AssistantMessage {
+  return createAssistantAPIErrorMessage({
+    content: `${API_ERROR_MESSAGE_PREFIX}: The model response did not match the required output schema. The partial response and its tool calls were discarded; retry the request.`,
+    apiError: SCHEMA_ENFORCEMENT_FAILED,
+    error: 'invalid_request',
+  })
+}
 
 export function startsWithApiErrorPrefix(text: string): boolean {
   return (
@@ -287,7 +305,7 @@ export function getRequestTooLargeErrorMessage(
     : `${head} Accumulated images and attachments in the conversation pushed the request over the limit. Run /compact, or double press esc to go back and remove attachments.`
 }
 /**
- * Fable / Mythos are Covered Models: they require 30-day data retention and are
+ * Fable / Mythos and Opus 5.6 require 30-day data retention and are
  * unavailable under zero data retention unless Anthropic expressly authorized
  * it. A ZDR org gets a 400 on *every* request to them, which reads like a
  * malformed payload unless you know to look at the org's retention setting.
@@ -1159,6 +1177,10 @@ function get3PModelFallbackSuggestion(model: string): string | undefined {
   if (m.includes('haiku-5-5') || m.includes('haiku_5_5')) {
     return getModelStrings().haiku45
   }
+  // If the failing model looks like a Sonnet 5.6 variant, suggest Sonnet 5.5.
+  if (m.includes('sonnet-5-6') || m.includes('sonnet_5_6')) {
+    return getModelStrings().sonnet55
+  }
   // If the failing model looks like a Sonnet 5.5 variant, suggest Sonnet 5
   // (upstream's fallback_3p). Must precede the Sonnet 5 check, a prefix of it.
   if (m.includes('sonnet-5-5') || m.includes('sonnet_5_5')) {
@@ -1167,6 +1189,10 @@ function get3PModelFallbackSuggestion(model: string): string | undefined {
   // If the failing model looks like a Sonnet 5 variant, suggest Sonnet 4.6
   if (m.includes('sonnet-5') || m.includes('sonnet_5')) {
     return getModelStrings().sonnet46
+  }
+  // If the failing model looks like an Opus 5.6 variant, suggest Opus 5.5.
+  if (m.includes('opus-5-6') || m.includes('opus_5_6')) {
+    return getModelStrings().opus55
   }
   // If the failing model looks like an Opus 5.5 variant, suggest Opus 5
   // (upstream's fallback_3p). Must precede the Opus 5 check, a prefix of it.
@@ -1447,6 +1473,14 @@ export function categorizeRetryableAPIError(
  * change the `bio` case.
  */
 function getRefusalFallbackModel(model: string): string {
+  if (getCanonicalName(model) === 'claude-opus-5-6') {
+    return getModelStrings().opus55
+  }
+  // Sonnet 5.6's permitted fallback targets are Sonnet 5.5 and Sonnet 5; name
+  // 5.5 because Sonnet 5 does not accept mid-conversation system messages.
+  if (getCanonicalName(model) === 'claude-sonnet-5-6') {
+    return getModelStrings().sonnet55
+  }
   // Sonnet 5.5's own fallback map (cyber and frontier_llm both go to
   // claude-sonnet-5) stays inside the Sonnet family rather than jumping to Opus.
   if (getCanonicalName(model) === 'claude-sonnet-5-5') {
@@ -1471,6 +1505,8 @@ function hasArmedRefusalFallback(model: string): boolean {
     canonical.startsWith('claude-fable-') ||
     canonical === 'claude-opus-5' ||
     canonical === 'claude-opus-5-5' ||
+    canonical === 'claude-opus-5-6' ||
+    canonical === 'claude-sonnet-5-6' ||
     canonical === 'claude-sonnet-5-5'
   )
 }

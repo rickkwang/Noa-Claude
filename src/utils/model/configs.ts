@@ -160,6 +160,25 @@ export const CLAUDE_SONNET_5_5_CONFIG = {
   foundry: 'claude-sonnet-5-5',
 } as const satisfies ModelConfig
 
+// Sonnet 5.6 — successor to Sonnet 5.5 at the same price ($2/$10, $0.10 cache
+// reads). Request surface follows the 5.6 line:
+//   1. thinking can't be turned off — disabled, between_tools and budget_tokens
+//      all return a 400; omit the param (always adaptive).
+//   2. forced tool_choice {type:'any'|'tool'} returns a 400.
+//   3. preserved thinking: blocks are bound to the model, the account and the
+//      conversation prefix; the history-editing check applies on every account.
+//   4. schema_enforcement_failed can terminate structured output without a match.
+//   5. default effort is `medium` (was `high` on Sonnet 5.5).
+// No fast mode. 1M context; 128K max output (also the default). Note
+// 'claude-sonnet-5' is a prefix of 'claude-sonnet-5-6' — every substring check
+// for Sonnet 5 must rule 5.6 out first (or deliberately include it).
+export const CLAUDE_SONNET_5_6_CONFIG = {
+  firstParty: 'claude-sonnet-5-6',
+  bedrock: 'us.anthropic.claude-sonnet-5-6',
+  vertex: 'claude-sonnet-5-6',
+  foundry: 'claude-sonnet-5-6',
+} as const satisfies ModelConfig
+
 // Fable 5 — most powerful tier, above Opus. Same request surface as Opus 4.8
 // (adaptive thinking only; sampling params + budget_tokens removed) with one
 // extra quirk: an explicit thinking:{type:'disabled'} returns 400 — omit the
@@ -225,6 +244,20 @@ export const CLAUDE_OPUS_5_5_CONFIG = {
   foundry: 'claude-opus-5-5',
 } as const satisfies ModelConfig
 
+// Opus 5.6 — successor to Opus 5.5 at the same price and context limits.
+// Thinking stays mandatory and forced tool_choice stays rejected. New gates:
+// schema_enforcement_failed can terminate structured output without a match;
+// thinking prefixes are enforced for every account and bound to their account;
+// fast mode, 300K batch output and computer_20251124 are not accepted.
+// Requires 30-day data retention. On Foundry it needs Anthropic-hosted
+// deployment, so the Foundry alias default intentionally remains on Opus 5.5.
+export const CLAUDE_OPUS_5_6_CONFIG = {
+  firstParty: 'claude-opus-5-6',
+  bedrock: 'us.anthropic.claude-opus-5-6',
+  vertex: 'claude-opus-5-6',
+  foundry: 'claude-opus-5-6',
+} as const satisfies ModelConfig
+
 // @[MODEL LAUNCH]: Register the new config here.
 export const ALL_MODEL_CONFIGS = {
   haiku35: CLAUDE_3_5_HAIKU_CONFIG,
@@ -237,6 +270,7 @@ export const ALL_MODEL_CONFIGS = {
   sonnet46: CLAUDE_SONNET_4_6_CONFIG,
   sonnet5: CLAUDE_SONNET_5_CONFIG,
   sonnet55: CLAUDE_SONNET_5_5_CONFIG,
+  sonnet56: CLAUDE_SONNET_5_6_CONFIG,
   opus40: CLAUDE_OPUS_4_CONFIG,
   opus41: CLAUDE_OPUS_4_1_CONFIG,
   opus45: CLAUDE_OPUS_4_5_CONFIG,
@@ -245,6 +279,7 @@ export const ALL_MODEL_CONFIGS = {
   opus48: CLAUDE_OPUS_4_8_CONFIG,
   opus5: CLAUDE_OPUS_5_CONFIG,
   opus55: CLAUDE_OPUS_5_5_CONFIG,
+  opus56: CLAUDE_OPUS_5_6_CONFIG,
   fable5: CLAUDE_FABLE_5_CONFIG,
   fable51: CLAUDE_FABLE_5_1_CONFIG,
   fable52: CLAUDE_FABLE_5_2_CONFIG,

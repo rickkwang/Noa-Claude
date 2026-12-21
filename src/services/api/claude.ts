@@ -218,6 +218,7 @@ import {
   API_ERROR_MESSAGE_PREFIX,
   CUSTOM_OFF_SWITCH_MESSAGE,
   EMPTY_RESPONSE_MESSAGE,
+  createSchemaEnforcementFailedMessage,
   getAssistantMessageFromError,
   getErrorMessageIfRefusal,
 } from './errors.js'
@@ -433,6 +434,18 @@ export function getExtraBodyParams(
         { level: 'error' },
       )
     }
+  }
+
+  // API version 2026-10-21 rejects sampling fields even at their defaults.
+  // Vertex and Foundry requests carry that version too. Bedrock stays on its
+  // older one for pre-4.7 models, the OpenAI shim owns a different contract, and
+  // a custom ANTHROPIC_BASE_URL may serve models that take these fields, so what
+  // the user set there is sent as is.
+  const provider = getAPIProvider()
+  if (provider === 'vertex' || provider === 'foundry' || isDirectFirstParty()) {
+    delete result.temperature
+    delete result.top_p
+    delete result.top_k
   }
 
   // Handle beta headers if provided
@@ -2207,6 +2220,10 @@ async function* queryModelAttempt(
               yield refusalMessage
             }
 
+            if (stopReason === 'schema_enforcement_failed') {
+              yield createSchemaEnforcementFailedMessage()
+            }
+
             if (stopReason === 'max_tokens') {
               yield createAssistantAPIErrorMessage({
                 content: `${API_ERROR_MESSAGE_PREFIX}: Noa Claude's response exceeded the ${
@@ -2231,7 +2248,13 @@ async function* queryModelAttempt(
           }
           case 'message_stop':
             sawMessageStop = true
-            if (!signal.aborted && partialMessage?.id && stopReason) {
+            if (
+              !signal.aborted &&
+              partialMessage?.id &&
+              stopReason &&
+              stopReason !== 'refusal' &&
+              stopReason !== 'schema_enforcement_failed'
+            ) {
               messageThreadRequest.complete(
                 partialMessage.id,
                 normalizeMessagesForAPI(newMessages, filteredTools).map(message => message.message),
@@ -2243,7 +2266,10 @@ async function* queryModelAttempt(
         yield {
           type: 'stream_event',
           event: part,
-          ...(part.type === 'message_delta' && { finalizedAssistant: newMessages.at(-1) }),
+          ...(part.type === 'message_delta' &&
+            stopReason !== 'schema_enforcement_failed' && {
+              finalizedAssistant: newMessages.at(-1),
+            }),
           // The level this reply runs at: under per-message effort the
           // top-level value stays at the conversation's base level.
           ...(part.type === 'message_start' ? { ttftMs, sentEffort: sentPerTurnEffort ?? sentEffort } : undefined),
@@ -2503,7 +2529,10 @@ async function* queryModelAttempt(
           advisorModel,
         }),
       }
-      if (
+      fallbackMessage = m
+      if (result.stop_reason === 'schema_enforcement_failed') {
+        yield createSchemaEnforcementFailedMessage()
+      } else if (
         hasAssistantOutputContent(
           m.message.content as Array<BetaContentBlock | ConnectorTextBlock>,
         )
@@ -2596,7 +2625,10 @@ async function* queryModelAttempt(
         ...(sentPerTurnEffort !== undefined && { perTurnEffort: sentPerTurnEffort }),
           ...(advisorModel && { advisorModel }),
         }
-        if (
+        if (result.stop_reason === 'schema_enforcement_failed') {
+          fallbackMessage = m
+          yield createSchemaEnforcementFailedMessage()
+        } else if (
           hasAssistantOutputContent(
             m.message.content as Array<BetaContentBlock | ConnectorTextBlock>,
           )

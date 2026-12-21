@@ -19,7 +19,7 @@ process.env.NOA_CLAUDE_PROVIDER_REJECTS_DISABLED_THINKING_MODELS = 'kimi/k3.1-pr
 ;(globalThis as any).MACRO = { VERSION: '1.17.0', DISPLAY_VERSION: '1.17.0', BUILD_TIME: '' }
 process.chdir(artifacts)
 
-const inputs = ['claude-opus-5-5', 'claude-fable-5-1', 'claude-sonnet-5-5', 'claude-opus-5', 'kimi/k3.1-pro'].map(model => ({ model, thinkingConfig: { type: 'disabled' as const } }))
+const inputs = ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-opus-5', 'kimi/k3.1-pro'].map(model => ({ model, thinkingConfig: { type: 'disabled' as const } }))
 const requests: any[] = []
 const observed: any[] = []
 let exit = 1
@@ -142,7 +142,7 @@ try {
   writeFileSync(join(artifacts, 'fixture.txt'), 'THINKING_RECOVERY_READ_OK\n')
   let history: any[] = [createUserMessage({ content: 'Read the local fixture and respond DONE.' })]
   const state: any = { tasks: {}, toolPermissionContext: getEmptyToolPermissionContext(), agentNameRegistry: new Map(), agentDefinitions: { activeAgents: [], allAgents: [], allowedAgentTypes: [] }, sessionHooks: new Map(), mcp: { tools: [], clients: [] } }
-  const context: any = { options: { commands: [], debug: false, mainLoopModel: 'claude-opus-5-5', tools: [FileReadTool], verbose: false, thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: state.agentDefinitions }, abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: (f: any) => Object.assign(state, f(state)), setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {}, messages: history }
+  const context: any = { options: { commands: [], debug: false, mainLoopModel: 'claude-opus-5-6', tools: [FileReadTool], verbose: false, thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: state.agentDefinitions }, abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: (f: any) => Object.assign(state, f(state)), setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {}, messages: history }
   const turn = async () => {
     context.messages = history
     const deps = { uuid: () => crypto.randomUUID(), microcompact: async (messages: any[]) => ({ messages }), autocompact: async () => ({ wasCompacted: false }), stopHooks: async function* () { return { blockingErrors: [], preventContinuation: false } } }

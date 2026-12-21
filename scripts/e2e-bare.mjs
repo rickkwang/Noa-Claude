@@ -24,7 +24,7 @@ const TOOL_DESCRIPTIONS = { Bash: 'execute shell commands', Edit: 'modify file c
 // lands the request here, so the CLI takes its first-party branch.
 // route 'custom': the base URL is this server, the untrusted-identity branch.
 const scenarios = {
-  'shape-direct': { model: 'claude-opus-5-5', route: 'direct' },
+  'shape-direct': { model: 'claude-opus-5-6', route: 'direct' },
   'shape-direct-older-model': { model: 'claude-sonnet-4-6', route: 'direct' },
   'shape-custom-url': { model: 'claude-opus-5-5', route: 'custom' },
   'add-dir': { model: 'claude-opus-5-5', route: 'direct', extra: dir => ['--add-dir', join(dir, 'extra')] },

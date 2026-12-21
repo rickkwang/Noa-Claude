@@ -156,8 +156,8 @@ describe('native-1M model-setting normalization', () => {
 
   test('normalizes opus[1m] away now that Opus is natively 1M', () => {
     const resolved = parseUserSpecifiedModel('opus[1m]')
-    expect(resolved).toBe('claude-opus-5-5')
-    expect(renderModelName(resolved)).toBe('Opus 5.5')
+    expect(resolved).toBe('claude-opus-5-6')
+    expect(renderModelName(resolved)).toBe('Opus 5.6')
   })
 
   test('keeps the [1m] suffix on opt-in models like Sonnet 4.6', () => {
@@ -168,7 +168,7 @@ describe('native-1M model-setting normalization', () => {
 
   test('resolves an alias with [1m] when 1M context is disabled', () => {
     process.env.CLAUDE_CODE_DISABLE_1M_CONTEXT = '1'
-    expect(parseUserSpecifiedModel('opus[1m]')).toBe('claude-opus-5-5')
+    expect(parseUserSpecifiedModel('opus[1m]')).toBe('claude-opus-5-6')
     expect(parseUserSpecifiedModel('sonnet[1m]')).not.toContain('[1m]')
   })
 
@@ -192,7 +192,7 @@ describe('"More models" grouping', () => {
     ({ value: '__MORE__', label: 'More', description: '', marker: expanded ? 'v' : '>' }) as unknown as ModelOption
   const rows = (): ModelOption[] =>
     [
-      row('opus', 'Opus 5.5', ''),
+      row('opus', 'Opus 5.6', ''),
       row('sonnet', 'Sonnet 5.5', ''),
       { ...row('claude-opus-5', 'Opus 5', ''), overflow: true },
       { ...row('claude-opus-4-8', 'Opus 4.8', ''), overflow: true },

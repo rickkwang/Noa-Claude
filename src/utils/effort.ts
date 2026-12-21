@@ -302,8 +302,8 @@ export function getInitialEffortSetting(
   model?: string,
 ): EffortLevel | undefined {
   // A top-level effortLevel in user settings is the legacy key from before
-  // per-model levels; it does not apply to Opus 5.5 and later.
-  const ignoreUserTopLevel = model !== undefined && isOpusFiveFiveOrLater(model)
+  // per-model levels; it does not apply to the models that start at medium.
+  const ignoreUserTopLevel = model !== undefined && ignoresLegacyEffortLevel(model)
   if (model !== undefined) {
     const key = getEffortModelKey(model)
     for (const source of [...getEnabledSettingSources()].reverse()) {
@@ -354,12 +354,16 @@ export function getMaxEffortCap(model: string): EffortLevel | undefined {
   return cap
 }
 
-function isOpusFiveFiveOrLater(model: string): boolean {
-  const match = getCanonicalName(model).match(/claude-opus-(\d+)(?:-(\d+))?/)
+/** Opus / Sonnet / Haiku 5.5 and later, Fable / Mythos 5.2 and later. */
+function ignoresLegacyEffortLevel(model: string): boolean {
+  const match = getCanonicalName(model).match(
+    /claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d+))?/,
+  )
   if (!match) return false
-  const major = Number(match[1])
-  const minor = Number(match[2] ?? 0)
-  return major > 5 || (major === 5 && minor >= 5)
+  const major = Number(match[2])
+  const minor = Number(match[3] ?? 0)
+  const since = match[1] === 'fable' || match[1] === 'mythos' ? 2 : 5
+  return major > 5 || (major === 5 && minor >= since)
 }
 
 export function getEffortModelKey(model: string): string {
@@ -426,7 +430,9 @@ export function getApiDefaultEffortForModel(model: string): EffortLevel {
   if (gptDefault !== undefined) return gptDefault
   const canonical = getCanonicalName(model)
   return canonical.includes('claude-opus-5-5') ||
+    canonical.includes('claude-opus-5-6') ||
     canonical.includes('claude-sonnet-5-5') ||
+    canonical.includes('claude-sonnet-5-6') ||
     canonical.includes('claude-haiku-5-5')
     ? 'medium'
     : 'high'
@@ -519,7 +525,7 @@ const OPUS_DEFAULT_EFFORT_CONFIG_DEFAULT: OpusDefaultEffortConfig = {
   enabled: true,
   dialogTitle: 'Choose the default effort for Opus',
   dialogDescription:
-    'Effort determines how long Noa Claude thinks for when completing your task. Opus 5.5 defaults to medium effort; earlier Opus models default to high or xhigh. You can raise it (high, xhigh, max) when you want stronger reasoning or lower it when you want faster responses or lower usage.',
+    'Effort determines how long Noa Claude thinks for when completing your task. Opus 5.6 defaults to medium effort; earlier Opus models default to high or xhigh. You can raise it (high, xhigh, max) when you want stronger reasoning or lower it when you want faster responses or lower usage.',
 }
 
 export function getOpusDefaultEffortConfig(): OpusDefaultEffortConfig {
@@ -562,7 +568,9 @@ export function getDefaultEffortForModel(
   }
   if (
     (modelKey.includes('claude-opus-5-5') ||
+      modelKey.includes('claude-opus-5-6') ||
       modelKey.includes('claude-sonnet-5-5') ||
+      modelKey.includes('claude-sonnet-5-6') ||
       modelKey.includes('claude-fable-5-2') ||
       modelKey.includes('claude-mythos-5-2') ||
       modelKey.includes('claude-haiku-5-5')) &&

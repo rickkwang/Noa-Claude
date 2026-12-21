@@ -1,6 +1,6 @@
 # System prompt length
 
-Newer Claude models, including Opus 5/5.5, Sonnet 5.5, Haiku 5.5, Fable 5/5.1/5.2, Mythos 5/5.1/5.2, and later models declared with the same capability, are trained on most of what a long system prompt spells out. They get a compact prompt head and short tool descriptions. The replaced static head is roughly 90% shorter; total request savings vary with session-specific guidance and the active tool set. Older models keep the long version, which they still need. First-party model selection is automatic.
+Newer Claude models, including Opus 5/5.5/5.6, Sonnet 5.5/5.6, Haiku 5.5, Fable 5/5.1/5.2, Mythos 5/5.1/5.2, and later models declared with the same capability, are trained on most of what a long system prompt spells out. They get a compact prompt head and short tool descriptions. The replaced static head is roughly 90% shorter; total request savings vary with session-specific guidance and the active tool set. Older models keep the long version, which they still need. First-party model selection is automatic.
 
 **Third-party deployments need an explicit capability.** The model id alone is not trusted there. On customer-run Bedrock, Vertex or Foundry — and on Anthropic-compatible third-party endpoints — a configured id can be an inference profile, a custom ARN, a cross-region alias, or a proxy serving something else entirely, so those deployments keep the long prompt by default even when the id looks like a current Claude model.
 

@@ -19,7 +19,12 @@ import {
   modelSupports1M,
 } from '../context.js'
 import { isEnvTruthy } from '../envUtils.js'
-import { getModelStrings, resolveOverriddenModel } from './modelStrings.js'
+import { getBedrockPreferredRegionPrefix } from './bedrock.js'
+import {
+  getDiscoveredBedrockProfiles,
+  getModelStrings,
+  resolveOverriddenModel,
+} from './modelStrings.js'
 import { formatModelPricing, getOpusCostTierForModel } from '../modelCost.js'
 import {
   getSettings_DEPRECATED,
@@ -52,7 +57,8 @@ export function isNonCustomOpusModel(model: ModelName): boolean {
     model === getModelStrings().opus47 ||
     model === getModelStrings().opus48 ||
     model === getModelStrings().opus5 ||
-    model === getModelStrings().opus55
+    model === getModelStrings().opus55 ||
+    model === getModelStrings().opus56
   )
 }
 
@@ -144,10 +150,12 @@ export function getBestModel(): ModelName {
  * its `per_provider` entry when the current provider has one, and to `default`
  * otherwise — the same lookup upstream performs.
  *
- * Cloud rows trail the first-party default where upstream's catalog does:
- * Bedrock's sonnet stays on 4.5, and every cloud haiku on 4.5. Vertex and
- * Foundry sonnet, and Foundry opus, follow the 5.5 default. A tier the account
- * cannot reach falls back at startup (`thirdPartyDefaultFallback.ts`).
+ * Opus and Sonnet 5.6 are the first-party and cloud defaults, except Foundry
+ * opus, which stays on 5.5 because Opus 5.6 needs an Anthropic-hosted
+ * deployment there, and Bedrock regions without a 5.6 profile
+ * (BEDROCK_REGIONAL_DEFAULTS). Every cloud haiku stays on 4.5. A tier the
+ * account cannot reach falls back at interactive startup
+ * (`thirdPartyDefaultFallback.ts`).
  *
  * Providers absent from a row take `default`, which is upstream's behaviour for
  * any provider key it does not list — `fable` has no cloud-provider entry at
@@ -165,15 +173,17 @@ export function getBestModel(): ModelName {
  */
 const ALIAS_DEFAULTS = {
   opus: {
-    default: 'opus55',
-    perProvider: { bedrock: 'opus55', vertex: 'opus55', foundry: 'opus55' },
+    default: 'opus56',
+    // Opus 5.6 on Foundry requires Anthropic-hosted deployment. Keep the
+    // default compatible with Azure-hosted deployments as well.
+    perProvider: { bedrock: 'opus56', vertex: 'opus56', foundry: 'opus55' },
   },
   sonnet: {
-    default: 'sonnet55',
+    default: 'sonnet56',
     perProvider: {
-      bedrock: 'sonnet45',
-      vertex: 'sonnet55',
-      foundry: 'sonnet55',
+      bedrock: 'sonnet56',
+      vertex: 'sonnet56',
+      foundry: 'sonnet56',
     },
   },
   haiku: {
@@ -198,11 +208,42 @@ const ALIAS_FALLBACK_IDS: Record<ModelKey, string> = Object.fromEntries(
   ]),
 ) as Record<ModelKey, string>
 
+/**
+ * Bedrock defaults outside the `us` and `global` profile groups, which have no
+ * 5.6 profile yet. Applied in every mode, because `--print` runs no startup
+ * access check.
+ */
+const BEDROCK_REGIONAL_DEFAULTS: Partial<
+  Record<keyof typeof ALIAS_DEFAULTS, ModelKey>
+> = { opus: 'opus55', sonnet: 'sonnet45' }
+
+/** The older Bedrock default for this region, unless 5.6 is known to be there. */
+function getBedrockRegionalDefault(
+  family: keyof typeof ALIAS_DEFAULTS,
+  current: ModelKey,
+): ModelKey | undefined {
+  const older = BEDROCK_REGIONAL_DEFAULTS[family]
+  if (!older) return undefined
+  const prefix = getBedrockPreferredRegionPrefix()
+  if (prefix === 'us' || prefix === 'global') return undefined
+  const id = ALL_MODEL_CONFIGS[current].firstParty
+  if (getSettings_DEPRECATED()?.modelOverrides?.[id]) return undefined
+  const listed = getDiscoveredBedrockProfiles()?.some(
+    p => p.startsWith(`${prefix}.`) && p.includes(id),
+  )
+  return listed ? undefined : older
+}
+
 /** The catalog key an unpinned alias resolves to on the current provider. */
 export function getAliasDefaultKey(
   family: keyof typeof ALIAS_DEFAULTS,
 ): ModelKey {
   const entry = ALIAS_DEFAULTS[family]
+  if (getAPIProvider() === 'bedrock') {
+    const current = (entry.perProvider as { bedrock?: ModelKey }).bedrock
+    const older = current && getBedrockRegionalDefault(family, current)
+    if (older) return older
+  }
   return (
     (entry.perProvider as Partial<Record<APIProvider, ModelKey>>)[
       getAPIProvider()
@@ -410,7 +451,10 @@ export function firstPartyNameToCanonical(name: ModelName | undefined): ModelSho
   name = name.toLowerCase()
   // Special cases for Claude 4+ models to differentiate versions
   // Order matters: check more specific versions first (4-5 before 4)
-  // Order matters: 'claude-opus-5' is a prefix of 'claude-opus-5-5'.
+  // Order matters: 'claude-opus-5' is a prefix of 'claude-opus-5-5' and '-5-6'.
+  if (name.includes('claude-opus-5-6')) {
+    return 'claude-opus-5-6'
+  }
   if (name.includes('claude-opus-5-5')) {
     return 'claude-opus-5-5'
   }
@@ -454,7 +498,10 @@ export function firstPartyNameToCanonical(name: ModelName | undefined): ModelSho
   if (name.includes('claude-mythos-5')) {
     return 'claude-mythos-5'
   }
-  // Order matters: 'claude-sonnet-5' is a prefix of 'claude-sonnet-5-5'.
+  // Order matters: 'claude-sonnet-5' is a prefix of 'claude-sonnet-5-5' and '-5-6'.
+  if (name.includes('claude-sonnet-5-6')) {
+    return 'claude-sonnet-5-6'
+  }
   if (name.includes('claude-sonnet-5-5')) {
     return 'claude-sonnet-5-5'
   }
@@ -630,7 +677,7 @@ export function renderModelSetting(setting: ModelName | ModelAlias): string {
  * The "(1M context)" marker only exists for opt-in models — those carrying
  * upstream's `supports_1m_suffix` without being natively 1M (Sonnet/Opus 4.6
  * and older). Suffix-inert ids are normalized first, so a legacy
- * `claude-sonnet-5-5[1m]` renders as plain "Sonnet 5.5".
+ * `claude-sonnet-5-6[1m]` renders as plain "Sonnet 5.6".
  */
 export function getPublicModelDisplayName(model: ModelName): string | null {
   switch (stripIneffective1mSuffix(model)) {
@@ -640,6 +687,8 @@ export function getPublicModelDisplayName(model: ModelName): string | null {
       return 'Fable 5.1'
     case getModelStrings().fable5:
       return 'Fable 5'
+    case getModelStrings().opus56:
+      return 'Opus 5.6'
     case getModelStrings().opus55:
       return 'Opus 5.5'
     case getModelStrings().opus5:
@@ -664,6 +713,8 @@ export function getPublicModelDisplayName(model: ModelName): string | null {
       return 'Opus 4'
     case getModelStrings().opus40 + '[1m]':
       return 'Opus 4 (1M context)'
+    case getModelStrings().sonnet56:
+      return 'Sonnet 5.6'
     case getModelStrings().sonnet55:
       return 'Sonnet 5.5'
     case getModelStrings().sonnet5:
@@ -738,7 +789,7 @@ export function parseUserSpecifiedModel(
 ): ModelName {
   // Every resolution path funnels through here, so this is the single point
   // where an inert `[1m]` is normalized away (upstream's `vz` inside `Bt`):
-  // `sonnet[1m]` resolves to bare `claude-sonnet-5-5`, while an opt-in target
+  // `sonnet[1m]` resolves to bare `claude-sonnet-5-6`, while an opt-in target
   // like `claude-sonnet-4-6[1m]` keeps its suffix.
   return stripIneffective1mSuffix(parseUserSpecifiedModelInner(modelInput))
 }
@@ -886,6 +937,9 @@ export function getMarketingNameForModel(modelId: string | undefined): string | 
   if (canonical.includes('claude-fable-5')) {
     return 'Fable 5'
   }
+  if (canonical.includes('claude-opus-5-6')) {
+    return 'Opus 5.6'
+  }
   if (canonical.includes('claude-opus-5-5')) {
     return 'Opus 5.5'
   }
@@ -909,6 +963,9 @@ export function getMarketingNameForModel(modelId: string | undefined): string | 
   }
   if (canonical.includes('claude-opus-4')) {
     return 'Opus 4'
+  }
+  if (canonical.includes('claude-sonnet-5-6')) {
+    return 'Sonnet 5.6'
   }
   if (canonical.includes('claude-sonnet-5-5')) {
     return 'Sonnet 5.5'

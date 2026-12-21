@@ -38,6 +38,18 @@
  * or newer is required`). Their request surface is Fable 5.1's, plus the
  * preserved-thinking prefix binding Noa already enforces.
  *
+ * Raised to 2.1.354 for Opus 5.6 (and Sonnet 5.6), the current defaults. The
+ * upstream 2.1.354 binary is the build whose catalog and behavior Noa ports
+ * here: its catalog declares `claude-opus-5-6` / `claude-sonnet-5-6` with
+ * `lean_prompt`, an October 2026 Opus 5.6 knowledge cutoff, and the
+ * `opus_5_6_prompt_bundle`. Noa also implements account-bound thinking blocks
+ * and the history-editing check, thinking text that arrives only at block end,
+ * and the `schema_enforcement_failed` stop reason. The last one is Noa's own
+ * handling of the documented API contract (discard, resend once): the 2.1.354
+ * binary has no reader for it. Noa does not send the Opus 5.6-only
+ * request features it has no reader for (300K batch output, computer use
+ * `computer_20251124`, fast mode on Opus 5.6).
+ *
  * It is deliberately *not* set above the version whose catalog was ported: a
  * higher claim would invite response shapes this fork has no reader for, which
  * is the failure mode the gate exists to prevent.
@@ -45,7 +57,7 @@
  * `NOA_CLAUDE_API_CLIENT_VERSION` overrides it without a rebuild — for testing
  * a gate, or pinning lower if a future release ships a shape Noa mishandles.
  */
-export const CLAUDE_CODE_COMPAT_VERSION = '2.1.290'
+export const CLAUDE_CODE_COMPAT_VERSION = '2.1.354'
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/
 

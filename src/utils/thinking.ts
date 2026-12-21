@@ -266,6 +266,8 @@ export function modelThinkingCannotBeDisabled(model: string): boolean {
     canonical.includes('fable-5') ||
     canonical.includes('mythos') ||
     canonical.includes('claude-opus-5-5') ||
+    canonical.includes('claude-opus-5-6') ||
+    canonical.includes('claude-sonnet-5-6') ||
     canonical.includes('claude-sonnet-5-5')
   )
 }

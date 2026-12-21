@@ -99,11 +99,16 @@ export async function computeMainSessionEnvInfo(
   ].join(`\n`)
 }
 
-function getKnowledgeCutoff(modelId: string): string | null {
+export function getKnowledgeCutoff(modelId: string): string | null {
   const canonical = getCanonicalName(modelId)
   // Values from upstream's baked model catalog (`knowledge_cutoff`).
   // Order matters: each `.1`/`-5` release is a prefix match of its successor.
   if (
+    canonical.includes('claude-opus-5-6') ||
+    canonical.includes('claude-sonnet-5-6')
+  ) {
+    return 'October 2026'
+  } else if (
     canonical.includes('claude-opus-5-5') ||
     canonical.includes('claude-sonnet-5-5') ||
     canonical.includes('claude-haiku-5-5') ||

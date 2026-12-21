@@ -219,6 +219,7 @@ import { getLocalISODate } from '../constants/common.js'
 import {
   hasFable51PromptBundle,
   hasOpus55PromptBundle,
+  hasOpus56PromptBundle,
   shouldUseCompactSystemPrompt,
 } from '../constants/systemPromptCompact.js'
 import { getPDFPageCount } from './pdf.js'
@@ -1683,14 +1684,19 @@ function getLatestAutoModeAttachment(messages: Message[]) {
 }
 
 // Upstream forces the Bash-first steer only for models whose manifest declares
-// `opus_5_5_prompt_bundle` or `fable_5_1_prompt_bundle`; its Opus 5 cohort is a
-// GrowthBook rollout that defaults off. Every other model, including untrusted
-// third-party identities, gets no steer unless the env override asks for it.
+// `opus_5_5_prompt_bundle`, `opus_5_6_prompt_bundle` or
+// `fable_5_1_prompt_bundle`; its Opus 5 cohort is a GrowthBook rollout that
+// defaults off. Every other model, including untrusted third-party identities,
+// gets no steer unless the env override asks for it.
 function isBashFirstEnabled(model: string | undefined): boolean {
   const override =
     process.env.NOA_CLAUDE_BASH_FIRST ?? process.env.CLAUDE_CODE_THRIFTY_SONIC
   if (override !== undefined) return isEnvTruthy(override)
-  return hasOpus55PromptBundle(model) || hasFable51PromptBundle(model)
+  return (
+    hasOpus55PromptBundle(model) ||
+    hasOpus56PromptBundle(model) ||
+    hasFable51PromptBundle(model)
+  )
 }
 
 function getBashFirstSteer(model: string | undefined): 'strict' | 'relaxed' {
@@ -1698,7 +1704,9 @@ function getBashFirstSteer(model: string | undefined): 'strict' | 'relaxed' {
     process.env.NOA_CLAUDE_BASH_FIRST_VARIANT ??
     process.env.CLAUDE_CODE_COZY_TEAPOT
   if (override === 'strict' || override === 'relaxed') return override
-  return hasOpus55PromptBundle(model) ? 'relaxed' : 'strict'
+  return hasOpus55PromptBundle(model) || hasOpus56PromptBundle(model)
+    ? 'relaxed'
+    : 'strict'
 }
 
 async function getAutoModeAttachments(

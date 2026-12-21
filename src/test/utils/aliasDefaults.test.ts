@@ -43,21 +43,19 @@ afterEach(() => {
  */
 describe('per-provider alias defaults match the upstream catalog', () => {
   test('first party gets the current generation of every family', () => {
-    expect(getDefaultOpusModel()).toBe('claude-opus-5-5')
-    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+    expect(getDefaultOpusModel()).toBe('claude-opus-5-6')
+    expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-6')
     expect(getDefaultFableModel()).toBe('claude-fable-5-2')
     expect(getDefaultHaikuModel()).toContain('claude-haiku-5-5')
   })
 
-  test('every cloud provider gets current Opus — not a trailing generation', () => {
-    for (const env of [
-      'CLAUDE_CODE_USE_BEDROCK',
-      'CLAUDE_CODE_USE_VERTEX',
-      'CLAUDE_CODE_USE_FOUNDRY',
-    ]) {
+  test('Bedrock and Vertex default to Opus 5.6; Foundry stays on 5.5 for Azure hosting', () => {
+    for (const env of ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX']) {
       useProvider(env)
-      expect(getDefaultOpusModel()).toContain('claude-opus-5-5')
+      expect(getDefaultOpusModel()).toContain('claude-opus-5-6')
     }
+    useProvider('CLAUDE_CODE_USE_FOUNDRY')
+    expect(getDefaultOpusModel()).toContain('claude-opus-5-5')
   })
 
   test('cloud providers keep Haiku on 4.5', () => {
@@ -71,12 +69,14 @@ describe('per-provider alias defaults match the upstream catalog', () => {
     }
   })
 
-  test('Bedrock keeps Sonnet on 4.5; Vertex and Foundry get Sonnet 5.5', () => {
-    useProvider('CLAUDE_CODE_USE_BEDROCK')
-    expect(getDefaultSonnetModel()).toContain('claude-sonnet-4-5')
-    for (const env of ['CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']) {
+  test('every cloud provider defaults to Sonnet 5.6', () => {
+    for (const env of [
+      'CLAUDE_CODE_USE_BEDROCK',
+      'CLAUDE_CODE_USE_VERTEX',
+      'CLAUDE_CODE_USE_FOUNDRY',
+    ]) {
       useProvider(env)
-      expect(getDefaultSonnetModel()).toBe('claude-sonnet-5-5')
+      expect(getDefaultSonnetModel()).toContain('claude-sonnet-5-6')
     }
   })
 

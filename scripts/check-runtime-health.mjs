@@ -1586,6 +1586,18 @@ function checkModelFallbackSuggestions() {
     // Re-import with 3P provider set — imports are cached, so we call the
     // function directly (it reads getAPIProvider() at call time, not import time).
     assert(
+      _get3PFallbackSuggestionForTesting('opus-5-6') === 'claude-opus-5-5',
+      'opus-5-6 should fallback to opus-5-5',
+    );
+    assert(
+      _get3PFallbackSuggestionForTesting('sonnet-5-6') === 'claude-sonnet-5-5',
+      'sonnet-5-6 should fallback to sonnet-5-5',
+    );
+    assert(
+      _get3PFallbackSuggestionForTesting('sonnet-5-5') === 'claude-sonnet-5',
+      'sonnet-5-5 should fallback to sonnet-5',
+    );
+    assert(
       _get3PFallbackSuggestionForTesting('opus-5-5') === 'claude-opus-5',
       'opus-5-5 should fallback to opus-5',
     );
@@ -1684,17 +1696,25 @@ function checkOpusUserPaths() {
   const opus46_1mDisplayName = getPublicModelDisplayName(getModelStrings().opus46 + '[1m]');
   assert(opus46_1mDisplayName === 'Opus 4.6 (1M context)', `opus46[1m] display name should be 'Opus 4.6 (1M context)', got: ${opus46_1mDisplayName}`);
 
-  // getPublicModelDisplayName for opus-5-5
+  // getPublicModelDisplayName for opus-5-6 and opus-5-5
+  const opus56DisplayName = getPublicModelDisplayName(getModelStrings().opus56);
+  assert(opus56DisplayName === 'Opus 5.6', `getPublicModelDisplayName(opus56) should return 'Opus 5.6', got: ${opus56DisplayName}`);
   const opus55DisplayName = getPublicModelDisplayName(getModelStrings().opus55);
   assert(opus55DisplayName === 'Opus 5.5', `getPublicModelDisplayName(opus55) should return 'Opus 5.5', got: ${opus55DisplayName}`);
 
   // getDefaultOpusModel — first-party path returns the current Opus default
   const defaultOpus = getDefaultOpusModel();
-  assert(defaultOpus === getModelStrings().opus55, `getDefaultOpusModel() should return opus55 for first-party, got: ${defaultOpus}`);
+  assert(defaultOpus === getModelStrings().opus56, `getDefaultOpusModel() should return opus56 for first-party, got: ${defaultOpus}`);
 
   // getBestModel is an alias for getDefaultOpusModel
   const bestModel = getBestModel();
-  assert(bestModel === getModelStrings().opus55, `getBestModel() should equal opus55 for first-party, got: ${bestModel}`);
+  assert(bestModel === getModelStrings().opus56, `getBestModel() should equal opus56 for first-party, got: ${bestModel}`);
+
+  assert(modelSupportsEffort('claude-opus-5-6') === true, 'claude-opus-5-6 should support effort');
+  assert(modelSupportsMaxEffort('claude-opus-5-6') === true, 'claude-opus-5-6 should support max effort');
+  assert(modelSupportsXhighEffort('claude-opus-5-6') === true, 'claude-opus-5-6 should support xhigh effort');
+  assert(getDefaultEffortForModel('claude-opus-5-6') === 'medium', 'claude-opus-5-6 should default to medium effort');
+  assert(modelSupportsAdaptiveThinking('claude-opus-5-6') === true, 'claude-opus-5-6 should support adaptive thinking');
 
   // Opus 5 carries the full effort ladder (low..max, including xhigh).
   assert(modelSupportsEffort('claude-opus-5') === true, 'claude-opus-5 should support effort');

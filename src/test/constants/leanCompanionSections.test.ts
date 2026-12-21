@@ -182,6 +182,15 @@ describe('sections that ship alongside the compact head', () => {
     )
   })
 
+  test('Opus 5.6 gets the short action-caution section and no research note', () => {
+    const model = 'claude-opus-5-6'
+    const names = sectionNames(model)
+    expect(names.indexOf('action_caution:L:short')).toBe(
+      names.indexOf('pronouns') + 1,
+    )
+    expect(resolve(model, 'llm_rnd_capabilities')).toBeNull()
+  })
+
   test('delivering-work and corrections ship only with the compact head', () => {
     expect(resolve(LEAN_MODEL, 'delivering_work:L')).toBe(
       DELIVERING_WORK_SECTION,

@@ -15,6 +15,7 @@ import {
 import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
 import { getAPIMetadata } from '../services/api/claude.js'
 import { getAnthropicClient } from '../services/api/client.js'
+import { SchemaEnforcementFailedError } from '../services/api/errors.js'
 import { getModelBetas, modelSupportsStructuredOutputs } from './betas.js'
 import { getApiClientVersion } from '../constants/apiClientVersion.js'
 import { computeFingerprint } from './fingerprint.js'
@@ -212,23 +213,34 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
 
   const normalizedModel = normalizeModelStringForAPI(model)
   const start = Date.now()
-  // biome-ignore lint/plugin: this IS the wrapper that handles OAuth attribution
-  const response = await client.beta.messages.create(
-    {
-      model: normalizedModel,
-      max_tokens,
-      system: systemBlocks,
-      messages,
-      ...(tools && { tools }),
-      ...(tool_choice && { tool_choice }),
-      ...(output_format && { output_config: { format: output_format } }),
-      ...(stop_sequences && { stop_sequences }),
-      ...(thinkingConfig && { thinking: thinkingConfig }),
-      ...(betas.length > 0 && { betas }),
-      metadata: getAPIMetadata(),
-    },
-    { signal, ...(timeoutMs !== undefined && { timeout: timeoutMs }) },
-  )
+  const request = {
+    model: normalizedModel,
+    max_tokens,
+    system: systemBlocks,
+    messages,
+    ...(tools && { tools }),
+    ...(tool_choice && { tool_choice }),
+    ...(output_format && { output_config: { format: output_format } }),
+    ...(stop_sequences && { stop_sequences }),
+    ...(thinkingConfig && { thinking: thinkingConfig }),
+    ...(betas.length > 0 && { betas }),
+    metadata: getAPIMetadata(),
+  }
+  // A schema failure is a discarding condition: resend the same request once
+  // before giving up.
+  let response
+  for (let attempt = 0; ; attempt++) {
+    // biome-ignore lint/plugin: this IS the wrapper that handles OAuth attribution
+    response = await client.beta.messages.create(request, {
+      signal,
+      ...(timeoutMs !== undefined && { timeout: timeoutMs }),
+    })
+    if (response.stop_reason !== 'schema_enforcement_failed') break
+    if (attempt >= 1) {
+      // Structured output is not safe to parse or act on after this stop reason.
+      throw new SchemaEnforcementFailedError()
+    }
+  }
 
   const requestId =
     (response as { _request_id?: string | null })._request_id ?? undefined

@@ -19,7 +19,10 @@ import {
 } from './services/compact/autoCompact.js'
 import { buildPostCompactMessages } from './services/compact/compact.js'
 import { CONTEXT_MANAGEMENT_BETA_HEADER } from './constants/betas.js'
-import { getModelBetas } from './utils/betas.js'
+import {
+  getModelBetas,
+  requestCanEndWithSchemaFailure,
+} from './utils/betas.js'
 import { CLEARED_RESULTS_ANTI_REDO_NOTICE } from './services/compact/microCompact.js'
 import { RESTATE_SUMMARY_NUDGE } from './services/compact/prompt.js'
 import {
@@ -49,6 +52,7 @@ import {
   EMPTY_RESPONSE_MESSAGE,
   PROMPT_TOO_LONG_ERROR_MESSAGE,
   isPromptTooLongMessage,
+  SCHEMA_ENFORCEMENT_FAILED,
 } from './services/api/errors.js'
 import { logForDebugging } from './utils/debug.js'
 import {
@@ -577,6 +581,7 @@ async function* queryLoop(
     malformedToolUseRetryCount: 0,
     hasRetriedEmptyResponse: false,
     hasRetriedRefusal: false,
+    hasRetriedSchemaFailure: false,
     hasAttemptedReactiveCompact: false,
     stopHookBlockingCount: 0,
     turnCount: 1,
@@ -990,14 +995,7 @@ async function* queryLoop(
       )
 
     queryCheckpoint('query_setup_start')
-    const useStreamingToolExecution = config.gates.streamingToolExecution
-    let streamingToolExecutor = useStreamingToolExecution
-      ? new StreamingToolExecutor(
-          toolUseContext.options.tools,
-          canUseTool,
-          toolUseContext,
-        )
-      : null
+    let streamingToolExecutor: StreamingToolExecutor | null = null
     using executorCleanup = {
       [Symbol.dispose]() {
         streamingToolExecutor?.discard('iteration_cleanup')
@@ -1013,7 +1011,6 @@ async function* queryLoop(
       mainLoopModel: toolUseContext.options.mainLoopModel,
       exceeds200kTokens,
     })
-
     // An immediate /model mid-turn only writes AppState; adopt it here, at the
     // next API call, instead of when the task ends.
     const livePick = appState.mainLoopModelForSession ?? appState.mainLoopModel
@@ -1039,6 +1036,23 @@ async function* queryLoop(
         // Same model-bound signature strip the fallback path applies.
       }
     }
+
+    // A schema failure is only known at message_delta and voids the whole
+    // response, so requests that enforce a schema don't start tools early.
+    // Decided after the live /model switch above, on the model actually used.
+    if (
+      config.gates.streamingToolExecution &&
+      !requestCanEndWithSchemaFailure(currentModel)
+    ) {
+      streamingToolExecutor = new StreamingToolExecutor(
+        toolUseContext.options.tools,
+        canUseTool,
+        toolUseContext,
+      )
+    }
+    // Set when a schema failure arrives after a tool was already started:
+    // resending could run that tool twice, so the error is surfaced instead.
+    let schemaFailureAfterToolStart = false
 
     queryCheckpoint('query_setup_end')
 
@@ -1279,6 +1293,26 @@ async function* queryLoop(
                 }
               }
             }
+            if (
+              message.type === 'assistant' &&
+              message.apiError === SCHEMA_ENFORCEMENT_FAILED
+            ) {
+              // The schema failed after partial content may have streamed.
+              // Retract that response and never carry its calls into the next turn.
+              schemaFailureAfterToolStart =
+                streamingToolExecutor !== null && toolUseBlocks.length > 0
+              for (const msg of assistantMessages) {
+                yield { type: 'tombstone' as const, message: msg }
+              }
+              assistantMessages.length = 0
+              toolResults.length = 0
+              toolUseBlocks.length = 0
+              needsFollowUp = false
+              lastAssistantWithheld = false
+              streamingToolExecutor?.discard('streaming_fallback')
+              streamingToolExecutor = null
+            }
+
             // Withhold recoverable errors (prompt-too-long, max-output-tokens)
             // until we know whether recovery (reactive
             // compact / truncation retry) can succeed. Still pushed to
@@ -1296,6 +1330,16 @@ async function* queryLoop(
               withheld = true
             }
             if (refusalRetryEnabled && isRefusalMessage(message)) {
+              withheld = true
+            }
+            if (
+              message.type === 'assistant' &&
+              message.apiError === SCHEMA_ENFORCEMENT_FAILED &&
+              !schemaFailureAfterToolStart &&
+              !state.hasRetriedSchemaFailure
+            ) {
+              // Discarded automatically; the post-loop retry branch resends
+              // the request once. A second failure is surfaced normally.
               withheld = true
             }
             if (!withheld) {
@@ -1381,6 +1425,10 @@ async function* queryLoop(
           if (innerError instanceof FallbackTriggeredError && remainingFallbackModel) {
             // Fallback was triggered - switch model and retry
             currentModel = remainingFallbackModel
+            if (requestCanEndWithSchemaFailure(currentModel)) {
+              streamingToolExecutor?.discard('streaming_fallback')
+              streamingToolExecutor = null
+            }
             fallbackChain = fallbackChain.filter(m => m !== currentModel)
             remainingFallbackModel = fallbackChain[0]
             attemptWithFallback = true
@@ -1607,6 +1655,27 @@ async function* queryLoop(
         continue
       }
       yield refusal
+    }
+
+    // Schema-enforcement failure recovery: the streaming loop discarded the
+    // partial response and withheld the error. Resend the same request once,
+    // and surface the error only if the retry fails.
+    const schemaFailure = assistantMessages.at(-1)
+    if (
+      !needsFollowUp &&
+      !schemaFailureAfterToolStart &&
+      !state.hasRetriedSchemaFailure &&
+      schemaFailure?.type === 'assistant' &&
+      schemaFailure.apiError === SCHEMA_ENFORCEMENT_FAILED
+    ) {
+      state = nextState(state, {
+        messages: messagesForQuery,
+        toolUseContext,
+        autoCompactTracking: tracking,
+        hasRetriedSchemaFailure: true,
+        transition: { reason: 'schema_enforcement_failed_retry' },
+      })
+      continue
     }
 
     if (!needsFollowUp) {
