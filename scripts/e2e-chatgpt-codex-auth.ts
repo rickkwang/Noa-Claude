@@ -64,9 +64,9 @@ try {
   write(jwt(now + 30, 'expiring'))
   const refreshed = await auth.getChatGPTAccessToken()
   assert.equal(requests.length, 1)
-  assert.equal(requests[0].get('client_id'), 'client-from-file')
-  assert.equal(requests[0].get('grant_type'), 'refresh_token')
-  assert.equal(requests[0].get('refresh_token'), 'r1')
+  assert.equal(requests[0]!.get('client_id'), 'client-from-file')
+  assert.equal(requests[0]!.get('grant_type'), 'refresh_token')
+  assert.equal(requests[0]!.get('refresh_token'), 'r1')
   assert.equal(read().tokens.access_token, refreshed)
   assert.equal(read().tokens.refresh_token, 'r2')
   assert.equal(read().tokens.account_id, 'acct-1')
@@ -82,7 +82,7 @@ try {
   write(jwt(now + 30, 'expiring2'), 'r1')
   mode = 'fail-after-codex-won'
   const adopted = await auth.getChatGPTAccessToken()
-  assert.equal(JSON.parse(Buffer.from(adopted.split('.')[1], 'base64url').toString()).tag, 'codex-won')
+  assert.equal(JSON.parse(Buffer.from(adopted.split('.')[1]!, 'base64url').toString()).tag, 'codex-won')
   pass('lost race: adopts the token Codex wrote')
 
   // 5. Opted in but no auth.json (keyring storage): clear error, no silent fallback.
