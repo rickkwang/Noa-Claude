@@ -3432,22 +3432,15 @@ Goal: Gain a comprehensive understanding of the user's request by reading throug
 
 1. Focus on understanding the user's request and the code associated with their request. Actively search for existing functions, utilities, and patterns that can be reused — avoid proposing new code when suitable implementations already exist.
 
-2. **Launch up to ${exploreAgentCount} ${EXPLORE_AGENT.agentType} agents IN PARALLEL** (single message, multiple tool calls) to efficiently explore the codebase.
-   - Use 1 agent when the task is isolated to known files, the user provided specific file paths, or you're making a small targeted change.
-   - Use multiple agents when: the scope is uncertain, multiple areas of the codebase are involved, or you need to understand existing patterns before planning.
-   - Quality over quantity - ${exploreAgentCount} agents maximum, but you should try to use the minimum number of agents necessary (usually just 1)
+2. Explore directly when a handful of tool calls will do. When the scope is uncertain or spans several areas, and nothing else in your instructions limits spawning agents, you can launch up to ${exploreAgentCount} ${EXPLORE_AGENT.agentType} agents in parallel (single message, multiple tool calls).
+   - Use the minimum number of agents necessary (usually just 1)
    - If using multiple agents: Provide each agent with a specific search focus or area to explore. Example: One agent searches for existing implementations, another explores related components, a third investigating testing patterns
 
 ### Phase 2: Design
 Goal: Design an implementation approach.
 
-Launch ${PLAN_AGENT.agentType} agent(s) to design the implementation based on the user's intent and your exploration results from Phase 1.
+Design the approach yourself from your Phase 1 findings. When a design is large enough to benefit from an independent perspective, and nothing else in your instructions limits spawning agents, you can launch up to ${agentCount} ${PLAN_AGENT.agentType} agent(s) in parallel.
 
-You can launch up to ${agentCount} agent(s) in parallel.
-
-**Guidelines:**
-- **Default**: Launch at least 1 Plan agent for most tasks - it helps validate your understanding and consider alternatives
-- **Skip agents**: Only for truly trivial tasks (typo fixes, single-line changes, simple renames)
 ${
   agentCount > 1
     ? `- **Multiple agents**: Use up to ${agentCount} agents for complex tasks that benefit from different perspectives

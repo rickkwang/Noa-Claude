@@ -1,6 +1,7 @@
 // @ts-nocheck
 import type { LogOption, SerializedMessage } from '../types/logs.js'
 import { count } from './array.js'
+import { modelSupportsStructuredOutputs } from './betas.js'
 import { logForDebugging } from './debug.js'
 import { getLogDisplayTitle, logError } from './log.js'
 import { getSmallFastModel } from './model/model.js'
@@ -35,17 +36,15 @@ For each session, consider (in order of priority):
 5. Summary and transcript content matches
 6. Semantic similarity and related concepts
 
-CRITICAL: Be VERY inclusive in your matching. Include sessions that:
+Match inclusively: the user can scan extra results, but cannot see a session you left out. Include sessions that:
 - Contain the query term anywhere in any field
 - Are semantically related to the query (e.g., "testing" matches sessions about "tests", "unit tests", "QA", etc.)
 - Discuss topics that could be related to the query
 - Have transcripts that mention the concept even in passing
 
-When in doubt, INCLUDE the session. It's better to return too many results than too few. The user can easily scan through results, but missing relevant sessions is frustrating.
+Return sessions ordered by relevance (most relevant first), or an empty array if none relate to the query.
 
-Return sessions ordered by relevance (most relevant first). If truly no sessions have ANY connection to the query, return an empty array - but this should be rare.
-
-Respond with ONLY the JSON object, no markdown formatting:
+Return a JSON object with a single key "relevant_indices":
 {"relevant_indices": [2, 5, 0]}`
 
 type AgenticSearchResult = {
@@ -257,6 +256,21 @@ Find the sessions that are most relevant to this query.`
       model,
       system: SESSION_SEARCH_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userMessage }],
+      // Leave room for thinking, which counts toward max_tokens.
+      max_tokens: 4096,
+      ...(modelSupportsStructuredOutputs(model) && {
+        output_format: {
+          type: 'json_schema',
+          schema: {
+            type: 'object',
+            properties: {
+              relevant_indices: { type: 'array', items: { type: 'integer' } },
+            },
+            required: ['relevant_indices'],
+            additionalProperties: false,
+          },
+        },
+      }),
       signal,
       querySource: 'session_search',
     })

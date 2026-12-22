@@ -32,6 +32,7 @@ import {
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
 import { countCharInString } from '../utils/stringUtils.js'
 import { asSystemPrompt } from '../utils/systemPromptType.js'
+import { modelThinkingCannotBeDisabled } from '../utils/thinking.js'
 import { escapeXmlAttr as escapeHtml } from '../utils/xml.js'
 
 // Model for facet extraction and summarization (Opus - best quality)
@@ -682,19 +683,23 @@ TRANSCRIPT CHUNK:
 `
 
 async function summarizeTranscriptChunk(chunk: string): Promise<string> {
+  const model = getAnalysisModel()
   try {
     const result = await queryWithModel({
       systemPrompt: asSystemPrompt([]),
       userPrompt: SUMMARIZE_CHUNK_PROMPT + chunk,
       signal: AbortSignal.timeout(30000),
       options: {
-        model: getAnalysisModel(),
+        model,
         querySource: 'insights',
         agents: [],
         isNonInteractiveSession: true,
         hasAppendSystemPrompt: false,
         mcpTools: [],
-        maxOutputTokensOverride: 500,
+        // Always-on thinking counts toward the cap; leave room for the summary.
+        maxOutputTokensOverride: modelThinkingCannotBeDisabled(model)
+          ? 500 + 2048
+          : 500,
       },
     })
 

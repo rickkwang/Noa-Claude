@@ -7,6 +7,7 @@ import { isDirectFirstParty } from '../utils/model/providers.js'
 import { modelSupportsStructuredOutputs } from '../utils/betas.js'
 import { sideQuery } from '../utils/sideQuery.js'
 import { jsonParse } from '../utils/slowOperations.js'
+import { modelThinkingCannotBeDisabled } from '../utils/thinking.js'
 import {
   formatMemoryManifest,
   type MemoryHeader,
@@ -183,7 +184,8 @@ async function selectRelevantMemories(
           ],
         },
       ],
-      max_tokens: 256,
+      // Always-on thinking counts toward max_tokens; leave room for the answer.
+      max_tokens: modelThinkingCannotBeDisabled(model) ? 256 + 2048 : 256,
       ...(supportsStructuredOutputs && {
         output_format: {
           type: 'json_schema',
