@@ -9,18 +9,21 @@ import { c as _c } from "react/compiler-runtime";
  * bottom="100%"` to float above the prompt — and Ink's clip stack
  * intersects ALL descendants, so they were clipped to ~1 row.
  *
- * Two channels:
+ * Three channels:
  * - `useSetPromptOverlay` — slash-command suggestion data (structured,
  *   written by PromptInputFooter)
  * - `useSetPromptOverlayDialog` — arbitrary dialog node (e.g.
  *   AutoModeOptInDialog, written by PromptInput)
+ * - `useSetPromptImagePreview` — the attached image at the cursor (written by
+ *   PromptInput)
  *
- * FullscreenLayout reads both and renders them outside the clipped slot.
+ * FullscreenLayout reads them and renders them outside the clipped slot.
  *
  * Split into data/setter context pairs so writers never re-render on
  * their own writes — the setter contexts are stable.
  */
 import React, { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
+import type { PastedContent } from '../utils/config.js';
 import type { SuggestionItem } from '../components/PromptInput/PromptInputFooterSuggestions.js';
 export type PromptOverlayData = {
   suggestions: SuggestionItem[];
@@ -35,6 +38,8 @@ const DataContext = createContext<PromptOverlayData | null>(null);
 const SetContext = createContext<Setter<PromptOverlayData> | null>(null);
 const DialogContext = createContext<ReactNode>(null);
 const SetDialogContext = createContext<Setter<ReactNode> | null>(null);
+const ImageContext = createContext<PastedContent | null>(null);
+const SetImageContext = createContext<Setter<PastedContent> | null>(null);
 export function PromptOverlayProvider(t0) {
   const $ = _c(6);
   const {
@@ -42,6 +47,7 @@ export function PromptOverlayProvider(t0) {
   } = t0;
   const [data, setData] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [image, setImage] = useState<PastedContent | null>(null);
   let t1;
   if ($[0] !== children || $[1] !== dialog) {
     t1 = <DialogContext.Provider value={dialog}>{children}</DialogContext.Provider>;
@@ -60,13 +66,29 @@ export function PromptOverlayProvider(t0) {
   } else {
     t2 = $[5];
   }
-  return t2;
+  return <SetImageContext.Provider value={setImage}><ImageContext.Provider value={image}>{t2}</ImageContext.Provider></SetImageContext.Provider>;
 }
 export function usePromptOverlay() {
   return useContext(DataContext);
 }
 export function usePromptOverlayDialog() {
   return useContext(DialogContext);
+}
+export function usePromptImagePreview() {
+  return useContext(ImageContext);
+}
+
+/**
+ * Float a preview of an attached image above the prompt. Clears on unmount.
+ * No-op outside the provider.
+ */
+export function useSetPromptImagePreview(image: PastedContent | null) {
+  const set = useContext(SetImageContext);
+  useEffect(() => {
+    if (!set) return;
+    set(image);
+    return () => set(null);
+  }, [set, image]);
 }
 
 /**

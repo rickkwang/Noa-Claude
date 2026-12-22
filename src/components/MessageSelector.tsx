@@ -9,6 +9,7 @@ import { useAppState } from 'src/state/AppState.js';
 import { isCompactionUserAbort } from 'src/services/compact/compact.js';
 import { type DiffStats, RewindPartialRestoreError, fileHistoryCanRestore, fileHistoryEnabled, fileHistoryGetDiffStats } from 'src/utils/fileHistory.js';
 import { logError } from 'src/utils/log.js';
+import { formatImageRef } from '../history.js';
 import { useExitOnCtrlCDWithKeybindings } from '../hooks/useExitOnCtrlCDWithKeybindings.js';
 import { Box, Text } from '../ink.js';
 import { useKeybinding, useKeybindings } from '../keybindings/useKeybinding.js';
@@ -594,7 +595,7 @@ function UserMessageOption(t0) {
     return t1;
   }
   const content = userMessage.message.content;
-  const lastBlock = typeof content === "string" ? null : content[content.length - 1];
+  const promptText = typeof content === "string" ? content.trim() : content.findLast(isTextBlock)?.text.trim() || userMessage.imagePasteIds?.map(formatImageRef).join(" ") || "(no prompt)";
   let T0;
   let T1;
   let t1;
@@ -603,11 +604,10 @@ function UserMessageOption(t0) {
   let t4;
   let t5;
   let t6;
-  if ($[3] !== color || $[4] !== columns || $[5] !== content || $[6] !== dimColor || $[7] !== lastBlock || $[8] !== paddingRight) {
+  if ($[3] !== color || $[4] !== columns || $[5] !== content || $[6] !== dimColor || $[7] !== promptText || $[8] !== paddingRight) {
     t6 = Symbol.for("react.early_return_sentinel");
     bb0: {
-      const rawMessageText = typeof content === "string" ? content.trim() : lastBlock && isTextBlock(lastBlock) ? lastBlock.text.trim() : "(no prompt)";
-      const messageText = stripDisplayTags(rawMessageText);
+      const messageText = stripDisplayTags(promptText);
       if (isEmptyMessageText(messageText)) {
         let t7;
         if ($[17] !== color || $[18] !== dimColor) {
@@ -661,7 +661,7 @@ function UserMessageOption(t0) {
     $[4] = columns;
     $[5] = content;
     $[6] = dimColor;
-    $[7] = lastBlock;
+    $[7] = promptText;
     $[8] = paddingRight;
     $[9] = T0;
     $[10] = T1;

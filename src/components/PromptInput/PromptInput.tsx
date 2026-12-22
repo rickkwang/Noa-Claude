@@ -19,8 +19,8 @@ import { FastModePicker } from '../../commands/fast/fast.js';
 import { getNativeCSIuTerminalDisplayName } from '../../commands/terminalSetup/terminalSetup.js';
 import { type Command, hasCommand } from '../../commands.js';
 import { useIsModalOverlayActive } from '../../context/overlayContext.js';
-import { useSetPromptOverlayDialog } from '../../context/promptOverlayContext.js';
-import { formatImageRef, formatPastedTextRef, getPastedTextRefNumLines, parseReferences } from '../../history.js';
+import { useSetPromptImagePreview, useSetPromptOverlayDialog } from '../../context/promptOverlayContext.js';
+import { formatImageRef, formatPastedTextRef, getImageRefIdAtCursor, getPastedTextRefNumLines, parseReferences, rememberClearedDraft } from '../../history.js';
 import type { VerificationStatus } from '../../hooks/useApiKeyVerification.js';
 import { type HistoryMode, useArrowKeyHistory } from '../../hooks/useArrowKeyHistory.js';
 import { useDoublePress } from '../../hooks/useDoublePress.js';
@@ -112,7 +112,7 @@ import { BackgroundTasksDialog } from '../tasks/BackgroundTasksDialog.js';
 import { getVisibleTasksFooterTasks, shouldHideTasksFooter } from '../tasks/taskStatusUtils.js';
 import { TeamsDialog } from '../teams/TeamsDialog.js';
 import VimTextInput from '../VimTextInput.js';
-import { getModeFromInput, getValueFromInput } from './inputModes.js';
+import { getModeFromInput, getValueFromInput, prependModeCharacterToInput } from './inputModes.js';
 import { FOOTER_TEMPORARY_STATUS_TIMEOUT, Notifications } from './Notifications.js';
 import PromptInputFooter from './PromptInputFooter.js';
 import type { SuggestionItem } from './PromptInputFooterSuggestions.js';
@@ -359,8 +359,9 @@ function PromptInput({
   // so guard with a lazy-init pattern to run it exactly once.
   const nextPasteIdRef = useRef(-1);
   if (nextPasteIdRef.current === -1) {
-    nextPasteIdRef.current = getInitialPasteId(messages);
+    nextPasteIdRef.current = Math.max(getInitialPasteId(messages), highestPasteId + 1);
   }
+  const allocatePasteId = () => highestPasteId = nextPasteIdRef.current++;
   // Armed by onImagePaste; if the very next keystroke is a non-space
   // printable, inputFilter prepends a space before it. Any other input
   // (arrow, escape, backspace, paste, space) disarms without inserting.
@@ -1095,7 +1096,7 @@ function PromptInput({
   }
   function onImagePaste(image: string, mediaType?: string, filename?: string, dimensions?: ImageDimensions, sourcePath?: string) {
     onModeChange('prompt');
-    const pasteId = nextPasteIdRef.current++;
+    const pasteId = allocatePasteId();
     const newContent: PastedContent = {
       id: pasteId,
       type: 'image',
@@ -1147,7 +1148,7 @@ function PromptInput({
       return next;
     });
   }, [input, setPastedContents]);
-  function onTextPaste(rawText: string) {
+  function onTextPaste(rawText: string, followsImage = false) {
     pendingSpaceAfterPillRef.current = false;
     // Clean up pasted text - strip ANSI escape codes and normalize line endings and tabs
     let text = stripAnsi(rawText).replace(/\r\n?/g, '\n').replaceAll('\t', '    ');
@@ -1187,6 +1188,7 @@ function PromptInput({
         text = getValueFromInput(text);
       }
     }
+    if (followsImage) insertTextAtCursor(' ');
     const numLines = getPastedTextRefNumLines(text);
     // Limit the number of lines to show in the input
     // If the overall layout is too high then Ink will repaint
@@ -1198,7 +1200,7 @@ function PromptInput({
     // Use special handling for long pasted text (>PASTE_THRESHOLD chars)
     // or if it exceeds the number of lines we want to show
     if (text.length > PASTE_THRESHOLD || numLines > maxLines) {
-      const pasteId = nextPasteIdRef.current++;
+      const pasteId = allocatePasteId();
       const newContent: PastedContent = {
         id: pasteId,
         type: 'text',
@@ -2216,6 +2218,8 @@ function PromptInput({
   // Memoized so the portal useEffect doesn't churn on every PromptInput render.
   const autoModeOptInDialog = useMemo(() => showAutoModeOptIn ? <AutoModeOptInDialog onAccept={handleAutoModeOptInAccept} onDecline={handleAutoModeOptInDecline} /> : showBypassConsent ? <BypassPermissionsModeDialog onAccept={handleBypassConsentAccept} onDecline={handleBypassConsentDecline} /> : null, [showAutoModeOptIn, handleAutoModeOptInAccept, handleAutoModeOptInDecline, showBypassConsent, handleBypassConsentAccept, handleBypassConsentDecline]);
   useSetPromptOverlayDialog(isFullscreenEnvEnabled() ? autoModeOptInDialog : null);
+  const imageAtCursor = pastedContents[getImageRefIdAtCursor(input, cursorOffset) ?? 0];
+  useSetPromptImagePreview(imageAtCursor?.type === 'image' ? imageAtCursor : null);
   if (showBashesDialog) {
     return <BackgroundTasksDialog onDone={() => setShowBashesDialog(false)} toolUseContext={getToolUseContext(messages, [], new AbortController(), mainLoopModel)} initialDetailTaskId={typeof showBashesDialog === 'string' ? showBashesDialog : undefined} />;
   }
@@ -2270,6 +2274,14 @@ function PromptInput({
     onHistoryUp: handleHistoryUp,
     onHistoryDown: handleHistoryDown,
     onHistoryReset: resetHistory,
+    onClearInput: () => {
+      // An unedited history entry can be recalled from the history itself.
+      if (input.trim() === '' || historyIndex > 0 && !historyEdited) return;
+      rememberClearedDraft({
+        display: prependModeCharacterToInput(input, mode),
+        pastedContents: pastedContentsRef.current
+      });
+    },
     placeholder,
     onExit,
     onExitMessage: (show, key) => setExitMessage({
@@ -2389,6 +2401,9 @@ function PromptInput({
  * Compute the initial paste ID by finding the max ID used in existing messages.
  * This handles --continue/--resume scenarios where we need to avoid ID collisions.
  */
+// A dialog can unmount the prompt while an unsent one still holds pastes, so the
+// numbers used so far outlive the component.
+let highestPasteId = 0;
 function getInitialPasteId(messages: Message[]): number {
   let maxId = 0;
   for (const message of messages) {

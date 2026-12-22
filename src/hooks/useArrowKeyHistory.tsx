@@ -4,7 +4,7 @@ import { getModeFromInput } from 'src/components/PromptInput/inputModes.js';
 import { useNotifications } from 'src/context/notifications.js';
 import { ConfigurableShortcutHint } from '../components/ConfigurableShortcutHint.js';
 import { FOOTER_TEMPORARY_STATUS_TIMEOUT } from '../components/PromptInput/Notifications.js';
-import { getHistory } from '../history.js';
+import { getHistory, takeClearedDraft } from '../history.js';
 import { Text } from '../ink.js';
 import type { PromptInputMode } from '../types/textInputTypes.js';
 import type { HistoryEntry, PastedContent } from '../utils/config.js';
@@ -38,7 +38,7 @@ async function loadHistoryEntries(minCount: number, modeFilter?: HistoryMode): P
   pendingLoad = (async () => {
     const entries: HistoryEntry[] = [];
     let loaded = 0;
-    for await (const entry of getHistory()) {
+    for await (const entry of getHistory({ includeDrafts: true })) {
       // If mode filter is specified, only include entries that match the mode
       if (modeFilter) {
         const entryMode = getModeFromInput(entry.display);
@@ -125,6 +125,14 @@ export function useArrowKeyHistory(onSetInput: (value: string, mode: HistoryMode
     });
   }, [addNotification]);
   const onHistoryUp = useCallback((): void => {
+    if (historyIndexRef.current === 0 && currentInputRef.current === '') {
+      const draft = takeClearedDraft();
+      if (draft) {
+        updateInput(draft);
+        return;
+      }
+    }
+
     // Capture and increment synchronously to handle rapid keypresses
     const targetIndex = historyIndexRef.current;
     historyIndexRef.current++;

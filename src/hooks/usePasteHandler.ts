@@ -11,6 +11,7 @@ import {
   PASTE_THRESHOLD,
   tryReadImageFromPath,
 } from '../utils/imagePaste.js'
+import type { PromptInputMode } from '../types/textInputTypes.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
@@ -41,18 +42,32 @@ const PLAIN_KEY: Key = {
 }
 const RETURN_KEY: Key = { ...PLAIN_KEY, return: true }
 
+const PATH_START = String.raw`['"]?(?:\/|[A-Za-z]:\\|\\\\)`
+const PATHS_LINE_RE = new RegExp(String.raw`^\s*${PATH_START}`)
+const NEXT_PATH_RE = new RegExp(` (?=${PATH_START})`)
+const SLASH_COMMAND_RE = /^\s*\/[\w:-]+\s/
+const UNQUOTED_SPACE_RE = /^[^'"].*(?<!\\)\s/
+
 // Dragging several files sends newline- or space-separated paths. Spaces
-// inside a path arrive escaped, so split only on a space that precedes an
-// absolute path (`/…` or `C:\…`).
+// inside a path arrive escaped or quoted, so a line is several paths only when
+// each part starts like one and has no bare space: `/a.png and /b.png` is text,
+// and so is a slash command with a path.
 function splitPastedLines(text: string): string[] {
   return text
-    .split(/ (?=\/|[A-Za-z]:\\)/)
-    .flatMap(part => part.split('\n'))
+    .split('\n')
+    .flatMap(line => {
+      if (!PATHS_LINE_RE.test(line) || SLASH_COMMAND_RE.test(line)) return [line]
+      const paths = line.trim().split(NEXT_PATH_RE)
+      return paths.some(path => UNQUOTED_SPACE_RE.test(path.trim()))
+        ? [line]
+        : paths
+    })
     .filter(line => line.trim())
 }
 
 type PasteHandlerProps = {
-  onPaste?: (text: string) => void
+  /** `followsImage`: the same paste attached an image just before this text. */
+  onPaste?: (text: string, followsImage?: boolean) => void
   onInput: (input: string, key: Key) => void
   onImagePaste?: (
     base64Image: string,
@@ -61,12 +76,14 @@ type PasteHandlerProps = {
     dimensions?: ImageDimensions,
     sourcePath?: string,
   ) => void
+  getInputMode?: () => PromptInputMode
 }
 
 export function usePasteHandler({
   onPaste,
   onInput,
   onImagePaste,
+  getInputMode,
 }: PasteHandlerProps): {
   wrappedOnInput: (input: string, key: Key, event: InputEvent) => void
   isPasting: boolean
@@ -138,9 +155,9 @@ export function usePasteHandler({
     CLIPBOARD_CHECK_DEBOUNCE_MS,
   )
 
-  function emitText(text: string): void {
+  function emitText(text: string, followsImage = false): void {
     if (onPaste) {
-      onPaste(text)
+      onPaste(text, followsImage)
     } else {
       onInputRef.current(text, PLAIN_KEY)
     }
@@ -162,7 +179,11 @@ export function usePasteHandler({
     }
 
     const lines = splitPastedLines(pastedText)
-    const imagePaths = onImagePaste ? lines.filter(isImageFilePath) : []
+    // A shell command needs the path itself.
+    const imagePaths =
+      onImagePaste && getInputMode?.() !== 'bash'
+        ? lines.filter(isImageFilePath)
+        : []
     if (imagePaths.length === 0) {
       emitText(pastedText)
       setIsPasting(false)
@@ -191,7 +212,7 @@ export function usePasteHandler({
             )
           }
           if (textLines.length > 0) {
-            emitText(textLines.join('\n'))
+            emitText(textLines.join('\n'), true)
           }
           finishImagePaste()
         } else if (isTempScreenshot && platform === 'macos') {

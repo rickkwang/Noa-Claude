@@ -12,6 +12,8 @@ type CacheEntry = {
 const MAX_CACHED_IMAGES = 64
 // The thumbnail and the enlarged size; a resize or font zoom makes new ones.
 const MAX_CACHED_SIZES = 2
+// Decoding takes four bytes per pixel, whatever the file size.
+const MAX_PIXELS = 4096 * 4096
 // Keyed by the base64 source itself: the transcript already holds that string.
 const cache = new Map<string, CacheEntry>()
 let queue: Promise<unknown> = Promise.resolve()
@@ -76,6 +78,10 @@ export function renderThumbnail(
     if (!isWanted()) return null
     const cached = getCachedThumbnail(data, box)
     if (cached !== undefined) return cached
+    const size = getImageSize(data)
+    if (size && size.width * size.height > MAX_PIXELS) {
+      throw new Error(`${size.width}x${size.height} is too large to decode`)
+    }
     const processor = await getImageProcessor()
     const source = Buffer.from(data, 'base64')
     const image = processor(source)

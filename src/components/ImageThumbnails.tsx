@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { usePromptImagePreview } from '../context/promptOverlayContext.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { AlternateScreenContext } from '../ink/components/AlternateScreen.js';
 import { scrollIntoView } from '../ink/components/ScrollBox.js';
@@ -83,17 +84,75 @@ function SizedThumbnail({
 }): React.ReactNode {
   const {
     columns,
-    rows: terminalRows
+    rows
   } = useTerminalSize();
   const [enlarged, setEnlarged] = useState(startEnlarged);
+  const [hovered, setHovered] = useState(false);
+  const boxRef = useRef<DOMElement>(null);
+  const shownEnlarged = useRef(enlarged);
+  useLayoutEffect(() => {
+    if (shownEnlarged.current === enlarged) return;
+    shownEnlarged.current = enlarged;
+    if (boxRef.current) scrollIntoView(boxRef.current);
+  }, [enlarged]);
+  // Three thumbnails fit side by side.
+  const maxCols = enlarged ? columns - 4 : Math.floor((columns - 8) / 3);
+  const maxRows = enlarged ? Math.max(THUMBNAIL_ROWS, rows - ENLARGED_ROW_MARGIN) : THUMBNAIL_ROWS;
+  return <FramedImage data={data} size={size} support={support} maxCols={maxCols} maxRows={maxRows} boxRef={boxRef} borderColor={hovered ? 'text' : 'inactive'} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onClick={(event: ClickEvent) => {
+    event.stopImmediatePropagation();
+    setEnlarged(value => !value);
+  }} />;
+}
+
+/**
+ * The attached image whose [Image #N] the prompt cursor touches, floating over
+ * the bottom right of the transcript.
+ */
+export function PromptImagePreview(): React.ReactNode {
+  const image = usePromptImagePreview();
+  const support = useSyncExternalStore(subscribeTerminalImageSupport, getTerminalImageSupport);
+  const onScreen = useContext(AlternateScreenContext);
+  const {
+    columns
+  } = useTerminalSize();
+  if (!image || !onScreen || !support || !areImageThumbnailsEnabled()) return null;
+  const size = getImageSize(image.content);
+  if (!size) return null;
+  // A third of the width, borders included. The row below stays free for the
+  // "Jump to bottom" pill.
+  // Keyed outside: replacing the floating node redraws the text it covered.
+  return <Box key={image.id} position="absolute" bottom={1} right={2} opaque>
+      <FramedImage data={image.content} size={size} support={support} maxCols={Math.floor(columns / 3) - 2} maxRows={THUMBNAIL_ROWS} />
+    </Box>;
+}
+
+/** An image in a round border, scaled to fit the given cells. */
+function FramedImage({
+  data,
+  size,
+  support,
+  maxCols,
+  maxRows,
+  borderColor = 'inactive',
+  boxRef,
+  ...mouseProps
+}: {
+  data: string;
+  size: PixelSize;
+  support: TerminalImageSupport;
+  maxCols: number;
+  maxRows: number;
+  borderColor?: 'inactive' | 'text';
+  boxRef?: React.Ref<DOMElement>;
+  onClick?: (event: ClickEvent) => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+}): React.ReactNode {
   const [id] = useState(allocateImageId);
   const {
     cellWidth,
     cellHeight
   } = support;
-  // Three thumbnails fit side by side.
-  const maxCols = enlarged ? columns - 4 : Math.floor((columns - 8) / 3);
-  const maxRows = enlarged ? Math.max(THUMBNAIL_ROWS, terminalRows - ENLARGED_ROW_MARGIN) : THUMBNAIL_ROWS;
   const {
     cols,
     rows
@@ -131,18 +190,8 @@ function SizedThumbnail({
     if (png) putTerminalImage(id, png, cols, rows);
   }, [id, png, cols, rows]);
   useLayoutEffect(() => () => removeTerminalImage(id), [id]);
-  const boxRef = useRef<DOMElement>(null);
-  const shownEnlarged = useRef(enlarged);
-  useLayoutEffect(() => {
-    if (shownEnlarged.current === enlarged) return;
-    shownEnlarged.current = enlarged;
-    if (boxRef.current) scrollIntoView(boxRef.current);
-  }, [enlarged]);
   const lines = png ? imagePlaceholderLines(id, cols, rows) : [];
-  return <Box ref={boxRef} noSelect borderStyle="round" borderColor="inactive" width={cols + 2} height={rows + 2} flexShrink={0} onClick={(event: ClickEvent) => {
-    event.stopImmediatePropagation();
-    setEnlarged(value => !value);
-  }}>
+  return <Box ref={boxRef} noSelect borderStyle="round" borderColor={borderColor} width={cols + 2} height={rows + 2} flexShrink={0} {...mouseProps}>
       {failed && !png ? <Text dimColor wrap="truncate">No preview</Text> : <RawAnsi lines={lines} width={cols} />}
     </Box>;
 }

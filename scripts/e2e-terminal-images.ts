@@ -4,13 +4,21 @@ import { createElement as h, type ReactNode } from 'react'
 import sharp from 'sharp'
 
 process.env.NOA_CLAUDE_NO_FLICKER = '1'
+process.env.FORCE_COLOR = '3'
 delete process.env.NOA_CLAUDE_IMAGE_THUMBNAILS
 delete process.env.CLAUDE_CODE_IMAGE_THUMBNAILS
 
 const { ImageThumbnails } = await import('../src/components/ImageThumbnails.js')
+const { AttachmentMessage } = await import('../src/components/messages/AttachmentMessage.js')
+const { UserImageMessage } = await import('../src/components/messages/UserImageMessage.js')
+const { cacheImagePath } = await import('../src/utils/imageStore.js')
+const { FullscreenLayout } = await import('../src/components/FullscreenLayout.js')
+const { useSetPromptImagePreview } = await import('../src/context/promptOverlayContext.js')
+const { getImageRefIdAtCursor } = await import('../src/history.js')
 const { AlternateScreen } = await import('../src/ink/components/AlternateScreen.js')
 const { default: Box } = await import('../src/ink/components/Box.js')
 const { default: ScrollBox } = await import('../src/ink/components/ScrollBox.js')
+const { default: Text } = await import('../src/ink/components/Text.js')
 const { default: useInput } = await import('../src/ink/hooks/use-input.js')
 const { default: instances } = await import('../src/ink/instances.js')
 const { renderSync } = await import('../src/ink/root.js')
@@ -109,6 +117,7 @@ async function session(name: string | null, images: string[], layout = plainLayo
       return settle()
     },
     click: (col: number, row: number) => ink.dispatchClick(col, row),
+    hover: (col: number, row: number) => ink.dispatchHover(col, row),
     show: (next: string[]) => app.rerender(h(View, { images: next })),
     resize(columns: number, rows: number) {
       Object.assign(stdout, { columns, rows })
@@ -132,6 +141,17 @@ const [first, second] = frame.sent
 assert.deepEqual({ ...first, id: 0 }, { id: 0, cols: 24, rows: 8, width: 240, height: 160 })
 assert.deepEqual({ ...second, id: 0 }, { id: 0, cols: 8, rows: 2, width: 40, height: 20 })
 assert.equal(frame.cells, 24 * 8 + 8 * 2)
+
+// The frame lights up under the mouse; the image itself is not sent again.
+const frameColor = () => tty.text().match(/\x1b\[([\d;]+)m╭/)?.[1]
+tty.hover(10, 4)
+assert.deepEqual((await tty.settle()).sent, [])
+const lit = frameColor()
+tty.hover(100, 50)
+await tty.settle()
+const unlit = frameColor()
+console.log('frame color', JSON.stringify({ lit, unlit }))
+assert.ok(lit && unlit && lit !== unlit)
 
 tty.click(10, 4)
 frame = await tty.settle()
@@ -178,6 +198,36 @@ assert.match(undecodable.text(), /No.*preview/)
 assert.equal(undecodable.text().split('╰').length, 2)
 undecodable.end()
 
+// Only the label of a stored image reacts to the mouse, not the rest of its row.
+process.env.FORCE_HYPERLINK = '1'
+cacheImagePath({ id: 1, type: 'image', content: small, mediaType: 'image/png' })
+const label = await session('ghostty 1.4.0', [], () => h(UserImageMessage, { imageId: 1, addMargin: true }))
+await label.settle()
+label.hover(60, 1)
+await label.settle()
+assert.doesNotMatch(label.text(), /\x1b\[4m/)
+label.hover(3, 1)
+await label.settle()
+assert.match(label.text(), /\x1b\[4m/)
+label.end()
+
+// More than 4096x4096 pixels are not decoded, whatever the shape.
+const huge = await session('ghostty 1.4.0', [await image(4200, 4200), await image(9000, 1000)])
+frame = await huge.settle()
+assert.equal(frame.sent.length, 1)
+await huge.redraw()
+assert.equal(huge.text().split(/No.*?preview/).length, 2)
+huge.end()
+
+// An @-mentioned image is drawn below its line.
+const mentioned = { type: 'file', filename: '/a/shot.png', displayPath: 'shot.png', content: { type: 'image', file: { base64: wide, type: 'image/png', originalSize: 1234 } } }
+const mention = await session('ghostty 1.4.0', [], () => h(AttachmentMessage as never, { attachment: mentioned, addMargin: false, verbose: false }))
+frame = await mention.settle()
+assert.equal(frame.cells, 24 * 8)
+await mention.redraw()
+assert.match(mention.text(), /shot\.png/)
+mention.end()
+
 // A limited row draws the latest images and counts the others.
 const limited = await session('ghostty 1.4.0', [wide, wide, small, small, small], images => h(ImageThumbnails, { images, limit: 3 }))
 frame = await limited.settle()
@@ -204,6 +254,29 @@ list.click(10, 33)
 await list.settle()
 assert.equal((await list.redraw()).cells, 24 * 8)
 list.end()
+
+// The attached image at the prompt cursor floats over the transcript: a third
+// of the width at most, clear of the right edge and of the row above the prompt.
+const attached = [wide, await image(300, 900)].map((content, index) => ({ id: index + 1, type: 'image' as const, content }))
+const draft = '[Image #1][Image #2] text'
+const Prompt = ({ cursor }: { cursor: number }) => {
+  useSetPromptImagePreview(attached.find(i => i.id === getImageRefIdAtCursor(draft, cursor)) ?? null)
+  return h(Text, null, draft)
+}
+const transcript = h(Text, null, Array.from({ length: 58 }, () => 'y'.repeat(120)).join('\n'))
+const prompt = await session('ghostty 1.4.0', ['0'], ([cursor]) =>
+  h(FullscreenLayout, { scrollable: transcript, bottom: h(Prompt, { cursor: Number(cursor) }) }))
+await prompt.settle()
+// Per cursor position: the preview's columns, and the covered text redrawn.
+for (const [cursor, cols, uncovered] of [[0, 24, 0], [10, 5, 19 * 10], [20, 5, 0], [21, 0, 7 * 10]]) {
+  prompt.show([String(cursor)])
+  await prompt.settle()
+  assert.equal(prompt.text().replace(/\x1b_G[^\x1b]*\x1b\\/g, '').split('y').length - 1, uncovered, `cursor ${cursor}`)
+  frame = await prompt.redraw()
+  console.log('prompt cursor', cursor, JSON.stringify(frame))
+  assert.equal(frame.cells, cols! * 8)
+}
+prompt.end()
 
 // Only the latest sizes of an image stay in memory.
 for (const width of [50, 60, 70]) await renderThumbnail(wide, { width, height: 50 }, () => true)

@@ -29,7 +29,8 @@ export function UserImageMessage({
 }: Props) {
   const label = imageId ? `[Image #${imageId}]` : "[Image]";
   const imagePath = imageId ? getStoredImagePath(imageId) : null;
-  const content = imagePath && supportsHyperlinks() ? <Link url={pathToFileURL(imagePath).href}><Text>{label}</Text></Link> : <Text>{label}</Text>;
+  const [hovered, setHovered] = React.useState(false);
+  const content = imagePath && supportsHyperlinks() ? <Box alignSelf="flex-start" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}><Link url={pathToFileURL(imagePath).href}><Text underline={hovered}>{label}</Text></Link></Box> : <Text>{label}</Text>;
   return <Box flexDirection="column" marginTop={addMargin ? 1 : 0}>
       {addMargin ? content : <MessageResponse>{content}</MessageResponse>}
       {source !== undefined && <ImageThumbnails images={[source]} enlarged={isTranscriptMode} />}

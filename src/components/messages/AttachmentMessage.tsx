@@ -14,7 +14,7 @@ import { UserTextMessage } from './UserTextMessage.js';
 import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js';
 import { getContentText } from 'src/utils/messages.js';
 import type { Theme } from 'src/utils/theme.js';
-import { getImageSources } from '../ImageThumbnails.js';
+import { getImageSources, ImageThumbnails } from '../ImageThumbnails.js';
 import { UserImageMessage } from './UserImageMessage.js';
 import { toInkColor } from '../../utils/ink.js';
 import { jsonParse } from '../../utils/slowOperations.js';
@@ -117,11 +117,14 @@ export function AttachmentMessage({
             Read <Text bold>{attachment.displayPath}</Text> (unchanged)
           </Line>;
       }
-      return <Line>
-          Read <Text bold>{attachment.displayPath}</Text> (
-          {attachment.content.type === 'text' ? `${attachment.content.file.numLines}${attachment.truncated ? '+' : ''} lines` : formatFileSize(attachment.content.file.originalSize)}
-          )
-        </Line>;
+      return <Box flexDirection="column">
+          <Line>
+            Read <Text bold>{attachment.displayPath}</Text> (
+            {attachment.content.type === 'text' ? `${attachment.content.file.numLines}${attachment.truncated ? '+' : ''} lines` : formatFileSize(attachment.content.file.originalSize)}
+            )
+          </Line>
+          {attachment.content.type === 'image' && <ImageThumbnails images={[attachment.content.file.base64]} enlarged={isTranscriptMode} />}
+        </Box>;
     case 'compact_file_reference':
       return <Line>
           Referenced file <Text bold>{attachment.displayPath}</Text>

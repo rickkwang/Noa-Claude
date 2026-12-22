@@ -49,6 +49,7 @@ export type UseTextInputProps = {
   onHistoryUp?: () => void
   onHistoryDown?: () => void
   onHistoryReset?: () => void
+  /** The user is clearing a non-empty input; called before it empties. */
   onClearInput?: () => void
   focus?: boolean
   mask?: string
@@ -119,6 +120,7 @@ export function useTextInput({
     () => onExit?.(),
     () => {
       if (originalValue) {
+        onClearInput?.()
         onChange('')
         setOffset(0)
         onHistoryReset?.()
@@ -145,13 +147,13 @@ export function useTextInput({
     () => {
       // Remove the "Esc again to clear" notification immediately
       removeNotification('escape-again-to-clear')
-      onClearInput?.()
       if (originalValue) {
         // Track double-escape usage for feature discovery
         // Save to history before clearing
         if (originalValue.trim() !== '') {
           addToHistory(originalValue)
         }
+        onClearInput?.()
         onChange('')
         setOffset(0)
         onHistoryReset?.()

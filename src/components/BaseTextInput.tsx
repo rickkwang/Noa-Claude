@@ -61,7 +61,8 @@ export function BaseTextInput(t0) {
   } = usePasteHandler({
     onPaste: props.onPaste,
     onInput,
-    onImagePaste: props.onImagePaste
+    onImagePaste: props.onImagePaste,
+    getInputMode: props.getInputMode
   });
   const isPasting = t3;
   const {

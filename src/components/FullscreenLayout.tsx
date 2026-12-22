@@ -5,6 +5,7 @@ import React, { createContext, type ReactNode, type RefObject, useCallback, useE
 import { fileURLToPath } from 'url';
 import { ModalContext } from '../context/modalContext.js';
 import { LogoEggOverlay } from './LogoV2/LogoEasterEgg.js';
+import { PromptImagePreview } from './ImageThumbnails.js';
 import { PromptOverlayProvider, usePromptOverlay, usePromptOverlayDialog } from '../context/promptOverlayContext.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import ScrollBox, { type ScrollBoxHandle } from '../ink/components/ScrollBox.js';
@@ -439,7 +440,7 @@ export function FullscreenLayout(t0) {
     }
     let t14;
     if ($[24] !== t11 || $[25] !== t12 || $[26] !== t13 || $[27] !== t8) {
-      t14 = <Box flexGrow={1} flexDirection="column" overflow="hidden">{t8}{t11}{t12}{t13}</Box>;
+      t14 = <Box flexGrow={1} flexDirection="column" overflow="hidden">{t8}{t11}{t12}{t13}<PromptImagePreview /></Box>;
       $[24] = t11;
       $[25] = t12;
       $[26] = t13;

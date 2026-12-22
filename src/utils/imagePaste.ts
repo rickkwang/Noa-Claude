@@ -356,11 +356,17 @@ export function isImageFilePath(text: string): boolean {
 
 /**
  * Normalize text that might be an image file path: trims whitespace, removes
- * outer quotes and shell escapes. Returns null if it isn't an image path.
+ * outer quotes and shell escapes. Returns null if it is neither an absolute
+ * image path nor a bare image file name, as for a link or a command.
  */
 function asImageFilePath(text: string): string | null {
   const unescaped = stripBackslashEscapes(removeOuterQuotes(text.trim()))
-  return IMAGE_EXTENSION_REGEX.test(unescaped) ? unescaped : null
+  if (!IMAGE_EXTENSION_REGEX.test(unescaped)) return null
+  return isAbsolute(unescaped) ||
+    WINDOWS_PATH_RE.test(unescaped) ||
+    !unescaped.includes('/')
+    ? unescaped
+    : null
 }
 
 /**

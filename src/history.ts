@@ -76,6 +76,21 @@ export function parseReferences(
     .filter(match => match.id > 0)
 }
 
+/**
+ * The image whose [Image #N] placeholder the cursor touches, if any. Between
+ * two adjacent placeholders the one after the cursor wins.
+ */
+export function getImageRefIdAtCursor(
+  input: string,
+  cursorOffset: number,
+): number | undefined {
+  const refs = parseReferences(input).filter(r => r.match.startsWith('[Image'))
+  const ref =
+    refs.find(r => r.index === cursorOffset) ??
+    refs.find(r => r.index + r.match.length === cursorOffset)
+  return ref?.id
+}
+
 export function normalizeHistorySearchText(text: string): string {
   return text.toLocaleLowerCase()
 }
@@ -246,11 +261,18 @@ export async function* getTimestampedHistory(): AsyncGenerator<TimestampedHistor
  * so concurrent sessions don't interleave their up-arrow history. Within each group,
  * order is newest-first. Scans the same MAX_HISTORY_ITEMS window as before —
  * entries are reordered within that window, not beyond it.
+ *
+ * `includeDrafts` adds this session's prompts that were cleared without being sent.
  */
-export async function* getHistory(): AsyncGenerator<HistoryEntry> {
+export async function* getHistory({
+  includeDrafts = false,
+}: { includeDrafts?: boolean } = {}): AsyncGenerator<HistoryEntry> {
   const currentProject = getProjectRoot()
   const currentSession = getSessionId()
   const otherSessionEntries: LogEntry[] = []
+  const drafts = includeDrafts
+    ? pastDrafts.filter(draft => draft.sessionId === currentSession)
+    : []
   let yielded = 0
 
   for await (const entry of makeLogEntryReader()) {
@@ -259,6 +281,10 @@ export async function* getHistory(): AsyncGenerator<HistoryEntry> {
     if (entry.project !== currentProject) continue
 
     if (entry.sessionId === currentSession) {
+      while (drafts.length > 0 && drafts.at(-1)!.timestamp >= entry.timestamp) {
+        yield drafts.pop()!.entry
+        yielded++
+      }
       yield await logEntryToHistoryEntry(entry)
       yielded++
     } else {
@@ -269,6 +295,10 @@ export async function* getHistory(): AsyncGenerator<HistoryEntry> {
     if (yielded + otherSessionEntries.length >= MAX_HISTORY_ITEMS) break
   }
 
+  while (drafts.length > 0) {
+    yield drafts.pop()!.entry
+    yielded++
+  }
   for (const entry of otherSessionEntries) {
     if (yielded >= MAX_HISTORY_ITEMS) return
     yield await logEntryToHistoryEntry(entry)
@@ -509,7 +539,41 @@ async function addToPromptHistory(
   void currentFlushPromise
 }
 
+type ClearedDraft = {
+  entry: HistoryEntry
+  timestamp: number
+  sessionId: string
+}
+
+// Prompts cleared before they were sent. They stay in memory, images included,
+// and are never written to the history file.
+const MAX_PAST_DRAFTS = 10
+let clearedDraft: ClearedDraft | null = null
+let pastDrafts: ClearedDraft[] = []
+
+function retireClearedDraft(): void {
+  if (!clearedDraft) return
+  pastDrafts = [...pastDrafts, clearedDraft].slice(-MAX_PAST_DRAFTS)
+  clearedDraft = null
+}
+
+/** Keep a prompt that was just cleared, so that Up on the empty prompt restores it. */
+export function rememberClearedDraft(entry: HistoryEntry): void {
+  retireClearedDraft()
+  clearedDraft = { entry, timestamp: Date.now(), sessionId: getSessionId() }
+}
+
+/** The last cleared prompt, once. Older ones are part of the history. */
+export function takeClearedDraft(): HistoryEntry | undefined {
+  const entry = clearedDraft?.entry
+  clearedDraft = null
+  return entry
+}
+
 export function addToHistory(command: HistoryEntry | string): void {
+  // A prompt sent after the draft was cleared is newer than the draft.
+  retireClearedDraft()
+
   // Skip history when running in a tmux session spawned by Claude Code's Tungsten tool.
   // This prevents verification/test sessions from polluting the user's real command history.
   if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY)) {
