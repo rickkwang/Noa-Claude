@@ -2638,6 +2638,7 @@ export function REPL({
       });
       return;
     }
+    let queryCompleted = false;
     try {
       // isLoading is derived from queryGuard — tryStart() above already
       // transitioned dispatching→running, so no setter call needed here.
@@ -2667,6 +2668,7 @@ export function REPL({
         }
       }
       await onQueryImpl(latestMessages, newMessages, abortController, shouldQuery, additionalAllowedTools, mainLoopModelParam, effort);
+      queryCompleted = true;
     } finally {
       // queryGuard.end() atomically checks generation and transitions
       // running→idle. Returns false if a newer query owns the guard
@@ -2694,11 +2696,15 @@ export function REPL({
         }
         snapshotOutputTokensForTurn(null);
 
-        // Add turn duration message for turns longer than 30s or with a budget
-        // Skip if user aborted or if in loop mode (too noisy between ticks)
-        // Defer if swarm teammates are still running (show when they finish)
+        // Add turn duration message only when the model query loop completed without
+        // an uncaught error, abort, max-turns cutoff, or terminal API error. Local
+        // commands (shouldQuery=false) get none. Defer while teammates are running.
         const turnDurationMs = Date.now() - loadingStartTimeRef.current - totalPausedMsRef.current;
-        if (!abortController.signal.aborted && !proactiveActive) {
+        const lastAssistant = messagesRef.current.findLast(m => m.type === 'assistant');
+        const endedWithApiError = Boolean(lastAssistant?.isApiErrorMessage);
+        const tailMessage = messagesRef.current.at(-1);
+        const endedWithMaxTurns = tailMessage?.type === 'attachment' && tailMessage.attachment?.type === 'max_turns_reached';
+        if (shouldQuery && queryCompleted && !abortController.signal.aborted && !endedWithApiError && !endedWithMaxTurns && !proactiveActive) {
           const hasRunningSwarmAgents = getAllInProcessTeammateTasks(store.getState().tasks).some(t => t.status === 'running');
           if (hasRunningSwarmAgents) {
             // Only record start time on the first deferred turn
