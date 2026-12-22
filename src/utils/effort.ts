@@ -11,6 +11,7 @@ import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import {
   DEEPSEEK_EFFORT_LEVELS,
   getActiveProviderEffortLevels,
+  isKimiCodeEndpoint,
 } from './model/providerModels.js'
 import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
 import { isEnvTruthy } from './envUtils.js'
@@ -583,6 +584,17 @@ export function getDefaultEffortForModel(
   // per-model default (see getGptResponsesEffort).
   if (getGptResponsesEffort(model) !== undefined) {
     return undefined
+  }
+
+  // Kimi Code's model table documents K2.8 Preview (`kimi-for-coding`) as
+  // defaulting to `max`, unlike K3 / K3.1 Pro / K3.2 Flash which default to high.
+  if (
+    isKimiCodeEndpoint(process.env.ANTHROPIC_BASE_URL) &&
+    getActiveProviderEffortLevels(model) !== undefined &&
+    parseUserSpecifiedModel(model).replace(/\[1m\]$/i, '').toLowerCase() === 'kimi-for-coding' &&
+    supported.includes('max')
+  ) {
+    return 'max'
   }
 
   // Upstream falls back to `high` for every effort-capable model without a

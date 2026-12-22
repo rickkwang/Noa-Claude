@@ -91,18 +91,20 @@ describe('provider profile model catalogue', () => {
       Object.assign(process.env, buildProviderEnv(profile({ type: 'kimi', baseUrl, model: 'k3.1-pro' })))
       expect(modelThinkingCannotBeDisabled('k3.1-pro[1m]')).toBe(true)
       expect(modelThinkingCannotBeDisabled('k3.1-pro-highspeed')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('k3.2-flash')).toBe(true)
+      expect(modelThinkingCannotBeDisabled('k3.2-flash[1m]')).toBe(true)
       expect(modelThinkingCannotBeDisabled('kimi-for-coding')).toBe(false)
       expect(modelThinkingCannotBeDisabled('MiniMax-M4')).toBe(false)
     }
   })
 
-  test('Kimi notice is limited to the two retired IDs and flips at the official deadline', () => {
-    const before = Date.parse('2026-12-18T11:59:59Z')
-    const after = Date.parse('2026-12-18T12:00:00Z')
-    expect(kimiCodeModelNotice('https://api.kimi.com/coding', 'k3[1m]', before)).toMatch(/^Retires/)
-    expect(kimiCodeModelNotice('https://api.kimi.ai/coding/v1/', 'k3-256k', after)).toMatch(/^Retired/)
-    expect(kimiCodeModelNotice('https://api.kimi.ai/coding', 'kimi-for-coding', after)).toBeUndefined()
-    expect(kimiCodeModelNotice('https://gateway.example.test/v1', 'k3', before)).toBeUndefined()
+  test('Kimi notice marks only the two retiring K3 IDs without claiming a retirement date', () => {
+    const notice = 'Retiring soon per Kimi Code docs. Switch to K3.1 Pro or another available model.'
+    expect(kimiCodeModelNotice('https://api.kimi.com/coding', 'k3[1m]')).toBe(notice)
+    expect(kimiCodeModelNotice('https://api.kimi.ai/coding/v1/', 'k3-256k')).toBe(notice)
+    expect(kimiCodeModelNotice('https://api.kimi.ai/coding', 'kimi-for-coding')).toBeUndefined()
+    expect(kimiCodeModelNotice('https://api.kimi.ai/coding', 'k3.2-flash')).toBeUndefined()
+    expect(kimiCodeModelNotice('https://gateway.example.test/v1', 'k3')).toBeUndefined()
   })
 
   test('Azure picker exposes a configured deployment instead of Claude or discovered base models', () => {
@@ -401,8 +403,36 @@ describe('effort support for provider profile models', () => {
     // the field existed still has on disk.
     const env = buildProviderEnv(profile({ models: ['k3'] }))
     expect(env[PROVIDER_EFFORT_LEVELS_ENV_KEY]).toBe(
-      'k3=low:medium:high:xhigh:max,k3-256k=low:medium:high:xhigh:max,kimi-for-coding=low:medium:high:xhigh:max,k3.1-pro=low:medium:high:xhigh:max,k3.1-pro-highspeed=low:medium:high:xhigh:max,kimi-for-coding-highspeed=',
+      'k3=low:medium:high:xhigh:max,k3-256k=low:medium:high:xhigh:max,kimi-for-coding=low:medium:high:xhigh:max,k3.1-pro=low:medium:high:xhigh:max,k3.1-pro-highspeed=low:medium:high:xhigh:max,k3.2-flash=low:medium:high:xhigh:max,kimi-for-coding-highspeed=',
     )
+  })
+
+  test('k3.2-flash exposes the Kimi effort ladder and persists max effort', async () => {
+    applyKimiEnv()
+    const { getSupportedEffortLevelsForModel, toPersistableEffort, getDefaultEffortForModel } = await import(
+      '../../utils/effort.js'
+    )
+
+    expect(getSupportedEffortLevelsForModel('k3.2-flash')).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ])
+    expect(toPersistableEffort('max', 'k3.2-flash')).toBe('max')
+    expect(getDefaultEffortForModel('k3.2-flash')).toBe('high')
+  })
+
+  test('kimi-for-coding defaults to max effort per the Kimi model table', async () => {
+    applyKimiEnv()
+    const { getDefaultEffortForModel, resolveAppliedEffort, toPersistableEffort } = await import(
+      '../../utils/effort.js'
+    )
+
+    expect(getDefaultEffortForModel('kimi-for-coding')).toBe('max')
+    expect(resolveAppliedEffort('kimi-for-coding', undefined)).toBe('max')
+    expect(toPersistableEffort('max', 'kimi-for-coding')).toBe('max')
   })
 
   test('an explicit empty list opts one model out without touching the others', async () => {
@@ -487,6 +517,13 @@ describe('context window for provider profile models', () => {
     expect(getContextWindowForModel('kimi-for-coding')).toBe(1_048_576)
   })
 
+  test('k3.2-flash reports 1M on every eligible tier even without account metadata', async () => {
+    applyKimiEnv()
+    const { getContextWindowForModel } = await import('../../utils/context.js')
+
+    expect(getContextWindowForModel('k3.2-flash')).toBe(1_048_576)
+  })
+
   test('an undocumented model stays on the conservative default rather than a guess', async () => {
     applyKimiEnv()
     const { getContextWindowForModel } = await import('../../utils/context.js')
@@ -546,21 +583,37 @@ describe('max output tokens for provider profile models', () => {
     process.env = { ...SAVED }
   })
 
-  test('k3 uses the documented 131k default and 1M ceiling, not the 32k/128k fallback', async () => {
+  test('k3 and the K3.1 Pro series use the documented 131k default and 1M ceiling', async () => {
     const { getModelMaxOutputTokens } = await import('../../utils/context.js')
 
-    expect(getModelMaxOutputTokens('k3')).toEqual({
-      default: 131_072,
-      upperLimit: 1_048_576,
-    })
+    for (const id of ['k3', 'k3.1-pro', 'k3.1-pro-highspeed']) {
+      expect(getModelMaxOutputTokens(id)).toEqual({
+        default: 131_072,
+        upperLimit: 1_048_576,
+      })
+    }
   })
 
-  test('an undocumented model keeps the built-in fallback', async () => {
+  test('models without a documented max output keep the built-in fallback', async () => {
     const { getModelMaxOutputTokens } = await import('../../utils/context.js')
 
     expect(getModelMaxOutputTokens('k3-256k')).toEqual({
       default: 32_000,
       upperLimit: 128_000,
+    })
+    expect(getModelMaxOutputTokens('k3.2-flash')).toEqual({
+      default: 32_000,
+      upperLimit: 128_000,
+    })
+  })
+
+  test('a profile maxOutputTokens entry supplies k3.2-flash limits explicitly', async () => {
+    applyKimiEnv({ maxOutputTokens: { 'k3.2-flash': { default: 131_072, upperLimit: 1_048_576 } } })
+    const { getModelMaxOutputTokens } = await import('../../utils/context.js')
+
+    expect(getModelMaxOutputTokens('k3.2-flash')).toEqual({
+      default: 131_072,
+      upperLimit: 1_048_576,
     })
   })
 
@@ -572,7 +625,7 @@ describe('max output tokens for provider profile models', () => {
     )
 
     expect(env[PROVIDER_MAX_OUTPUT_TOKENS_ENV_KEY]).toBe(
-      'k3=131072:1048576,k3-256k=8192:16384',
+      'k3=131072:1048576,k3.1-pro=131072:1048576,k3.1-pro-highspeed=131072:1048576,k3-256k=8192:16384',
     )
   })
 

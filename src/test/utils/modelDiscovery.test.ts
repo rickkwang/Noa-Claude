@@ -208,11 +208,12 @@ test('official Kimi catalogue uses the authenticated model context, without gues
     const context = [262_144, 1_048_576, 'invalid'][calls++]
     return { data: { data: [
       { id: 'k3.1-pro', limit: { context } },
+      { id: 'k3.2-flash', limit: { context } },
       { id: 'kimi-for-coding', limit: { context: 1_048_576 } },
     ] } }
   }) as typeof axios.get
   const request = { type: 'kimi' as const, baseUrl: 'https://api.kimi.ai/coding/', apiKey: 'kimi-fixture' }
-  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 262_144 })
-  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 1_048_576 })
+  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 262_144, 'k3.2-flash': 262_144 })
+  expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({ 'k3.1-pro': 1_048_576, 'k3.2-flash': 1_048_576 })
   expect((await discoverProviderModelCatalog(request)).detectedContextWindows).toEqual({})
 })

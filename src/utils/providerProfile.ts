@@ -111,8 +111,9 @@ export const PROVIDER_TYPE_EFFORT_LEVELS: Partial<
 > = {
   // Per Kimi's model table (docs kimi-code/models.html): the K3 family, the
   // K2.8 Preview behind `kimi-for-coding`, and K3.1 Pro take the full ladder.
-  // The endpoint maps medium to high and xhigh to max itself, so both are sent
-  // through unchanged rather than clamped down.
+  // K3.2 Flash natively accepts low/high/max (default high) and the endpoint
+  // maps medium to high and xhigh to max itself, so both are sent through
+  // unchanged rather than clamped down.
   //
   // `kimi-for-coding-highspeed` is still K2.7 Code HighSpeed — `Thinking:ON`
   // with no reasoning_effort at all — so it is listed empty rather than
@@ -124,6 +125,7 @@ export const PROVIDER_TYPE_EFFORT_LEVELS: Partial<
     'kimi-for-coding': ['low', 'medium', 'high', 'xhigh', 'max'],
     'k3.1-pro': ['low', 'medium', 'high', 'xhigh', 'max'],
     'k3.1-pro-highspeed': ['low', 'medium', 'high', 'xhigh', 'max'],
+    'k3.2-flash': ['low', 'medium', 'high', 'xhigh', 'max'],
     'kimi-for-coding-highspeed': [],
   },
   // Per DeepSeek's Thinking Mode guide, both served models take the documented
@@ -160,13 +162,15 @@ const OPENAI_API_EFFORT_LEVELS = {
 export const PROVIDER_TYPE_CONTEXT_WINDOWS: Partial<
   Record<ProviderType, Record<string, number>>
 > = {
-  // Standard Pro is 256K without verified account metadata. Highspeed is
-  // only available on plans that unlock 1M.
+  // Standard K3 / Pro is 256K without verified account metadata. Highspeed is
+  // only available on plans that unlock 1M. K3.2 Flash serves 1M on every plan
+  // that includes it (new Plus+, legacy Andante+).
   kimi: {
     k3: 262_144,
     'k3-256k': 262_144,
     'k3.1-pro': 262_144,
     'k3.1-pro-highspeed': 1_048_576,
+    'k3.2-flash': 1_048_576,
     'kimi-for-coding': 1_048_576,
     'kimi-for-coding-highspeed': 262_144,
   },
@@ -202,9 +206,15 @@ export const PROVIDER_TYPE_CONTEXT_WINDOWS: Partial<
 export const PROVIDER_TYPE_MAX_OUTPUT_TOKENS: Partial<
   Record<ProviderType, Record<string, MaxOutputTokens>>
 > = {
-  // Kimi's K3 docs: max_completion_tokens defaults to 131072 and can be set as
-  // high as 1048576. Only K3 is documented, so nothing else is declared.
-  kimi: { k3: { default: 131_072, upperLimit: 1_048_576 } },
+  // Kimi's API chat reference documents max_completion_tokens default 131072
+  // and ceiling 1048576 for the K3 series: k3 / kimi-k3, kimi-k3.1-pro and
+  // kimi-k3.1-pro-highspeed. k3.2-flash has no published max_tokens figure and
+  // is left to user profile overrides.
+  kimi: {
+    k3: { default: 131_072, upperLimit: 1_048_576 },
+    'k3.1-pro': { default: 131_072, upperLimit: 1_048_576 },
+    'k3.1-pro-highspeed': { default: 131_072, upperLimit: 1_048_576 },
+  },
   gemini: { 'gemini-3.8-flash': { default: 32_000, upperLimit: 65_536 } },
   // DeepSeek's Chat Completions reference: max_tokens from 1 to 384K (393216),
   // 64K by default in thinking mode, which is on by default.
@@ -657,7 +667,7 @@ export function buildProviderEnv(profile: ProviderProfile): Record<string, strin
     PROVIDER_REJECTS_DISABLED_THINKING_MODELS_ENV_KEY,
     serializeProviderList([
       ...(normalizedProfile.type === 'minimax' ? ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash'] : []),
-      ...(normalizedProfile.type === 'kimi' ? ['k3.1-pro', 'k3.1-pro-highspeed'] : []),
+      ...(normalizedProfile.type === 'kimi' ? ['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash'] : []),
       ...(normalizedProfile.rejectsDisabledThinkingModels ?? []),
     ]),
   )

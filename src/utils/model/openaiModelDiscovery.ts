@@ -310,7 +310,7 @@ export async function discoverProviderModelCatalog(
       const detectedContextWindows: Record<string, number> = {}
       for (const model of entries) {
         const id = typeof model?.id === 'string' ? model.id.trim().toLowerCase() : ''
-        if (id !== 'k3.1-pro' && id !== 'k3.1-pro-highspeed') continue
+        if (!['k3.1-pro', 'k3.1-pro-highspeed', 'k3.2-flash'].includes(id)) continue
         const context = model.limit?.context
         // Ignore unexpected values rather than overestimating the account limit.
         if (context === 262_144 || context === 1_048_576) {
