@@ -24,7 +24,6 @@ import type {
   NormalizedUserMessage,
 } from '../types/message.js'
 import type { ThreadGoal } from '../types/goal.js'
-import { PERMISSION_MODES } from '../types/permissions.js'
 import {
   copyFileHistoryForResume,
   type FileHistorySnapshot,
@@ -304,14 +303,14 @@ export function deserializeMessagesWithInterruptDetection(
     // Transform legacy attachment types before processing
     const migratedMessages = cleanedMessages.map(migrateLegacyAttachmentTypes)
 
-    // Strip invalid permissionMode values from deserialized user messages.
-    // The field is unvalidated JSON from disk and may contain modes from a different build.
-    const validModes = new Set<string>(PERMISSION_MODES)
+    // Rewinding to a prompt restores its permission mode. One sent before this
+    // resume or branch must not bring back a looser mode than the session has
+    // now, so only plan mode is kept.
     for (const msg of migratedMessages) {
       if (
         msg.type === 'user' &&
         msg.permissionMode !== undefined &&
-        !validModes.has(msg.permissionMode)
+        msg.permissionMode !== 'plan'
       ) {
         msg.permissionMode = undefined
       }

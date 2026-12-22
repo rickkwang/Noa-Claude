@@ -1,6 +1,7 @@
 // @ts-nocheck
 import {
   discoverAuthorizationServerMetadata,
+  discoverOAuthProtectedResourceMetadata,
   discoverOAuthServerInfo,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
@@ -1967,6 +1968,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           discoveryState: {
             authorizationServerUrl: state.authorizationServerUrl,
             resourceMetadataUrl: state.resourceMetadataUrl,
+            resource: state.resourceMetadata?.resource,
           },
         },
       },
@@ -2115,6 +2117,29 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     }
   }
 
+  /**
+   * The resource indicator the login used: the server's advertised value, as
+   * written (URL would add a "/" to a bare origin), or none if it has none.
+   */
+  private async refreshResource(
+    fetchFn: FetchLike,
+  ): Promise<string | undefined> {
+    const serverKey = getServerKey(this.serverName, this.serverConfig)
+    const saved =
+      getSecureStorage().read()?.mcpOAuth?.[serverKey]?.discoveryState
+    if (saved?.resource) return saved.resource
+    try {
+      const { resource } = await discoverOAuthProtectedResourceMetadata(
+        this.serverConfig.url,
+        { resourceMetadataUrl: saved?.resourceMetadataUrl },
+        fetchFn,
+      )
+      return resource
+    } catch {
+      return undefined
+    }
+  }
+
   private async _doRefresh(
     refreshToken: string,
   ): Promise<OAuthTokens | undefined> {
@@ -2188,7 +2213,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
             metadata,
             clientInformation: clientInfo,
             refreshToken,
-            resource: new URL(this.serverConfig.url),
+            resource: await this.refreshResource(authFetch),
             fetchFn: authFetch,
           },
         )

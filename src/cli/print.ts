@@ -927,6 +927,68 @@ export async function runHeadless(
       ? createStreamlinedTransformer()
       : null
 
+  let finalResultWritten = false
+  const writeFinalResult = () => {
+    if (finalResultWritten) return
+    finalResultWritten = true
+    switch (options.outputFormat) {
+      case 'json':
+        if (!lastMessage || lastMessage.type !== 'result') {
+          throw new Error('No messages returned')
+        }
+        if (options.verbose) {
+          writeToStdout(jsonStringify(messages) + '\n')
+          break
+        }
+        writeToStdout(jsonStringify(lastMessage) + '\n')
+        break
+      case 'stream-json':
+        // already logged above
+        break
+      default:
+        if (!lastMessage || lastMessage.type !== 'result') {
+          throw new Error('No messages returned')
+        }
+        switch (lastMessage.subtype) {
+          case 'success':
+            writeToStdout(
+              lastMessage.result.endsWith('\n')
+                ? lastMessage.result
+                : lastMessage.result + '\n',
+            )
+            break
+          case 'error_during_execution':
+            writeToStdout(lastMessage.terminal_reason === 'stop_hook_block_limit'
+              ? `Execution error: ${lastMessage.errors[0]}\n`
+              : 'Execution error')
+            break
+          case 'error_max_turns':
+            writeToStdout(`Error: Reached max turns (${options.maxTurns})`)
+            break
+          case 'error_max_budget_usd':
+            writeToStdout(`Error: Exceeded USD budget (${options.maxBudgetUsd})`)
+            break
+          case 'error_max_structured_output_retries':
+            writeToStdout(
+              `Error: Failed to provide valid structured output after maximum retries`,
+            )
+        }
+    }
+  }
+  // A signal can arrive while a finished reply waits for background work.
+  const onShutdown = (held: StdoutMessage | null) => {
+    if (options.outputFormat === 'stream-json') {
+      const event = held && transformToStreamlined ? transformToStreamlined(held) : held
+      if (event) void structuredIO.write(event)
+      return
+    }
+    if (held) {
+      if (needsFullArray) messages.push(held as SDKMessage)
+      lastMessage = held as SDKMessage
+    }
+    if (lastMessage?.type === 'result') writeFinalResult()
+  }
+
   headlessProfilerCheckpoint('before_runHeadlessStreaming')
   for await (const message of runHeadlessStreaming(
     structuredIO,
@@ -941,6 +1003,7 @@ export async function runHeadless(
     agents,
     options,
     turnInterruptionState,
+    onShutdown,
   )) {
     if (transformToStreamlined) {
       // Streamlined mode: transform messages and stream immediately
@@ -983,49 +1046,7 @@ export async function runHeadless(
     }
   }
 
-  switch (options.outputFormat) {
-    case 'json':
-      if (!lastMessage || lastMessage.type !== 'result') {
-        throw new Error('No messages returned')
-      }
-      if (options.verbose) {
-        writeToStdout(jsonStringify(messages) + '\n')
-        break
-      }
-      writeToStdout(jsonStringify(lastMessage) + '\n')
-      break
-    case 'stream-json':
-      // already logged above
-      break
-    default:
-      if (!lastMessage || lastMessage.type !== 'result') {
-        throw new Error('No messages returned')
-      }
-      switch (lastMessage.subtype) {
-        case 'success':
-          writeToStdout(
-            lastMessage.result.endsWith('\n')
-              ? lastMessage.result
-              : lastMessage.result + '\n',
-          )
-          break
-        case 'error_during_execution':
-          writeToStdout(lastMessage.terminal_reason === 'stop_hook_block_limit'
-            ? `Execution error: ${lastMessage.errors[0]}\n`
-            : 'Execution error')
-          break
-        case 'error_max_turns':
-          writeToStdout(`Error: Reached max turns (${options.maxTurns})`)
-          break
-        case 'error_max_budget_usd':
-          writeToStdout(`Error: Exceeded USD budget (${options.maxBudgetUsd})`)
-          break
-        case 'error_max_structured_output_retries':
-          writeToStdout(
-            `Error: Failed to provide valid structured output after maximum retries`,
-          )
-      }
-  }
+  writeFinalResult()
 
   // Log headless latency metrics for the final turn
   logHeadlessProfilerTurn()
@@ -1081,6 +1102,7 @@ function runHeadlessStreaming(
     personalMcpConfigDigest?: string
   },
   turnInterruptionState?: TurnInterruptionState,
+  onShutdown: (held: StdoutMessage | null) => void = () => {},
 ): AsyncIterable<StdoutMessage> {
   const queryPrompts = () => {
     const model = getMainLoopModel()
@@ -1135,6 +1157,9 @@ function runHeadlessStreaming(
   // Dump run()'s state at SIGTERM so a stuck session's healthsweep can name
   // the do/while(waitingForAgents) poll without reading the transcript.
   registerCleanup(async () => {
+    const held = heldBackResult
+    heldBackResult = null
+    onShutdown(held)
     const bg: Record<string, number> = {}
     for (const t of getRunningTasks(getAppState())) {
       if (isBackgroundTask(t)) bg[t.type] = (bg[t.type] ?? 0) + 1

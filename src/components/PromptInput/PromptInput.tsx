@@ -8,12 +8,11 @@ import { isSoloKeypress } from '../../ink/soloKeypress.js';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNotifications } from 'src/context/notifications.js';
-import { useCommandQueue } from 'src/hooks/useCommandQueue.js';
 import { type IDEAtMentioned, useIdeAtMentioned } from 'src/hooks/useIdeAtMentioned.js';
 import { type AppState, useAppState, useAppStateStore, useSetAppState } from 'src/state/AppState.js';
 import type { FooterItem } from 'src/state/AppStateStore.js';
 import { getCwd } from 'src/utils/cwd.js';
-import { isQueuedCommandEditable, popAllEditable } from 'src/utils/messageQueueManager.js';
+import { canRecallEditable, recallEditable } from 'src/utils/messageQueueManager.js';
 import stripAnsi from 'strip-ansi';
 import { FastModePicker } from '../../commands/fast/fast.js';
 import { getNativeCSIuTerminalDisplayName } from '../../commands/terminalSetup/terminalSetup.js';
@@ -300,7 +299,6 @@ function PromptInput({
   const tasks = useAppState(s => s.tasks);
   const bridgeFooterVisible = false;
   const teamContext = useAppState(s => s.teamContext);
-  const queuedCommands = useCommandQueue();
   const promptSuggestionState = useAppState(s => s.promptSuggestion);
   const speculation = useAppState(s => s.speculation);
   const speculationSessionTimeSavedMs = useAppState(s => s.speculationSessionTimeSavedMs);
@@ -871,9 +869,7 @@ function PromptInput({
     }
 
     // If there's an editable queued command, move it to the input for editing when UP is pressed
-    const hasEditableCommand = queuedCommands.some(isQueuedCommandEditable);
-    if (hasEditableCommand) {
-      void popAllCommandsFromQueue();
+    if (recallQueuedCommands()) {
       return;
     }
     leftArrowGestureRef.current.editedEmptyAt = Date.now();
@@ -1243,13 +1239,15 @@ function PromptInput({
   const doublePressEscFromEmpty = useDoublePress(() => {}, () => onShowMessageSelector());
 
   // Function to get the queued command for editing. Returns true if commands were popped.
-  const popAllCommandsFromQueue = useCallback((): boolean => {
-    const result = popAllEditable(input, cursorOffset);
+  const recallQueuedCommands = useCallback((): boolean => {
+    // Refs, so a second key in the same tick sees what the first one recalled.
+    const result = recallEditable(lastInternalInputRef.current, cursorOffsetRef.current);
     if (!result) {
       return false;
     }
     trackAndSetInput(result.text);
     onModeChange('prompt'); // Always prompt mode for queued commands
+    cursorOffsetRef.current = result.cursorOffset;
     setCursorOffset(result.cursorOffset);
 
     // Restore images from queued commands to pastedContents
@@ -1265,7 +1263,7 @@ function PromptInput({
       });
     }
     return true;
-  }, [trackAndSetInput, onModeChange, input, cursorOffset, setPastedContents]);
+  }, [trackAndSetInput, onModeChange, setPastedContents]);
 
   // Insert the at-mentioned reference (the file and, optionally, a line range) when
   // we receive an at-mentioned notification the IDE.
@@ -1987,9 +1985,8 @@ function PromptInput({
       }
 
       // If there's an editable queued command, move it to the input for editing when ESC is pressed
-      const hasEditableCommand = queuedCommands.some(isQueuedCommandEditable);
-      if (hasEditableCommand) {
-        void popAllCommandsFromQueue();
+      // Judged by the draft as it was: this same press may just have cleared it.
+      if (canRecallEditable(input) && recallQueuedCommands()) {
         return;
       }
       if (messages.length > 0 && !input && !isLoading) {

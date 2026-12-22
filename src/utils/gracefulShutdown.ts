@@ -38,7 +38,9 @@ import {
   waitForPendingShellKills,
 } from './ShellCommand.js'
 import { getPreferredCliCommandName } from './commandName.js'
+import { isBgSession } from './background/bgJob.js'
 import { logForDebugging } from './debug.js'
+import { deleteCreatedTaskOutputs } from './task/diskOutput.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { isEnvTruthy } from './envUtils.js'
 import { sessionIdExists } from './sessionStorage.js'
@@ -532,6 +534,14 @@ export async function gracefulShutdown(
     await waitForPendingShellKills(500)
   } catch {
     // Best-effort cleanup
+  }
+
+  if (isSessionPersistenceDisabled() && !isBgSession()) {
+    try {
+      deleteCreatedTaskOutputs()
+    } catch (error) {
+      logForDebugging(`Could not delete task outputs: ${error}`)
+    }
   }
 
   // Log startup perf before analytics shutdown flushes/cancels timers

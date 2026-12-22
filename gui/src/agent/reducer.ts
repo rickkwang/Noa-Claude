@@ -695,7 +695,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number, deli
         return { ...state, turns, tasks: [...state.tasks.filter((t) => t !== existing), task] }
       }
       if (m.subtype === "compact_boundary") return { ...state, turns: updateCompaction(state.turns, "done", m.compact_metadata.trigger, m.compact_metadata.pre_tokens) }
-      if (m.subtype === "informational") return m.tag === "auto_compact_window" ? { ...state, turns: appendNotice(state.turns, { kind: "notice", text: m.content, level: m.level === "warning" ? "warning" : "notice" }) } : state
+      if (m.subtype === "informational") return m.tag === "auto_compact_window" || m.tag === "rejected_images" ? { ...state, turns: appendNotice(state.turns, { kind: "notice", text: m.content, level: m.level === "warning" ? "warning" : "notice" }) } : state
       if (m.subtype === "api_retry") return { ...state, turns: appendNotice(settleRetry(state.turns), { kind: "retry", attempt: m.attempt, maxRetries: m.max_retries, delayMs: m.retry_delay_ms, errorStatus: m.error_status }) }
       if (m.subtype === "status") return { ...state, permissionMode: m.permissionMode ?? state.permissionMode, turns: m.status === "compacting" ? updateCompaction(state.turns, "running") : state.turns }
       if (m.subtype === "session_state_changed" && m.state === "idle") return { ...state, busy: false, activePromptId: undefined, turns: settlePending(state.turns, "stopped") }

@@ -30,7 +30,7 @@ import type { PermissionResult } from '../../utils/permissions/PermissionResult.
 import { filterDeniedAgents, getDenyRuleForAgent } from '../../utils/permissions/permissions.js';
 import { enqueueSdkEvent } from '../../utils/sdkEventQueue.js';
 import { assertBudgetAllowsAgentStart, decrementTotalAgentSpawns, getMaxSubagentSpawnDepth, getMaxSubagentsPerSession, getTotalAgentSpawns, incrementTotalAgentSpawns } from '../../utils/task/sessionBudget.js';
-import { readAgentMetadata, writeAgentMetadata } from '../../utils/sessionStorage.js';
+import { readAgentMetadata, recordRemovedAgentWorktree } from '../../utils/sessionStorage.js';
 import { sleep, withTimeout } from '../../utils/sleep.js';
 import { buildEffectiveSystemPrompt } from '../../utils/systemPrompt.js';
 import { asSystemPrompt } from '../../utils/systemPromptType.js';
@@ -716,14 +716,12 @@ export const AgentTool = buildTool({
         if (!changed) {
           await removeAgentWorktree(worktreePath, worktreeBranch, gitRoot);
           // Finish metadata cleanup before allowing a same-id resume.
-          await writeAgentMetadata(asAgentId(earlyAgentId), {
+          await recordRemovedAgentWorktree(asAgentId(earlyAgentId), {
             ...latest,
             agentType: selectedAgent.agentType,
             description,
-            ...(personalityName && { personalityName }),
-            worktreePath: undefined,
-            ...(latest?.cwd === worktreePath && { cwd: undefined, cwdIsolated: undefined, isolationRoot: undefined, worktreeSession: undefined })
-          }).catch(_err => logForDebugging(`Failed to clear worktree metadata: ${_err}`));
+            ...(personalityName && { personalityName })
+          }, worktreePath, gitRoot);
           return {};
         }
       }

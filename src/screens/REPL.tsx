@@ -106,7 +106,7 @@ import useCanUseTool from '../hooks/useCanUseTool.js';
 import type { ToolPermissionContext, Tool } from '../Tool.js';
 import { applyPermissionUpdate, applyPermissionUpdates, persistPermissionUpdate } from '../utils/permissions/PermissionUpdate.js';
 import { buildPermissionUpdates } from '../components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js';
-import { stripDangerousPermissionsForAutoMode } from '../utils/permissions/permissionSetup.js';
+import { isAutoModeGateEnabled, stripDangerousPermissionsForAutoMode, transitionPermissionMode } from '../utils/permissions/permissionSetup.js';
 import { getScratchpadDir, isScratchpadEnabled } from '../utils/permissions/filesystem.js';
 import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js';
 import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js';
@@ -194,7 +194,7 @@ import { type IDEExtensionInstallationStatus, closeOpenDiffs, getConnectedIdeCli
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js';
 import exit from '../commands/exit/index.js';
 import { getCurrentWorktreeSession } from '../utils/worktree.js';
-import { popAllEditable, enqueue, type SetAppState, getCommandQueue, getMainThreadQueueLength, removeByFilter, holdQueueAfterStop, releaseQueueHold, isQueueHeldAfterStop } from '../utils/messageQueueManager.js';
+import { recallEditable, enqueue, type SetAppState, getCommandQueue, getMainThreadQueueLength, removeByFilter, holdQueueAfterStop, releaseQueueHold, isQueueHeldAfterStop } from '../utils/messageQueueManager.js';
 import { useCommandQueue } from '../hooks/useCommandQueue.js';
 import { consumeGoalWake, getGoalWakeDelay } from '../utils/goalRuntime.js';
 import { SessionBackgroundHint } from '../components/SessionBackgroundHint.js';
@@ -1965,7 +1965,7 @@ export function REPL({
 
   // Function to handle queued command when canceling a permission request
   const handleQueuedCommandOnCancel = useCallback(() => {
-    const result = popAllEditable(inputValue, 0);
+    const result = recallEditable(inputValueRef.current, 0);
     if (!result) return;
     setInputValue(result.text);
     setInputMode('prompt');
@@ -1982,7 +1982,7 @@ export function REPL({
         return newContents;
       });
     }
-  }, [setInputValue, setInputMode, inputValue, setPastedContents]);
+  }, [setInputValue, setInputMode, setPastedContents]);
 
   // CancelRequestHandler props - rendered inside KeybindingSetup
   const cancelRequestProps = {
@@ -3495,14 +3495,20 @@ export function REPL({
     // Careful, this has to happen after setMessages
     setConversationId(randomUUID());
 
-    // Restore state from the message we're rewinding to
+    // Restore the permission mode the prompt was sent in, if it is still
+    // available. Computed once here: the transition has side effects.
+    const current = store.getState().toolPermissionContext;
+    const mode = message.permissionMode;
+    const canRestoreMode = mode && mode !== current.mode &&
+      (mode !== 'bypassPermissions' || current.isBypassPermissionsModeAvailable) &&
+      (mode !== 'auto' || isAutoModeGateEnabled());
+    const restored = canRestoreMode ? {
+      ...transitionPermissionMode(current.mode, mode, current),
+      mode
+    } : undefined;
     setAppState(prev => ({
       ...prev,
-      // Restore permission mode from the message
-      toolPermissionContext: message.permissionMode && prev.toolPermissionContext.mode !== message.permissionMode ? {
-        ...prev.toolPermissionContext,
-        mode: message.permissionMode
-      } : prev.toolPermissionContext,
+      toolPermissionContext: restored ?? prev.toolPermissionContext,
       // Clear stale prompt suggestion from previous conversation state
       promptSuggestion: {
         text: null,
@@ -3512,7 +3518,7 @@ export function REPL({
         generationRequestId: null
       }
     }));
-  }, [setMessages, setAppState]);
+  }, [setMessages, setAppState, store]);
 
   // Synchronous rewind + input population. Used directly by auto-restore on
   // interrupt (so React batches with the abort's setMessages → single render,

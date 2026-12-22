@@ -101,6 +101,7 @@ export type UserMessage = MessageBase & {
   }
   imagePasteIds?: number[]
   toolDenialKind?: ToolDenialKind
+  rejectedImages?: RejectedImages
 }
 
 export type NormalizedUserMessage = UserMessage
@@ -132,10 +133,18 @@ export type AssistantMessage = MessageBase & {
   error?: SDKAssistantMessageError
   errorDetails?: string
   rejectedPdfSource?: string
+  rejectedImages?: RejectedImages
   isApiErrorMessage?: boolean
   /** The stream ended after output, without a stop reason: the response above may be incomplete. */
   truncatedAfterOutput?: boolean
 }
+
+/**
+ * Images the provider refused, kept on the note that follows them so later
+ * requests leave them out: every earlier image for one model that takes none,
+ * or the named damaged ones for any model.
+ */
+export type RejectedImages = { model: string } | { sources: string[] }
 
 export type ProgressMessage<T = unknown> = MessageBase & {
   type: 'progress'

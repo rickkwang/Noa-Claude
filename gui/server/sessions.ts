@@ -1088,8 +1088,8 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       items.push({ kind: "rewind", filesRestored: entry.rewindMetadata.filesRestored === true, at: entryTime(entry) })
       continue
     }
-    if (entry.type === "system" && entry.subtype === "informational" && entry.tag === "auto_compact_window" && typeof entry.content === "string") {
-      items.push({ kind: "agent", at: entryTime(entry), message: { type: "system", subtype: "informational", content: entry.content, level: entry.level === "warning" ? "warning" : "notice", tag: "auto_compact_window" } })
+    if (entry.type === "system" && entry.subtype === "informational" && (entry.tag === "auto_compact_window" || entry.tag === "rejected_images") && typeof entry.content === "string") {
+      items.push({ kind: "agent", at: entryTime(entry), message: { type: "system", subtype: "informational", content: entry.content, level: entry.level === "warning" ? "warning" : "notice", tag: entry.tag } })
       continue
     }
     if (entry.type === "system" && entry.subtype === "turn_duration" && typeof entry.durationMs === "number") {

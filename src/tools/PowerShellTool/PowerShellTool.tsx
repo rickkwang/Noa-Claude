@@ -17,7 +17,7 @@ import { fileHistoryTouch } from '../../utils/fileHistory.js';
 import { extractClaudeCodeHints } from '../../utils/claudeCodeHints.js';
 import { isEnvTruthy } from '../../utils/envUtils.js';
 import { errorMessage as getErrorMessage, ShellError } from '../../utils/errors.js';
-import { formatFileSize, truncate } from '../../utils/format.js';
+import { truncate } from '../../utils/format.js';
 import { getBashPersistenceThreshold } from '../../utils/shell/outputLimits.js';
 import { lazySchema } from '../../utils/lazySchema.js';
 import { logError } from '../../utils/log.js';
@@ -567,7 +567,8 @@ export const PowerShellTool = buildTool({
       // task output file's inode and session cleanup owns tool-results.
       const {
         path: persistedOutputPath,
-        size: persistedOutputSize
+        size: persistedOutputSize,
+        note: persistedNote
       } = await persistLargeOutput(result);
 
       // preSpawnError means exec() succeeded but the inner shell failed before
@@ -581,7 +582,6 @@ export const PowerShellTool = buildTool({
         // getErrorParts renders [exit code, interrupt, stderr, stdout], so the
         // pointer goes at the end of stdout — formatError keeps head+tail when
         // it truncates, and a trailing line survives.
-        const persistedNote = persistedOutputPath ? `Full output (${formatFileSize(persistedOutputSize ?? 0)}) saved to: ${persistedOutputPath}` : '';
         throw new ShellError([stdout, persistedNote].filter(Boolean).join('\n'), result.stderr || '', result.code, result.interrupted);
       }
 
@@ -602,7 +602,7 @@ export const PowerShellTool = buildTool({
           isImage = false;
         }
       }
-      const finalStderr = [result.stderr || '', stderrForShellReset].filter(Boolean).join('\n');
+      const finalStderr = [result.stderr || '', stderrForShellReset, persistedOutputPath ? '' : persistedNote].filter(Boolean).join('\n');
       return {
         data: {
           stdout: compressedStdout,

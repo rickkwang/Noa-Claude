@@ -11,6 +11,7 @@ import type {
   AssistantMessage,
   ApiFailureCategory,
   Message,
+  RejectedImages,
   UserMessage,
 } from 'src/types/message.js'
 import {
@@ -22,6 +23,7 @@ import {
 } from 'src/utils/auth.js'
 import {
   createAssistantAPIErrorMessage,
+  getImageSourceDigest,
   getPdfSourceDigest,
   NO_RESPONSE_REQUESTED,
 } from 'src/utils/messages.js'
@@ -517,6 +519,57 @@ function isForbiddenAuthError(error: APIError): boolean {
   )
 }
 
+// A model or endpoint that takes no images at all, in the wording of Anthropic
+// and Bedrock, OpenAI, DeepSeek, OpenRouter, and vLLM-style servers.
+const IMAGES_UNSUPPORTED = [
+  /(?:does not|doesn't|do not|don't) (?:support|accept) (?:the )?(?:image_url|images?|vision|multimodal)\b(?! (?:generation|outputs?|formats?|types?|media|sizes?|dimensions?|edit\w*|larger|bigger|over|above|with|of|that|from))/i,
+  /\bimages?(?: (?:inputs?|content|urls?))? (?:(?:is|are) )?not (?:supported|enabled)(?! (?:format|type))/i,
+  /image_url is only supported by certain models/i,
+  /unknown variant [`'"\\]*image(?:_url)?\b/i,
+  /no endpoints found that support image input/i,
+  /not support (?:input|content) type:? [`'"\\]*image(?:_url)?(?![\w/])(?! (?:formats?|sizes?|dimensions?))/i,
+  /is not a (?:multimodal|vision) model/i,
+  /only (?:supports?|accepts?) text[- ]inputs?\b/i,
+  /at most 0 image/i,
+]
+// One image whose bytes the provider could not read.
+const IMAGE_DAMAGED = [
+  /could not process image/i,
+  /image cannot be empty/i,
+  /image was specified using the \S+ media type, but/i,
+  /image\.source\.base64[^"]*invalid base64/i,
+  /does not represent a valid image/i,
+  /you uploaded an unsupported image/i,
+  /(?:cannot|failed to|could not|unable to) (?:identify|decode|parse|load) (?:the )?image/i,
+  /\binvalid image data\b/i,
+]
+
+/** Which sent images a rejection covers, when leaving them out can fix it. */
+function getRejectedImages(
+  error: unknown,
+  model: string,
+  sent: readonly { role: string; content: unknown }[],
+): RejectedImages | undefined {
+  // OpenRouter reports a missing image endpoint as 404; strict gateways use 415 or 422.
+  if (!(error instanceof APIError) || ![400, 404, 415, 422].includes(error.status ?? 0)) return undefined
+  const digests = (messages: typeof sent) => messages.flatMap(({ content }) =>
+    Array.isArray(content)
+      ? content.flatMap(b => (b.type === 'tool_result' && Array.isArray(b.content) ? b.content : [b]))
+      : [],
+  ).flatMap(block => getImageSourceDigest(block) ?? [])
+  const all = digests(sent)
+  if (!all.length) return undefined
+  if (IMAGES_UNSUPPORTED.some(pattern => pattern.test(error.message))) return { model }
+  if (!IMAGE_DAMAGED.some(pattern => pattern.test(error.message))) return undefined
+  const path = /\bmessages\.(\d+)\.content\.(\d+)(?:\.tool_result)?(?:\.content\.(\d+))?/.exec(error.message)
+  const block = path ? sent[Number(path[1])]?.content?.[Number(path[2])] : undefined
+  const named = getImageSourceDigest(path?.[3] === undefined ? block : block?.content?.[Number(path[3])])
+  if (named) return { sources: [named] }
+  // Unnamed: images the model already answered about were fine.
+  const added = digests(sent.slice(sent.findLastIndex(m => m.role === 'assistant') + 1))
+  return { sources: [...new Set(added.length ? added : all)] }
+}
+
 export function getAssistantMessageFromError(
   error: unknown,
   model: string,
@@ -540,7 +593,12 @@ export function getAssistantMessageFromError(
     else if (error.status !== undefined && error.status >= 500) category = 'transient'
   }
   if (category === 'other' && hasExhaustedQuota(error)) category = 'rate_limit'
-  return { ...message, apiFailureCategory: category }
+  const rejectedImages = getRejectedImages(
+    error,
+    model,
+    options?.sentMessages ?? options?.messagesForAPI?.map(m => m.message) ?? [],
+  )
+  return { ...message, apiFailureCategory: category, ...(rejectedImages && { rejectedImages }) }
 }
 
 function mapAssistantMessageFromError(

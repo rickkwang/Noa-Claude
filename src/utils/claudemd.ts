@@ -267,6 +267,14 @@ function pathInOriginalCwd(path: string): boolean {
   return pathInWorkingPath(path, getOriginalCwd())
 }
 
+/** Where an @import really leads when that is outside the project, else undefined. */
+function resolveExternalInclude(path: string): string | undefined {
+  const fs = getFsImplementation()
+  const { resolvedPath } = safeResolvePath(fs, path)
+  const { resolvedPath: root } = safeResolvePath(fs, getOriginalCwd())
+  return pathInWorkingPath(resolvedPath, root) ? undefined : resolvedPath
+}
+
 /**
  * Parses raw content to extract both content and glob patterns from frontmatter
  * @param rawContent Raw file content with frontmatter
@@ -659,8 +667,7 @@ export async function processMemoryFile(
   result.push(memoryFile)
 
   for (const resolvedIncludePath of resolvedIncludePaths) {
-    const isExternal = !pathInOriginalCwd(resolvedIncludePath)
-    if (isExternal && !includeExternal) {
+    if (!includeExternal && resolveExternalInclude(resolvedIncludePath)) {
       continue
     }
 
@@ -1399,9 +1406,9 @@ export function getExternalClaudeMdIncludes(
 ): ExternalClaudeMdInclude[] {
   const externals: ExternalClaudeMdInclude[] = []
   for (const file of files) {
-    if (file.type !== 'User' && file.parent && !pathInOriginalCwd(file.path)) {
-      externals.push({ path: file.path, parent: file.parent })
-    }
+    if (file.type === 'User' || !file.parent) continue
+    const path = resolveExternalInclude(file.path)
+    if (path) externals.push({ path, parent: file.parent })
   }
   return externals
 }

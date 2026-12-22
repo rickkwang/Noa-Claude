@@ -1288,6 +1288,7 @@ async function* queryModelAttempt(
   let messagesForAPI = normalizeMessagesForAPI(
     messages, filteredTools,
     getAPIProvider() === 'openaiCompatible' && isOfficialGeminiChatEndpoint(process.env.OPENAI_BASE_URL),
+    options.model,
   )
   queryCheckpoint('query_message_normalization_end')
 

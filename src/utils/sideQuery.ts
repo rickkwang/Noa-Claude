@@ -19,6 +19,7 @@ import { SchemaEnforcementFailedError } from '../services/api/errors.js'
 import { getModelBetas, modelSupportsStructuredOutputs } from './betas.js'
 import { getApiClientVersion } from '../constants/apiClientVersion.js'
 import { computeFingerprint } from './fingerprint.js'
+import { replaceNulCharacters } from './messages.js'
 import { normalizeModelStringForAPI } from './model/model.js'
 import {
   modelRequiresExplicitThinkingDisable,
@@ -217,7 +218,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     model: normalizedModel,
     max_tokens,
     system: systemBlocks,
-    messages,
+    messages: replaceNulCharacters(messages),
     ...(tools && { tools }),
     ...(tool_choice && { tool_choice }),
     ...(output_format && { output_config: { format: output_format } }),

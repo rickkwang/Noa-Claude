@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { constants as fsConstants } from 'fs'
+import { constants as fsConstants, rmdirSync, rmSync } from 'fs'
 import {
   type FileHandle,
   mkdir,
@@ -7,7 +7,7 @@ import {
   symlink,
   unlink,
 } from 'fs/promises'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { getSessionId } from '../../bootstrap/state.js'
 import { getErrnoCode } from '../errors.js'
 import { readFileRange, tailFile } from '../fsOperations.js'
@@ -59,6 +59,28 @@ export function getTaskOutputDir(): string {
  */
 async function ensureOutputDir(): Promise<void> {
   await mkdir(getTaskOutputDir(), { recursive: true })
+}
+
+const createdOutputFiles = new Set<string>()
+
+/** Remember a file this process created, for deleteCreatedTaskOutputs. */
+export function trackTaskOutputFile(path: string): void {
+  createdOutputFiles.add(path)
+}
+
+/**
+ * Delete the output files this process created. Only those: a resumed session
+ * can share its directory with another process.
+ */
+export function deleteCreatedTaskOutputs(): void {
+  for (const path of createdOutputFiles) rmSync(path, { force: true })
+  createdOutputFiles.clear()
+  try {
+    rmdirSync(getTaskOutputDir())
+    rmdirSync(dirname(getTaskOutputDir()))
+  } catch {
+    // Never created, or something else is still in there.
+  }
 }
 
 /**
@@ -325,6 +347,7 @@ export function initTaskOutput(taskId: string): Promise<string> {
               O_NOFOLLOW,
       )
       await fh.close()
+      trackTaskOutputFile(outputPath)
       return outputPath
     })(),
   )
@@ -351,6 +374,7 @@ export function initTaskOutputAsSymlink(
           await symlink(targetPath, outputPath)
         }
 
+        trackTaskOutputFile(outputPath)
         return outputPath
       } catch (error) {
         logError(error)

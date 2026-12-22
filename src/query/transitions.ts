@@ -43,6 +43,8 @@ export type Continue =
   | { reason: 'truncated_response_recovery'; attempt: number }
   // A thinking signature was rejected: resend without thinking blocks.
   | { reason: 'thinking_signature_retry' }
+  // The provider rejected images: resend once without them.
+  | { reason: 'rejected_images_retry' }
   // An empty/whitespace text content block triggered a 400: strip and retry once.
   | { reason: 'empty_text_retry' }
   // The response had no visible output (thinking only, or nothing); nudge
@@ -105,6 +107,8 @@ export type State = {
   hasRetriedRefusal: boolean
   // Spent once per query() call: a second schema failure surfaces as an error.
   hasRetriedSchemaFailure: boolean
+  // Reset at each turn boundary, so a later bad image can recover too.
+  hasRetriedRejectedImages: boolean
   hasAttemptedReactiveCompact: boolean
   maxOutputTokensOverride: number | undefined
   pendingToolUseSummary: Promise<ToolUseSummaryMessage | null> | undefined
@@ -156,6 +160,7 @@ export function nextState(
     hasRetriedEmptyResponse: prev.hasRetriedEmptyResponse,
     hasRetriedRefusal: prev.hasRetriedRefusal,
     hasRetriedSchemaFailure: prev.hasRetriedSchemaFailure,
+    hasRetriedRejectedImages: prev.hasRetriedRejectedImages,
     hasAttemptedReactiveCompact: prev.hasAttemptedReactiveCompact,
     stopHookBlockingCount: prev.stopHookBlockingCount,
     turnCount: prev.turnCount,

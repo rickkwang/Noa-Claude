@@ -2090,10 +2090,67 @@ export function getPdfSourceDigest(block: unknown): string | undefined {
   return createHash('sha256').update(JSON.stringify(block.source)).digest('hex')
 }
 
+export function getImageSourceDigest(block: unknown): string | undefined {
+  const { type, source } = (block ?? {}) as { type?: string; source?: { data?: string; url?: string } }
+  const value = type === 'image' ? (source?.data ?? source?.url) : undefined
+  return value === undefined ? undefined : createHash('sha256').update(value).digest('hex')
+}
+
+const NUL = /\0/g
+
+/** Same value with NUL characters, which some gateways reject, made visible; same reference if none. */
+export function replaceNulCharacters<T>(value: T): T {
+  if (typeof value === 'string') return (value.includes('\0') ? value.replace(NUL, '\uFFFD') : value) as T
+  if (!value || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    const next = value.map(replaceNulCharacters)
+    return (next.some((item, i) => item !== value[i]) ? next : value) as T
+  }
+  let next: Record<string, unknown> | undefined
+  for (const [key, item] of Object.entries(value)) {
+    const replaced = replaceNulCharacters(item)
+    if (replaced !== item) (next ??= { ...value })[key] = replaced
+  }
+  return (next ?? value) as T
+}
+
+/** Replaces images the provider rejected with a note, in the outgoing copy only. */
+function createRejectedImageFilter(messages: Message[], model: string | undefined) {
+  let lastForModel = -1
+  const lastBySource = new Map<string, number>()
+  messages.forEach((message, index) => {
+    const rejected = message.type === 'user' ? message.rejectedImages : undefined
+    if (!rejected) return
+    if ('sources' in rejected) for (const source of rejected.sources) lastBySource.set(source, index)
+    else if (rejected.model === model) lastForModel = index
+  })
+  if (lastForModel < 0 && !lastBySource.size) return (message: UserMessage) => message
+  const positions = new Map(messages.map((message, index) => [message, index]))
+  return (message: UserMessage, origin: Message): UserMessage => {
+    const { content } = message.message
+    if (!Array.isArray(content)) return message
+    const position = positions.get(origin) ?? Infinity
+    const replace = (block: ContentBlockParam) => {
+      if (block.type === 'image') {
+        if (position < lastForModel) return { type: 'text' as const, text: '[Image left out: this model does not accept images]' }
+        if (position < (lastBySource.get(getImageSourceDigest(block) ?? '') ?? -1)) return { type: 'text' as const, text: '[Image left out: the provider could not process it]' }
+      }
+      if (block.type !== 'tool_result' || !Array.isArray(block.content)) return block
+      const items = block.content.map(replace)
+      return items.some((item, i) => item !== block.content[i]) ? { ...block, content: items } : block
+    }
+    const next = content.map(replace)
+    return next.some((block, i) => block !== content[i])
+      ? { ...message, message: { ...message.message, content: next } }
+      : message
+  }
+}
+
 export function normalizeMessagesForAPI(
   messages: Message[],
   tools: Tools = [],
   preserveGeminiToolSignatures = false,
+  model?: string,
 ): (UserMessage | AssistantMessage)[] {
   // Build set of available tool names and O(1) lookup map (including aliases)
   const availableToolNames = new Set<string>()
@@ -2173,6 +2230,7 @@ export function normalizeMessagesForAPI(
     }
   }
 
+  const omitRejectedImages = createRejectedImageFilter(reorderedMessages, model)
   const result: (UserMessage | AssistantMessage)[] = []
   // Maps assistant message.id -> index in `result` since the last non-assistant,
   // non-tool-result barrier, replacing an O(N^2) backward scan across long
@@ -2239,6 +2297,8 @@ export function normalizeMessagesForAPI(
               availableToolNames,
             )
           }
+
+          normalizedMessage = omitRejectedImages(normalizedMessage, message)
 
           const pdfPosition = rejectedPdfs.size ? pdfCarrierPositions.get(normalizedMessage.uuid) : undefined
           if (pdfPosition !== undefined && Array.isArray(normalizedMessage.message.content)) {
@@ -2446,7 +2506,7 @@ export function normalizeMessagesForAPI(
         case 'attachment': {
           const rawAttachmentMessage = normalizeAttachmentForAPI(
             message.attachment,
-          )
+          ).map(m => omitRejectedImages(m, message))
           const attachmentMessage = false
             ? rawAttachmentMessage.map(ensureSystemReminderWrap)
             : rawAttachmentMessage
@@ -2533,7 +2593,17 @@ export function normalizeMessagesForAPI(
   // Validate all images are within API size limits before sending
   validateImagesForAPI(sanitized)
 
-  return sanitized
+  // Last, so every source of text is covered, resumed transcripts included.
+  return sanitized.map(message => {
+    const original = message.message.content
+    // Thinking is signed, so it has to go back exactly as it came.
+    const content = Array.isArray(original)
+      ? original.map(block => block.type === 'thinking' || block.type === 'redacted_thinking' ? block : replaceNulCharacters(block))
+      : replaceNulCharacters(original)
+    const same = Array.isArray(content) ? content.every((block, i) => block === original[i]) : content === original
+    return same ? message
+      : { ...message, message: { ...message.message, content } } as typeof message
+  })
 }
 
 export function mergeUserMessagesAndToolResults(

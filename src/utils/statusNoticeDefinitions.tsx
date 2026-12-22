@@ -2,6 +2,7 @@
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { Box, Text } from '../ink.js';
 import * as React from 'react';
+import { getMemoryIndexWarning } from '../memdir/memdir.js';
 import { getLargeMemoryFiles, MAX_MEMORY_CHARACTER_COUNT, type MemoryFileInfo } from './claudemd.js';
 import figures from 'figures';
 import { getCwd } from './cwd.js';
@@ -51,6 +52,18 @@ const largeMemoryFilesNotice: StatusNoticeDefinition = {
       })}
       </>;
   }
+};
+const memoryIndexNotice: StatusNoticeDefinition = {
+  id: 'memory-index-over-limit',
+  type: 'warning',
+  isActive: ctx => getMemoryIndexWarning(ctx.memoryFiles) !== undefined,
+  render: ctx => <Box flexDirection="row">
+      <Text color="warning">{figures.warning}</Text>
+      <Text color="warning">
+        {getMemoryIndexWarning(ctx.memoryFiles)}
+        <Text dimColor> · /memory to edit</Text>
+      </Text>
+    </Box>
 };
 const claudeAiSubscriberExternalTokenNotice: StatusNoticeDefinition = {
   id: 'claude-ai-external-token',
@@ -223,7 +236,7 @@ const fullscreenRenderingNotice: StatusNoticeDefinition = {
   }
 }
 // All notice definitions
-export const statusNoticeDefinitions: StatusNoticeDefinition[] = [fullscreenRenderingNotice, largeMemoryFilesNotice, largeAgentDescriptionsNotice, claudeAiSubscriberExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice, jetbrainsPluginNotice];
+export const statusNoticeDefinitions: StatusNoticeDefinition[] = [fullscreenRenderingNotice, largeMemoryFilesNotice, memoryIndexNotice, largeAgentDescriptionsNotice, claudeAiSubscriberExternalTokenNotice, apiKeyConflictNotice, bothAuthMethodsNotice, jetbrainsPluginNotice];
 
 // Helper functions for external use
 export function getActiveNotices(context: StatusNoticeContext): StatusNoticeDefinition[] {

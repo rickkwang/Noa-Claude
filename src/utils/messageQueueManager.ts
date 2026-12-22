@@ -16,7 +16,6 @@ import type {
 } from '../types/textInputTypes.js'
 import type { PastedContent } from './config.js'
 import { extractTextContent } from './messages.js'
-import { objectGroupBy } from './objectGroupBy.js'
 import { recordQueueOperation } from './sessionStorage.js'
 import { createSignal } from './signal.js'
 
@@ -453,32 +452,55 @@ function extractImagesFromValue(
   return images
 }
 
-export type PopAllEditableResult = {
+export type RecallEditableResult = {
   text: string
   cursorOffset: number
   images: PastedContent[]
 }
 
+const isSlashText = (text: string) => text.trim().startsWith('/')
+
 /**
- * Pop all editable commands and combine them with current input for editing.
+ * The newest editable commands that fit the current input. A slash command is
+ * only runnable alone, so it is recalled into an empty input by itself, and
+ * plain messages are combined back to the nearest slash command.
+ */
+function getRecallable(currentInput: string): QueuedCommand[] {
+  if (isSlashText(currentInput)) return []
+  const candidates = commandQueue.filter(isQueuedCommandEditable)
+  const lastSlash = candidates.findLastIndex(cmd =>
+    isSlashText(extractTextFromValue(cmd.value)),
+  )
+  const plain = candidates.slice(lastSlash + 1)
+  return plain.length || currentInput.trim() ? plain : candidates.slice(-1)
+}
+
+export function canRecallEditable(currentInput: string): boolean {
+  return getRecallable(currentInput).length > 0
+}
+
+/** Typed input still waiting, e.g. what a stop left behind after a recall. */
+export function hasQueuedUserInput(): boolean {
+  return commandQueue.some(isQueuedCommandEditable)
+}
+
+/**
+ * Pop the recallable commands and combine them with current input for editing.
+ * Whatever is not recalled stays queued in order.
  * Notification modes (task-notification) are left in the queue
  * to be auto-processed later.
  * Returns object with combined text, cursor offset, and images to restore.
- * Returns undefined if no editable commands in queue.
+ * Returns undefined if nothing can be recalled into the current input.
  */
-export function popAllEditable(
+export function recallEditable(
   currentInput: string,
   currentCursorOffset: number,
-): PopAllEditableResult | undefined {
+): RecallEditableResult | undefined {
   if (commandQueue.length === 0) {
     return undefined
   }
 
-  const { editable = [], nonEditable = [] } = objectGroupBy(
-    [...commandQueue],
-    cmd => (isQueuedCommandEditable(cmd) ? 'editable' : 'nonEditable'),
-  )
-
+  const editable = getRecallable(currentInput)
   if (editable.length === 0) {
     return undefined
   }
@@ -516,8 +538,7 @@ export function popAllEditable(
     )
   }
 
-  // Replace queue contents with only the non-editable commands
-  commandQueue = nonEditable
+  commandQueue = commandQueue.filter(cmd => !editable.includes(cmd))
   notifySubscribers()
 
   return { text: newInput, cursorOffset, images }

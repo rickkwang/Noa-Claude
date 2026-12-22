@@ -16,7 +16,7 @@ import type { Message } from '../../types/message.js'
 import { asAgentId } from '../../types/ids.js'
 import { runWithAgentContext } from '../../utils/agentContext.js'
 import { getCwd, getCwdOverride, runWithCwdOverride } from '../../utils/cwd.js'
-import { restoreWorktreeSession } from '../../utils/worktree.js'
+import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree, restoreWorktreeSession } from '../../utils/worktree.js'
 import { pathInWorkingPath } from '../../utils/permissions/filesystem.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
@@ -35,6 +35,7 @@ import {
   flushSessionStorage,
   getAgentTranscript,
   readAgentMetadata,
+  recordRemovedAgentWorktree,
   isAgentStoppedByUser,
   markAgentStoppedByUser,
 } from '../../utils/sessionStorage.js'
@@ -299,8 +300,19 @@ async function resumeAgentBackgroundInner({
   let resumedWorktreePath: string | undefined
   let isolationRoot: string | undefined
   let settledMeta = meta
+  let recreatedWorktree: Awaited<ReturnType<typeof createAgentWorktree>> | undefined
   try {
     settledMeta = await readAgentMetadata(asAgentId(agentId))
+    const gitRoot = settledMeta?.removedWorktreeGitRoot
+    if (settledMeta && gitRoot && !settledMeta.cwd) {
+      // The last run changed nothing, so its worktree was removed. Same slug,
+      // so the path matches the one in the agent's transcript.
+      recreatedWorktree = await runWithCwdOverride(gitRoot, () =>
+        createAgentWorktree(`agent-${agentId.slice(0, 8)}`),
+      )
+      const { worktreePath } = recreatedWorktree
+      settledMeta = { ...settledMeta, worktreePath, cwd: worktreePath, cwdIsolated: true, isolationRoot: worktreePath }
+    }
     resumedWorktreePath = await resolveResumedWorktreePath(
       settledMeta?.cwd ?? settledMeta?.worktreePath,
     )
@@ -418,8 +430,19 @@ async function resumeAgentBackgroundInner({
         enableSummarization:
           isForkSubagentEnabled() ||
           getSdkAgentProgressSummariesEnabled(),
-        getWorktreeResult: async () =>
-          resumedWorktreePath ? { worktreePath: resumedWorktreePath } : {},
+        getWorktreeResult: async () => {
+          if (!resumedWorktreePath) return {}
+          const { worktreePath, worktreeBranch, headCommit, gitRoot } = recreatedWorktree ?? {}
+          if (worktreePath && headCommit) {
+            const latest = await readAgentMetadata(asAgentId(agentId))
+            if (latest?.cwd === worktreePath && !(await hasWorktreeChanges(worktreePath, headCommit, worktreeBranch))) {
+              await removeAgentWorktree(worktreePath, worktreeBranch, gitRoot)
+              await recordRemovedAgentWorktree(asAgentId(agentId), latest, worktreePath, gitRoot)
+              return {}
+            }
+          }
+          return { worktreePath: resumedWorktreePath }
+        },
       }),
     ),
   )

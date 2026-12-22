@@ -15,7 +15,7 @@ import {
 } from 'path'
 import { getCwd } from '../utils/cwd.js'
 import { logForDebugging } from './debug.js'
-import { isENOENT, isFsInaccessible } from './errors.js'
+import { getErrnoCode, isENOENT, isFsInaccessible } from './errors.js'
 import {
   detectEncodingForResolvedPath,
   detectLineEndingsForString,
@@ -359,6 +359,8 @@ export function readFileSyncCached(filePath: string): string {
   return content
 }
 
+const STORAGE_ERROR_CODES = new Set(['ENOSPC', 'EDQUOT', 'EFBIG', 'EIO'])
+
 /**
  * Writes to a file and flushes the file to disk
  * @param filePath The path to the file to write to
@@ -457,7 +459,19 @@ export function writeFileSyncAndFlush_DEPRECATED(
       logForDebugging(`Failed to clean up temp file: ${cleanupError}`)
     }
 
-    // Fallback to non-atomic write
+    // No room for the new content: writing in place would truncate the old
+    // content first and then fail the same way.
+    if (STORAGE_ERROR_CODES.has(getErrnoCode(atomicError) ?? '')) {
+      throw atomicError
+    }
+
+    // Fallback to non-atomic write. It truncates first, so keep the old bytes.
+    let previous: Buffer | undefined
+    try {
+      if (targetExists) previous = fs.readFileBytesSync(targetPath)
+    } catch (readError) {
+      logForDebugging(`Cannot keep a copy of ${targetPath}: ${readError}`)
+    }
     logForDebugging(`Falling back to non-atomic write for ${targetPath}`)
     try {
       const fallbackOptions: {
@@ -479,6 +493,14 @@ export function writeFileSyncAndFlush_DEPRECATED(
       )
     } catch (fallbackError) {
       logForDebugging(`Non-atomic write also failed: ${fallbackError}`)
+      try {
+        if (previous) fsWriteFileSync(targetPath, previous, { flush: true })
+        else if (!targetExists) fs.unlinkSync(targetPath)
+      } catch (restoreError) {
+        logForDebugging(`Failed to restore ${targetPath}: ${restoreError}`, {
+          level: 'error',
+        })
+      }
       throw fallbackError
     }
   }

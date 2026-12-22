@@ -596,6 +596,7 @@ async function* queryLoop(
     hasRetriedEmptyResponse: false,
     hasRetriedRefusal: false,
     hasRetriedSchemaFailure: false,
+    hasRetriedRejectedImages: false,
     hasAttemptedReactiveCompact: false,
     stopHookBlockingCount: 0,
     turnCount: 1,
@@ -1356,6 +1357,14 @@ async function* queryLoop(
               // the request once. A second failure is surfaced normally.
               withheld = true
             }
+            if (
+              message.type === 'assistant' &&
+              message.rejectedImages &&
+              !state.hasRetriedRejectedImages &&
+              !needsFollowUp
+            ) {
+              withheld = true
+            }
             if (!withheld) {
               yield yieldMessage
             }
@@ -1688,6 +1697,42 @@ async function* queryLoop(
         autoCompactTracking: tracking,
         hasRetriedSchemaFailure: true,
         transition: { reason: 'schema_enforcement_failed_retry' },
+      })
+      continue
+    }
+
+    // Rejected-image recovery: record which images were refused, so this retry
+    // and every later request leave them out, and resend once.
+    const imageFailure = assistantMessages.at(-1)
+    if (
+      !needsFollowUp &&
+      !state.hasRetriedRejectedImages &&
+      imageFailure?.rejectedImages
+    ) {
+      const { rejectedImages } = imageFailure
+      const cause =
+        'model' in rejectedImages
+          ? `${renderModelName(currentModel)} does not accept images`
+          : 'the provider could not process them'
+      const notice = `Images left out of the conversation: ${cause}`
+      yield { ...createSystemMessage(notice, 'warning'), tag: 'rejected_images' }
+      if (toolUseContext.options.isNonInteractiveSession && !toolUseContext.agentId) {
+        process.stderr.write(`${notice}\n`)
+      }
+      const imageNote = {
+        ...createUserMessage({
+          content: `The images marked "[Image left out: ...]" above were not sent to you, because ${cause}. You cannot see them; say so if the task depends on them.`,
+          isMeta: true,
+        }),
+        rejectedImages,
+      }
+      yield imageNote
+      state = nextState(state, {
+        messages: [...messagesForQuery, imageNote],
+        toolUseContext,
+        autoCompactTracking: tracking,
+        hasRetriedRejectedImages: true,
+        transition: { reason: 'rejected_images_retry' },
       })
       continue
     }
@@ -2718,6 +2763,7 @@ async function* queryLoop(
       maxOutputTokensRecoveryCount: 0,
       malformedToolUseRetryCount: 0,
       hasRetriedEmptyResponse: false,
+      hasRetriedRejectedImages: false,
       hasAttemptedReactiveCompact: false,
       stopHookBlockingCount: 0,
       pendingToolUseSummary: nextPendingToolUseSummary,

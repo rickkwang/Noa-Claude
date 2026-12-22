@@ -23,7 +23,8 @@ import {
   type ShellCommand,
   wrapSpawn,
 } from './ShellCommand.js'
-import { getTaskOutputDir } from './task/diskOutput.js'
+import { killWithParent } from './orphanGuard.js'
+import { getTaskOutputDir, trackTaskOutputFile } from './task/diskOutput.js'
 import { TaskOutput } from './task/TaskOutput.js'
 import { which } from './which.js'
 
@@ -311,6 +312,7 @@ export async function exec(
             fsConstants.O_APPEND |
             O_NOFOLLOW,
     )
+    trackTaskOutputFile(taskOutput.path)
   }
 
   const baseEnv = subprocessEnv()
@@ -341,6 +343,8 @@ export async function exec(
       // Prevent visible console window on Windows (no-op on other platforms)
       windowsHide: true,
     })
+
+    if (provider.detached) killWithParent(childProcess)
 
     const shellCommand = wrapSpawn(
       childProcess,

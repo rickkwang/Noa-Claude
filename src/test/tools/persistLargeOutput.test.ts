@@ -74,12 +74,13 @@ describe('persistLargeOutput', () => {
     expect(dest.nlink).toBeGreaterThan(1)
   })
 
-  test('degrades quietly when the output file is already gone', async () => {
+  test('says the output is incomplete when the output file is already gone', async () => {
     const persisted = await persistLargeOutput({
       code: 1,
       outputFilePath: join(getTaskOutputDir(), 'does-not-exist.output'),
       outputTaskId: generateTaskId('local_bash'),
     })
-    expect(persisted).toEqual({})
+    expect(persisted.path).toBeUndefined()
+    expect(persisted.note).toContain('incomplete')
   })
 })

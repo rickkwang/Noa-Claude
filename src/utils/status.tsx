@@ -7,6 +7,7 @@ import type { MCPServerConnection } from '../services/mcp/types.js';
 import { getSkillDirCommands } from '../skills/loadSkillsDir.js';
 import { getAgentDefinitionsWithOverrides } from '../tools/AgentTool/loadAgentsDir.js';
 import { getAccountInformation, getActiveApiKeyHelperFailure, isClaudeAISubscriber } from './auth.js';
+import { getMemoryIndexWarning } from '../memdir/memdir.js';
 import { getLargeMemoryFiles, getMemoryFiles, MAX_MEMORY_CHARACTER_COUNT } from './claudemd.js';
 import { getCwd } from './cwd.js';
 import { getDoctorDiagnostic } from './doctorDiagnostic.js';
@@ -64,6 +65,8 @@ export async function buildMemoryDiagnostics(): Promise<Diagnostic[]> {
     const displayPath = getDisplayPath(file.path);
     diagnostics.push(`Large ${displayPath} will impact performance (${formatNumber(file.content.length)} chars > ${formatNumber(MAX_MEMORY_CHARACTER_COUNT)})`);
   });
+  const indexWarning = getMemoryIndexWarning(files);
+  if (indexWarning) diagnostics.push(indexWarning);
   return diagnostics;
 }
 export function buildSettingSourcesProperties(): Property[] {

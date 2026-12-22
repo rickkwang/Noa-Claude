@@ -316,6 +316,9 @@ export type AgentMetadata = {
   worktreeSession?: PersistedWorktreeSession
   /** Worktree path if the agent was spawned with isolation: "worktree" */
   worktreePath?: string
+  /** Repository whose unchanged isolation worktree was removed when the agent
+   * finished. Resume recreates it instead of running in the parent checkout. */
+  removedWorktreeGitRoot?: string
   /** Original task description from the AgentTool input. Persisted so a
    * resumed agent's notification can show the original description instead
    * of a placeholder. Optional — older metadata files lack this field. */
@@ -345,6 +348,27 @@ export async function writeAgentMetadata(
   const path = getAgentMetadataPath(agentId)
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, JSON.stringify(metadata))
+}
+
+/** Note that an agent's unchanged isolation worktree is gone, so a resume can recreate it. */
+export async function recordRemovedAgentWorktree(
+  agentId: AgentId,
+  metadata: AgentMetadata,
+  worktreePath: string,
+  gitRoot: string | undefined,
+): Promise<void> {
+  await writeAgentMetadata(agentId, {
+    ...metadata,
+    worktreePath: undefined,
+    // An agent that moved elsewhere keeps its folder.
+    ...((!metadata.cwd || metadata.cwd === worktreePath) && {
+      cwd: undefined,
+      cwdIsolated: undefined,
+      isolationRoot: undefined,
+      worktreeSession: undefined,
+      removedWorktreeGitRoot: gitRoot,
+    }),
+  }).catch(err => logForDebugging(`Failed to clear worktree metadata: ${err}`))
 }
 
 export async function readAgentMetadata(

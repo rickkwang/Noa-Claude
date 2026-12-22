@@ -928,10 +928,9 @@ function applySeverityOutputFormat(systemPrompt: string): string {
 function parseSeverityScore(
   response: Anthropic.Beta.Messages.BetaMessage,
 ): number | null {
-  if (
-    response.stop_reason !== 'stop_sequence' &&
-    response.stop_reason !== 'end_turn'
-  ) {
+  // Some gateways send the reason in upper case.
+  const stopReason = response.stop_reason?.toLowerCase()
+  if (stopReason !== 'stop_sequence' && stopReason !== 'end_turn') {
     return null
   }
   const text = stripThinking(extractTextContent(response.content))

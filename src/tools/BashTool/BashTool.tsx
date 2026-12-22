@@ -21,7 +21,7 @@ import { isEnvTruthy } from '../../utils/envUtils.js';
 import { isENOENT, ShellError } from '../../utils/errors.js';
 import { detectFileEncoding, detectLineEndings, writeTextContent } from '../../utils/file.js';
 import { fileHistoryTouch, fileHistoryTrackEdit } from '../../utils/fileHistory.js';
-import { formatDuration, formatFileSize, truncate } from '../../utils/format.js';
+import { formatDuration, truncate } from '../../utils/format.js';
 import { getFsImplementation } from '../../utils/fsOperations.js';
 import { lazySchema } from '../../utils/lazySchema.js';
 import { expandPath } from '../../utils/path.js';
@@ -767,6 +767,7 @@ export const BashTool = buildTool({
     let wasInterrupted = false;
     let result: ExecResult;
     let persistedOutputPath: string | undefined;
+    let lostOutputNote: string | undefined;
     let persistedOutputSize: number | undefined;
     const commandStartTime = Date.now();
     const isMainThread = !toolUseContext.agentId;
@@ -842,6 +843,7 @@ export const BashTool = buildTool({
       const persisted = await persistLargeOutput(result);
       persistedOutputPath = persisted.path;
       persistedOutputSize = persisted.size;
+      if (!persisted.path) lostOutputNote = persisted.note;
       if (result.preSpawnError) {
         throw new Error(result.preSpawnError);
       }
@@ -857,8 +859,7 @@ export const BashTool = buildTool({
         // Dropping it left the model with a bare "Exit code 143"/"126".
         // The persisted-output pointer goes last: formatError keeps head+tail
         // when it truncates, so a trailing line survives.
-        const persistedNote = persistedOutputPath ? `Full output (${formatFileSize(persistedOutputSize ?? 0)}) saved to: ${persistedOutputPath}` : '';
-        throw new ShellError('', [result.stderr, outputWithSbFailures, persistedNote].filter(Boolean).join('\n'), result.code, result.interrupted);
+        throw new ShellError('', [result.stderr, outputWithSbFailures, persisted.note].filter(Boolean).join('\n'), result.code, result.interrupted);
       }
       wasInterrupted = result.interrupted;
     } finally {
@@ -871,7 +872,7 @@ export const BashTool = buildTool({
 
     // Synthetic diagnostics from ShellCommand (size-cap kill on a command that
     // still exited 0, pre-spawn notices) plus the cwd-reset notice.
-    const finalStderr = [result.stderr, stderrForShellReset].filter(Boolean).join('\n');
+    const finalStderr = [result.stderr, stderrForShellReset, lostOutputNote].filter(Boolean).join('\n');
     const commandType = input.command.split(' ')[0];
 
     // Log code indexing tool usage

@@ -1,5 +1,7 @@
 import { copyFile, stat as fsStat, truncate as fsTruncate, link } from 'fs/promises'
 import type { ExecResult } from '../../utils/ShellCommand.js'
+import { logForDebugging } from '../../utils/debug.js'
+import { formatFileSize } from '../../utils/format.js'
 import {
   ensureToolResultsDir,
   getToolResultPath,
@@ -11,6 +13,8 @@ const MAX_PERSISTED_SIZE = 64 * 1024 * 1024
 export type PersistedOutput = {
   path?: string
   size?: number
+  /** For the model: where the rest of the output is, or that it was lost. */
+  note?: string
 }
 
 /**
@@ -51,9 +55,19 @@ export async function persistLargeOutput(
     } catch {
       await copyFile(result.outputFilePath, dest)
     }
-    return { path: dest, size }
-  } catch {
-    // File may already be gone — the inline stdout preview is sufficient.
-    return { size }
+    return {
+      path: dest,
+      size,
+      note: `Full output (${formatFileSize(size)}) saved to: ${dest}`,
+    }
+  } catch (error) {
+    logForDebugging(`Could not save the full command output: ${error}`, {
+      level: 'warn',
+    })
+    const total = size ?? result.outputFileSize
+    return {
+      size,
+      note: `The output above is incomplete: only the beginning${total ? ` of ${formatFileSize(total)}` : ''} is shown, and the full output could not be saved. Rerun with less output (filter it, or read it in parts) if you need the rest.`,
+    }
   }
 }

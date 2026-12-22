@@ -32,7 +32,7 @@ import {
   enqueuePendingNotification,
   getMainThreadQueueLength,
   isQueueHeldAfterStop,
-  isQueuedCommandEditable,
+  canRecallEditable,
 } from '../utils/messageQueueManager.js'
 import { emitTaskTerminatedSdk } from '../utils/sdkEventQueue.js'
 
@@ -83,9 +83,11 @@ export function CancelRequestHandler(props: CancelRequestHandlerProps): null {
   const setAppState = useSetAppState()
   // Items held after a stop are not the user's to pop; they must not keep
   // Esc bound here, or double-Esc and Esc-to-clear stop reaching the prompt.
-  const queuedCommandsLength = useCommandQueue().filter(
-    cmd => cmd.agentId === undefined && (!isQueueHeldAfterStop() || isQueuedCommandEditable(cmd)),
-  ).length
+  const queuedCommands = useCommandQueue().filter(cmd => cmd.agentId === undefined)
+  const queuedCommandsLength =
+    isQueueHeldAfterStop() && !canRecallEditable(props.inputValue ?? '')
+      ? 0
+      : queuedCommands.length
   const { addNotification, removeNotification } = useNotifications()
   const lastKillAgentsPressRef = useRef<number>(0)
   const viewSelectionMode = useAppState(s => s.viewSelectionMode)

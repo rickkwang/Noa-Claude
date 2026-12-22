@@ -23,7 +23,7 @@ import type { EffortValue } from './effort.js'
 import type { FileHistoryState } from './fileHistory.js'
 import { fileHistoryEnabled, fileHistoryMakeSnapshot } from './fileHistory.js'
 import { gracefulShutdownSync } from './gracefulShutdown.js'
-import { enqueue } from './messageQueueManager.js'
+import { enqueue, hasQueuedUserInput } from './messageQueueManager.js'
 import { resolveSkillModelOverride } from './model/model.js'
 import { processQueuedCommandsForTurn } from './queuedCommandTurnProcessor.js'
 import { tryHandleImmediateLocalJsxCommand } from './immediateLocalJsxCommand.js'
@@ -244,7 +244,8 @@ export async function handlePromptSubmit(
   }
 
   const handledActiveTurnSubmission = handleActiveTurnSubmission({
-    isActive: queryGuard.isActive || isExternalLoading,
+    // Behind anything a stop left queued, so everything runs in typed order.
+    isActive: queryGuard.isActive || isExternalLoading || hasQueuedUserInput(),
     mode,
     hasInterruptibleToolInProgress: params.hasInterruptibleToolInProgress,
     streamMode: params.streamMode,

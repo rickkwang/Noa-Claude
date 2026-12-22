@@ -118,6 +118,18 @@ export function truncateEntrypointContent(raw: string): EntrypointTruncation {
   }
 }
 
+/** One line for the user when the auto memory index is too big to load whole. */
+export function getMemoryIndexWarning(
+  files: { type: string; content: string; rawContent?: string }[],
+): string | undefined {
+  const index = files.find(file => file.type === 'AutoMem')
+  if (!index) return undefined
+  const { lineCount, byteCount, wasLineTruncated, wasByteTruncated } =
+    truncateEntrypointContent(index.rawContent ?? index.content)
+  if (!wasLineTruncated && !wasByteTruncated) return undefined
+  return `Auto memory ${ENTRYPOINT_NAME} is only partly loaded: ${lineCount} lines, ${formatFileSize(byteCount)} (limit ${MAX_ENTRYPOINT_LINES} lines, ${formatFileSize(MAX_ENTRYPOINT_BYTES)})`
+}
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const teamMemPrompts = feature('TEAMMEM')
   ? (require('./teamMemPrompts.js') as typeof import('./teamMemPrompts.js'))
