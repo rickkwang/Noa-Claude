@@ -3,7 +3,6 @@ import { useState } from "react"
 import type { PersonalUpdate, ProjectInfo } from "../api"
 import { CalendarCheck, ChevronDown, Clock, Edit2, Globe, MessageCircle } from "../lib/icons"
 import type { AppMode } from "./TopBar"
-import { ProjectPicker } from "./ProjectPicker"
 import { StatsPanel } from "./StatsPanel"
 
 const PERSONAL_PROMPTS = [
@@ -45,35 +44,32 @@ function relativeTime(ms: number): string {
 }
 
 export function EmptyState({
+  statsOpen,
+  onStatsOpenChange,
   cwd,
   projects,
   appMode = "coding",
   userName,
-  onSelectProject,
-  onAddProject,
   onQuickPrompt,
   briefings = [],
   onOpenBriefing,
 }: {
+  statsOpen: boolean
+  onStatsOpenChange: (open: boolean) => void
   cwd: string
   projects: ProjectInfo[]
   appMode?: AppMode
   userName?: string
-  onSelectProject: (path: string) => void
-  onAddProject: () => void
   onQuickPrompt?: (text: string) => void
   briefings?: PersonalUpdate[]
   onOpenBriefing?: (sessionId: string) => void
 }) {
-  const [pickerOpen, setPickerOpen] = useState(false)
   const [briefingsFolded, setBriefingsFolded] = useState(() => localStorage.getItem("noa-agent.homeBriefingsFolded") === "true")
   const toggleBriefings = () => {
     localStorage.setItem("noa-agent.homeBriefingsFolded", String(!briefingsFolded))
     setBriefingsFolded(!briefingsFolded)
   }
-  const project = projects.find((item) => item.path === cwd)
-  const isPersonal = appMode === "personal" || project?.kind === "personal"
-  const name = project?.name ?? (cwd.split("/").filter(Boolean).pop() ?? cwd)
+  const isPersonal = appMode === "personal" || projects.find((item) => item.path === cwd)?.kind === "personal"
   const grouped = isPersonal ? partitionBriefings(briefings) : { pending: [], recent: [] }
   const recent = [...grouped.pending, ...grouped.recent].slice(0, 3)
   const pendingCount = [...grouped.pending, ...grouped.recent].filter((update) => !update.read && !update.resolved).length
@@ -131,36 +127,12 @@ export function EmptyState({
     )
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center gap-4 overflow-y-auto px-6 py-4 text-center font-ui">
-      <h1 className="noa-serif relative mx-0 mb-0 mt-auto shrink-0 text-balance text-title leading-[1.2]">
-        What should we build in{" "}
-        <button
-          onClick={() => setPickerOpen(true)}
-          aria-haspopup="menu"
-          aria-expanded={pickerOpen}
-          title={cwd}
-          className="noa-empty-project inline-block max-w-full cursor-pointer break-words whitespace-normal align-baseline underline decoration-dotted decoration-[1px] decoration-[var(--text-secondary,#60605E)] underline-offset-4 hover:text-[var(--text-secondary,#60605E)]"
-        >
-          {name}?
-        </button>
-        {pickerOpen && (
-          <ProjectPicker
-            projects={projects.filter((item) => item.kind !== "personal")}
-            activeCwd={cwd}
-            onSelect={(path) => {
-              setPickerOpen(false)
-              onSelectProject(path)
-            }}
-            onAddProject={() => {
-              setPickerOpen(false)
-              onAddProject()
-            }}
-            onClose={() => setPickerOpen(false)}
-          />
-        )}
+    <div className="noa-new-task-head flex min-h-0 flex-col items-center justify-end px-6 text-center font-ui">
+      <h1 className="noa-serif m-0 shrink-0 text-balance">
+        {userName ? `What’s up next, ${userName}?` : "What’s up next?"}
       </h1>
-      <div className="-mt-2.5 mb-auto flex w-full shrink-0 justify-center">
-        <StatsPanel />
+      <div className="noa-new-task-stats flex w-full shrink-0 justify-center">
+        <StatsPanel open={statsOpen} onOpenChange={onStatsOpenChange} />
       </div>
     </div>
   )

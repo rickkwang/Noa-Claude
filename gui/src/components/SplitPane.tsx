@@ -363,7 +363,7 @@ function SplitPaneView({
 
       {/* Chat + bottom terminal column: clipped on the right when narrower than 320px so the right sidebar masks it instead of squeezing content. */}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className={`relative flex shrink-0 items-center gap-1 pl-3 pr-2 ${titlebar ? "h-11" : "h-9"}`} style={titlebar ? dragRegion : undefined}>
+        <div className={`relative flex shrink-0 items-center gap-1 pl-3 pr-2 ${titlebar ? "noa-titlebar-row h-11" : "h-9"}`} style={titlebar ? dragRegion : undefined}>
           <div className="flex min-w-0 flex-1 items-center">
             <div className="flex min-w-0 max-w-full items-center" style={noDragRegion}>
               <SessionTitle title={name} onRename={!state.busy && onRename ? (name) => onRename(cwd, id, name) : undefined} />

@@ -269,10 +269,17 @@ function radioKeys<T extends string>(items: readonly { id: T }[], current: T, pi
   }
 }
 
-export function StatsPanel() {
+// Without `open` the card keeps its own fold state, as inside a command card.
+export function StatsPanel({ open: controlledOpen, onOpenChange }: { open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [range, setRange] = useState<StatsRange>(() => stored("noa-agent.statsRange", ["7d", "30d", "all"], "all"))
   const [view, setView] = useState<View>("overview")
-  const [open, setOpen] = useState(() => stored("noa-agent.statsCollapsed", ["true", "false"], "false") !== "true")
+  const [ownOpen, setOwnOpen] = useState(() => stored("noa-agent.statsCollapsed", ["true", "false"], "false") !== "true")
+  const open = controlledOpen ?? ownOpen
+  const toggle = () => {
+    if (onOpenChange) return onOpenChange(!open)
+    store("noa-agent.statsCollapsed", String(open))
+    setOwnOpen(!open)
+  }
   const [stats, setStats] = useState<StatsSummary | null>(() => cache.get(range) ?? null)
   const [failed, setFailed] = useState(false)
   const [pickIndex] = useState(Math.random)
@@ -285,7 +292,6 @@ export function StatsPanel() {
     return () => { live = false }
   }, [range])
 
-  const toggle = () => setOpen(value => { store("noa-agent.statsCollapsed", String(value)); return !value })
   const pick = (next: StatsRange) => { setRange(next); store("noa-agent.statsRange", next) }
   const loading = !stats || stats.range !== range
   const rangeLabel = RANGES.find(item => item.id === range)!.long
@@ -302,7 +308,7 @@ export function StatsPanel() {
   if (failed && !stats) return <span className="text-caption text-[var(--text-tertiary)]">Couldn’t load usage stats</span>
 
   return (
-    <section className="flex w-full max-w-[560px] flex-col items-center text-left" aria-label="Usage stats">
+    <section className="relative flex w-full max-w-[560px] flex-col items-center text-left" aria-label="Usage stats">
       <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-1.5 rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
         <span className={stats ? "" : "opacity-0"}>
           <span className="text-[var(--text-secondary)]">{stats?.allTimeMessages ?? "0"}</span> messages
@@ -311,7 +317,7 @@ export function StatsPanel() {
         </span>
         <ChevronDown size="xs" className="noa-stats-chevron" />
       </button>
-      <div className="noa-stats-collapse w-full" data-open={open} inert={!open}>
+      <div className={`noa-stats-collapse w-full ${onOpenChange ? "absolute inset-x-0 top-full" : ""}`} data-open={open} inert={!open}>
         <div className="min-h-0 overflow-hidden">
           <div className={`noa-stats-card mt-2 flex flex-col gap-3 rounded-[var(--radius-panel)] p-2.5 transition-opacity ${loading ? "opacity-70" : ""}`} aria-busy={loading}>
             <div className="flex items-center justify-between gap-3">

@@ -69,23 +69,22 @@
   --noa-right-edge: transparent;
 }
 .noa-agent-input {
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--bg-card, #FAFAF8);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.035), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.035), 0 0 0 1px rgba(11, 11, 11, 0.12);
   transition: box-shadow 150ms ease;
 }
 .noa-agent-input:focus-within {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.075), inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.075), 0 0 0 1px rgba(11, 11, 11, 0.12);
 }
 .noa-agent-input textarea::selection {
   background: color-mix(in srgb, var(--text-primary) 14%, transparent);
 }
-[data-theme="dark"] .noa-agent-input {
-  background: color-mix(in srgb, var(--bg-primary, #2D2D2B) 93%, var(--text-primary, #F9F9F7) 7%);
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.035), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-}
+/* Dark surfaces separate by tone and one hairline, without a drop shadow. */
+[data-theme="dark"] .noa-agent-input,
 [data-theme="dark"] .noa-agent-input:focus-within {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.075), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--bg-primary, #2D2D2B) 93%, var(--text-primary, #F9F9F7) 7%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 /* Animated composer caret: slides along a line, jumps between lines, holds solid while moving. */
 .noa-caret {
@@ -137,16 +136,97 @@
   --noa-composer-edge-action-inset: 7.5px;
   --noa-composer-edge-action-center: calc(var(--noa-composer-edge-action-inset) + 23px / 2);
 }
+/* The input's two actions and the row below keep their proportion to the label as the UI font size changes: each
+   size in units is in pixels at the default 13px label. */
+:root:not([data-appearance-preset="system7"]) .noa-agent-composer {
+  --noa-composer-unit: calc(var(--text-chat-sm) / 13);
+  --noa-composer-edge-action-inset: 8px;
+  --noa-composer-edge-action-center: calc(var(--noa-composer-edge-action-inset) + calc(var(--noa-composer-unit) * 14));
+  --noa-composer-text-inset: calc(16px + calc(var(--noa-composer-unit) * 28));
+  --noa-composer-ink: #0b0b0b;
+  --noa-composer-ink-soft: #515151;
+  & :is(.noa-composer-add > div > button, .noa-primary-action) { width: calc(var(--noa-composer-unit) * 28); height: calc(var(--noa-composer-unit) * 28); }
+  & :is(.noa-composer-add > div > button, .noa-primary-action) > svg { width: calc(var(--noa-composer-unit) * 20); height: calc(var(--noa-composer-unit) * 20); }
+  & .noa-composer-add > div > button { color: var(--noa-composer-ink); }
+  /* Beside a multi-line draft the 28px actions sit where they would in the 42px single-line card. */
+  & :is(.noa-composer-add, .noa-primary-action).bottom-2 { bottom: 7px; }
+}
+/* The new Coding task: the empty card sits in the middle of the window. The heading block above it has a fixed height,
+   so the card's top edge stays put while the draft grows, on a column narrower than the conversation's. */
+.noa-new-task-head {
+  --noa-new-task-title: clamp(1.5rem, 1.15rem + 1vw, 2rem);
+  /* 6rem is the pane header above this block plus half of the empty card. */
+  --noa-new-task-head-height: calc(50vh - 6rem);
+  flex: 0 1 var(--noa-new-task-head-height);
+  /* The gap above the card is where the mascot stands. */
+  padding-bottom: 2.25rem;
+  transition: padding-bottom 200ms ease;
+  & h1 { font-size: var(--noa-new-task-title); line-height: 1.2; }
+}
+.noa-new-task-stats { position: relative; z-index: 40; margin-top: .25rem; height: 1.5rem; }
+/* The row spans the page above the composer; only its button and open card take clicks, so the bubble underneath can. */
+.noa-new-task-stats { pointer-events: none; }
+.noa-new-task-stats :is(.noa-stats-toggle, .noa-stats-collapse[data-open="true"]) { pointer-events: auto; }
+.noa-new-task-stats .noa-stats-card { max-height: calc(100vh - var(--noa-new-task-head-height) - 2rem); overflow-y: auto; }
+/* The two never cross-fade through each other: whichever leaves goes first. */
+.noa-new-task-column { transition: opacity 200ms ease 110ms, transform 280ms cubic-bezier(.2, .8, .2, 1) 110ms, visibility 0s; }
+.noa-new-task-stats .noa-stats-collapse[data-open="true"] { transition-delay: 90ms; }
+.noa-new-task-column[data-covered] {
+  opacity: 0;
+  transform: translateY(12px) scale(.985);
+  visibility: hidden;
+  transition: opacity 120ms ease, transform 200ms cubic-bezier(.2, .8, .2, 1), visibility 0s 200ms;
+}
+@media (prefers-reduced-motion: reduce) { .noa-new-task-column, .noa-new-task-column[data-covered], .noa-new-task-stats .noa-stats-collapse { transition: none; } }
+/* 41rem is the card's own width, so the column and the composer inside it carry no gutter of their own. Two classes
+   outrank the footer rules below, which would otherwise pin the column to the left edge. */
+.noa-conversation-column.noa-new-task-column {
+  --noa-new-task-gutter: calc(1.25rem + 8px);
+  width: min(41rem + 8px, 100% - 2 * var(--noa-new-task-gutter) + 8px);
+  max-width: none;
+  margin-inline: auto;
+  padding-inline: 0;
+  position: relative;
+  z-index: 30;
+  & > :has(> .noa-agent-composer), & .noa-agent-composer { padding-inline: 0; }
+}
+/* What the mascot says borrows the stats line's place for as long as it is up. A bubble that waits to be opened would
+   keep the line away, so it gets room of its own instead. */
+.noa-new-task-column .noa-mascot-bubble { max-width: 22rem; }
+.noa-new-task-stats .noa-stats-toggle { transition: opacity 180ms ease, background-color 150ms ease, color 150ms ease; }
+body:has(.noa-new-task-column:not([data-covered]) .noa-mascot-bubble:not([data-leaving], [data-waiting])) .noa-new-task-stats .noa-stats-toggle {
+  opacity: 0;
+  pointer-events: none;
+}
+body:has(.noa-new-task-column:not([data-covered]) .noa-mascot-bubble[data-waiting]) .noa-new-task-head { padding-bottom: 4rem; }
+@media (min-width: 48rem) { .noa-conversation-column.noa-new-task-column { --noa-new-task-gutter: calc(3.5rem + 8px); } }
+/* With room under the card, the footer's menus open downwards and leave the draft visible. */
+.noa-new-task-column :is(.noa-floating-panel, .noa-approval-menu) {
+  top: 100%;
+  bottom: auto;
+  margin-block: 8px 0;
+  overflow-y: auto;
+  transform-origin: top;
+}
+:root[data-appearance-preset] .noa-agent-composer[data-new-task]:has([data-coding-footer]) {
+  /* A new Coding task opens with a two-line card: the draft on top, the actions on their own row below. */
+  & textarea.noa-composer-editor-text { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
+  & :is(.noa-composer-add, .noa-primary-action) { top: auto; bottom: 8px; translate: none; }
+}
+:root[data-theme="dark"]:not([data-appearance-preset="system7"]) .noa-agent-composer,
+:root:not([data-appearance-preset="system7"]) [data-theme="dark"] .noa-agent-composer { --noa-composer-ink: #efefef; --noa-composer-ink-soft: #a4a4a4; }
 .noa-agent-footer { container: noa-agent-footer / inline-size; }
 :root:not([data-appearance-preset="system7"]) .noa-agent-footer { min-height: 24px; }
 .noa-agent-mode-icon { display: none; }
 /* Match the compact Coding controls without changing Personal or bitmap themes. */
 :root:not([data-appearance-preset="system7"]) [data-coding-footer] {
+  --noa-footer-unit: var(--noa-composer-unit);
   --noa-footer-inline-inset: 10px;
-  --noa-footer-icon-label-gap: 6px;
-  --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - 24px / 2 - var(--noa-footer-inline-inset));
+  --noa-footer-icon-label-gap: calc(var(--noa-footer-unit) * 6);
+  --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - calc(var(--noa-footer-unit) * 16) - var(--noa-footer-inline-inset));
   padding-inline: var(--noa-footer-inline-inset);
   column-gap: 4px;
+  margin-top: 8px;
 
   & [data-footer-group] {
     --noa-footer-project-min: 50px;
@@ -154,7 +234,7 @@
     --noa-footer-branch-min: 33px;
     column-gap: 4px;
   }
-  /* Put the 24px footer icons on the same vertical axes as the input's 23px actions. */
+  /* Put the footer's end icons on the same vertical axes as the input's actions. */
   & [data-footer-group="project"] { margin-inline-start: var(--noa-footer-rail-offset); }
   /* Don't let flex shrink the group under the combined width of its buttons or the model overlaps Branch. */
   & [data-footer-group="project"]:has([data-footer-control="project"]) {
@@ -166,7 +246,9 @@
     max-width: calc(100% - var(--noa-footer-project-max) - var(--noa-footer-branch-min) - 8px);
   }
   /* The 32px meter button keeps its center on the same axis as the 24px icons. */
-  & .noa-composer-context { margin-inline-end: calc(var(--noa-footer-rail-offset) - 4px); }
+  & .noa-composer-context { margin-inline-end: var(--noa-footer-rail-offset); }
+  /* A mode label that ends the row ends where the return glyph does, 15 units in from the card's edge. */
+  & [data-footer-group="options"] > :last-child:has([data-footer-control="mode"]) { margin-inline-end: calc(calc(var(--noa-footer-unit) * 15) - var(--noa-footer-inline-inset) - calc(var(--noa-footer-unit) * 8)); }
   & [data-footer-picker] { min-width: 0; }
   & [data-footer-picker="project"] {
     flex-shrink: 0;
@@ -177,21 +259,27 @@
   & [data-footer-picker="model"] { min-width: 24px; }
   & [data-footer-picker="mode"] { flex: none; }
   & [data-footer-control] {
-    height: 24px;
+    height: calc(var(--noa-footer-unit) * 24);
     max-width: 100%;
     font-size: var(--text-chat-sm);
-    line-height: 19px;
+    line-height: calc(var(--noa-footer-unit) * 19);
   }
-  & [data-icon-only] { width: 24px; }
-  & [data-footer-control="context"] { width: 32px; }
-  & .noa-agent-branch-icon { width: 24px; }
-  & [data-footer-control="project"] {
-    padding-inline-start: 4px;
-    column-gap: var(--noa-footer-icon-label-gap);
-  }
-  & [data-footer-control="project"] > svg:last-child { margin-inline-start: 2px; }
-  /* The 14px branch glyph is centered in a 24px slot, giving it 5px before the label. */
-  & .noa-agent-branch-label { margin-inline-start: calc(var(--noa-footer-icon-label-gap) - 5px); }
+  & [data-icon-only] { width: calc(var(--noa-footer-unit) * 24); }
+  & [data-footer-control="context"] { width: calc(var(--noa-footer-unit) * 32); }
+  & .noa-agent-branch-icon { width: calc(var(--noa-footer-unit) * 16); }
+  /* Labels and icons take the near-black ink; chevrons and the effort are a step softer. A risky mode keeps its red. */
+  & [data-footer-control] { font-weight: 435; }
+  & [data-footer-control]:not([class*="text-[#"]) { color: var(--noa-composer-ink); }
+  & [data-footer-control] .noa-agent-model-name { color: var(--noa-composer-ink); }
+  & [data-footer-control] .noa-agent-effort-label { color: var(--noa-composer-ink-soft); }
+  & :is([data-footer-control="project"], .noa-agent-branch-icon) > svg:first-child, & .noa-agent-mode-icon { width: calc(var(--noa-footer-unit) * 16); height: calc(var(--noa-footer-unit) * 16); }
+  & [data-footer-control]:not([data-icon-only]) { padding-inline: calc(var(--noa-footer-unit) * 8); }
+  /* A 16px chevron box laid out as 12px, 8px after its label. */
+  & [data-footer-control] > svg:last-child:not(:first-child) { width: calc(var(--noa-footer-unit) * 16); height: calc(var(--noa-footer-unit) * 16); margin-inline: 0 calc(var(--noa-footer-unit) * -2); color: var(--noa-composer-ink-soft); }
+  & [data-footer-control="branch"] > svg:last-child:not(:first-child) { margin-inline-start: calc(var(--noa-footer-unit) * 6); }
+  & [data-footer-control="model"] > svg:last-child:not(:first-child) { flex: none; margin-inline-start: calc(var(--noa-footer-unit) * 2); }
+  & [data-footer-control="project"] { column-gap: var(--noa-footer-icon-label-gap); }
+  & .noa-agent-branch-label { margin-inline-start: var(--noa-footer-icon-label-gap); }
   /* Align the folder outline, not the SVG box, to the optical center of the label. */
   & [data-footer-control="project"] > svg:first-child { transform: translateY(-1px); }
   & [data-footer-control="model"] { overflow: hidden; }
@@ -253,7 +341,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
 }
 @container noa-agent-footer (max-width: 400px) {
   :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] [data-footer-control="mode"] {
-    width: 24px;
+    width: calc(var(--noa-footer-unit) * 24);
     justify-content: center;
     padding-inline: 0;
   }
@@ -261,9 +349,9 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   :root:not([data-appearance-preset="system7"]) [data-coding-footer][data-wide-mode] .noa-agent-mode-icon { display: block; }
 }
 @container noa-agent-footer (max-width: 360px) {
-  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-project-min: 24px; --noa-footer-project-max: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-project-min: calc(var(--noa-footer-unit) * 32); --noa-footer-project-max: calc(var(--noa-footer-unit) * 32); }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="project"] {
-    width: 24px;
+    width: calc(var(--noa-footer-unit) * 32);
     justify-content: center;
     padding-inline: 0;
   }
@@ -274,16 +362,16 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   .noa-agent-footer:not([data-coding-footer]) .noa-agent-model-name { max-width: 110px; }
 }
 @container noa-agent-footer (max-width: 290px) {
-  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-branch-min: 24px; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-branch-min: calc(var(--noa-footer-unit) * 24); }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="branch"] {
-    width: 24px;
+    width: calc(var(--noa-footer-unit) * 24);
     padding-inline: 0;
   }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] :is(.noa-agent-branch-label, .noa-agent-effort-label) { display: none; }
 }
 @container noa-agent-footer (max-width: 220px) {
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="mode"] {
-    width: 24px;
+    width: calc(var(--noa-footer-unit) * 24);
     justify-content: center;
     padding-inline: 0;
   }
@@ -387,6 +475,12 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
 :root[data-desktop="true"] {
   --noa-native-control-center: 22px;
   --noa-titlebar-lift: calc(var(--noa-native-control-center) / var(--noa-zoom-factor, 1) - var(--noa-native-control-center));
+}
+/* Centres a row of the titlebar band on the native controls. Padding rather than a transform or offset, which would
+   move the row's own background or capture its fixed-position descendants. */
+.noa-titlebar-row {
+  padding-top: max(0px, calc(2 * var(--noa-titlebar-lift, 0px)));
+  padding-bottom: max(0px, calc(-2 * var(--noa-titlebar-lift, 0px)));
 }
 /* TopBar's left cluster: sidebar toggle, gap-0.5, back + forward (each h-6 w-6), then 10px before the lifted tab strip.
 
@@ -4433,6 +4527,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   }
   &[data-settings-open] .noa-titlebar-caption { display: none; }
 }
+:root[data-appearance-preset="system7"] :is([data-footer-control="model"], [data-footer-control="branch"]) > svg:last-child:not(:first-child) { display: none; }
 :root[data-appearance-preset="system7"] {
   --noa-surface-radius: 0px;
   --menu-radius: 0px;
@@ -4738,16 +4833,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   & :is(.noa-agent-scroll, .noa-slash-menu, .noa-popup-menu, .noa-titlebar-actions) image.noa-pixel-icon + .noa-pixel-icon { display: inline; }
   & svg:has(> .noa-pixel-icon) { overflow: visible; }
 }
-/* On the new-task page the project name is part of the heading sentence: an underlined word that inverts while
-   pressed or open, not a boxed button. */
 [data-appearance-preset="system7"] {
-  & button.noa-empty-project[aria-haspopup][aria-expanded] {
-    background: transparent;
-    box-shadow: none;
-    color: inherit;
-    text-decoration: underline solid 1px;
-    &:is(:active, [aria-expanded="true"]) { background: #000; color: #fff; text-decoration: none; }
-  }
   /* Usage stats use the window's own black and white instead of stacked translucent greys. */
   & .noa-stats-card { background: #fff; box-shadow: inset 0 0 0 1px #000; }
   & .noa-stats-tile, & .noa-stats-tile:hover { background: transparent; }
@@ -4926,7 +5012,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
      the title bar and of the first row. Each half names its mode. */
   & .noa-titlebar-sidebar > div { left: 8px !important; right: 8px; translate: 0 1.5px; & > div { flex: 1; } }
   & [data-titlebar] .noa-segmented {
-    display: flex; height: 24px !important;
+    display: flex; flex: 1; height: 24px !important;
     & > span { transition: none; box-shadow: none; }
     & > button { flex: 1; width: auto; height: auto !important; aspect-ratio: auto; gap: 6px; }
     & > button::after { content: "Personal"; }

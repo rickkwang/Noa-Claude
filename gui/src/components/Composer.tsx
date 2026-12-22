@@ -1125,7 +1125,7 @@ export const Composer = memo(function Composer({
           </div>
         )}
         <div className="relative flex items-end">
-          <div className={`absolute left-[var(--noa-composer-edge-action-inset)] z-10 ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"}`}>
+          <div className={`noa-composer-add absolute left-[var(--noa-composer-edge-action-inset)] z-10 ${multiline ? "bottom-2" : "top-1/2 -translate-y-1/2"}`}>
             <Picker
             align="left"
             hideChevron
@@ -1210,7 +1210,7 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[39px] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
             />
             <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
             {!systemCaret && <ComposerCaret textareaRef={textareaRef} metricsRef={textareaMetricsRef} value={text} disabled={!!readOnly && disabled} />}
@@ -1274,7 +1274,7 @@ export const Composer = memo(function Composer({
             footerControl={personalMode ? undefined : "model"}
             ariaLabel="Model and reasoning effort"
             modelPicker
-            hideChevron
+            hideChevron={personalMode}
             label={
               <>
                 <span title={currentModel?.displayName} className="noa-agent-model-name max-w-[112px] truncate text-[var(--text-primary)]">

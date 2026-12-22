@@ -264,7 +264,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
     <div className="flex h-full min-h-0 w-full flex-col bg-[var(--surface-page,#F9F9F7)] font-ui">
       {/* Level with the window controls; the right inset clears the header buttons fixed over this corner. */}
       <PanelTabStrip
-        className={compactHeader ? "h-9 pr-2" : headerActions ? "h-11 pr-2" : "h-11 pr-[100px]"}
+        className={compactHeader ? "h-9 pr-2" : headerActions ? "noa-titlebar-row h-11 pr-2" : "noa-titlebar-row h-11 pr-[100px]"}
         style={compactHeader ? noDragRegion : dragRegion}
         controlStyle={noDragRegion}
         trailing={headerActions}

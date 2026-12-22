@@ -64,7 +64,7 @@ import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./h
 import { Sidebar } from "./components/Sidebar"
 import { LibraryPage } from "./components/LibraryPage"
 import { registerAgentBrowserTab } from "./lib/browserTabs"
-import TopBar, { TITLEBAR_ACTION_ICON_SIZE, TITLEBAR_INSET, TITLEBAR_MODE_PILL_ANCHOR, TITLEBAR_MODE_PILL_GAP, TITLEBAR_NAV_WIDTH, type AppMode } from "./components/TopBar"
+import TopBar, { TITLEBAR_ACTION_ICON_SIZE, TITLEBAR_CAPTION_START, TITLEBAR_INSET, TITLEBAR_MODE_PILL_ANCHOR, TITLEBAR_MODE_PILL_GAP, TITLEBAR_NAV_WIDTH, type AppMode } from "./components/TopBar"
 import ThemeInjector from "./theme/ThemeInjector"
 import { SettingsDialog } from "./components/SettingsDialog"
 import { CustomizePage } from "./components/CustomizePage"
@@ -581,6 +581,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     }
   }
   const newSession = (dir?: string, runtimeId: string = crypto.randomUUID()) => {
+    setStatsOpen(false)
     setStartupAligned(true)
     clearPaneSideOpen(activeId)
     setQuote(undefined)
@@ -1783,6 +1784,29 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
 
   const footerRef = useRef<HTMLDivElement>(null)
+  // The usage card opens over the new-task composer, which steps aside until the card is closed.
+  const [statsOpen, setStatsOpen] = useState(false)
+  useEffect(() => setStatsOpen(false), [session.cwd, isNewTask, appMode])
+  // New-task menus open downwards, so each is capped at the room left below its own top edge.
+  useEffect(() => {
+    const footer = footerRef.current
+    if (!footer || !isNewTask || appMode !== "coding") return
+    const fit = () => {
+      for (const menu of footer.querySelectorAll<HTMLElement>(".noa-floating-panel, .noa-approval-menu")) {
+        // offsetTop ignores the opening animation's scale.
+        const top = (menu.offsetParent?.getBoundingClientRect().top ?? 0) + menu.offsetTop
+        menu.style.maxHeight = `${Math.max(96, window.innerHeight - top - 8)}px`
+      }
+    }
+    const observer = new MutationObserver(fit)
+    observer.observe(footer, { childList: true, subtree: true })
+    window.addEventListener("resize", fit)
+    return () => { observer.disconnect(); window.removeEventListener("resize", fit) }
+  }, [isNewTask, appMode, session.cwd])
+  const changeStatsOpen = (open: boolean) => {
+    setStatsOpen(open)
+    if (!open) requestAnimationFrame(() => footerRef.current?.querySelector<HTMLTextAreaElement>("textarea.noa-composer-editor-text")?.focus({ preventScroll: true }))
+  }
   const footerHeight = useElementHeight(footerRef)
 
   // Warm the history cache for the top recent sessions in the active project during idle time so switching is instant.
@@ -2114,7 +2138,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       {/* In single-pane mode the toggles sit at the window's top-right corner; in split view each pane owns its own controls. */}
       {!customizeOpen && !splitActive && (
         <div
-          className="noa-titlebar-actions absolute right-[15px] top-[10px] z-40"
+          className="noa-titlebar-actions absolute right-[15px] top-[calc(8px+var(--noa-titlebar-lift,0px))] z-40"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
           <div className="flex items-center gap-1">
@@ -2193,8 +2217,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {splitActive ? (
             <div
-              className="pointer-events-none relative flex h-11 shrink-0 items-center gap-1 pr-2"
-              style={{ paddingLeft: sidebarOpen ? 12 : 164 }}
+              className="noa-titlebar-row pointer-events-none relative flex h-11 shrink-0 items-center gap-1 pr-2"
+              style={{ paddingLeft: sidebarOpen ? 12 : TITLEBAR_CAPTION_START }}
             >
               <div className="flex min-w-0 flex-1 items-center">
                 <div className="pointer-events-auto flex min-w-0 max-w-full items-center" style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}>
@@ -2339,12 +2363,12 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               <div className="flex-1" />
             ) : (
               <EmptyState
+                statsOpen={statsOpen}
+                onStatsOpenChange={changeStatsOpen}
                 cwd={session.cwd}
                 projects={projects}
                 appMode={appMode}
                 userName={userName}
-                onSelectProject={(path) => newSession(path)}
-                onAddProject={() => setAddingProject(true)}
                 onQuickPrompt={(text) => setPrefill({ text, key: Date.now() })}
                 briefings={personalUpdates}
                 onOpenBriefing={openPersonalRelayedThread}
@@ -2352,7 +2376,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             )}
             {/* With a conversation the composer floats over the list:
                 messages scroll beneath it and a gradient fades them out above the card. */}
-            <div ref={footerRef} className={!isNewTask ? "noa-conversation-footer" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
+            <div ref={footerRef} data-covered={statsOpen || undefined} inert={statsOpen} className={!isNewTask ? "noa-conversation-footer" : appMode === "coding" ? "noa-conversation-footer-flow noa-new-task-column noa-conversation-column shrink-0 pb-2" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
               <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${readingWidth}px` } as React.CSSProperties}>
                 {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect or switch views to retry.</p>}
                 {state.external && (

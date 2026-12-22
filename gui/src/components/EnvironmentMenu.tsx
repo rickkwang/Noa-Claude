@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { query } from "../api"
 import { Check, ChevronRight, GitBranch, Plus, Search, Settings, Worktree } from "../lib/icons"
-import { ComposerBranchIcon } from "./ComposerIcons"
+import { ComposerBranchIcon, ComposerChevronIcon } from "./ComposerIcons"
 
 type BranchState =
   | { isGit: false }
@@ -143,6 +143,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
           <ComposerBranchIcon size="sm" />
         </span>
         {branch && <span className="noa-agent-branch-label min-w-0 truncate">{branch}</span>}
+        {branch && <ComposerChevronIcon size="sm" />}
       </button>
       {open && (
         <div

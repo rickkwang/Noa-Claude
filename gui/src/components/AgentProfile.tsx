@@ -406,7 +406,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       className="noa-agent-profile flex h-full min-h-0 w-full flex-col bg-[var(--surface-page,#F9F9F7)] font-ui outline-none"
     >
       {/* The same strip as the right panel's, clear of the buttons fixed over this corner. */}
-      <PanelTabStrip className="h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={showOverview} onClose={onClose} />
+      <PanelTabStrip className="noa-titlebar-row h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={showOverview} onClose={onClose} />
       {/* Hidden rather than removed while a file is open, so the avatar never reloads on the way back. */}
       <div className={`noa-panel-body noa-profile-overview px-[7px] pt-2 pb-4 ${selected || memoryOpen ? "hidden" : "flex flex-col"}`}>
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}

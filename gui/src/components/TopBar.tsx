@@ -21,6 +21,9 @@ const TITLEBAR_MODE_PILL_WIDTH = 54
 const TITLEBAR_MODE_PILL_END = 6
 export const TITLEBAR_MODE_PILL_ANCHOR = TITLEBAR_MODE_PILL_WIDTH + TITLEBAR_MODE_PILL_END
 
+/** Where a task title starts when the sidebar is closed: just past the nav cluster, at any zoom. */
+export const TITLEBAR_CAPTION_START = `calc(var(--noa-titlebar-inset) + ${TITLEBAR_NAV_WIDTH + 12}px)`
+
 export type AppMode = "coding" | "personal"
 
 interface TopBarProps {
@@ -154,14 +157,14 @@ export default function TopBar({
       </div>
       {/* Only the title itself opts out of dragging; the empty titlebar around it still moves the window. */}
       <div
-        className={`absolute inset-y-0 flex min-w-0 items-center justify-start ${resizing ? "" : "transition-[left,right] duration-500 ease-in-out"}`}
-        style={{ left: sidebarOpen ? sidebarWidth + 12 : 164, right: rightWidth + 52 }}
+        className={`noa-titlebar-row absolute inset-y-0 flex min-w-0 items-center justify-start ${resizing ? "" : "transition-[left,right] duration-500 ease-in-out"}`}
+        style={{ left: sidebarOpen ? sidebarWidth + 12 : TITLEBAR_CAPTION_START, right: rightWidth + 52 }}
       >
         <div className="noa-titlebar-caption flex min-w-0 items-center" style={noDragRegion}>
           {center}
         </div>
       </div>
-      <div className="absolute inset-y-0 flex items-center z-40" style={{ right: 15 }}>
+      <div className="noa-titlebar-row absolute inset-y-0 flex items-center z-40" style={{ right: 15 }}>
         <div className="relative flex items-center gap-0.5" style={noDragRegion}>
           {right && (
             <span className="px-2 font-mono text-caption text-[var(--sidebar-text-muted,#898781)]">{right}</span>

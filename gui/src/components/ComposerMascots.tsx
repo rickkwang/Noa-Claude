@@ -185,7 +185,7 @@ function bubblePath(width: number, height: number): string {
   ].join(" ")
 }
 
-function SpeechBubble({ children, style, leaving, onDismiss, onPointer }: { children: ReactNode; style: CSSProperties; leaving: boolean; onDismiss: () => void; onPointer?: (on: boolean) => void }) {
+function SpeechBubble({ children, style, leaving, waiting, onDismiss, onPointer }: { children: ReactNode; style: CSSProperties; leaving: boolean; waiting?: boolean; onDismiss: () => void; onPointer?: (on: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ width: number; height: number }>()
   useLayoutEffect(() => {
@@ -206,6 +206,7 @@ function SpeechBubble({ children, style, leaving, onDismiss, onPointer }: { chil
       onPointerLeave={() => onPointer?.(false)}
       style={style}
       data-leaving={leaving || undefined}
+      data-waiting={waiting || undefined}
       className="noa-mascot-bubble pointer-events-auto absolute isolate w-max max-w-[240px] cursor-default text-balance px-3 py-1.5 text-left text-chat-sm leading-5 text-[color-mix(in_srgb,var(--text-primary)_86%,transparent)]"
     >
       {size && (
@@ -531,6 +532,7 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
     {letter.holding && !typing && (
       <SpeechBubble
         leaving={false}
+        waiting
         onDismiss={openLetter}
         onPointer={letter.onPointer}
         style={{ right: Math.round(spec.visWidth * spec.scale) + spec.leftReach + 6, bottom: Math.round(spec.visHeight * spec.scale) + 8 }}
