@@ -1,7 +1,7 @@
 import { realpathSync } from 'fs'
 import { homedir } from 'os'
 import { resolve } from 'path'
-import { getOriginalCwd } from '../../bootstrap/state.js'
+import { getOriginalCwd, isPersonalSession } from '../../bootstrap/state.js'
 import { getGlobalConfig, getProjectTrustKey } from '../config.js'
 import { getProjectSettingsRelativePathCandidates } from '../productPaths.js'
 import { getSettingsForSource, parseSettingsFile } from '../settings/settings.js'
@@ -129,10 +129,11 @@ export function describeProjectDisclosures(
   return lines
 }
 
-/** Additional directories from every enabled source except gated project grants. */
+/** Additional directories from every enabled source except gated project grants and, in a Personal session, the user's own. */
 export function grantedAdditionalDirectories(): string[] {
   return getEnabledSettingSources().flatMap(source =>
-    isProjectGrantSourceGated(source)
+    isProjectGrantSourceGated(source) ||
+    (source === 'userSettings' && isPersonalSession())
       ? []
       : (getSettingsForSource(source)?.permissions?.additionalDirectories ?? []),
   )

@@ -1,7 +1,7 @@
 import type { ServerWebSocket, Subprocess } from "bun"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { join, relative } from "node:path"
-import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
+import { join, relative, resolve, sep } from "node:path"
+import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, fileContainsText, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import {
   activeProviderId,
@@ -10,7 +10,9 @@ import {
   globalProviderId,
   isPersonalCwd,
   personalCliSettings,
+  personalDir,
   personalMcpConfigPath,
+  personalMemoryDir,
   personalProvider,
   personalSessionModelFor,
   recentPersonalUpdates,
@@ -21,7 +23,8 @@ import {
   type PersonalActivity,
 } from "./personal"
 import { formatRecentBriefings } from "./personalAgent"
-import { allowBrowserSite, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, setToolAccess } from "./personalConnectors"
+import { allowBrowserSite, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
+import { isPublicUrl, mayCarryPrivateData } from "./publicUrl"
 import {
   applyTurnDiff,
   captureTree,
@@ -122,6 +125,10 @@ interface AgentRun {
   // because its address was not composed by the model and so cannot carry private context out.
   webSourceUrls?: Set<string>
   webSourceToolIds?: Set<string>
+  // The conversation holds private content (mail, files, command output), so an address the model writes may carry it out.
+  privateContext?: boolean
+  // Default-allowed web reads still being checked, so a cancelled one neither proceeds nor shows a card.
+  webChecks?: Set<{ mcpRequestId?: string; cancelled?: boolean }>
   waiting: Map<string, { kind: WaitKind; text?: string }>
   approvals?: Map<string, HostApproval>
   // Personal runs log their connector changes to the activity list.
@@ -320,6 +327,7 @@ export function emit(run: AgentRun, envelope: Envelope) {
 }
 const journalRawCache = new WeakMap<Envelope, string>()
 function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
+  for (const check of run.webChecks ?? []) if (!mcpRequestId || check.mcpRequestId === mcpRequestId) check.cancelled = true
   for (const entry of [...(run.approvals?.values() ?? [])]) {
     if (!mcpRequestId || entry.mcpRequestId === mcpRequestId) entry.answer(false, false, "cancelled")
   }
@@ -382,7 +390,31 @@ function contentText(content: unknown): string {
   return content.map((block) => block?.type === "text" && typeof block.text === "string" ? block.text : "").join("\n")
 }
 
+// Commands can already send anything anywhere, so asking about a web address would protect nothing. A scheduled run still asks for both.
+function commandsReachNetworkUnasked(run: AgentRun): boolean {
+  const access = readToolAccess()
+  return !run.scheduledRun && access.commands === "allow" && access.network === "allow"
+}
+
+// Tools whose results bring in nothing private. Reading a browser page is not one: the user may be signed in there. Any other tool, including ones added later, marks the conversation private.
+const PUBLIC_TOOLS = new Set([
+  ...WEB_SOURCE_TOOLS, "WebFetch", "ToolSearch", "TodoWrite", "AskUserQuestion", "Write", "Edit",
+  "mcp__personal_browser__browser_open", "mcp__personal_agent__send_to_user",
+  ...["create", "update", "delete"].map((name) => `mcp__noa_schedule__${name}_scheduled_task`),
+])
+
+function readsPrivateContent(message: AgentMessage): boolean {
+  if (message.type !== "assistant" || !Array.isArray(message.message.content)) return false
+  return (message.message.content as any[]).some((block) => {
+    if (block?.type !== "tool_use" || PUBLIC_TOOLS.has(block.name)) return false
+    // Nearly every Personal chat reads its memory notes, and their index is in the prompt already.
+    const path = block.name === "Read" ? block.input?.file_path : undefined
+    return typeof path !== "string" || !resolve(personalDir(), path).startsWith(personalMemoryDir() + sep)
+  })
+}
+
 function trackWebSources(run: AgentRun, message: AgentMessage) {
+  if (run.personal && readsPrivateContent(message)) run.privateContext = true
   if (!run.personal || (message.type !== "assistant" && message.type !== "user") || !Array.isArray(message.message.content)) return
   for (const block of message.message.content as any[]) {
     if (block.type === "tool_use" && WEB_SOURCE_TOOLS.has(block.name)) (run.webSourceToolIds ??= new Set()).add(block.id)
@@ -394,7 +426,26 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
   }
 }
 
-function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
+async function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
+  if (options.webReadOrigin) {
+    const access = readWebAccess()
+    if (access === "deny") throw new Error("The user turned web pages off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user.")
+    if (access === "allow" && options.webReadUrl && !mayCarryPrivateData(options.webReadUrl)) {
+      const check = { mcpRequestId, cancelled: false }
+      const checks = run.webChecks ??= new Set()
+      checks.add(check)
+      try {
+        await run.historyReady
+        const readable = (!run.privateContext || commandsReachNetworkUnasked(run)) && await isPublicUrl(options.webReadUrl)
+        if (check.cancelled || run.exited || run.turn?.interrupted) throw new Error("This turn has ended.")
+        if (readable) return { remember: false }
+      } finally { checks.delete(check) }
+    }
+  }
+  return askHostAction(run, title, input, mcpRequestId, options)
+}
+
+function askHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId: string | undefined, options: ApproveOptions): Promise<{ remember: boolean }> {
   if (run.exited || run.turn?.interrupted) return Promise.reject(new Error("This turn has ended."))
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
   const webOrigin = options.webReadOrigin
@@ -1090,6 +1141,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
     ...(personalWorkspace && { personal: true, personalProviderId: boundProvider }),
+    ...((opts.untrustedTrigger || opts.automaticCheckIn) && { privateContext: true }),
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
@@ -1118,9 +1170,12 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     const resumeId = opts.resume
     current.loadingHistory = true
     current.historyReady = loadHistory(run.cwd, resumeId)
-      .then((items) => {
+      .then(async (items) => {
         if (!items) throw new Error("Task history not found")
         current.history = items
+        // The history omits the prompt of a mail-triggered run, so look for its envelope in the transcript.
+        if (personalWorkspace && (items.some((item) => item.kind === "agent" && readsPrivateContent(item.message))
+          || await fileContainsText(transcriptPath(current.cwd, resumeId), "<trigger-mail nonce="))) current.privateContext = true
         // A resumed session continues past both its loaded prompts and its last stored diff,
         // so skipped-diff turns do not shift later indexes. The loaded history starts at the
         // latest compaction, so this can be lower than countUserTurns; indexes stay unique.
@@ -1317,7 +1372,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     if (current.personal && message.type === "control_request" && toolRequest && toolRequest.tool_name !== "AskUserQuestion") {
       const { tool_name, input, safety_check, tool_allows } = toolRequest
       const answer = (response: unknown) => write(current, { type: "control_response", response: { subtype: "success", request_id: message.request_id, response } })
-      // Gate WebFetch per origin just like browser_open so private context cannot leak via arbitrary URLs.
+      // WebFetch passes the same web gate as browser_open so private context cannot leak via arbitrary URLs.
       if (tool_name === "WebFetch") {
         const target = URL.parse(String(input.url ?? ""))
         if (target?.protocol !== "http:" && target?.protocol !== "https:") {
@@ -1333,8 +1388,10 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       // Files the CLI guards (shell profiles, settings, Personal connector access) ask every time, whatever was saved.
       // A scheduled run still asks before allowed commands, except ones the CLI would run unasked, such as read-only ones.
-      const preapproved = access === "allow" && !safety_check
-      return void approveHostAction(current, title, input, message.request_id, { remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" && !tool_allows }).then(
+      // Web search only sends a query to the search provider, so it runs unless the user turned it off.
+      const isSearch = tool_name === "WebSearch"
+      const preapproved = (access === "allow" || isSearch) && !safety_check
+      return void approveHostAction(current, title, input, message.request_id, { readOnly: isSearch, remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" && !isSearch && !tool_allows }).then(
         ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )

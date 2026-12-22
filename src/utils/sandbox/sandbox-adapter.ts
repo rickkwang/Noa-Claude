@@ -37,6 +37,7 @@ import {
   getAdditionalDirectoriesForClaudeMd,
   getCwdState,
   getOriginalCwd,
+  isPersonalSession,
 } from '../../bootstrap/state.js'
 import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
@@ -254,6 +255,33 @@ function shouldAllowManagedReadPathsOnly(): boolean {
 }
 
 /**
+ * The user's own allow rules and extra directories were granted for coding, so a
+ * Personal session's commands get no network or write access from them. A grant
+ * another source also makes stays.
+ */
+function inheritsGrants(source: SettingSource): boolean {
+  return source !== 'userSettings' || !isPersonalSession()
+}
+
+function inheritedGrants(
+  settings: SettingsJson,
+  key: 'allow' | 'additionalDirectories',
+): string[] {
+  const merged = settings.permissions?.[key] || []
+  if (inheritsGrants('userSettings')) return merged
+  const fromUser = getSettingsForSource('userSettings')?.permissions?.[key] || []
+  return merged.filter(
+    entry =>
+      !fromUser.includes(entry) ||
+      SETTING_SOURCES.some(
+        source =>
+          inheritsGrants(source) &&
+          getSettingsForSource(source)?.permissions?.[key]?.includes(entry),
+      ),
+  )
+}
+
+/**
  * Convert Claude Code settings format to SandboxRuntimeConfig format
  * (Function exported for testing)
  *
@@ -291,7 +319,9 @@ export function convertToSandboxRuntimeConfig(
         []) {
         allowedDomains.push(domain)
       }
-      for (const ruleString of sourceSettings?.permissions?.allow || []) {
+      for (const ruleString of (inheritsGrants(source) &&
+        sourceSettings?.permissions?.allow) ||
+        []) {
         const rule = permissionRuleValueFromString(ruleString)
         if (
           rule.toolName === WEB_FETCH_TOOL_NAME &&
@@ -305,7 +335,7 @@ export function convertToSandboxRuntimeConfig(
     for (const domain of settings.sandbox?.network?.allowedDomains || []) {
       allowedDomains.push(domain)
     }
-    for (const ruleString of permissions.allow || []) {
+    for (const ruleString of inheritedGrants(settings, 'allow')) {
       const rule = permissionRuleValueFromString(ruleString)
       if (
         rule.toolName === WEB_FETCH_TOOL_NAME &&
@@ -423,7 +453,7 @@ export function convertToSandboxRuntimeConfig(
   // at the app level via pathInAllowedWorkingPath().
   // Two sources: persisted in settings, and session-only in bootstrap state.
   const additionalDirs = new Set([
-    ...(settings.permissions?.additionalDirectories || []),
+    ...inheritedGrants(settings, 'additionalDirectories'),
     ...getAdditionalDirectoriesForClaudeMd(),
   ])
   allowWrite.push(...additionalDirs)
@@ -436,7 +466,9 @@ export function convertToSandboxRuntimeConfig(
 
     // Extract filesystem paths from permission rules
     if (sourceSettings?.permissions) {
-      for (const ruleString of sourceSettings.permissions.allow || []) {
+      for (const ruleString of (inheritsGrants(source) &&
+        sourceSettings.permissions.allow) ||
+        []) {
         const rule = permissionRuleValueFromString(ruleString)
         if (rule.toolName === FILE_EDIT_TOOL_NAME && rule.ruleContent) {
           allowWrite.push(

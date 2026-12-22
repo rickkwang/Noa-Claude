@@ -39,12 +39,16 @@ export interface PersonalMcpServerSummary {
   host?: string
 }
 
+export type WebReadAccess = "allow" | "ask" | "deny"
+
 export interface PersonalConnectorsState {
   platform: string
   mac: MacConnectorConfig
   mcpServers: PersonalMcpServerSummary[]
   mcpRevision: string
   browserSites: string[]
+  interactSites: string[]
+  webRead: WebReadAccess
   scheduleActions: string[]
   toolAccess: Record<string, ToolAccess>
 }
@@ -192,13 +196,32 @@ export function writeMacConnectors(next: MacConnectorConfig): MacConnectorConfig
 }
 
 // Origins the user chose "Always allow" for, so the Personal browser opens them without asking.
-function browserSitesFrom(parsed: Record<string, unknown>): string[] {
-  const browser = parsed.browser as { allowedSites?: unknown } | undefined
-  const sites = Array.isArray(browser?.allowedSites) ? browser.allowedSites : []
+// `interactSites` is a separate grant to follow links and type there, since `allowedSites` was approved for reading only.
+type SiteList = "allowedSites" | "interactSites"
+function browserSitesFrom(parsed: Record<string, unknown>, list: SiteList = "allowedSites"): string[] {
+  const saved = (parsed.browser as Partial<Record<SiteList, unknown>> | undefined)?.[list]
+  const sites = Array.isArray(saved) ? saved : []
   return [...new Set(sites.filter((site): site is string => typeof site === "string" && !!site))].sort()
 }
 export function readBrowserSites(): string[] {
   return browserSitesFrom(readConnectorsFile())
+}
+export function readInteractSites(): string[] {
+  return browserSitesFrom(readConnectorsFile(), "interactSites")
+}
+function withBrowserSites(parsed: Record<string, unknown>, list: SiteList, sites: string[]): Record<string, unknown> {
+  return { ...parsed, browser: { ...(parsed.browser as object | undefined), [list]: [...new Set(sites)].sort() } }
+}
+
+// Whether the agent reads public web pages without asking. Unset means allow; an unreadable config or value asks.
+export function readWebAccess(): WebReadAccess {
+  try {
+    const web = readConnectorsFileStrict().web as { read?: unknown } | undefined
+    if (web === undefined) return "allow"
+    return web?.read === "allow" || web?.read === "deny" ? web.read : "ask"
+  } catch {
+    return "ask"
+  }
 }
 
 // Saves an approval card's "Always allow": a read covers the whole connector, a write only that action.
@@ -263,10 +286,11 @@ export function setToolAccess(action: string, access: ToolAccess | "ask"): void 
 }
 
 export function allowBrowserSite(origin: string): void {
-  updateConnectorsFile((parsed) => ({
-    ...parsed,
-    browser: { allowedSites: [...new Set([...browserSitesFrom(parsed), origin])].sort() },
-  }))
+  updateConnectorsFile((parsed) => withBrowserSites(parsed, "allowedSites", [...browserSitesFrom(parsed), origin]))
+}
+
+export function allowInteractSite(origin: string): void {
+  updateConnectorsFile((parsed) => withBrowserSites(parsed, "interactSites", [...browserSitesFrom(parsed, "interactSites"), origin]))
 }
 
 function readPersonalMcpText(): string {
@@ -357,6 +381,8 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     mcpServers,
     mcpRevision: personalMcpRevision(text),
     browserSites: readBrowserSites(),
+    interactSites: readInteractSites(),
+    webRead: readWebAccess(),
     scheduleActions: readScheduleActions(),
     toolAccess: readToolAccess(),
   }
@@ -443,12 +469,15 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
     return { status: 200, body: getPersonalConnectorsState() }
   }
 
-  if (action === "remove-site") {
-    const site = typeof body.site === "string" ? body.site : ""
-    updateConnectorsFile((parsed) => ({
-      ...parsed,
-      browser: { allowedSites: browserSitesFrom(parsed).filter((item) => item !== site) },
-    }))
+  if (action === "remove-site" || action === "remove-interact-site") {
+    const list = action === "remove-site" ? "allowedSites" : "interactSites"
+    updateConnectorsFile((parsed) => withBrowserSites(parsed, list, browserSitesFrom(parsed, list).filter((item) => item !== body.site)))
+    return { status: 200, body: getPersonalConnectorsState() }
+  }
+
+  if (action === "set-web-read") {
+    if (!["allow", "ask", "deny"].includes(String(body.access))) return { status: 400, body: { error: "Expected web page access." } }
+    updateConnectorsFile((parsed) => ({ ...parsed, web: { read: body.access } }))
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

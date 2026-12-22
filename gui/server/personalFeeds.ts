@@ -1,8 +1,7 @@
 // In-process SDK MCP server giving Personal Agent lightweight read-only access to RSS/Atom/JSON feeds and Hacker News.
-import { lookup } from "node:dns/promises"
-import { isIP } from "node:net"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
+import { resolvePublicHost, validatePublicUrl, type ResolveHost } from "./publicUrl"
 
 const SERVER = "personal_feeds"
 const TIMEOUT_MS = 15_000
@@ -56,61 +55,8 @@ export interface ParsedFeed {
   items: FeedItem[]
 }
 
-function isPrivateIp(rawIp: string): boolean {
-  const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, "")
-  if (ip.startsWith("::ffff:")) {
-    const mapped = ip.slice(7)
-    const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
-    if (hexPair) {
-      const hi = Number.parseInt(hexPair[1]!, 16)
-      const lo = Number.parseInt(hexPair[2]!, 16)
-      return isPrivateIp(`${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`)
-    }
-    return isPrivateIp(mapped)
-  }
-  if (ip.startsWith("::") && ip.includes(".") && isPrivateIp(ip.slice(2))) return true
-  if (
-    ip === "::1" || ip === "::" || /^0(:0){6}:0?[01]$/.test(ip)
-    || /^f[cd][0-9a-f]{2}:/.test(ip) || /^fe[89ab][0-9a-f]:/.test(ip)
-    || ip.startsWith("2002:") || /^2001:0{0,4}:/.test(ip)
-  ) return true
-  const parts = ip.split(".").map(Number)
-  if (parts.length === 4 && parts.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
-    const [a, b] = parts as [number, number, number, number]
-    if (a === 0 || a === 10 || a === 127) return true
-    if (a === 169 && b === 254) return true
-    if (a === 172 && b >= 16 && b <= 31) return true
-    if (a === 192 && b === 168) return true
-    if (a === 100 && b >= 64 && b <= 127) return true
-  }
-  return false
-}
-
-type ResolveFeedHost = (host: string) => Promise<{ address: string }[]>
-const resolveFeedHost: ResolveFeedHost = host => lookup(host, { all: true })
-
-async function validatePublicFeedUrl(raw: string, resolveHost = resolveFeedHost): Promise<URL> {
-  const parsed = URL.parse(raw.trim())
-  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
-    throw new Error("Enter a full public HTTP or HTTPS URL.")
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "")
-  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
-    throw new Error(`Refusing to fetch local or private host: ${host}`)
-  }
-  if (isIP(host)) {
-    if (isPrivateIp(host)) throw new Error(`Refusing to fetch private IP address: ${host}`)
-    return parsed
-  }
-  const records = await resolveHost(host)
-  if (!records.length || records.some((record) => isPrivateIp(record.address))) {
-    throw new Error(`Refusing to fetch host resolving to a private address: ${host}`)
-  }
-  return parsed
-}
-
-async function fetchPublicText(rawUrl: string, deadline: AbortSignal, resolveHost: ResolveFeedHost): Promise<{ text: string; finalUrl: string }> {
-  let current = await validatePublicFeedUrl(rawUrl, resolveHost)
+async function fetchPublicText(rawUrl: string, deadline: AbortSignal, resolveHost: ResolveHost): Promise<{ text: string; finalUrl: string }> {
+  let current = await validatePublicUrl(rawUrl, resolveHost)
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     deadline.throwIfAborted()
     const response = await fetch(current.toString(), {
@@ -122,7 +68,7 @@ async function fetchPublicText(rawUrl: string, deadline: AbortSignal, resolveHos
       await response.body?.cancel().catch(() => {})
       const location = response.headers.get("location")
       if (!location) throw new Error(`Redirect response ${response.status} missing Location header.`)
-      current = await validatePublicFeedUrl(new URL(location, current).toString(), resolveHost)
+      current = await validatePublicUrl(new URL(location, current).toString(), resolveHost)
       continue
     }
     if (!response.ok) throw new Error(`Feed request failed with HTTP ${response.status}`)
@@ -282,14 +228,14 @@ function withinFeedDeadline<T>(ms: number, run: (signal: AbortSignal) => Promise
   })
 }
 
-export async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction, { timeoutMs = TIMEOUT_MS, resolveHost = resolveFeedHost } = {}): Promise<string> {
+export async function fetchFeed(args: Record<string, unknown>, approve: ApproveAction, { timeoutMs = TIMEOUT_MS, resolveHost = resolvePublicHost } = {}): Promise<string> {
   const url = typeof args.url === "string" ? args.url.trim() : ""
   if (!url) throw new Error("url is required.")
   const limit = Math.min(40, Math.max(1, Math.floor(Number(args.limit) || 15)))
   const sinceHours = typeof args.sinceHours === "number" && Number.isFinite(args.sinceHours) && args.sinceHours > 0 ? args.sinceHours : undefined
   // A URL can carry private context out, so a feed the model addressed itself fetches without asking only after approval.
   const startedAt = performance.now()
-  const target = await withinFeedDeadline(timeoutMs, () => validatePublicFeedUrl(url, resolveHost))
+  const target = await withinFeedDeadline(timeoutMs, () => validatePublicUrl(url, resolveHost))
   const remainingMs = timeoutMs - (performance.now() - startedAt)
   if (remainingMs <= 0) throw new Error("Feed request timed out.")
   await approve(`Fetch feed from ${target.host}?`, { url }, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href })

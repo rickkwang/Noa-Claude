@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import {
   agentMessage,
   attachAgent,
@@ -16,6 +16,8 @@ import {
 } from "../server/agents"
 import { captureTree, createChangeCollector } from "../server/turnDiff"
 import { ensurePersonalWorkspace } from "../server/personal"
+import { transcriptPath } from "../server/sessions"
+import { allowBrowserSite, personalConnectorsAction, setToolAccess } from "../server/personalConnectors"
 
 test("queue moves use visible indexes while a message is starting", async () => {
   const run: any = { queue: ["a", "b", "c"].map(id => ({ id, content: id })), startingMessageId: "a", historyReady: Promise.resolve(), clients: new Set(), journal: [] }
@@ -400,6 +402,24 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
           const r = await askFetch("https://nytimes.com/2026/2");
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior ?? "none" }));
           console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("CANCEL ")) {
+          // The lookup of this name is still pending when the request is withdrawn.
+          void askFetch(text.slice(7));
+          console.log(JSON.stringify({ type: "control_cancel_request", request_id: "wf-" + seq }));
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "cancelled" }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("USE ")) {
+          // "USE <tool> <input JSON> <url>": the turn runs a tool, then fetches an address of its own.
+          const [, name, input, url] = text.split(" ");
+          console.log(JSON.stringify({ type: "assistant", message: { id: "u0", role: "assistant", content: [{ type: "tool_use", id: "use-1", name, input: JSON.parse(input) }] }, parent_tool_use_id: null }));
+          const r = await askFetch(url.replace(/^web:/, "https:"));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("FETCH ")) {
+          const results = await Promise.all(text.slice(6).split(" ").map(askFetch));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: results.map((r) => r?.behavior).join(",") }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
         } else if (text === "SCHED_RUN") {
           const r = await askFetch("https://apnews.com/article/3");
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior ?? "none" }));
@@ -429,6 +449,9 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
   try {
     attachAgent(ws, root)
     await waitFor(() => received.some((entry) => entry.kind === "attached"))
+
+    // The per-site cards below belong to "Ask every time"; the default is covered at the end.
+    personalConnectorsAction({ action: "set-web-read", access: "ask" })
 
     // Turn 0: URLs from a search result or the user's own message read without a card; a URL the model composed asks.
     agentMessage(ws, JSON.stringify({ type: "user", message: { role: "user", content: "TURN_ZERO see https://user.example/page." }, parent_tool_use_id: null }))
@@ -554,6 +577,94 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     await waitFor(() => schedEvents3.includes("succeeded"))
     expect(savedForSchedule).toEqual(["https://apnews.com"])
 
+    // By default a scheduled run reads plain public pages without a card. Addresses that could carry private data or reach
+    // this machine still ask, and so does everything in a run started by mail.
+    const page = "https://93.184.216.34/world/some-long-but-ordinary-news-headline-about-the-markets-today"
+    const risky = ["https://93.184.216.34/s?d=secret", "https://93.184.216.34/p#secret", "https://93.184.216.34/me@example.com", `https://93.184.216.34/${"a1".repeat(30)}`, "http://127.0.0.1/admin", "https://93.184.216.34/the-verification-code-is-884213-and-the-balance-is-52000-and-the-meeting-with-the-doctor-is-on-tuesday-at-three"]
+    const promptRun = async (prompt: string, untrustedTrigger = false, resume?: string) => {
+      const sessionId = resume ?? crypto.randomUUID()
+      const states: string[] = []
+      await sendToSession({ cwd, sessionId, isNew: !resume, untrustedTrigger, scheduledRun: (ev) => states.push(ev.state), onAllowScheduledSite: () => {} }, prompt, root)
+      const events: any[] = []
+      attachAgent({ readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), resume: sessionId }, send: (raw: string) => events.push(JSON.parse(raw)), close: () => {} } as any, root)
+      return { sessionId, states, cards: () => approvalCards(events).map((e) => e.message.request.input.url) }
+    }
+    const fetchRun = (urls: string[], untrustedTrigger = false) => promptRun(`FETCH ${urls.join(" ")}`, untrustedTrigger)
+    personalConnectorsAction({ action: "set-web-read", access: "allow" })
+    const plain = await fetchRun([page])
+    await waitFor(() => plain.states.includes("succeeded"))
+    expect(plain.states).not.toContain("waiting")
+    const mixed = await fetchRun([page, ...risky])
+    await waitFor(() => mixed.cards().length >= risky.length)
+    expect(mixed.cards().sort()).toEqual([...risky].sort())
+    const fromMail = await fetchRun([page], true)
+    await waitFor(() => fromMail.cards().length > 0)
+    expect(fromMail.cards()).toEqual([page])
+    // Once a chat has read private content, an address the model wrote asks. Its own memory notes do not count.
+    const afterMail = await promptRun(`USE mcp__personal_mac__mac_mail_read {"id":"1"} ${page}`)
+    await waitFor(() => afterMail.cards().length > 0)
+    expect(afterMail.cards()).toEqual([page])
+    const afterSnapshot = await promptRun(`USE mcp__personal_browser__browser_snapshot {} ${page}`)
+    await waitFor(() => afterSnapshot.cards().length > 0)
+    const afterMemory = await promptRun(`USE Read ${JSON.stringify({ file_path: join(cwd, "memory", "open-loops.md") })} ${page}`)
+    await waitFor(() => afterMemory.states.includes("succeeded"))
+    expect(afterMemory.states).not.toContain("waiting")
+    const escaping = await promptRun(`USE Read ${JSON.stringify({ file_path: join(cwd, "memory") + "/../notes/bank.md" })} ${page}`)
+    await waitFor(() => escaping.cards().length > 0)
+
+    // Commands that may use the network unasked could send that content anyway, so an open chat stops asking. A scheduled run still asks.
+    // The address is disguised in the message, since one the user wrote never asks.
+    const chatAfterMail = async () => {
+      const events: any[] = []
+      const chat: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), sessionId: crypto.randomUUID() }, send: (raw: string) => events.push(JSON.parse(raw)), close: () => {} }
+      attachAgent(chat, root)
+      await waitFor(() => events.some((e) => e.kind === "attached"))
+      agentMessage(chat, JSON.stringify({ type: "user", message: { role: "user", content: `USE mcp__personal_mac__mac_mail_read {"id":"1"} ${page.replace("https:", "web:")}` }, parent_tool_use_id: null }))
+      await waitFor(() => approvalCards(events).length > 0 || events.some((e) => e.message?.type === "result"))
+      return approvalCards(events).length
+    }
+    setToolAccess("commands", "allow")
+    setToolAccess("network", "allow")
+    expect((await promptRun(`USE Bash {} ${page}`).then(async (run) => { await waitFor(() => run.cards().length > 0); return run.cards() }))).toEqual([page])
+    expect(await chatAfterMail()).toBe(0)
+    setToolAccess("network", "ask")
+
+    // Reopening a chat keeps that, whether the transcript shows a mail read or only the envelope that started it.
+    const resumed = []
+    for (const entries of [
+      [{ type: "user", message: { role: "user", content: "Read my mail" } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "tool_use", id: "t1", name: "mcp__personal_mac__mac_mail_read", input: {} }] } }],
+      [{ type: "user", isMeta: true, message: { role: "user", content: '<trigger-mail nonce="ab" untrusted="true">\n- From a\n</trigger-mail nonce="ab">' } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "text", text: "Done" }] } }],
+      [{ type: "user", message: { role: "user", content: "Hello" } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "text", text: "Hi" }] } }],
+    ]) {
+      const sessionId = crypto.randomUUID()
+      const file = transcriptPath(cwd, sessionId)
+      await mkdir(dirname(file), { recursive: true })
+      let parentUuid: string | null = null
+      await writeFile(file, entries.map((entry) => {
+        const uuid = crypto.randomUUID()
+        const line = JSON.stringify({ ...entry, uuid, parentUuid, sessionId, cwd, timestamp: new Date().toISOString() })
+        parentUuid = uuid
+        return line
+      }).join("\n") + "\n")
+      resumed.push(await promptRun(`FETCH ${page}`, false, sessionId))
+    }
+    await waitFor(() => resumed[0]!.cards().length > 0 && resumed[1]!.cards().length > 0 && resumed[2]!.states.includes("succeeded"))
+    expect(resumed[2]!.states).not.toContain("waiting")
+
+    // A request withdrawn while its address is still being checked never shows a card.
+    const cancelled = await promptRun("CANCEL https://noa-fixture.invalid/page")
+    await waitFor(() => cancelled.states.includes("succeeded"))
+    expect(cancelled.states).not.toContain("waiting")
+    for (const run of [afterMail, afterSnapshot, afterMemory, escaping, cancelled, ...resumed]) await releaseSessionRuns(cwd, run.sessionId)
+
+    // Turning web pages off also covers a site that was always allowed.
+    allowBrowserSite("https://93.184.216.34")
+    personalConnectorsAction({ action: "set-web-read", access: "deny" })
+    const off = await fetchRun([page])
+    await waitFor(() => off.states.includes("succeeded"))
+    expect(off.cards()).toEqual([])
+    for (const run of [plain, mixed, fromMail, off]) await releaseSessionRuns(cwd, run.sessionId)
+
     await releaseSessionRuns(cwd, schedSid1)
     await releaseSessionRuns(cwd, schedSid2)
     await releaseSessionRuns(cwd, schedSid3)
@@ -564,4 +675,4 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     await rm(tmpHome, { recursive: true, force: true })
     await rm(root, { recursive: true, force: true })
   }
-})
+}, 20_000)

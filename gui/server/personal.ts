@@ -248,8 +248,8 @@ const CONNECTOR_STORES = [
   "Group Containers/group.com.apple.notes", "Group Containers/group.com.apple.reminders", "Group Containers/group.com.apple.calendar",
 ]
 
-// CLI settings for a Personal chat. Every command asks through Personal approvals, even ones the CLI would run unasked
-// as read-only. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
+// CLI settings for a Personal chat. Every command and page fetch goes through Personal approvals, even ones the CLI would
+// run unasked. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
 export function personalCliSettings(): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
@@ -275,7 +275,7 @@ export function personalCliSettings(): Record<string, unknown> {
   return {
     includeGitInstructions,
     disableAllHooks: true,
-    permissions: { ask: ["Bash"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
+    permissions: { ask: ["Bash", "WebFetch"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
     ...(process.platform === "darwin" && {
       sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
     }),

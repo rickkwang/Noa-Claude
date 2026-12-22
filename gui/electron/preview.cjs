@@ -291,6 +291,7 @@ function registerPreview({ ipcMain, getWindow, blockedOrigins, logins }) {
       const describe = element => ({
         tag: element.tagName,
         label: (element.innerText || element.getAttribute('aria-label') || element.getAttribute('placeholder') || '').trim().slice(0, 160),
+        name: (element.getAttribute('aria-label') || element.getAttribute('title') || '').trim().slice(0, 160),
         href: element.href || '',
         form: element.formAction && element.hasAttribute('formaction') ? element.formAction : element.form?.action || '',
         method: element.formMethod && element.hasAttribute('formmethod') ? element.formMethod : element.form?.method || '',

@@ -25,7 +25,8 @@ writeFileSync(
   join(config, "settings.json"),
   JSON.stringify({
     model: "claude-haiku-5-5",
-    permissions: { defaultMode: "default" },
+    // A Coding rule, which Personal chats must not take over.
+    permissions: { defaultMode: "default", allow: ["WebSearch"] },
     enableAllProjectMcpServers: true,
     hooks: { PreToolUse: [{ matcher: "^NeverMatchesSettingsFixture$", hooks: [{ type: "command", command: "printf CLI_CONFIG_HOOK" }] }] },
   }),
@@ -92,6 +93,7 @@ const provider = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(request) {
+    if (new URL(request.url).pathname === "/search") return Response.json({ results: [{ title: "Fixture", url: "https://news.example/item", content: "SEARCH_FIXTURE" }] })
     if (request.method !== "POST") return Response.json({})
     const body = (await request.json()) as any
     if (new URL(request.url).pathname === "/fixture-mcp") {
@@ -210,7 +212,17 @@ const provider = Bun.serve({
           : undefined
     const browserTarget = JSON.stringify(last).match(/GUI_BROWSER_OPEN_(\w+)/)?.[1]
     const browserOpen = !hasResult && browserTarget
-      ? { type: "tool_use", id: `browser_${calls}`, name: "mcp__personal_browser__browser_open", input: { url: browserTarget === "OTHER" ? "https://other.test/page" : `https://site.test/${browserTarget}?q=1` } }
+      ? { type: "tool_use", id: `browser_${calls}`, name: "mcp__personal_browser__browser_open", input: { url: browserTarget === "OTHER" ? "https://other.test/page" : browserTarget === "PUBLIC" ? "https://93.184.216.34/story" : browserTarget === "LOCAL" ? "http://127.0.0.1:9/page" : `https://site.test/${browserTarget}?q=1` } }
+      : undefined
+    const webTool = !hasResult && JSON.stringify(last).match(/GUI_PERSONAL_(FETCH|SEARCH)/)?.[1]
+    const personalWeb = webTool
+      ? { type: "tool_use", id: `web_${calls}`, ...(webTool === "FETCH"
+          ? { name: "WebFetch", input: { url: "https://docs.python.org/3/", prompt: "Summarize" } }
+          : { name: "WebSearch", input: { query: "fixture news" } }) }
+      : undefined
+    const clickRef = JSON.stringify(last).match(/GUI_BROWSER_CLICK_(\w+)/)?.[1]
+    const browserClick = !hasResult && clickRef
+      ? { type: "tool_use", id: `click_${calls}`, name: "mcp__personal_browser__browser_interact", input: { action: "click", ref: clickRef } }
       : undefined
     const vaultNote = JSON.stringify(last).match(/GUI_VAULT_WRITE_(\w+)/)?.[1]
     const vaultWrite = !hasResult && vaultNote
@@ -244,7 +256,7 @@ const provider = Bun.serve({
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
+    const block = permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? browserClick ?? personalWeb ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -340,7 +352,7 @@ const provider = Bun.serve({
 const settingsPath = join(config, "settings.json")
 writeFileSync(settingsPath, JSON.stringify({
   ...JSON.parse(readFileSync(settingsPath, "utf8")),
-  env: { ANTHROPIC_API_KEY: "local-fixture", ANTHROPIC_BASE_URL: `http://127.0.0.1:${provider.port}` },
+  env: { ANTHROPIC_API_KEY: "local-fixture", ANTHROPIC_BASE_URL: `http://127.0.0.1:${provider.port}`, NOA_CLAUDE_WEB_SEARCH_BACKEND: "searxng", NOA_CLAUDE_WEB_SEARCH_URL: `http://127.0.0.1:${provider.port}` },
 }))
 if (process.env.NOA_GUI_BROWSER_FIXTURE === "1") {
   writeFileSync(settingsPath, JSON.stringify({
@@ -514,7 +526,7 @@ try {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
     })
     assert.equal(response.status, 200)
-    return await response.json() as { mcpRevision: string }
+    return await response.json() as any
   }
   const saveConnector = (name: string, query: string) => connectorAction({ action: "upsert-mcp", name,
     config: { type: "http", url: `http://127.0.0.1:${provider.port}/fixture-mcp?fixture=${query}` },
@@ -716,21 +728,34 @@ try {
   console.log("PASS waiting Briefings notices resolve when the run stops waiting, and a scheduled run posts at most one message")
 
   // A stand-in desktop shell answers the Personal browser's host calls.
-  const opened: string[] = [], signedIn: string[] = []
+  const opened: string[] = [], signedIn: string[] = [], clicked: string[] = []
+  let preparedRef = ""
   let loginMode = "ask"
   const hostShell = new WebSocket(`ws://127.0.0.1:${port}/ws/host-bridge`)
   sockets.push(hostShell)
   hostShell.onmessage = (event) => {
     const call = JSON.parse(String(event.data))
     if (call.method === "browser.open") opened.push(call.params.url)
+    if (call.method === "browser.prepare") preparedRef = call.params.ref
+    if (call.method === "browser.interact") clicked.push(preparedRef)
     if (call.method === "logins.allow") loginMode = "auto"
     if (call.method === "browser.login") signedIn.push(call.params.loginId)
     const result = call.method === "logins.list"
       ? { logins: [{ id: "login-1", origin: "https://site.test", username: "me", mode: loginMode }] }
-      : { tabId: "fixture-tab", url: call.params.url, title: "Fixture" }
+      : call.method === "browser.prepare"
+        ? { tabId: "fixture-tab", url: "https://site.test/A", target: {
+            NEXT: { tag: "A", label: "Next page", href: "https://site.test/B" },
+            PAYMENT: { tag: "BUTTON", label: "Proceed to payment", href: "" },
+            ICON: { tag: "A", label: "→", name: "Send", href: "https://site.test/send" },
+            OFFSITE: { tag: "A", label: "Partner", href: "https://other.test/page" },
+            ANCHOR: { tag: "A", label: "More", href: "https://site.test/A#" },
+          }[call.params.ref as string] }
+        : { tabId: "fixture-tab", url: call.params.url, title: "Fixture" }
     hostShell.send(JSON.stringify({ id: call.id, result }))
   }
   await wait(() => hostShell.readyState === WebSocket.OPEN, "host shell connects")
+  assert.equal((await connectorsState()).webRead, "allow", "Web pages read without asking until the user changes it")
+  assert.equal((await connectorAction({ action: "set-web-read", access: "ask" })).webRead, "ask")
   const requestsBefore = personalRequests.length
   const personalChat = connect(crypto.randomUUID(), undefined, personal.cwd)
   await personalChat.initialize()
@@ -766,6 +791,75 @@ try {
   const removed = await (await fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "remove-site", site: "https://site.test" }) })).json() as any
   assert.deepEqual(removed.browserSites, [])
   console.log("PASS a denied page opens nothing, and an allowed site can be removed")
+
+  await connectorAction({ action: "set-web-read", access: "allow" })
+  const cardCount = () => personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length
+  let cards = cardCount()
+  done = await browserTurn("GUI_BROWSER_OPEN_PUBLIC")
+  await wait(done, "a public page opens by default")
+  assert.equal(opened.at(-1), "https://93.184.216.34/story")
+  assert.equal(cardCount(), cards)
+  done = await browserTurn("GUI_BROWSER_OPEN_LOCAL")
+  await wait(() => !!siteApproval("Open a page on 127.0.0.1:9?"), "a page on this machine still asks")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on 127.0.0.1:9?").message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(done, "the denied local page returns to the agent")
+  assert.equal(opened.length, 3)
+  console.log("PASS public pages open without asking by default, and pages on this machine still ask")
+
+  // Off reaches even hosts the CLI would fetch unasked, and search needs no Coding rule, also in the background.
+  await connectorAction({ action: "set-web-read", access: "deny" })
+  cards = cardCount()
+  done = await browserTurn("GUI_PERSONAL_FETCH")
+  await wait(done, "a fetch with web pages off returns")
+  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("turned web pages off")), "The agent hears that web pages are off")
+  await connectorAction({ action: "set-web-read", access: "allow" })
+  done = await browserTurn("GUI_PERSONAL_SEARCH")
+  await wait(done, "a search returns")
+  assert.match(JSON.stringify(personalChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /SEARCH_FIXTURE/)
+  assert.equal(cardCount(), cards)
+  // Were the Coding rule in force, the CLI would search without consulting Personal's own setting.
+  await connectorAction({ action: "set-tool-action", name: "WebSearch", access: "deny" })
+  done = await browserTurn("GUI_PERSONAL_SEARCH")
+  await wait(done, "a search Personal turned off returns")
+  assert.match(JSON.stringify(personalChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1)), /The user turned this off/, "Coding's allow rule does not override Personal's setting")
+  await connectorAction({ action: "set-tool-action", name: "WebSearch", access: "ask" })
+  const searchRun = await runInBackground("GUI_PERSONAL_SEARCH", "Background search")
+  assert.equal(await searchRun.state(), "succeeded", "A background search runs without asking")
+  await scheduleAction({ action: "delete", id: searchRun.task.id, expectedRevision: searchRun.task.revision })
+  console.log("PASS web pages can be turned off completely, and searches run without asking")
+
+  // Reading a site never grants clicks there; the link grant is its own, and covers neither buttons nor links that act.
+  const clickCards = () => personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.title === "Click an element in the browser?") as any[]
+  done = await browserTurn("GUI_BROWSER_CLICK_NEXT")
+  await wait(() => clickCards().length === 1, "the first click asks")
+  const clickGrant = clickCards()[0].message.request.permission_suggestions
+  assert.equal(clickGrant?.[0]?.label, "Always allow links and typing on site.test")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: clickCards()[0].message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: clickGrant } } })
+  await wait(done, "the approved click runs")
+  assert.deepEqual((await connectorsState()).interactSites, ["https://site.test"])
+  done = await browserTurn("GUI_BROWSER_CLICK_NEXT")
+  await wait(done, "a remembered site is clicked without asking")
+  assert.equal(clickCards().length, 1)
+  for (const [index, ref] of ["PAYMENT", "ICON", "OFFSITE", "ANCHOR"].entries()) {
+    done = await browserTurn(`GUI_BROWSER_CLICK_${ref}`)
+    await wait(() => clickCards().length === index + 2, `${ref} still asks`)
+    assert.equal(clickCards()[index + 1].message.request.permission_suggestions, undefined)
+    personalChat.send({ type: "control_response", response: { subtype: "success", request_id: clickCards()[index + 1].message.request_id, response: { behavior: "deny", message: "No" } } })
+    await wait(done, "the denied click returns to the agent")
+  }
+  assert.deepEqual(clicked, ["NEXT", "NEXT"])
+  const clickRun = await runInBackground("GUI_BROWSER_CLICK_NEXT", "Background click")
+  assert.equal(await clickRun.state(), "waiting", "A background run asks before clicking on a remembered site")
+  const clickRunChat = connect(crypto.randomUUID(), clickRun.started.sessionId, clickRun.started.cwd)
+  const backgroundClick = () => clickRunChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.title === "Click an element in the browser?") as any
+  await wait(() => !!backgroundClick(), "the background click shows its card")
+  clickRunChat.send({ type: "control_response", response: { subtype: "success", request_id: backgroundClick().message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(async () => (await clickRun.state()) !== "waiting", "the denied background click finishes")
+  clickRunChat.socket.close()
+  await scheduleAction({ action: "delete", id: clickRun.task.id, expectedRevision: clickRun.task.revision })
+  assert.deepEqual((await connectorAction({ action: "remove-site", site: "https://site.test" })).interactSites, ["https://site.test"], "Removing a read site keeps the click grant")
+  assert.deepEqual((await connectorAction({ action: "remove-interact-site", site: "https://site.test" })).interactSites, [])
+  console.log("PASS links are remembered per site, except buttons, acting links and background runs, and can be removed")
 
   // Only this chat's turns: the Main chat may still be relaying the earlier background run meanwhile.
   const chatRequests = personalRequests.slice(requestsBefore).filter((body) => JSON.stringify(body.messages).includes("GUI_BROWSER_OPEN_A"))

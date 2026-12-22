@@ -403,6 +403,8 @@ export interface PersonalConnectorsState {
   mcpServers: PersonalMcpServerSummary[]
   mcpRevision?: string
   browserSites: string[]
+  interactSites: string[]
+  webRead: "allow" | "ask" | "deny"
   scheduleActions: string[]
   toolAccess: Record<string, "allow" | "deny">
 }
@@ -415,7 +417,8 @@ export type PersonalConnectorsRequest =
   | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess; vaultPath: string }> }
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
   | { action: "remove-mcp"; name: string }
-  | { action: "remove-site"; site: string }
+  | { action: "remove-site" | "remove-interact-site"; site: string }
+  | { action: "set-web-read"; access: "allow" | "ask" | "deny" }
   | { action: "remove-schedule-action"; name: string }
   | { action: "set-tool-action"; name: string; access: "allow" | "ask" | "deny" }
 

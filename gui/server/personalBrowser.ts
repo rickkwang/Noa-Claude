@@ -2,6 +2,7 @@
 import { callHostBridge, isHostBridgeConnected } from "./hostBridge"
 import { isPersonalCwd } from "./personal"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
+import { allowInteractSite, readInteractSites } from "./personalConnectors"
 
 const SERVER = "personal_browser"
 
@@ -88,6 +89,18 @@ const TOOLS = [
   },
 ]
 
+// A link can also act at once, such as a one-click unsubscribe, so these labels ask every time.
+const CONSEQUENTIAL_LABEL = /\b(unsubscribe|log ?out|sign ?out|pay|buy|purchase|order|checkout|check out|subscribe|donate|transfer|send|post|publish|share|reply|submit|confirm|delete|remove|cancel|authorize|allow|accept|agree)\b|支付|付款|购买|下单|订阅|转账|发送|发布|发表|分享|回复|提交|确认|确定|删除|移除|取消|授权|允许|同意|退订|注销|退出/i
+type PreparedTarget = { tag?: string; label?: string; name?: string; href?: string }
+
+// Page scripts can make any button send, pay or delete, so only a labeled link to another page of the same site counts as plain navigation.
+function isPlainLink(page: URL, target: PreparedTarget | undefined): boolean {
+  const link = target?.tag === "A" ? URL.parse(target.href ?? "") : undefined
+  if (link?.origin !== page.origin) return false
+  const text = [target?.label, target?.name].filter(Boolean).join("\n")
+  return link.href.split("#")[0] !== page.href.split("#")[0] && !!text && !CONSEQUENTIAL_LABEL.test(text)
+}
+
 type LoginSummary = { id: string; origin: string; username: string; mode: "auto" | "ask" }
 
 async function callBrowserTool(cwd: string, name: string, args: Record<string, unknown>, approve: ApproveAction) {
@@ -98,7 +111,7 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     }
   }
   if (name === "browser_open") {
-    // A URL can carry private context out, so a site opens without asking only after approval.
+    // A URL can carry private context out, so opening one passes the web gate.
     const target = URL.parse(String(args.url))
     if (target?.protocol !== "http:" && target?.protocol !== "https:") throw new Error("Enter a full HTTP or HTTPS URL.")
     await approve(`Open a page on ${target.host}?`, { url: args.url }, { readOnly: true, webReadOrigin: target.origin, webReadUrl: target.href })
@@ -115,14 +128,23 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
     let approvalId: string | undefined
     if (args.action === "click" || args.action === "type") {
       approvalId = crypto.randomUUID()
-      const prepared = await callHostBridge<{ tabId: string; url: string; target: unknown }>("browser.prepare", {
+      const prepared = await callHostBridge<{ tabId: string; url: string; target: PreparedTarget }>("browser.prepare", {
         ...target, approvalId, ref: args.ref, text: args.text,
       })
       target = { ...target, tabId: prepared.tabId }
       try {
-        await approve(args.action === "click" ? "Click an element in the browser?" : "Enter text in the browser?", {
+        const page = URL.parse(prepared.url)
+        const site = page?.protocol === "https:" || page?.protocol === "http:" ? page : undefined
+        const rememberable = site && (args.action === "type" || isPlainLink(site, prepared.target)) ? site : undefined
+        const { remember } = await approve(args.action === "click" ? "Click an element in the browser?" : "Enter text in the browser?", {
           page: prepared.url, target: prepared.target, ...(args.action === "type" && { content: args.text }),
-        })
+        }, rememberable ? {
+          preapproved: readInteractSites().includes(rememberable.origin),
+          askInBackground: true,
+          remember: true,
+          rememberLabel: `Always allow links and typing on ${rememberable.host}`,
+        } : undefined)
+        if (remember && rememberable) allowInteractSite(rememberable.origin)
       } catch (error) {
         void callHostBridge("browser.cancel", { ...target, approvalId }).catch(() => {})
         throw error

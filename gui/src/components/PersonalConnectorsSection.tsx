@@ -523,6 +523,14 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
     })) return
     await mutate({ action: "set-mac", connector, patch: { [key]: next } } as PersonalConnectorsRequest)
   }
+  const setWebRead = async (next: "allow" | "ask" | "deny") => {
+    if (next === "allow" && state?.webRead !== "allow" && !await confirm({
+      title: "Always allow “Read web pages”?",
+      description: "Personal Agent will read public pages without asking first. It still asks about new sites once a chat has read your mail, files or other private content.",
+      confirmLabel: "Allow",
+    })) return
+    await mutate({ action: "set-web-read", access: next })
+  }
   const setToolActionAccess = async (name: string, label: string, next: "allow" | "ask" | "deny") => {
     const current = state?.toolAccess[name] ?? "ask"
     if (next === "allow" && current !== "allow" && !await confirm({
@@ -601,18 +609,21 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
         </ConnectorCard>
       )}
 
-      {!!state?.browserSites.length && (
-        <ConnectorCard icon={Globe} title="Browser sites">
-          {state.browserSites.map((site) => (
+      {state && ([
+        ["Browser sites", state.browserSites, "remove-site", "Remove"],
+        ["Links and typing without asking", state.interactSites, "remove-interact-site", "Ask before following links or typing on"],
+      ] as const).map(([title, sites, action, removeLabel]) => !!sites.length && (
+        <ConnectorCard key={action} icon={Globe} title={title}>
+          {sites.map((site) => (
             <div key={site} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
               <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{site}</span>
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Remove ${site}`}
-                title={`Remove ${site}`}
-                onClick={() => void mutate({ action: "remove-site", site })}
+                aria-label={`${removeLabel} ${site}`}
+                title={`${removeLabel} ${site}`}
+                onClick={() => void mutate({ action, site })}
                 className="noa-panel-button size-6 shrink-0 !p-0 text-[var(--sidebar-text-muted)] hover:text-[var(--text-danger)]"
               >
                 <Trash2 size="sm" />
@@ -620,10 +631,15 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
             </div>
           ))}
         </ConnectorCard>
-      )}
+      ))}
 
       {state && (
         <ConnectorCard icon={Terminal} title="Agent actions">
+          <div className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
+            <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
+            <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]" title="Addresses that could carry private information still ask, as do new sites once a chat has read your mail, files or other private content">Read web pages</span>
+            <Select compact value={state.webRead} options={TOOL_ACCESS} disabled={busy} label="Read web pages access" onChange={(next) => void setWebRead(next as "allow" | "ask" | "deny")} />
+          </div>
           {TOOL_ACTIONS.map(([name, label, Icon]) => (
             <div key={name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />

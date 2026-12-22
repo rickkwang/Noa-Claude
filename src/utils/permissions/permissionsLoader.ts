@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { isPersonalSession } from '../../bootstrap/state.js'
 import { logError } from '../log.js'
 import {
   type EditableSettingSource,
@@ -94,8 +95,10 @@ export function loadAllPermissionRulesFromDisk(): PermissionRule[] {
   for (const source of getEnabledSettingSources()) {
     const sourceRules = getPermissionRulesForSource(source)
     // Project and local allow rules wait for explicit trust; deny and ask still apply.
+    // The user's own allow rules were granted for coding, so a Personal session drops them too.
     rules.push(
-      ...(isProjectGrantSourceGated(source)
+      ...(isProjectGrantSourceGated(source) ||
+      (source === 'userSettings' && isPersonalSession())
         ? sourceRules.filter(rule => rule.ruleBehavior !== 'allow')
         : sourceRules),
     )
