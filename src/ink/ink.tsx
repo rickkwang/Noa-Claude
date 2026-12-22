@@ -39,9 +39,9 @@ import { CellWidth, CharPool, cellAt, createScreen, HyperlinkPool, isEmptyCellAt
 import { applySearchHighlight } from './searchHighlight.js';
 import { applySelectionOverlay, captureScrolledRows, clearSelection, createSelectionState, extendSelection, type FocusMove, findPlainTextUrlAt, getSelectedText, hasSelection, moveFocus, type SelectionState, selectLineAt, selectWordAt, shiftAnchor, shiftSelection, startSelection, updateSelection } from './selection.js';
 import { SYNC_OUTPUT_SUPPORTED, supportsExtendedKeys, type Terminal, writeDiffToTerminal } from './terminal.js';
-import { CURSOR_HOME, cursorMove, cursorPosition, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS, ENABLE_KITTY_KEYBOARD, ENABLE_MODIFY_OTHER_KEYS, ERASE_SCREEN } from './termio/csi.js';
+import { CURSOR_HOME, cursorMove, cursorPosition, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS, ENABLE_KITTY_KEYBOARD, ENABLE_MODIFY_OTHER_KEYS, ERASE_SCREEN, RESET_SCROLL_REGION } from './termio/csi.js';
 import { DBP, DFE, DISABLE_MOUSE_TRACKING, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN, SHOW_CURSOR } from './termio/dec.js';
-import { CLEAR_ITERM2_PROGRESS, CLEAR_TAB_STATUS, setClipboard, supportsTabStatus, wrapForMultiplexer } from './termio/osc.js';
+import { CLEAR_ITERM2_PROGRESS, CLEAR_TAB_STATUS, LINK_END, setClipboard, supportsTabStatus, wrapForMultiplexer } from './termio/osc.js';
 import { TerminalWriteProvider } from './useTerminalNotification.js';
 
 // Alt-screen: renderer.ts sets cursor.visible = !isTTY || screen.height===0,
@@ -58,7 +58,7 @@ const CURSOR_HOME_PATCH = Object.freeze({
 });
 const ERASE_THEN_HOME_PATCH = Object.freeze({
   type: 'stdout' as const,
-  content: ERASE_SCREEN + CURSOR_HOME
+  content: '\x1b[0m' + LINK_END + ERASE_SCREEN + CURSOR_HOME
 });
 // iTerm2 pushes ED2-erased pages into scrollback; erase rows in place with EL instead.
 const IS_ITERM2 = process.env.TERM_PROGRAM === 'iTerm.app';
@@ -430,6 +430,8 @@ export default class Ink {
   exitAlternateScreen(): void {
     this.options.stdout.write((this.altScreenActive ? ENTER_ALT_SCREEN : '') +
     // re-enter alt — vim's rmcup dropped us to main
+    '\x1b[0m' + LINK_END +
+    // reset attributes and hyperlink before clearing so BCE uses default bg
     '\x1b[2J' +
     // clear screen (now alt if fullscreen)
     '\x1b[H' + (
@@ -667,6 +669,7 @@ export default class Ink {
     const optimized = optimize(diff);
     const optimizeMs = performance.now() - tOptimize;
     const hasDiff = optimized.length > 0;
+    let didEraseBeforePaint = false;
     if (this.altScreenActive && hasDiff) {
       // Prepend CSI H to anchor the physical cursor to (0,0) so
       // log-update's relative moves compute from a known spot (self-healing
@@ -689,6 +692,7 @@ export default class Ink {
       // render() takes.
       if (this.needsEraseBeforePaint) {
         this.needsEraseBeforePaint = false;
+        didEraseBeforePaint = true;
         optimized.unshift(IS_ITERM2 ? {
           type: 'stdout',
           content: getEraseRowsInPlaceSequence(this.terminalRows)
@@ -725,7 +729,7 @@ export default class Ink {
       // A scroll-region shift drags the physical cursor through the region;
       // hide it for the duration rather than let it streak. Reshown by the
       // first frame after scrolling settles.
-      if (nativeCursor && this.nativeCursorShown && !this.accessibilityMode) {
+      if (nativeCursor && (this.nativeCursorShown || didEraseBeforePaint) && !this.accessibilityMode) {
         optimized.unshift(CURSOR_HIDE_PATCH);
         this.nativeCursorShown = false;
       }
@@ -785,7 +789,7 @@ export default class Ink {
           // terminal that doesn't honour synchronized output (tmux, and any
           // emulator without DEC 2026). unshift/push straddles the writes.
           if (nativeCursor) {
-            if (this.nativeCursorShown) optimized.unshift(CURSOR_HIDE_PATCH);
+            if (this.nativeCursorShown || didEraseBeforePaint) optimized.unshift(CURSOR_HIDE_PATCH);
             optimized.push(CURSOR_SHOW_PATCH);
             this.nativeCursorShown = true;
           }
@@ -812,7 +816,7 @@ export default class Ink {
           // hidden. Accessibility mode is exempt — a magnifier needs a cursor
           // to track even between inputs, which is why App.tsx never hides it
           // at mount in that mode.
-          if (nativeCursor && this.nativeCursorShown && !this.accessibilityMode) {
+          if (nativeCursor && (this.nativeCursorShown || didEraseBeforePaint) && !this.accessibilityMode) {
             optimized.unshift(CURSOR_HIDE_PATCH);
             this.nativeCursorShown = false;
           }
@@ -919,7 +923,7 @@ export default class Ink {
       this.needsEraseBeforePaint = true;
       this.resetFramesForAltScreen();
     } else {
-      this.options.stdout.write(ERASE_SCREEN + CURSOR_HOME);
+      this.options.stdout.write('\x1b[0m' + LINK_END + ERASE_SCREEN + CURSOR_HOME);
       this.repaint();
       // repaint() resets frontFrame to 0×0. Without this flag the next
       // frame's blit optimization copies from that empty screen and the
@@ -1077,7 +1081,7 @@ export default class Ink {
    * stays true. ENTER_ALT_SCREEN is a terminal-side no-op if already in alt.
    */
   private reenterAltScreen(): void {
-    this.options.stdout.write(ENTER_ALT_SCREEN + ERASE_SCREEN + CURSOR_HOME + (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : ''));
+    this.options.stdout.write(ENTER_ALT_SCREEN + '\x1b[0m' + LINK_END + ERASE_SCREEN + CURSOR_HOME + (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : ''));
     this.resetFramesForAltScreen();
   }
 
@@ -1600,6 +1604,10 @@ export default class Ink {
     /* eslint-disable custom-rules/no-sync-fs -- process exiting; async writes would be dropped */
     if (this.options.stdout.isTTY) {
       if (this.altScreenActive) {
+        // Reset scroll region while still on the alt buffer (CSI r homes the
+        // cursor, so sending it after EXIT_ALT_SCREEN would clobber the main
+        // screen's restored cursor position).
+        writeSync(1, RESET_SCROLL_REGION);
         // <AlternateScreen>'s unmount effect won't run during signal-exit.
         // Exit alt screen FIRST so other cleanup sequences go to the main screen.
         writeSync(1, EXIT_ALT_SCREEN);

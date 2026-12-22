@@ -188,6 +188,9 @@ export function cursorMove(x: number, y: number): string {
 
 // Erase generators
 
+/** Erase from cursor to end of line (CSI K) */
+export const ERASE_TO_END = csi('K')
+
 /** Erase entire line - constant form */
 export const ERASE_LINE = csi(2, 'K')
 

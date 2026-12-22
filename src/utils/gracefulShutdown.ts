@@ -15,6 +15,7 @@ import instances from '../ink/instances.js'
 import {
   DISABLE_KITTY_KEYBOARD,
   DISABLE_MODIFY_OTHER_KEYS,
+  RESET_SCROLL_REGION,
 } from '../ink/termio/csi.js'
 import {
   DBP,
@@ -104,8 +105,9 @@ function cleanupTerminalModes(): void {
       try {
         inst.unmount()
       } catch {
-        // Reconciler/render threw — fall back to manual alt-screen exit
-        // so printResumeHint still hits the main buffer.
+        // Reconciler/render threw — reset scroll region on the alt buffer
+        // before exiting so CSI r doesn't home the main-screen cursor.
+        writeSync(1, RESET_SCROLL_REGION)
         writeSync(1, EXIT_ALT_SCREEN)
       }
     }

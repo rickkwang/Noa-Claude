@@ -24,6 +24,7 @@ import {
   CURSOR_HOME,
   scrollDown as csiScrollDown,
   scrollUp as csiScrollUp,
+  ERASE_TO_END,
   RESET_SCROLL_REGION,
   setScrollRegion,
 } from './termio/csi.js'
@@ -305,6 +306,7 @@ export class LogUpdate {
     // First pass: render changes to existing rows (rows < prev.screen.height)
     let needsFullReset = false
     let resetTriggerY = -1
+    let erasedToEndRow = -1
     diffEach(prev.screen, next.screen, (x, y, removed, added) => {
       // Skip new rows - we'll render them directly after
       if (growing && y >= prev.screen.height) {
@@ -348,6 +350,25 @@ export class LogUpdate {
         return true // early exit
       }
 
+      if (altScreen && y === erasedToEndRow && (!added || isEmptyCellAt(next.screen, x, y))) {
+        return
+      }
+
+      if (altScreen && removed && (!added || isEmptyCellAt(next.screen, x, y)) && isRowEmptyFrom(next.screen, x, y)) {
+        moveCursorTo(screen, x, y)
+        const styleIdToReset = currentStyleId
+        const hyperlinkToReset = currentHyperlink
+        currentStyleId = stylePool.none
+        currentHyperlink = undefined
+        const patches: Diff = []
+        transitionStyle(patches, stylePool, styleIdToReset, stylePool.none)
+        transitionHyperlink(patches, hyperlinkToReset, undefined)
+        patches.push({ type: 'stdout', content: ERASE_TO_END })
+        screen.diff.push(...patches)
+        erasedToEndRow = y
+        return
+      }
+
       moveCursorTo(screen, x, y)
 
       if (added) {
@@ -362,9 +383,8 @@ export class LogUpdate {
           currentStyleId = added.styleId
         }
       } else if (removed) {
-        // Cell was removed - clear it with a space
-        // (This handles shrinking content)
-        // Reset any active styles/hyperlinks first to avoid leaking into cleared cells
+        // Cell was removed - clear it with spaces.
+        // Reset any active styles/hyperlinks first to avoid leaking into cleared cells.
         const styleIdToReset = currentStyleId
         const hyperlinkToReset = currentHyperlink
         currentStyleId = stylePool.none
@@ -502,6 +522,16 @@ function readLine(screen: Screen, y: number): string {
     line += charInCellAt(screen, x, y) ?? ' '
   }
   return line.trimEnd()
+}
+
+function isRowEmptyFrom(screen: Screen, startX: number, y: number): boolean {
+  if (y < 0 || y >= screen.height) return true
+  for (let x = startX; x < screen.width; x++) {
+    if (!isEmptyCellAt(screen, x, y)) {
+      return false
+    }
+  }
+  return true
 }
 
 function fullResetSequence_CAUSES_FLICKER(

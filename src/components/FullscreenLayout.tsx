@@ -18,7 +18,7 @@ import { stringWidth } from '../ink/stringWidth.js';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import { plural } from '../utils/stringUtils.js';
 import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.js';
-import PromptInputFooterSuggestions from './PromptInput/PromptInputFooterSuggestions.js';
+import PromptInputFooterSuggestions, { OVERLAY_VISIBLE_ITEMS } from './PromptInput/PromptInputFooterSuggestions.js';
 import type { StickyPrompt } from './VirtualMessageList.js';
 
 /** Rows of transcript context kept visible above the modal pane's ▔ divider. */
@@ -677,21 +677,26 @@ function StickyPromptHeader(t0) {
 // items down into the prompt area when the list has fewer items than max.
 function SuggestionsOverlay() {
   const data = usePromptOverlay();
+  const { rows: terminalRows } = useTerminalSize();
   if (!data || data.suggestions.length === 0) {
     return null;
   }
+  // Cap visible rows on short terminals so the bottom-anchored overlay never
+  // hits the renderer's y=0 clamp and spills downward onto the prompt input.
+  const maxVisibleItems = Math.max(1, Math.min(OVERLAY_VISIBLE_ITEMS, Math.floor(terminalRows * 0.5) - 1));
   // No _c cache here: data.onSelect identity changes as typeahead state
   // evolves, and the original 3-key cache (maxColumnWidth/selected/
   // suggestions) would miss it and ship stale callbacks. The overlay
   // re-renders only when typeahead state changes anyway, so the rebuild is
   // already on the critical path — caching is a no-op savings.
   return (
-    <Box position="absolute" bottom="100%" left={0} right={0} paddingX={2} paddingTop={1} flexDirection="column" opaque={true}>
+    <Box position="absolute" bottom="100%" left={0} right={0} maxHeight={Math.max(2, Math.floor(terminalRows * 0.5))} overflowY="hidden" paddingX={2} paddingTop={1} flexDirection="column" opaque={true}>
       <PromptInputFooterSuggestions
         suggestions={data.suggestions}
         selectedSuggestion={data.selectedSuggestion}
         maxColumnWidth={data.maxColumnWidth}
         overlay={true}
+        maxVisibleItems={maxVisibleItems}
         onSelect={data.onSelect}
         enableMouseHover={true}
       />

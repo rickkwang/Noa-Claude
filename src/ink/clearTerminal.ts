@@ -12,6 +12,7 @@ import {
   ERASE_SCREEN,
   ERASE_SCROLLBACK,
 } from './termio/csi.js'
+import { LINK_END } from './termio/osc.js'
 
 // HVP (Horizontal Vertical Position) - legacy Windows cursor home
 const CURSOR_HOME_WINDOWS = csi(0, 'f')
@@ -60,15 +61,16 @@ function isModernWindowsTerminal(): boolean {
  * Automatically detects terminal capabilities.
  */
 export function getClearTerminalSequence(): string {
+  const reset = '\x1b[0m' + LINK_END
   if (process.platform === 'win32') {
     if (isModernWindowsTerminal()) {
-      return ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
+      return reset + ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
     } else {
       // Legacy Windows console - can't clear scrollback
-      return ERASE_SCREEN + CURSOR_HOME_WINDOWS
+      return reset + ERASE_SCREEN + CURSOR_HOME_WINDOWS
     }
   }
-  return ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
+  return reset + ERASE_SCREEN + ERASE_SCROLLBACK + CURSOR_HOME
 }
 
 /**
@@ -79,8 +81,15 @@ export const clearTerminal = getClearTerminalSequence()
 /**
  * Erase every visible row in place (home, EL + cursor-down per row, home)
  * without touching scrollback — unlike ED2, which iTerm2 handles by pushing
- * the erased page into scrollback.
+ * the erased page into scrollback. Resets SGR and closes any open OSC 8
+ * hyperlink first so BCE cannot paint the cleared rows with a stale style.
  */
 export function getEraseRowsInPlaceSequence(rows: number): string {
-  return CURSOR_HOME + (ERASE_LINE + cursorDown(1)).repeat(rows) + CURSOR_HOME
+  return (
+    '\x1b[0m' +
+    LINK_END +
+    CURSOR_HOME +
+    (ERASE_LINE + cursorDown(1)).repeat(rows) +
+    CURSOR_HOME
+  )
 }

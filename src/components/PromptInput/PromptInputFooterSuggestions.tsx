@@ -219,6 +219,7 @@ type Props = {
    */
   onSelect?: (index: number) => void;
   enableMouseHover?: boolean;
+  maxVisibleItems?: number;
 };
 export function PromptInputFooterSuggestions({
   suggestions,
@@ -227,6 +228,7 @@ export function PromptInputFooterSuggestions({
   overlay,
   onSelect,
   enableMouseHover,
+  maxVisibleItems: maxVisibleItemsProp,
 }: Props): ReactNode {
   useTerminalSize();
   const [hoveredSuggestion, setHoveredSuggestion] = useState<number | null>(null);
@@ -237,9 +239,8 @@ export function PromptInputFooterSuggestions({
     setHoveredSuggestion(null);
   }, [selectedSuggestion]);
   if (suggestions.length === 0) return null;
-  const maxVisibleItems = overlay
-    ? Math.min(suggestions.length, OVERLAY_VISIBLE_ITEMS)
-    : Math.min(suggestions.length, INLINE_VISIBLE_ITEMS);
+  const defaultLimit = overlay ? OVERLAY_VISIBLE_ITEMS : INLINE_VISIBLE_ITEMS;
+  const maxVisibleItems = Math.min(suggestions.length, Math.max(1, maxVisibleItemsProp ?? defaultLimit));
   const maxColumnWidth = maxColumnWidthProp ?? Math.max(...suggestions.map(_temp)) + 5;
   const startIndex = Math.max(0, Math.min(selectedSuggestion - Math.floor(maxVisibleItems / 2), suggestions.length - maxVisibleItems));
   const endIndex = Math.min(startIndex + maxVisibleItems, suggestions.length);
