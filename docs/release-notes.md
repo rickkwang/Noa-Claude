@@ -1,5 +1,18 @@
 # Release Notes
 
+## 1.34.1
+
+### CLI (v1.34.1)
+
+- Kimi models: added `k3.2-flash` 1M context window, full effort ladder, and rejects-disabled-thinking default (collecting its `/models` context limit during discovery); defaulted `kimi-for-coding` effort to documented `max`; declared 131k default / 1M ceiling max output tokens for documented K3 / K3.1 Pro models; and aligned `k3` / `k3-256k` notices with the retiring-soon status.
+- Provider switching: cleared stale `initialMainLoopModel` and saved `userSettings.model` on explicit provider switches (provider picker, headless `set_provider`, and setup wizard) so a previous provider's model no longer leaks into another provider's `/model` list.
+- TUI rendering and turn duration: emitted `turn_duration` only for completed model turns (excluding local commands, aborts, terminal API errors, `max_turns_reached`, and pre-loop throws), resolved fullscreen flicker, scrollback wipe, wide-char ghosts, and modal scroll clipping, and hardened alt-screen erase, scroll-region reset, and short-terminal suggestion overlay.
+
+### Desktop app (gui-macos13-v1.34.1)
+
+- **Updater reliability:** cached GitHub Releases responses with `ETag` / `If-None-Match` (`304 Not Modified` does not consume the unauthenticated 60/hour REST API quota), automatically fell back to `releases.atom` on HTTP `403`/`429`, preserved the primary rate-limit reset time when the fallback also fails, and documented the prerelease suffix invariant for Atom parsing.
+- Includes the CLI runtime of 1.34.1. The desktop app and `noa update` still update separately.
+
 ## 1.34.0
 
 ### CLI (v1.34.0)

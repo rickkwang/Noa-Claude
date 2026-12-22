@@ -55,7 +55,7 @@
     "vite": "6.4.6"
   },
   "main": "electron/main.cjs",
-  "version": "1.34.0",
+  "version": "1.34.1",
   "build": {
     "appId": "com.noa.agent",
     "productName": "Noa Agent",
