@@ -253,9 +253,29 @@ function ModelsView({ stats, rangeLabel }: { stats: StatsSummary; rangeLabel: st
   )
 }
 
-// Per-range results for this app session, so switching back to a range paints at once
-// while a background fetch refreshes it.
-const cache = new Map<StatsRange, StatsSummary>()
+// The last result of each range, kept across restarts, so the panel paints at once
+// while a background fetch refreshes it. Bump the key when StatsSummary changes shape.
+const CACHE_KEY = "noa-agent.statsSnapshots.v1"
+const cache = new Map<StatsRange, StatsSummary>(savedSnapshots())
+function savedSnapshots(): [StatsRange, StatsSummary][] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "{}") as Partial<Record<StatsRange, StatsSummary>>
+    return RANGES.flatMap(({ id }) => {
+      const value = saved[id]
+      return value?.range === id && Array.isArray(value.heatmapDays) && Array.isArray(value.chartDays) && Array.isArray(value.models) && value.usage ? [[id, value] as [StatsRange, StatsSummary]] : []
+    })
+  } catch { return [] }
+}
+async function refreshStats(range: StatsRange): Promise<StatsSummary> {
+  const next = await fetchStats(range)
+  cache.set(range, next)
+  store(CACHE_KEY, JSON.stringify(Object.fromEntries(cache)))
+  return next
+}
+// Loads the ranges never seen before, so the first switch to one does not wait either.
+async function prefetchStats() {
+  for (const { id } of RANGES) if (!cache.has(id)) await refreshStats(id).catch(() => {})
+}
 
 // Radio-group keyboard model: arrows move and select, focus follows the checked option.
 function radioKeys<T extends string>(items: readonly { id: T }[], current: T, pick: (id: T) => void) {
@@ -288,7 +308,7 @@ export function StatsPanel({ open: controlledOpen, onOpenChange }: { open?: bool
     let live = true
     const cached = cache.get(range)
     if (cached) setStats(cached)
-    fetchStats(range).then(next => { cache.set(range, next); if (live) { setStats(next); setFailed(false) } }, () => { if (live) setFailed(true) })
+    refreshStats(range).then(next => { if (live) { setStats(next); setFailed(false) } void prefetchStats() }, () => { if (live) setFailed(true) })
     return () => { live = false }
   }, [range])
 
@@ -348,6 +368,7 @@ export function StatsPanel({ open: controlledOpen, onOpenChange }: { open?: bool
                 {fact && <span className="text-micro text-[var(--text-tertiary)]">{fact}</span>}
               </>
             )}
+            {failed && <span role="status" className="text-micro text-[var(--text-tertiary)]">Couldn’t refresh. These are the last saved stats.</span>}
           </div>
         </div>
       </div>

@@ -25,6 +25,14 @@ import {
   toDateString,
   withStatsCacheLock,
 } from './statsCache.js'
+import {
+  cachedSessionDigest,
+  computeSessionDigest,
+  loadSessionDigests,
+  type ResponseUsage,
+  saveSessionDigests,
+  type SessionDigest,
+} from './statsDigests.js'
 
 export type DailyActivity = {
   date: string // YYYY-MM-DD format
@@ -114,6 +122,105 @@ type ProcessOptions = {
 }
 
 /**
+ * Reduce one transcript to what the stats need. Independent of any date range,
+ * so the result stays valid until the file changes.
+ */
+async function digestSessionFile(sessionFile: string): Promise<SessionDigest> {
+  const entries = await readJSONLFile<Entry>(sessionFile)
+  let speculationMs = 0
+  // A uuid can repeat when a finalized assistant entry is appended after
+  // the unfinalized one; the last copy wins, at the first one's position.
+  const byUuid = new Map<string, TranscriptMessage>()
+  for (const entry of entries) {
+    if (isTranscriptMessage(entry)) {
+      byUuid.set(entry.uuid, entry)
+    } else if (entry.type === 'speculation-accept') {
+      speculationMs += entry.timeSavedMs
+    }
+  }
+  const messages = [...byUuid.values()]
+
+  // Extract shot count from PR attribution in gh pr create calls (ant-only)
+  // This must run before the sidechain filter since subagent transcripts
+  // mark all messages as sidechain
+  const shotCount = feature('SHOT_STATS')
+    ? extractShotCountFromMessages(messages)
+    : null
+
+  // Filter out sidechain messages for session metadata (duration, counts).
+  // For subagent files, use all messages since they're all sidechain.
+  const mainMessages = isSubagentTranscript(sessionFile)
+    ? messages
+    : messages.filter(m => !m.isSidechain)
+  if (mainMessages.length === 0) {
+    return { speculationMs, shotCount, session: null }
+  }
+
+  const first = mainMessages[0]!.timestamp
+  const last = mainMessages.at(-1)!.timestamp
+  // Skip sessions with malformed timestamps — some transcripts on disk
+  // have entries missing the timestamp field (e.g. partial/remote writes),
+  // and toDateString() throws on an Invalid Date.
+  if (isNaN(new Date(first).getTime()) || isNaN(new Date(last).getTime())) {
+    logForDebugging(`Skipping session with invalid timestamp: ${sessionFile}`)
+    return { speculationMs, shotCount, session: null }
+  }
+
+  // One API response is written as one transcript entry per content block
+  // (thinking, text, tool_use), each carrying that response's usage — the
+  // first as the message_start snapshot, the last as the final count. Count
+  // usage once per response, from its last entry.
+  const finalUsageEntry = new Map<string, TranscriptMessage>()
+  for (const message of mainMessages) {
+    const id = message.type === 'assistant' ? message.message?.id : undefined
+    if (id && message.message?.usage) finalUsageEntry.set(id, message)
+  }
+
+  let toolCallCount = 0
+  const responses: ResponseUsage[] = []
+  for (const message of mainMessages) {
+    if (message.type !== 'assistant') continue
+    const content = message.message?.content
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === 'tool_use') toolCallCount++
+      }
+    }
+    const usage = message.message?.usage
+    if (!usage) continue
+    const id = message.message.id
+    if (id && finalUsageEntry.get(id) !== message) continue
+    const model = message.message.model || 'unknown'
+    // Skip synthetic messages - they are internal and shouldn't appear in stats
+    if (model === SYNTHETIC_MODEL) continue
+    responses.push([
+      id || '',
+      model,
+      usage.input_tokens || 0,
+      usage.output_tokens || 0,
+      usage.cache_read_input_tokens || 0,
+      usage.cache_creation_input_tokens || 0,
+    ])
+  }
+
+  return {
+    speculationMs,
+    shotCount,
+    session: {
+      first,
+      last,
+      messageCount: mainMessages.length,
+      toolCallCount,
+      responses,
+    },
+  }
+}
+
+function isSubagentTranscript(sessionFile: string): boolean {
+  return sessionFile.includes(`${sep}subagents${sep}`)
+}
+
+/**
  * Process session files and extract stats.
  * Can filter by date range.
  */
@@ -139,6 +246,7 @@ async function processSessionFiles(
     : undefined
   // Track parent sessions that already recorded a shot count (dedup across subagents)
   const sessionsWithShotCount = new Set<string>()
+  await loadSessionDigests()
 
   // Process session files in parallel batches for better performance
   const BATCH_SIZE = 20
@@ -147,50 +255,49 @@ async function processSessionFiles(
     const results = await Promise.all(
       batch.map(async sessionFile => {
         try {
+          let fileStat: Awaited<ReturnType<typeof fs.stat>> | undefined
+          try {
+            fileStat = await fs.stat(sessionFile)
+          } catch {
+            // If we can't stat the file, try to read it anyway
+          }
           // If we have a fromDate filter, skip files that haven't been modified since then
-          if (fromDate) {
-            let fileSize = 0
-            try {
-              const fileStat = await fs.stat(sessionFile)
-              const fileModifiedDate = toDateString(fileStat.mtime)
-              if (isDateBefore(fileModifiedDate, fromDate)) {
-                return {
-                  sessionFile,
-                  entries: null,
-                  error: null,
-                  skipped: true,
-                }
-              }
-              fileSize = fileStat.size
-            } catch {
-              // If we can't stat the file, try to read it anyway
-            }
-            // For large files, peek at the session start date before reading everything.
-            // Sessions that pass the mtime filter but started before fromDate are skipped
-            // (e.g. a month-old session resumed today gets a new mtime write but old start date).
-            if (fileSize > 65536) {
-              const startDate = await readSessionStartDate(sessionFile)
-              if (startDate && isDateBefore(startDate, fromDate)) {
-                return {
-                  sessionFile,
-                  entries: null,
-                  error: null,
-                  skipped: true,
-                }
-              }
+          if (
+            fromDate &&
+            fileStat &&
+            isDateBefore(toDateString(fileStat.mtime), fromDate)
+          ) {
+            return { sessionFile, digest: null, error: null, skipped: true }
+          }
+          const cached = fileStat && cachedSessionDigest(sessionFile, fileStat)
+          // For large files, peek at the session start date before reading everything.
+          // Sessions that pass the mtime filter but started before fromDate are skipped
+          // (e.g. a month-old session resumed today gets a new mtime write but old start date).
+          if (fromDate && fileStat && fileStat.size > 65536) {
+            const startDate = cached
+              ? cached.session && toDateString(new Date(cached.session.first))
+              : await readSessionStartDate(sessionFile)
+            if (startDate && isDateBefore(startDate, fromDate)) {
+              return { sessionFile, digest: null, error: null, skipped: true }
             }
           }
-          const entries = await readJSONLFile<Entry>(sessionFile)
-          return { sessionFile, entries, error: null, skipped: false }
+          const digest =
+            cached ??
+            (fileStat
+              ? await computeSessionDigest(sessionFile, fileStat, () =>
+                  digestSessionFile(sessionFile),
+                )
+              : await digestSessionFile(sessionFile))
+          return { sessionFile, digest, error: null, skipped: false }
         } catch (error) {
-          return { sessionFile, entries: null, error, skipped: false }
+          return { sessionFile, digest: null, error, skipped: false }
         }
       }),
     )
 
-    for (const { sessionFile, entries, error, skipped } of results) {
+    for (const { sessionFile, digest, error, skipped } of results) {
       if (skipped) continue
-      if (error || !entries) {
+      if (error || !digest) {
         logForDebugging(
           `Failed to read session file ${sessionFile}: ${errorMessage(error)}`,
         )
@@ -198,69 +305,33 @@ async function processSessionFiles(
       }
 
       const sessionId = basename(sessionFile, '.jsonl')
-      // A uuid can repeat when a finalized assistant entry is appended after
-      // the unfinalized one; the last copy wins, at the first one's position.
-      const byUuid = new Map<string, TranscriptMessage>()
-
-      for (const entry of entries) {
-        if (isTranscriptMessage(entry)) {
-          byUuid.set(entry.uuid, entry)
-        } else if (entry.type === 'speculation-accept') {
-          totalSpeculationTimeSavedMs += entry.timeSavedMs
-        }
-      }
-
-      const messages = [...byUuid.values()]
-      if (messages.length === 0) continue
+      totalSpeculationTimeSavedMs += digest.speculationMs
 
       // Subagent transcripts mark all messages as sidechain. We still want
       // their token usage counted, but not as separate sessions.
-      const isSubagentFile = sessionFile.includes(`${sep}subagents${sep}`)
+      const isSubagentFile = isSubagentTranscript(sessionFile)
 
-      // Extract shot count from PR attribution in gh pr create calls (ant-only)
-      // This must run before the sidechain filter since subagent transcripts
-      // mark all messages as sidechain
-      if (feature('SHOT_STATS') && shotDistributionMap) {
+      if (
+        feature('SHOT_STATS') &&
+        shotDistributionMap &&
+        digest.shotCount !== null
+      ) {
         const parentSessionId = isSubagentFile
           ? basename(dirname(dirname(sessionFile)))
           : sessionId
-
         if (!sessionsWithShotCount.has(parentSessionId)) {
-          const shotCount = extractShotCountFromMessages(messages)
-          if (shotCount !== null) {
-            sessionsWithShotCount.add(parentSessionId)
-            shotDistributionMap.set(
-              shotCount,
-              (shotDistributionMap.get(shotCount) || 0) + 1,
-            )
-          }
+          sessionsWithShotCount.add(parentSessionId)
+          shotDistributionMap.set(
+            digest.shotCount,
+            (shotDistributionMap.get(digest.shotCount) || 0) + 1,
+          )
         }
       }
 
-      // Filter out sidechain messages for session metadata (duration, counts).
-      // For subagent files, use all messages since they're all sidechain.
-      const mainMessages = isSubagentFile
-        ? messages
-        : messages.filter(m => !m.isSidechain)
-      if (mainMessages.length === 0) continue
-
-      const firstMessage = mainMessages[0]!
-      const lastMessage = mainMessages.at(-1)!
-
-      const firstTimestamp = new Date(firstMessage.timestamp)
-      const lastTimestamp = new Date(lastMessage.timestamp)
-
-      // Skip sessions with malformed timestamps — some transcripts on disk
-      // have entries missing the timestamp field (e.g. partial/remote writes).
-      // new Date(undefined) produces an Invalid Date, and toDateString() would
-      // throw RangeError: Invalid Date on .toISOString().
-      if (isNaN(firstTimestamp.getTime()) || isNaN(lastTimestamp.getTime())) {
-        logForDebugging(
-          `Skipping session with invalid timestamp: ${sessionFile}`,
-        )
-        continue
-      }
-
+      const { session } = digest
+      if (!session) continue
+      const firstTimestamp = new Date(session.first)
+      const lastTimestamp = new Date(session.last)
       const dateKey = toDateString(firstTimestamp)
 
       // Apply date filters
@@ -282,14 +353,14 @@ async function processSessionFiles(
         sessions.push({
           sessionId,
           duration,
-          messageCount: mainMessages.length,
-          timestamp: firstMessage.timestamp,
+          messageCount: session.messageCount,
+          timestamp: session.first,
         })
 
-        totalMessages += mainMessages.length
+        totalMessages += session.messageCount
 
         existing.sessionCount++
-        existing.messageCount += mainMessages.length
+        existing.messageCount += session.messageCount
 
         const hour = firstTimestamp.getHours()
         hourCounts.set(hour, (hourCounts.get(hour) || 0) + 1)
@@ -299,86 +370,54 @@ async function processSessionFiles(
         dailyActivityMap.set(dateKey, existing)
       }
 
-      // One API response is written as one transcript entry per content block
-      // (thinking, text, tool_use), each carrying that response's usage — the
-      // first as the message_start snapshot, the last as the final count. Count
-      // usage once per response, from its last entry.
-      const finalUsageEntry = new Map<string, TranscriptMessage>()
-      for (const message of mainMessages) {
-        const id = message.type === 'assistant' ? message.message?.id : undefined
-        if (id && message.message?.usage) finalUsageEntry.set(id, message)
-      }
+      const activity = dailyActivityMap.get(dateKey)
+      if (activity) activity.toolCallCount += session.toolCallCount
 
-      // Process messages for tool usage and model stats
-      for (const message of mainMessages) {
-        if (message.type === 'assistant') {
-          const content = message.message?.content
-          if (Array.isArray(content)) {
-            for (const block of content) {
-              if (block.type === 'tool_use') {
-                const activity = dailyActivityMap.get(dateKey)
-                if (activity) {
-                  activity.toolCallCount++
-                }
-              }
-            }
+      for (const [
+        responseId,
+        model,
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheCreationTokens,
+      ] of session.responses) {
+        if (responseId) {
+          if (countedResponseIds.has(responseId)) continue
+          countedResponseIds.add(responseId)
+        }
+
+        if (!modelUsageAgg[model]) {
+          modelUsageAgg[model] = {
+            inputTokens: 0,
+            outputTokens: 0,
+            cacheReadInputTokens: 0,
+            cacheCreationInputTokens: 0,
+            webSearchRequests: 0,
+            costUSD: 0,
+            contextWindow: 0,
+            maxOutputTokens: 0,
           }
+        }
+        modelUsageAgg[model]!.inputTokens += inputTokens
+        modelUsageAgg[model]!.outputTokens += outputTokens
+        modelUsageAgg[model]!.cacheReadInputTokens += cacheReadTokens
+        modelUsageAgg[model]!.cacheCreationInputTokens += cacheCreationTokens
 
-          // Track model usage if available (skip synthetic messages)
-          const responseId = message.message?.id
-          if (
-            message.message?.usage &&
-            (!responseId ||
-              (finalUsageEntry.get(responseId) === message &&
-                !countedResponseIds.has(responseId)))
-          ) {
-            const usage = message.message.usage
-            const model = message.message.model || 'unknown'
-
-            // Skip synthetic messages - they are internal and shouldn't appear in stats
-            if (model === SYNTHETIC_MODEL) {
-              continue
-            }
-            if (responseId) countedResponseIds.add(responseId)
-
-            if (!modelUsageAgg[model]) {
-              modelUsageAgg[model] = {
-                inputTokens: 0,
-                outputTokens: 0,
-                cacheReadInputTokens: 0,
-                cacheCreationInputTokens: 0,
-                webSearchRequests: 0,
-                costUSD: 0,
-                contextWindow: 0,
-                maxOutputTokens: 0,
-              }
-            }
-
-            const inputTokens = usage.input_tokens || 0
-            const outputTokens = usage.output_tokens || 0
-            const cacheReadTokens = usage.cache_read_input_tokens || 0
-            const cacheCreationTokens = usage.cache_creation_input_tokens || 0
-
-            modelUsageAgg[model]!.inputTokens += inputTokens
-            modelUsageAgg[model]!.outputTokens += outputTokens
-            modelUsageAgg[model]!.cacheReadInputTokens += cacheReadTokens
-            modelUsageAgg[model]!.cacheCreationInputTokens += cacheCreationTokens
-
-            // Track daily tokens per model. Cache reads and writes are billed
-            // tokens, so the per-day chart counts them alongside input/output —
-            // otherwise the chart and the "Total tokens" figure disagree.
-            const totalTokens =
-              inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens
-            if (totalTokens > 0) {
-              const dayTokens = dailyModelTokensMap.get(dateKey) || {}
-              dayTokens[model] = (dayTokens[model] || 0) + totalTokens
-              dailyModelTokensMap.set(dateKey, dayTokens)
-            }
-          }
+        // Track daily tokens per model. Cache reads and writes are billed
+        // tokens, so the per-day chart counts them alongside input/output —
+        // otherwise the chart and the "Total tokens" figure disagree.
+        const totalTokens =
+          inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens
+        if (totalTokens > 0) {
+          const dayTokens = dailyModelTokensMap.get(dateKey) || {}
+          dayTokens[model] = (dayTokens[model] || 0) + totalTokens
+          dailyModelTokensMap.set(dateKey, dayTokens)
         }
       }
     }
   }
+
+  await saveSessionDigests(sessionFiles)
 
   return {
     dailyActivity: Array.from(dailyActivityMap.values()).sort((a, b) =>

@@ -38,8 +38,6 @@ function cli() {
   })))
 }
 
-const STATS_TTL_MS = 30_000
-const statsCache = new Map<StatsDateRange, { value: StatsSummary; expiresAt: number }>()
 const statsInFlight = new Map<StatsDateRange, Promise<StatsSummary>>()
 
 export interface StatsSummary {
@@ -98,15 +96,10 @@ function addUsage(into: ModelUsage, usage: Usage) {
 
 export async function statsSummary(raw: string | null): Promise<StatsSummary> {
   const range = RANGES.includes(raw as StatsDateRange) ? (raw as StatsDateRange) : "all"
-  const now = Date.now()
-  const cached = statsCache.get(range)
-  if (cached && now < cached.expiresAt) return cached.value
   const pending = statsInFlight.get(range)
   if (pending) return pending
-  const promise = computeStatsSummary(range).then((value) => {
-    statsCache.set(range, { value, expiresAt: Date.now() + STATS_TTL_MS })
-    return value
-  }).finally(() => {
+  // Not cached here: the aggregation only re-reads transcripts that changed.
+  const promise = computeStatsSummary(range).finally(() => {
     statsInFlight.delete(range)
   })
   statsInFlight.set(range, promise)
