@@ -49,6 +49,7 @@ for (const file of ["package.json", "bun.lock", "run-noa.js", "launcher-config.j
 mkdirSync(join(runtimeRepo, "src", "constants"), { recursive: true })
 copyFileSync(join(repo, "src", "constants", "oauthConfigPath.js"), join(runtimeRepo, "src", "constants", "oauthConfigPath.js"))
 copyFiltered(join(repo, "vendor"), join(runtimeRepo, "vendor"))
+if (existsSync(join(repo, "patches"))) copyFiltered(join(repo, "patches"), join(runtimeRepo, "patches"))
 mkdirSync(join(runtimeRepo, "dist"), { recursive: true })
 for (const file of readdirSync(join(repo, "dist")).filter((name) => name === "main.js" || name === "main.js.meta.json")) {
   copyFileSync(join(repo, "dist", file), join(runtimeRepo, "dist", file))
