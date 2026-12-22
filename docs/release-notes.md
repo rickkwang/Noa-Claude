@@ -1,5 +1,26 @@
 # Release Notes
 
+## 1.34.0
+
+### CLI (v1.34.0)
+
+- Models and defaults: added Opus 5.6 and Sonnet 5.6 and made them the defaults for `opus` and `sonnet` (starting at medium effort; 5.5 models remain selectable by full id, with Foundry and regional Bedrock/Vertex compatibility). Updated pricing, context/output limits, fallbacks, fast mode handling (no longer runs on Opus 5.6 or Opus 4.8), `schema_enforcement_failed` single retry without re-running started tools, and per-model effort settings. Upgraded Anthropic SDK packages.
+- Thinking and resume: showed live estimated token progress during long thinking, displayed model notes between tool calls as "Thought for Ns", kept earlier thinking on resume with automatic retry if an endpoint rejects it, ended every turn with its duration, supported `set_max_thinking_tokens` for SDK clients, and fixed loading transcripts on resume when no credentials are set.
+- Auth and providers: added opt-in ChatGPT sign-in using Codex CLI credentials (`NOA_CLAUDE_CHATGPT_CREDENTIALS=codex`), verified ChatGPT ID token signature/issuer/audience/nonce against OpenAI JWKS on browser sign-in, reused issued `client_id` on returning sign-ins, disabled `WebSearchTool` on providers without a search path, and hardened quota vetoes, error classification, response validation, and gateway tool input handling.
+- Sandbox and permissions: upgraded `@anthropic-ai/sandbox-runtime` to 0.0.84 with hardened macOS Seatbelt profile, wired `credentials`, `tlsTerminate`, `preset`, init diagnostics, config tab display, and `network.strictAllowlist`, added directory confinement, auto-mode setup/reset/`classifierModel`, `autoMode.classifyAllShell`, and `/doctor` prompt-audit, kept stripped auto-mode allow rules stripped across reloads/`--settings`/policy sources, narrowed MCP deny/ask rules to parameters, allowed bare variable assignments in compound commands, and warned on unexpanded `~` config dirs.
+- Hooks and tool execution: added exec-form command hooks with `args`, honored `disableAllHooks` precedence in user settings, reported exhausted Stop hook retries as failures, stopped queued work/wakes cleanly on Esc, preserved partial/interrupted status on stopped tool calls, prevented `Bash sleep` from running in parallel with later calls, refused destructive `find -prune -delete`, preserved full `-p` results across thinking blocks, and fixed CJK autolink termination, WebSearch URL/wildcard sites, and Grep missing-folder errors.
+- Reviews and skills: `/code-review` without a target now reviews only uncommitted changes (`git diff HEAD`); commits, including unpushed ones, are reviewed by naming a branch or PR. Every `/code-review` recipe now looks for bugs and CLAUDE.md violations only (cleanups belong to `/simplify`). User and project skills now appear first in the model's skill listing ahead of bundled skills, and `/code-review` carries a fuller description.
+- Performance and reliability: made Markdown lexing linear (237 KB formats in ~56 ms instead of ~15 s), skipped slow macOS `/home` automount token-file lookups on startup, switched GUI state/Obsidian writes to atomic helpers with crash-truncated JSONL recovery, stabilized TUI tool expansion scrolling, and removed unused functions and constants.
+
+### Desktop app (gui-macos13-v1.34.0)
+
+- **Native visuals:** added streaming native visuals with session state, shared `ShowWidget` validation, and composable components (`Row`, `Column`, `Card`, `Grid`, `Node`, `Arrow`, `Text` tones, `Bar`, `Sequence`/`Message`, `Commits`/`Commit`) to render flows, comparisons, sequence diagrams, and branch lanes natively.
+- **New-task experience and composer:** centered the new-task composer with a randomized greeting (using the signed-in account name or git user name), moved project selection into the footer with downward-opening menus, added a Clawd mascot letter easter egg and holiday scenes, added an auto-compact window picker to the context popover, allowed returning from model list view to the effort slider, and followed the transcript view (Thinking/Verbose vs Normal/Focus) when choosing how thinking is shown.
+- **Performance:** made typing responsive by removing broad `:has(...)` restyle triggers and script height resets (dropping keystroke style recalculation from ~107 ms to under 1 ms), parsed only the end of streaming lists/tables, cached usage-stats transcript digests in `stats-digests.json` to show saved stats immediately, and validated transcript prefixes incrementally on same-inode appends.
+- **Personal mode:** isolated Personal Agent prompts, titles, MCP, hooks, and plugins from Coding Agent; scoped Configuration settings to Personal vs Coding mode; added read receipts with synchronized typing handoff and staggered multi-bubble replies; added unread briefing notifications, sleep prevention during active runs, async Mac search, cache affinity, coding-callback session wakeups, and bounded schedule concurrency; hardened memory recall/locking, briefing delivery/choices, connector status, outbox retries, and empty-bubble filtering.
+- **Reliability and layout:** fixed task list and followed-task recovery after failures, rewinds, and unreadable files; aligned new-tab launcher, titlebar spacing, mode switch, sidebar spacing/bounds, Files tab strip stability, typography tokens, icon size tiers, highlight tokens, and prose/bubble/composer metrics; dropped noisy native tooltips; stabilized appearance preview height; and added macOS Hardened Runtime privacy entitlements (Calendars, Contacts, Apple Events) verified by `desktop-release.mjs`.
+- Includes the CLI runtime of 1.34.0. The desktop app and `noa update` still update separately.
+
 ## 1.33.0
 
 ### CLI (v1.33.0)
@@ -8,9 +29,6 @@
 - Providers and SDKs: cached the system prompt on the ChatGPT Responses route by sending it as a leading `developer` item, sent `ANTHROPIC_API_KEY` as `X-Api-Key` to custom `ANTHROPIC_BASE_URL` gateways, shared one `@anthropic-ai/sdk` copy so Bedrock retries 529s and refreshes 403 credentials, and aligned Azure deployments, Kimi per-account context limits, Gemini/DeepSeek message metadata, and updated Anthropic, MCP, and Axios dependencies.
 - TUI performance and scrolling: clipped visible rows first while preserving selection boundaries and tab alignment, stabilized streaming Markdown line endings, avoided flashing loading placeholders on tab switches, and fixed fullscreen scroll viewport visibility and cursor parking.
 - Safety: sandboxed Bash commands now ask before removing the workspace instead of bypassing the dangerous-removal check.
-- Reviews: `/code-review` without a target now reviews only uncommitted changes (`git diff HEAD`); commits, including unpushed ones, are reviewed by naming a branch or PR.
-- Reviews: every `/code-review` recipe now looks for bugs and CLAUDE.md violations only; the reuse, simplification, efficiency and altitude passes belong to `/simplify`. User-level CLAUDE.md rules come from context and are never searched for.
-- Skills: the model's skill listing now puts user and project skills first, sorted by name within each skills directory, ahead of bundled skills, and `/code-review` carries a fuller description of its scope, flags and `/simplify` for cleanups.
 
 ### Desktop app (gui-macos13-v1.33.0)
 
