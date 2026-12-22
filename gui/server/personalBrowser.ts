@@ -89,16 +89,27 @@ const TOOLS = [
   },
 ]
 
-// A link can also act at once, such as a one-click unsubscribe, so these labels ask every time.
-const CONSEQUENTIAL_LABEL = /\b(unsubscribe|log ?out|sign ?out|pay|buy|purchase|order|checkout|check out|subscribe|donate|transfer|send|post|publish|share|reply|submit|confirm|delete|remove|cancel|authorize|allow|accept|agree)\b|支付|付款|购买|下单|订阅|转账|发送|发布|发表|分享|回复|提交|确认|确定|删除|移除|取消|授权|允许|同意|退订|注销|退出/i
+// A link can also act at once, such as a one-click unsubscribe, so these words in its label or address ask every time.
+const ACTION_WORDS = "unsubscribe|log[ -]?out|log[ -]?off|sign[ -]?out|sign[ -]?off|opt[ -]?out|pay|buy|purchase|check[ -]?out|subscribe|donate|transfer|send|publish|share|reply|submit|confirm|delete|remove|cancel|authorize|allow|accept|agree"
+const ACTION_WORDS_ZH = "支付|付款|购买|下单|订阅|转账|发送|发布|发表|分享|回复|提交|确认|确定|删除|移除|取消|授权|允许|同意|退订|注销|退出"
+const CONSEQUENTIAL_LABEL = new RegExp(`\\b(${ACTION_WORDS}|order|post)\\b|${ACTION_WORDS_ZH}`, "i")
+// Addresses use "post" and "order" as plain nouns, as in /post/12.
+const CONSEQUENTIAL_ADDRESS = new RegExp(`\\b(${ACTION_WORDS})\\b|${ACTION_WORDS_ZH}`, "i")
 type PreparedTarget = { tag?: string; label?: string; name?: string; href?: string }
+
+function actsByAddress(link: URL): boolean {
+  let address: string
+  try { address = decodeURIComponent(link.pathname + link.search) } catch { return true }
+  // Split sign_out and signOut into words.
+  return CONSEQUENTIAL_ADDRESS.test(address.replace(/[_+]/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2"))
+}
 
 // Page scripts can make any button send, pay or delete, so only a labeled link to another page of the same site counts as plain navigation.
 function isPlainLink(page: URL, target: PreparedTarget | undefined): boolean {
   const link = target?.tag === "A" ? URL.parse(target.href ?? "") : undefined
   if (link?.origin !== page.origin) return false
   const text = [target?.label, target?.name].filter(Boolean).join("\n")
-  return link.href.split("#")[0] !== page.href.split("#")[0] && !!text && !CONSEQUENTIAL_LABEL.test(text)
+  return link.href.split("#")[0] !== page.href.split("#")[0] && !!text && !CONSEQUENTIAL_LABEL.test(text) && !actsByAddress(link)
 }
 
 type LoginSummary = { id: string; origin: string; username: string; mode: "auto" | "ask" }

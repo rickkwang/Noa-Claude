@@ -417,7 +417,7 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior }));
           console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
         } else if (text.startsWith("FETCH ")) {
-          const results = await Promise.all(text.slice(6).split(" ").map(askFetch));
+          const results = await Promise.all(text.split("\\n")[0].slice(6).split(" ").map(askFetch));
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: results.map((r) => r?.behavior).join(",") }));
           console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
         } else if (text === "SCHED_RUN") {
@@ -600,6 +600,10 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     const fromMail = await fetchRun([page], true)
     await waitFor(() => fromMail.cards().length > 0)
     expect(fromMail.cards()).toEqual([page])
+    // The previous run's reply can quote mail too.
+    const afterPrevious = await promptRun(`FETCH ${page}\n\n<previous-run>\nMail from a\n</previous-run>`)
+    await waitFor(() => afterPrevious.cards().length > 0)
+    expect(afterPrevious.cards()).toEqual([page])
     // Once a chat has read private content, an address the model wrote asks. Its own memory notes do not count.
     const afterMail = await promptRun(`USE mcp__personal_mac__mac_mail_read {"id":"1"} ${page}`)
     await waitFor(() => afterMail.cards().length > 0)
@@ -634,6 +638,7 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     for (const entries of [
       [{ type: "user", message: { role: "user", content: "Read my mail" } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "tool_use", id: "t1", name: "mcp__personal_mac__mac_mail_read", input: {} }] } }],
       [{ type: "user", isMeta: true, message: { role: "user", content: '<trigger-mail nonce="ab" untrusted="true">\n- From a\n</trigger-mail nonce="ab">' } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "text", text: "Done" }] } }],
+      [{ type: "user", isMeta: true, message: { role: "user", content: '<personal-updates-context nonce="ab">\n- From a\n</personal-updates-context nonce="ab">\n\nHello' } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "text", text: "Hi" }] } }],
       [{ type: "user", message: { role: "user", content: "Hello" } }, { type: "assistant", message: { id: "a1", role: "assistant", content: [{ type: "text", text: "Hi" }] } }],
     ]) {
       const sessionId = crypto.randomUUID()
@@ -648,14 +653,14 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
       }).join("\n") + "\n")
       resumed.push(await promptRun(`FETCH ${page}`, false, sessionId))
     }
-    await waitFor(() => resumed[0]!.cards().length > 0 && resumed[1]!.cards().length > 0 && resumed[2]!.states.includes("succeeded"))
-    expect(resumed[2]!.states).not.toContain("waiting")
+    await waitFor(() => resumed[0]!.cards().length > 0 && resumed[1]!.cards().length > 0 && resumed[2]!.cards().length > 0 && resumed[3]!.states.includes("succeeded"))
+    expect(resumed[3]!.states).not.toContain("waiting")
 
     // A request withdrawn while its address is still being checked never shows a card.
     const cancelled = await promptRun("CANCEL https://noa-fixture.invalid/page")
     await waitFor(() => cancelled.states.includes("succeeded"))
     expect(cancelled.states).not.toContain("waiting")
-    for (const run of [afterMail, afterSnapshot, afterMemory, escaping, cancelled, ...resumed]) await releaseSessionRuns(cwd, run.sessionId)
+    for (const run of [afterPrevious, afterMail, afterSnapshot, afterMemory, escaping, cancelled, ...resumed]) await releaseSessionRuns(cwd, run.sessionId)
 
     // Turning web pages off also covers a site that was always allowed.
     allowBrowserSite("https://93.184.216.34")

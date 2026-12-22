@@ -748,6 +748,9 @@ try {
             PAYMENT: { tag: "BUTTON", label: "Proceed to payment", href: "" },
             ICON: { tag: "A", label: "→", name: "Send", href: "https://site.test/send" },
             OFFSITE: { tag: "A", label: "Partner", href: "https://other.test/page" },
+            HIDDEN: { tag: "A", label: "Click here", href: "https://site.test/mail?do=signOut" },
+            HYPHEN: { tag: "A", label: "Sign-out", href: "https://site.test/bye" },
+            POST: { tag: "A", label: "Read more", href: "https://site.test/post/12" },
             ANCHOR: { tag: "A", label: "More", href: "https://site.test/A#" },
           }[call.params.ref as string] }
         : { tabId: "fixture-tab", url: call.params.url, title: "Fixture" }
@@ -794,21 +797,26 @@ try {
 
   await connectorAction({ action: "set-web-read", access: "allow" })
   const cardCount = () => personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length
-  let cards = cardCount()
+  // This chat started with the Briefings digest, which can quote mail, so an address the model writes asks.
   done = await browserTurn("GUI_BROWSER_OPEN_PUBLIC")
-  await wait(done, "a public page opens by default")
+  await wait(() => !!siteApproval("Open a page on 93.184.216.34?"), "a public page asks in a chat that carries Briefings")
+  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on 93.184.216.34?").message.request_id, response: { behavior: "deny", message: "No" } } })
+  await wait(done, "the denied public page returns to the agent")
+  assert.equal(opened.length, 2)
+  const openRun = await runInBackground("GUI_BROWSER_OPEN_PUBLIC", "Background open")
+  assert.equal(await openRun.state(), "succeeded", "A public page opens by default")
   assert.equal(opened.at(-1), "https://93.184.216.34/story")
-  assert.equal(cardCount(), cards)
+  await scheduleAction({ action: "delete", id: openRun.task.id, expectedRevision: openRun.task.revision })
   done = await browserTurn("GUI_BROWSER_OPEN_LOCAL")
   await wait(() => !!siteApproval("Open a page on 127.0.0.1:9?"), "a page on this machine still asks")
   personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on 127.0.0.1:9?").message.request_id, response: { behavior: "deny", message: "No" } } })
   await wait(done, "the denied local page returns to the agent")
   assert.equal(opened.length, 3)
-  console.log("PASS public pages open without asking by default, and pages on this machine still ask")
+  console.log("PASS public pages open without asking unless the chat carries private content, and pages on this machine still ask")
 
   // Off reaches even hosts the CLI would fetch unasked, and search needs no Coding rule, also in the background.
   await connectorAction({ action: "set-web-read", access: "deny" })
-  cards = cardCount()
+  const cards = cardCount()
   done = await browserTurn("GUI_PERSONAL_FETCH")
   await wait(done, "a fetch with web pages off returns")
   assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("turned web pages off")), "The agent hears that web pages are off")
@@ -840,14 +848,17 @@ try {
   done = await browserTurn("GUI_BROWSER_CLICK_NEXT")
   await wait(done, "a remembered site is clicked without asking")
   assert.equal(clickCards().length, 1)
-  for (const [index, ref] of ["PAYMENT", "ICON", "OFFSITE", "ANCHOR"].entries()) {
+  done = await browserTurn("GUI_BROWSER_CLICK_POST")
+  await wait(done, "an article link is clicked without asking")
+  assert.equal(clickCards().length, 1)
+  for (const [index, ref] of ["PAYMENT", "ICON", "OFFSITE", "ANCHOR", "HIDDEN", "HYPHEN"].entries()) {
     done = await browserTurn(`GUI_BROWSER_CLICK_${ref}`)
     await wait(() => clickCards().length === index + 2, `${ref} still asks`)
     assert.equal(clickCards()[index + 1].message.request.permission_suggestions, undefined)
     personalChat.send({ type: "control_response", response: { subtype: "success", request_id: clickCards()[index + 1].message.request_id, response: { behavior: "deny", message: "No" } } })
     await wait(done, "the denied click returns to the agent")
   }
-  assert.deepEqual(clicked, ["NEXT", "NEXT"])
+  assert.deepEqual(clicked, ["NEXT", "NEXT", "POST"])
   const clickRun = await runInBackground("GUI_BROWSER_CLICK_NEXT", "Background click")
   assert.equal(await clickRun.state(), "waiting", "A background run asks before clicking on a remembered site")
   const clickRunChat = connect(crypto.randomUUID(), clickRun.started.sessionId, clickRun.started.cwd)

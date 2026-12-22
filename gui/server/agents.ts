@@ -22,7 +22,7 @@ import {
   setPersonalSessionModel,
   type PersonalActivity,
 } from "./personal"
-import { formatRecentBriefings } from "./personalAgent"
+import { formatRecentBriefings, RUN_CONTEXT_TAGS } from "./personalAgent"
 import { allowBrowserSite, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
 import { isPublicUrl, mayCarryPrivateData } from "./publicUrl"
 import {
@@ -685,6 +685,8 @@ async function startNextSerialized(run: AgentRun) {
       cliContent = prependPersonalContext(next.content, formatRecentBriefings(recent))
     }
   }
+  // Briefings and earlier replies can quote mail and files.
+  if (run.personal && RUN_CONTEXT_TAGS.some((tag) => contentText(cliContent).includes(tag))) run.privateContext = true
   if (!write(run, { type: "user", message: { role: "user", content: cliContent }, parent_tool_use_id: null, uuid: next.id, ...(next.synthetic && { isSynthetic: true }) })) {
     run.queue.unshift(next)
     run.busy = false
@@ -1173,9 +1175,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       .then(async (items) => {
         if (!items) throw new Error("Task history not found")
         current.history = items
-        // The history omits the prompt of a mail-triggered run, so look for its envelope in the transcript.
+        // The history omits what Noa added to a prompt, so look for those blocks in the transcript.
         if (personalWorkspace && (items.some((item) => item.kind === "agent" && readsPrivateContent(item.message))
-          || await fileContainsText(transcriptPath(current.cwd, resumeId), "<trigger-mail nonce="))) current.privateContext = true
+          || (await Promise.all(RUN_CONTEXT_TAGS.map((tag) => fileContainsText(transcriptPath(current.cwd, resumeId), tag)))).includes(true))) current.privateContext = true
         // A resumed session continues past both its loaded prompts and its last stored diff,
         // so skipped-diff turns do not shift later indexes. The loaded history starts at the
         // latest compaction, so this can be lower than countUserTurns; indexes stay unique.

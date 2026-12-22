@@ -245,6 +245,8 @@ const SYSTEM_TEXT = /^<(coding-thread-result\b|local-command-|command-|system-re
 // Mail and earlier replies a scheduled run was given; search skips them so outside text is not recalled as the user's words.
 const RUN_CONTEXT = /<(trigger-mail|previous-run|personal-updates-context)((?: nonce="[0-9a-f]+")?)[^>]*>[\s\S]*?<\/\1\2>/g
 
+export const RUN_CONTEXT_TAGS = ["<trigger-mail nonce=", "<previous-run>", "<personal-updates-context nonce="]
+
 function messageText(content: unknown): string {
   if (typeof content === "string") return content
   if (!Array.isArray(content)) return ""
