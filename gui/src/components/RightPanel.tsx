@@ -380,7 +380,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
                 </>}
                 <div className="noa-review-menu-separator" role="separator" />
               </>}
-              <label className="noa-viewed-label" title={sideBySide && !canSplit ? "Needs a wider pane" : undefined}><input type="checkbox" checked={sideBySide} onChange={(event) => setSideBySide(event.target.checked)} />Side by side{sideBySide && !canSplit && <span className="noa-review-menu-hint">Needs a wider pane</span>}</label>
+              <label className="noa-viewed-label"><input type="checkbox" checked={sideBySide} onChange={(event) => setSideBySide(event.target.checked)} />Side by side{sideBySide && !canSplit && <span className="noa-review-menu-hint">Needs a wider pane</span>}</label>
               <label className="noa-viewed-label"><input type="checkbox" checked={wordWrap} onChange={(event) => setWordWrap(event.target.checked)} />Word wrap</label>
               <div className="noa-review-menu-separator" role="separator" />
               {changeMode === "working" && <button type="button" className="noa-panel-button" onClick={(event) => { void copyApply(() => { event.currentTarget.closest("details")!.open = false }) }}>{copied === "done" ? "Copied" : copied === "failed" ? "Nothing to copy" : "Copy git apply command"}</button>}

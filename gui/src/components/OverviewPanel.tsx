@@ -30,7 +30,7 @@ function RailCard({ id, title, summary, children, chrome }: { id: string; title:
   const [open, toggle] = useCardOpen(id)
   return <section data-rail-card={id} className="flex flex-col py-1.5 text-body">
     <div className="group/railtop relative flex min-h-7 min-w-0 items-center gap-2 px-1.5">
-      <button type="button" aria-expanded={open} onClick={toggle} onContextMenu={(event) => { event.preventDefault(); chrome?.onMenu(event.clientX, event.clientY) }} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-2 text-start text-body font-medium text-[var(--text-primary)] hover:text-[var(--text-primary)]">
+      <button type="button" aria-expanded={open} onClick={toggle} onContextMenu={(event) => { event.preventDefault(); chrome?.onMenu(event.clientX, event.clientY) }} className="flex h-7 min-w-0 flex-1 items-center gap-1 rounded-[var(--noa-highlight-radius)] px-2 text-start text-body font-medium text-[var(--text-primary)] hover:text-[var(--text-primary)]">
         <span className="shrink-0">{title}</span>
         <span className={`flex size-4 shrink-0 items-center justify-center ${MUTED}`}><ChevronRight size="xs" className={`transition-transform duration-[60ms] ease-out ${open ? "rotate-90" : ""}`} aria-hidden="true" /></span>
         {summary !== undefined && <span className={`ms-auto min-w-0 truncate ps-2 font-normal ${MUTED} ${open ? "invisible" : "group-hover/railtop:opacity-0"}`}>{summary}</span>}
@@ -97,7 +97,7 @@ function TasksCard({ tasks, chrome, onOpenTask, onStopTask }: { tasks: AgentTask
           {agent ? <SubagentAvatar id={task.id} size={16} /> : <Terminal size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />}
           <span className={`min-w-0 flex-1 truncate text-[var(--text-primary)] ${task.status === "running" ? "noa-shimmer" : ""}`}>{task.description}</span>
         </>
-        return <div key={task.id} data-overview-task={task.id} className="group/task flex min-h-7 min-w-0 items-center gap-[5px] rounded-md px-2 hover:bg-[var(--fill-hover)]" title={task.outputFile ? `Output: ${task.outputFile}` : undefined}>
+        return <div key={task.id} data-overview-task={task.id} className="group/task flex min-h-7 min-w-0 items-center gap-[5px] rounded-[var(--noa-highlight-radius)] px-2 hover:bg-[var(--noa-highlight-fill)]" title={task.outputFile ? `Output: ${task.outputFile}` : undefined}>
           {agent ? <button type="button" onClick={() => onOpenTask(task.id)} className="flex min-h-7 min-w-0 flex-1 items-center gap-[5px] text-start">{label}</button> : <span className="flex min-w-0 flex-1 items-center gap-[5px]">{label}</span>}
           {task.status === "running" && !agent && task.id !== task.toolUseId
             ? <button type="button" onClick={() => onStopTask(task.id)} className={`shrink-0 ${MUTED} hover:text-[var(--text-primary)]`}>Stop</button>
@@ -275,7 +275,7 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
       <div className={iconRow}>
         <PlusMinus size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         {changes.files.length ? <span className="shrink-0 whitespace-nowrap"><span className="text-[var(--diff-added,#3E8E57)]">+{changes.additions}</span> <span className="text-[var(--diff-removed,#C24444)]">−{changes.deletions}</span></span> : <span className={`min-w-0 truncate ${MUTED}`}>Working tree clean</span>}
-        <button type="button" onClick={onOpenChanges} className="ms-auto h-6 shrink-0 whitespace-nowrap rounded-lg bg-[var(--fill-hover)] px-2.5 text-[var(--text-primary)] hover:bg-[var(--fill-hover)]">Review changes</button>
+        <button type="button" onClick={onOpenChanges} className="ms-auto h-6 shrink-0 whitespace-nowrap rounded-[var(--noa-highlight-radius-xs)] bg-[var(--noa-highlight-fill)] px-2.5 text-[var(--text-primary)] hover:bg-[var(--noa-highlight-fill)]">Review changes</button>
       </div>
     </RailCard> : null,
     connectors: <ConnectorsCard state={state} chrome={chromeFor("connectors")} />,
@@ -283,16 +283,16 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
       {usage ? <ContextUsageCard usage={usage} home={home} onReference={onReference} /> : <p className={`m-0 px-2 ${MUTED}`} role="status">{note}</p>}
       {usage && <div className="flex min-h-7 items-center justify-between gap-2 px-2">
         <p className={`m-0 ${MUTED}`} role={state.contextError ? "alert" : "status"}>{note || (state.contextUpdatedAt ? `Measured ${new Date(state.contextUpdatedAt).toLocaleTimeString()}` : "")}</p>
-        <button type="button" className={`-me-1.5 h-6 rounded-md px-1.5 ${MUTED} hover:text-[var(--text-primary)] disabled:opacity-40`} onClick={onRefreshContext} disabled={state.contextLoading || state.connection !== "ready"} aria-label="Refresh context" title="Refresh">Refresh</button>
+        <button type="button" className={`-me-1.5 h-6 rounded-[var(--noa-highlight-radius-xs)] px-1.5 ${MUTED} hover:text-[var(--text-primary)] disabled:opacity-40`} onClick={onRefreshContext} disabled={state.contextLoading || state.connection !== "ready"} aria-label="Refresh context">Refresh</button>
       </div>}
     </RailCard>,
     environment: <RailCard id="environment" title="Environment" chrome={chromeFor("environment")} summary={changes?.branch || cwd.split("/").filter(Boolean).pop()}>
-      <div className={iconRow} title={cwd}>
+      <div className={iconRow}>
         <Folder size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         <span className="shrink-0 text-[var(--text-primary)]">{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
         <span className={`min-w-0 truncate ${MUTED}`}>· {shortCwd}</span>
       </div>
-      {changes?.isGit && changes.branch && <div className={iconRow} title="Current branch">
+      {changes?.isGit && changes.branch && <div className={iconRow}>
         <GitBranch size="sm" className={`shrink-0 ${MUTED}`} aria-hidden="true" />
         <span className="min-w-0 truncate text-[var(--text-primary)]">{changes.branch}</span>
       </div>}
@@ -316,11 +316,11 @@ export const OverviewPanel = memo(function OverviewPanel({ state, cwd, open, wor
       : <aside ref={panelRef} aria-label="Overview" className="noa-overview font-ui">{cardEls}</aside>}
     {menu && <div role="menu" aria-label="Overview cards" style={{ position: "fixed", left: menu.x, top: menu.y }} onPointerDown={(event) => event.stopPropagation()} className="noa-floating-panel pointer-events-auto z-50 min-w-40 rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 font-ui text-body shadow-[var(--menu-shadow)]">
       <div className={`px-2 py-1 ${MUTED}`}>Show</div>
-      {CARDS.map((card) => <button key={card.id} type="button" role="menuitemcheckbox" aria-checked={!layout.hidden.includes(card.id)} onClick={() => update({ ...layout, hidden: layout.hidden.includes(card.id) ? layout.hidden.filter((id) => id !== card.id) : [...layout.hidden, card.id] })} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start hover:bg-[var(--fill-hover)]">
+      {CARDS.map((card) => <button key={card.id} type="button" role="menuitemcheckbox" aria-checked={!layout.hidden.includes(card.id)} onClick={() => update({ ...layout, hidden: layout.hidden.includes(card.id) ? layout.hidden.filter((id) => id !== card.id) : [...layout.hidden, card.id] })} className="flex w-full items-center gap-2 rounded-[var(--noa-highlight-radius)] px-2 py-1.5 text-start hover:bg-[var(--noa-highlight-fill)]">
         <span className="w-3 text-center">{layout.hidden.includes(card.id) ? "" : "✓"}</span>{card.title}
       </button>)}
       <div className="my-1 h-px bg-[var(--divider-subtle)]" />
-      <button type="button" role="menuitem" disabled={layout.hidden.length === 0 && layout.order.every((id, i) => id === DEFAULT_LAYOUT.order[i])} onClick={() => { update(DEFAULT_LAYOUT); setMenu(undefined) }} className="flex w-full items-center rounded-lg px-2 py-1.5 text-start hover:bg-[var(--fill-hover)] disabled:opacity-40">Reset to defaults</button>
+      <button type="button" role="menuitem" disabled={layout.hidden.length === 0 && layout.order.every((id, i) => id === DEFAULT_LAYOUT.order[i])} onClick={() => { update(DEFAULT_LAYOUT); setMenu(undefined) }} className="flex w-full items-center rounded-[var(--noa-highlight-radius)] px-2 py-1.5 text-start hover:bg-[var(--noa-highlight-fill)] disabled:opacity-40">Reset to defaults</button>
     </div>}
   </div>
 }, (prev, next) => !prev.open && !next.open && prev.cwd === next.cwd && prev.docked === next.docked)

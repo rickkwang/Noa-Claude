@@ -477,7 +477,7 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
     // Open folders stick under their ancestors (one 28px row per level).
     const sticky = opts.directory && opts.opened && depth >= rootDepth ? { position: "sticky" as const, top: (depth - rootDepth) * 28, zIndex: 20 - depth } : undefined
     const activeRow = !opts.directory && !!selected && opts.menuPath === selected
-    return <button key={key} type="button" className={`noa-file-row${tone ? ` is-${tone}` : ""}${sticky ? " is-sticky" : ""}${activeRow ? " is-active" : ""}`} aria-current={activeRow || undefined} role="treeitem" aria-expanded={opts.directory ? !!opts.opened : undefined} style={sticky} title={opts.title ?? key} data-tree-path={opts.treePath} onClick={opts.onClick} onContextMenu={menuPath === undefined ? undefined : (event) => openMenu(event, menuPath, !!opts.directory, !!opts.change?.status.includes("D"))}>
+    return <button key={key} type="button" className={`noa-file-row${tone ? ` is-${tone}` : ""}${sticky ? " is-sticky" : ""}${activeRow ? " is-active" : ""}`} aria-current={activeRow || undefined} role="treeitem" aria-expanded={opts.directory ? !!opts.opened : undefined} style={sticky} data-tree-path={opts.treePath} onClick={opts.onClick} onContextMenu={menuPath === undefined ? undefined : (event) => openMenu(event, menuPath, !!opts.directory, !!opts.change?.status.includes("D"))}>
       {depth > 0 && <span className={`noa-file-guides${opts.directory ? " is-folder" : ""}`} aria-hidden="true">{Array.from({ length: depth }, (_, i) => <span key={i} />)}</span>}
       <span className="noa-file-icon">{opts.directory ? <ChevronDown size="sm" className={opts.opened ? undefined : "-rotate-90"} /> : <FileGlyph name={name} />}</span>
       <span className="noa-file-name">{opts.label ?? name}</span>
@@ -626,11 +626,11 @@ export function WorkspaceFiles({ cwd, changes = false, scope: scopeProp, focus, 
       {split && treeToggle}
   </>
   const fileHeader = selected ? <div className="noa-panel-toolbar noa-file-header">{fileHeaderItems}</div> : <div className="noa-panel-toolbar noa-file-header">
-      <span className="noa-panel-title" title={cwd}><span className="noa-branch">{currentStatus?.isGit && <GitBranch size="sm" />}{currentStatus?.branch || "Changes"}</span></span>
+      <span className="noa-panel-title"><span className="noa-branch">{currentStatus?.isGit && <GitBranch size="sm" />}{currentStatus?.branch || "Changes"}</span></span>
       {currentStatus?.isGit && (currentStatus.additions > 0 || currentStatus.deletions > 0) && <span className="noa-row-stats"><span className="is-added">+{currentStatus.additions}</span><span className="is-removed">-{currentStatus.deletions}</span></span>}
       <button type="button" className={button} aria-label="Refresh changes" title="Refresh" disabled={!!action || refreshing} onClick={refresh}><RefreshCcw size="sm" /></button>
   </div>
-  const rootChip = <span className="noa-file-root-chip" title={cwd}><Folder size="sm" />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
+  const rootChip = <span className="noa-file-root-chip"><Folder size="sm" />{cwd.split("/").filter(Boolean).pop() ?? "/"}</span>
   const rootMenu = <>
         <details className="noa-review-menu" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === "Escape") event.currentTarget.open = false }} onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.open = false }}>
           <summary role="button" className={button} aria-label="File actions" title="File actions"><MoreHorizontal size="sm" /></summary>

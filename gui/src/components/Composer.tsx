@@ -1247,7 +1247,6 @@ export const Composer = memo(function Composer({
             <Picker
               footerControl="project"
               ariaLabel={`Project: ${(worktreeOf ?? cwd).split("/").pop() || "/"}`}
-              tooltip={worktreeOf ?? cwd}
               align="left"
               label={
                 <>
@@ -1277,7 +1276,7 @@ export const Composer = memo(function Composer({
             hideChevron={personalMode}
             label={
               <>
-                <span title={currentModel?.displayName} className="noa-agent-model-name max-w-[112px] truncate text-[var(--text-primary)]">
+                <span className="noa-agent-model-name max-w-[112px] truncate text-[var(--text-primary)]">
                   {currentModel?.displayName ?? model ?? (disabled ? savedModelLabel : undefined) ?? "Model"}
                 </span>
                 {currentModel?.supportsEffort && effort && currentModel.supportedEffortLevels?.includes(effort) && (
@@ -1310,7 +1309,6 @@ export const Composer = memo(function Composer({
                 </>
               }
               ariaLabel={currentMode?.label ?? "Permissions"}
-              tooltip={currentMode?.label ?? "Permissions"}
               compactPadding
               disabled={modelDisabled}
               tone={mode === "bypassPermissions" ? "danger" : undefined}
@@ -1339,7 +1337,7 @@ export const Composer = memo(function Composer({
                 aria-haspopup="dialog"
                 aria-expanded={contextOpen}
                 onClick={() => setContextOpen(open => !open)}
-                className="inline-flex h-[23px] w-8 cursor-pointer items-center justify-center rounded-[6px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] focus-visible:outline focus-visible:outline-1"
+                className="inline-flex h-[23px] w-8 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius-xs)] transition-colors hover:bg-[var(--noa-highlight-fill)] aria-expanded:bg-[var(--noa-highlight-fill)] focus-visible:outline focus-visible:outline-1"
               >
                 <span aria-hidden="true" data-context-meter="" className="flex h-2.5 w-6 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)] p-0.5 [[data-theme=dark]_&]:bg-[color-mix(in_srgb,var(--text-primary)_16%,transparent)]">
                   {contextUsage.percentage > 0 && <span className="h-full min-w-1.5 rounded-full transition-[width] duration-300" style={{ width: `${Math.min(100, contextUsage.percentage)}%`, background: usageColor(contextUsage.percentage) }} />}
@@ -1373,7 +1371,7 @@ export const Composer = memo(function Composer({
                         disabled={busy || disabled}
                         title={busy ? "Available when Claude finishes this turn" : undefined}
                         onClick={() => void send(() => onSend("/compact"), () => setContextOpen(false))}
-                        className="h-6 shrink-0 rounded-md border border-[var(--border-default)] px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)] disabled:opacity-40 disabled:hover:bg-transparent"
+                        className="h-6 shrink-0 rounded-[var(--noa-highlight-radius-xs)] border border-[var(--border-default)] px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--noa-highlight-fill)] disabled:opacity-40 disabled:hover:bg-transparent"
                       >
                         Compact
                       </button>
@@ -1398,7 +1396,7 @@ export const Composer = memo(function Composer({
                               if (autoCompactMenu) { setAutoCompactMenu(undefined); return }
                               if (autoCompactTriggerRef.current) setAutoCompactMenu(anchorBelow(autoCompactTriggerRef.current))
                             }}
-                            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--noa-highlight-radius-xs)] px-1.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--noa-highlight-fill)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
                           >
                             <span>{autoCompactSetting.label}</span>
                             <ComposerChevronIcon size="xs" className="text-[var(--sidebar-text-muted)]" />
@@ -1756,7 +1754,6 @@ function Picker({
   compactPadding,
   menuTitle,
   footerControl,
-  tooltip,
 }: {
   label: ReactNode
   items: PickerItem[]
@@ -1770,7 +1767,6 @@ function Picker({
   compactPadding?: boolean
   menuTitle?: string
   footerControl?: "project" | "model" | "mode"
-  tooltip?: string
   header?: (toggleModels: () => void, active: boolean) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -1854,7 +1850,6 @@ function Picker({
             </span>
             {item.description && (
               <span
-                title={footerControl === "project" ? item.description : undefined}
                 className={item.icon || menuTitle ? "noa-approval-desc" : `break-words text-caption text-[var(--sidebar-text-muted,#898781)]${footerControl === "project" ? " noa-project-menu-path" : ""}${modelPicker ? " mt-0.5" : ""}`}
               >
                 {item.description}
@@ -1878,12 +1873,11 @@ function Picker({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={open}
-        title={tooltip}
         onClick={() => {
           setShowingModels(false)
           setOpen((o) => !o)
         }}
-        className={`flex min-w-0 items-center gap-1 whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[6px] p-0" : `h-[23px] rounded-[6px] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-caption font-normal leading-[16px] transition-colors hover:bg-[var(--fill-hover)] aria-expanded:bg-[var(--fill-hover)] disabled:opacity-40 ${
+        className={`flex min-w-0 items-center gap-1 whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[var(--noa-highlight-radius-xs)] p-0" : `h-[23px] rounded-[var(--noa-highlight-radius-xs)] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-caption font-normal leading-[16px] transition-colors hover:bg-[var(--noa-highlight-fill)] aria-expanded:bg-[var(--noa-highlight-fill)] disabled:opacity-40 ${
           tone === "danger" ? "text-[#C24444]" : iconOnly ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text,#52514E)]"
         }`}
       >

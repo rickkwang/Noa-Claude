@@ -13,11 +13,15 @@
 :root { --noa-surface-radius: 0px; --text-danger: #911E1B; --ring-warning: #FBB315; --ring-danger: #C83839; }
 /* Shared menu card tokens: dropdown cards (model, add, permissions, session card) and the suggestion popover (slash). */
 :root {
+  --noa-highlight-radius-xs: calc(var(--text-body) * 6 / 14);
+  --noa-highlight-radius: calc(var(--text-body) * 8 / 14);
+  --noa-highlight-radius-lg: calc(var(--text-body) * 10 / 14);
+  --noa-highlight-fill: var(--turn-card-hover, var(--fill-hover, rgba(0, 0, 0, 0.05)));
   --menu-radius: 20px;
   --menu-popover-radius: 16px;
   --compact-menu-radius: 14px;
   --compact-menu-inset: 6px;
-  --compact-menu-item-radius: calc(var(--compact-menu-radius) - var(--compact-menu-inset));
+  --compact-menu-item-radius: var(--noa-highlight-radius);
   --compact-menu-item-padding: 5px 8px;
   --noa-popover-edge: var(--border-default);
   --noa-popover-highlight: color-mix(in srgb, var(--text-primary) 10%, transparent);
@@ -31,11 +35,11 @@
   --noa-menu-icon-size: 20px;
   --noa-menu-icon-gap: 8px;
   --noa-menu-line-height: calc(var(--text-body) + 6px);
-  --menu-item-radius: 12px;
+  --menu-item-radius: var(--noa-highlight-radius);
   --menu-item-padding: 4px 10px;
   --menu-shadow: 0 0 0 .5px var(--border-default), 0 20px 25px -5px rgba(0, 0, 0, .1), 0 8px 10px -6px rgba(0, 0, 0, .1);
 }
-[data-theme="dark"] { --text-danger: #E02E2A; --ring-danger: #DC3C3D; }
+[data-theme="dark"] { --text-danger: #E02E2A; --ring-danger: #DC3C3D; --noa-highlight-fill: var(--turn-card-hover, var(--fill-hover, rgba(255, 255, 255, 0.075))); }
 /* The conversation surface's left edge: window-radius corners over the sidebar floor, edged by a half-pixel ring in the
    same token as other floating surfaces. The ring has no right side so the window's right edge never grows a stray
    hairline; its top and bottom sides sit just outside the window, so the corner arcs keep their full width instead of
@@ -126,7 +130,7 @@
   background: color-mix(in srgb, var(--bg-primary, #F9F9F7) 95%, var(--text-primary, #2D2D2B) 5%);
   color: var(--text-primary);
 }
-.noa-agent-environment button:not(.noa-approval-item) { height: 24px; gap: 6px; max-width: 224px; border-radius: 10px; color: var(--text-primary); font-size: var(--text-micro); line-height: 16px; }
+.noa-agent-environment button:not(.noa-approval-item) { height: 24px; gap: 6px; max-width: 224px; border-radius: var(--noa-highlight-radius-xs); color: var(--text-primary); font-size: var(--text-micro); line-height: 16px; }
 .noa-agent-environment > span { height: 24px; gap: 6px; font-size: var(--text-micro); line-height: 16px; }
 .noa-agent-environment svg { width: 15px; height: 15px; transform: translateY(1px); }
 [data-theme="dark"] .noa-agent-environment {
@@ -264,6 +268,7 @@ body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { p
   & [data-footer-control] {
     height: calc(var(--noa-footer-unit) * 24);
     max-width: 100%;
+    border-radius: var(--noa-highlight-radius-xs);
     font-size: var(--text-chat-sm);
     line-height: calc(var(--noa-footer-unit) * 19);
   }
@@ -1656,7 +1661,7 @@ html[data-translucent-sidebar="enabled"] *::after {
    icon buttons end 15px in, so their centres sit under the titlebar's panel toggle (27px from the edge). */
 .noa-panel-toolbar { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 15px 2px 8px; flex-shrink: 0; }
 .noa-panel-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sidebar-text); }
-.noa-panel-button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 4px; min-height: 24px; padding: 2px 6px; border-radius: 6px; font-size: var(--text-caption); line-height: 18px; color: var(--sidebar-text); }
+.noa-panel-button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 4px; min-height: 24px; padding: 2px 6px; border-radius: var(--noa-highlight-radius-xs); font-size: var(--text-caption); line-height: 18px; color: var(--sidebar-text); }
 .noa-panel-button:hover:not(:disabled) { background: var(--fill-hover); color: var(--text-primary); }
 .noa-panel-button[aria-pressed="true"] { background: var(--fill-active); color: var(--text-primary); }
 .noa-panel-button:disabled { opacity: .4; }
@@ -1665,7 +1670,7 @@ html[data-translucent-sidebar="enabled"] *::after {
 /* A code or diff view needs no reserved gutter: the 8px scrollbar strip appears only while the content overflows. */
 .noa-panel-body.is-code { scrollbar-gutter: auto; }
 .noa-file-root { padding-top: 8px; padding-bottom: 0; padding-left: 20px; }
-.noa-file-root-chip { display: inline-flex; min-width: 0; max-width: 70%; align-items: center; gap: 5px; height: 26px; padding: 0; border-radius: 8px; color: var(--text-primary); }
+.noa-file-root-chip { display: inline-flex; min-width: 0; max-width: 70%; align-items: center; gap: 5px; height: 26px; padding: 0; border-radius: var(--noa-highlight-radius); color: var(--text-primary); }
 .noa-file-root-chip > svg { flex-shrink: 0; }
 .noa-file-search { display: flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 8px 12px 4px; }
 .noa-file-search-field { display: flex; min-width: 0; flex: 1; align-items: center; gap: 5px; height: 30px; padding: 0 7px; border: 1px solid var(--border-default); border-radius: 8px; background: transparent; color: var(--sidebar-text-muted); transition: border-color 120ms; }
@@ -1679,7 +1684,7 @@ html[data-translucent-sidebar="enabled"] *::after {
 /* No right padding: the scroll body already reserves an 8px scrollbar strip there, which makes the gap match the left. */
 /* With the scroller's 8px gutter, rows end 12px from the panel edge on both sides. */
 .noa-file-tree { padding: 4px 4px 8px 12px; font-size: var(--text-chat-sm); }
-.noa-file-row { position: relative; display: flex; align-items: center; gap: 5px; height: 28px; width: 100%; padding: 0 8px; border-radius: 6px; text-align: left; color: var(--sidebar-text); }
+.noa-file-row { position: relative; display: flex; align-items: center; gap: 5px; height: 28px; width: 100%; padding: 0 8px; border-radius: var(--noa-highlight-radius); text-align: left; color: var(--sidebar-text); }
 .noa-file-icon { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 16px; color: var(--sidebar-text-muted); }
 .noa-file-icon > svg { transition: transform 120ms ease; }
 .noa-git-lane { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 20px; }
@@ -1762,7 +1767,7 @@ html[data-translucent-sidebar="enabled"] *::after {
 /* Menu rows match the file context menu: 28px rows in body text. */
 .noa-review-menu-content { min-width: 200px; }
 .noa-review-menu-content > .noa-panel-button, .noa-review-menu-content > .noa-viewed-label { min-height: 28px; padding: 0 8px; font-size: var(--text-body); color: var(--text-primary); }
-.noa-review-menu-content > .noa-viewed-label:hover { border-radius: 6px; background: var(--fill-hover); }
+.noa-review-menu-content > .noa-viewed-label:hover { border-radius: var(--noa-highlight-radius); background: var(--noa-highlight-fill); }
 .noa-review-menu-check { display: inline-flex; width: 14px; margin-left: auto; padding-left: 12px; box-sizing: content-box; color: var(--text-primary); }
 kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-review-menu-hint { margin-left: auto; padding-left: 12px; color: var(--sidebar-text-muted); font-size: var(--text-caption); }
@@ -1783,7 +1788,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-context-menu-root { position: fixed; z-index: 90; -webkit-app-region: no-drag; }
 .noa-context-menu { display: flex; flex-direction: column; min-width: 180px; padding: 4px; border-radius: 10px; background: var(--bg-card); font-size: var(--text-body); outline: none; }
 .noa-context-menu-entry { position: relative; }
-.noa-context-menu-entry > [role="menuitem"] { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; height: 28px; padding: 0 8px; border-radius: 6px; color: var(--text-primary); text-align: left; }
+.noa-context-menu-entry > [role="menuitem"] { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; height: 28px; padding: 0 8px; border-radius: var(--noa-highlight-radius); color: var(--text-primary); text-align: left; }
 .noa-context-menu-entry > [role="menuitem"] > svg { color: var(--sidebar-text-muted); }
 .noa-context-menu-entry > [role="menuitem"]:hover,
 .noa-context-menu-entry > [role="menuitem"]:focus-visible,
@@ -1964,11 +1969,11 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-turn-diff-card { margin-top: 6px; padding: 6px 12px; overflow: hidden; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--turn-card-border, var(--turn-diff-border)); font-family: var(--font-ui); font-size: var(--text-body); line-height: calc(var(--text-body) + 6px); color: var(--turn-card-primary, var(--text-primary)); }
 .noa-turn-diff-preview, .noa-turn-diff-notice { background: var(--turn-diff-elevated); }
 .noa-turn-diff-preview .noa-code-view, .noa-turn-review .noa-code-view { --diff-add-base: var(--turn-diff-added); --diff-del-base: var(--turn-diff-removed); }
-.noa-live-diff { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; align-self: center; padding: 2px 6px; border-radius: 6px; color: var(--sidebar-text-muted); font-size: var(--text-caption); }
+.noa-live-diff { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; align-self: center; padding: 2px 6px; border-radius: var(--noa-highlight-radius-xs); color: var(--sidebar-text-muted); font-size: var(--text-caption); }
 .noa-live-diff:hover { color: var(--text-primary); background: var(--turn-diff-fill); }
 .noa-turn-diff-headrow { display: flex; min-height: 28px; align-items: center; gap: 8px; padding-inline: 6px; }
 .noa-turn-diff-title { flex: 1; min-width: 0; }
-.noa-turn-diff-control { display: flex; min-height: 28px; min-width: 0; align-items: center; gap: 8px; padding-block: 2px; border-radius: 6px; text-align: start; }
+.noa-turn-diff-control { display: flex; min-height: 28px; min-width: 0; align-items: center; gap: 8px; padding-block: 2px; border-radius: var(--noa-highlight-radius); text-align: start; }
 .noa-turn-diff-control:hover:not(:disabled) { background: var(--turn-card-hover, var(--turn-diff-fill)); }
 .noa-turn-diff-card button:focus-visible { outline: 2px solid var(--turn-diff-focus); outline-offset: -2px; }
 .noa-turn-diff-header { flex: 1; }
@@ -1998,7 +2003,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 /* The source selector's label lines up with the 21px icon column with the tab icons; the row is as tall as the tab strip. */
 .noa-turn-scope { position: relative; z-index: 30; justify-content: space-between; min-height: 44px; padding-left: 14px; }
 /* The branch or commit picker beside the source selector: muted, caption size, hugging its text up to a cap. */
-.noa-ref-trigger { flex: 0 1 auto; min-width: 0; max-width: 11em; height: 24px; padding: 0 22px 0 8px; border: 0; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; font-size: var(--text-caption); color: var(--sidebar-text-muted); outline: none; cursor: pointer; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23898781' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 6px center; }
+.noa-ref-trigger { flex: 0 1 auto; min-width: 0; max-width: 11em; height: 24px; padding: 0 22px 0 8px; border: 0; border-radius: var(--noa-highlight-radius-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font: inherit; font-size: var(--text-caption); color: var(--sidebar-text-muted); outline: none; cursor: pointer; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23898781' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 6px center; }
 .noa-ref-trigger.is-source { max-width: none; flex-shrink: 0; font-size: var(--text-body); color: var(--text-primary); }
 .noa-ref-trigger:hover, .noa-ref-trigger[aria-expanded="true"], .noa-ref-trigger:focus-visible { background-color: var(--fill-hover); color: var(--text-primary); }
 /* Many commits scroll inside a bounded list instead of growing past the window. */
@@ -3007,7 +3012,7 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 .noa-briefing-section-label { display: flex; align-items: center; gap: var(--briefing-glyph-gap); margin: 0; padding-inline: calc(var(--briefing-inset) + 1px); line-height: 17px; font-size: var(--text-caption, 11px); font-weight: 500; color: var(--text-secondary); }
 .noa-briefing-capybara { flex: 0 0 var(--briefing-glyph-size); width: var(--briefing-glyph-size); height: var(--briefing-glyph-size); color: color-mix(in srgb, var(--text-secondary) 60%, var(--accent-color)); }
 .noa-briefing-fallback-toolbar { display: flex; justify-content: flex-end; }
-.noa-briefing-toolbar-action { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 6px; color: var(--text-tertiary); cursor: pointer; }
+.noa-briefing-toolbar-action { display: grid; place-items: center; width: 27px; height: 27px; border-radius: var(--noa-highlight-radius); color: var(--text-tertiary); cursor: pointer; }
 .noa-briefing-toolbar-action:is(:hover, [aria-expanded="true"]) { color: var(--text-primary); background: var(--fill-hover); }
 .noa-briefing-toolbar-action:disabled { opacity: .5; cursor: default; }
 .noa-briefing-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -3976,7 +3981,7 @@ html[data-translucent-sidebar="enabled"][data-theme="dark"] .noa-project-dialog_
 .noa-search-input::placeholder { color: var(--text-tertiary); }
 .noa-search-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 4px 4px; }
 .noa-search-heading { margin: 8px 12px 4px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 400; line-height: 20px; }
-.noa-search-result { display: flex; align-items: center; gap: 10px; min-height: 34px; width: 100%; border: 0; border-radius: 12px; padding: 6px 12px; background: transparent; color: var(--sidebar-text); text-align: left; font-family: inherit; font-size: var(--text-body); line-height: 20px; cursor: var(--cursor-interaction, pointer); }
+.noa-search-result { display: flex; align-items: center; gap: 10px; min-height: 34px; width: 100%; border: 0; border-radius: var(--noa-highlight-radius); padding: 6px 12px; background: transparent; color: var(--sidebar-text); text-align: left; font-family: inherit; font-size: var(--text-body); line-height: 20px; cursor: var(--cursor-interaction, pointer); }
 .noa-search-result:hover, .noa-search-result[aria-selected="true"] { background: var(--fill-hover); color: var(--text-primary); }
 .noa-search-icon { display: flex; align-items: center; justify-content: center; width: 16px; flex-shrink: 0; }
 .noa-search-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -3999,11 +4004,51 @@ html[data-translucent-sidebar="enabled"][data-theme="dark"] .noa-project-dialog_
 .noa-terminal-action { color: var(--text-tertiary, #7F7F7D); transition: background-color 120ms ease, color 120ms ease; }
 .noa-terminal-action:hover { background-color: var(--fill-hover); color: var(--text-primary, #2D2D2B); }
 
-/* Panel New tab page: tool rows on a faint fill, shortcuts as keycaps tinted from the row's secondary text. */
-.noa-new-tab-page { background: var(--surface-page, #F9F9F7); }
+/* Panel New tab page: centered large ghost rows with proportional scaling across UI font sizes and pane dimensions. */
+.noa-new-tab-page {
+  container-type: size;
+  background: var(--surface-page, #F9F9F7);
+}
+.noa-new-tab-inner {
+  padding: clamp(12px, 5cqb, calc(var(--text-body) * 24 / 14)) clamp(8px, 6cqi, calc(var(--text-body) * 24 / 14));
+}
+.noa-new-tab-nav {
+  max-width: calc(var(--text-body) * 280 / 14);
+}
+.noa-new-tab-row {
+  height: calc(var(--text-body) * 40 / 14);
+  gap: calc(var(--text-body) * 4 / 14);
+  border-radius: var(--noa-highlight-radius-lg);
+  padding-inline-start: calc(var(--text-body) * 12 / 14);
+  padding-inline-end: calc(var(--text-body) * 10 / 14);
+  font-size: calc(var(--text-body) * 15 / 14);
+  line-height: calc(var(--text-body) * 22 / 14);
+  color: var(--turn-card-primary, var(--text-primary, #2D2D2B));
+}
+.noa-new-tab-row:hover {
+  background: var(--noa-highlight-fill);
+}
+.noa-new-tab-icon {
+  width: calc(var(--text-body) * 20 / 14);
+  height: calc(var(--text-body) * 20 / 14);
+}
+.noa-shortcut-keys {
+  color: var(--turn-card-secondary, var(--text-tertiary, #6B6B6B));
+  line-height: calc(var(--text-body) * 17 / 14);
+}
+@container (max-height: 340px) {
+  .noa-new-tab-row {
+    height: calc(var(--text-body) * 34 / 14);
+  }
+}
+@container (max-width: 185px) {
+  .noa-new-tab-shortcut {
+    display: none;
+  }
+}
 .noa-suggested-site { background: color-mix(in srgb, var(--text-primary) 5%, transparent); transition: background-color 120ms ease; }
 .noa-suggested-site:hover { background: var(--fill-hover); }
-.noa-browser-action { display: flex; width: 28px; height: 28px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 8px; color: var(--text-secondary); }
+.noa-browser-action { display: flex; width: 28px; height: 28px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: var(--noa-highlight-radius); color: var(--text-secondary); }
 .noa-browser-action:hover:not(:disabled) { background: var(--fill-hover); color: var(--text-primary); }
 .noa-browser-action:disabled { opacity: 0.35; }
 .noa-browser-address { background: color-mix(in srgb, var(--text-primary) 4%, transparent); border: 1px solid transparent; }
@@ -4022,7 +4067,6 @@ html[data-translucent-sidebar="enabled"][data-theme="dark"] .noa-project-dialog_
 .noa-stats-tile:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
 .noa-stats-range-option[aria-checked="true"] { background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-primary); }
 @media (prefers-reduced-motion: reduce) { .noa-stats-collapse, .noa-stats-chevron { transition: none; } }
-.noa-new-tab-row:hover { background: var(--fill-hover); }
 
 /* Keep native number spin buttons compact to match Codex's proportion inside settings inputs. */
 input[type="number"]::-webkit-inner-spin-button {
@@ -4067,7 +4111,7 @@ input[type="number"]::-webkit-inner-spin-button {
 [data-theme="dark"] .noa-start-card { --start-ink: rgba(255, 255, 255, .93); --start-detail: rgba(255, 255, 255, .57); --start-divider: rgba(255, 255, 255, .08); }
 .noa-start-card > div { padding: 4px; }
 .noa-start-card > div + div { border-top: 1px solid var(--start-divider); }
-.noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: 8px; text-align: start; cursor: pointer; }
+.noa-start-card button { display: flex; width: 100%; height: 32px; align-items: center; gap: 8px; padding-inline: 8px; border-radius: var(--noa-highlight-radius); text-align: start; cursor: pointer; }
 .noa-start-card button:is(:hover, :focus-visible) { background: var(--quiet-card-hover); }
 .noa-start-card-detail { color: var(--start-detail); }
 .noa-start-suggestions button { padding-inline: 10px; }
@@ -5028,7 +5072,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 }
 /* Controls the general rules miss, drawn like their neighbours. */
 [data-appearance-preset="system7"] {
-  & :is(.noa-overview-dock, .noa-overview-layer) button[class~="bg-[var(--fill-hover)]"] { border-radius: 6px !important; background: #fff; box-shadow: inset 0 0 0 1px #000; &:active { background: #000; color: #fff; } }
+  & :is(.noa-overview-dock, .noa-overview-layer) button:is([class~="bg-[var(--fill-hover)]"], [class~="bg-[var(--noa-highlight-fill)]"]) { border-radius: 6px !important; background: #fff; box-shadow: inset 0 0 0 1px #000; &:active { background: #000; color: #fff; } }
   /* Matched by attribute: together with a `body:has(…)` rule, `button:has(…)` made every typed character restyle the
      whole page. */
   & button:is([data-model-picker], [data-footer-control="mode"]):is(:active, [aria-expanded="true"]) { background: #000 !important; color: #fff; & * { color: inherit; } }
@@ -5223,7 +5267,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 :root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented { border-radius: 8px; padding: 2px; }
 :root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span { top: 2px; bottom: 2px; }
 :root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > span,
-:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > button { border-radius: 6px; }
+:root:not([data-appearance-preset="system7"]) [data-titlebar] .noa-segmented > button { border-radius: var(--noa-highlight-radius-xs); }
 /* Same paint on solid and glass sidebars: an ink-alpha track (10% light, 5% dark) that darkens whatever is beneath
    it, no track border, a thumb that is opaque card white in light mode or a 20% ink wash in dark mode, outlined by a
    1px ink ring and no drop shadow, and both icons in primary ink so only the thumb marks the selection. */

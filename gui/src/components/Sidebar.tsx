@@ -174,7 +174,7 @@ function SidebarDestination({ label, active, icon, onOpen, prefetch, customize }
       onPointerEnter={prefetch}
       onFocus={prefetch}
       onClick={onOpen}
-      className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${active ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
+      className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${active ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-[var(--noa-highlight-radius)] pl-[7px] pr-2 text-body`}
     >
       {icon}
       <span data-sidebar-destination-label className="min-w-0 truncate font-ui">{label}</span>
@@ -628,7 +628,7 @@ function SidebarView({
           data-sidebar-nav-row
           aria-current={briefingsOpen ? "page" : undefined}
           onClick={onOpenBriefings}
-          className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-lg pl-[7px] pr-2 text-body`}
+          className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-[30px] shrink-0 items-center gap-2 rounded-[var(--noa-highlight-radius)] pl-[7px] pr-2 text-body`}
         >
           <SidebarBriefings className="-mx-px shrink-0" />
           <span className="truncate">Briefings</span>
@@ -1088,7 +1088,7 @@ function IconButton({
         event.stopPropagation()
         onClick()
       }}
-      className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
+      className="flex size-6 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
       title={title}
       aria-label={label}
     >
@@ -1168,7 +1168,6 @@ function ProjectRow({
         data-sidebar-project-row
         role="button"
         tabIndex={0}
-        title={project.path}
         aria-expanded={open}
         onClick={onToggle}
         onKeyDown={(e) => {
@@ -1185,7 +1184,7 @@ function ProjectRow({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
-        className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-[30px] items-center gap-[7px] pl-[6px] pr-1 mx-2 rounded-lg cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
+        className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-[30px] items-center gap-[7px] pl-[6px] pr-1 mx-2 rounded-[var(--noa-highlight-radius)] cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
       >
         {open ? (
           <FolderOpen className="-mx-px shrink-0" />
@@ -1213,7 +1212,7 @@ function ProjectRow({
               const trigger = event.currentTarget
               setMenu((current) => (current ? undefined : { anchor: anchorBelow(trigger), trigger }))
             }}
-            className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
+            className="flex size-6 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
           >
             <MoreHorizontal size="sm" />
           </button>
@@ -1244,7 +1243,7 @@ function ProjectRow({
                 event.stopPropagation()
                 onNewSession()
               }}
-              className="flex size-6 items-center justify-center rounded-md noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
+              className="flex size-6 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] noa-sidebar-hover-surface text-[var(--sidebar-text-muted,#898781)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
             >
               <SquarePen size="sm" />
             </button>
@@ -1444,7 +1443,7 @@ function SessionRow({
           draft === undefined ? <MarqueeText className={status ? "" : "-mr-2 group-hover:mr-6 group-focus-within:mr-6"}>{title}</MarqueeText> : <span className="flex min-w-0 flex-1 mr-6">{titleText}</span>
         )}
         <span className={`${status ? "ml-2 flex shrink-0" : "absolute inset-y-0 right-2 flex"} items-center gap-1`}>
-          {status && <span role="status" aria-label={status === "waiting" ? "Approval required" : status === "running" ? "Running" : "Queued"} title={status} className={`size-1.5 shrink-0 rounded-full ${status === "running" ? "noa-status-running" : status === "waiting" ? "bg-amber-500" : "animate-pulse bg-[var(--accent-color)]"}`} />}
+          {status && <span role="status" aria-label={status === "waiting" ? "Approval required" : status === "running" ? "Running" : "Queued"} className={`size-1.5 shrink-0 rounded-full ${status === "running" ? "noa-status-running" : status === "waiting" ? "bg-amber-500" : "animate-pulse bg-[var(--accent-color)]"}`} />}
           <button
             type="button"
             data-session-action

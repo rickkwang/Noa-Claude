@@ -516,7 +516,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       type="button"
       onClick={() => activeProfile ? setProfile(profileOpen ? "collapsed" : "open") : setRightOpen((o) => !o)}
       data-right-panel-toggle=""
-      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]"
+      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)]"
       title="Right panel"
       aria-label="Right panel"
       aria-pressed={columnToggled}
@@ -1882,9 +1882,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           in <body>: the shell applies app regions in document order, so a later drag band would swallow its clicks. */}
       {window.noaDesktop?.appearance?.windowControl && createPortal(
         <div className="noa-window-boxes">
-          <button type="button" aria-label="Close window" title="Close" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("close")} />
+          <button type="button" aria-label="Close window" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("close")} />
           <span>Noa</span>
-          <button type="button" aria-label="Zoom window" title="Zoom" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("zoom")} />
+          <button type="button" aria-label="Zoom window" onClick={() => void window.noaDesktop?.appearance?.windowControl?.("zoom")} />
         </div>,
         document.body,
       )}
@@ -2101,7 +2101,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                       const unread = briefingsToSummarize.filter((item) => !item.read && !item.resolved)
                       summarizePersonalUpdates((unread.length > 0 ? unread : briefingsToSummarize).slice(0, 10))
                     }}
-                    className="inline-flex h-7 items-center rounded-md px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+                    className="inline-flex h-7 items-center rounded-[var(--noa-highlight-radius)] px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary)]"
                   >
                     {personalUnreadCount > 0 ? "Summarize new" : "Summarize recent"}
                   </button>
@@ -2149,7 +2149,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 aria-label="Agent profile"
                 aria-pressed={profileOpen}
                 onClick={() => setProfile(profileOpen ? undefined : "open")}
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
               >
                 <User size={TITLEBAR_ACTION_ICON_SIZE} />
               </button>
@@ -2157,7 +2157,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             <button
               type="button"
               onClick={toggleOverview}
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
               title="Overview"
               aria-label="Overview"
               data-overview-toggle=""
@@ -2253,7 +2253,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 <button
                   type="button"
                   onClick={toggleOverview}
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)] aria-pressed:bg-[var(--fill-active)]"
                   title="Overview"
                   aria-label="Overview"
                   data-overview-toggle=""
@@ -2267,7 +2267,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                     <button
                       type="button"
                       onClick={closePrimary}
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]"
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)]"
                       title="Close pane"
                       aria-label="Close pane"
                     >
@@ -2607,7 +2607,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                       <button
                         type="button"
                         onClick={closePrimary}
-                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]"
+                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius-xs)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)]"
                         title="Close pane"
                         aria-label="Close pane"
                       >

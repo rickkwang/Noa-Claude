@@ -200,7 +200,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
               >
                 <div className="flex min-w-0 flex-1 items-center pe-[3px]">
                   <div
-                    className="group/tab relative flex h-8 min-w-0 flex-1 items-center rounded-lg"
+                    className="group/tab relative flex h-8 min-w-0 flex-1 items-center rounded-[var(--noa-highlight-radius)]"
                     style={controlStyle}
                     onContextMenu={onContextMenu ? (event) => { event.preventDefault(); onContextMenu(tab.key, event) } : undefined}
                   >
@@ -211,7 +211,6 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       data-tab={tab.key}
                       aria-selected={selected}
                       tabIndex={selected ? 0 : -1}
-                      title={tab.title}
                       onClick={() => onSelect(tab.key)}
                       onAuxClick={(event) => { if (event.button === 1) onClose(tab.key) }}
                       className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-[13px] pe-[30px] text-start text-chat-sm ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
@@ -226,7 +225,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       tabIndex={-1}
                       aria-label={`Close ${tab.title} tab`}
                       onClick={() => onClose(tab.key)}
-                      className={`noa-tab-close absolute end-[5px] top-1/2 z-30 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-md ${selected ? "" : "pointer-events-none opacity-0"} group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100`}
+                      className={`noa-tab-close absolute end-[5px] top-1/2 z-30 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] ${selected ? "" : "pointer-events-none opacity-0"} group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100`}
                     >
                       <X size="sm" />
                     </button>
