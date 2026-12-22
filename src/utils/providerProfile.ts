@@ -852,6 +852,7 @@ export async function applyActiveProviderProfileEnv(
     clearProviderStateWhenInactive?: boolean
     clearProcessEnvWhenInactive?: boolean
     modelToClearWhenInactive?: string
+    clearSavedModel?: boolean
   } = {},
 ): Promise<ProviderProfile | null> {
   // --bare is intentionally hermetic: normal application leaves caller env and
@@ -933,7 +934,12 @@ export async function applyActiveProviderProfileEnv(
   for (const [key, value] of Object.entries(env)) {
     process.env[key] = value
   }
-  logProviderSettingsPersistenceFailure(persistProviderEnvToUserSettings(env))
+  const modelToClear = options.clearSavedModel
+    ? getSettingsForSource('userSettings')?.model
+    : undefined
+  logProviderSettingsPersistenceFailure(
+    persistProviderEnvToUserSettings(env, modelToClear),
+  )
   persistProviderApiKeyApprovalToGlobalConfig(env)
   return active
 }

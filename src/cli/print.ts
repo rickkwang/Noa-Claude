@@ -3247,7 +3247,7 @@ function runHeadlessStreaming(
               if (getPinnedProviderId()) delete process.env[PINNED_PROVIDER_ENV_KEY]
               const shouldDetectKimi = activated.type === 'kimi' && isKimiCodeEndpoint(activated.baseUrl)
               if (shouldDetectKimi) await refreshKimiProviderContext(activated)
-              await applyActiveProviderProfileEnv()
+              await applyActiveProviderProfileEnv({ clearSavedModel: true })
               if (!shouldDetectKimi) void refreshActiveProviderModels().catch(() => {})
             }
             // Same cascade as the TUI picker (onProviderSwitch): signature

@@ -320,7 +320,7 @@ async function activateProviderPreset(value: string, overrides?: {
     profileId = created.id;
   }
   await setActiveProviderProfile(profileId);
-  await applyActiveProviderProfileEnv();
+  await applyActiveProviderProfileEnv({ clearSavedModel: true });
   return {
     presetName: preset.name,
     profileName: nextProfileName

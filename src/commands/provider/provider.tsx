@@ -145,7 +145,7 @@ function ProviderPicker({
           if (!activated) {
             throw new Error(`provider profile ${profile.name} no longer exists`);
           }
-          return applyActiveProviderProfileEnv();
+          return applyActiveProviderProfileEnv({ clearSavedModel: true });
         })
         .then(() => {
           // Out of band: the switch is already complete, and /model reads the

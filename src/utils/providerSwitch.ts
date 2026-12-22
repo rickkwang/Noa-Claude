@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
-import { resetCostState } from '../bootstrap/state.js'
+import { resetCostState, setInitialMainLoopModel } from '../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../commands.js'
 import { resetPromptCacheBreakDetection } from '../services/api/promptCacheBreakDetection.js'
 import { clearBetasCaches } from './betas.js'
@@ -41,6 +41,7 @@ export function onProviderSwitch(context: LocalJSXCommandContext): void {
     mainLoopModel: null,
     mainLoopModelForSession: null,
   }))
+  setInitialMainLoopModel(null)
 
   // Signature-bearing blocks (thinking, connector_text) are bound to the API key —
   // strip them so the new key doesn't reject stale signatures.

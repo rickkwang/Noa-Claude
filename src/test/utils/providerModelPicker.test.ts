@@ -742,3 +742,180 @@ describe('provider catalogue record encoding', () => {
     expect(getActiveProviderContextWindow('good')).toBe(200)
   })
 })
+
+describe('provider switch model isolation', () => {
+  test('onProviderSwitch clears initialMainLoopModel so the previous provider model does not appear as Custom model', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'noa-provider-switch-initial-'))
+    try {
+      writeFileSync(
+        join(configDir, 'provider-profiles.json'),
+        JSON.stringify([
+          profile({
+            id: 'openai-profile',
+            name: 'OpenAI',
+            type: 'openai',
+            active: true,
+            baseUrl: 'https://api.openai.com/v1',
+            apiKey: ['fake', 'openai', 'cred'].join('-'),
+            model: 'gpt-6.3-astra',
+            models: ['gpt-6.3-astra', 'gpt-6.2-sol'],
+          }),
+        ]),
+      )
+
+      const script = `
+        process.env.CLAUDE_CONFIG_DIR = ${JSON.stringify(configDir)}
+        delete process.env.CLAUDE_CODE_SIMPLE
+        delete process.env.ANTHROPIC_MODEL
+        delete process.env.ANTHROPIC_API_KEY
+        delete process.env.ANTHROPIC_AUTH_TOKEN
+        delete process.env.CLAUDE_CODE_USE_BEDROCK
+        delete process.env.CLAUDE_CODE_USE_VERTEX
+        delete process.env.CLAUDE_CODE_USE_FOUNDRY
+        delete process.env.CLAUDE_CODE_USE_OPENAI
+
+        const { applyActiveProviderProfileEnv, switchToAnthropicAccount } =
+          await import('./src/utils/providerProfile.ts')
+        const { getUserSpecifiedModelSetting } =
+          await import('./src/utils/model/model.ts')
+        const { getInitialMainLoopModel, setInitialMainLoopModel } =
+          await import('./src/bootstrap/state.ts')
+        const { getModelOptions } =
+          await import('./src/utils/model/modelOptions.ts')
+        const { onProviderSwitch } =
+          await import('./src/utils/providerSwitch.ts')
+
+        // Startup under the OpenAI profile snapshots initialMainLoopModel as main.tsx does.
+        await applyActiveProviderProfileEnv()
+        setInitialMainLoopModel(getUserSpecifiedModelSetting() || null)
+        if (getInitialMainLoopModel() !== 'gpt-6.3-astra') {
+          throw new Error('expected startup initialMainLoopModel gpt-6.3-astra, got: ' + getInitialMainLoopModel())
+        }
+
+        // Switch back to Anthropic; before onProviderSwitch, the stale initialMainLoopModel
+        // would bleed into the Anthropic picker (proves the negative assertion below can fail).
+        await switchToAnthropicAccount()
+        process.env.CLAUDE_CODE_OAUTH_TOKEN = ['fake', 'oauth', 'token'].join('-')
+        const beforeCascade = getModelOptions().map(o => o.value)
+        if (!beforeCascade.includes('gpt-6.3-astra')) {
+          throw new Error('expected stale initialMainLoopModel to appear before onProviderSwitch')
+        }
+
+        // TUI /provider runs onProviderSwitch after the routing change.
+        const appState = {
+          mainLoopModel: null,
+          mainLoopModelForSession: null,
+          fastMode: false,
+          authVersion: 0,
+          toolPermissionContext: {},
+        }
+        onProviderSwitch({
+          onChangeAPIKey: () => {},
+          setAppState: updater => Object.assign(appState, updater(appState)),
+          getAppState: () => appState,
+          setMessages: () => {},
+        })
+
+        if (getInitialMainLoopModel() !== null) {
+          throw new Error('initialMainLoopModel survived onProviderSwitch: ' + getInitialMainLoopModel())
+        }
+        const afterCascade = getModelOptions().map(o => o.value)
+        if (afterCascade.includes('gpt-6.3-astra')) {
+          throw new Error('previous provider model leaked into Anthropic picker: ' + JSON.stringify(afterCascade))
+        }
+      `
+      const result = spawnSync('bun', ['--eval', script], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      })
+
+      if (result.status !== 0) throw new Error(result.stderr)
+      expect(result.status).toBe(0)
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+
+  test('switching between third-party profiles clears stale userSettings.model so the old model does not mix into the new picker', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'noa-provider-switch-settings-'))
+    try {
+      writeFileSync(
+        join(configDir, 'provider-profiles.json'),
+        JSON.stringify([
+          profile({
+            id: 'openai-profile',
+            name: 'OpenAI',
+            type: 'openai',
+            active: true,
+            baseUrl: 'https://api.openai.com/v1',
+            apiKey: ['fake', 'openai', 'cred'].join('-'),
+            model: 'gpt-6.3-astra',
+            models: ['gpt-6.3-astra', 'gpt-6.2-sol'],
+          }),
+          profile({
+            id: 'kimi-profile',
+            name: 'Kimi Code',
+            type: 'kimi',
+            active: false,
+            baseUrl: 'https://api.kimi.com/coding',
+            apiKey: ['fake', 'kimi', 'cred'].join('-'),
+            model: 'k3.1-pro',
+            models: ['k3.1-pro', 'k3.2-flash'],
+          }),
+        ]),
+      )
+
+      const script = `
+        process.env.CLAUDE_CONFIG_DIR = ${JSON.stringify(configDir)}
+        delete process.env.CLAUDE_CODE_SIMPLE
+        delete process.env.ANTHROPIC_MODEL
+        delete process.env.ANTHROPIC_API_KEY
+        delete process.env.ANTHROPIC_AUTH_TOKEN
+        delete process.env.CLAUDE_CODE_USE_BEDROCK
+        delete process.env.CLAUDE_CODE_USE_VERTEX
+        delete process.env.CLAUDE_CODE_USE_FOUNDRY
+        delete process.env.CLAUDE_CODE_USE_OPENAI
+
+        const { applyActiveProviderProfileEnv, setActiveProviderProfile } =
+          await import('./src/utils/providerProfile.ts')
+        const { updateSettingsForSource, getSettingsForSource } =
+          await import('./src/utils/settings/settings.ts')
+        const { getUserSpecifiedModelSetting } =
+          await import('./src/utils/model/model.ts')
+        const { getModelOptions } =
+          await import('./src/utils/model/modelOptions.ts')
+
+        await applyActiveProviderProfileEnv()
+        // Simulate a model saved from /model in an earlier session under OpenAI.
+        updateSettingsForSource('userSettings', { model: 'gpt-6.3-astra' })
+
+        // Switch to Kimi via the provider-switch path.
+        await setActiveProviderProfile('kimi-profile')
+        await applyActiveProviderProfileEnv({ clearSavedModel: true })
+
+        if (getSettingsForSource('userSettings')?.model !== undefined) {
+          throw new Error('stale userSettings.model survived provider switch: ' + getSettingsForSource('userSettings')?.model)
+        }
+        if (getUserSpecifiedModelSetting() !== 'k3.1-pro') {
+          throw new Error('expected Kimi default k3.1-pro, got: ' + getUserSpecifiedModelSetting())
+        }
+        const options = getModelOptions().map(o => o.value)
+        if (options.includes('gpt-6.3-astra')) {
+          throw new Error('OpenAI model leaked into Kimi picker: ' + JSON.stringify(options))
+        }
+        if (!options.includes('k3.1-pro') || !options.includes('k3.2-flash')) {
+          throw new Error('expected Kimi models in picker: ' + JSON.stringify(options))
+        }
+      `
+      const result = spawnSync('bun', ['--eval', script], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      })
+
+      if (result.status !== 0) throw new Error(result.stderr)
+      expect(result.status).toBe(0)
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+})
