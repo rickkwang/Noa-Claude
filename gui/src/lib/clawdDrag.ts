@@ -1,7 +1,7 @@
 import { flushSync } from "react-dom"
 
-// Match noa's Clawd resting size: visWidth(86) * scale(0.37) ≈ 32px across 24 logical pixels.
-const PIXEL_SCALE = 32 / 24
+// CSS px per cell of the 24-cell-wide Clawd: scenes are 2750 units in an 80px box, 50 units to the cell.
+export const PIXEL_SCALE = 16 / 11
 const GRAVITY = 1500
 const CANVAS = { w: 300, h: 250, feetX: 150, feetY: 165 } as const
 const LAND_HOLD: Record<Gear, number> = { parachute: 0.92, wingsuit: 0.75, jetpack: 0.75, hop: 0.6 }

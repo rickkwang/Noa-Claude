@@ -131,6 +131,7 @@ interface ComposerProps {
   showFullAccess?: boolean
   systemCaret?: boolean
   mascot?: AppSettings["composer"]["mascot"]
+  userName?: string
   greeting?: Greeting
   contextUsage?: ContextUsage
   onAutoCompactWindow?: (window: "auto" | number) => Promise<void>
@@ -205,6 +206,7 @@ export const Composer = memo(function Composer({
   showFullAccess = false,
   systemCaret = false,
   mascot = "clawd",
+  userName,
   greeting,
   rateLimit,
   onDismissRateLimit,
@@ -1040,7 +1042,7 @@ export const Composer = memo(function Composer({
       )}
 
       <div className="noa-agent-input relative flex flex-col">
-        <ComposerMascots visible={Boolean(newTask) && !personalMode} choice={mascot} greeting={greeting} typing={text.trim().length > 0} />
+        <ComposerMascots visible={Boolean(newTask) && !personalMode} choice={mascot} greeting={greeting} typing={text.trim().length > 0} userName={userName} />
         {editDraft && !editDraft.silent && (
           <div className="flex items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
             <Edit2 size="xs" />

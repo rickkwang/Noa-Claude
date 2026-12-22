@@ -50,6 +50,7 @@ export interface StatsSummary {
   // The summary line under the title always reads all-time figures, whatever the range.
   allTimeMessages: string
   totalSessions: string
+  sessionCount: number
   totalTokens: string
   favoriteModel: string | null
   currentStreak: number
@@ -144,6 +145,7 @@ async function computeStatsSummary(range: StatsDateRange): Promise<StatsSummary>
     heatmapDays: (allTime ?? stats).dailyActivity.map(day => ({ date: day.date, messages: day.messageCount })),
     allTimeMessages: formatNumber((allTime ?? stats).totalMessages),
     totalSessions: formatNumber(stats.totalSessions),
+    sessionCount: stats.totalSessions,
     totalTokens: formatNumber(models.reduce((sum, [, usage]) => sum + tokens(usage), 0)),
     favoriteModel: models[0] ? renderModelName(models[0][0]) : null,
     currentStreak: (allTime ?? stats).streaks.currentStreak,

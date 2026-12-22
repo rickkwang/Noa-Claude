@@ -4348,7 +4348,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
   --noa-titlebar-inset: 9px;
   --noa-titlebar-lift: 0px;
   & .noa-app-shell { height: calc(100vh - var(--noa-window-bar)); margin-top: var(--noa-window-bar); }
-  & :is([data-settings-surface], .noa-lightbox) { top: var(--noa-window-bar); height: auto; }
+  & :is([data-settings-surface], .noa-lightbox, .noa-letter-overlay) { top: var(--noa-window-bar); height: auto; }
   /* App regions apply in document order, so the bar's drag area comes first in <body>: the task title's and the
      boxes' no-drag areas then cut through it. */
   & body::before {

@@ -1,7 +1,11 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 import type { AppSettings } from "../types"
 import { MASCOT_REPLIES, type Greeting } from "../lib/mascotGreeting"
-import { dragClawd } from "../lib/clawdDrag"
+import { dragClawd, PIXEL_SCALE } from "../lib/clawdDrag"
+import { ClawdScene, loadClawdScene, type ClawdSceneName } from "./ClawdScene"
+import { hasSeenLetter, isHoliday, LETTER_SEQUENCES, markDelivered, pendingDelivery, prefersStillMotion, QUICK_SPEED, type Delivery } from "../lib/holidayLetter"
+import { fetchStats } from "../api"
+import { heldEnvelopeRect, LetterDialog, LetterSprite } from "./MascotLetter"
 
 export type MascotChoice = AppSettings["composer"]["mascot"]
 
@@ -37,7 +41,7 @@ interface MascotSpec {
 }
 
 const MASCOTS: MascotSpec[] = [
-  { id: "clawd", label: "Clawd", scale: 0.37, cellWidth: 151, visWidth: 86, visHeight: 57, visCenterX: 86.5, bottomPad: 0, rightOffset: 8, leftReach: 16 },
+  { id: "clawd", label: "Clawd", scale: PIXEL_SCALE / 3.5, cellWidth: 151, visWidth: 86, visHeight: 57, visCenterX: 87, bottomPad: 0, rightOffset: 8, leftReach: 16 },
   { id: "clippy", label: "Clippy", scale: 0.48, cellWidth: 95, visWidth: 94, visHeight: 86, visCenterX: 46.5, bottomPad: 4, rightOffset: 10, leftReach: 0 },
   { id: "rocky", label: "Rocky", scale: 0.48, cellWidth: 91, visWidth: 57, visHeight: 78, visCenterX: 56.0, bottomPad: 0, rightOffset: 11, leftReach: 14 },
 ]
@@ -181,7 +185,7 @@ function bubblePath(width: number, height: number): string {
   ].join(" ")
 }
 
-function SpeechBubble({ children, style, leaving, onDismiss }: { children: ReactNode; style: CSSProperties; leaving: boolean; onDismiss: () => void }) {
+function SpeechBubble({ children, style, leaving, onDismiss, onPointer }: { children: ReactNode; style: CSSProperties; leaving: boolean; onDismiss: () => void; onPointer?: (on: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<{ width: number; height: number }>()
   useLayoutEffect(() => {
@@ -198,6 +202,8 @@ function SpeechBubble({ children, style, leaving, onDismiss }: { children: React
       ref={ref}
       role="status"
       onClick={onDismiss}
+      onPointerEnter={(e) => onPointer?.(e.pointerType === "mouse")}
+      onPointerLeave={() => onPointer?.(false)}
       style={style}
       data-leaving={leaving || undefined}
       className="noa-mascot-bubble pointer-events-auto absolute isolate w-max max-w-[240px] cursor-default text-balance px-3 py-1.5 text-left text-chat-sm leading-5 text-[color-mix(in_srgb,var(--text-primary)_86%,transparent)]"
@@ -216,13 +222,86 @@ function SpeechBubble({ children, style, leaving, onDismiss }: { children: React
 // stops on the last frame. Any click or key while asleep makes it stretch awake.
 const DOZE_AFTER_MS = 60_000
 const SNORE_MS = 120_000
+const STRETCH_MS = 6_000
+
+// A double-click has Clawd take out a letter, wind up and toss it open. On some days
+// and task counts he turns up already holding one.
+type LetterPhase = "away" | "holding" | "takingOut" | "windingUp" | "open"
+
+function useLetter(available: boolean) {
+  const [phase, setPhase] = useState<LetterPhase>("away")
+  const [delivery, setDelivery] = useState<Delivery>()
+  const [tossed, setTossed] = useState(false)
+  const [closing, setClosing] = useState(false)
+  // While he waits: whether the envelope is out yet, and whether the pointer is on him.
+  const [arrived, setArrived] = useState(false)
+  const [pointed, setPointed] = useState(false)
+  const still = prefersStillMotion()
+  // Later readings take about 6s from the double-click to a readable letter, against about 8s the first time.
+  const speed = hasSeenLetter() ? QUICK_SPEED : 1
+
+  useEffect(() => {
+    if (!available) return
+    let live = true
+    const arrive = (stats?: Parameters<typeof pendingDelivery>[1]) => {
+      const next = live ? pendingDelivery(new Date(), stats) : undefined
+      if (!next) return
+      setDelivery(next)
+      setPhase((current) => current === "away" ? "holding" : current)
+    }
+    fetchStats("all").then(arrive, () => arrive())
+    return () => { live = false }
+  }, [available])
+
+  const waiting = phase === "holding" && !still
+  const bounces = waiting && pointed
+  const sequence: keyof typeof LETTER_SEQUENCES = tossed ? "tosses" : phase === "takingOut" || (waiting && !arrived && !pointed) ? "arrives" : phase === "windingUp" || phase === "open" ? "windsUp" : bounces ? "bounces" : "holds"
+  return {
+    active: phase !== "away",
+    // Once the letter starts closing he is back in his resting look, so nothing swaps when it reaches him.
+    carrying: phase !== "away" && !closing,
+    holding: phase === "holding",
+    open: phase === "open",
+    sequence,
+    loop: bounces,
+    // A repeat reading hurries only the steps after the click.
+    speed: phase === "holding" ? 1 : speed,
+    onPointer: setPointed,
+    milestone: delivery?.milestone,
+    // Once the letter has left his hands he fades out behind it, and is back as it shrinks into him.
+    spriteClass: tossed ? `opacity-0 ${still ? "" : "transition-opacity delay-1000"}` : "",
+    start: () => {
+      if (phase !== "away" && phase !== "holding") return
+      setPhase(still ? "open" : phase === "holding" ? "windingUp" : "takingOut")
+    },
+    onSequenceDone: () => {
+      if (phase === "holding") setArrived(true)
+      else setPhase((current) => current === "takingOut" ? "windingUp" : current === "windingUp" ? "open" : current)
+    },
+    onTakeOver: () => setTossed(true),
+    onClosing: () => setClosing(true),
+    // A delivery closed before it could be read is still in his hands.
+    onClosed: (read: boolean) => {
+      const unread = Boolean(delivery) && !read
+      if (delivery && read) markDelivered(delivery)
+      if (!unread) setDelivery(undefined)
+      setPhase(unread ? "holding" : "away")
+      setTossed(false)
+      setClosing(false)
+      setArrived(unread)
+      setPointed(false)
+    },
+  }
+}
 
 // The page greets on its own at most once every half hour; clicking the mascot always answers.
 const AUTO_GREET_INTERVAL_MS = 30 * 60_000
 const BUBBLE_MS = 10_000
+// Clawd's reply waits this long, so the first click of a double-click does not flash a bubble.
+const DOUBLE_CLICK_MS = 250
 let lastAutoGreetAt = -Infinity
 
-function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: Greeting; typing: boolean }) {
+function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; greeting?: Greeting; typing: boolean; userName?: string }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<MascotPlayer | null>(null)
   const poolRef = useRef<string[]>([])
@@ -237,9 +316,20 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
   const wokeAt = useRef(-Infinity)
   const draggedAt = useRef(-Infinity)
   const cancelDragRef = useRef<(() => void) | null>(null)
+  const letter = useLetter(spec.id === "clawd" && ready)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const draggable = spec.id === "clawd"
+  // Over the holidays Clawd stays wherever the last scene left him; each click plays the other one.
+  const holiday = spec.id === "clawd" && ready && isHoliday(new Date())
+  const [kept, setKept] = useState<ClawdSceneName>("snowman")
+  const keptBeforeClickRef = useRef(kept)
+  const [scene, setScene] = useState<ClawdSceneName>()
+  const [asleep, setAsleep] = useState(false)
+  const shownScene = letter.carrying || asleep ? undefined : scene ?? (holiday ? kept : undefined)
   // Fade out before unmounting, so the bubble leaves as softly as it arrives.
   const hide = () => {
+    clearTimeout(replyTimer.current)
     clearTimeout(hideTimer.current)
     setLeaving(true)
     clearTimeout(leaveTimer.current)
@@ -248,8 +338,7 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
 
   const say = (text: string, animation?: string) => {
     const player = playerRef.current
-    const reduced = document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (player && animation && !reduced) player.play(player.has(animation) ? animation : player.has("Waving") ? "Waving" : "Wave")
+    if (player && animation && !prefersStillMotion()) player.play(player.has(animation) ? animation : player.has("Waving") ? "Waving" : "Wave")
     clearTimeout(leaveTimer.current)
     setLeaving(false)
     setBubble(text)
@@ -270,6 +359,7 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
   useEffect(() => () => {
     clearTimeout(hideTimer.current)
     clearTimeout(leaveTimer.current)
+    clearTimeout(replyTimer.current)
     cancelDragRef.current?.()
     cancelDragRef.current = null
   }, [])
@@ -303,14 +393,17 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     if (!ready || !player?.has("Snooze")) return
     let timer: ReturnType<typeof setTimeout> | undefined
     let asleep = false
-    const reduced = () => document.documentElement.dataset.reduceMotion === "true" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    let stretched: ReturnType<typeof setTimeout> | undefined
     const arm = () => {
       clearTimeout(timer)
       timer = asleep
         ? setTimeout(() => player.stopLooping(), SNORE_MS)
         : setTimeout(() => {
-          if (reduced()) return
+          if (prefersStillMotion()) return
           asleep = true
+          clearTimeout(stretched)
+          setScene(undefined)
+          setAsleep(true)
           hide()
           player.play("Snooze", true)
           arm()
@@ -319,6 +412,8 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     const onInput = () => {
       if (asleep) {
         asleep = false
+        // The scene stays out of the way until the stretch is over.
+        stretched = setTimeout(() => setAsleep(false), STRETCH_MS)
         wokeAt.current = performance.now()
         player.play("Stretching")
       }
@@ -330,19 +425,32 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     arm()
     return () => {
       clearTimeout(timer)
+      clearTimeout(stretched)
       window.removeEventListener("pointerdown", onInput, opts)
       window.removeEventListener("keydown", onInput, opts)
     }
   }, [ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (holiday && !prefersStillMotion()) setScene("snowman")
+  }, [holiday])
+
+  // Fetched ahead, so the first switch to a scene does not blink.
+  useEffect(() => {
+    if (spec.id !== "clawd" || !ready) return
+    const names: ClawdSceneName[] = holiday ? ["snowman", "skate"] : ["cloud"]
+    for (const name of names) void loadClawdScene(name).catch(() => {})
+  }, [spec.id, ready, holiday])
+
   const handlePointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (!draggable || !ready || e.button !== 0) return
+    if (!draggable || !ready || letter.active || e.button !== 0) return
     const box = e.currentTarget
     cancelDragRef.current?.()
     cancelDragRef.current = dragClawd(e.nativeEvent, {
       box,
       onLift: () => {
         draggedAt.current = performance.now()
+        clearTimeout(replyTimer.current)
         if (bubble) hide()
         playerRef.current?.reset()
         setIsAway(true)
@@ -354,27 +462,83 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
     })
   }
 
-  const handleClick = () => {
+  const openLetter = () => {
+    clearTimeout(replyTimer.current)
+    clearTimeout(hideTimer.current)
+    clearTimeout(leaveTimer.current)
+    setBubble(undefined)
+    setLeaving(false)
+    playerRef.current?.reset()
+    setScene(undefined)
+    letter.start()
+  }
+
+  const handleClick = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (e.detail <= 1) keptBeforeClickRef.current = kept
     const player = playerRef.current
     const pool = poolRef.current
+    if (isAway || (letter.active && !letter.holding) || performance.now() - draggedAt.current < 300) return
+    if (letter.holding || (spec.id === "clawd" && ready && e.detail > 1)) {
+      // The first click of the pair already changed the holiday scene; put it back.
+      if (!letter.holding && holiday) setKept(keptBeforeClickRef.current)
+      openLetter()
+      return
+    }
     // The pointerdown that woke Clawd already started its stretch; let it finish.
-    if (isAway || performance.now() - draggedAt.current < 300 || performance.now() - wokeAt.current < 1000) return
+    if (performance.now() - wokeAt.current < 1000) return
     if (!player || !pool.length) return
-    const fresh = pool.length > 1 && lastAnimRef.current ? pool.filter((n) => n !== lastAnimRef.current) : pool
-    const next = fresh[Math.floor(Math.random() * fresh.length)]
-    if (!next) return
-    lastAnimRef.current = next
-    player.play(next)
+    setAsleep(false)
+    if (holiday) {
+      const next = kept === "snowman" ? "skate" : "snowman"
+      setKept(next)
+      setScene(prefersStillMotion() ? undefined : next)
+      player.reset()
+    } else {
+      const choices = spec.id === "clawd" && !prefersStillMotion() ? [...pool, "cloud"] : pool
+      const fresh = choices.length > 1 && lastAnimRef.current ? choices.filter((n) => n !== lastAnimRef.current) : choices
+      const next = fresh[Math.floor(Math.random() * fresh.length)]
+      if (!next) return
+      lastAnimRef.current = next
+      setScene(next === "cloud" ? "cloud" : undefined)
+      if (next === "cloud") player.reset()
+      else player.play(next)
+    }
     const replies = MASCOT_REPLIES.filter((reply) => reply !== lastReplyRef.current)
     const reply = replies[Math.floor(Math.random() * replies.length)]!
     lastReplyRef.current = reply
-    say(reply)
+    clearTimeout(replyTimer.current)
+    replyTimer.current = setTimeout(() => say(reply), spec.id === "clawd" ? DOUBLE_CLICK_MS : 0)
   }
 
   const centerOffsetX = (spec.cellWidth / 2 - spec.visCenterX) * spec.scale
   return (
     <>
-    {bubble && (
+    {letter.open && (
+      <LetterDialog
+        name={userName}
+        milestone={letter.milestone}
+        takeOver={() => {
+          const button = buttonRef.current
+          const card = button?.closest(".noa-agent-input")
+          if (!button || !card) return null
+          letter.onTakeOver()
+          return { envelope: heldEnvelopeRect(button.getBoundingClientRect()), card: card.getBoundingClientRect() }
+        }}
+        onClosing={letter.onClosing}
+        onClosed={letter.onClosed}
+      />
+    )}
+    {letter.holding && !typing && (
+      <SpeechBubble
+        leaving={false}
+        onDismiss={openLetter}
+        onPointer={letter.onPointer}
+        style={{ right: Math.round(spec.visWidth * spec.scale) + spec.leftReach + 6, bottom: Math.round(spec.visHeight * spec.scale) + 8 }}
+      >
+        {letter.milestone ? `任务满 ${letter.milestone} 个了！有你的信。` : "今天有你的信。"}
+      </SpeechBubble>
+    )}
+    {bubble && !letter.active && (
       <SpeechBubble
         leaving={leaving}
         onDismiss={hide}
@@ -384,9 +548,12 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
       </SpeechBubble>
     )}
     <button
+      ref={buttonRef}
       type="button"
       onPointerDown={handlePointerDown}
       onMouseDown={(e) => e.preventDefault()}
+      onPointerEnter={(e) => letter.onPointer(e.pointerType === "mouse")}
+      onPointerLeave={() => letter.onPointer(false)}
       onClick={handleClick}
       aria-label={draggable ? `${spec.label} mascot — click to play animation or drag to toss` : `${spec.label} mascot — click to play animation`}
       style={{ width: Math.round(spec.visWidth * spec.scale), height: Math.round(spec.visHeight * spec.scale) }}
@@ -403,19 +570,26 @@ function MascotItem({ spec, greeting, typing }: { spec: MascotSpec; greeting?: G
           transformOrigin: "bottom center",
           pointerEvents: "none",
           imageRendering: "pixelated",
+          visibility: letter.carrying || shownScene ? "hidden" : undefined,
         }}
       />
+      {shownScene && <ClawdScene name={shownScene} playing={Boolean(scene)} onDone={() => setScene(undefined)} />}
+      {letter.carrying && (
+        <span className={`pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 ${letter.spriteClass}`}>
+          <LetterSprite sequence={letter.sequence} loop={letter.loop} speed={letter.speed} onDone={letter.onSequenceDone} />
+        </span>
+      )}
     </button>
     </>
   )
 }
 
-export const ComposerMascots = memo(function ComposerMascots({ visible, choice = "clawd", greeting, typing = false }: { visible: boolean; choice?: MascotChoice; greeting?: Greeting; typing?: boolean }) {
+export const ComposerMascots = memo(function ComposerMascots({ visible, choice = "clawd", greeting, typing = false, userName }: { visible: boolean; choice?: MascotChoice; greeting?: Greeting; typing?: boolean; userName?: string }) {
   if (!visible || choice === "none") return null
   const spec = MASCOTS.find((m) => m.id === choice) ?? MASCOTS[0]!
   return (
     <div aria-label="Composer mascot" style={{ right: spec.rightOffset }} className="pointer-events-none absolute bottom-full z-10 flex items-end select-none">
-      <MascotItem key={spec.id} spec={spec} greeting={greeting} typing={typing} />
+      <MascotItem key={spec.id} spec={spec} greeting={greeting} typing={typing} userName={userName} />
     </div>
   )
 })

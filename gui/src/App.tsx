@@ -2453,6 +2453,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   systemCaret={settings.composer.systemCaret}
                   mascot={appMode === "personal" || state.connection === "closed" || state.permissions.length || state.elicitations.length ? "none" : settings.composer.mascot}
                   greeting={greeting}
+                  userName={userName}
                   connection={forkPending ? "connecting" : state.connection}
                   forking={forkPending}
                   readOnly={!!state.external}

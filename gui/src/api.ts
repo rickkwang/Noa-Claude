@@ -276,6 +276,7 @@ export interface StatsSummary {
   heatmapDays: { date: string; messages: number }[]
   allTimeMessages: string
   totalSessions: string
+  sessionCount: number
   totalTokens: string
   favoriteModel: string | null
   currentStreak: number
