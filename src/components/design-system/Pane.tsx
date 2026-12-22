@@ -60,7 +60,7 @@ export function Pane(t0) {
   if (modal) {
     let t1;
     if ($[0] !== children) {
-      t1 = <Box flexDirection="column" paddingX={1} flexShrink={0}>{children}</Box>;
+      t1 = <Box flexDirection="column" paddingX={1} flexShrink={1} minHeight={0}>{children}</Box>;
       $[0] = children;
       $[1] = t1;
     } else {

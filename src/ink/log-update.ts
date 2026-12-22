@@ -313,14 +313,14 @@ export class LogUpdate {
         return
       }
 
-      // Skip spacers during rendering because the terminal will automatically
+      // Skip SpacerTail during rendering because the terminal will automatically
       // advance 2 columns when we write the wide character itself.
-      // SpacerTail: Second cell of a wide character
-      // SpacerHead: Marks line-end position where wide char wraps to next line
+      // SpacerHead marks a line-end cell where a wide char wraps to the next
+      // line — only skip when there was no prior content to clear.
       if (
         added &&
         (added.width === CellWidth.SpacerTail ||
-          added.width === CellWidth.SpacerHead)
+          (added.width === CellWidth.SpacerHead && !removed))
       ) {
         return
       }
@@ -371,7 +371,7 @@ export class LogUpdate {
 
       moveCursorTo(screen, x, y)
 
-      if (added) {
+      if (added && added.width !== CellWidth.SpacerHead) {
         const targetHyperlink = added.hyperlink
         currentHyperlink = transitionHyperlink(
           screen.diff,
@@ -543,7 +543,7 @@ function fullResetSequence_CAUSES_FLICKER(
 ): Diff {
   // After clearTerminal, cursor is at (0, 0)
   const screen = new VirtualScreen({ x: 0, y: 0 }, frame.viewport.width)
-  renderFrame(screen, frame, stylePool)
+  renderFrame(screen, frame, stylePool, altScreen)
   return [
     { type: 'clearTerminal', reason, altScreen, viewportRows: frame.viewport.height, debug },
     ...screen.diff,
@@ -554,13 +554,15 @@ function renderFrame(
   screen: VirtualScreen,
   frame: Frame,
   stylePool: StylePool,
+  altScreen = false,
 ): void {
-  renderFrameSlice(screen, frame, 0, frame.screen.height, stylePool)
+  renderFrameSlice(screen, frame, 0, frame.screen.height, stylePool, altScreen)
 }
 
 /**
  * Render a slice of rows from the frame's screen.
- * Each row is rendered followed by a newline. Cursor ends at (0, endY).
+ * Each row is rendered followed by a newline (except the last row in alt-screen,
+ * where a trailing LF would scroll row 0 off the top of the viewport).
  */
 function renderFrameSlice(
   screen: VirtualScreen,
@@ -568,6 +570,7 @@ function renderFrameSlice(
   startY: number,
   endY: number,
   stylePool: StylePool,
+  altScreen = false,
 ): VirtualScreen {
   let currentStyleId = stylePool.none
   let currentHyperlink: Hyperlink = undefined
@@ -650,7 +653,11 @@ function renderFrameSlice(
     // CR+LF at end of row — \r resets to column 0, \n moves to next line.
     // Without \r, the terminal cursor stays at whatever column content ended
     // (since we skip trailing spaces, this can be mid-row).
-    screen.txn(prev => [[CARRIAGE_RETURN, NEWLINE], { dx: -prev.x, dy: 1 }])
+    // In alt-screen, skip the trailing LF on the last row so we don't scroll
+    // row 0 off the top of the viewport and desync frontFrame coordinates.
+    if (!(altScreen && y === endY - 1)) {
+      screen.txn(prev => [[CARRIAGE_RETURN, NEWLINE], { dx: -prev.x, dy: 1 }])
+    }
   }
 
   // Reset any open style/hyperlink at end of slice

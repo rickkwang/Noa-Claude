@@ -474,7 +474,7 @@ export function FullscreenLayout(t0) {
         columns: columns - 4,
         scrollRef: modalScrollRef ?? null,
         setTopRight: setModalTopRight
-      }}><Box position="absolute" bottom={0} left={0} right={0} maxHeight={terminalRows - MODAL_TRANSCRIPT_PEEK} flexDirection="column" overflow="hidden" opaque={true}><Box flexShrink={0}>{modalTopRight ? <Text>{"\u2594".repeat(Math.max(0, columns - stringWidth(modalTopRight) - 3))}<Text dimColor={true}>{` ${modalTopRight} `}</Text>{"\u2594"}</Text> : <Text>{"\u2594".repeat(columns)}</Text>}</Box><Box flexDirection="column" paddingX={2} flexShrink={0} overflow="hidden">{modal}</Box></Box></ModalContext>;
+      }}><Box position="absolute" bottom={0} left={0} right={0} maxHeight={terminalRows - MODAL_TRANSCRIPT_PEEK} flexDirection="column" overflow="hidden" opaque={true}><Box flexShrink={0}>{modalTopRight ? <Text>{"\u2594".repeat(Math.max(0, columns - stringWidth(modalTopRight) - 3))}<Text dimColor={true}>{` ${modalTopRight} `}</Text>{"\u2594"}</Text> : <Text>{"\u2594".repeat(columns)}</Text>}</Box><Box flexDirection="column" paddingX={2} flexShrink={1} minHeight={0} overflow="hidden">{modal}</Box></Box></ModalContext>;
       $[33] = columns;
       $[34] = modal;
       $[35] = modalScrollRef;
@@ -708,18 +708,23 @@ function SuggestionsOverlay() {
 // pattern as SuggestionsOverlay. Renders later in tree order so it paints
 // over suggestions if both are ever up (they shouldn't be).
 function DialogOverlay() {
-  const $ = _c(2);
   const node = usePromptOverlayDialog();
+  const { rows: terminalRows } = useTerminalSize();
   if (!node) {
     return null;
   }
-  let t0;
-  if ($[0] !== node) {
-    t0 = <Box position="absolute" bottom="100%" left={0} right={0} opaque={true}>{node}</Box>;
-    $[0] = node;
-    $[1] = t0;
-  } else {
-    t0 = $[1];
-  }
-  return t0;
+  return (
+    <Box
+      position="absolute"
+      bottom="100%"
+      left={0}
+      right={0}
+      maxHeight={Math.max(2, Math.floor(terminalRows * 0.5))}
+      overflowY="hidden"
+      flexDirection="column"
+      opaque={true}
+    >
+      {node}
+    </Box>
+  );
 }

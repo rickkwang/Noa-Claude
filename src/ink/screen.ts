@@ -669,6 +669,7 @@ export function setCellAt(
   // as a ghost cell that the diff/render pipeline skips, causing stale content
   // to leak through from previous frames.
   const prevWidth = cells[ci + 1]! & WIDTH_MASK
+  let clearedSpacerX = -1
   if (prevWidth === CellWidth.Wide && cell.width !== CellWidth.Wide) {
     const spacerX = x + 1
     if (spacerX < screen.width) {
@@ -680,6 +681,7 @@ export function setCellAt(
           0,
           CellWidth.Narrow,
         )
+        clearedSpacerX = spacerX
       }
     }
   }
@@ -713,6 +715,7 @@ export function setCellAt(
   // Track damage - expand bounds in place instead of allocating new objects
   // Include the main cell position and any cleared orphan cells
   const minX = clearedWideX >= 0 ? Math.min(x, clearedWideX) : x
+  const maxX = clearedSpacerX >= 0 ? Math.max(x, clearedSpacerX) : x
   const damage = screen.damage
   if (damage) {
     const right = damage.x + damage.width
@@ -720,8 +723,9 @@ export function setCellAt(
     if (minX < damage.x) {
       damage.width += damage.x - minX
       damage.x = minX
-    } else if (x >= right) {
-      damage.width = x - damage.x + 1
+    }
+    if (maxX >= right) {
+      damage.width = maxX - damage.x + 1
     }
     if (y < damage.y) {
       damage.height += damage.y - y
@@ -730,7 +734,7 @@ export function setCellAt(
       damage.height = y - damage.y + 1
     }
   } else {
-    screen.damage = { x: minX, y, width: x - minX + 1, height: 1 }
+    screen.damage = { x: minX, y, width: maxX - minX + 1, height: 1 }
   }
 
   // If this is a wide character, create a spacer in the next column
@@ -744,6 +748,7 @@ export function setCellAt(
       // rule prevents clearing whatever prev content was at that column.
       // Scenario: [a, 💻, spacer] → [本, spacer, ORPHAN spacer] when
       // yoga squishes a💻 to height 0 and 本 renders at the same y.
+      let clearedOrphanX = -1
       if ((cells[spacerCI + 1]! & WIDTH_MASK) === CellWidth.Wide) {
         const orphanCI = spacerCI + 2
         if (
@@ -756,6 +761,7 @@ export function setCellAt(
             0,
             CellWidth.Narrow,
           )
+          clearedOrphanX = spacerX + 1
         }
       }
       cells[spacerCI] = SPACER_CHAR_INDEX
@@ -765,10 +771,11 @@ export function setCellAt(
         CellWidth.SpacerTail,
       )
 
-      // Expand damage to include SpacerTail so diff() scans it
+      // Expand damage to include SpacerTail (and any cleared orphan at x+2)
       const d = screen.damage
-      if (d && spacerX >= d.x + d.width) {
-        d.width = spacerX - d.x + 1
+      const rightMost = clearedOrphanX >= 0 ? clearedOrphanX : spacerX
+      if (d && rightMost >= d.x + d.width) {
+        d.width = rightMost - d.x + 1
       }
     }
   }

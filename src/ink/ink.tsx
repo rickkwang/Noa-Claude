@@ -896,8 +896,8 @@ export default class Ink {
    * an external process (e.g. tmux, shell, full-screen TUI).
    */
   repaint(): void {
-    this.frontFrame = emptyFrame(this.frontFrame.viewport.height, this.frontFrame.viewport.width, this.stylePool, this.charPool, this.hyperlinkPool);
-    this.backFrame = emptyFrame(this.backFrame.viewport.height, this.backFrame.viewport.width, this.stylePool, this.charPool, this.hyperlinkPool);
+    this.frontFrame = emptyFrame(this.terminalRows, this.terminalColumns, this.stylePool, this.charPool, this.hyperlinkPool);
+    this.backFrame = emptyFrame(this.terminalRows, this.terminalColumns, this.stylePool, this.charPool, this.hyperlinkPool);
     this.log.reset();
     // Physical cursor position is unknown after external terminal corruption.
     // Clear displayCursor so the cursor preamble doesn't emit a stale
@@ -906,6 +906,9 @@ export default class Ink {
     // Cursor visibility is equally unknown — assume hidden so the next frame
     // re-asserts it (a redundant show is cheap; a missing one is not).
     this.nativeCursorShown = false;
+    // frontFrame is now 0x0 — disable blit on the next render so clean cached
+    // nodes re-render instead of blitting blank cells from the empty screen.
+    this.prevFrameContaminated = true;
   }
 
   /**
@@ -1083,6 +1086,7 @@ export default class Ink {
   private reenterAltScreen(): void {
     this.options.stdout.write(ENTER_ALT_SCREEN + '\x1b[0m' + LINK_END + ERASE_SCREEN + CURSOR_HOME + (this.altScreenMouseTracking ? ENABLE_MOUSE_TRACKING : ''));
     this.resetFramesForAltScreen();
+    this.scheduleRender();
   }
 
   /**

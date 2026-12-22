@@ -3,7 +3,7 @@ import { coerce } from 'semver'
 import type { Writable } from 'stream'
 import { env } from '../utils/env.js'
 import { gte, lt } from '../utils/semver.js'
-import { getClearTerminalSequence, getEraseRowsInPlaceSequence } from './clearTerminal.js'
+import { getEraseRowsInPlaceSequence } from './clearTerminal.js'
 import type { Diff } from './frame.js'
 import { cursorMove, cursorTo, eraseLines } from './termio/csi.js'
 import { BSU, ESU, HIDE_CURSOR, SHOW_CURSOR } from './termio/dec.js'
@@ -244,9 +244,10 @@ export function writeDiffToTerminal(
         }
         break
       case 'clearTerminal':
-        buffer += patch.altScreen
-          ? getClearTerminalSequence()
-          : getEraseRowsInPlaceSequence(patch.viewportRows)
+        // Erase visible rows in place for both main and alt-screen:
+        // getClearTerminalSequence() emits CSI 3 J (ERASE_SCROLLBACK), which
+        // wipes the primary buffer's scrollback even while on alt-screen.
+        buffer += getEraseRowsInPlaceSequence(patch.viewportRows)
         break
       case 'cursorHide':
         buffer += HIDE_CURSOR

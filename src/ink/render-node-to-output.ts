@@ -940,18 +940,37 @@ function renderNodeToOutput(
           // doesn't match the scroll delta — fall back to the full path so
           // removed children don't leave stale cells and shifted siblings
           // render at their new positions.
+          // Consume pendingClears recorded on the inner content wrapper when
+          // scrollable children unmount, so removed items clear properly and
+          // don't leak in the WeakMap.
+          const contentClears = pendingClears.get(content)
+          const contentHasRemovedChild = contentClears !== undefined
+          if (contentHasRemovedChild) {
+            layoutShifted = true
+            for (const rect of contentClears) {
+              output.clear({
+                x: Math.floor(rect.x),
+                y: Math.floor(rect.y),
+                width: Math.floor(rect.width),
+                height: Math.floor(rect.height),
+              })
+            }
+            pendingClears.delete(content)
+          }
+          const anyRemovedChild = hasRemovedChild || contentHasRemovedChild
           const scrollHeight = contentYoga.getComputedHeight()
           const prevHeight = contentCached?.height ?? scrollHeight
           const heightDelta = scrollHeight - prevHeight
           const safeForFastPath =
             !hint ||
-            heightDelta === 0 ||
-            (hint.delta > 0 && heightDelta === hint.delta)
+            (!contentHasRemovedChild &&
+              (heightDelta === 0 ||
+                (hint.delta > 0 && heightDelta === hint.delta)))
           // scrollHint is set above when hint is captured. If safeForFastPath
-          // is false the full path renders a next.screen that doesn't match
-          // the DECSTBM shift — emitting DECSTBM leaves stale rows (seen as
-          // content bleeding through during scroll-up + streaming). Clear it.
-          if (!safeForFastPath) scrollHint = null
+          // is false or prevScreen is unavailable (contaminated/reset frame),
+          // the full path renders a next.screen that doesn't match the DECSTBM
+          // shift — emitting DECSTBM would leave stale rows. Clear it.
+          if (!safeForFastPath || !prevScreen) scrollHint = null
           if (hint && prevScreen && safeForFastPath) {
             const { top, bottom, delta } = hint
             const w = Math.floor(width)
@@ -983,7 +1002,7 @@ function renderNodeToOutput(
               output,
               contentX,
               contentY,
-              hasRemovedChild,
+              anyRemovedChild,
               undefined,
               // Cull to edge in child-local coords (inverse of contentY offset).
               edgeTop - contentY,
@@ -1132,7 +1151,7 @@ function renderNodeToOutput(
                 output,
                 contentX,
                 contentY,
-                hasRemovedChild,
+                anyRemovedChild,
                 undefined,
                 shiftedTop - contentY,
                 shiftedBottom - contentY,
@@ -1175,7 +1194,7 @@ function renderNodeToOutput(
               output,
               contentX,
               contentY,
-              hasRemovedChild,
+              anyRemovedChild,
               scrolled || positionChanged ? undefined : prevScreen,
               scrollTop,
               scrollTop + innerHeight,

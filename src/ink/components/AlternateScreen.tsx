@@ -4,6 +4,7 @@ import React, { type PropsWithChildren, useContext, useInsertionEffect } from 'r
 import instances from '../instances.js';
 import { RESET_SCROLL_REGION } from '../termio/csi.js';
 import { DISABLE_MOUSE_TRACKING, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN } from '../termio/dec.js';
+import { LINK_END } from '../termio/osc.js';
 import { TerminalWriteContext } from '../useTerminalNotification.js';
 import Box from './Box.js';
 import { TerminalSizeContext } from './TerminalSizeContext.js';
@@ -49,14 +50,18 @@ export function AlternateScreen(t0) {
       if (!writeRaw) {
         return;
       }
-      writeRaw(ENTER_ALT_SCREEN + "\x1B[2J\x1B[H" + (mouseTracking ? ENABLE_MOUSE_TRACKING : ""));
+      writeRaw(ENTER_ALT_SCREEN + "\x1b[0m" + LINK_END + "\x1B[2J\x1B[H" + (mouseTracking ? ENABLE_MOUSE_TRACKING : ""));
       ink?.setAltScreenActive(true, mouseTracking);
       return () => {
-        ink?.setAltScreenActive(false);
-        ink?.clearTextSelection();
+        // Exit alt screen BEFORE setAltScreenActive(false) / clearTextSelection():
+        // clearTextSelection() triggers a synchronous onRender(), which would
+        // otherwise paint a main-screen frame onto the alt buffer right before
+        // EXIT_ALT_SCREEN discards it, leaving frontFrame desynced.
         if (!ink?.shouldSuppressAltScreenExitSequence()) {
           writeRaw(RESET_SCROLL_REGION + (mouseTracking ? DISABLE_MOUSE_TRACKING : "") + EXIT_ALT_SCREEN);
         }
+        ink?.setAltScreenActive(false);
+        ink?.clearTextSelection();
       };
     };
     t3 = [writeRaw, mouseTracking];
