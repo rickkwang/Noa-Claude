@@ -459,8 +459,10 @@ export async function isToolSearchEnabled(
 
   // Re-checked per request: a provider profile's env is applied after
   // startup, so the tool pool may still carry ToolSearchTool.
-  if (isOpenAICompatibleRouteWithoutToolSearch()) {
-    logModeDecision(false, 'standard', 'openai_compatible_route')
+  // Message normalization drops tool_reference blocks on the same condition,
+  // so deferring tools here would leave them impossible to load.
+  if (!isToolSearchEnabledOptimistic()) {
+    logModeDecision(false, 'standard', 'endpoint_unsupported')
     return false
   }
 

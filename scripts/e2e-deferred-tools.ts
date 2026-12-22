@@ -128,6 +128,14 @@ try {
   assert.deepEqual(announcements(requests.at(-1).body), announcements(requests[6].body))
   passed.push('toolsearch-off-no-new-announcement')
   writeFileSync(join(artifacts, 'lifecycle-history.json'), JSON.stringify(history, null, 2))
+  // A provider profile sets the endpoint after startup, so the pool can still hold ToolSearch for a host without tool_reference.
+  delete process.env.ENABLE_TOOL_SEARCH
+  history = []
+  await turn('third-party-endpoint')
+  const inline = requests.at(-1).body.tools
+  assert.deepEqual(inline.map((tool: any) => tool.name).sort(), ['DeferredA', 'DeferredB', 'Read'], 'A third-party endpoint must get every tool up front')
+  assert.ok(inline.every((tool: any) => !tool.defer_loading))
+  passed.push('third-party-endpoint-gets-every-tool')
   process.env.ENABLE_TOOL_SEARCH = 'true'
   // These exercise direct query callers, not runAgent or its transcript writer.
   for (const scenario of [
