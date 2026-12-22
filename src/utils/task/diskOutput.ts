@@ -73,13 +73,23 @@ export function trackTaskOutputFile(path: string): void {
  * can share its directory with another process.
  */
 export function deleteCreatedTaskOutputs(): void {
-  for (const path of createdOutputFiles) rmSync(path, { force: true })
+  const dirs = new Set([getTaskOutputDir()])
+  for (const path of createdOutputFiles) {
+    dirs.add(dirname(path))
+    try {
+      rmSync(path, { force: true })
+    } catch (error) {
+      logError(error)
+    }
+  }
   createdOutputFiles.clear()
-  try {
-    rmdirSync(getTaskOutputDir())
-    rmdirSync(dirname(getTaskOutputDir()))
-  } catch {
-    // Never created, or something else is still in there.
+  for (const dir of dirs) {
+    try {
+      rmdirSync(dir)
+      rmdirSync(dirname(dir))
+    } catch {
+      // Never created, or something else is still in there.
+    }
   }
 }
 

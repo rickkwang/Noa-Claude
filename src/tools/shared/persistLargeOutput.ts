@@ -2,6 +2,7 @@ import { copyFile, stat as fsStat, truncate as fsTruncate, link } from 'fs/promi
 import type { ExecResult } from '../../utils/ShellCommand.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { formatFileSize } from '../../utils/format.js'
+import { trackTaskOutputFile } from '../../utils/task/diskOutput.js'
 import {
   ensureToolResultsDir,
   getToolResultPath,
@@ -50,6 +51,8 @@ export async function persistLargeOutput(
     if (fileStat.size > MAX_PERSISTED_SIZE) {
       await fsTruncate(result.outputFilePath, MAX_PERSISTED_SIZE)
     }
+    // Before writing, so a copy that fails partway is deleted too.
+    trackTaskOutputFile(dest)
     try {
       await link(result.outputFilePath, dest)
     } catch {

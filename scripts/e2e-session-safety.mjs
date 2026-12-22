@@ -204,6 +204,17 @@ const backgroundCase = (name, args, kept) => ({ name, tools: 'Bash',
   },
   check(ctx) { assert.equal(outputs(ctx.tmp).length > 0, kept, `output files left: ${outputs(ctx.tmp)}`); } });
 
+// Output too long to show whole is also saved where the model can read it.
+const largeOutputCase = (name, args, kept) => ({ name, tools: 'Bash',
+  steps: [{ prompt: 'Run it.', args }],
+  respond: body => resultOf(body, 'big') ? say('DONE') : [tool('big', 'Bash', { command: 'seq 1 60000', description: 'Print a lot' })],
+  check(ctx) {
+    const path = resultOf(ctx.requests.at(-1).body, 'big').match(/saved to: (\S+)/)?.[1];
+    assert.ok(path, 'the model was not told where the output is');
+    assert.equal(existsSync(path), kept, `${path} ${kept ? 'is gone' : 'was left'}`);
+    if (!kept) assert.ok(!existsSync(dirname(path)), 'an empty folder was left');
+  } });
+
 const imageSetup = ctx => { writeFileSync(join(ctx.cwd, 'good.png'), png(40)); writeFileSync(join(ctx.cwd, 'bad.png'), png(200)); };
 const answered = (body, images) => images.some((_, i) => !resultOf(body, `img_${i}`));
 const cases = [
@@ -251,11 +262,11 @@ const cases = [
       assert.match(ctx.results[0].stderr, /does not accept images/, 'the user was not told');
       assert.deepEqual(ctx.results.map(r => [r.exitCode, r.result]), Array(3).fill([0, 'LOOKED']));
     } },
-  ...[true, false].map(named => ({ name: named ? 'image-damaged' : 'image-damaged-unnamed', tools: 'Read', setup: imageSetup,
+  ...[['image-damaged', 'Could not process image', true], ['image-damaged-unnamed', 'Could not process image'], ['image-refused-alone', 'This image is not supported']].map(([name, message, named]) => ({ name, tools: 'Read', setup: imageSetup,
     steps: [{ prompt: 'Look at them.' }, { prompt: 'Plain text turn.', args: ['--continue'] }],
     respond(body, ctx) {
       const bad = imagesOf(body).find(i => i.data === png(200).toString('base64'));
-      if (bad) return rejected(named ? `${bad.path}.image.source.base64.data: Could not process image` : 'Could not process image');
+      if (bad) return rejected(named ? `${bad.path}.image.source.base64.data: ${message}` : message);
       if (!resultOf(body, 'img_0')) return readImages('good.png')(body, ctx);
       return resultOf(body, 'img_1') ? say('LOOKED') : [tool('img_1', 'Read', { file_path: join(ctx.cwd, 'bad.png') })];
     },
@@ -274,6 +285,7 @@ const cases = [
   ...[['text', 'SIGTERM', 143], ['json', 'SIGTERM', 143], ['stream-json', 'SIGTERM', 143], ['text', 'SIGINT', 0], ['json', 'SIGINT', 0]].map(c => signalCase(...c)),
   orphanCase('killed-sandboxed', true), orphanCase('killed-unsandboxed', false),
   backgroundCase('background-output-private', ['--no-session-persistence'], false), backgroundCase('background-output-kept', [], true),
+  largeOutputCase('large-output-private', ['--no-session-persistence'], false), largeOutputCase('large-output-kept', [], true),
   { name: 'nul-bytes', tools: 'Bash,Read,Grep', sources: 'user',
     settings: { hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: `printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"hook\\\\u0000text"}}'` }] }] } },
     setup(ctx) { writeFileSync(join(ctx.cwd, 'nul.txt'), 'left\0right\n'); },

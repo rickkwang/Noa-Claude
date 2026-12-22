@@ -19,6 +19,7 @@ import type { Message } from '../types/message.js'
 import { logForDebugging } from './debug.js'
 import { getErrnoCode, toError } from './errors.js'
 import { formatFileSize } from './format.js'
+import { trackTaskOutputFile } from './task/diskOutput.js'
 import { logError } from './log.js'
 import { getProjectDir } from './sessionStorage.js'
 import { jsonStringify } from './slowOperations.js'
@@ -154,6 +155,7 @@ export async function persistToolResult(
   // original messages. Use 'wx' instead of a stat-then-write race.
   try {
     await writeFile(filepath, contentStr, { encoding: 'utf-8', flag: 'wx' })
+    trackTaskOutputFile(filepath)
     logForDebugging(
       `Persisted tool result to ${filepath} (${formatFileSize(contentStr.length)})`,
     )

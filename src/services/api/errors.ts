@@ -532,6 +532,8 @@ const IMAGES_UNSUPPORTED = [
   /only (?:supports?|accepts?) text[- ]inputs?\b/i,
   /at most 0 image/i,
 ]
+// The wording above, but about one image or one place, not the whole model.
+const NOT_ABOUT_MODEL = /\bthis image\b|\banimated\b|\bexceeds?\b|\btoo (?:large|big)\b|\bcorrupt|\bin (?:tool|system) (?:results?|messages?)\b/i
 // One image whose bytes the provider could not read.
 const IMAGE_DAMAGED = [
   /could not process image/i,
@@ -559,8 +561,9 @@ function getRejectedImages(
   ).flatMap(block => getImageSourceDigest(block) ?? [])
   const all = digests(sent)
   if (!all.length) return undefined
-  if (IMAGES_UNSUPPORTED.some(pattern => pattern.test(error.message))) return { model }
-  if (!IMAGE_DAMAGED.some(pattern => pattern.test(error.message))) return undefined
+  const unsupported = IMAGES_UNSUPPORTED.some(pattern => pattern.test(error.message))
+  if (unsupported && !NOT_ABOUT_MODEL.test(error.message)) return { model }
+  if (!unsupported && !IMAGE_DAMAGED.some(pattern => pattern.test(error.message))) return undefined
   const path = /\bmessages\.(\d+)\.content\.(\d+)(?:\.tool_result)?(?:\.content\.(\d+))?/.exec(error.message)
   const block = path ? sent[Number(path[1])]?.content?.[Number(path[2])] : undefined
   const named = getImageSourceDigest(path?.[3] === undefined ? block : block?.content?.[Number(path[3])])

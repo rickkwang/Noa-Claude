@@ -18,6 +18,10 @@ chmodSync(join(dir, 'bin', 'security'), 0o755)
 Object.assign(process.env, { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir, CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PRODUCT_DIR: config, NODE_ENV: 'test' })
 
 let advertised: string | undefined
+// How the metadata lookup misbehaves, for how many more requests, and how many it got.
+let broken: '503' | 'drop' | 'html' | undefined
+let brokenFor = 0
+let lookups = 0
 let seen: Record<string, string | null> = {}
 const server = createServer(async (req, res) => {
   let body = ''
@@ -25,6 +29,14 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url!, origin)
   const json = (status: number, value: unknown) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
   if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
+    lookups++
+    if (brokenFor > 0) {
+      brokenFor--
+      if (broken === 'drop') return void req.socket.destroy()
+      if (broken === '503') return json(503, {})
+      res.writeHead(200, { 'content-type': 'text/html' })
+      return void res.end('<html></html>')
+    }
     return advertised ? json(200, { resource: advertised, authorization_servers: [origin] }) : json(404, {})
   }
   if (url.pathname.startsWith('/.well-known/oauth-authorization-server')) {
@@ -77,6 +89,44 @@ for (const [name, path, resource] of [
     for (const entry of Object.values(data.mcpOAuth) as { discoveryState?: { resource?: string } }[]) delete entry.discoveryState?.resource
     getSecureStorage().update(data)
     assert.equal(await refresh(), expected, 'refresh of an older login')
+    console.log(`PASS ${name}`)
+  } catch (error) {
+    failed = true
+    console.log(`FAIL ${name}: ${String((error as Error).message).replaceAll('\n', ' ')}`)
+  }
+}
+// Logins saved before the value was recorded, while the metadata cannot be read.
+for (const [name, how, times, expected] of [
+  ['lookup fails once with 503', '503', 1, origin],
+  ['lookup connection drops', 'drop', 2, origin],
+  ['lookup always fails', '503', Infinity, null],
+  ['lookup returns a web page', 'html', Infinity, null],
+] as const) {
+  try {
+    advertised = origin
+    brokenFor = 0
+    const server = { type: 'http', url: origin }
+    await performMCPOAuthFlow(name, server, async (link: string) => {
+      const url = new URL(link)
+      await fetch(`${url.searchParams.get('redirect_uri')}?code=fixture&state=${url.searchParams.get('state')}`)
+    }, undefined, { skipBrowserOpen: true })
+    const data = getSecureStorage().read()
+    for (const entry of Object.values(data.mcpOAuth) as { discoveryState?: { resource?: string } }[]) delete entry.discoveryState?.resource
+    getSecureStorage().update(data)
+    const refresh = async () => {
+      seen = {}
+      lookups = 0
+      assert.ok(await new ClaudeAuthProvider(name, server).refreshAuthorization(['fixture', 'refresh'].join('-')), 'refresh failed')
+      return seen.refresh_token
+    }
+    broken = how
+    brokenFor = times
+    assert.equal(await refresh(), expected)
+    assert.ok(lookups > 0, 'the metadata was never looked up')
+    if (expected) {
+      assert.equal(await refresh(), expected, 'second refresh')
+      assert.equal(lookups, 0, 'the value was not saved')
+    }
     console.log(`PASS ${name}`)
   } catch (error) {
     failed = true

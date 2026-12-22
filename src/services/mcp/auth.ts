@@ -2120,22 +2120,60 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
   /**
    * The resource indicator the login used: the server's advertised value, as
    * written (URL would add a "/" to a bare origin), or none if it has none.
+   * A lookup that fails for now throws a retryable error, except on the last
+   * attempt: login also goes on without a value it cannot read.
    */
   private async refreshResource(
     fetchFn: FetchLike,
+    lastAttempt: boolean,
   ): Promise<string | undefined> {
     const serverKey = getServerKey(this.serverName, this.serverConfig)
     const saved =
       getSecureStorage().read()?.mcpOAuth?.[serverKey]?.discoveryState
     if (saved?.resource) return saved.resource
+    // Noted here because the SDK reports a dropped connection like a 404.
+    let outage: string | undefined
+    const notingFetch: FetchLike = async (url, init) => {
+      try {
+        const response = await fetchFn(url, init)
+        outage =
+          response.status === 429 || response.status >= 500
+            ? `HTTP ${response.status}`
+            : undefined
+        return response
+      } catch (error) {
+        outage = errorMessage(error)
+        throw error
+      }
+    }
     try {
       const { resource } = await discoverOAuthProtectedResourceMetadata(
         this.serverConfig.url,
         { resourceMetadataUrl: saved?.resourceMetadataUrl },
-        fetchFn,
+        notingFetch,
       )
+      const storage = getSecureStorage()
+      const data = storage.read()
+      const entry = data?.mcpOAuth?.[serverKey]
+      if (entry) {
+        storage.update({
+          ...data,
+          mcpOAuth: {
+            ...data.mcpOAuth,
+            [serverKey]: {
+              ...entry,
+              discoveryState: { ...entry.discoveryState, resource },
+            },
+          },
+        })
+      }
       return resource
     } catch {
+      if (outage && !lastAttempt) {
+        throw new TemporarilyUnavailableError(
+          `Could not read the protected resource metadata: ${outage}`,
+        )
+      }
       return undefined
     }
   }
@@ -2213,7 +2251,10 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
             metadata,
             clientInformation: clientInfo,
             refreshToken,
-            resource: await this.refreshResource(authFetch),
+            resource: await this.refreshResource(
+              authFetch,
+              attempt === MAX_ATTEMPTS,
+            ),
             fetchFn: authFetch,
           },
         )
