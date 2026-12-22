@@ -59,6 +59,12 @@ const OSC_RESPONSE_RE = /^\x1b\](\d+);(.*?)(?:\x07|\x1b\\)$/s
 // goes through the pty, not the environment.
 // eslint-disable-next-line no-control-regex
 const XTVERSION_RE = /^\x1bP>\|(.*?)(?:\x07|\x1b\\)$/s
+// Kitty graphics reply: APC G i=<id>[,...] ; OK|<error> ST
+// eslint-disable-next-line no-control-regex
+const KITTY_GRAPHICS_RE = /^\x1b_G(?:[^;]*,)?i=(\d+)[^;]*;(.*?)\x1b\\$/s
+// Cell size in pixels: CSI 6 ; height ; width t  — answer to CSI 16 t
+// eslint-disable-next-line no-control-regex
+const CELL_SIZE_RE = /^\x1b\[6;(\d+);(\d+)t$/
 // SGR mouse event: CSI < button ; col ; row M (press) or m (release)
 // Button codes: 64=wheel-up, 65=wheel-down (0x40 | wheel-bit).
 // Button 32=left-drag (0x20 | motion-bit). Plain 0/1/2 = left/mid/right click.
@@ -101,6 +107,10 @@ export type TerminalResponse =
   /** XTVERSION: terminal name/version string (answer to CSI > 0 q).
    *  Example values: "xterm.js(5.5.0)", "ghostty 1.2.0", "iTerm2 3.6". */
   | { type: 'xtversion'; name: string }
+  /** Kitty graphics protocol reply to a query or transmission */
+  | { type: 'kittyGraphics'; id: number; ok: boolean }
+  /** Cell size in pixels (answer to CSI 16 t) */
+  | { type: 'cellSize'; width: number; height: number }
 
 /**
  * Try to recognize a sequence token as a terminal response.
@@ -144,6 +154,14 @@ function parseTerminalResponse(s: string): TerminalResponse | null {
       }
     }
 
+    if ((m = CELL_SIZE_RE.exec(s))) {
+      return {
+        type: 'cellSize',
+        height: parseInt(m[1]!, 10),
+        width: parseInt(m[2]!, 10),
+      }
+    }
+
     return null
   }
 
@@ -160,6 +178,13 @@ function parseTerminalResponse(s: string): TerminalResponse | null {
     const m = XTVERSION_RE.exec(s)
     if (m) {
       return { type: 'xtversion', name: m[1]! }
+    }
+  }
+
+  if (s.startsWith('\x1b_G')) {
+    const m = KITTY_GRAPHICS_RE.exec(s)
+    if (m) {
+      return { type: 'kittyGraphics', id: parseInt(m[1]!, 10), ok: m[2] === 'OK' }
     }
   }
 

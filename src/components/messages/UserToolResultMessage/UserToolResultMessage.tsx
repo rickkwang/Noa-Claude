@@ -6,6 +6,7 @@ import type { Tools } from '../../../Tool.js';
 import type { NormalizedUserMessage, ProgressMessage } from '../../../types/message.js';
 import { type buildMessageLookups, isToolCallInterruptedResult, REJECT_MESSAGE } from '../../../utils/messages.js';
 import { InterruptedByUser } from '../../InterruptedByUser.js';
+import { getToolResultImages, ImageThumbnails, MAX_GROUP_THUMBNAILS } from '../../ImageThumbnails.js';
 import { MessageResponse } from '../../MessageResponse.js';
 import { UserToolErrorMessage } from './UserToolErrorMessage.js';
 import { UserToolRejectMessage } from './UserToolRejectMessage.js';
@@ -37,7 +38,8 @@ export function UserToolResultMessage(t0) {
   } = t0;
   const toolUse = useGetToolFromMessages(param.tool_use_id, tools, lookups);
   if (!toolUse) {
-    return null;
+    // A resumed session can lack the tool, e.g. an MCP server that is not connected.
+    return style === 'condensed' ? null : <ImageThumbnails images={getToolResultImages(message)} enlarged={isTranscriptMode} limit={isTranscriptMode ? undefined : MAX_GROUP_THUMBNAILS} />;
   }
   if (isToolCallInterruptedResult(param, message.toolUseResult)) {
     return <MessageResponse height={1}><InterruptedByUser /></MessageResponse>;

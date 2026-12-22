@@ -16,7 +16,11 @@ export const inputSchema = lazySchema(() => z.object({}).passthrough())
 type InputSchema = ReturnType<typeof inputSchema>
 
 export const outputSchema = lazySchema(() =>
-  z.string().describe('MCP tool execution result'),
+  // Results with images or several blocks are arrays; rendering drops a result
+  // that fails this schema.
+  z
+    .union([z.string(), z.array(z.object({ type: z.string() }).passthrough())])
+    .describe('MCP tool execution result'),
 )
 type OutputSchema = ReturnType<typeof outputSchema>
 

@@ -14,6 +14,7 @@ import { UserTextMessage } from './UserTextMessage.js';
 import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js';
 import { getContentText } from 'src/utils/messages.js';
 import type { Theme } from 'src/utils/theme.js';
+import { getImageSources } from '../ImageThumbnails.js';
 import { UserImageMessage } from './UserImageMessage.js';
 import { toInkColor } from '../../utils/ink.js';
 import { jsonParse } from '../../utils/slowOperations.js';
@@ -221,7 +222,7 @@ export function AttachmentMessage({
             text,
             type: 'text'
           }} verbose={verbose} isTranscriptMode={isTranscriptMode} peerName={attachment.origin?.kind === 'peer' ? attachment.origin.name : undefined} />
-          {hasImages && attachment.imagePasteIds?.map(id => <UserImageMessage key={id} imageId={id} />)}
+          {hasImages && attachment.imagePasteIds?.map((id, index) => <UserImageMessage key={id} imageId={id} source={getImageSources(attachment.prompt)[index]} isTranscriptMode={isTranscriptMode} />)}
         </Box>;
       }
     case 'plan_file_reference':

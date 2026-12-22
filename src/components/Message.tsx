@@ -29,6 +29,7 @@ import { SystemTextMessage } from './messages/SystemTextMessage.js';
 import { UserImageMessage } from './messages/UserImageMessage.js';
 import { UserTextMessage } from './messages/UserTextMessage.js';
 import { UserToolResultMessage } from './messages/UserToolResultMessage/UserToolResultMessage.js';
+import { getImageSources } from './ImageThumbnails.js';
 import { OffscreenFreeze } from './OffscreenFreeze.js';
 import { ExpandShellOutputProvider } from './shell/ExpandShellOutputContext.js';
 export type Props = {
@@ -56,7 +57,7 @@ export type Props = {
   latestBashOutputUUID?: string | null;
 };
 function MessageImpl(t0) {
-  const $ = _c(94);
+  const $ = _c(95);
   const {
     message,
     lookups,
@@ -310,8 +311,8 @@ function MessageImpl(t0) {
       {
         const t2 = verbose || isTranscriptMode;
         let t3;
-        if ($[86] !== inProgressToolUseIDs || $[87] !== isActiveCollapsedGroup || $[88] !== lookups || $[89] !== message || $[90] !== shouldAnimate || $[91] !== t2 || $[92] !== tools) {
-          t3 = <OffscreenFreeze><CollapsedReadSearchContent message={message} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} verbose={t2} tools={tools} lookups={lookups} isActiveGroup={isActiveCollapsedGroup} /></OffscreenFreeze>;
+        if ($[86] !== inProgressToolUseIDs || $[87] !== isActiveCollapsedGroup || $[88] !== lookups || $[89] !== message || $[90] !== shouldAnimate || $[91] !== t2 || $[92] !== tools || $[94] !== isTranscriptMode) {
+          t3 = <OffscreenFreeze><CollapsedReadSearchContent message={message} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} verbose={t2} tools={tools} lookups={lookups} isActiveGroup={isActiveCollapsedGroup} isTranscriptMode={isTranscriptMode} /></OffscreenFreeze>;
           $[86] = inProgressToolUseIDs;
           $[87] = isActiveCollapsedGroup;
           $[88] = lookups;
@@ -319,6 +320,7 @@ function MessageImpl(t0) {
           $[90] = shouldAnimate;
           $[91] = t2;
           $[92] = tools;
+          $[94] = isTranscriptMode;
           $[93] = t3;
         } else {
           t3 = $[93];
@@ -370,10 +372,12 @@ function UserMessage(t0) {
       {
         const t1 = addMargin && !isUserContinuation;
         let t2;
-        if ($[7] !== imageIndex || $[8] !== t1) {
-          t2 = <UserImageMessage imageId={imageIndex} addMargin={t1} />;
+        if ($[7] !== imageIndex || $[8] !== t1 || $[1] !== isTranscriptMode || $[4] !== param) {
+          t2 = <UserImageMessage imageId={imageIndex} addMargin={t1} source={getImageSources([param])[0]} isTranscriptMode={isTranscriptMode} />;
           $[7] = imageIndex;
           $[8] = t1;
+          $[1] = isTranscriptMode;
+          $[4] = param;
           $[9] = t2;
         } else {
           t2 = $[9];

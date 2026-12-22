@@ -15,6 +15,8 @@ const DISABLE_MOUSE_ENV = 'NOA_CLAUDE_DISABLE_MOUSE'
 const LEGACY_DISABLE_MOUSE_ENV = 'CLAUDE_CODE_DISABLE_MOUSE'
 const DISABLE_MOUSE_CLICKS_ENV = 'NOA_CLAUDE_DISABLE_MOUSE_CLICKS'
 const LEGACY_DISABLE_MOUSE_CLICKS_ENV = 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS'
+const IMAGE_THUMBNAILS_ENV = 'NOA_CLAUDE_IMAGE_THUMBNAILS'
+const LEGACY_IMAGE_THUMBNAILS_ENV = 'CLAUDE_CODE_IMAGE_THUMBNAILS'
 
 function getEnvValueWithLegacyFallback(primaryName: string, legacyName: string): string | undefined {
   const primaryValue = process.env[primaryName]
@@ -241,4 +243,12 @@ export async function maybeGetTmuxMouseHint(): Promise<string | null> {
   )
   if (code !== 0 || stdout.trim() === 'on') return null
   return "tmux detected · scroll with PgUp/PgDn · or add 'set -g mouse on' to ~/.tmux.conf for wheel scroll"
+}
+
+/** Fullscreen transcript image thumbnails. NOA_CLAUDE_IMAGE_THUMBNAILS=0 turns them off. */
+export function areImageThumbnailsEnabled(): boolean {
+  return (
+    isFullscreenEnvEnabled() &&
+    !isEnvDefinedFalsy(getEnvValueWithLegacyFallback(IMAGE_THUMBNAILS_ENV, LEGACY_IMAGE_THUMBNAILS_ENV))
+  )
 }

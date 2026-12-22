@@ -24,6 +24,7 @@
 import type { TerminalResponse } from './parse-keypress.js'
 import { csi } from './termio/csi.js'
 import { osc } from './termio/osc.js'
+import { GRAPHICS_QUERY, GRAPHICS_QUERY_ID } from './terminal-images.js'
 
 /** A terminal query: an outbound request sequence paired with a matcher
  *  that recognizes the expected inbound response. Built by `decrqm()`,
@@ -41,6 +42,8 @@ type Da2Response = Extract<TerminalResponse, { type: 'da2' }>
 type KittyResponse = Extract<TerminalResponse, { type: 'kittyKeyboard' }>
 type CursorPosResponse = Extract<TerminalResponse, { type: 'cursorPosition' }>
 type OscResponse = Extract<TerminalResponse, { type: 'osc' }>
+type KittyGraphicsResponse = Extract<TerminalResponse, { type: 'kittyGraphics' }>
+type CellSizeResponse = Extract<TerminalResponse, { type: 'cellSize' }>
 type XtversionResponse = Extract<TerminalResponse, { type: 'xtversion' }>
 
 // -- Query builders --
@@ -110,6 +113,23 @@ export function xtversion(): TerminalQuery<XtversionResponse> {
   return {
     request: csi('>0q'),
     match: (r): r is XtversionResponse => r.type === 'xtversion',
+  }
+}
+
+/** Kitty graphics protocol support query: a 1x1 image that is never stored. */
+export function kittyGraphics(): TerminalQuery<KittyGraphicsResponse> {
+  return {
+    request: GRAPHICS_QUERY,
+    match: (r): r is KittyGraphicsResponse =>
+      r.type === 'kittyGraphics' && r.id === GRAPHICS_QUERY_ID,
+  }
+}
+
+/** Cell size in pixels (CSI 16 t). */
+export function cellSize(): TerminalQuery<CellSizeResponse> {
+  return {
+    request: csi('16t'),
+    match: (r): r is CellSizeResponse => r.type === 'cellSize',
   }
 }
 

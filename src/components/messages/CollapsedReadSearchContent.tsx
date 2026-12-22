@@ -16,6 +16,7 @@ import type { buildMessageLookups } from '../../utils/messages.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { CtrlOToExpand } from '../CtrlOToExpand.js';
 import { useSelectedMessageBg } from '../messageActions.js';
+import { getToolResultImages, ImageThumbnails, MAX_GROUP_THUMBNAILS } from '../ImageThumbnails.js';
 import { PrBadge } from '../PrBadge.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 import { AssistantToolUseMessage } from './AssistantToolUseMessage.js';
@@ -38,6 +39,7 @@ type Props = {
   lookups: ReturnType<typeof buildMessageLookups>;
   /** True if this is the currently active collapsed group (last one, still loading) */
   isActiveGroup?: boolean;
+  isTranscriptMode?: boolean;
 };
 
 /** Render a single tool use in verbose mode with the same header and result renderers as ungrouped calls */
@@ -46,13 +48,15 @@ function VerboseToolUse({
   tools,
   lookups,
   inProgressToolUseIDs,
-  shouldAnimate
+  shouldAnimate,
+  isTranscriptMode
 }: {
   content: { id: string; name: string; input: unknown };
   tools: Tools;
   lookups: ReturnType<typeof buildMessageLookups>;
   inProgressToolUseIDs: Set<string>;
   shouldAnimate: boolean;
+  isTranscriptMode?: boolean;
 }): React.ReactNode {
   const bg = useSelectedMessageBg();
   const { columns } = useTerminalSize();
@@ -63,7 +67,7 @@ function VerboseToolUse({
   const resultParam = resultMsg?.type === 'user' ? resultMsg.message.content.find(block => block.type === 'tool_result') : undefined;
   return <Box flexDirection="column" marginTop={1} backgroundColor={bg}>
       <AssistantToolUseMessage param={content as never} addMargin={false} tools={callTools} commands={[]} verbose={true} inProgressToolUseIDs={inProgressToolUseIDs} progressMessagesForMessage={progressMessages} shouldAnimate={shouldAnimate} shouldShowDot={true} lookups={lookups} />
-      {resultMsg?.type === 'user' && resultParam && <UserToolResultMessage param={resultParam} message={resultMsg} lookups={lookups} progressMessagesForMessage={progressMessages} tools={callTools} verbose={true} width={columns - 5} />}
+      {resultMsg?.type === 'user' && resultParam && <UserToolResultMessage param={resultParam} message={resultMsg} lookups={lookups} progressMessagesForMessage={progressMessages} tools={callTools} verbose={true} width={columns - 5} isTranscriptMode={isTranscriptMode} />}
     </Box>;
 }
 export function CollapsedReadSearchContent({
@@ -73,7 +77,8 @@ export function CollapsedReadSearchContent({
   verbose,
   tools,
   lookups,
-  isActiveGroup
+  isActiveGroup,
+  isTranscriptMode
 }: Props): React.ReactNode {
   const bg = useSelectedMessageBg();
   const {
@@ -161,7 +166,7 @@ export function CollapsedReadSearchContent({
         {toolUses.map(msg_0 => {
         const content = msg_0.message.content[0];
         if (content?.type !== 'tool_use') return null;
-        return <VerboseToolUse key={content.id} content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} />;
+        return <VerboseToolUse key={content.id} content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} isTranscriptMode={isTranscriptMode} />;
       })}
         {message.hookInfos && message.hookInfos.length > 0 && <>
             <Text dimColor>
@@ -399,5 +404,6 @@ export function CollapsedReadSearchContent({
           {message.hookCount === 1 ? 'hook' : 'hooks'} (
           {formatSecondsShort(message.hookTotalMs)})
         </Text>}
+      <ImageThumbnails images={toolUseIds.flatMap(id => getToolResultImages(lookups.toolResultByToolUseID.get(id)))} limit={MAX_GROUP_THUMBNAILS} />
     </Box>;
 }

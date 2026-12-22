@@ -16,7 +16,8 @@ import reconciler from '../reconciler.js';
 import { finishSelection, hasSelection, type SelectionState } from '../selection.js';
 import { isXtermJs, reconcileSyncOutputSupported, SYNC_OUTPUT_SUPPORTED, setXtversionName, supportsExtendedKeys } from '../terminal.js';
 import { getTerminalFocused, setTerminalFocused } from '../terminal-focus-state.js';
-import { TerminalQuerier, decrqm, xtversion } from '../terminal-querier.js';
+import { TerminalQuerier, cellSize, decrqm, kittyGraphics, xtversion } from '../terminal-querier.js';
+import { drawsImagePlaceholders, setTerminalImageSupport } from '../terminal-images.js';
 import { DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS, ENABLE_KITTY_KEYBOARD, ENABLE_MODIFY_OTHER_KEYS, FOCUS_IN, FOCUS_OUT } from '../termio/csi.js';
 import { DBP, DFE, DISABLE_MOUSE_TRACKING, EBP, EFE, HIDE_CURSOR, SHOW_CURSOR } from '../termio/dec.js';
 import AppContext from './AppContext.js';
@@ -215,7 +216,22 @@ export default class App extends PureComponent<Props, State> {
       this.props.stdout.write(HIDE_CURSOR);
     }
   }
+  imageTerminalName = '';
+  // Also runs on resize: a font zoom changes the cell size.
+  probeTerminalImages = (): void => {
+    void Promise.all([this.querier.send(kittyGraphics()), this.querier.send(cellSize()), this.querier.flush()]).then(([graphics, cell]) => {
+      if (!graphics?.ok || !cell?.width || !cell.height) {
+        logForDebugging('Terminal images: no graphics or cell size reply');
+        return;
+      }
+      setTerminalImageSupport({
+        cellWidth: cell.width,
+        cellHeight: cell.height
+      }, this.imageTerminalName);
+    });
+  };
   override componentWillUnmount() {
+    this.props.stdout.off('resize', this.probeTerminalImages);
     if (this.props.stdout.isTTY) {
       this.props.stdout.write(SHOW_CURSOR);
     }
@@ -289,6 +305,12 @@ export default class App extends PureComponent<Props, State> {
             if (r) {
               setXtversionName(r.name);
               logForDebugging(`XTVERSION: terminal identified as "${r.name}"`);
+              if (drawsImagePlaceholders(r.name)) {
+                this.imageTerminalName = r.name;
+                this.props.stdout.off('resize', this.probeTerminalImages);
+                this.props.stdout.on('resize', this.probeTerminalImages);
+                this.probeTerminalImages();
+              }
             } else {
               logForDebugging('XTVERSION: no reply (terminal ignored query)');
             }

@@ -7,6 +7,8 @@ import { logForDebugging } from '../../utils/debug.js'
 import { execFileNoThrowWithCwd } from '../../utils/execFileNoThrow.js'
 
 export type SharpInstance = {
+  /** Turn the pixels upright by the EXIF orientation. Applies before resize. */
+  autoOrient(): SharpInstance
   metadata(): Promise<{ width: number; height: number; format: string }>
   resize(
     width: number,
@@ -119,13 +121,74 @@ async function readSipsMetadata(inPath: string): Promise<SipsMetadata> {
   return { width, height, format }
 }
 
+/** EXIF orientation (1-8) of a JPEG; 1 when absent, unreadable or another format. */
+export function readExifOrientation(buffer: Buffer): number {
+  if (buffer.length < 4 || buffer.readUInt16BE(0) !== 0xffd8) return 1
+  let offset = 2
+  while (offset + 4 <= buffer.length && buffer[offset] === 0xff) {
+    const marker = buffer[offset + 1]
+    const length = buffer.readUInt16BE(offset + 2)
+    // SOS: pixel data follows, so there is no more metadata.
+    if (marker === 0xda || length < 2) return 1
+    if (
+      marker === 0xe1 &&
+      buffer.toString('latin1', offset + 4, offset + 10) === 'Exif\0\0'
+    ) {
+      return readTiffOrientation(buffer.subarray(offset + 10, offset + 2 + length))
+    }
+    offset += 2 + length
+  }
+  return 1
+}
+
+function readTiffOrientation(tiff: Buffer): number {
+  const littleEndian = tiff.toString('latin1', 0, 2) === 'II'
+  const u16 = (at: number) =>
+    at + 2 > tiff.length ? 0 : littleEndian ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at)
+  if (tiff.length < 8) return 1
+  const ifd = littleEndian ? tiff.readUInt32LE(4) : tiff.readUInt32BE(4)
+  for (let i = 0; i < u16(ifd); i++) {
+    const entry = ifd + 2 + i * 12
+    if (u16(entry) !== 0x0112) continue
+    const orientation = u16(entry + 8)
+    return orientation >= 1 && orientation <= 8 ? orientation : 1
+  }
+  return 1
+}
+
+// sips ignores the orientation tag. Each step is its own run, in this order.
+const SIPS_ORIENT_STEPS: Record<number, string[][]> = {
+  2: [['-f', 'horizontal']],
+  3: [['-r', '180']],
+  4: [['-f', 'vertical']],
+  5: [['-f', 'horizontal'], ['-r', '270']],
+  6: [['-r', '90']],
+  7: [['-f', 'horizontal'], ['-r', '90']],
+  8: [['-r', '270']],
+}
+
+async function orientWithSips(input: Buffer, dir: string, inPath: string): Promise<string> {
+  let path = inPath
+  for (const [i, step] of (SIPS_ORIENT_STEPS[readExifOrientation(input)] ?? []).entries()) {
+    const outPath = join(dir, `oriented-${i}.png`)
+    await runSips([...step, '-s', 'format', 'png', path, '--out', outPath])
+    path = outPath
+  }
+  return path
+}
+
 export function createSipsProcessor(): SharpFunction {
   return (input: Buffer) => {
     let resizeTo: { width: number; height: number; withoutEnlargement?: boolean } | null =
       null
     let output: { format: string; quality?: number } | null = null
+    let orient = false
 
     const instance: SharpInstance = {
+      autoOrient() {
+        orient = true
+        return instance
+      },
       metadata: () => withSipsInput(input, (_dir, inPath) => readSipsMetadata(inPath)),
       resize(width, height, options) {
         resizeTo = { width, height, withoutEnlargement: options?.withoutEnlargement }
@@ -144,7 +207,8 @@ export function createSipsProcessor(): SharpFunction {
         return instance
       },
       toBuffer: () =>
-        withSipsInput(input, async (dir, inPath) => {
+        withSipsInput(input, async (dir, sourcePath) => {
+          const inPath = orient ? await orientWithSips(input, dir, sourcePath) : sourcePath
           const meta = await readSipsMetadata(inPath)
           const args: string[] = []
           if (resizeTo) {

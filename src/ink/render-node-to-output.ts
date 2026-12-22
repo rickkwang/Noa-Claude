@@ -42,6 +42,25 @@ export function didLayoutShift(): boolean {
   return layoutShifted
 }
 
+// Rows kept clear around a revealed element. The bottom leaves room for the
+// sticky header that appears above the box and the pill over its last row.
+const REVEAL_MARGIN_TOP = 1
+const REVEAL_MARGIN_BOTTOM = 2
+
+/** Row of `el` inside `ancestor`, or undefined when it is not a descendant. */
+function offsetWithin(el: DOMElement, ancestor: DOMElement): number | undefined {
+  let top = 0
+  for (
+    let node: DOMElement | undefined = el;
+    node !== ancestor;
+    node = node.parentNode
+  ) {
+    if (!node) return undefined
+    top += node.yogaNode?.getComputedTop() ?? 0
+  }
+  return top
+}
+
 // DECSTBM scroll optimization hint. When a ScrollBox's scrollTop changes
 // between frames (and nothing else moved), log-update.ts can emit a
 // hardware scroll (DECSTBM + SU/SD) instead of rewriting the whole
@@ -752,6 +771,28 @@ function renderNodeToOutput(
           }
           node.scrollAnchor = undefined
         }
+        const reveal = node.scrollReveal
+        node.scrollReveal = undefined
+        const revealTop =
+          reveal && content ? offsetWithin(reveal, content) : undefined
+        if (revealTop !== undefined) {
+          const revealBottom =
+            revealTop + (reveal!.yogaNode?.getComputedHeight() ?? 0)
+          const current = node.scrollTop ?? 0
+          const target = Math.max(
+            0,
+            Math.min(
+              Math.max(current, revealBottom + REVEAL_MARGIN_BOTTOM - innerHeight),
+              revealTop - REVEAL_MARGIN_TOP,
+            ),
+          )
+          node.scrollTop = target
+          node.pendingScrollDelta = undefined
+          node.scrollHeightHwm = undefined
+          // Reaching the bottom resumes following it, as any scroll does.
+          node.stickyScroll =
+            target >= maxScroll && Boolean(node.attributes['stickyScroll'])
+        }
         // At-bottom follow. Positional: if scrollTop was at (or past) the
         // previous max, pin to the new max. Scroll away → stop following;
         // scroll back (or scrollToBottom/sticky attr) → resume. The sticky
@@ -768,7 +809,9 @@ function renderNodeToOutput(
         // Non-sticky boxes measure "previous" against the tallest content
         // since the last user scroll, so a frame where content briefly
         // shrinks neither clamps scrollTop down nor reads as being at bottom.
-        const prevHeight = sticky
+        const prevHeight = revealTop !== undefined
+          ? scrollHeight
+          : sticky
           ? prevScrollHeight
           : Math.max(node.scrollHeightHwm ?? 0, prevScrollHeight)
         node.scrollHeightHwm = sticky

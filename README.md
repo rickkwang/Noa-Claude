@@ -264,6 +264,7 @@ All builds require [Bun](https://bun.sh).
 - `NOA_CLAUDE_NO_FLICKER=1` — Enable fullscreen anti-flicker layout
 - `NOA_CLAUDE_DISABLE_MOUSE=1` — Fullscreen layout with mouse tracking off
 - `NOA_CLAUDE_DISABLE_MOUSE_CLICKS=1` — Mouse tracking on, clicks ignored
+- `NOA_CLAUDE_IMAGE_THUMBNAILS=0` — No image thumbnails in the fullscreen transcript (Ghostty and kitty 0.28+, outside tmux; click one to enlarge it)
 - `CLAUDE_CODE_HIDE_CWD=1` — Hide cwd from status bar
 - `DISABLE_UPDATES=1` — Disable automatic update checks
 - `NOA_CLAUDE_STREAMING_TOOL_EXECUTION=0` — Wait for the full model response before running tools (by default tools start while the response is still streaming)

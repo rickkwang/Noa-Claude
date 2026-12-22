@@ -38,6 +38,7 @@ import createRenderer, { type Renderer } from './renderer.js';
 import { CellWidth, CharPool, cellAt, createScreen, HyperlinkPool, isEmptyCellAt, migrateScreenPools, StylePool } from './screen.js';
 import { applySearchHighlight } from './searchHighlight.js';
 import { applySelectionOverlay, captureScrolledRows, clearSelection, createSelectionState, extendSelection, type FocusMove, findPlainTextUrlAt, getSelectedText, hasSelection, moveFocus, type SelectionState, selectLineAt, selectWordAt, shiftAnchor, shiftSelection, startSelection, updateSelection } from './selection.js';
+import { resendTerminalImages, setTerminalImageHost, takeTerminalImageCommands, terminalImageFrameSuffix } from './terminal-images.js';
 import { SYNC_OUTPUT_SUPPORTED, supportsExtendedKeys, type Terminal, writeDiffToTerminal } from './terminal.js';
 import { CURSOR_HOME, cursorMove, cursorPosition, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS, ENABLE_KITTY_KEYBOARD, ENABLE_MODIFY_OTHER_KEYS, ERASE_SCREEN, RESET_SCROLL_REGION } from './termio/csi.js';
 import { DBP, DFE, DISABLE_MOUSE_TRACKING, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN, SHOW_CURSOR } from './termio/dec.js';
@@ -670,7 +671,15 @@ export default class Ink {
     const optimizeMs = performance.now() - tOptimize;
     const hasDiff = optimized.length > 0;
     let didEraseBeforePaint = false;
-    if (this.altScreenActive && hasDiff) {
+    // A changed image needs a write even when no cell changed.
+    const imageCommands = this.altScreenActive ? takeTerminalImageCommands() : '';
+    if (this.altScreenActive && (hasDiff || imageCommands)) {
+      if (imageCommands) {
+        optimized.unshift({
+          type: 'stdout',
+          content: imageCommands
+        });
+      }
       // Prepend CSI H to anchor the physical cursor to (0,0) so
       // log-update's relative moves compute from a known spot (self-healing
       // against out-of-band cursor drift, see the ALT_SCREEN_ANCHOR_CURSOR
@@ -699,6 +708,13 @@ export default class Ink {
         } : ERASE_THEN_HOME_PATCH);
       } else {
         optimized.unshift(CURSOR_HOME_PATCH);
+      }
+      const imageSuffix = terminalImageFrameSuffix();
+      if (imageSuffix) {
+        optimized.push({
+          type: 'stdout',
+          content: imageSuffix
+        });
       }
       optimized.push(this.altScreenParkPatch);
     }
@@ -740,7 +756,7 @@ export default class Ink {
       // A frame that only needs to reveal the cursor (target unchanged, no
       // diff) still has to run — otherwise the show never lands.
       const visibilityStale = nativeCursor && target !== null && !this.nativeCursorShown;
-      if (hasDiff || targetMoved || visibilityStale || target === null && parked !== null) {
+      if (hasDiff || imageCommands || targetMoved || visibilityStale || target === null && parked !== null) {
         // Main-screen preamble: log-update's relative moves assume the
         // physical cursor is at prevFrame.cursor. If last frame parked it
         // elsewhere, move back before the diff runs. Alt-screen's CSI H
@@ -961,6 +977,7 @@ export default class Ink {
     if (this.altScreenActive === active) return;
     this.altScreenActive = active;
     this.altScreenMouseTracking = active && mouseTracking;
+    setTerminalImageHost(active ? this.scheduleRender : null);
     if (active) {
       this.resetFramesForAltScreen();
     } else {
@@ -1105,6 +1122,7 @@ export default class Ink {
    * matches the physical cursor after ENTER_ALT_SCREEN + CSI H (home).
    */
   private resetFramesForAltScreen(): void {
+    resendTerminalImages();
     const rows = this.terminalRows;
     const cols = this.terminalColumns;
     const blank = (): Frame => ({

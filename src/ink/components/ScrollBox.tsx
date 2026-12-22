@@ -74,6 +74,21 @@ export type ScrollBoxProps = Except<Styles, 'textWrap' | 'overflow' | 'overflowX
 };
 
 /**
+ * Scroll the nearest ScrollBox around `el` just enough to show all of it, or
+ * its top when it is taller than the viewport. An element that already fits
+ * stays put, even if its growth would otherwise make a box that follows its
+ * bottom move. Call it from a layout effect, after the change that moved `el`.
+ */
+export function scrollIntoView(el: DOMElement): void {
+  let box = el.parentNode;
+  while (box && box.style.overflowY !== 'scroll') box = box.parentNode;
+  if (!box) return;
+  box.scrollReveal = el;
+  markDirty(box);
+  scheduleRenderFrom(box);
+}
+
+/**
  * A Box with `overflow: scroll` and an imperative scroll API.
  *
  * Children are laid out at their full Yoga-computed height inside a

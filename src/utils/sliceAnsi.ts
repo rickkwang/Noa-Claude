@@ -7,6 +7,7 @@ import {
   undoAnsiCodes,
 } from '@alcalzone/ansi-tokenize'
 import { stringWidth } from '../ink/stringWidth.js'
+import { PLACEHOLDER } from '../ink/terminal-images.js'
 
 // A code is an "end code" if its code equals its endCode (e.g., hyperlink close)
 function isEndCode(code: AnsiCode): boolean {
@@ -36,6 +37,9 @@ export default function sliceAnsi(
   let position = 0
   let result = ''
   let include = false
+  // Diacritics still belonging to the last image cell. Alone, some measure as
+  // spacing.
+  let imageMarks = 0
 
   for (const token of tokens) {
     // Advance by display width, not code units. Combining marks (Devanagari
@@ -43,8 +47,17 @@ export default function sliceAnsi(
     // advanced position past `end` early and truncated the slice. Callers
     // pass start/end in display cells (via stringWidth), so position must
     // track the same units.
-    const width =
+    let width =
       token.type === 'ansi' ? 0 : token.fullWidth ? 2 : stringWidth(token.value)
+    if (token.type !== 'ansi') {
+      if (token.value.startsWith(PLACEHOLDER)) {
+        width = 1
+        imageMarks = 3 - [...token.value].length
+      } else if (imageMarks > 0) {
+        width = 0
+        imageMarks--
+      }
+    }
 
     // Break AFTER trailing zero-width marks — a combining mark attaches to
     // the preceding base char, so "भा" (भ + ा, 1 display cell) sliced at

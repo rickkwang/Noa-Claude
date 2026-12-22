@@ -3,6 +3,7 @@ import emojiRegex from 'emoji-regex'
 import { eastAsianWidth } from 'get-east-asian-width'
 import stripAnsi from 'strip-ansi'
 import { getGraphemeSegmenter } from '../utils/intl.js'
+import { PLACEHOLDER } from './terminal-images.js'
 
 const EMOJI_REGEX = emojiRegex()
 
@@ -218,6 +219,16 @@ const bunStringWidth =
 
 const BUN_STRING_WIDTH_OPTS = { ambiguousIsNarrow: true } as const
 
-export const stringWidth: (str: string) => number = bunStringWidth
+const baseStringWidth: (str: string) => number = bunStringWidth
   ? str => bunStringWidth(str, BUN_STRING_WIDTH_OPTS)
   : stringWidthJavaScript
+
+// An image placeholder and its two diacritics fill exactly one cell, but width
+// tables count some of those diacritics as spacing.
+const IMAGE_CELL_RE = new RegExp(`${PLACEHOLDER}..`, 'gu')
+
+export function stringWidth(str: string): number {
+  return baseStringWidth(
+    str.includes(PLACEHOLDER) ? str.replace(IMAGE_CELL_RE, 'x') : str,
+  )
+}
