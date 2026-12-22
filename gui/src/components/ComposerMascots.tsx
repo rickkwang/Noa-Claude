@@ -197,6 +197,12 @@ function SpeechBubble({ children, style, leaving, waiting, onDismiss, onPointer 
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+  // On the new-task page the stats line and heading above the composer make room for the bubble.
+  useLayoutEffect(() => {
+    if (leaving || !ref.current?.closest(".noa-new-task-column")) return
+    document.body.dataset.mascotBubble = waiting ? "waiting" : "speaking"
+    return () => { delete document.body.dataset.mascotBubble }
+  }, [leaving, waiting])
   return (
     <div
       ref={ref}

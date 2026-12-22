@@ -188,17 +188,19 @@
   padding-inline: 0;
   position: relative;
   z-index: 30;
-  & > :has(> .noa-agent-composer), & .noa-agent-composer { padding-inline: 0; }
+  & > .noa-composer-column, & .noa-agent-composer { padding-inline: 0; }
 }
 /* What the mascot says borrows the stats line's place for as long as it is up. A bubble that waits to be opened would
    keep the line away, so it gets room of its own instead. */
 .noa-new-task-column .noa-mascot-bubble { max-width: 22rem; }
 .noa-new-task-stats .noa-stats-toggle { transition: opacity 180ms ease, background-color 150ms ease, color 150ms ease; }
-body:has(.noa-new-task-column:not([data-covered]) .noa-mascot-bubble:not([data-leaving], [data-waiting])) .noa-new-task-stats .noa-stats-toggle {
+/* The bubble reports itself on the body. A `body:has(…)` here makes every DOM change, so every typed character, able to
+   restyle the whole page. */
+body[data-mascot-bubble="speaking"] .noa-new-task-stats .noa-stats-toggle[aria-expanded="false"] {
   opacity: 0;
   pointer-events: none;
 }
-body:has(.noa-new-task-column:not([data-covered]) .noa-mascot-bubble[data-waiting]) .noa-new-task-head { padding-bottom: 4rem; }
+body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { padding-bottom: 4rem; }
 @media (min-width: 48rem) { .noa-conversation-column.noa-new-task-column { --noa-new-task-gutter: calc(3.5rem + 8px); } }
 /* With room under the card, the footer's menus open downwards and leave the draft visible. */
 .noa-new-task-column :is(.noa-floating-panel, .noa-approval-menu) {
@@ -208,7 +210,8 @@ body:has(.noa-new-task-column:not([data-covered]) .noa-mascot-bubble[data-waitin
   overflow-y: auto;
   transform-origin: top;
 }
-:root[data-appearance-preset] .noa-agent-composer[data-new-task]:has([data-coding-footer]) {
+/* No `:has` on an ancestor of the textarea: React rewrites its text node on every key, which would re-match the rule. */
+:root[data-appearance-preset] .noa-agent-composer[data-new-task][data-new-task="coding"] {
   /* A new Coding task opens with a two-line card: the draft on top, the actions on their own row below. */
   & textarea.noa-composer-editor-text { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
   & :is(.noa-composer-add, .noa-primary-action) { top: auto; bottom: 8px; translate: none; }
@@ -5026,7 +5029,9 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 /* Controls the general rules miss, drawn like their neighbours. */
 [data-appearance-preset="system7"] {
   & :is(.noa-overview-dock, .noa-overview-layer) button[class~="bg-[var(--fill-hover)]"] { border-radius: 6px !important; background: #fff; box-shadow: inset 0 0 0 1px #000; &:active { background: #000; color: #fff; } }
-  & button:has(:is(.noa-agent-model-name, .noa-agent-mode-label)):is(:active, [aria-expanded="true"]) { background: #000 !important; color: #fff; & * { color: inherit; } }
+  /* Matched by attribute: together with a `body:has(…)` rule, `button:has(…)` made every typed character restyle the
+     whole page. */
+  & button:is([data-model-picker], [data-footer-control="mode"]):is(:active, [aria-expanded="true"]) { background: #000 !important; color: #fff; & * { color: inherit; } }
   & .noa-search-tabs button[aria-selected="true"] { background-color: #000; color: #fff; box-shadow: none; }
   & [role="radiogroup"][aria-label="Bubble color"] > button { border-radius: 6px; &[aria-checked="true"] { background: #000; color: #fff; } }
   & [data-settings-surface] section:has(> div:empty) { display: none; }

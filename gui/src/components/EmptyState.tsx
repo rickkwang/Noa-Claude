@@ -174,7 +174,7 @@ export function EmptyState({
     )
   }
   return (
-    <div className="noa-new-task-head flex min-h-0 flex-col items-center justify-end px-6 text-center font-ui">
+    <div data-stats-open={statsOpen || undefined} className="noa-new-task-head flex min-h-0 flex-col items-center justify-end px-6 text-center font-ui">
       <h1 className="noa-serif m-0 shrink-0 text-balance">
         {codingHeading(sessionKey, userName)}
       </h1>

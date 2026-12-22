@@ -631,7 +631,8 @@ export const Composer = memo(function Composer({
     return () => window.removeEventListener("keydown", onEscape, true)
   }, [menuOpen])
 
-  // Grow the textarea with its content, up to the CSS max-height. Re-measure when the pane resizes too.
+  // `field-sizing: content` grows the textarea up to the CSS max-height; this only notes when a draft passes one line.
+  // Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
   const editorTypography = "text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] noa-composer-editor-text"
   const syncHeightRef = useRef<() => void>(() => {})
@@ -639,21 +640,20 @@ export const Composer = memo(function Composer({
     const el = textareaRef.current
     if (!el) return
     if (!text) {
-      if (el.style.height !== "") el.style.height = ""
       setMultiline((prev) => (prev ? false : prev))
       return
     }
-    const scrollTop = el.scrollTop
-    el.style.height = "auto"
     const h = el.scrollHeight
-    el.style.height = `${h}px`
-    if (scrollTop) el.scrollTop = scrollTop
     const lineHeight = parseFloat(getComputedStyle(el).lineHeight) || 20
     const nextMultiline = h > lineHeight * 1.6 + 20
     setMultiline((prev) => (prev === nextMultiline ? prev : nextMultiline))
   }
   useEffect(() => {
     syncHeightRef.current()
+    // The browser scrolls only until the caret's line shows, which can leave it beside the actions over the bottom padding.
+    // Only for new text: a resize must not move a draft the user scrolled back through.
+    const el = textareaRef.current
+    if (el && text && el.selectionEnd === text.length && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight
   }, [text])
   useEffect(() => {
     const el = textareaRef.current
@@ -668,7 +668,7 @@ export const Composer = memo(function Composer({
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; syncHeightRef.current() })
     })
     observer.observe(el)
-    // The textarea itself has a fixed measured height, so a font change need not resize it.
+    // A font change need not change the width of the textarea.
     observer.observe(metrics)
     return () => { cancelAnimationFrame(raf); observer.disconnect() }
   }, [])
@@ -973,7 +973,7 @@ export const Composer = memo(function Composer({
   }, [newTask, personalMode])
 
   return (
-    <div ref={composerRef} data-new-task={newTask || undefined} className="noa-agent-composer relative">
+    <div ref={composerRef} data-new-task={newTask ? (personalMode ? "personal" : "coding") : undefined} className="noa-agent-composer relative">
       {!newTask && rateLimit && onDismissRateLimit && (
         <div className="mb-2">
           <RateLimitNotice info={rateLimit} onDismiss={onDismissRateLimit} />
@@ -1210,7 +1210,7 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade field-sizing-content w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
             />
             <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
             {!systemCaret && <ComposerCaret textareaRef={textareaRef} metricsRef={textareaMetricsRef} value={text} disabled={!!readOnly && disabled} />}
@@ -1874,6 +1874,7 @@ function Picker({
         ref={trigger}
         type="button"
         data-footer-control={footerControl}
+        data-model-picker={modelPicker || undefined}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-expanded={open}

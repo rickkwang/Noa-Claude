@@ -13,6 +13,11 @@ const TRAIL_MAX = 96
 // Solid while the caret moves, blinking again after this pause.
 const BLINK_DELAY = 500
 
+// This runs on every key, so unchanged values are not written again.
+function setData(element: HTMLElement, name: "visible" | "blink", value: "true" | "false") {
+  if (element.dataset[name] !== value) element.dataset[name] = value
+}
+
 /**
  * A caret drawn over the textarea that slides to each new position. The native caret is
  * hidden by the caller (caret-color: transparent); this measures the caret position in an
@@ -46,8 +51,8 @@ export function ComposerCaret({ textareaRef, metricsRef, value, disabled }: { te
     const host = caret?.offsetParent
     if (!textarea || !caret || !host) return
     const hide = () => {
-      caret.dataset.visible = "false"
-      caret.dataset.blink = "false"
+      setData(caret, "visible", "false")
+      setData(caret, "blink", "false")
       window.clearTimeout(s.blink)
       s.last = undefined
       s.measureKey = undefined
@@ -80,13 +85,14 @@ export function ComposerCaret({ textareaRef, metricsRef, value, disabled }: { te
     const last = s.last
     if (last && Math.abs(last.x - x) < 0.5 && Math.abs(last.y - y) < 0.5) return
     s.last = { x, y }
-    caret.style.height = `${box.height}px`
+    const height = `${box.height}px`
+    if (caret.style.height !== height) caret.style.height = height
     // Appearing or changing lines jumps; moving along a line slides.
     const jump = !last || Math.abs(last.y - y) >= 0.5 || s.reduced
     if (jump) caret.style.transition = "none"
     caret.style.transform = `translate3d(${x}px, ${y}px, 0)`
     if (jump) { void caret.offsetWidth; caret.style.transition = "" }
-    caret.dataset.visible = "true"
+    setData(caret, "visible", "true")
 
     const distance = last && !jump ? x - last.x : 0
     const now = performance.now()
@@ -102,7 +108,7 @@ export function ComposerCaret({ textareaRef, metricsRef, value, disabled }: { te
     }
 
     // Hold the caret solid while it moves; blinking restarts from full opacity afterwards.
-    caret.dataset.blink = "false"
+    setData(caret, "blink", "false")
     window.clearTimeout(s.blink)
     s.blink = window.setTimeout(() => { caret.dataset.blink = "true" }, BLINK_DELAY)
   }
