@@ -1,8 +1,9 @@
 // Local HTTP and WebSocket bridge for the Noa CLI.
 import { needsBriefingInput, partitionBriefings } from "../src/lib/briefings"
+import { getClaudeConfigHomeDir } from "../../src/utils/envUtils"
 import { timingSafeEqual } from "node:crypto"
 import { existsSync, readFileSync, statSync } from "node:fs"
-import { resolve, sep } from "node:path"
+import { join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { brotliDecompress } from "node:zlib"
 import type { ServerWebSocket } from "bun"
@@ -132,14 +133,22 @@ function inListedProject(cwd: string): boolean {
   return (!!process.env.NOA_GUI_DEFAULT_CWD && cwd === process.env.NOA_GUI_DEFAULT_CWD) || isManagedWorktree(cwd) || isPathInListedProject(REPO_ROOT, cwd)
 }
 
-// First word of the global git user.name, for the mascot's greeting; read once per bridge run.
-let cachedUserName: string | null | undefined
+// The signed-in Claude account's name, else the first word of the global git user.name. The account is
+// read on every request so signing in or out shows on the next reload; git is read once per bridge run.
+let cachedGitName: string | null | undefined
 function userName(): string | undefined {
-  if (cachedUserName === undefined) {
-    const result = Bun.spawnSync(["git", "config", "--global", "user.name"], { stdout: "pipe", stderr: "ignore" })
-    cachedUserName = result.success ? result.stdout.toString().trim().split(/\s+/)[0] || null : null
+  try {
+    const config = JSON.parse(readFileSync(join(getClaudeConfigHomeDir(), ".config.json"), "utf8"))
+    const account = config.oauthAccount?.displayName?.trim()
+    if (account) return account
+  } catch {
+    // No config file yet, or one mid-write: fall back to git.
   }
-  return cachedUserName ?? undefined
+  if (cachedGitName === undefined) {
+    const result = Bun.spawnSync(["git", "config", "--global", "user.name"], { stdout: "pipe", stderr: "ignore" })
+    cachedGitName = result.success ? result.stdout.toString().trim().split(/\s+/)[0] || null : null
+  }
+  return cachedGitName ?? undefined
 }
 
 type BridgeSocketData = SocketData | TerminalSocketData | HostBridgeSocketData

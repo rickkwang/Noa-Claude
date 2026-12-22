@@ -35,6 +35,51 @@ function personalGreeting(name?: string, now = new Date()): string {
   return options[day % options.length]!
 }
 
+// Headings for the new coding task. `{name}` drops out, with its comma, when there is no name.
+const CODING_HEADINGS = [
+  "What’s up next, {name}?",
+  "Building something, {name}?",
+  "Any bugs need squashing?",
+  "What shall we break today?",
+  "Ship something, {name}?",
+  "Which TODO is haunting you?",
+  "Your move, {name}",
+  "Pick a fight with a bug",
+  "Refactor o’clock?",
+  "What’s the plot today?",
+  "Dream big, commit small",
+  "Make the tests go green?",
+  "Any itch to scratch, {name}?",
+  "What should exist next?",
+  "New task, who dis?",
+  "Tell me the weird part",
+  "Semicolons at the ready",
+  "What’s bugging you, {name}?",
+  "Let’s make the diff pretty",
+  "One more feature, {name}?",
+]
+
+// The same draft keeps its heading; a new one never repeats the line just shown.
+let shownHeading: { key: number; line: string } | undefined
+
+function codingHeading(key: number, name?: string, now = new Date()): string {
+  if (shownHeading?.key !== key) {
+    const hour = now.getHours()
+    const day = now.getDay()
+    const timely =
+      hour < 5 ? ["The bugs are asleep. Are you?", "Night shift, {name}?"]
+      : day === 5 && hour >= 17 ? ["Deploying on a Friday?", "One last merge, {name}?"]
+      : day === 0 || day === 6 ? ["Side quest time, {name}?", "Off the clock, on a roll?"]
+      : hour < 11 ? ["First commit of the day?"]
+      : hour >= 22 ? ["Just one more commit?"]
+      : []
+    const options = [...CODING_HEADINGS, ...timely].filter((line) => line !== shownHeading?.line)
+    shownHeading = { key, line: options[Math.floor(Math.random() * options.length)]! }
+  }
+  const { line } = shownHeading
+  return name ? line.replace("{name}", name) : line.replace(", {name}", "")
+}
+
 function relativeTime(ms: number): string {
   const mins = Math.max(0, Math.round((Date.now() - ms) / 60000))
   if (mins < 1) return "just now"
@@ -47,6 +92,7 @@ export function EmptyState({
   statsOpen,
   onStatsOpenChange,
   cwd,
+  sessionKey,
   projects,
   appMode = "coding",
   userName,
@@ -57,6 +103,7 @@ export function EmptyState({
   statsOpen: boolean
   onStatsOpenChange: (open: boolean) => void
   cwd: string
+  sessionKey: number
   projects: ProjectInfo[]
   appMode?: AppMode
   userName?: string
@@ -129,7 +176,7 @@ export function EmptyState({
   return (
     <div className="noa-new-task-head flex min-h-0 flex-col items-center justify-end px-6 text-center font-ui">
       <h1 className="noa-serif m-0 shrink-0 text-balance">
-        {userName ? `What’s up next, ${userName}?` : "What’s up next?"}
+        {codingHeading(sessionKey, userName)}
       </h1>
       <div className="noa-new-task-stats flex w-full shrink-0 justify-center">
         <StatsPanel open={statsOpen} onOpenChange={onStatsOpenChange} />

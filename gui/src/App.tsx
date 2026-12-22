@@ -2366,6 +2366,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 statsOpen={statsOpen}
                 onStatsOpenChange={changeStatsOpen}
                 cwd={session.cwd}
+                sessionKey={session.key}
                 projects={projects}
                 appMode={appMode}
                 userName={userName}
