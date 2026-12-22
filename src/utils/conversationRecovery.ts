@@ -273,6 +273,16 @@ export function deserializeMessages(serializedMessages: Message[]): Message[] {
   return deserializeMessagesWithInterruptDetection(serializedMessages).messages
 }
 
+// Resolving the default model reads the sign-in state, which throws in CI when
+// there are no credentials. Loading a transcript must not depend on them.
+function resumesWithClaudeModel(): boolean {
+  try {
+    return getMainLoopModel().startsWith('claude-')
+  } catch {
+    return false
+  }
+}
+
 /**
  * Like deserializeMessages, but also detects whether the session was
  * interrupted mid-turn. Used by the SDK resume path to auto-continue
@@ -329,7 +339,7 @@ export function deserializeMessagesWithInterruptDetection(
     const keepClaudeThinking =
       getAPIProvider() === 'firstParty' &&
       chatReasoningSignature === undefined &&
-      getMainLoopModel().startsWith('claude-')
+      resumesWithClaudeModel()
     const filteredSignatures = filteredThinking.map(message =>
       keepClaudeThinking &&
       message.type === 'assistant' &&
