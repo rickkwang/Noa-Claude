@@ -91,7 +91,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
   writeFileSync(join(temporary, 'main.cjs'), `
 const {app,BrowserWindow,ipcMain,session,shell}=require('electron'),fs=require('fs'),assert=require('node:assert/strict');
 const {registerPreview}=require(${source('electron/preview.cjs')});const {createLogins}=require(${source('electron/logins.cjs')});
-app.commandLine.appendSwitch('host-rules','MAP public.test 127.0.0.1:'+${JSON.stringify(String(new URL(target).port))});app.setPath('userData',${JSON.stringify(join(temporary, 'profile'))});let win;const close=registerPreview({ipcMain,getWindow:()=>win,logins:()=>logins,blockedOrigins:()=>[${JSON.stringify(host.url.origin)}]});
+app.commandLine.appendSwitch('no-proxy-server');app.commandLine.appendSwitch('host-rules','MAP public.test 127.0.0.1:'+${JSON.stringify(String(new URL(target).port))});app.setPath('userData',${JSON.stringify(join(temporary, 'profile'))});let win;const close=registerPreview({ipcMain,getWindow:()=>win,logins:()=>logins,blockedOrigins:()=>[${JSON.stringify(host.url.origin)}]});
 // A reversible stand-in for the keychain, so the test never touches the real one.
 const encryption={isEncryptionAvailable:()=>true,encryptString:text=>Buffer.from('sealed:'+text),decryptString:bytes=>bytes.toString().replace(/^sealed:/,'')};
 const logins=createLogins({file:()=>${JSON.stringify(join(temporary, 'profile', 'logins.json'))},encryption,partitionFor:close.partitionFor,chromeDir:${JSON.stringify(chromeDir)},chromeSecret:async()=>'fixture-keychain-secret'});

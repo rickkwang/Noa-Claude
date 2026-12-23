@@ -30,6 +30,8 @@ const wait = async (predicate: () => boolean, timeout = 1500) => {
   return predicate()
 }
 const show = async (node: any) => { root.render(node); await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) }
+// File rows carry no title; a change row is told apart by its name, a tree row also by its path.
+const fileRow = (name: string, panel = "") => Array.from(document.querySelectorAll<HTMLElement>(`${panel} [role="treeitem"]`)).find(row => row.dataset.treePath === name || row.querySelector(".noa-file-name")?.textContent === name) ?? null
 const focusEl = (el: HTMLElement) => { el.focus(); if (!document.hasFocus()) el.dispatchEvent(new FocusEvent("focusin", { bubbles: true })) }
 const selectReviewSource = async (label: string) => {
   document.querySelector<HTMLButtonElement>('button[aria-label="Review source"]')!.click()
@@ -176,31 +178,31 @@ window.runChecks = async () => {
     return originalFetch(input)
   }
   await show(<div style={{ height: 500 }}><WorkspaceFiles cwd="/fixture" refreshKey={0} onReference={() => {}} /></div>)
-  await wait(() => !!document.querySelector('[title="folder"]'))
-  const folder = document.querySelector<HTMLElement>('[title="folder"]')!
+  await wait(() => !!fileRow("folder"))
+  const folder = fileRow("folder")!
   folder.focus(); folder.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))
-  results.treeKeyboardExpand = await wait(() => !!document.querySelector('[title="folder/child.ts"]'))
-  const childIcon = document.querySelector<HTMLElement>('[title="folder/child.ts"] .noa-file-icon')!
+  results.treeKeyboardExpand = await wait(() => !!fileRow("folder/child.ts"))
+  const childIcon = fileRow("folder/child.ts")?.querySelector<HTMLElement>(".noa-file-icon")!
   const folderIcon = folder.querySelector<HTMLElement>(".noa-file-icon")!
   results.treeFileIndent = Math.abs(childIcon.getBoundingClientRect().left - folderIcon.getBoundingClientRect().left - 12.5) < 0.1
   const guide = folder.querySelector<HTMLElement>(".noa-file-guides > span:last-child")!
-  const childGuide = document.querySelector<HTMLElement>('[title="folder/child.ts"] .noa-file-guides > span:first-child')!
+  const childGuide = fileRow("folder/child.ts")?.querySelector<HTMLElement>(".noa-file-guides > span:first-child")!
   results.treeGuidesContinuous = !!guide && !!childGuide && Math.abs(guide.getBoundingClientRect().height - folder.getBoundingClientRect().height) < 0.1 && Math.abs(guide.getBoundingClientRect().left - childGuide.getBoundingClientRect().left) < 0.1 && Math.abs(guide.getBoundingClientRect().bottom - childGuide.getBoundingClientRect().top) < 0.1 && getComputedStyle(guide.parentElement!).overflow === "visible"
   results.typescriptIcon = !!childIcon.querySelector("svg.noa-glyph-blue path[opacity]")
   folder.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))
-  results.treeKeyboardChild = document.activeElement?.getAttribute("title") === "folder/child.ts"
+  results.treeKeyboardChild = document.activeElement?.getAttribute("data-tree-path") === "folder/child.ts"
   document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
   results.treeKeyboardParent = document.activeElement === folder
   ;(Array.from(document.querySelectorAll<HTMLElement>('[role="treeitem"]')).find(e => e.textContent?.includes("All files")))?.click()
   const search = document.querySelector<HTMLInputElement>('[aria-label="Search files"]')!
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "found")
   search.dispatchEvent(new Event("input", { bubbles: true }))
-  results.searchAfterCollapse = await wait(() => !!document.querySelector('[title="found.txt"]'))
+  results.searchAfterCollapse = await wait(() => !!fileRow("found.txt"))
   localStorage.setItem("noa-diff-wrap", "false")
   localStorage.removeItem("noa-diff-wrap-v2")
   localStorage.setItem("noa-diff-layout", "unified")
   await show(<WorkspacePanelProbe />)
-  await wait(() => !!document.querySelector('[title="changed.txt"]'))
+  await wait(() => !!fileRow("changed.txt"))
   const refreshChanges = document.querySelector<HTMLButtonElement>('button[aria-label="Refresh changes"]')!
   refreshChanges.click()
   results.unchangedRefreshCompletes = await wait(() => !refreshChanges.disabled && !!document.body.textContent?.includes("Refreshed"))
@@ -208,12 +210,12 @@ window.runChecks = async () => {
   const scopeTop = scopeBar.getBoundingClientRect().top
   await selectReviewSource("Staged")
   await wait(() => !!resolveStaged)
-  results.changesScopeStable = document.querySelector('button[aria-label="Review source"]') === scopeBar && scopeBar.getBoundingClientRect().top === scopeTop && !document.querySelector('[title="changed.txt"]')
+  results.changesScopeStable = document.querySelector('button[aria-label="Review source"]') === scopeBar && scopeBar.getBoundingClientRect().top === scopeTop && !fileRow("changed.txt")
   resolveStaged?.(new Response(JSON.stringify({ isGit: true, branch: "main", files: [], additions: 0, deletions: 0 })))
   await wait(() => document.body.textContent?.includes("No staged changes") === true)
   await selectReviewSource("Uncommitted")
-  await wait(() => !!document.querySelector('[title="changed.txt"]'))
-  ;(document.querySelector('[title="changed.txt"]') as HTMLElement)?.click()
+  await wait(() => !!fileRow("changed.txt"))
+  ;(fileRow("changed.txt") as HTMLElement)?.click()
   results.workingDiffScrollsByDefault = await wait(() => !!document.querySelector(".noa-code-view.is-diff")) && (() => { const body = document.querySelector<HTMLElement>("#panel-changes .noa-panel-body")!, code = document.querySelector<HTMLElement>("#panel-changes .noa-code-line.is-add code")!; return !document.querySelector(".noa-code-view.is-wrapped") && body.scrollWidth > body.clientWidth + 1 && code.getBoundingClientRect().height < 40 })()
   await setDiffOption("Side by side")
   await setDiffOption("Word wrap")
@@ -294,22 +296,22 @@ window.runChecks = async () => {
   await selectReviewSource("Staged")
   await wait(() => document.body.textContent?.includes("No staged changes") === true)
   ;(document.querySelector('[data-tab="files"]') as HTMLElement)?.click()
-  await wait(() => !!document.querySelector('#panel-files [title="deleted.txt"]'))
-  ;(document.querySelector('#panel-files [title="deleted.txt"]') as HTMLElement)?.click()
+  await wait(() => !!fileRow("deleted.txt", "#panel-files"))
+  ;(fileRow("deleted.txt", "#panel-files") as HTMLElement)?.click()
   results.deletedOpensAllChanges = await wait(() => diffRequests.some(url => url.searchParams.get("path") === "deleted.txt" && url.searchParams.get("scope") === "all"))
   await show(null)
   panelFile = "tracked.ts"
   localStorage.setItem("noa-diff-layout", "unified")
   await show(<WorkspacePanelProbe />)
-  await wait(() => !!document.querySelector('#panel-changes [title="tracked.ts"]'))
-  ;(document.querySelector('#panel-changes [title="tracked.ts"]') as HTMLElement)?.click()
+  await wait(() => !!fileRow("tracked.ts", "#panel-changes"))
+  ;(fileRow("tracked.ts", "#panel-changes") as HTMLElement)?.click()
   await wait(() => !!document.querySelector('#panel-changes [aria-label="Diff options"]'))
   const sideBySide = localStorage.getItem("noa-diff-side-by-side") === "true"
   if (!sideBySide) await setDiffOption("Side by side")
   await wait(() => localStorage.getItem("noa-diff-side-by-side") === "true")
   ;(document.querySelector('[data-tab="files"]') as HTMLElement)?.click()
-  await wait(() => !!document.querySelector('#panel-files [title="tracked.ts"]'))
-  ;(document.querySelector('#panel-files [title="tracked.ts"]') as HTMLElement)?.click()
+  await wait(() => !!fileRow("tracked.ts", "#panel-files"))
+  ;(fileRow("tracked.ts", "#panel-files") as HTMLElement)?.click()
   await wait(() => !!Array.from(document.querySelectorAll('#panel-files button')).find(button => button.textContent === "Wrap"))
   ;(Array.from(document.querySelectorAll<HTMLButtonElement>('#panel-files button')).find(button => button.textContent === "Wrap"))?.click()
   await new Promise(requestAnimationFrame)
@@ -580,12 +582,18 @@ window.inspectAppBoundary = async () => {
   const shell = document.querySelector(".noa-app-shell")!.getBoundingClientRect()
   const input = document.querySelector('[aria-label="Task instruction"]')!.getBoundingClientRect()
   const header = document.querySelector(".noa-turn-diff-headrow")!
-  // The panel starts on the New tab page; open two tools so the strip has tabs to check.
-  for (const title of ["Files", "Changes"]) {
-    if (document.querySelector('[aria-label="Panel tabs"] [data-tab]')) document.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
-    await new Promise(requestAnimationFrame)
-    Array.from(document.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')).find(button => button.textContent?.startsWith(title))!.click()
-    await new Promise(requestAnimationFrame)
+  // A new task has no tabs; open two tools, then close the panel again, so the strip has tabs to check.
+  if (!document.querySelector('[aria-label="Panel tabs"] [data-tab]')) {
+    const toggleButton = document.querySelector<HTMLButtonElement>('[aria-label="Right panel"]')!
+    toggleButton.click()
+    const files = () => Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(button => button.textContent?.startsWith("Files"))
+    await wait(() => !!files())
+    files()!.click()
+    if (!await wait(() => !!document.querySelector('[data-tab="files"]'))) throw new Error("The Files tab did not open")
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", code: "KeyD", metaKey: true, shiftKey: true, bubbles: true }))
+    if (!await wait(() => !!document.querySelector('[data-tab="changes"]'))) throw new Error("The Changes tab did not open")
+    toggleButton.click()
+    await new Promise(resolve => setTimeout(resolve, 650))
   }
   const tabs = document.querySelector('[aria-label="Panel tabs"]')!.getBoundingClientRect()
   const toggle = document.querySelector('[aria-label="Right panel"]')!.getBoundingClientRect()
