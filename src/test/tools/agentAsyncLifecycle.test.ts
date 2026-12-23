@@ -73,6 +73,9 @@ describe('runAsyncAgentLifecycle', () => {
     for (const fails of [false, true]) {
       const task = makeTask(`agent-finish-${fails}`)
       const store = makeStore(task)
+      // The notification queue is process-global; drop leftovers from other tests
+      // so dequeue() returns this run's notification, not a stale one.
+      while (dequeue()) {}
       await runAsyncAgentLifecycle({
         ...baseArgs(task, store, async function* () {
           yield createAssistantMessage({ content: 'last words' })
