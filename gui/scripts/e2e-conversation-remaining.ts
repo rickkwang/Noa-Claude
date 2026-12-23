@@ -79,7 +79,7 @@ writeFileSync(join(cwd, "tone.wav"), wave)
 const fixture = readFileSync(join(import.meta.dir, "../tests/fixtures/conversation-remaining.tsx"), "utf8").replace(/from "\.\.\/\.\.\/src\/([^"]+)"/g, (_, path) => `from ${JSON.stringify(join(gui, "src", path))}`)
 writeFileSync(join(temporary, "renderer.tsx"), fixture)
 const require = createRequire(join(gui, "package.json"))
-const built = await Bun.build({ entrypoints: [join(temporary, "renderer.tsx")], outdir: temporary, target: "browser", format: "esm", splitting: true, define: { "process.env.NODE_ENV": '"production"' }, plugins: [viteGlob, { name: "fixture-react", setup(build) { build.onResolve({ filter: /^react(?:-dom)?(?:\/.*)?$/ }, args => ({ path: require.resolve(args.path) })) } }] })
+const built = await Bun.build({ entrypoints: [join(temporary, "renderer.tsx")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["/mascots/*"], define: { "process.env.NODE_ENV": '"production"' }, plugins: [viteGlob, { name: "fixture-react", setup(build) { build.onResolve({ filter: /^react(?:-dom)?(?:\/.*)?$/ }, args => ({ path: require.resolve(args.path) })) } }] })
 if (!built.success) throw new Error(built.logs.join("\n"))
 const csp = readFileSync(join(gui, "index.html"), "utf8").match(/content="(default-src[^"]+)"/)![1]!
 const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!

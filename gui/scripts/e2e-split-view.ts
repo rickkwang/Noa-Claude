@@ -70,8 +70,8 @@ const results={};
 const check=async(name,fn)=>{try{results[name]=await fn()}catch(error){results[name]=String(error)}};
 window.runChecks=async()=>{
  await resize(1800);
- // Runs first: a task once shown in a split pane remembers its own panel state for the rest of the app run.
- await check('rightPanelStaysOpenAcrossTaskSwitch',async()=>{await mount('A',[]);mainToggle().click();await wait(()=>mainToggle().getAttribute('aria-pressed')==='true');row('Task B').click();await wait(()=>main()==='B');await pause(200);const afterB=mainToggle().getAttribute('aria-pressed');row('Task A').click();await wait(()=>main()==='A');await pause(200);const afterA=mainToggle().getAttribute('aria-pressed');return (afterB==='true'&&afterA==='true')||'after B '+afterB+' after A '+afterA});
+ // Runs first, before any task has saved panel state.
+ await check('rightPanelStateFollowsTask',async()=>{await mount('A',[]);mainToggle().click();await wait(()=>mainToggle().getAttribute('aria-pressed')==='true');row('Task B').click();await wait(()=>main()==='B');await pause(200);const afterB=mainToggle().getAttribute('aria-pressed');row('Task A').click();await wait(()=>main()==='A');await pause(200);const afterA=mainToggle().getAttribute('aria-pressed');return (afterB==='false'&&afterA==='true')||'after B '+afterB+' after A '+afterA});
  await check('outerRightPanelResizesWithoutTabJumps',async()=>{
   await mount('A',[]);
   if(mainToggle().getAttribute('aria-pressed')!=='true')mainToggle().click();
@@ -79,6 +79,8 @@ window.runChecks=async()=>{
   const width=()=>Math.round(panel.getBoundingClientRect().width);
   const active=()=>panel.querySelector('[role="tab"][aria-selected="true"]')?.dataset.tab||'';
   const expect=async(fn,label)=>{if(!await wait(fn))throw Error(label)};
+  const filesEntry=()=>[...panel.querySelectorAll('button')].find(b=>b.textContent.startsWith('Files'));
+  await expect(filesEntry,'New tab page missing');filesEntry().click();
   await expect(()=>active()==='files'&&mainToggle().getAttribute('aria-pressed')==='true','Files did not open');
   await pause(550);
   const start=width(), handle=document.querySelector('[aria-label="Resize right panel"]');
@@ -172,7 +174,7 @@ window.runChecks=async()=>{
 };
 `
 writeFileSync(join(temporary, "renderer.ts"), renderer)
-const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["electron"], plugins: [viteGlob], define: { "process.env.NODE_ENV": '"production"' } })
+const build = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["electron", "/mascots/*"], plugins: [viteGlob], define: { "process.env.NODE_ENV": '"production"' } })
 if (!build.success) throw new Error(build.logs.join("\n"))
 const cssFile = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "index.html"), `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="file://${join(gui, "dist/assets", cssFile)}"><style>html,body,#root{margin:0;height:100%}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)

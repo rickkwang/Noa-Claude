@@ -68,6 +68,9 @@ app.whenReady().then(async () => {
     const openSeed = async () => {
       await wait(() => !!document.querySelector('[aria-label="Right panel"]'))
       if (!await evaluate(() => !!document.querySelector('[aria-label="Edit file"], [aria-label="Edit file content"], [aria-label="Project files"]'))) await click('Right panel')
+      // A task with no saved panel starts on the tool list.
+      await wait(() => !!document.querySelector('#panel-files [role=treeitem]') || [...document.querySelectorAll('button')].some(e => e.textContent.startsWith('Files')))
+      if (!await evaluate(() => !!document.querySelector('#panel-files [role=treeitem]'))) await evaluate(() => [...document.querySelectorAll('button')].find(e => e.textContent.startsWith('Files')).click())
       await wait(() => [...document.querySelectorAll('[role=treeitem]')].some(e => e.textContent.trim() === 'seed.txt'))
       await evaluate(() => [...document.querySelectorAll('[role=treeitem]')].find(e => e.textContent.trim() === 'seed.txt').click())
       await wait(() => !!document.querySelector('[aria-label="Edit file"]'))

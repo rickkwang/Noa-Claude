@@ -16,7 +16,8 @@ import { defaultSettings } from "../../src/theme/settings"
 import { WorkspaceFiles } from "../../src/components/WorkspaceFiles"
 import { TurnReview } from "../../src/components/TurnReview"
 import { useAgent } from "../../src/agent/useAgent"
-import { RightPanel, type PanelTab } from "../../src/components/RightPanel"
+import { RightPanel } from "../../src/components/RightPanel"
+import type { PanelTab } from "../../src/lib/panePrefs"
 
 declare global { interface Window { [key: string]: any } }
 const visualTheme = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light"
@@ -59,7 +60,7 @@ function ContextProbe() {
 function WorkspacePanelProbe() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [tab, setTab] = useState<PanelTab>("changes")
-  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} newTab={false} onNewTab={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={refreshKey} onWorkspaceChange={() => setRefreshKey(n => n + 1)} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
+  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={refreshKey} onWorkspaceChange={() => setRefreshKey(n => n + 1)} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
 }
 
 function Comparison() {
@@ -579,6 +580,13 @@ window.inspectAppBoundary = async () => {
   const shell = document.querySelector(".noa-app-shell")!.getBoundingClientRect()
   const input = document.querySelector('[aria-label="Task instruction"]')!.getBoundingClientRect()
   const header = document.querySelector(".noa-turn-diff-headrow")!
+  // The panel starts on the New tab page; open two tools so the strip has tabs to check.
+  for (const title of ["Files", "Changes"]) {
+    if (document.querySelector('[aria-label="Panel tabs"] [data-tab]')) document.querySelector<HTMLButtonElement>('[aria-label="New tab"]')!.click()
+    await new Promise(requestAnimationFrame)
+    Array.from(document.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')).find(button => button.textContent?.startsWith(title))!.click()
+    await new Promise(requestAnimationFrame)
+  }
   const tabs = document.querySelector('[aria-label="Panel tabs"]')!.getBoundingClientRect()
   const toggle = document.querySelector('[aria-label="Right panel"]')!.getBoundingClientRect()
   const tablist = document.querySelector('[aria-label="Panel tabs"]')!

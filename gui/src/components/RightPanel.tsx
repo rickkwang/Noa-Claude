@@ -2,7 +2,7 @@ import { defaultShortcuts, formatBinding, type ShortcutBindings } from "../lib/s
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
 import { isSubagentTask, type AgentState } from "../agent/reducer"
 import type { TurnDiff } from "../agent/protocol"
-import { Folder, MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom, Plus } from "../lib/icons"
+import { Folder, MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom } from "../lib/icons"
 import { browserVersion, closeBrowser, dismissWebUrl, localWebUrls, openBrowser, projectBrowser, selectBrowser, subscribeBrowser } from "../lib/browserTabs"
 import { BrowserPanel } from "./BrowserPanel"
 import { closeTerminal, moveTerminal, openTerminal, selectTerminal, snapshotTerminals, subscribeTerminals, terminalsVersion, terminalTabs } from "../lib/terminalSessions"
@@ -20,9 +20,7 @@ import { TerminalView } from "./TerminalView"
 import { SideChat } from "./SideChat"
 import { ThreadPane } from "./ThreadPane"
 import { clearSideChat, type SideChatRequest } from "../lib/sideChat"
-import { DEFAULT_RIGHT_TABS, type PanelTab, type RightTab } from "../lib/panePrefs"
-
-export { DEFAULT_RIGHT_TABS, type PanelTab, type RightTab }
+import { type PanelTab, type RightTab } from "../lib/panePrefs"
 
 // The panel sits in a no-drag column; its tab row drags the window again, except on the tabs themselves.
 const dragRegion = { WebkitAppRegion: "drag" } as CSSProperties
@@ -38,9 +36,10 @@ const TOOLS = {
   sidechat: { title: "Side chat", icon: PaneSideChat },
   thread: { title: "Thread", icon: MessageCircle },
 } as const
-// Subagents open from the Overview's Tasks card or the conversation, not from the New tab page.
 const TERMINAL_KEY = "terminal:"
 const BROWSER_KEY = "browser:"
+// A hidden pane keeps its state but skips rendering until it is shown again.
+const Pane = memo(({ children }: { hidden: boolean; children: ReactNode }) => children, (previous, next) => previous.hidden && next.hidden)
 
 interface RightPanelProps {
   shortcuts?: ShortcutBindings
@@ -53,8 +52,8 @@ interface RightPanelProps {
   open?: boolean
   tabs: PanelTab[]
   onTabs: (tabs: PanelTab[]) => void
-  newTab: boolean
-  onNewTab: (open: boolean) => void
+  // The last tab was closed.
+  onEmpty?: () => void
   tab: RightTab
   onTab: (tab: RightTab) => void
   terminalFocusKey?: number
@@ -103,7 +102,7 @@ function extractTurnWebUrls(turn: { role: string; streaming?: boolean; blocks?: 
 }
 
 // Right column: one pane under a tab strip.
-export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, newTab, onNewTab, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
+export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, onEmpty, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
   useSyncExternalStore(subscribeBrowser, browserVersion, browserVersion)
   const browser = projectBrowser(cwd)
@@ -121,19 +120,23 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
   const suggested = [...new Set([...browser.suggested, ...replyUrls])].filter(url => !browser.dismissed.has(url))
   const terminals = snapshotTerminals(cwd, "right")
   const activeTerminal = terminals.find((terminal) => terminal.id === terminalTabs(cwd, "right").active) ?? terminals[0]
-  // Strip order: tools, terminals, browser pages, then an open New tab, unless tabs were dragged into another order.
+  // Strip order: tools, terminals, browser pages, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
   const visibleTabs = isPersonal
     // Personal has no Git working tree: Changes appears only to review a turn's edits.
     ? tabs.filter((item) => item === "changes" ? item === tab && !!turnDiff : item === tab || (item !== "threads" && item !== "subagents"))
     : tabs
-  const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id), ...(newTab ? ["new"] : [])]
+  const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id)]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }
   const stripKeys = [...naturalKeys].sort((a, b) => rank(a) - rank(b))
   const activeKey = tab === "terminal" ? (activeTerminal ? TERMINAL_KEY + activeTerminal.id : undefined) : tab === "browser" ? (activeBrowser ? BROWSER_KEY + activeBrowser.id : undefined) : tab
-  const shownKey = activeKey && stripKeys.includes(activeKey) ? activeKey : stripKeys[0]
+  const shownKey = activeKey && stripKeys.includes(activeKey) ? activeKey : stripKeys.at(-1)
   // With no tabs at all the New tab page fills the panel, as an empty state.
-  const shown: RightTab = !shownKey || shownKey === "new" ? "new" : shownKey.startsWith(TERMINAL_KEY) ? "terminal" : shownKey.startsWith(BROWSER_KEY) ? "browser" : (shownKey as PanelTab)
+  const shown: RightTab = !shownKey ? "new" : shownKey.startsWith(TERMINAL_KEY) ? "terminal" : shownKey.startsWith(BROWSER_KEY) ? "browser" : (shownKey as PanelTab)
+  // A tool's pane mounts when first shown, then stays so unsaved edits survive closing its tab.
+  const visited = useRef(new Set<string>())
+  if (open) visited.current.add(shown)
+  const mounted = (key: PanelTab) => visited.current.has(key)
   useEffect(() => {
     if (shownKey && shownKey !== activeKey) select(shownKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,8 +153,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
   function close(key: string) {
     const index = stripKeys.indexOf(key)
     const rest = stripKeys.filter((other) => other !== key)
-    if (key === "new") onNewTab(false)
-    else if (key.startsWith(TERMINAL_KEY)) closeTerminal(cwd, key.slice(TERMINAL_KEY.length))
+    if (key.startsWith(TERMINAL_KEY)) closeTerminal(cwd, key.slice(TERMINAL_KEY.length))
     else if (key.startsWith(BROWSER_KEY)) closeBrowser(cwd, key.slice(BROWSER_KEY.length))
     else onTabs(tabs.filter((other) => other !== key))
     if (key === "sidechat") clearSideChat(sideChat.key)
@@ -161,10 +163,10 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
       if (next) select(next)
       else onTab("new")
     }
+    if (!rest.length) onEmpty?.()
   }
   // A tool chosen on the New tab page takes that tab's place; an open tool is focused instead of duplicated.
   function openTool(id: string) {
-    onNewTab(false)
     if (id === "browser") { openBrowser(cwd); onTab("browser"); return }
     if (id === "terminal") {
       openTerminal(cwd, "right")
@@ -270,7 +272,6 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
         trailing={headerActions}
         label="Panel tabs"
         tabs={stripKeys.map((key) => {
-          if (key === "new") return { key, title: "New tab", icon: Plus }
           if (key.startsWith(TERMINAL_KEY)) return { key, title: terminals.find((terminal) => TERMINAL_KEY + terminal.id === key)?.title ?? "Terminal", icon: PaneTerminal }
           if (key.startsWith(BROWSER_KEY)) {
             const page = browser.tabs.find(page => BROWSER_KEY + page.id === key)
@@ -314,7 +315,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
         <NewTabPage
           groups={toolGroups}
           suggested={supportsBrowser ? suggested : []}
-          onOpenUrl={url => { onNewTab(false); openBrowser(cwd, url); onTab("browser") }}
+          onOpenUrl={url => { openBrowser(cwd, url); onTab("browser") }}
           onDismissUrl={url => dismissWebUrl(cwd, url)}
           onSelect={openTool}
         />
@@ -328,7 +329,9 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
         <BrowserPanel key={activeBrowser.id} cwd={cwd} tab={activeBrowser} visible={open && shown === "browser"} />
       </div>}
       <div id="panel-files" role="tabpanel" aria-labelledby="panel-tab-files" className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: shown === "files" ? "flex" : "none" }}>
-        <WorkspaceFiles key={`files-${cwd}`} cwd={cwd} active={shown === "files"} focus={focusFile} reveal={revealFile} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} onOpenChanges={(path) => { if (path) setFileChange({ cwd, path, at: Date.now(), scope: "all" }); setSource("all"); onTab("changes") }} />
+        {mounted("files") && <Pane hidden={!open || shown !== "files"}>
+          <WorkspaceFiles key={`files-${cwd}`} cwd={cwd} active={open && shown === "files"} focus={focusFile} reveal={revealFile} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} onOpenChanges={(path) => { if (path) setFileChange({ cwd, path, at: Date.now(), scope: "all" }); setSource("all"); onTab("changes") }} />
+        </Pane>}
       </div>
       <div ref={changesRef} id="panel-changes" role="tabpanel" aria-labelledby="panel-tab-changes" className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: shown === "changes" ? "flex" : "none" }}>
         <div className="noa-panel-toolbar noa-turn-scope">
@@ -390,20 +393,26 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
             </div>
           </details>
         </div>
-        <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "working" ? "flex" : "none" }}>
-          <WorkspaceFiles key={`changes-${cwd}`} cwd={cwd} changes scope={scope} focus={fileChange?.cwd === cwd ? fileChange : undefined} foldAll={foldAll} canSplit={canSplit} onRevealInTree={(path) => { setRevealFile({ path, at: Date.now() }); onTab("files") }} active={shown === "changes" && changeMode === "working"} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} />
-        </div>
-        {turnDiff && (
-          <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "turn" ? "flex" : "none" }}>
-            <TurnReview diff={turnDiff.diff} focusPath={turnDiff.path} focusKey={turnDiff.key} canSplit={canSplit} />
+        {mounted("changes") && <Pane hidden={!open || shown !== "changes"}>
+          <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "working" ? "flex" : "none" }}>
+            <WorkspaceFiles key={`changes-${cwd}`} cwd={cwd} changes scope={scope} focus={fileChange?.cwd === cwd ? fileChange : undefined} foldAll={foldAll} canSplit={canSplit} onRevealInTree={(path) => { setRevealFile({ path, at: Date.now() }); onTab("files") }} active={open && shown === "changes" && changeMode === "working"} refreshKey={workspaceRefreshKey} onReference={onReference} onUpdated={onWorkspaceChange} />
           </div>
-        )}
+          {turnDiff && (
+            <div className="min-h-0 flex-1 flex-col" style={{ display: shown === "changes" && changeMode === "turn" ? "flex" : "none" }}>
+              <TurnReview diff={turnDiff.diff} focusPath={turnDiff.path} focusKey={turnDiff.key} canSplit={canSplit} />
+            </div>
+          )}
+        </Pane>}
       </div>
       <div id="panel-subagents" role="tabpanel" aria-labelledby="panel-tab-subagents" className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: shown === "subagents" ? "flex" : "none" }}>
-        <SubagentsPanel tasks={subagents} selectedId={selectedTask} onSelect={setSelectedTask} onStopTask={onStopTask} />
+        {mounted("subagents") && <Pane hidden={shown !== "subagents"}>
+          <SubagentsPanel tasks={subagents} selectedId={selectedTask} onSelect={setSelectedTask} onStopTask={onStopTask} />
+        </Pane>}
       </div>
       <div id="panel-threads" role="tabpanel" aria-labelledby="panel-tab-threads" className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: shown === "threads" ? "flex" : "none" }}>
-        <ThreadsPanel sessions={sessions} activeId={activeSessionId} onSelect={onSelectSession} onRemind={onRemindThread} onResolve={onResolveThread} />
+        {mounted("threads") && <Pane hidden={shown !== "threads"}>
+          <ThreadsPanel sessions={sessions} activeId={activeSessionId} onSelect={onSelectSession} onRemind={onRemindThread} onResolve={onResolveThread} />
+        </Pane>}
       </div>
       {thread && (
         <div id="panel-thread" role="tabpanel" aria-labelledby="panel-tab-thread" className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: shown === "thread" ? "flex" : "none" }}>

@@ -50,7 +50,8 @@ import { BriefingsPage } from "./components/PersonalUpdatesFeed"
 import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
 import { QueuedMessages } from "./components/QueuedMessages"
-import { DEFAULT_RIGHT_TABS, RightPanel, type PanelTab, type RightTab } from "./components/RightPanel"
+import { RightPanel } from "./components/RightPanel"
+import type { PanelTab, RightTab } from "./lib/panePrefs"
 import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./components/OverviewPanel"
 import { ResizeHandle } from "./components/ResizeHandle"
 import { usePanelWidth } from "./hooks/usePanelWidth"
@@ -73,7 +74,7 @@ import { SearchDialog } from "./components/SearchDialog"
 import { SessionActions, RewindDialog, type RewindPreview } from "./components/SessionActions"
 import { SessionTitle } from "./components/SessionTitle"
 import { SplitPane } from "./components/SplitPane"
-import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, clearPaneSideOpen, loadPaneSideState, paneRightWidth, savePaneSideState } from "./lib/panePrefs"
+import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, loadPaneSideState, paneRightWidth, savePaneSideState } from "./lib/panePrefs"
 import {
   ROW_SPLIT,
   adjacentPaneIndex,
@@ -202,7 +203,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [settingsSignIn, setSettingsSignIn] = useState(false)
   const readingWidth = settings.appearance.maxWidth
   // Never auto-resume a saved conversation. Keep the identity of an unsent draft on reload.
-  const [session, setSession] = useState<{ cwd: string; resume?: string; runtimeId: string; key: number }>(() => {
+  const [session, setSession] = useState<{ cwd: string; resume?: string; runtimeId: string; key: number; keepPanel?: boolean }>(() => {
     const params = new URLSearchParams(window.location.search)
     const queryCwd = params.get("cwd")
     const queryResume = params.get("resume") || undefined
@@ -269,14 +270,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }, [startupAligned, appMode])
   const [refreshTick, setRefreshTick] = useState(0)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume).open)
+  const [rightOpen, setRightOpenState] = useState(() => loadPaneSideState(session.resume ?? session.runtimeId).open)
   // The agent profile takes over the right column until it is closed: the panel toggle only collapses and expands it
   // meanwhile. Showing something in the right panel closes it.
   const [profile, setProfile] = useState<"open" | "collapsed">()
   const activeProfile = appMode === "personal" ? profile : undefined
   const profileOpen = activeProfile === "open"
   const setRightOpen = (value: boolean | ((open: boolean) => boolean)) => { setProfile(undefined); setRightOpenState(value) }
-  const [primarySideRatio, setPrimarySideRatio] = useState(() => loadPaneSideState(session.resume).widthRatio)
+  const [primarySideRatio, setPrimarySideRatio] = useState(() => loadPaneSideState(session.resume ?? session.runtimeId).widthRatio)
   const [searchOpen, setSearchOpen] = useState(false)
   // The translucent veil animates only for dock motion (never on first paint, when the flag is still off). The flag is derived
   // while rendering, so it lands in the same commit as the new material width; set from an effect it would arrive a
@@ -320,19 +321,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const branchByProject = useRef(new Map<string, string>())
   const [turnDiff, setTurnDiff] = useState<{ diff: TurnDiff; path?: string; key: number }>()
   const [pendingDiffAction, setPendingDiffAction] = useState<number>()
-  // The right panel's open tools, remembered per viewer; terminals and the New tab are not.
-  const [rightTabs, setRightTabs] = useState<PanelTab[]>(() => {
-    if (session.resume) return loadPaneSideState(session.resume).tabs
-    try {
-      const saved = JSON.parse(localStorage.getItem("noa-agent.rightTabs") ?? "null")
-      return Array.isArray(saved) ? saved.filter((tab): tab is PanelTab => ["files", "changes", "subagents", "threads"].includes(tab)) : DEFAULT_RIGHT_TABS
-    } catch { return DEFAULT_RIGHT_TABS }
-  })
-  useEffect(() => {
-    try { localStorage.setItem("noa-agent.rightTabs", JSON.stringify(rightTabs)) } catch { /* Storage unavailable. */ }
-  }, [rightTabs])
-  const [rightNewTab, setRightNewTab] = useState(false)
-  const [rightTab, selectRightTab] = useState<RightTab>(() => (session.resume ? loadPaneSideState(session.resume).tab : (rightTabs[0] ?? "new")))
+  // The right panel's open tools, remembered per session; a session without any starts on the New tab page.
+  const [rightTabs, setRightTabs] = useState<PanelTab[]>(() => loadPaneSideState(session.resume ?? session.runtimeId).tabs)
+  const [rightTab, selectRightTab] = useState<RightTab>(() => loadPaneSideState(session.resume ?? session.runtimeId).tab)
   // Showing a tool opens its tab when it was closed.
   const setRightTab = (tab: RightTab) => {
     if (tab !== "new" && tab !== "terminal" && tab !== "browser") setRightTabs((tabs) => tabs.includes(tab) ? tabs : [...tabs, tab])
@@ -342,7 +333,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const open = (event: Event) => {
       if ((event as CustomEvent<{ cwd: string }>).detail.cwd !== session.cwd) return
       setRightOpen(true)
-      setRightNewTab(false)
       selectRightTab("browser")
     }
     window.addEventListener('noa:open-browser', open)
@@ -375,8 +365,9 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [syncedSideKey, setSyncedSideKey] = useState(session.key)
   if (syncedSideKey !== session.key) {
     setSyncedSideKey(session.key)
-    // A session without its own saved state keeps the panel as it is, as before split view.
-    const nextSide = loadPaneSideState(session.resume, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
+    // A reconnect or worktree switch is the same task to the user; any other one without saved state starts closed and empty.
+    const fallback = session.keepPanel ? { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab } : { widthRatio: primarySideRatio }
+    const nextSide = loadPaneSideState(session.resume ?? session.runtimeId, fallback)
     // Not `setRightOpen`: restoring another task's panel leaves an open profile where it is.
     setRightOpenState(nextSide.open)
     setPrimarySideRatio(nextSide.widthRatio)
@@ -393,8 +384,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       return
     }
     if (session.resume && state.sessionId && state.sessionId !== session.resume) return
-    savePaneSideState(session.resume ?? state.sessionId, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
-  }, [syncedSideKey, session.key, session.resume, state.sessionId, rightOpen, primarySideRatio, rightTabs, rightTab])
+    savePaneSideState(session.resume ?? state.sessionId ?? session.runtimeId, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
+  }, [syncedSideKey, session.key, session.resume, session.runtimeId, state.sessionId, rightOpen, primarySideRatio, rightTabs, rightTab])
   const [sideChatFocus, setSideChatFocus] = useState(0)
   // A side chat belongs to its session; until the session has an id, questions queue under its runtime.
   const runtimeSideChatKey = `runtime:${session.runtimeId}`
@@ -542,7 +533,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const target = history.entries[index]
     if (!target) return
     setStartupAligned(true)
-    clearPaneSideOpen(activeId)
     resetSessionTracking()
     if (target.resume) seedSessionUpdate(target.cwd, target.resume)
     setHistory({ ...history, index })
@@ -573,29 +563,27 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (on) {
       const { path } = await worktreeRequest(session.cwd, { action: "create", base: changes?.branch === "Detached HEAD" ? undefined : changes?.branch })
       setWorktreeOf(session.cwd)
-      newSession(path!)
+      newSession(path!, undefined, true)
     } else if (worktreeOf) {
       const worktree = session.cwd
-      newSession(worktreeOf)
+      newSession(worktreeOf, undefined, true)
       await worktreeRequest(worktree, { action: "remove" }).catch(() => undefined)
     }
   }
-  const newSession = (dir?: string, runtimeId: string = crypto.randomUUID()) => {
+  const newSession = (dir?: string, runtimeId: string = crypto.randomUUID(), keepPanel = false) => {
     setStatsOpen(false)
     setStartupAligned(true)
-    clearPaneSideOpen(activeId)
     setQuote(undefined)
     setReference(undefined)
     setEditDraft(undefined)
     setQueueEditId(undefined)
     resetSessionTracking()
     pushHistory({ cwd: dir ?? session.cwd, runtimeId })
-    setSession((s) => ({ cwd: dir ?? s.cwd, resume: undefined, runtimeId, key: s.key + 1 }))
+    setSession((s) => ({ cwd: dir ?? s.cwd, resume: undefined, runtimeId, key: s.key + 1, keepPanel }))
   }
-  const selectSession = (dir: string, id: string, opts?: { keepOutgoingSideOpen?: boolean }) => {
+  const selectSession = (dir: string, id: string) => {
     setStartupAligned(true)
     if (dir === session.cwd && id === activeId) return
-    if (!opts?.keepOutgoingSideOpen) clearPaneSideOpen(activeId)
     setQuote(undefined)
     setReference(undefined)
     setEditDraft(undefined)
@@ -715,7 +703,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const showTask = (dir: string, id: string) => {
     const promotedFromSplit = split.panes.some((pane) => sameTask(pane, { cwd: dir, id }))
     if (promotedFromSplit) setSplit((layout) => promotePane(layout, { cwd: dir, id }, primaryTask))
-    selectSession(dir, id, { keepOutgoingSideOpen: promotedFromSplit })
+    selectSession(dir, id)
   }
   const openInSplit = (dir: string, id: string) => {
     setSplit((layout) => openTaskInSplit(layout, { cwd: dir, id }, primaryTask, maxColumnsFor(paneHostSize.width || window.innerWidth)))
@@ -723,21 +711,19 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const closePrimary = () => {
     const result = closePrimaryPane(shownSplit)
     if (!result) return
-    clearPaneSideOpen(activeId)
     setSplit(result.layout)
     selectSession(result.promoted.cwd, result.promoted.id)
   }
   const closeSecondaryByIndex = (paneIdx: number) => {
     const target = shownSplit.panes[paneIdx - 1]
     if (!target) return
-    clearPaneSideOpen(target.id)
     setSplit((layout) => removePane(layout, target))
   }
   const movePaneTo = (paneIndex: number, target: PanePos) => {
     const result = moveOrSwapPane(shownSplit, paneIndex, target, primaryTask, maxColumnsFor(paneHostSize.width || window.innerWidth))
     if (!result) return
     setSplit(result.layout)
-    if (result.promoted) selectSession(result.promoted.cwd, result.promoted.id, { keepOutgoingSideOpen: true })
+    if (result.promoted) selectSession(result.promoted.cwd, result.promoted.id)
   }
   const splitMenuFor = (dir: string, id: string) => {
     if (!splitActive) return undefined
@@ -830,8 +816,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (!placed) return true
     setSplit(placed.layout)
     if (placed.primary) {
-      const keepOutgoingSideOpen = !!(primaryTask && placed.layout.panes.some((pane) => sameTask(pane, primaryTask)))
-      selectSession(placed.primary.cwd, placed.primary.id, { keepOutgoingSideOpen })
+      selectSession(placed.primary.cwd, placed.primary.id)
     }
     return true
   })
@@ -990,7 +975,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   }
   function showPanelTool(tool: "changes" | "files" | "browser" | "sidechat") {
     setRightOpen(true)
-    setRightNewTab(false)
     setRightTab(tool)
   }
   function showBottomTerminal() {
@@ -1157,7 +1141,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const openThread = useEvent((id: string) => {
     setThreadPaneId(id)
     setRightOpen(true)
-    setRightNewTab(false)
     setRightTab("thread")
   })
   // Briefings entries link back to the Personal chat, scheduled run, or dispatched Coding thread that sent them.
@@ -1429,7 +1412,6 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         else forkOrExplain()
       } else if (action === "btw") {
         setRightOpen(true)
-        setRightNewTab(false)
         setRightTab("sidechat")
         setSideChatFocus((n) => n + 1)
         if (value) askSideChat(sideChatKey, value, sideChatReady ? request : undefined)
@@ -1463,7 +1445,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         if (!Number.isInteger(nth) || nth < 1) notify("Use /copy, or /copy 2 or higher for an earlier reply.")
         else if (!reply) notify(replies.length ? `There are only ${replies.length} replies to copy.` : "No reply to copy yet.")
         else void navigator.clipboard.writeText(reply).then(() => notify(nth === 1 ? "Copied Noa’s latest reply" : `Copied reply ${nth} from the end`), () => notify("Couldn’t copy. Try again."))
-      } else if (action === "diff") { setRightOpen(true); setRightNewTab(false); setRightTab("changes") }
+      } else if (action === "diff") { setRightOpen(true); setRightTab("changes") }
       else if (action === "mcp" || action === "hooks") { setSettingsPage(action); setSettingsOpen(true) }
       else if (action === "plugin") setPage("customize")
       else if (action === "plan") setPermissionMode("plan")
@@ -1682,7 +1664,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [sendOnConnectKey, setSendOnConnectKey] = useState<number>()
   const reconnect = (thenSend: boolean) => {
     setSendOnConnectKey(thenSend ? session.key + 1 : undefined)
-    setSession((s) => ({ ...s, resume: activeId, key: s.key + 1 }))
+    setSession((s) => ({ ...s, resume: activeId, key: s.key + 1, keepPanel: true }))
   }
   // An error the transcript already shows on a turn is not repeated above the composer.
   const looseError = state.error && !state.turns.some(turn => turn.role === "assistant" && turn.error === state.error) ? state.error : undefined
@@ -1859,7 +1841,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const sidebarLibrary = useEvent(() => setPage("library"))
   const selectPaneSession = useEvent((cwd: string, id: string) => showTask(cwd, id))
   const renamePaneSession = useEvent(renameTask)
-  const closePaneSession = useEvent((cwd: string, id: string) => { clearPaneSideOpen(id); setSplit((layout) => removePane(layout, { cwd, id })) })
+  const closePaneSession = useEvent((cwd: string, id: string) => { setSplit((layout) => removePane(layout, { cwd, id })) })
   const gripPaneDrag = useEvent((event: React.PointerEvent<HTMLElement>, cwd: string, id: string) => {
     const paneIndex = shownSplit.panes.findIndex((pane) => sameTask(pane, { cwd, id })) + 1
     startPaneDrag(event, paneIndex, sessionTitles({ cwd, id }) ?? "Task")
@@ -1997,8 +1979,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 open={outerRightOpen && !columnProfile}
                 tabs={rightTabs}
                 onTabs={setRightTabs}
-                newTab={rightNewTab}
-                onNewTab={setRightNewTab}
+                onEmpty={() => setRightOpen(false)}
                 tab={rightTab}
                 onTab={setRightTab}
                 terminalFocusKey={rightTerminalFocus}
@@ -2577,8 +2558,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   open={rightOpen}
                   tabs={rightTabs}
                   onTabs={setRightTabs}
-                  newTab={rightNewTab}
-                  onNewTab={setRightNewTab}
+                  onEmpty={() => setRightOpen(false)}
                   tab={rightTab}
                   onTab={setRightTab}
                   terminalFocusKey={rightTerminalFocus}
@@ -2856,7 +2836,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
               body: JSON.stringify({ runtimeId: session.runtimeId, sessionId: activeId }),
             })
             if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error ?? "Could not reconnect this chat.")
-            setSession(current => ({ ...current, resume: activeId, runtimeId: crypto.randomUUID(), key: current.key + 1 }))
+            setSession(current => ({ ...current, resume: activeId, runtimeId: crypto.randomUUID(), key: current.key + 1, keepPanel: true }))
           }}
           onRefreshSettings={refreshSettings}
           onRefreshMcp={refreshMcp}

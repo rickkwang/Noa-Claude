@@ -20,7 +20,8 @@ import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./OverviewPanel"
 import { PermissionCard } from "./PermissionCard"
 import { QueuedMessages } from "./QueuedMessages"
 import { ResizeHandle } from "./ResizeHandle"
-import { RightPanel, type PanelTab, type RightTab } from "./RightPanel"
+import { RightPanel } from "./RightPanel"
+import type { PanelTab, RightTab } from "../lib/panePrefs"
 import { SessionTitle } from "./SessionTitle"
 import { commandCardFor } from "../agent/commandCards"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./TerminalPanel"
@@ -110,7 +111,6 @@ function SplitPaneView({
   useEffect(() => {
     if (sideState.open && !rightMounted) setRightMounted(true)
   }, [sideState.open, rightMounted])
-  const [rightNewTab, setRightNewTab] = useState(false)
   const [rightTerminalFocus, setRightTerminalFocus] = useState(0)
   const [sideChatFocus, setSideChatFocus] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)
@@ -132,7 +132,6 @@ function SplitPaneView({
       tab,
     }))
   const showPanelTool = (tool: "changes" | "files" | "browser" | "sidechat") => {
-    setRightNewTab(false)
     setSideState((prev) => ({
       ...prev,
       open: true,
@@ -305,7 +304,6 @@ function SplitPaneView({
       if (!overviewVisible) toggleOverview()
       return
     }
-    setRightNewTab(false)
     setRightOpen(true)
     setRightTab("subagents")
     setFocusTask({ id: taskId, key: Date.now() })
@@ -603,8 +601,7 @@ function SplitPaneView({
               open={sideState.open}
               tabs={sideState.tabs}
               onTabs={setRightTabs}
-              newTab={rightNewTab}
-              onNewTab={setRightNewTab}
+              onEmpty={() => setRightOpen(false)}
               tab={sideState.tab}
               onTab={setRightTab}
               terminalFocusKey={rightTerminalFocus}
