@@ -634,10 +634,12 @@ async function* queryLoop(
   // so per-iteration firing would ask sideQuery the same question N times.
   // Consume point polls settledAt (never blocks). `using` disposes on all
   // generator exit paths — see MemoryPrefetch for dispose/telemetry semantics.
-  using pendingMemoryPrefetch = startRelevantMemoryPrefetch(
-    state.messages,
-    state.toolUseContext,
-  )
+  // The memory agents read the memory directory themselves, and their prompts
+  // are not questions to recall memories for.
+  using pendingMemoryPrefetch =
+    querySource === 'auto_dream' || querySource === 'extract_memories'
+      ? undefined
+      : startRelevantMemoryPrefetch(state.messages, state.toolUseContext)
 
   // Live /model switches apply to the main thread only: subagents read the
   // same AppState but run their own model. Only a change to the pick counts,

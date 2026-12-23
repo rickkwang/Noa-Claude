@@ -129,7 +129,7 @@ describe('resolveMemorySelectorModel', () => {
 
 describe('dream consolidation prompt enhancements', () => {
   test('includes wikilink maintenance, 4KB bloat guard, and high-decay project priority', () => {
-    const prompt = buildConsolidationPrompt('/tmp/mem', '/tmp/transcripts', '', false)
+    const prompt = buildConsolidationPrompt('/tmp/mem', '/tmp/transcripts', '')
     expect(prompt).toContain('[[name]]')
     expect(prompt).toContain('under 4KB')
     expect(prompt).toContain('high-decay `project` memories')

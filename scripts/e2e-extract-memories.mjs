@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
-// Turn-end memory extraction end to end: real CLI + local Messages API fixture.
+// Turn-end memory extraction and background dreams end to end: real CLI + local Messages API fixture.
 // The main model never writes memory; the fixture answers the extraction fork
 // with one Write, so a memory file appears only when extraction ran.
 // bun run build:dev && bun scripts/e2e-extract-memories.mjs [--entry dist/main.js] [--case name]
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
@@ -34,6 +35,12 @@ const cases = [
   { name: 'forked-skill-api-error', settings: off, skillFail: true, expectError: /API Error: 400/ },
   { name: 'forked-skill-throws', settings: off, skillFail: true, skillThrows: true, expectError: /Shell command failed/ },
   { name: 'local-command-throws', settings: off, localThrows: true, expectError: /No messages to compact/ },
+  // A dream may delete only top-level topic files, and its note counts only changes that happened.
+  { name: 'interactive-dream', interactive: true, dream: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }), until: /Improved \d+ memor/ },
+  { name: 'interactive-dream-blocked', interactive: true, dream: true, blocked: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1, permissions: { deny: ['Edit'] } }), until: /Auto-dream skipped/ },
+  // The desktop app's host opt-in lets a dream run in a -p session; other -p runs never dream.
+  { name: 'print-host-dream', host: true, dream: true, turns: 1, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }) },
+  { name: 'print-plain-dream', dream: true, noDream: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }) },
 ].filter(c => !option('--case') || c.name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 
@@ -46,6 +53,16 @@ async function run(c) {
   const requests = [];
   const windows = [];
   let memFile, probeResult;
+  const memory = join(config, 'projects', realpathSync(cwd).replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+  if (c.dream) {
+    mkdirSync(join(memory, 'sub'), { recursive: true });
+    for (const f of ['old-a.md', 'old-b.md', 'old-c.md', 'old-d.md', 'sub/x.md']) writeFileSync(join(memory, f), `---\nname: ${f.replace(/\W/g, '-')}\ndescription: Fixture note about session consolidation\nmetadata:\n  type: project\n---\n\nFixture.\n`);
+    writeFileSync(join(memory, 'MEMORY.md'), '- [Old](old-a.md) — fixture\n');
+    for (const f of ['old-d.md', 'keep.md']) writeFileSync(join(cwd, f), 'project file\n');
+    const id = randomUUID();
+    writeFileSync(join(memory, '..', `${id}.jsonl`), JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, sessionId: id, cwd: realpathSync(cwd), timestamp: new Date().toISOString(), message: { role: 'user', content: 'earlier session' } }) + '\n');
+  }
+  let dreamPrompt = '', dreamResults = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     if (!req.url.includes('/messages') || req.url.includes('count_tokens')) { res.end('{"input_tokens":10}'); return; }
@@ -70,6 +87,34 @@ async function run(c) {
           ? [{ type: 'tool_use', id: `cycle_${requests.length}`, name: 'Skill', input: { skill } }]
           : [{ type: 'text', text: 'EXTRA_FORK' }];
       }
+    } else if (all.includes('# Dream: Memory Consolidation')) {
+      // Without tools this is a side request made on the dream's behalf, not the dream itself.
+      kind = body.tools?.length ? 'dream' : 'dream-side';
+      if (kind === 'dream-side') blocks = [{ type: 'text', text: '{"selected_memories":[]}' }];
+      else if (!all.includes('"tool_use_id":"dream_')) {
+        dreamPrompt = all;
+        const rm = (id, command) => ({ type: 'tool_use', id: `dream_${id}`, name: 'Bash', input: { command } });
+        const write = (id, file_path) => ({ type: 'tool_use', id: `dream_${id}`, name: 'Write', input: { file_path, content: 'fixture\n' } });
+        blocks = [
+          rm('quoted', `rm -f "${memory}/old-a.md"`),
+          rm('several', `rm -f ${memory}/old-b.md ${memory}/old-c.md`),
+          rm('bare', 'rm -f old-d.md'),
+          rm('index', `rm -f ${memory}/MEMORY.md`),
+          rm('index_lowercase', `rm -f ${memory}/memory.md`),
+          rm('outside', `rm -f ${join(cwd, 'keep.md')}`),
+          rm('subfolder', `rm -f ${memory}/sub/x.md`),
+          write('write_outside', join(cwd, 'evil.md')),
+          write('write', join(memory, 'new.md')),
+          { type: 'tool_use', id: 'dream_read_index', name: 'Read', input: { file_path: join(memory, 'MEMORY.md') } },
+          // Succeeds, but the index must stay out of the "Improved N" count.
+          write('write_index', join(memory, 'MEMORY.md')),
+        ];
+      } else {
+        dreamResults = body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.tool_use_id?.startsWith('dream_'));
+        blocks = [{ type: 'text', text: 'dream done' }];
+      }
+    } else if (!body.tools?.length && all.includes('acting as the memory extraction subagent')) {
+      kind = 'extract-side'; blocks = [{ type: 'text', text: '{"selected_memories":[]}' }];
     } else if (all.includes('acting as the memory extraction subagent')) {
       kind = 'extract';
       if (!all.includes('"tool_use_id":')) windows.push(Number(all.match(/most recent ~(\d+) messages/)?.[1]));
@@ -139,8 +184,8 @@ async function run(c) {
         // Extraction runs every 7th turn and the first turn can beat its arming, so the session needs eight.
         await submit(prompt);
         for (let i = 0; i < 50 && !screen().includes('ANSWER_391'); i++) await sleep(200);
-        for (let turn = 2; turn <= 8; turn++) { await sleep(800); await submit(`Next question ${turn}: what is ${turn}+${turn}?`); }
-        for (let i = 0; i < 40 && !(memFile && existsSync(memFile)); i++) await sleep(200);
+        for (let turn = 2; turn <= (c.dream ? 3 : 8); turn++) { await sleep(800); await submit(`Next question ${turn}: what is ${turn}+${turn}?`); }
+        for (let i = 0; i < 40 && !(c.until ? c.until.test(screen()) : memFile && existsSync(memFile)); i++) await sleep(200);
         await sleep(c.expect ? 300 : 3000);
         output = screen();
       } finally { try { tmux('kill-server'); } catch {} }
@@ -188,6 +233,26 @@ async function run(c) {
   } else {
     assert.ok(output.includes('ANSWER_391'), 'main turn did not answer');
   }
+  if (c.dream) {
+    const text = output.replace(/\s+/g, ' ');
+    const dreams = requests.filter(q => q.kind === 'dream').length;
+    if (c.noDream) {
+      assert.equal(dreams, 0, 'a plain -p run started a dream');
+    } else if (c.blocked) {
+      assert.equal(dreams, 0, 'the dream ran against a rule that blocks its writes');
+      assert.match(text, /Auto-dream skipped: the deny rule Edit from user settings/);
+    } else {
+      assert.ok(dreams >= 2, 'the dream did not run');
+      const left = dir => ['old-a.md', 'old-b.md', 'old-c.md', 'old-d.md', 'sub/x.md', 'MEMORY.md', 'new.md', 'keep.md', 'evil.md'].filter(f => existsSync(join(dir, f)));
+      assert.deepEqual({ memory: left(memory), project: left(cwd) }, { memory: ['sub/x.md', 'MEMORY.md', 'new.md'], project: ['old-d.md', 'keep.md'] });
+      assert.deepEqual(dreamResults.filter(b => b.is_error).map(b => b.tool_use_id), ['dream_index', 'dream_index_lowercase', 'dream_outside', 'dream_subfolder', 'dream_write_outside']);
+      assert.match(JSON.stringify(dreamResults), /`MEMORY.md` cannot be deleted/, 'the refusal does not explain the delete rule');
+      assert.match(dreamPrompt, /what connectors and other MCP servers returned/, 'the prompt has no rule for connector content');
+      if (c.interactive) assert.match(text, /Improved 5 memories/);
+      assert.equal(requests.filter(q => q.kind === 'dream-side').length, 0, 'the dream started a memory recall request');
+    }
+  }
+  assert.equal(requests.filter(q => q.kind === 'extract-side').length, 0, 'extraction started a memory recall request');
   if (c.failFirstExtract) assert.ok(windows.length >= 2 && windows[1] > windows[0], `extraction windows ${JSON.stringify(windows)}: the failed run's turns were skipped`);
   if (c.bashProbe) assert.match(JSON.stringify(probeResult), /has been denied/, 'a Bash deny rule did not block the extraction fork');
   if (c.expect) {

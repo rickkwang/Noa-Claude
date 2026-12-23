@@ -7,6 +7,15 @@
 - `/code-review`: a branch, tag or commit that is not checked out is read through git, so the review no longer relies on the checked-out files.
 - `/code-review`: a `REVIEW.md` in a folder above a changed file is followed too, rules too long to include are read in full by the reviewer, and the reviewer is told never to let a `REVIEW.md` hide a security problem. Findings about security or `REVIEW.md` rules are labeled.
 - `ReportFindings`: a long label or more than 32 findings no longer rejects the whole report.
+- Desktop app: ordinary coding chats now run background dreams (automatic memory consolidation) too, by default at most once every 24 hours and after 5 other sessions. `autoDreamEnabled: false` turns them off.
+- A background dream cut off when its headless session exits is retried later instead of counting as done.
+- Background dreams can now delete outdated memory files by absolute path, and a refused command says which form is accepted.
+- Background dreams: the "Improved N memories" note counts only writes and deletes that succeeded. It no longer counts refused writes or the `MEMORY.md` index.
+- Background dreams and automatic memory extraction no longer send an extra memory-recall request.
+- Background dreams can no longer delete the memory index (`MEMORY.md`) by writing its name in lowercase on a case-insensitive disk.
+- The notice shown when a permission rule blocks background dreams now names the rule and where it is set.
+- Dreams, including `/dream`, are now told not to copy connector or MCP output from past conversations into memory unless you asked to save it. A link or ticket id may still be kept.
+- Removed the undocumented `NOA_AUTODREAM_FORCE` variable. Use `/dream`, or lower `autoDreamMinHours` and `autoDreamMinSessions`.
 
 ## 1.34.1
 

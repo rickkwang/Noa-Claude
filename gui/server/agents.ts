@@ -1090,7 +1090,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       CLAUDE_CODE_DISABLE_CRON: "1",
       // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).
       ...(!personalWorkspace && { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" }),
-      // Turn-end memory extraction, as in interactive sessions.
+      // Turn-end memory extraction and background dreams, as in interactive sessions.
       NOA_CLAUDE_HOST_MEMORY_EXTRACT: "1",
       // The chat renders ShowWidget visuals, which the TUI cannot.
       NOA_CLAUDE_SHOW_WIDGET: "1",

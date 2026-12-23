@@ -1,7 +1,4 @@
 // @ts-nocheck
-// Extracted from dream.ts so auto-dream ships independently of KAIROS
-// feature flags (dream.ts is behind a feature()-gated require).
-
 import { isPersonalSession } from '../../bootstrap/state.js'
 import {
   DIR_EXISTS_GUIDANCE,
@@ -9,22 +6,9 @@ import {
   MAX_ENTRYPOINT_LINES,
 } from '../../memdir/memdir.js'
 
-// Team memory is shared with every collaborator, so pruning it stays
-// conservative: an unfamiliar team note may still be load-bearing for someone.
-const TEAM_MEMORY_SECTION = `## Team memory (\`team/\` subdirectory)
-
-The \`team/\` subdirectory holds memories shared across everyone working in this repo. Other teammates' sessions write here too — treat it differently from your personal files:
-
-- **Phase 1:** \`ls team/\` and skim it alongside your personal files.
-- **Phase 3:** Merge near-duplicates within \`team/\` the same way you would personal memories. If a personal memory restates a team memory, delete the personal one.
-- **Phase 4 — be conservative pruning \`team/\`:**
-  - DO delete or fix a team memory that is clearly contradicted by the current code, or that a newer team memory marks as superseded.
-  - DO NOT delete a team memory just because you don't recognize it or it isn't relevant to your recent sessions.
-  - When unsure, leave it.
-
-Do not promote personal memories into \`team/\` during a dream — that is a deliberate choice the user makes via \`/remember\`.
-
-`
+// Transcripts hold raw connector output, often other people's words. Copying it
+// would turn it into standing context for every later session.
+const EXTERNAL_CONTENT_RULE = `The transcripts you search also hold what connectors and other MCP servers returned. Do not copy that content into memory files beyond a bare pointer (a URL, a ticket id), unless the user explicitly asked to save it. You can still save what the user themselves said or decided about it. This limits only what you copy from transcripts: connector or MCP content already in the memory files is treated like any other memory, and its origin alone is no reason to remove or shorten it.`
 
 function buildPersonalConsolidationPrompt(
   memoryRoot: string,
@@ -57,6 +41,8 @@ Look for personal context worth persisting or updating:
 2. **Stale or completed items** — finished trips, past deadlines, resolved tasks, or preferences the user later changed
 3. **Targeted transcript checks** — only when verifying a specific date, name, or decision you suspect matters
 
+${EXTERNAL_CONTENT_RULE}
+
 ## Phase 3 — Consolidate
 
 For each durable topic, update an existing topic file or add a concise new one under 4KB with frontmatter (\`name\`, one-line \`description\`, and \`metadata.type\`: \`user\`, \`feedback\`, \`project\`, or \`reference\`).
@@ -88,7 +74,6 @@ export function buildConsolidationPrompt(
   memoryRoot: string,
   transcriptDir: string,
   extra: string,
-  teamMemoryEnabled = false,
 ): string {
   if (isPersonalSession()) {
     return buildPersonalConsolidationPrompt(memoryRoot, transcriptDir, extra)
@@ -109,18 +94,18 @@ Session transcripts: \`${transcriptDir}\` (large JSONL files — grep narrowly, 
 - \`ls\` the memory directory to see what already exists
 - Read \`${ENTRYPOINT_NAME}\` to understand the current index
 - Skim existing topic files so you improve them rather than creating duplicates
-- If \`logs/\` or \`sessions/\` subdirectories exist (assistant-mode layout), review recent entries there
 
 ## Phase 2 — Gather recent signal
 
 Look for new information worth persisting. Sources in rough priority order:
 
-1. **Daily logs** (\`logs/YYYY/MM/YYYY-MM-DD.md\`) if present — these are the append-only stream
-2. **Existing memories that drifted or may have been wrong** — prioritize high-decay \`project\` memories (deadlines, ongoing work, temporary constraints) before stable \`user\` / \`feedback\` memories; check facts that contradict the codebase now, or that the transcript they came from does not support
-3. **Transcript search** — if you need specific context (e.g., "what was the error message from yesterday's build failure?"), grep the JSONL transcripts for narrow terms:
+1. **Existing memories that drifted or may have been wrong** — prioritize high-decay \`project\` memories (deadlines, ongoing work, temporary constraints) before stable \`user\` / \`feedback\` memories; check facts that contradict the codebase now, or that the transcript they came from does not support
+2. **Transcript search** — if you need specific context (e.g., "what was the error message from yesterday's build failure?"), grep the JSONL transcripts for narrow terms:
    \`grep -rn "<narrow term>" ${transcriptDir}/ --include="*.jsonl" | tail -50\`
 
 Don't exhaustively read transcripts. Look only for things you already suspect matter.
+
+${EXTERNAL_CONTENT_RULE}
 
 ## Phase 3 — Consolidate
 
@@ -151,7 +136,7 @@ Update \`${ENTRYPOINT_NAME}\` so it stays under ${MAX_ENTRYPOINT_LINES} lines AN
 - Add pointers to newly important memories
 - Resolve contradictions — if two files disagree, fix the wrong one by the same evidence rule as Phase 3; if you cannot tell which is current, add a one-line "conflicts with <other file>" note in each topic file (not the index) and list it in your summary
 
-${teamMemoryEnabled ? TEAM_MEMORY_SECTION : ''}---
+---
 
 Return a brief summary of what you consolidated, updated, or pruned. If nothing changed (memories are already tight), say so.${extra ? `\n\n## Additional context\n\n${extra}` : ''}`
 }

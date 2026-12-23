@@ -12,7 +12,7 @@
 // (tests call initAutoDream() in beforeEach for a fresh closure).
 
 import { readdir } from 'fs/promises'
-import { join, resolve, sep } from 'path'
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'path'
 import type { REPLHookContext } from '../../utils/hooks/postSamplingHooks.js'
 import {
   createCacheSafeParams,
@@ -24,7 +24,11 @@ import {
   createSystemMessage,
   getLastAssistantMessage,
 } from '../../utils/messages.js'
-import { checkRuleBasedPermissions } from '../../utils/permissions/permissions.js'
+import {
+  checkRuleBasedPermissions,
+  permissionRuleSourceDisplayString,
+} from '../../utils/permissions/permissions.js'
+import { permissionRuleValueToString } from '../../utils/permissions/permissionRuleParser.js'
 import type { Message } from '../../types/message.js'
 import { logForDebugging } from '../../utils/debug.js'
 import type { ToolUseContext } from '../../Tool.js'
@@ -38,8 +42,6 @@ import { getInitialSettings } from '../../utils/settings/settings.js'
 import { getProjectDir } from '../../utils/sessionStorage.js'
 import {
   getOriginalCwd,
-  getKairosActive,
-  getIsRemoteMode,
   getSessionId,
   isPersonalSession,
 } from '../../bootstrap/state.js'
@@ -60,6 +62,7 @@ import {
   rollbackConsolidationLock,
 } from './consolidationLock.js'
 import {
+  DreamTask,
   registerDreamTask,
   addDreamTurn,
   completeDreamTask,
@@ -69,38 +72,73 @@ import {
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
+import { tryParseShellCommand } from '../../utils/bash/shellQuote.js'
 
 // Cap on session ids embedded in the prompt. Header still shows the true
 // count; this only bounds the inline bullet list to keep prompt size sane
 // under heavy use.
 const MAX_SESSION_IDS_IN_PROMPT = 30
 
+// When the time gate passes but the session gate doesn't, the lock mtime doesn't
+// advance, so the time gate keeps passing every turn. Throttle the session scan.
+const SESSION_SCAN_INTERVAL_MS = 10 * 60 * 1000
+
 // Dream may delete top-level topic files with `rm -f`; everything else in Bash
-// stays read-only. Returns the command rewritten to absolute paths, because
-// Bash runs in the project cwd and a bare `rm x.md` could hit a project file.
+// stays read-only.
 const DREAM_DELETABLE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/
 
+// Built on call: a module cycle can load this file before ENTRYPOINT_NAME is set.
+const dreamDeleteRule = () =>
+  `\`rm -f\` of top-level \`.md\` files in the memory directory, given as absolute paths or bare file names. Run it as a command of its own: no \`cd\`, \`&&\`, globs, variables or subfolders. \`${ENTRYPOINT_NAME}\` cannot be deleted; overwrite it instead`
+
+/** Absolute paths a permitted delete command names, or null if it is not one. */
+function parseDreamDeletePaths(
+  command: unknown,
+  memoryRoot: string,
+): string[] | null {
+  // The parser turns an unset variable into an empty string, which would
+  // silently change the file name, so expansions are refused up front.
+  if (typeof command !== 'string' || /[\r\n$`]/.test(command)) return null
+  const parsed = tryParseShellCommand(command)
+  if (!parsed.success) return null
+  const [cmd, ...args] = parsed.tokens
+  if (cmd !== 'rm') return null
+  if (args[0] === '-f') args.shift()
+  if (args[0] === '--') args.shift()
+  if (args.length === 0) return null
+  const root = resolve(memoryRoot)
+  const paths: string[] = []
+  for (const arg of args) {
+    // Operators, globs and comments parse to objects.
+    if (typeof arg !== 'string') return null
+    const path = isAbsolute(arg) ? resolve(arg) : join(root, arg)
+    const name = isAbsolute(arg) ? basename(path) : arg
+    if (
+      dirname(path) !== root ||
+      !DREAM_DELETABLE_FILE.test(name) ||
+      // `memory.md` is the same file on a case-insensitive disk.
+      name.toLowerCase() === ENTRYPOINT_NAME.toLowerCase()
+    ) {
+      return null
+    }
+    paths.push(path)
+  }
+  return paths
+}
+
+// Rewritten to absolute paths because Bash runs in the project cwd, where a
+// bare `rm x.md` could hit a project file.
 export function rewriteDreamDeleteCommand(
   command: unknown,
   memoryRoot: string,
 ): string | null {
-  if (typeof command !== 'string') return null
-  const [cmd, ...args] = command.trim().split(/\s+/)
-  if (cmd !== 'rm') return null
-  const names = args[0] === '-f' ? args.slice(1) : args
-  if (names.length === 0) return null
-  for (const name of names) {
-    if (!DREAM_DELETABLE_FILE.test(name) || name === ENTRYPOINT_NAME) {
-      return null
-    }
-  }
-  const quoted = names.map(
-    name => `'${join(memoryRoot, name).replace(/'/g, `'\\''`)}'`,
-  )
+  const paths = parseDreamDeletePaths(command, memoryRoot)
+  if (paths === null) return null
+  const quoted = paths.map(path => `'${path.replace(/'/g, `'\\''`)}'`)
   return `rm -f -- ${quoted.join(' ')}`
 }
 
-// Same entrypoints upstream never runs dream in: SDK and headless `-p` hosts.
+// SDK and headless `-p` hosts.
 const DREAM_BLOCKED_ENTRYPOINTS = new Set(['sdk-ts', 'sdk-py', 'sdk-cli'])
 
 export function dreamEntrypointBlocked(
@@ -222,23 +260,19 @@ export function createDreamCanUseTool(memoryRoot: string, toolUseContext) {
     if (rewrittenCommand !== null) {
       return { behavior: 'allow' as const, updatedInput: effectiveInput }
     }
-    return baseCanUseTool(tool, input, ...rest)
+    const decision = await baseCanUseTool(tool, input, ...rest)
+    if (tool.name === BASH_TOOL_NAME && decision.behavior === 'deny') {
+      return {
+        ...decision,
+        message: `Only read-only shell commands are permitted in this run, plus ${dreamDeleteRule()}.`,
+      }
+    }
+    return decision
   }
 }
 
-type AutoDreamConfig = {
-  minHours: number
-  minSessions: number
-  // Scan throttle: when time-gate passes but session-gate doesn't, the lock
-  // mtime doesn't advance, so the time-gate keeps passing every turn.
-  scanIntervalMs: number
-}
-
-const DEFAULTS: AutoDreamConfig = {
-  minHours: 24,
-  minSessions: 5,
-  scanIntervalMs: 10 * 60 * 1000,
-}
+const DEFAULT_MIN_HOURS = 24
+const DEFAULT_MIN_SESSIONS = 5
 
 function positiveNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
@@ -246,50 +280,26 @@ function positiveNumber(value: unknown): number | undefined {
     : undefined
 }
 
-/**
- * Thresholds: settings.json (autoDreamMinHours / autoDreamMinSessions) wins,
- * then tengu_onyx_plover, then DEFAULTS. Settings come first because remote
- * GrowthBook fetch is disabled in noa, so the GB value is usually absent.
- * The enabled gate lives in config.ts (isAutoDreamEnabled); this returns only
- * the scheduling knobs. Defensive per-field validation since GB cache can
- * return stale wrong-type values.
- */
-function getConfig(): AutoDreamConfig {
-  const raw =
-    (null as Partial<AutoDreamConfig> | null)
+function getThresholds(): { minHours: number; minSessions: number } {
   const settings = getInitialSettings()
   return {
-    minHours:
-      positiveNumber(settings.autoDreamMinHours) ??
-      positiveNumber(raw?.minHours) ??
-      DEFAULTS.minHours,
+    minHours: positiveNumber(settings.autoDreamMinHours) ?? DEFAULT_MIN_HOURS,
     minSessions:
-      positiveNumber(settings.autoDreamMinSessions) ??
-      positiveNumber(raw?.minSessions) ??
-      DEFAULTS.minSessions,
-    scanIntervalMs:
-      typeof raw?.scanIntervalMs === 'number' &&
-      Number.isFinite(raw.scanIntervalMs) &&
-      raw.scanIntervalMs > 0
-        ? raw.scanIntervalMs
-        : DEFAULTS.scanIntervalMs,
+      positiveNumber(settings.autoDreamMinSessions) ?? DEFAULT_MIN_SESSIONS,
   }
 }
 
 function isGateOpen(): boolean {
-  if (getKairosActive()) return false // KAIROS mode uses disk-skill dream
-  if (getIsRemoteMode()) return false
-  if (dreamEntrypointBlocked(process.env.CLAUDE_CODE_ENTRYPOINT) && !isPersonalSession()) return false
+  if (
+    dreamEntrypointBlocked(process.env.CLAUDE_CODE_ENTRYPOINT) &&
+    !isPersonalSession() &&
+    // A host that keeps the session open (the desktop app) opts in for it.
+    !isEnvTruthy(process.env.NOA_CLAUDE_HOST_MEMORY_EXTRACT)
+  ) {
+    return false
+  }
   if (!isAutoMemoryEnabled()) return false
   return isAutoDreamEnabled()
-}
-
-// Dev override gated on NOA_AUTODREAM_FORCE. Bypasses enabled/time/session
-// gates but NOT the lock (so repeated turns don't pile up dreams) or the
-// memory-dir precondition. Still scans sessions so the prompt's
-// session-hint is populated.
-function isForced(): boolean {
-  return isEnvTruthy(process.env.NOA_AUTODREAM_FORCE)
 }
 
 type AppendSystemMessageFn = NonNullable<ToolUseContext['appendSystemMessage']>
@@ -324,6 +334,7 @@ export function initAutoDream(): void {
   let lastSessionScanAt = 0
   let permissionNoticeShown = false
   const inFlightDreams = new Set<Promise<void>>()
+  let cancelRunningDream: (() => Promise<void>) | null = null
 
   tracker = (p: Promise<void>) => {
     inFlightDreams.add(p)
@@ -339,15 +350,17 @@ export function initAutoDream(): void {
       // eslint-disable-next-line no-restricted-syntax -- sleep() has no .unref(); timer must not block exit
       new Promise<void>(r => setTimeout(r, timeoutMs).unref()),
     ])
+    // Out of time and about to exit: release the lock, or the unfinished dream
+    // would count as done and not be retried until minHours has passed again.
+    await cancelRunningDream?.()
   }
 
   const runAutoDreamImpl: NonNullable<typeof runner> = async function runAutoDream(context, appendSystemMessage) {
     // If this runner was superseded by a newer initAutoDream call, bail out.
     // The newer runner holds the fresh closure for setAppState.
     if (runnerState.stale) return
-    const cfg = getConfig()
-    const force = isForced()
-    if (!force && !isGateOpen()) return
+    if (!isGateOpen()) return
+    const { minHours, minSessions } = getThresholds()
 
     // --- Time gate ---
     let lastAt: number
@@ -360,11 +373,11 @@ export function initAutoDream(): void {
       return
     }
     const hoursSince = (Date.now() - lastAt) / 3_600_000
-    if (!force && hoursSince < cfg.minHours) return
+    if (hoursSince < minHours) return
 
     // --- Scan throttle ---
     const sinceScanMs = Date.now() - lastSessionScanAt
-    if (!force && sinceScanMs < cfg.scanIntervalMs) {
+    if (sinceScanMs < SESSION_SCAN_INTERVAL_MS) {
       logForDebugging(
         `[autoDream] scan throttle — time-gate passed but last scan was ${Math.round(sinceScanMs / 1000)}s ago`,
       )
@@ -385,9 +398,9 @@ export function initAutoDream(): void {
     // Exclude the current session (its mtime is always recent).
     const currentSession = getSessionId()
     sessionIds = sessionIds.filter(id => id !== currentSession)
-    if (!force && sessionIds.length < cfg.minSessions) {
+    if (sessionIds.length < minSessions) {
       logForDebugging(
-        `[autoDream] skip — ${sessionIds.length} sessions since last consolidation, need ${cfg.minSessions}`,
+        `[autoDream] skip — ${sessionIds.length} sessions since last consolidation, need ${minSessions}`,
       )
       return
     }
@@ -408,7 +421,7 @@ export function initAutoDream(): void {
         permissionNoticeShown = true
         appendSystemMessage(
           createSystemMessage(
-            'Auto-dream skipped: a permission rule blocks writes to the memory directory.',
+            `Auto-dream skipped: the ${blockRule.ruleBehavior} rule ${permissionRuleValueToString(blockRule.ruleValue)} from ${permissionRuleSourceDisplayString(blockRule.source)} blocks writes to the memory directory. It resumes once that rule no longer applies.`,
             'warning',
           ),
         )
@@ -428,23 +441,14 @@ export function initAutoDream(): void {
     }
 
     // --- Lock ---
-    // Under force, skip acquire entirely — use the existing mtime so
-    // kill's rollback is a no-op (rewinds to where it already is).
-    // The lock file stays untouched; next non-force turn sees it as-is.
     let priorMtime: number | null
-    if (force) {
-      priorMtime = lastAt
-    } else {
-      try {
-        priorMtime = await tryAcquireConsolidationLock()
-      } catch (e: unknown) {
-        logForDebugging(
-          `[autoDream] lock acquire failed: ${(e as Error).message}`,
-        )
-        return
-      }
-      if (priorMtime === null) return
+    try {
+      priorMtime = await tryAcquireConsolidationLock()
+    } catch (e: unknown) {
+      logForDebugging(`[autoDream] lock acquire failed: ${(e as Error).message}`)
+      return
     }
+    if (priorMtime === null) return
 
     logForDebugging(
       `[autoDream] firing — ${hoursSince.toFixed(1)}h since last, ${sessionIds.length} sessions to review`,
@@ -461,6 +465,7 @@ export function initAutoDream(): void {
     })
 
     setAutoDreamRunning(true)
+    cancelRunningDream = () => DreamTask.kill(taskId, setAppState)
     try {
       const memoryRoot = getAutoMemPath()
       const transcriptDir = getProjectDir(getOriginalCwd())
@@ -473,16 +478,11 @@ export function initAutoDream(): void {
       const overflow = sessionIds.length - shown.length
       const extra = `
 
-**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar), plus \`rm -f\` of top-level \`.md\` files in the memory directory (not \`${ENTRYPOINT_NAME}\` — overwrite that instead). Anything else that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
+**Tool constraints for this run:** Bash is restricted to read-only commands (\`ls\`, \`find\`, \`grep\`, \`cat\`, \`stat\`, \`wc\`, \`head\`, \`tail\`, and similar), plus ${dreamDeleteRule()}. Anything else that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.
 
 Sessions since last consolidation (${sessionIds.length}):
 ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow} more` : ''}`
-      const prompt = buildConsolidationPrompt(
-        memoryRoot,
-        transcriptDir,
-        extra,
-        false,
-      )
+      const prompt = buildConsolidationPrompt(memoryRoot, transcriptDir, extra)
 
       const result = await runForkedAgent({
         promptMessages: [createUserMessage({ content: prompt })],
@@ -506,7 +506,7 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
         // on non-Anthropic backends.
         modelOverride: getAutoDreamModel(),
         overrides: { abortController },
-        onMessage: makeDreamProgressWatcher(taskId, setAppState),
+        onMessage: makeDreamProgressWatcher(taskId, memoryRoot, setAppState),
       })
 
       // A kill can let the fork resolve instead of throw. DreamTask.kill
@@ -522,15 +522,15 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
       }
       completeDreamTask(taskId, setAppState)
       // Inline completion summary in the main transcript (same surface as
-      // extractMemories's "Saved N memories" message).
+      // extractMemories's "Saved N memories" message). The index is upkeep, not
+      // a memory of its own, so it is left out of the count there and here.
       const dreamState = context.toolUseContext.getAppState().tasks?.[taskId]
-      if (
-        appendSystemMessage &&
-        isDreamTask(dreamState) &&
-        dreamState.filesTouched.length > 0
-      ) {
+      const memoryPaths = isDreamTask(dreamState)
+        ? dreamState.filesTouched.filter(p => basename(p) !== ENTRYPOINT_NAME)
+        : []
+      if (appendSystemMessage && memoryPaths.length > 0) {
         appendSystemMessage({
-          ...createMemorySavedMessage(dreamState.filesTouched),
+          ...createMemorySavedMessage(memoryPaths),
           verb: 'Improved',
         })
       }
@@ -550,6 +550,7 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
       // Rewind mtime so time-gate passes again. Scan throttle is the backoff.
       await rollbackConsolidationLock(priorMtime)
     } finally {
+      cancelRunningDream = null
       setAutoDreamRunning(false)
     }
   }
@@ -561,32 +562,35 @@ ${shown.map(id => `- ${id}`).join('\n')}${overflow > 0 ? `\n- ...and ${overflow}
 /**
  * Watch the forked agent's messages. For each assistant turn, extracts any
  * text blocks (the agent's reasoning/summary — what the user wants to see)
- * and collapses tool_use blocks to a count. Edit/Write file_paths are
- * collected for phase-flip + the inline completion message.
+ * and collapses tool_use blocks to a count. Files the agent wrote or deleted
+ * are collected for the phase flip and the inline completion message, but only
+ * once the tool result shows the call succeeded.
  */
 function makeDreamProgressWatcher(
   taskId: string,
+  memoryRoot: string,
   setAppState: import('../../Task.js').SetAppState,
 ): (msg: Message) => void {
+  const pendingPaths = new Map<string, string[]>()
   return msg => {
-    if (msg.type !== 'assistant') return
+    if (msg.type !== 'assistant' && msg.type !== 'user') return
+    const content = msg.message.content
+    if (!Array.isArray(content)) return
     let text = ''
     let toolUseCount = 0
     const touchedPaths: string[] = []
-    for (const block of msg.message.content) {
-      if (block.type === 'text') {
+    for (const block of content) {
+      if (block.type === 'text' && msg.type === 'assistant') {
         text += block.text
       } else if (block.type === 'tool_use') {
         toolUseCount++
-        if (
-          block.name === FILE_EDIT_TOOL_NAME ||
-          block.name === FILE_WRITE_TOOL_NAME
-        ) {
-          const input = block.input as { file_path?: unknown }
-          if (typeof input.file_path === 'string') {
-            touchedPaths.push(input.file_path)
-          }
+        const paths = getChangedPaths(block, memoryRoot)
+        if (paths.length > 0) pendingPaths.set(block.id, paths)
+      } else if (block.type === 'tool_result') {
+        if (!block.is_error) {
+          touchedPaths.push(...(pendingPaths.get(block.tool_use_id) ?? []))
         }
+        pendingPaths.delete(block.tool_use_id)
       }
     }
     addDreamTurn(
@@ -598,9 +602,23 @@ function makeDreamProgressWatcher(
   }
 }
 
+function getChangedPaths(block, memoryRoot: string): string[] {
+  if (block.name === BASH_TOOL_NAME) {
+    return parseDreamDeletePaths(block.input?.command, memoryRoot) ?? []
+  }
+  if (
+    block.name === FILE_EDIT_TOOL_NAME ||
+    block.name === FILE_WRITE_TOOL_NAME
+  ) {
+    const path = block.input?.file_path
+    if (typeof path === 'string') return [resolve(path)]
+  }
+  return []
+}
+
 /**
  * Entry point from stopHooks. No-op until initAutoDream() has been called.
- * Per-turn cost when enabled: one GB cache read + one stat.
+ * Per-turn cost when enabled: one stat.
  */
 export async function executeAutoDream(
   context: REPLHookContext,

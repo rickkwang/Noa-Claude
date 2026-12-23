@@ -21,21 +21,14 @@ export type DreamTurn = {
 
 // No phase detection — the dream prompt has a 4-stage structure
 // (orient/gather/consolidate/prune) but we don't parse it. Just flip from
-// 'starting' to 'updating' when the first Edit/Write tool_use lands.
+// 'starting' to 'updating' when the first write or delete succeeds.
 export type DreamPhase = 'starting' | 'updating'
 
 export type DreamTaskState = TaskStateBase & {
   type: 'dream'
   phase: DreamPhase
   sessionsReviewing: number
-  /**
-   * Paths observed in Edit/Write tool_use blocks via onMessage. In productized
-   * noa (REPL off, USER_TYPE !== 'ant') this captures every persisted change:
-   * createAutoMemCanUseTool denies non-readonly bash and restricts Edit/Write
-   * to the memory directory, so disk writes can only flow through pattern-
-   * matched Edit/Write tool calls. Only under REPL/ant mode — where the dream
-   * agent retains unrestricted bash — could this undercount.
-   */
+  /** Files the dream wrote or deleted, added once the tool call succeeded. */
   filesTouched: string[]
   /** Assistant text responses, tool uses collapsed. Prompt is NOT included. */
   turns: DreamTurn[]
@@ -88,13 +81,8 @@ export function addDreamTurn(
     const newTouched = touchedPaths.filter(p => !seen.has(p) && seen.add(p))
     // Skip the update entirely if the turn is empty AND nothing new was
     // touched. Avoids re-rendering on pure no-ops.
-    if (
-      turn.text === '' &&
-      turn.toolUseCount === 0 &&
-      newTouched.length === 0
-    ) {
-      return task
-    }
+    const isEmptyTurn = turn.text === '' && turn.toolUseCount === 0
+    if (isEmptyTurn && newTouched.length === 0) return task
     return {
       ...task,
       phase: newTouched.length > 0 ? 'updating' : task.phase,
@@ -102,7 +90,9 @@ export function addDreamTurn(
         newTouched.length > 0
           ? [...task.filesTouched, ...newTouched]
           : task.filesTouched,
-      turns: task.turns.slice(-(MAX_TURNS - 1)).concat(turn),
+      turns: isEmptyTurn
+        ? task.turns
+        : task.turns.slice(-(MAX_TURNS - 1)).concat(turn),
     }
   })
 }

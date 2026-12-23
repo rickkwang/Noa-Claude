@@ -26,7 +26,6 @@ export function registerDreamSkill(): void {
             getAutoMemPath(),
             getProjectDir(getOriginalCwd()),
             args ?? '',
-            false,
           ),
         },
       ]
