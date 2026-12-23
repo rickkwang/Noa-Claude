@@ -334,6 +334,8 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
   const [scene, setScene] = useState<ClawdSceneName>()
   const [asleep, setAsleep] = useState(false)
   const shownScene = letter.carrying || asleep ? undefined : scene ?? (holiday ? kept : undefined)
+  // Beside the finished snowman he is the sprite itself, so he does not change by a pixel when it appears.
+  const besideScene = !scene && shownScene === "snowman"
   // Fade out before unmounting, so the bubble leaves as softly as it arrives.
   const hide = () => {
     clearTimeout(replyTimer.current)
@@ -345,7 +347,7 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
 
   const say = (text: string, animation?: string) => {
     const player = playerRef.current
-    if (player && animation && !prefersStillMotion()) player.play(player.has(animation) ? animation : player.has("Waving") ? "Waving" : "Wave")
+    if (player && animation && !holiday && !prefersStillMotion()) player.play(player.has(animation) ? animation : player.has("Waving") ? "Waving" : "Wave")
     clearTimeout(leaveTimer.current)
     setLeaving(false)
     setBubble(text)
@@ -517,7 +519,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
     replyTimer.current = setTimeout(() => say(reply), spec.id === "clawd" ? DOUBLE_CLICK_MS : 0)
   }
 
-  const centerOffsetX = (spec.cellWidth / 2 - spec.visCenterX) * spec.scale
   return (
     <>
     {letter.open && (
@@ -567,21 +568,22 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
       style={{ width: Math.round(spec.visWidth * spec.scale), height: Math.round(spec.visHeight * spec.scale) }}
       className={`relative shrink-0 border-0 bg-transparent p-0 transition-opacity duration-200 focus:outline-none ${isAway ? "invisible pointer-events-none" : "pointer-events-auto"} ${draggable ? "touch-none cursor-grab" : "cursor-pointer"} ${ready ? "opacity-100" : "opacity-0"}`}
     >
+      {shownScene && <ClawdScene name={shownScene} playing={Boolean(scene)} onDone={() => setScene(undefined)} />}
       <div
         ref={stageRef}
         aria-hidden="true"
         style={{
           position: "absolute",
-          left: `calc(50% + ${centerOffsetX}px)`,
           bottom: -(spec.bottomPad * spec.scale),
-          transform: `translateX(-50%) scale(${spec.scale})`,
-          transformOrigin: "bottom center",
+          // Clawd is offset in his cell's own pixels: a layout box off fractions snaps like the scenes do.
+          ...(spec.id === "clawd"
+            ? { left: "50%", marginLeft: -spec.visCenterX, transform: `scale(${spec.scale})`, transformOrigin: `${spec.visCenterX}px bottom` }
+            : { left: `calc(50% + ${(spec.cellWidth / 2 - spec.visCenterX) * spec.scale}px)`, transform: `translateX(-50%) scale(${spec.scale})`, transformOrigin: "bottom center" }),
           pointerEvents: "none",
           imageRendering: "pixelated",
-          visibility: letter.carrying || shownScene ? "hidden" : undefined,
+          visibility: letter.carrying || (shownScene && !besideScene) ? "hidden" : undefined,
         }}
       />
-      {shownScene && <ClawdScene name={shownScene} playing={Boolean(scene)} onDone={() => setScene(undefined)} />}
       {letter.carrying && (
         <span className={`pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 ${letter.spriteClass}`}>
           <LetterSprite sequence={letter.sequence} loop={letter.loop} speed={letter.speed} onDone={letter.onSequenceDone} />
