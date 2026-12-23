@@ -22,7 +22,7 @@ import { createAttachmentMessage, getAttachmentMessages } from '../attachments.j
 import { createUnknownCommandFallback, escapeCommandText, findClosestCommandName, getSuggestableCommands, truncateCommandText } from './unknownCommand.js';
 import { logForDebugging } from '../debug.js';
 import { isEnvTruthy } from '../envUtils.js';
-import { AbortError, MalformedCommandError } from '../errors.js';
+import { AbortError, errorMessage, MalformedCommandError } from '../errors.js';
 import { getDisplayPath } from '../file.js';
 import { extractResultText, prepareForkedCommandContext } from '../forkedAgent.js';
 import { getFsImplementation } from '../fsOperations.js';
@@ -74,6 +74,7 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
     ...baseAgent,
     effort
   } : baseAgent;
+  const followUp = command.createForkFollowUp?.(args, context);
   logForDebugging(`Executing forked slash command /${command.name} with agent ${agentDefinition.agentType}`);
 
   // Assistant mode: fire-and-forget. Launch subagent in background, return
@@ -149,11 +150,13 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
         availableTools: freshTools,
         override: {
           agentId
-        }
+        },
+        followUp: followUp?.next
       })) {
         agentMessages.push(message);
       }
-      const resultText = extractResultText(agentMessages, 'Command completed');
+      const lastReply = extractResultText(agentMessages, 'Command completed');
+      const resultText = followUp?.finish(lastReply) ?? lastReply;
       logForDebugging(`Background forked command /${commandName} completed (agent ${agentId})`);
       enqueueResult(`<scheduled-task-result command="/${commandName}">\n${resultText}\n</scheduled-task-result>`);
     })().catch(err => {
@@ -213,6 +216,8 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   updateProgress();
 
   // Run the sub-agent
+  let keptResult: string | undefined;
+  let runError: unknown;
   try {
     for await (const message of runAgent({
       agentDefinition,
@@ -222,7 +227,8 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
       isAsync: false,
       querySource: 'agent:custom',
       model: command.model as ModelAlias | undefined,
-      availableTools: context.options.tools
+      availableTools: context.options.tools,
+      followUp: followUp?.next
     })) {
       agentMessages.push(message);
       const normalizedNew = normalizeMessages([message]);
@@ -242,7 +248,7 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
       }
 
       // Add progress message for user messages (which contain tool results)
-      if (message.type === 'user') {
+      if (message.type === 'user' && !message.isMeta) {
         const normalizedMsg = normalizedNew[0];
         if (normalizedMsg && normalizedMsg.type === 'user') {
           progressMessages.push(createProgressMessage(normalizedMsg));
@@ -250,6 +256,11 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
         }
       }
     }
+  } catch (e) {
+    // Cancelling or losing the extra turn must not lose the reply that came before it.
+    keptResult = followUp?.interrupted(e instanceof AbortError ? 'it was interrupted.' : errorMessage(e));
+    if (keptResult === undefined) throw e;
+    runError = e;
   } finally {
     setToolJSX(null);
   }
@@ -261,12 +272,13 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   // An API error does not throw — query() ends the run with an error
   // message — so it must not stamp either.
   const isApiError = getLastAssistantMessage(agentMessages)?.isApiErrorMessage === true;
-  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !isApiError) {
+  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !isApiError && runError === undefined) {
     await recordConsolidation().catch((e: unknown) =>
       logForDebugging(`[dream] post-skill stamp failed: ${(e as Error).message}`),
     );
   }
-  let resultText = extractResultText(agentMessages, 'Command completed');
+  let resultText = keptResult ?? extractResultText(agentMessages, 'Command completed');
+  if (keptResult === undefined) resultText = followUp?.finish(resultText) ?? resultText;
   try {
     resultText = command.formatForegroundForkResult?.(resultText) ?? resultText;
   } catch (e) {
@@ -285,12 +297,13 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   }), createUserMessage({
     content: `<local-command-stdout>\n${resultText}\n</local-command-stdout>`
   })];
+  if (runError instanceof AbortError) messages.push(createUserInterruptionMessage({ toolUse: false }));
   return {
     messages,
     shouldQuery: false,
     command,
     resultText,
-    isError: isApiError
+    isError: isApiError || (runError !== undefined && !(runError instanceof AbortError))
   };
 }
 

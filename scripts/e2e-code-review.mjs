@@ -18,6 +18,8 @@ mkdirSync(artifacts, { recursive: true });
 const model = 'claude-sonnet-4-6';
 const finding = '[{"file":"src/a.ts","line":2,"summary":"E2E_FINDING_42 inverted guard","short_summary":"inverted guard","failure_scenario":"x → y","category":"correctness","verdict":"CONFIRMED","severity":"important"}]';
 
+const secondList = JSON.stringify([...JSON.parse(finding), { file: 'a.ts', line: 1, summary: 'E2E_SECOND_LOOK_7 token leak', failure_scenario: 'y → z', severity: 'nit', category: 'security' }]);
+
 const fixture = mkdtempSync(join(tmpdir(), 'noa-review-fixture-'));
 const git = (...a) => execFileSync('git', a, { cwd: fixture, encoding: 'utf8' });
 git('init', '-q');
@@ -62,10 +64,25 @@ const server = createServer(async (req, res) => {
   const text = JSON.stringify(body);
   // E2E_MODEL_INVOKE: the main model starts a review through the Skill tool, as a model would on its own.
   if (text.includes('E2E_MODEL_INVOKE') && !text.includes('Phase 0 — Gather the diff') && !text.includes('toolu_e2e_skill')) {
-    sse(res, '', { name: 'Skill', input: { skill: 'code-review', args: 'low --max-findings 2' } });
+    sse(res, '', { name: 'Skill', input: { skill: 'code-review', args: text.includes('E2E_MODEL_INVOKE_HIGH') ? 'high' : 'low --max-findings 2' } });
     return;
   }
-  sse(res, !text.includes('Phase 0 — Gather the diff') ? 'ok' : text.includes('E2E_EMPTY') ? '[]' : finding);
+  if (text.includes('The first list is in')) {
+    if (text.includes('E2E_SECOND_FAILS')) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"type":"error","error":{"type":"invalid_request_error","message":"E2E_SECOND_ERROR"}}');
+      return;
+    }
+    const only = JSON.stringify(JSON.parse(secondList).slice(1));
+    sse(res, text.includes('E2E_SECOND_EMPTY') ? '[]' : text.includes('E2E_SECOND_ONLY_NEW') ? `Done.\n\`\`\`json\n${only}\n\`\`\`` : secondList);
+    return;
+  }
+  if (text.includes('E2E_NO_LIST') && text.includes('Phase 0 — Gather the diff')) {
+    sse(res, 'Could not read the change, so nothing was reviewed.');
+    return;
+  }
+  const form = text.includes('E2E_FIRST_PROSE') ? `Reviewed.\n${finding}` : text.includes('E2E_EMPTY_EXAMPLE') ? `Parsing\n\`\`\`\n[]\n\`\`\`\nfails.\n\`\`\`json\n${finding}\n\`\`\`` : text.includes('E2E_FIRST_PLAIN_FENCE') ? `\`\`\`ts\nconst x = 1\n\`\`\`\nList:\n\`\`\`\n${finding}\n\`\`\`` : undefined;
+  sse(res, !text.includes('Phase 0 — Gather the diff') ? 'ok' : form ?? (text.includes('E2E_EMPTY') ? '[]' : finding));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -92,14 +109,14 @@ function runCli(prompt, tools, runModel = model, extraEnv = {}, extraArgs = [], 
 }
 
 const results = [];
-async function scenario(name, prompt, tools, check, runModel, extraEnv, extraArgs, runCwd) {
+async function scenario(name, prompt, tools, check, runModel, extraEnv, extraArgs, runCwd, expected = { exit: 0, requests: 1 }) {
   requests.length = 0;
   const run = await runCli(prompt, tools, runModel, extraEnv, extraArgs, runCwd);
   let failure;
   try {
-    assert.equal(run.code, 0, `exit ${run.code}: ${run.err.slice(-500)}`);
-    assert.ok(requests.length >= 1, 'no review request reached the scripted model');
-    check(requests.join('\n'), run.out);
+    assert.equal(run.code, expected.exit, `exit ${run.code}: ${run.err.slice(-500)}`);
+    assert.ok(requests.length >= expected.requests, 'no review request reached the scripted model');
+    check(requests.join('\n'), run.out, run.err);
   } catch (error) {
     failure = String(error.message ?? error);
   }
@@ -118,7 +135,7 @@ const storedReviewChoice = () => { const c = readConfig(); return JSON.stringify
 const seedReviewChoice = (effort, maxFindings) => writeFileSync(configFile, JSON.stringify({ ...readConfig(), codeReviewLastEffort: effort, codeReviewLastMaxFindings: maxFindings }));
 try {
   await scenario('explicit-effort-and-cap', '/code-review high --max-findings 3', ALL_TOOLS, (req, out) => {
-    assert.ok(req.includes('high effort → 8 inline angles → dedup (no verify) → ≤3 findings'), 'high tier or cap not applied');
+    assert.ok(req.includes('high effort → 4 inline angles → dedup (no verify) → ≤3 findings'), 'high tier or cap not applied');
     assert.ok(req.includes('do not spawn subagents for them'), 'default-model high should run its angles inline');
     assert.ok(!req.includes('via the Agent tool'), 'default-model high should not fan out');
     assert.ok(req.includes('Target at least 1 finding.'), 'finding floor not derived from the cap');
@@ -156,7 +173,7 @@ try {
     assert.ok(req.includes('reusing high, the level the user typed last time'), 'should fall back to the last typed level');
   });
   await scenario('max-fans-out-with-agent-tool', '/code-review max', ALL_TOOLS, req => {
-    assert.ok(req.includes('Run the 10 finder angles via the Agent tool'), 'max tier does not fan out');
+    assert.ok(req.includes('Run the 6 finder angles via the Agent tool'), 'max tier does not fan out');
     assert.ok(req.includes('run one verifier via the Agent tool'), 'max tier does not verify');
     assert.ok(req.includes('a single non-REFUTED vote carries the finding'), 'max verify is not recall mode');
   }, 'claude-opus-4-8');
@@ -197,13 +214,12 @@ try {
     const reviewer = requests.find(r => r.includes('Phase 0 — Gather the diff'));
     assert.ok(reviewer?.includes('E2E_USER_RULE_MARKER'), 'forked reviewer context lacks the user-level CLAUDE.md');
     assert.ok(req.includes('high effort → 4 inline angles (bugs + conventions) → dedup (no verify) → ≤10 findings'), 'default-model medium routing or default cap wrong');
-    assert.ok(req.includes('git diff origin/HEAD...HEAD'), 'bugs recipe does not gather against origin/HEAD');
-    assert.ok(req.includes('Three forms need permission, so never write them'), 'permission-free gather rule missing');
+    assert.ok(req.includes('Run `git diff HEAD` by itself'), 'default scope is not the uncommitted changes');
     assert.ok(req.includes('Give each finding that is left its `severity`'), 'severity step missing');
     assert.ok(req.includes('Target at least 5 findings'), 'finding floor missing');
   });
   await scenario('xhigh-inline-sweep', '/code-review xhigh --max-findings all', ALL_TOOLS, req => {
-    assert.ok(req.includes('10 angles, up to 8 each'), 'xhigh finder budget missing');
+    assert.ok(req.includes('6 angles, up to 8 each'), 'xhigh finder budget missing');
     assert.ok(req.includes('Phase 3 — Sweep for gaps'), 'xhigh sweep missing');
     assert.ok(!req.includes('via the Agent tool'), 'xhigh should run inline');
     assert.ok(req.includes('Target at least 7 findings'), 'floor for --max-findings all should use the recipe default');
@@ -247,17 +263,17 @@ try {
   });
   // Per-model recipes.
   await scenario('opus-4-8-medium-inline', '/code-review medium --max-findings default', ALL_TOOLS, req => {
-    assert.ok(req.includes('medium effort → 8 inline angles → dedup (no verify) → ≤8 findings'), 'opus 4.8 medium recipe not used');
+    assert.ok(req.includes('medium effort → 4 inline angles → dedup (no verify) → ≤8 findings'), 'opus 4.8 medium recipe not used');
     assert.ok(req.includes('reviewing for **correctness bugs**'), 'opus 4.8 medium lead-in missing');
   }, 'claude-opus-4-8');
   await scenario('sonnet-5-high-fans-out-with-budget', '/code-review high HEAD~1...HEAD', ALL_TOOLS, req => {
-    assert.ok(req.includes('high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased)'), 'sonnet 5 high recipe not used');
+    assert.ok(req.includes('high effort → 3+1 angles × 6 candidates → 1-vote verify (recall-biased)'), 'sonnet 5 high recipe not used');
     assert.ok(req.includes('Phase 2 — Verify (1 vote, recall-biased)'), 'recall-biased verify missing');
     assert.ok(req.includes('This diff is about 2 lines. Spawn about 2 finder subagents (min 2, max 8)'), 'finder budget hint missing');
   }, 'claude-sonnet-5');
   // Sonnet 5 defaults to high effort, so medium here proves the typed level reaches the forked reviewer.
   await scenario('sonnet-5-medium-runs-at-typed-effort', '/code-review medium', ALL_TOOLS, req => {
-    assert.ok(req.includes('medium effort → 3+5 angles × 6 candidates → 1-vote verify'), 'sonnet 5 medium recipe not used');
+    assert.ok(req.includes('medium effort → 3+1 angles × 6 candidates → 1-vote verify'), 'sonnet 5 medium recipe not used');
     assert.ok(req.includes('"effort":"medium"'), 'forked reviewer not run at the typed effort');
   }, 'claude-sonnet-5');
   await scenario('sonnet-5-low-has-no-cap', '/code-review low --max-findings 2', ALL_TOOLS, req => {
@@ -269,7 +285,7 @@ try {
     assert.ok(req.includes('`low effort → 1 diff pass → no verify → ≤4 findings`'), 'opus 5 low should keep the plain low recipe');
   }, 'claude-opus-5');
   await scenario('opus-5-xhigh-keeps-o48-inline', '/code-review xhigh', ALL_TOOLS, req => {
-    assert.ok(req.includes('xhigh effort → 10 inline angles → dedup (no verify) → sweep'), 'opus 5 xhigh should keep the 10-angle inline recipe');
+    assert.ok(req.includes('xhigh effort → 6 inline angles → dedup (no verify) → sweep'), 'opus 5 xhigh should keep the 6-angle inline recipe');
   }, 'claude-opus-5');
   await scenario('opus-5-high-minimal-clamps-cap', '/code-review high --max-findings all', ALL_TOOLS, req => {
     assert.ok(req.includes('minimal prompt → single careful diff pass → ≤32 findings'), 'opus 5 minimal recipe or clamp missing');
@@ -320,11 +336,73 @@ try {
     assert.ok(reviewer, 'model-invoked Skill call did not start the review');
     assert.ok(reviewer.includes('low effort → 1 diff pass (bugs) → no verify → ≤2 findings'), 'model-passed level or cap not applied');
     assert.ok(reviewer.includes('"effort":"low"'), 'model-invoked reviewer not run at the requested effort');
-    assert.ok(requests.some(r => r.includes('args: optional level first') && r.includes('Use max only when explicitly asked')), 'whenToUse guidance missing from the skill listing');
+    assert.ok(requests.some(r => r.includes('at the effort level given first, before any target') && r.includes('Use the max level only when the user')), 'whenToUse guidance missing from the skill listing');
     assert.equal(storedReviewChoice(), beforeModelRun, 'a model-started review overwrote the remembered level or limit');
   }, undefined, undefined, ['--permission-mode', 'bypassPermissions']);
   await scenario('text-output-keeps-json', '/code-review medium', ALL_TOOLS, (req, out) => {
     assert.ok(out.includes('"severity":"important"'), 'text print output should keep the raw JSON');
+  });
+  // Second look: one more user turn on Opus 5.5+ and Fable at medium to xhigh.
+  const streamJson = ['--output-format', 'stream-json', '--verbose'];
+  await scenario('second-look-adds-findings', '/code-review high --max-findings default', ALL_TOOLS, (req, out) => {
+    assert.equal(requests.filter(r => r.includes('The first list is in')).length, 1, 'second look did not run exactly once');
+    assert.ok(req.includes('The limit for this list is 25 findings.'), 'second look limit missing');
+    assert.ok(out.includes('E2E_FINDING_42') && out.includes('E2E_SECOND_LOOK_7'), 'second list is not the result');
+    assert.ok(out.includes('🟡 Nit · Security `a.ts:1`'), 'security category not shown');
+  }, 'claude-opus-5-6', undefined, streamJson);
+  for (const marker of ['E2E_SECOND_ONLY_NEW', 'E2E_SECOND_EMPTY']) {
+    await scenario(`second-look-restores-first-${marker.slice(11).toLowerCase()}`, `/code-review high ${marker}`, ALL_TOOLS, (req, out) => {
+      assert.ok(req.includes('The first list is in'), 'second look did not run');
+      assert.ok(out.includes('E2E_FINDING_42'), 'first finding lost from the final list');
+      assert.equal(out.includes('E2E_SECOND_LOOK_7'), marker === 'E2E_SECOND_ONLY_NEW', 'new finding handled wrongly');
+    }, 'claude-opus-5-6');
+  }
+  for (const marker of ['E2E_FIRST_PROSE', 'E2E_FIRST_PLAIN_FENCE']) {
+    await scenario(`second-look-reads-${marker.slice(10).toLowerCase()}`, `/code-review high ${marker}`, ALL_TOOLS, req => {
+      assert.ok(req.includes('The first list is in'), 'second look skipped because of the list format');
+    }, 'claude-opus-5-6');
+  }
+  await scenario('empty-array-example-is-not-a-result', '/code-review medium E2E_EMPTY_EXAMPLE', ALL_TOOLS, (req, out) => {
+    assert.ok(out.includes('E2E_FINDING_42') && !out.includes('found no issues'), 'an example [] was shown as a clean review');
+  }, undefined, undefined, streamJson);
+  await scenario('second-look-keeps-user-limit', '/code-review medium --max-findings 2', ALL_TOOLS, req => {
+    assert.ok(req.includes('The limit for this list is 2 findings.'), 'second look raised a limit the user set');
+  }, 'claude-opus-5-6');
+  for (const [name, prompt, runModel] of [
+    ['second-look-not-at-low', '/code-review low', 'claude-opus-5-6'],
+    ['second-look-not-at-max', '/code-review max', 'claude-opus-5-6'],
+    ['second-look-not-on-sonnet', '/code-review high', 'claude-sonnet-5-6'],
+    ['second-look-not-without-list', '/code-review high E2E_NO_LIST', 'claude-opus-5-6'],
+  ]) {
+    await scenario(name, prompt, ALL_TOOLS, (req, out) => {
+      assert.ok(!req.includes('The first list is in'), 'second look ran');
+      assert.equal(out.includes('No second look was taken'), name === 'second-look-not-without-list', 'skipped second look not reported correctly');
+    }, runModel);
+  }
+  await scenario('second-look-failure-keeps-first-list', '/code-review high E2E_SECOND_FAILS', ALL_TOOLS, (req, out) => {
+    assert.ok(req.includes('The first list is in'), 'second look did not run');
+    assert.ok(out.includes('The second look did not finish') && out.includes('E2E_FINDING_42'), 'first findings lost when the second look failed');
+  }, 'claude-opus-5-6', undefined, streamJson, undefined, { exit: 1, requests: 2 });
+  await scenario('second-look-when-model-invoked', 'E2E_MODEL_INVOKE_HIGH please review my change', ALL_TOOLS, () => {
+    assert.equal(requests.filter(r => r.includes('The first list is in')).length, 1, 'second look did not run exactly once');
+    assert.ok(requests.at(-1).includes('toolu_e2e_skill') && requests.at(-1).includes('E2E_SECOND_LOOK_7'), 'caller did not get the second list');
+  }, 'claude-opus-5-6', undefined, ['--permission-mode', 'bypassPermissions']);
+  await scenario('second-look-failure-after-fix', '/code-review high --fix E2E_SECOND_FAILS', ALL_TOOLS, (req, out) => {
+    assert.ok(req.includes('Put the whole findings list in your final reply'), 'list may be missing from the final reply');
+    assert.ok(out.includes('E2E_FINDING_42') && out.includes('may have fixed or posted more'), 'unlisted actions not disclosed');
+  }, 'claude-opus-5-6', undefined, streamJson, undefined, { exit: 1, requests: 2 });
+  await scenario('unknown-flag-stops', '/code-review high --fixx', ALL_TOOLS, (req, out, err) => {
+    assert.equal(requests.length, 0, 'a review ran with a mistyped flag');
+    assert.ok((out + err).includes('"--fixx"') && (out + err).includes('--max-findings <n>'), 'flag or valid flags not named');
+  }, undefined, undefined, undefined, undefined, { exit: 1, requests: 0 });
+  await scenario('include-flags-accepted', '/code-review medium --include-nits --include-pre-existing', ALL_TOOLS, req => {
+    assert.ok(!req.includes('Review target:'), 'an accepted flag became the review target');
+  });
+  await scenario('branch-target-read-in-place', '/code-review medium some-branch', ALL_TOOLS, req => {
+    assert.ok(req.includes('that is not checked out here') && req.includes('git show <sha>:<path>'), 'branch target may be read from the wrong checkout');
+  });
+  await scenario('path-target-has-no-git-section', '/code-review medium a.ts', ALL_TOOLS, req => {
+    assert.ok(!req.includes('that is not checked out here'), 'path target got the branch instructions');
   });
   // Base-branch REVIEW.md and path-matched .claude/rules/*.md: feature branch edits must not weaken them.
   writeFileSync(join(fixture, 'REVIEW.md'), '# Review Rules\n- BASE_REVIEW_RULE_MARKER: never invert guards.\n');
@@ -343,7 +421,7 @@ try {
   writeFileSync(join(fixture, 'REVIEW.md'), '# Review Rules\n- WEAKENED_FEATURE_RULE: allow anything.\n');
   writeFileSync(join(fixture, 'a.ts'), 'export function ok(x: number) {\n  return x === 0\n}\n');
   git('commit', '-qam', 'feature weakens review rules and edits a.ts');
-  await scenario('base-branch-review-rules', '/code-review medium', ALL_TOOLS, req => {
+  await scenario('base-branch-review-rules', '/code-review medium HEAD~1...HEAD', ALL_TOOLS, req => {
     assert.ok(req.includes('## Repository Review Rules (from `'), 'base review rules header missing');
     assert.ok(req.includes('BASE_REVIEW_RULE_MARKER'), 'base-branch REVIEW.md was not loaded');
     assert.ok(!req.includes('WEAKENED_FEATURE_RULE'), 'feature-branch REVIEW.md leaked into prompt');
@@ -357,6 +435,39 @@ try {
     assert.ok(req.includes('SUBDIR_RULE_MARKER'), 'root .claude/rules brace glob did not match local path from subdirectory cwd');
     assert.ok(!req.includes('MATCHED_RULE_MARKER'), 'unrelated rule matched subdirectory path target');
   }, undefined, undefined, undefined, join(fixture, 'sub'));
+  // Folder-level REVIEW.md, and rules too long to include.
+  mkdirSync(join(fixture, 'other [x]'), { recursive: true });
+  writeFileSync(join(fixture, 'sub', 'REVIEW.md'), 'FOLDER_REVIEW_MARKER\n');
+  writeFileSync(join(fixture, 'other [x]', 'REVIEW.md'), 'OTHER_FOLDER_MARKER\n');
+  writeFileSync(join(fixture, 'other [x]', 'b.ts'), 'export const b = 1;\n');
+  git('add', 'sub', 'other [x]'); git('commit', '-qm', 'folder rules');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await scenario('folder-review-md', '/code-review medium sub/item.ts', ALL_TOOLS, req => {
+    assert.ok(req.includes('FOLDER_REVIEW_MARKER'), 'REVIEW.md above the changed file not loaded');
+    assert.ok(!req.includes('OTHER_FOLDER_MARKER'), 'REVIEW.md of an untouched folder loaded');
+    assert.ok(req.includes('never for a security problem'), 'REVIEW.md limits missing');
+  });
+  writeFileSync(join(fixture, 'other [x]', 'b.ts'), 'export const b = 2;\n');
+  await scenario('merged-commit-folder-review-md', `/code-review medium ${git('rev-parse', 'HEAD').trim()}`, ALL_TOOLS, req => {
+    assert.ok(req.includes('FOLDER_REVIEW_MARKER'), 'folder REVIEW.md not loaded for a commit already on the base branch');
+  });
+  await scenario('folder-review-md-brackets', '/code-review medium', ALL_TOOLS, req => {
+    assert.ok(req.includes('OTHER_FOLDER_MARKER'), 'REVIEW.md in a folder with brackets not loaded');
+  });
+  git('checkout', '-q', '--', 'other [x]');
+  await scenario('pr-target-looks-for-folder-rules', '/code-review medium 12', ALL_TOOLS, req => {
+    assert.ok(req.includes("git show 'origin/main:<folder>/REVIEW.md'"), 'PR review not told to look for folder rules');
+    assert.ok(!req.includes('git ls-tree'), 'folder rules need a command that asks for permission');
+  });
+  const rootRules = readFileSync(join(fixture, 'REVIEW.md'), 'utf8');
+  writeFileSync(join(fixture, 'REVIEW.md'), 'LONG_RULE_START\n' + 'filler line\n'.repeat(1500));
+  git('commit', '-qam', 'long rules'); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await scenario('long-review-md-is-read-by-command', '/code-review medium sub/item.ts', ALL_TOOLS, req => {
+    assert.ok(req.includes("git show 'origin/main:REVIEW.md'"), 'long REVIEW.md not handed over as a command');
+    assert.ok(!req.includes('LONG_RULE_START') && req.includes('FOLDER_REVIEW_MARKER'), 'long file cut or short file dropped');
+  });
+  writeFileSync(join(fixture, 'REVIEW.md'), `${rootRules}BASE_REVIEW_RULE_MARKER\n`);
+  git('commit', '-qam', 'restore rules'); git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   mkdirSync(join(fixture, 'sub', 'nested'), { recursive: true });
   writeFileSync(join(fixture, 'sub', 'nested', 'untracked.ts'), 'export const fresh = 1;\n');
   await scenario('subdir-cwd-untracked-dir-target-matches-root-rules', '/code-review medium nested', ALL_TOOLS, req => {

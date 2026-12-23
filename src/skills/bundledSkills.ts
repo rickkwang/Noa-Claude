@@ -4,7 +4,7 @@ import { constants as fsConstants } from 'fs'
 import { mkdir, open } from 'fs/promises'
 import { dirname, isAbsolute, join, normalize, sep as pathSep } from 'path'
 import type { ToolUseContext } from '../Tool.js'
-import type { Command } from '../types/command.js'
+import type { Command, ForkFollowUp } from '../types/command.js'
 import type { EffortValue } from '../utils/effort.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -32,6 +32,7 @@ export type BundledSkillDefinition = {
   background?: boolean
   getEffort?: (args: string, context: ToolUseContext) => EffortValue | undefined
   formatForegroundForkResult?: (result: string) => string
+  createForkFollowUp?: (args: string, context: ToolUseContext) => ForkFollowUp | undefined
   onUserTypedArgs?: (args: string) => void
   /**
    * Additional reference files to extract to disk on first invocation.
@@ -111,6 +112,7 @@ export function registerBundledSkill(definition: BundledSkillDefinition): void {
     background: definition.background,
     getEffort: definition.getEffort,
     formatForegroundForkResult: definition.formatForegroundForkResult,
+    createForkFollowUp: definition.createForkFollowUp,
     onUserTypedArgs: definition.onUserTypedArgs,
     isEnabled: definition.isEnabled,
     isHidden: !(definition.userInvocable ?? true),

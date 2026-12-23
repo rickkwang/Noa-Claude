@@ -456,6 +456,8 @@ export type QueryParams = {
   querySource: QuerySource
   maxOutputTokensOverride?: number
   maxTurns?: number
+  /** Called once with the first complete reply; a returned string becomes one more user turn. */
+  followUp?: (reply: string) => string | undefined
   skipCacheWrite?: boolean
   // API task_budget (output_config.task_budget, beta task-budgets-2026-03-13).
   // Distinct from the tokenBudget +500k auto-continue feature. `total` is the
@@ -583,6 +585,7 @@ async function* queryLoop(
   // Continue sites write `state = { ... }` instead of 9 separate assignments.
   let hasRetriedThinkingSignature = false
   let hasRetriedEmptyText = false
+  let followUp = params.followUp
   let state: State = {
     messages: applyRecordedEmptyTextStrips(
       applyRecordedSignatureStrips(params.messages),
@@ -2118,6 +2121,37 @@ async function* queryLoop(
             stopHookBlockingCount: 0,
             turnCount: turnCount + 1,
             transition: { reason: 'owned_agent_results' },
+          })
+          continue
+        }
+      }
+
+      // Ahead of the Stop hooks, so they run once, when the agent really stops.
+      if (
+        followUp &&
+        !toolUseContext.abortController.signal.aborted &&
+        !(maxTurns && turnCount + 1 > maxTurns)
+      ) {
+        const reply = assistantMessages
+          .flatMap(m => m.message.content)
+          .flatMap(block => (block.type === 'text' ? [block.text] : []))
+          .join('\n')
+        const content = followUp(reply)
+        followUp = undefined
+        if (content !== undefined) {
+          const followUpMessage = createUserMessage({ content, isMeta: true })
+          yield followUpMessage
+          state = nextState(state, {
+            messages: [...messagesForQuery, ...assistantMessages, followUpMessage],
+            toolUseContext,
+            autoCompactTracking: tracking,
+            maxOutputTokensRecoveryCount: 0,
+            malformedToolUseRetryCount: 0,
+            hasRetriedEmptyResponse: false,
+            hasAttemptedReactiveCompact: false,
+            stopHookBlockingCount: 0,
+            turnCount: turnCount + 1,
+            transition: { reason: 'fork_follow_up' },
           })
           continue
         }

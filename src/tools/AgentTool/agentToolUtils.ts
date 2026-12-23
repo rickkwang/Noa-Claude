@@ -9,6 +9,7 @@ import {
   IN_PROCESS_TEAMMATE_ALLOWED_TOOLS,
 } from '../../constants/tools.js'
 import { startAgentSummarization } from '../../services/AgentSummary/agentSummary.js'
+import type { ForkFollowUp } from '../../types/command.js'
 import type { AppState } from '../../state/AppState.js'
 import type {
   Tool,
@@ -638,6 +639,7 @@ export async function runAsyncAgentLifecycle({
   enableSummarization,
   getWorktreeResult,
   seedMessages,
+  followUp,
 }: {
   taskId: string
   abortController: AbortController
@@ -658,6 +660,8 @@ export async function runAsyncAgentLifecycle({
    * (sync→background transition). Seeded into the result/progress tracking so
    * finalizeAgentTool and partial-result extraction see the full conversation. */
   seedMessages?: MessageType[]
+  /** The forked skill's extra turn; makeStream passes its `next` to the run. */
+  followUp?: ForkFollowUp
 }): Promise<void> {
   const runToken = getAgentRunToken(taskId)
   let worktreeCleanup: ReturnType<typeof getWorktreeResult> | undefined
@@ -759,6 +763,11 @@ export async function runAsyncAgentLifecycle({
     }
 
     const agentResult = finalizeAgentTool(agentMessages, taskId, metadata)
+    if (followUp) {
+      const text = extractTextContent(agentResult.content, '\n')
+      const finished = followUp.finish(text)
+      if (finished !== text) agentResult.content = [{ type: 'text', text: finished }]
+    }
 
     // Mark task completed FIRST so waiters unblock
     // immediately. classifyHandoffIfNeeded (API call) and getWorktreeResult
@@ -819,7 +828,8 @@ export async function runAsyncAgentLifecycle({
       // so waiters unblock even if git hangs (gh-20236).
       killAsyncAgent(taskId, rootSetAppState)
       const worktreeResult = await safeWorktreeResult()
-      const partialResult = extractPartialResult(agentMessages)
+      const lastText = extractPartialResult(agentMessages)
+      const partialResult = lastText !== undefined && followUp ? followUp.finish(lastText) : lastText
       notify({
         taskId,
         description,
@@ -841,6 +851,7 @@ export async function runAsyncAgentLifecycle({
       description,
       status: 'failed',
       error: msg,
+      finalMessage: followUp?.interrupted(msg),
       setAppState: rootSetAppState,
       personalityName: metadata.personalityName,
       toolUseId: toolUseContext.toolUseId,

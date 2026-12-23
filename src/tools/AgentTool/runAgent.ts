@@ -297,6 +297,7 @@ export async function* runAgent({
   onQueryProgress,
   onPromptFallback,
   structuredOutputTool,
+  followUp,
 }: {
   agentDefinition: AgentDefinition
   promptMessages: Message[]
@@ -368,6 +369,8 @@ export async function* runAgent({
    * function hook until the agent calls it. Built by AgentTool from the
    * `schema` input parameter. */
   structuredOutputTool?: Tool
+  /** See QueryParams.followUp. */
+  followUp?: (reply: string) => string | undefined
 }): AsyncGenerator<Message, void> {
   const appState = toolUseContext.getAppState()
   const permissionMode = appState.toolPermissionContext.mode
@@ -891,6 +894,7 @@ export async function* runAgent({
       toolUseContext: agentToolUseContext,
       querySource,
       maxTurns: maxTurns ?? agentDefinition.maxTurns,
+      followUp,
     })) {
       onQueryProgress?.()
       if (message.type === 'stream_event') await transcript.onStream(message)

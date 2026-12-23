@@ -164,6 +164,8 @@ async function executeForkedSkill(
   const agentDefinition =
     effort !== undefined ? { ...baseAgent, effort } : baseAgent
 
+  const followUp = command.createForkFollowUp?.(args || '', context)
+
   // Checked again: building the prompt awaited, and in the meantime the same
   // skill may have gone to the background or the last agent slot filled. The
   // prompt saw the async tool list, a subset of what a foreground run gets.
@@ -203,6 +205,7 @@ async function executeForkedSkill(
           availableTools: context.options.tools,
           override: { agentId, abortController: task.abortController! },
           onCacheSafeParams,
+          followUp: followUp?.next,
           // Persisted so a SendMessage resume still shows the skill in its notification.
           description,
         }),
@@ -220,6 +223,7 @@ async function executeForkedSkill(
       agentIdForCleanup: agentId,
       enableSummarization: false,
       getWorktreeResult: async () => ({}),
+      followUp,
     }).finally(() => {
       backgroundSkillsRunning.delete(command.name)
       clearInvokedSkillsForAgent(agentId)
@@ -255,6 +259,7 @@ async function executeForkedSkill(
       model: command.model as ModelAlias | undefined,
       availableTools: context.options.tools,
       override: { agentId },
+      followUp: followUp?.next,
     })) {
       agentMessages.push(message)
 
@@ -283,10 +288,11 @@ async function executeForkedSkill(
       }
     }
 
-    const resultText = extractResultText(
+    const lastReply = extractResultText(
       agentMessages,
       'Skill execution completed',
     )
+    const resultText = followUp?.finish(lastReply) ?? lastReply
     // Release message memory after extracting result
     agentMessages.length = 0
 

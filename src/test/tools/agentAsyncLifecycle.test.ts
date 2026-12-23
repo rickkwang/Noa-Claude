@@ -69,6 +69,27 @@ async function* streamOf(...messages: any[]): AsyncGenerator<any, void> {
 }
 
 describe('runAsyncAgentLifecycle', () => {
+  test('followUp result reaches the notification when the run completes and when it fails', async () => {
+    for (const fails of [false, true]) {
+      const task = makeTask(`agent-finish-${fails}`)
+      const store = makeStore(task)
+      await runAsyncAgentLifecycle({
+        ...baseArgs(task, store, async function* () {
+          yield createAssistantMessage({ content: 'last words' })
+          if (fails) throw new Error('provider down')
+        }),
+        followUp: {
+          next: () => undefined,
+          finish: (last: string) => `first list kept; ended with: ${last}`,
+          interrupted: (reason: string) => `first list kept; ended with: ${reason}`,
+        },
+      })
+      const value = dequeue()?.value
+      expect(value).toContain(`<status>${fails ? 'failed' : 'completed'}</status>`)
+      expect(value).toContain(`<result>first list kept; ended with: ${fails ? 'provider down' : 'last words'}</result>`)
+    }
+  })
+
   test('completed run transitions status, notifies, and counts seeded messages in the result', async () => {
     const task = makeTask('agent-complete')
     const store = makeStore(task)

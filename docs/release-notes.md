@@ -1,5 +1,13 @@
 # Release Notes
 
+## Unreleased
+
+- `/code-review`: on Opus 5.5 and later and on Fable, `medium` to `xhigh` reviews now take a second look for missed bugs, with up to 25 findings unless you set `--max-findings`. This takes more time and tokens; `low` and `max` still make one pass.
+- `/code-review`: a mistyped flag such as `--fixx` now stops the review and lists the valid flags, instead of becoming the review target.
+- `/code-review`: a branch, tag or commit that is not checked out is read through git, so the review no longer relies on the checked-out files.
+- `/code-review`: a `REVIEW.md` in a folder above a changed file is followed too, rules too long to include are read in full by the reviewer, and the reviewer is told never to let a `REVIEW.md` hide a security problem. Findings about security or `REVIEW.md` rules are labeled.
+- `ReportFindings`: a long label or more than 32 findings no longer rejects the whole report.
+
 ## 1.34.1
 
 ### CLI (v1.34.1)

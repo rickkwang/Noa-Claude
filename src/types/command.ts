@@ -28,6 +28,16 @@ export type LocalCommandResult =
     }
   | { type: 'skip' } // Skip messages
 
+/** One extra user turn for a forked run; create one per run, since it remembers the first reply. */
+export type ForkFollowUp = {
+  /** Called once with the first complete reply; returns the next user message, or undefined to stop there. */
+  next: (reply: string) => string | undefined
+  /** Turns the run's last reply into its result, so a cut-short extra turn cannot lose the first reply. */
+  finish: (lastReply: string) => string
+  /** The result to keep when the run is cancelled or fails after the first reply; undefined before that. */
+  interrupted: (reason: string) => string | undefined
+}
+
 export type PromptCommand = {
   type: 'prompt'
   progressMessage: string
@@ -59,6 +69,8 @@ export type PromptCommand = {
   getEffort?: (args: string, context: ToolUseContext) => EffortValue | undefined
   // Rewrites a user-invoked forked run's result text before it is shown
   formatForegroundForkResult?: (result: string) => string
+  // Gives a forked run one more user turn after its first complete reply
+  createForkFollowUp?: (args: string, context: ToolUseContext) => ForkFollowUp | undefined
   // Runs only when the user typed the command in an interactive session, before its prompt is built
   onUserTypedArgs?: (args: string) => void
   // Glob patterns for file paths this skill applies to

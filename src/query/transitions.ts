@@ -50,6 +50,8 @@ export type Continue =
   // The response had no visible output (thinking only, or nothing); nudge
   // the model once to answer.
   | { reason: 'empty_response_retry' }
+  // A forked skill asked for one more user turn after its first reply.
+  | { reason: 'fork_follow_up' }
   // A subagent about to stop received results from agents it spawned.
   | { reason: 'owned_agent_results' }
   // A message arrived during the subagent's final response or Stop hooks.

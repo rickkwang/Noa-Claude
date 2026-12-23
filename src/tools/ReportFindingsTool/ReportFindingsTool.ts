@@ -13,6 +13,10 @@ const FindingSeveritySchema = z.enum(['important', 'pre_existing', 'nit'])
 const FindingVerdictSchema = z.enum(['CONFIRMED', 'PLAUSIBLE'])
 const FindingOutcomeSchema = z.enum(['fixed', 'skipped', 'no_change_needed'])
 
+// Label lengths are cut in call(), not enforced here: a long label must not reject the whole report.
+const MAX_SHORT_SUMMARY = 60
+const MAX_CATEGORY = 40
+
 const FindingItemSchema = lazySchema(() =>
   z.strictObject({
     file: z.string().describe('Repo-relative path of the file the finding is in'),
@@ -24,7 +28,6 @@ const FindingItemSchema = lazySchema(() =>
     summary: z.string().describe('Statement of the defect'),
     short_summary: z
       .string()
-      .max(60)
       .optional()
       .describe(
         'Compressed label for compact UI (≤60 chars): the claim alone, no rationale or consequence clause',
@@ -34,7 +37,6 @@ const FindingItemSchema = lazySchema(() =>
       .describe('Concrete inputs/state → wrong output/crash'),
     category: z
       .string()
-      .max(40)
       .optional()
       .describe(
         'Short kebab-case slug of the finding type, e.g. "correctness", "simplification", "efficiency", "test-coverage"',
@@ -58,7 +60,6 @@ const inputSchema = lazySchema(() =>
     ),
     findings: z
       .array(FindingItemSchema())
-      .max(32)
       .describe('Verified findings, most-severe first; empty if none survived'),
   }),
 )
@@ -117,7 +118,11 @@ export const ReportFindingsTool = buildTool({
     return {
       data: {
         ...(input.level ? { level: input.level } : {}),
-        findings: input.findings,
+        findings: input.findings.map(f => ({
+          ...f,
+          ...(f.short_summary !== undefined && { short_summary: f.short_summary.slice(0, MAX_SHORT_SUMMARY) }),
+          ...(f.category !== undefined && { category: f.category.slice(0, MAX_CATEGORY) }),
+        })),
         count: input.findings.length,
       },
     }
