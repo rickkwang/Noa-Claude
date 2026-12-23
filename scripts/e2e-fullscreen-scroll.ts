@@ -104,6 +104,35 @@ try {
   console.log(result)
   assert.deepEqual(result, { growth: true, clipped: false, returned: true, pageUp: 7, sticky: false })
 
+  // holdOnShrink: 20 rows tall, content above, `below` rows beside the box.
+  const held = async (content: number, holdOnShrink: boolean, below = 4) => {
+    app.rerender(h(AlternateScreen, null,
+      h(ScrollBox, { key: 'hold', ref, stickyScroll: true, holdOnShrink, flexGrow: 1, flexDirection: 'column' },
+        h(Box, { height: content, flexShrink: 0 })),
+      h(Box, { height: below, flexShrink: 0 })))
+    await Bun.sleep(60)
+    return ref.current!.getScrollTop()
+  }
+  const holds = {
+    start: await held(40, false),
+    shrinkHeld: await held(36, true),
+    growthFillsHeldRows: await held(39, true),
+    keptWhenTurnedOff: await held(39, false),
+    growthPastHeldRows: await held(42, false),
+    rowsMovedBelowBox: await held(39, true, 7),
+    movedBack: await held(42, true),
+    capped: [await held(35, true), await held(32, true)],
+    releasedByLaterShrink: await held(31, false),
+    grownAgain: await held(40, true),
+    largeDropNotHeld: await held(10, true),
+  }
+  console.log(holds)
+  assert.deepEqual(holds, {
+    start: 24, shrinkHeld: 24, growthFillsHeldRows: 24, keptWhenTurnedOff: 24, growthPastHeldRows: 26,
+    rowsMovedBelowBox: 26, movedBack: 26,
+    capped: [26, 24], releasedByLaterShrink: 15, grownAgain: 24, largeDropNotHeld: 0,
+  })
+
   const visibility: boolean[] = []
   function Oscillator() {
     const [node, { isVisible }] = useTerminalViewport()

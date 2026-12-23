@@ -75,6 +75,9 @@ export type DOMElement = {
   // boxes. Content that shrinks for a frame (a remount, a refresh swapping
   // rows) would otherwise clamp scrollTop down and jump the view.
   scrollHeightHwm?: number
+  // Blank rows kept below the content of a sticky box with `holdOnShrink`, so
+  // content that shrinks does not drop the view. Later growth uses them up.
+  scrollTailRows?: number
   scrollViewportHeight?: number
   scrollViewportTop?: number
   // scrollTop as last painted, after every clamp. The renderer compares it

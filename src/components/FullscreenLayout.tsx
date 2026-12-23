@@ -66,6 +66,8 @@ type Props = {
   /** Ref to the scroll box for keyboard scrolling. RefObject (not Ref) so
    *  pillVisible's useSyncExternalStore can subscribe to scroll changes. */
   scrollRef?: RefObject<ScrollBoxHandle | null>;
+  /** See ScrollBoxProps.holdOnShrink. */
+  holdOnShrink?: boolean;
   /** Y-position (scrollHeight at snapshot) of the unseen-divider. Pill
    *  shows while viewport bottom hasn't reached this. Ref so REPL doesn't
    *  re-render on the one-shot snapshot write. */
@@ -282,7 +284,7 @@ export function computeUnseenDivider(messages: readonly Message[], dividerIndex:
  * so nothing can accidentally render outside it.
  */
 export function FullscreenLayout(t0) {
-  const $ = _c(48);
+  const $ = _c(49);
   const {
     scrollable,
     bottom,
@@ -293,6 +295,7 @@ export function FullscreenLayout(t0) {
     sidebar,
     sidebarWidth,
     scrollRef,
+    holdOnShrink,
     dividerYRef,
     hidePill: t1,
     hideSticky: t2,
@@ -408,12 +411,13 @@ export function FullscreenLayout(t0) {
       t10 = $[10];
     }
     let t11;
-    if ($[11] !== overlay || $[12] !== scrollRef || $[13] !== t10 || $[14] !== t9) {
-      t11 = <ScrollBox ref={scrollRef} flexGrow={1} flexDirection="column" paddingTop={t9} stickyScroll={true}>{t10}{overlay}</ScrollBox>;
+    if ($[11] !== overlay || $[12] !== scrollRef || $[13] !== t10 || $[14] !== t9 || $[48] !== holdOnShrink) {
+      t11 = <ScrollBox ref={scrollRef} flexGrow={1} flexDirection="column" paddingTop={t9} stickyScroll={true} holdOnShrink={holdOnShrink}>{t10}{overlay}</ScrollBox>;
       $[11] = overlay;
       $[12] = scrollRef;
       $[13] = t10;
       $[14] = t9;
+      $[48] = holdOnShrink;
       $[15] = t11;
     } else {
       t11 = $[15];

@@ -94,6 +94,7 @@ import { useClassifierCheckingVersion, useHasAnyClassifierChecking } from '../ut
 type AntOrgWarningNotificationHook = () => void;
 
 const AUTO_MODE_CLASSIFIER_STALL_MS = 5000;
+const REPLY_SETTLE_MS = 120;
 // Dead code elimination: conditional imports
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useVoiceIntegration = require('../hooks/useVoiceIntegration.js').useVoiceIntegration;
@@ -1548,6 +1549,17 @@ export function REPL({
     setMessages(prev => [...prev, createSystemMessage(`Worktree creation took ${secs}s. For large repos, set \`worktree.sparsePaths\` in .noa/settings.json to check out only the directories you need — e.g. \`{"worktree": {"sparsePaths": ["src", "packages/foo"]}}\`.`, 'info')]);
   }, [setMessages]);
 
+  // The rows below a reply must not jump when its streamed text ends: the turn
+  // usually finishes a few ms later, so the spinner stays away for a moment,
+  // then returns without a tip, on the row the `done` line takes.
+  const replyTextVisible = !!visibleStreamingText && !isBriefOnly;
+  const [replyTextSettling, setReplyTextSettling] = useState(false);
+  if (replyTextVisible && !replyTextSettling) setReplyTextSettling(true);
+  useEffect(() => {
+    if (replyTextVisible || !replyTextSettling) return;
+    const timer = setTimeout(setReplyTextSettling, REPLY_SETTLE_MS, false);
+    return () => clearTimeout(timer);
+  }, [replyTextVisible, replyTextSettling]);
   const showSpinner = (!toolJSX || toolJSX.showSpinner === true) && toolUseConfirmQueue.length === 0 && promptQueue.length === 0 && (
   // Show spinner during input processing, API call, while teammates are running,
   // or while pending task notifications are queued (prevents spinner bounce between consecutive notifications)
@@ -1561,7 +1573,14 @@ export function REPL({
   !pendingWorkerRequest && (
   // Hide spinner when streaming text is visible (the text IS the feedback),
   // but keep it when isBriefOnly suppresses the streaming text display
-  !visibleStreamingText || isBriefOnly);
+  !replyTextVisible && !(replyTextSettling && isLoading));
+  const spinnerStatusOnly = useMemo(() => {
+    if (streamingToolUses.length > 0) return false;
+    // A turn_duration row closes the previous turn: its reply says nothing about
+    // a prompt that is still being processed and not in the list yet.
+    const last = messages.findLast(m => m.type === 'assistant' || m.type === 'user' || m.type === 'system' && m.subtype === 'turn_duration');
+    return last?.type === 'assistant' && last.message.content.at(-1)?.type === 'text';
+  }, [messages, streamingToolUses]);
 
   const autoClassifierActive =
     hasAnyClassifierChecking &&
@@ -4297,7 +4316,7 @@ export function REPL({
       {isFullscreenEnvEnabled() && !disableMessageActions ? <MessageActionsKeybindings handlers={messageActionHandlers} isActive={cursor !== null} /> : null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager key={remountKey} dynamicMcpConfig={dynamicMcpConfig} isStrictMcpConfig={strictMcpConfig}>
-        <FullscreenLayout scrollRef={scrollRef} overlay={toolPermissionOverlay} modal={centeredModal} modalScrollRef={modalScrollRef} sidebarWidth={diffPanelWidthCols} sidebar={<SentryErrorBoundary><DiffPanelHost width={diffPanelWidthCols} isThinClient={isRemoteSession} onAskAboutSelection={centeredModal ? undefined : setIDESelection} /></SentryErrorBoundary>} dividerYRef={dividerYRef} hidePill={!!viewedAgentTask} hideSticky={!!viewedTeammateTask} newMessageCount={unseenDivider?.count ?? 0} onPillClick={() => {
+        <FullscreenLayout scrollRef={scrollRef} holdOnShrink={replyTextVisible && !viewedAgentTask} overlay={toolPermissionOverlay} modal={centeredModal} modalScrollRef={modalScrollRef} sidebarWidth={diffPanelWidthCols} sidebar={<SentryErrorBoundary><DiffPanelHost width={diffPanelWidthCols} isThinClient={isRemoteSession} onAskAboutSelection={centeredModal ? undefined : setIDESelection} /></SentryErrorBoundary>} dividerYRef={dividerYRef} hidePill={!!viewedAgentTask} hideSticky={!!viewedTeammateTask} newMessageCount={unseenDivider?.count ?? 0} onPillClick={() => {
         setCursor(null);
         jumpToNew(scrollRef.current);
       }} scrollable={<>
@@ -4317,7 +4336,7 @@ export function REPL({
                     {toolJSX.jsx}
                   </Box>}
               <Box flexGrow={1} />
-              {showSpinner && <SpinnerWithVerb mode={streamMode} spinnerTip={spinnerTip} responseLengthRef={responseLengthRef} apiMetricsRef={apiMetricsRef} overrideMessage={spinnerMessage} spinnerSuffix={stopHookSpinnerSuffix} verbose={verbose} loadingStartTimeRef={loadingStartTimeRef} totalPausedMsRef={totalPausedMsRef} pauseStartTimeRef={pauseStartTimeRef} overrideColor={effectiveSpinnerColor} overrideShimmerColor={effectiveSpinnerShimmerColor} hasActiveTools={inProgressToolUseIDs.size > 0} leaderIsIdle={!isLoading} sentEffort={sentEffort} compact={compactProgressStartedAt !== null ? { startedAt: compactProgressStartedAt } : undefined} />}
+              {showSpinner && <SpinnerWithVerb mode={streamMode} spinnerTip={spinnerTip} responseLengthRef={responseLengthRef} apiMetricsRef={apiMetricsRef} overrideMessage={spinnerMessage} spinnerSuffix={stopHookSpinnerSuffix} verbose={verbose} loadingStartTimeRef={loadingStartTimeRef} totalPausedMsRef={totalPausedMsRef} pauseStartTimeRef={pauseStartTimeRef} overrideColor={effectiveSpinnerColor} overrideShimmerColor={effectiveSpinnerShimmerColor} hasActiveTools={inProgressToolUseIDs.size > 0} leaderIsIdle={!isLoading} sentEffort={sentEffort} statusOnly={spinnerStatusOnly} compact={compactProgressStartedAt !== null ? { startedAt: compactProgressStartedAt } : undefined} />}
               {!showSpinner && !isLoading && !userInputOnProcessing && !hasRunningTeammates && isBriefOnly && !viewedAgentTask && <BriefIdleStatus />}
               {isFullscreenEnvEnabled() && <PromptInputQueuedCommands isLoading={isLoading} />}
             </>} bottom={<Box flexDirection="column" width="100%">

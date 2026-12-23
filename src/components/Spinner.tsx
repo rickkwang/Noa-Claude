@@ -57,6 +57,8 @@ type Props = {
    *  turn's loading start. The token count stays on the streamed-char counter. */
   compact?: { startedAt: number };
   sentEffort?: EffortLevel;
+  /** Drop the tip, next task and budget, leaving the rows a turn's `done` line takes. */
+  statusOnly?: boolean;
 };
 
 // Thin wrapper: branches on isBriefOnly so the two variants have independent
@@ -97,7 +99,8 @@ function SpinnerWithVerbInner({
   hasActiveTools = false,
   leaderIsIdle = false,
   compact,
-  sentEffort
+  sentEffort,
+  statusOnly = false
 }: Props): React.ReactNode {
   const settings = useSettings();
   const reducedMotion = settings.prefersReducedMotion ?? false;
@@ -275,7 +278,7 @@ function SpinnerWithVerbInner({
           <MessageResponse>
             <TaskListV2 tasks={tasksV2} />
           </MessageResponse>
-        </Box> : nextTask || effectiveTip || budgetText ?
+        </Box> : !statusOnly && (nextTask || effectiveTip || budgetText) ?
     // IMPORTANT: we need this width="100%" to avoid an Ink bug where the
     // tip gets duplicated over and over while the spinner is running if
     // the terminal is very small. TODO: fix this in Ink.

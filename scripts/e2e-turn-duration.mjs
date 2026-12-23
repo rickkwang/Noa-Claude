@@ -119,6 +119,9 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Slow enough for screen polling to see the spinner, then the first line of the reply.
+  const slow = isMain && prompt.startsWith('dur-hook');
+  if (slow) await sleep(1200);
   const answer = isMain ? `FINAL_DUR_${++mainReplies}` : 'ok';
   const msg = { id: `msg_${mainReplies}`, type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: answer }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } };
   if (!body.stream) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(msg)); return; }
@@ -127,6 +130,7 @@ const server = createServer(async (req, res) => {
   emit('message_start', { message: { ...msg, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
   emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
   emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text: answer } });
+  if (slow) await sleep(1000);
   emit('content_block_stop', { index: 0 });
   emit('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } });
   emit('message_stop', {});
@@ -262,6 +266,35 @@ try {
   s = save('crash-final');
   assert(!/for \d+[^\n]* · done /.test(s), 'Pre-loop uncaught error turn produced a duration row on screen');
   assert(turnDurationCount() === 0, `Pre-loop uncaught error turn persisted ${turnDurationCount()} turn_duration rows`);
+
+  // 8. Rows never move down between submit and the end of the turn: the reply starts where the
+  // spinner was, and after it a slow Stop hook's spinner waits, without a tip, on the row the
+  // duration line takes. A slow UserPromptSubmit hook does not delay the tip.
+  const slowHook = command => [{ hooks: [{ type: 'command', command }] }];
+  await startFreshSession('hooks', join(dir, 'config-hooks'), {}, { hooks: { UserPromptSubmit: slowHook('sleep 1'), Stop: slowHook('sleep 2') }, spinnerTipsOverride: { excludeDefault: true, tips: ['FIXTURE_TIP'] } });
+  for (const n of [1, 2, 3]) {
+    const prompt = `dur-hook-${n}`;
+    const reply = `FINAL_DUR_${mainReplies + 1}`;
+    const rowOf = (text, marker) => text.split('\n').findLastIndex(l => l.includes(marker));
+    const under = (text, marker) => text.slice(text.lastIndexOf(marker));
+    const requestsBefore = mainReplies;
+    await submit(prompt);
+    // The first turn of a session has no tip, and its content does not fill the screen.
+    if (n > 1) {
+      await sleep(500);
+      const submitted = save(`hook-submit-${n}`);
+      assert(mainReplies === requestsBefore && under(submitted, prompt).includes('Tip:'), 'tip was missing while the UserPromptSubmit hook ran');
+      await sleep(1000);
+    }
+    const spinning = save(`hook-spinning-${n}`);
+    const streaming = await wait(`hook-streaming-${n}`, s => s.includes(reply));
+    assert(!/running stop hook| · done /i.test(under(streaming, reply)), 'missed the streaming reply');
+    if (n > 1) assert(rowOf(streaming, prompt) <= rowOf(spinning, prompt), `prompt dropped from row ${rowOf(spinning, prompt)} to ${rowOf(streaming, prompt)} when the reply started`);
+    const waiting = await wait(`hook-running-${n}`, s => /running stop hook/i.test(under(s, reply)));
+    assert(!under(waiting, reply).includes('Tip:'), 'spinner showed a tip under a finished reply');
+    const done = await wait(`hook-done-${n}`, s => durationLineAfter(s, reply));
+    assert(rowOf(done, reply) === rowOf(waiting, reply), `reply moved from row ${rowOf(waiting, reply)} to ${rowOf(done, reply)} when the turn ended`);
+  }
 
   console.log(JSON.stringify({ result: 'pass', dir, steps, persistedTurnDuration: turnDurationCount() }, null, 1));
 } catch (e) {

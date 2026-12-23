@@ -47,6 +47,11 @@ export function didLayoutShift(): boolean {
 const REVEAL_MARGIN_TOP = 1
 const REVEAL_MARGIN_BOTTOM = 2
 
+// Most blank rows a `holdOnShrink` box keeps: a spinner with a wrapped tip plus
+// a collapsing tool row. A larger drop means other content took over, so
+// nothing is held: the rows would hide the top of what now fits.
+const MAX_SCROLL_TAIL_ROWS = 8
+
 /** Row of `el` inside `ancestor`, or undefined when it is not a descendant. */
 function offsetWithin(el: DOMElement, ancestor: DOMElement): number | undefined {
   let top = 0
@@ -751,7 +756,7 @@ function renderNodeToOutput(
         // drag-to-scroll can detect when the drag leaves the scroll viewport.
         node.scrollViewportTop = (y1 ?? y) + padTop
 
-        const maxScroll = Math.max(0, scrollHeight - innerHeight)
+        let maxScroll = Math.max(0, scrollHeight - innerHeight)
         // scrollAnchor: scroll so the anchored element's top is at the
         // viewport top (plus offset). Yoga is FRESH — same calculateLayout
         // pass that just produced scrollHeight. Deterministic alternative
@@ -818,6 +823,25 @@ function renderNodeToOutput(
           ? undefined
           : Math.max(prevHeight, scrollHeight)
         const prevMaxScroll = Math.max(0, prevHeight - prevInnerHeight)
+        if (sticky && revealTop === undefined && cached?.width === width) {
+          const growth = scrollHeight - prevScrollHeight
+          let tail = node.scrollTailRows ?? 0
+          if (growth > 0) {
+            tail = Math.max(0, tail - growth)
+          } else if (growth < 0) {
+            // Rows that only moved to a sibling below the box shrink the
+            // viewport by as much, so maxScroll, and the view, stay put.
+            const drop = Math.min(-growth, Math.max(0, prevMaxScroll - maxScroll))
+            tail =
+              node.attributes['holdOnShrink'] && drop <= MAX_SCROLL_TAIL_ROWS
+                ? Math.min(MAX_SCROLL_TAIL_ROWS, tail + drop)
+                : 0
+          }
+          node.scrollTailRows = tail
+          maxScroll = Math.max(0, scrollHeight + tail - innerHeight)
+        } else {
+          node.scrollTailRows = undefined
+        }
         // Positional check only valid when content grew — virtualization can
         // transiently SHRINK scrollHeight (tail unmount + stale heightCache
         // spacer) making scrollTop >= prevMaxScroll true by artifact, not

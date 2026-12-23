@@ -71,6 +71,12 @@ export type ScrollBoxProps = Except<Styles, 'textWrap' | 'overflow' | 'overflowX
    * bottom, and makes scrollToBottom a one-shot jump.
    */
   stickyScroll?: boolean;
+  /**
+   * While true and following the bottom, content that shrinks by a few rows
+   * leaves them blank instead of moving the view down; later growth fills them.
+   * Turning it off keeps the rows already held.
+   */
+  holdOnShrink?: boolean;
 };
 
 /**
@@ -102,6 +108,7 @@ function ScrollBox({
   children,
   ref,
   stickyScroll,
+  holdOnShrink,
   ...style
 }: PropsWithChildren<ScrollBoxProps>): React.ReactNode {
   const domRef = useRef<DOMElement>(null);
@@ -284,6 +291,8 @@ function ScrollBox({
     overflowY: 'scroll'
   }} {...stickyScroll !== undefined ? {
     stickyScroll
+  } : {}} {...holdOnShrink !== undefined ? {
+    holdOnShrink
   } : {}}>
       <Box flexDirection="column" flexGrow={1} flexShrink={0} width="100%">
         {children}
