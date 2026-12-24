@@ -255,6 +255,25 @@ await list.settle()
 assert.equal((await list.redraw()).cells, 24 * 8)
 list.end()
 
+// Two frames that fit side by side only if the list's left margin is ignored wrap
+// onto two lines, and what follows starts below both instead of over the image.
+const nearSquare = await image(915, 960)
+const wrapped = await session('ghostty 1.4.0', [wide, nearSquare], images =>
+  h(ScrollBox, { height: 60, flexDirection: 'column', stickyScroll: true },
+    h(ImageThumbnails, { images }),
+    h(Text, null, 'z'.repeat(120))))
+await wrapped.settle()
+wrapped.click(32, 4)
+await wrapped.settle()
+frame = await wrapped.redraw()
+console.log('wrapped at the margin', JSON.stringify(frame))
+const large = frame.sent.find(i => i.rows === 48)!
+assert.ok(large.cols + 2 + 26 > 118 && large.cols + 2 + 26 <= 120)
+// The large image is whole; the thumbnail above it loses at most its first row.
+assert.ok(frame.cells >= large.cols * 48 + 24 * 7)
+assert.match(wrapped.text(), /z{120}/)
+wrapped.end()
+
 // The attached image at the prompt cursor floats over the transcript: a third
 // of the width at most, clear of the right edge and of the row above the prompt.
 const attached = [wide, await image(300, 900)].map((content, index) => ({ id: index + 1, type: 'image' as const, content }))

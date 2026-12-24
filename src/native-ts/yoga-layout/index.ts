@@ -2139,7 +2139,12 @@ function computeFlexBasis(
     ? MeasureMode.Exactly
     : MeasureMode.Undefined
   if (!isDefined(crossConstraint) && isDefined(availableCross)) {
-    crossConstraint = availableCross
+    // Same width the layout pass gives the child, or wrapping can differ.
+    crossConstraint = Math.max(
+      0,
+      availableCross -
+        childMarginForAxis(child, crossAxis(mainAxis), ownerWidth),
+    )
     crossConstraintMode =
       crossMode === MeasureMode.Exactly && isStretchAlign(child)
         ? MeasureMode.Exactly
