@@ -26,7 +26,8 @@ export function Section({ title, children }: { title?: string; children: ReactNo
       <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)]">
         {rows.map((row, i) => (
           <div key={i} className="relative">
-            {i < rows.length - 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-x-4 bottom-0 h-px bg-[var(--divider-subtle)]" />}
+            {/* A border, not a 1px fill: at fractional zoom a fill snaps to one or two device pixels by position. */}
+            {i < rows.length - 1 && <div aria-hidden="true" className="pointer-events-none absolute inset-x-4 bottom-0 border-t border-[var(--divider-subtle)]" />}
             {row}
           </div>
         ))}

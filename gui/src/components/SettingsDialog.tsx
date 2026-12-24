@@ -445,6 +445,7 @@ export function SettingsDialog({
             <div style={{ display: page === "providers" ? "contents" : "none" }}>
               <ProvidersPage
                 providers={agent.providers}
+                emptyLabel={agent.connection === "closed" ? "Noa is disconnected" : agent.models.length ? "No providers added" : "Loading…"}
                 busy={agent.busy}
                 pending={agent.providerPending}
                 error={agent.providerError}

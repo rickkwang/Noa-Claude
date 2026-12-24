@@ -107,7 +107,7 @@ function ProviderForm({
   // Inset outlined panel, so the open form reads as detail of its row instead of another list row.
   if (signIn)
     return (
-      <div ref={formRef} className="mx-3 mb-3 flex items-center gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
+      <div ref={formRef} className="mx-4 mb-3 flex items-center gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
         <p className="m-0 flex-1 text-caption text-[var(--sidebar-text-muted)]">
           This plan signs in with your ChatGPT account through /login, so it has no key or endpoint to edit.
         </p>
@@ -123,7 +123,7 @@ function ProviderForm({
       </div>
     )
   return (
-    <div ref={formRef} className="mx-3 mb-3 flex flex-col gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
+    <div ref={formRef} className="mx-4 mb-3 flex flex-col gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
       <label className="flex flex-col gap-related text-chat-sm">
         Name
         <input className={`${fieldInput} h-8`} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
@@ -281,6 +281,7 @@ const providerSetupHints: Readonly<Partial<Record<string, string>>> = {
 
 export function ProvidersPage({
   providers,
+  emptyLabel,
   busy,
   pending,
   error,
@@ -291,6 +292,8 @@ export function ProvidersPage({
   onDirtyChange,
 }: {
   providers: ProviderInfo[]
+  /** Shown while the list is empty, which also covers not having loaded it yet. */
+  emptyLabel: string
   busy: boolean
   pending: boolean
   error?: string
@@ -377,6 +380,7 @@ export function ProvidersPage({
         </p>
       )}
       <Section title="Configured">
+        {providers.length === 0 && <Row label={emptyLabel} />}
         {providers.map((p) => {
           // The name already says which provider this is; the model is the one detail that changes what runs.
           const detail = p.model ?? ""
@@ -400,7 +404,7 @@ export function ProvidersPage({
                 </div>
               </Row>
               {p.modelNotice && (
-                <p className="mx-3 mb-2 mt-0 text-caption text-[var(--sidebar-text-muted)]">{p.modelNotice}</p>
+                <p className="mx-4 mb-2 mt-0 text-caption text-[var(--sidebar-text-muted)]">{p.modelNotice}</p>
               )}
               {editable && open === p.id && (
                 <ProviderForm

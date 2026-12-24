@@ -224,11 +224,11 @@ export function ConfigurationPage({
                     <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
-                <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
+                <ul className="noa-selectable ms-4 me-2 my-0 max-h-64 list-none overflow-y-auto [scrollbar-gutter:stable] pb-2 font-mono text-caption leading-5">
                   {rules.map((rule, index) => (
                     <li
                       key={index}
-                      className="whitespace-pre-wrap break-all border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                      className="whitespace-pre-wrap break-all border-b border-[var(--divider-subtle)] py-2 ps-3 last:border-b-0"
                     >
                       {rule}
                     </li>
@@ -254,11 +254,11 @@ export function ConfigurationPage({
                   <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                 </span>
               </summary>
-              <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 text-caption leading-5">
+              <ul className="noa-selectable ms-4 me-2 my-0 max-h-64 list-none overflow-y-auto [scrollbar-gutter:stable] pb-2 text-caption leading-5">
                 {autoModeDenials.map((denial) => (
                   <li
                     key={denial.id}
-                    className="flex flex-col gap-0 border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                    className="flex flex-col gap-0 border-b border-[var(--divider-subtle)] py-2 ps-3 last:border-b-0"
                   >
                     <div className="flex items-baseline justify-between gap-stack">
                       <span className="min-w-0 truncate text-[var(--text-primary)]">
@@ -297,11 +297,11 @@ export function ConfigurationPage({
                       <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                     </span>
                   </summary>
-                  <ul className="noa-selectable mx-4 my-0 max-h-64 list-none overflow-y-auto ps-3 pb-2 font-mono text-caption leading-5">
+                  <ul className="noa-selectable ms-4 me-2 my-0 max-h-64 list-none overflow-y-auto [scrollbar-gutter:stable] pb-2 font-mono text-caption leading-5">
                     {rules.map((rule, index) => (
                       <li
                         key={index}
-                        className="whitespace-pre-wrap break-words border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                        className="whitespace-pre-wrap break-words border-b border-[var(--divider-subtle)] py-2 ps-3 last:border-b-0"
                       >
                         {rule}
                       </li>
