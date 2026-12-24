@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef } from "react"
 import { PIXEL_SCALE } from "../lib/clawdDrag"
 
 // Longer composer scenes, stored as distinct drawings plus the order they play in at 12 per second.
-export type ClawdSceneName = "skate" | "snowman" | "cloud"
+// Gift and cloud leave out the front-facing pose at both ends: the sprite shows it, and drawn here it differs by a pixel.
+export type ClawdSceneName = "skate" | "snowman" | "gift" | "cloud"
 // `held` is what stays behind without him, for a scene he rests beside as his own sprite.
 interface Scene { art: string[]; frames: number[]; held?: string }
 
@@ -21,7 +22,7 @@ export function loadClawdScene(name: ClawdSceneName): Promise<Scene> {
 
 // One cell is 50 units, and his body stands where the sprite's does; the cloud is drawn 10 units further along.
 const SCALE = PIXEL_SCALE / 50
-const BODY_CENTRE: Record<ClawdSceneName, number> = { skate: 1336, snowman: 1336, cloud: 1346 }
+const BODY_CENTRE: Record<ClawdSceneName, number> = { skate: 1336, snowman: 1336, gift: 1336, cloud: 1346 }
 
 // The drawings face right; on the composer they are mirrored. Without `playing` it shows what is held.
 export function ClawdScene({ name, playing, onDone }: { name: ClawdSceneName; playing: boolean; onDone: () => void }) {

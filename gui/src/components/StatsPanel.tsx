@@ -329,13 +329,13 @@ export function StatsPanel({ open: controlledOpen, onOpenChange }: { open?: bool
 
   return (
     <section className="relative flex w-full max-w-[560px] flex-col items-center text-left" aria-label="Usage stats">
-      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-related rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
-        <span className={stats ? "" : "opacity-0"}>
+      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex max-w-full items-center gap-related rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
+        <span className={`min-w-0 truncate ${stats ? "" : "opacity-0"}`}>
           <span className="text-[var(--text-secondary)]">{stats?.allTimeMessages ?? "0"}</span> messages
           <span className="mx-2 opacity-60">·</span>
           <span className="text-[var(--text-secondary)]">{stats?.currentStreak ?? 0}-day</span> streak
         </span>
-        <ChevronDown size="xs" className="noa-stats-chevron" />
+        <ChevronDown size="xs" className="noa-stats-chevron shrink-0" />
       </button>
       <div className={`noa-stats-collapse w-full ${onOpenChange ? "absolute inset-x-0 top-full" : ""}`} data-open={open} inert={!open}>
         <div className="min-h-0 overflow-hidden">

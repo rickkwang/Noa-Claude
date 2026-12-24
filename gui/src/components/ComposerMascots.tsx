@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
+import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react"
 import type { AppSettings } from "../types"
-import { MASCOT_REPLIES, type Greeting } from "../lib/mascotGreeting"
+import type { Greeting } from "../lib/mascotGreeting"
 import { dragClawd, PIXEL_SCALE } from "../lib/clawdDrag"
 import { ClawdScene, loadClawdScene, type ClawdSceneName } from "./ClawdScene"
 import { hasSeenLetter, isHoliday, LETTER_SEQUENCES, markDelivered, pendingDelivery, prefersStillMotion, QUICK_SPEED, type Delivery } from "../lib/holidayLetter"
@@ -35,15 +35,12 @@ interface MascotSpec {
   visCenterX: number
   bottomPad: number
   rightOffset: number
-  // How far the widest animation (e.g. Clawd's Desktop, Rocky's Wave) reaches left of the button, in px;
-  // the speech bubble starts beyond it so no animation draws over it.
-  leftReach: number
 }
 
 const MASCOTS: MascotSpec[] = [
-  { id: "clawd", label: "Clawd", scale: PIXEL_SCALE / 3.5, cellWidth: 151, visWidth: 86, visHeight: 57, visCenterX: 87, bottomPad: 0, rightOffset: 8, leftReach: 16 },
-  { id: "clippy", label: "Clippy", scale: 0.48, cellWidth: 95, visWidth: 94, visHeight: 86, visCenterX: 46.5, bottomPad: 4, rightOffset: 10, leftReach: 0 },
-  { id: "rocky", label: "Rocky", scale: 0.48, cellWidth: 91, visWidth: 57, visHeight: 78, visCenterX: 56.0, bottomPad: 0, rightOffset: 11, leftReach: 14 },
+  { id: "clawd", label: "Clawd", scale: PIXEL_SCALE / 3.5, cellWidth: 151, visWidth: 86, visHeight: 57, visCenterX: 87, bottomPad: 0, rightOffset: 8 },
+  { id: "clippy", label: "Clippy", scale: 0.48, cellWidth: 95, visWidth: 94, visHeight: 86, visCenterX: 46.5, bottomPad: 4, rightOffset: 10 },
+  { id: "rocky", label: "Rocky", scale: 0.48, cellWidth: 91, visWidth: 57, visHeight: 78, visCenterX: 56.0, bottomPad: 0, rightOffset: 11 },
 ]
 
 const characterCache = new Map<string, Promise<MascotCharacter>>()
@@ -169,62 +166,6 @@ class MascotPlayer {
   }
 }
 
-// Outline of a rounded bubble whose bottom-right corner swells into a short, blunt tail, drawn as one
-// path so the outline has no seams. Coordinates sit on the 1px stroke's centerline.
-function bubblePath(width: number, height: number): string {
-  const k = 11.5, left = 0.5, top = 0.5, right = width - 0.5, bottom = height - 0.5
-  return [
-    `M${left + k} ${top}`, `H${right - k}`, `A${k} ${k} 0 0 1 ${right} ${top + k}`,
-    `V${bottom - 11}`,
-    // A wide base that starts leaving the edges well before the corner keeps the swell blunt. The tip points
-    // about 25° below horizontal, toward the mascot, and its tangent runs across that direction so it stays round.
-    `C${right} ${bottom - 5} ${right + 1.96} ${bottom - 1.87} ${right + 0.9} ${bottom + 0.4}`,
-    `C${right - 0.16} ${bottom + 2.67} ${right - 5} ${bottom} ${right - 11} ${bottom}`,
-    `H${left + k}`, `A${k} ${k} 0 0 1 ${left} ${bottom - k}`,
-    `V${top + k}`, `A${k} ${k} 0 0 1 ${left + k} ${top}`, "Z",
-  ].join(" ")
-}
-
-function SpeechBubble({ children, style, leaving, waiting, onDismiss, onPointer }: { children: ReactNode; style: CSSProperties; leaving: boolean; waiting?: boolean; onDismiss: () => void; onPointer?: (on: boolean) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState<{ width: number; height: number }>()
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const measure = () => setSize({ width: element.offsetWidth, height: element.offsetHeight })
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  // On the new-task page the stats line and heading above the composer make room for the bubble.
-  useLayoutEffect(() => {
-    if (leaving || !ref.current?.closest(".noa-new-task-column")) return
-    document.body.dataset.mascotBubble = waiting ? "waiting" : "speaking"
-    return () => { delete document.body.dataset.mascotBubble }
-  }, [leaving, waiting])
-  return (
-    <div
-      ref={ref}
-      role="status"
-      onClick={onDismiss}
-      onPointerEnter={(e) => onPointer?.(e.pointerType === "mouse")}
-      onPointerLeave={() => onPointer?.(false)}
-      style={style}
-      data-leaving={leaving || undefined}
-      data-waiting={waiting || undefined}
-      className="noa-mascot-bubble pointer-events-auto absolute isolate w-max max-w-[240px] cursor-default text-balance px-3 py-1.5 text-left text-chat-sm leading-5 text-[color-mix(in_srgb,var(--text-primary)_86%,transparent)]"
-    >
-      {size && (
-        <svg aria-hidden="true" width={size.width} height={size.height} className="absolute inset-0 -z-10 overflow-visible">
-          <path d={bubblePath(size.width, size.height)} fill="var(--surface-page, #F9F9F7)" stroke="var(--border-default)" strokeWidth="1" />
-        </svg>
-      )}
-      {children}
-    </div>
-  )
-}
-
 // After a minute without a click or key in the window Clawd dozes off, focused or not; two minutes later the snoring
 // stops on the last frame. Any click or key while asleep makes it stretch awake.
 const DOZE_AFTER_MS = 60_000
@@ -301,74 +242,46 @@ function useLetter(available: boolean) {
   }
 }
 
-// The page greets on its own at most once every half hour; clicking the mascot always answers.
+// The page greets on its own at most once every half hour.
 const AUTO_GREET_INTERVAL_MS = 30 * 60_000
-const BUBBLE_MS = 10_000
-// Clawd's reply waits this long, so the first click of a double-click does not flash a bubble.
-const DOUBLE_CLICK_MS = 250
 let lastAutoGreetAt = -Infinity
 
-function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; greeting?: Greeting; typing: boolean; userName?: string }) {
+// Over the holidays clicks play these in turn. He rests in the first two as he was left; after the others he is himself.
+const HOLIDAY_SCENES: ClawdSceneName[] = ["snowman", "skate", "gift", "cloud"]
+
+function MascotItem({ spec, greeting, userName }: { spec: MascotSpec; greeting?: Greeting; userName?: string }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<MascotPlayer | null>(null)
   const poolRef = useRef<string[]>([])
   const lastAnimRef = useRef<string | undefined>(undefined)
-  const lastReplyRef = useRef<string | undefined>(undefined)
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [ready, setReady] = useState(false)
   const [isAway, setIsAway] = useState(false)
-  const [bubble, setBubble] = useState<string>()
-  const [leaving, setLeaving] = useState(false)
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const wokeAt = useRef(-Infinity)
   const draggedAt = useRef(-Infinity)
   const cancelDragRef = useRef<(() => void) | null>(null)
   const letter = useLetter(spec.id === "clawd" && ready)
   const buttonRef = useRef<HTMLButtonElement>(null)
-  const replyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const draggable = spec.id === "clawd"
-  // Over the holidays Clawd stays wherever the last scene left him; each click plays the other one.
   const holiday = spec.id === "clawd" && ready && isHoliday(new Date())
   const [kept, setKept] = useState<ClawdSceneName>("snowman")
   const keptBeforeClickRef = useRef(kept)
   const [scene, setScene] = useState<ClawdSceneName>()
   const [asleep, setAsleep] = useState(false)
-  const shownScene = letter.carrying || asleep ? undefined : scene ?? (holiday ? kept : undefined)
+  const shownScene = letter.carrying || asleep ? undefined : scene ?? (holiday && (kept === "snowman" || kept === "skate") ? kept : undefined)
   // Beside the finished snowman he is the sprite itself, so he does not change by a pixel when it appears.
   const besideScene = !scene && shownScene === "snowman"
-  // Fade out before unmounting, so the bubble leaves as softly as it arrives.
-  const hide = () => {
-    clearTimeout(replyTimer.current)
-    clearTimeout(hideTimer.current)
-    setLeaving(true)
-    clearTimeout(leaveTimer.current)
-    leaveTimer.current = setTimeout(() => { setBubble(undefined); setLeaving(false) }, 180)
-  }
-
-  const say = (text: string, animation?: string) => {
-    const player = playerRef.current
-    if (player && animation && !holiday && !prefersStillMotion()) player.play(player.has(animation) ? animation : player.has("Waving") ? "Waving" : "Wave")
-    clearTimeout(leaveTimer.current)
-    setLeaving(false)
-    setBubble(text)
-    clearTimeout(hideTimer.current)
-    hideTimer.current = setTimeout(hide, BUBBLE_MS)
-  }
-
   useEffect(() => {
     if (!ready || !greeting || performance.now() - lastAutoGreetAt < AUTO_GREET_INTERVAL_MS) return
     const timer = setTimeout(() => {
       lastAutoGreetAt = performance.now()
-      say(greeting.text, greeting.animation)
+      const player = playerRef.current
+      const name = greeting.animation
+      if (player && !holiday && !prefersStillMotion()) player.play(player.has(name) ? name : player.has("Waving") ? "Waving" : "Wave")
     }, 600)
     return () => clearTimeout(timer)
   }, [ready, greeting]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (typing) hide() }, [typing]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => {
-    clearTimeout(hideTimer.current)
-    clearTimeout(leaveTimer.current)
-    clearTimeout(replyTimer.current)
     cancelDragRef.current?.()
     cancelDragRef.current = null
   }, [])
@@ -413,7 +326,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
           clearTimeout(stretched)
           setScene(undefined)
           setAsleep(true)
-          hide()
           player.play("Snooze", true)
           arm()
         }, DOZE_AFTER_MS)
@@ -447,7 +359,7 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
   // Fetched ahead, so the first switch to a scene does not blink.
   useEffect(() => {
     if (spec.id !== "clawd" || !ready) return
-    const names: ClawdSceneName[] = holiday ? ["snowman", "skate"] : ["cloud"]
+    const names: ClawdSceneName[] = holiday ? HOLIDAY_SCENES : ["cloud"]
     for (const name of names) void loadClawdScene(name).catch(() => {})
   }, [spec.id, ready, holiday])
 
@@ -459,8 +371,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
       box,
       onLift: () => {
         draggedAt.current = performance.now()
-        clearTimeout(replyTimer.current)
-        if (bubble) hide()
         playerRef.current?.reset()
         setIsAway(true)
       },
@@ -472,11 +382,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
   }
 
   const openLetter = () => {
-    clearTimeout(replyTimer.current)
-    clearTimeout(hideTimer.current)
-    clearTimeout(leaveTimer.current)
-    setBubble(undefined)
-    setLeaving(false)
     playerRef.current?.reset()
     setScene(undefined)
     letter.start()
@@ -498,7 +403,9 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
     if (!player || !pool.length) return
     setAsleep(false)
     if (holiday) {
-      const next = kept === "snowman" ? "skate" : "snowman"
+      // Held still, gift and cloud look like the sprite alone, so a click would seem to do nothing.
+      const scenes = prefersStillMotion() ? HOLIDAY_SCENES.slice(0, 2) : HOLIDAY_SCENES
+      const next = scenes[(scenes.indexOf(kept) + 1) % scenes.length]!
       setKept(next)
       setScene(prefersStillMotion() ? undefined : next)
       player.reset()
@@ -512,11 +419,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
       if (next === "cloud") player.reset()
       else player.play(next)
     }
-    const replies = MASCOT_REPLIES.filter((reply) => reply !== lastReplyRef.current)
-    const reply = replies[Math.floor(Math.random() * replies.length)]!
-    lastReplyRef.current = reply
-    clearTimeout(replyTimer.current)
-    replyTimer.current = setTimeout(() => say(reply), spec.id === "clawd" ? DOUBLE_CLICK_MS : 0)
   }
 
   return (
@@ -536,26 +438,6 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
         onClosed={letter.onClosed}
       />
     )}
-    {letter.holding && !typing && (
-      <SpeechBubble
-        leaving={false}
-        waiting
-        onDismiss={openLetter}
-        onPointer={letter.onPointer}
-        style={{ right: Math.round(spec.visWidth * spec.scale) + spec.leftReach + 6, bottom: Math.round(spec.visHeight * spec.scale) + 8 }}
-      >
-        {letter.milestone ? `任务满 ${letter.milestone} 个了！有你的信。` : "今天有你的信。"}
-      </SpeechBubble>
-    )}
-    {bubble && !letter.active && (
-      <SpeechBubble
-        leaving={leaving}
-        onDismiss={hide}
-        style={{ right: Math.round(spec.visWidth * spec.scale) + spec.leftReach + 6, bottom: Math.round(spec.visHeight * spec.scale) + 8 }}
-      >
-        {bubble}
-      </SpeechBubble>
-    )}
     <button
       ref={buttonRef}
       type="button"
@@ -564,7 +446,7 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
       onPointerEnter={(e) => letter.onPointer(e.pointerType === "mouse")}
       onPointerLeave={() => letter.onPointer(false)}
       onClick={handleClick}
-      aria-label={draggable ? `${spec.label} mascot — click to play animation or drag to toss` : `${spec.label} mascot — click to play animation`}
+      aria-label={letter.holding ? `${spec.label} mascot — 有你的信，点击打开` : draggable ? `${spec.label} mascot — click to play animation or drag to toss` : `${spec.label} mascot — click to play animation`}
       style={{ width: Math.round(spec.visWidth * spec.scale), height: Math.round(spec.visHeight * spec.scale) }}
       className={`relative shrink-0 border-0 bg-transparent p-0 transition-opacity duration-200 focus:outline-none ${isAway ? "invisible pointer-events-none" : "pointer-events-auto"} ${draggable ? "touch-none cursor-grab" : "cursor-pointer"} ${ready ? "opacity-100" : "opacity-0"}`}
     >
@@ -594,12 +476,12 @@ function MascotItem({ spec, greeting, typing, userName }: { spec: MascotSpec; gr
   )
 }
 
-export const ComposerMascots = memo(function ComposerMascots({ visible, choice = "clawd", greeting, typing = false, userName }: { visible: boolean; choice?: MascotChoice; greeting?: Greeting; typing?: boolean; userName?: string }) {
+export const ComposerMascots = memo(function ComposerMascots({ visible, choice = "clawd", greeting, userName }: { visible: boolean; choice?: MascotChoice; greeting?: Greeting; userName?: string }) {
   if (!visible || choice === "none") return null
   const spec = MASCOTS.find((m) => m.id === choice) ?? MASCOTS[0]!
   return (
     <div aria-label="Composer mascot" style={{ right: spec.rightOffset }} className="pointer-events-none absolute bottom-full z-10 flex items-end select-none">
-      <MascotItem key={spec.id} spec={spec} greeting={greeting} typing={typing} userName={userName} />
+      <MascotItem key={spec.id} spec={spec} greeting={greeting} userName={userName} />
     </div>
   )
 })

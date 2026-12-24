@@ -1373,12 +1373,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     const newest = (items: SessionSummary[] = []) => items.length ? Math.max(...items.map((item) => item.updatedAt)) : undefined
     return greetingFor({
       now: new Date(),
-      name: userName,
-      project: session.cwd.split("/").filter(Boolean).pop() ?? session.cwd,
       lastHere: newest(sessionsByProject[session.cwd]),
       lastAny: newest(Object.values(sessionsByProject).flat()),
     })
-  }, [session.key, session.cwd, userName, sessionsLoaded, appMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session.key, session.cwd, sessionsLoaded, appMode]) // eslint-disable-line react-hooks/exhaustive-deps
   // Stable props for the memoized Composer: streaming re-renders App every frame, and the
   // composer should only re-render when something it shows changes.
   const composerEditDraft = useMemo(

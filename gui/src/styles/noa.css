@@ -158,15 +158,17 @@
   /* 6rem is the pane header above this block plus half of the empty card. */
   --noa-new-task-head-height: calc(50vh - 6rem);
   flex: 0 1 var(--noa-new-task-head-height);
-  /* The gap above the card is where the mascot stands. */
-  padding-bottom: 2.25rem;
-  transition: padding-bottom 200ms ease;
+  /* The mascot stands in the gap above the card, off to the side of the stats line. */
+  padding-bottom: 1.5rem;
+  container-type: inline-size;
   & h1 { font-size: var(--noa-new-task-title); line-height: 1.2; }
 }
 .noa-new-task-stats { position: relative; z-index: 40; margin-top: .25rem; height: 1.5rem; }
-/* The row spans the page above the composer; only its button and open card take clicks, so the bubble underneath can. */
+/* The row spans the page above the composer; only its button and open card take clicks. */
 .noa-new-task-stats { pointer-events: none; }
 .noa-new-task-stats :is(.noa-stats-toggle, .noa-stats-collapse[data-open="true"]) { pointer-events: auto; }
+/* On a narrow pane he stands under the stats line, so the line moves up out of his way. */
+@container (max-width: 30rem) { .noa-new-task-stats { margin-bottom: 1.25rem; } }
 .noa-new-task-stats .noa-stats-card { max-height: calc(100vh - var(--noa-new-task-head-height) - 2rem); overflow-y: auto; }
 /* The two never cross-fade through each other: whichever leaves goes first. */
 .noa-new-task-column { transition: opacity 200ms ease 110ms, transform 280ms cubic-bezier(.2, .8, .2, 1) 110ms, visibility 0s; }
@@ -190,17 +192,6 @@
   z-index: 30;
   & > .noa-composer-column, & .noa-agent-composer { padding-inline: 0; }
 }
-/* What the mascot says borrows the stats line's place for as long as it is up. A bubble that waits to be opened would
-   keep the line away, so it gets room of its own instead. */
-.noa-new-task-column .noa-mascot-bubble { max-width: 22rem; }
-.noa-new-task-stats .noa-stats-toggle { transition: opacity 180ms ease, background-color 150ms ease, color 150ms ease; }
-/* The bubble reports itself on the body. A `body:has(…)` here makes every DOM change, so every typed character, able to
-   restyle the whole page. */
-body[data-mascot-bubble="speaking"] .noa-new-task-stats .noa-stats-toggle[aria-expanded="false"] {
-  opacity: 0;
-  pointer-events: none;
-}
-body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { padding-bottom: 4rem; }
 @media (min-width: 48rem) { .noa-conversation-column.noa-new-task-column { --noa-new-task-gutter: calc(3.5rem + 8px); } }
 /* With room under the card, the footer's menus open downwards and leave the draft visible. */
 .noa-new-task-column :is(.noa-floating-panel, .noa-approval-menu) {
@@ -4108,11 +4099,6 @@ input[type="number"]::-webkit-inner-spin-button {
   37.78%, 100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .noa-thread-spin, .noa-thread-dot { animation: none; } }
-
-/* New-task mascot speech bubble: sits up and to the left of the mascot, beyond the reach of every animation. */
-.noa-mascot-bubble { transform-origin: bottom right; animation: noa-mascot-bubble-in 260ms cubic-bezier(.22,1,.36,1) backwards; transition: opacity 180ms ease, transform 180ms ease; }
-.noa-mascot-bubble[data-leaving] { opacity: 0; transform: translate(2px, 2px) scale(.97); }
-@keyframes noa-mascot-bubble-in { from { opacity: 0; transform: translate(3px, 4px) scale(.96); } to { opacity: 1; transform: none; } }
 
 /* Serif headings: page titles and the new-task heading. Size and colour stay with each call site. */
 :root {
