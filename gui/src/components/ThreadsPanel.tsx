@@ -179,7 +179,7 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
   })
   return <div className="noa-threads-panel flex min-h-0 flex-1 flex-col font-ui text-chat-sm leading-5">
     <div className="px-3 pt-3 pb-1">
-      <label className="flex h-[30px] items-center gap-[11px] rounded-[var(--noa-highlight-radius)] bg-[var(--noa-highlight-fill)] px-[9px] text-body text-[var(--text-tertiary)]">
+      <label className="flex h-7 items-center gap-related rounded-[var(--noa-highlight-radius)] bg-[var(--noa-highlight-fill)] px-2 text-body text-[var(--text-tertiary)]">
         <Search size="sm" />
         <input
           type="search"
@@ -199,22 +199,22 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
         if (!items.length) return null
         const open = !collapsed.has(id)
         return <section key={id} className="mb-4">
-          <button type="button" data-flip={`group:${id}`} aria-expanded={open} onClick={() => toggle(id)} className="mb-1.5 flex h-6 items-center gap-1 rounded-[var(--noa-highlight-radius-xs)] ps-[9px] pe-2 text-chat-sm text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
+          <button type="button" data-flip={`group:${id}`} aria-expanded={open} onClick={() => toggle(id)} className="mb-2 flex h-6 items-center gap-bind rounded-[var(--noa-highlight-radius-xs)] ps-2 pe-2 text-chat-sm text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
             {title} · {items.length}
             <ChevronDown size="sm" className={open ? "" : "-rotate-90"} />
           </button>
-          {open && <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+          {open && <ul className="m-0 flex list-none flex-col gap-bind p-0">
             {/* Hover and selection cover the whole thread, PR line included; the PR line's padding keeps the rail's end clear of the next row. */}
             {items.map(session => <li key={session.id} data-flip={session.id} data-look={[groupFor(session), line(session), session.pr?.state, session.remindAt, session.resolvedAt].join("\0")} className={`group relative rounded-[var(--noa-highlight-radius)] hover:bg-[var(--noa-highlight-fill)] ${session.id === activeId ? "bg-[var(--noa-highlight-fill)]" : ""} ${session.pr ? "pb-1" : ""}`}>
               <button
                 type="button"
                 aria-current={session.id === activeId ? "page" : undefined}
                 onClick={() => onSelect(session.id)}
-                className="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left"
+                className="flex w-full items-start gap-related rounded-lg px-2 py-2 text-left"
               >
                 <span data-fade className="flex h-5 items-center"><StatusGlyph group={groupOf(session)} label={statusLabel(session)} spin={session.status === "running"} /></span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex min-w-0 items-baseline gap-3">
+                  <span className="flex min-w-0 items-baseline gap-related">
                     <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{session.title}</span>
                     <span className={`shrink-0 text-caption tabular-nums text-[var(--text-tertiary)] ${onRemind ? "group-hover:invisible group-focus-within:invisible" : ""}`}>{ageLabel(session.updatedAt)}</span>
                   </span>
@@ -222,7 +222,7 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
                   {session.remindAt && <span data-fade className="truncate text-caption leading-4 text-[var(--text-tertiary)]">Reminder · {reminderLabel(session.remindAt)}</span>}
                 </span>
               </button>
-              {settling.has(session.id) && session.resolvedAt && <div data-fade className="-mt-1.5 flex h-5 items-center gap-1 ps-[33px] pb-1 text-caption text-[var(--text-tertiary)]">
+              {settling.has(session.id) && session.resolvedAt && <div data-fade className="-mt-1 flex h-5 items-center gap-bind ps-8 pb-1 text-caption text-[var(--text-tertiary)]">
                 Resolved{onResolve && <> · <button type="button" onClick={() => onResolve(session.id, false)} className="rounded-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">Undo</button></>}
               </div>}
               {onRemind && <button
@@ -234,8 +234,8 @@ export function ThreadsPanel({ sessions, activeId, onSelect, onRemind, onResolve
               ><MoreHorizontal size="sm" /></button>}
               {/* Rail from under the status glyph, turning into the PR row. */}
               {session.pr && <span aria-hidden className="pointer-events-none absolute start-[15.5px] top-[30px] bottom-[14px] w-[16px] rounded-es-lg border-s border-b border-[var(--text-tertiary)] opacity-50" />}
-              {session.pr && <div data-fade className="mt-0.5 flex h-5 items-center ps-[33px] text-chat-sm">
-                <a href={session.pr.url} target="_blank" rel="noreferrer" title={session.pr.repository ? `${session.pr.repository}#${session.pr.number}` : undefined} className="flex items-center gap-1.5 rounded-sm text-[var(--text-primary)] hover:underline">
+              {session.pr && <div data-fade className="flex h-5 items-center ps-8 text-chat-sm">
+                <a href={session.pr.url} target="_blank" rel="noreferrer" title={session.pr.repository ? `${session.pr.repository}#${session.pr.number}` : undefined} className="flex items-center gap-related rounded-sm text-[var(--text-primary)] hover:underline">
                   <PullRequestGlyph state={session.pr.state} />#{session.pr.number}
                 </a>
               </div>}

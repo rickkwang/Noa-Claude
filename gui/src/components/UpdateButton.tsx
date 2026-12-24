@@ -59,7 +59,7 @@ export function UpdateButton() {
         aria-valuemax={100}
         aria-valuenow={state.percent}
         title={`Downloading Noa Agent ${state.version}`}
-        className="noa-update-button noa-update-progress flex h-6 shrink-0 cursor-default items-center gap-1.5 rounded-full pl-1.5 pr-2 text-caption tabular-nums text-[var(--sidebar-text-muted)]"
+        className="noa-update-button noa-update-progress flex h-6 shrink-0 cursor-default items-center gap-bind rounded-full pl-2 pr-2 text-caption tabular-nums text-[var(--sidebar-text-muted)]"
       >
         <ProgressRing percent={state.percent} />
         {state.percent}%
@@ -83,7 +83,7 @@ export function UpdateButton() {
         disabled={installing}
         onClick={() => void install()}
         title={installing ? undefined : `Install Noa Agent ${state.version}`}
-        className="noa-update-button noa-update-pill flex h-6 shrink-0 items-center gap-1 rounded-full pl-2 pr-2.5 text-caption font-medium"
+        className="noa-update-button noa-update-pill flex h-6 shrink-0 items-center gap-bind rounded-full pl-2 pr-3 text-caption font-medium"
       >
         {installing
           ? <span aria-hidden="true" className="noa-update-spinner size-3 rounded-full border-[1.5px] border-current border-r-transparent" />

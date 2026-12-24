@@ -31,7 +31,7 @@ export function ThreadPane({ thread, onOpenFull }: { thread: { id: string; cwd: 
   return (
     <div role="group" aria-label="Thread" className="flex h-full min-h-0 flex-col font-ui">
       <div className="flex h-8 shrink-0 items-center justify-end px-2">
-        <button type="button" onClick={onOpenFull} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
+        <button type="button" onClick={onOpenFull} className="flex h-6 items-center gap-bind rounded-md px-2 text-caption text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
           <ArrowUpRight size="xs" />Open full view
         </button>
       </div>
@@ -49,9 +49,9 @@ export function ThreadPane({ thread, onOpenFull }: { thread: { id: string; cwd: 
           onLoadEarlier={loadEarlier}
         />
       </div>
-      <div className="flex shrink-0 flex-col gap-2 px-3 pb-3">
+      <div className="flex shrink-0 flex-col gap-related px-3 pb-3">
         {(state.permissions.length > 0 || state.elicitations.length > 0) && (
-          <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">
+          <div className="flex min-h-0 max-h-[50vh] flex-col gap-related overflow-y-auto p-px">
             {state.permissions.map((permission) => (
               <PermissionCard key={permission.requestId} permission={permission} onAnswer={answerPermission} draft={drafts.current.get(permission.requestId) as never} onDraftChange={(draft) => drafts.current.set(permission.requestId, draft)} />
             ))}

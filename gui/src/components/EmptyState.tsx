@@ -122,7 +122,7 @@ export function EmptyState({
   const pendingCount = [...grouped.pending, ...grouped.recent].filter((update) => !update.read && !update.resolved).length
   if (isPersonal) {
     return (
-      <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-2 overflow-y-auto px-6 py-4 font-ui">
+      <div className="noa-empty-state flex min-h-0 flex-1 flex-col items-center [justify-content:safe_center] gap-related overflow-y-auto px-6 py-4 font-ui">
         <h1 className="noa-serif m-0 pb-3 text-center text-balance text-title [--serif-weight:360] leading-[1.2]">
           {personalGreeting(userName)}
         </h1>
@@ -144,7 +144,7 @@ export function EmptyState({
           <div className="flex w-full justify-center" style={{ minHeight: 41 * (recent.length + 1) + 1 }}>
             <div role="group" aria-label="Briefings" className="noa-start-card self-start">
               <div>
-                <button type="button" aria-expanded={!briefingsFolded} onClick={toggleBriefings} className="!gap-1">
+                <button type="button" aria-expanded={!briefingsFolded} onClick={toggleBriefings} className="!gap-bind">
                   <span>Briefings</span>
                   <ChevronDown size="xs" className={`noa-start-card-detail shrink-0 transition-transform ${briefingsFolded ? "-rotate-90" : ""}`} />
                   {briefingsFolded && pendingCount > 0 && <span className="noa-start-card-detail ms-1">{pendingCount} new</span>}

@@ -42,14 +42,14 @@ export function ErrorCard({ headline, hint, icon = "warning", details, onRetry, 
 }) {
   return (
     <div role="alert" data-error-card="" className={`flex min-w-[min(480px,100%)] max-w-full flex-col rounded-xl border border-[var(--border-default)] font-ui text-[length:var(--font-text-md-size)] leading-5 ${className || "w-fit"}`}>
-      <div className="flex items-start gap-2 px-4 pt-4 last:pb-4">
+      <div className="flex items-start gap-related px-4 pt-4 last:pb-4">
         <ErrorIcon icon={icon} />
         <span className="min-w-0 grow break-words font-medium text-[var(--text-primary)]">{headline}</span>
       </div>
       {hint && <p className="m-0 break-words px-4 pt-1 text-[var(--text-secondary)] last:pb-4">{hint}</p>}
       {details && <ErrorDetails text={details} className="mx-4 mt-3 last:mb-4" />}
       {onRetry && (
-        <div className="flex flex-wrap gap-2 p-4">
+        <div className="flex flex-wrap gap-related p-4">
           <button type="button" onClick={onRetry} className="noa-approval-button noa-press border border-[var(--border-default)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--fill-hover)]">
             Retry
           </button>
@@ -63,11 +63,11 @@ export function ErrorCard({ headline, hint, icon = "warning", details, onRetry, 
 export function ErrorMarker({ headline, icon = "warning", details }: { headline: string; icon?: ErrorCopy["icon"]; details: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <div data-error-marker="" className="flex w-full max-w-[480px] flex-col items-start gap-1 font-ui text-[length:var(--font-text-md-size)] leading-5">
-      <div className="flex min-w-0 max-w-full items-center gap-1.5 text-[var(--text-secondary)]">
+    <div data-error-marker="" className="flex w-full max-w-[480px] flex-col items-start gap-bind font-ui text-[length:var(--font-text-md-size)] leading-5">
+      <div className="flex min-w-0 max-w-full items-center gap-related text-[var(--text-secondary)]">
         <ErrorIcon icon={icon} />
         <span className="min-w-0 break-words">{headline}</span>
-        <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex shrink-0 items-center gap-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex shrink-0 items-center gap-bind rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           View details
           <ChevronRight size="xs" className={open ? "rotate-90" : undefined} />
         </button>
@@ -98,7 +98,7 @@ function ErrorDetails({ text, className }: { text: string; className: string }) 
     return () => window.clearTimeout(timer)
   }, [copied])
   return (
-    <div className={`relative flex flex-col items-start gap-1 rounded-xl bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] py-2 pe-10 ps-3 text-caption leading-[18px] text-[var(--text-secondary)] ${className}`}>
+    <div className={`relative flex flex-col items-start gap-bind rounded-xl bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] py-2 pe-10 ps-3 text-caption leading-[18px] text-[var(--text-secondary)] ${className}`}>
       <div ref={body} className={`self-stretch whitespace-pre-wrap break-words select-text ${open ? "" : "line-clamp-3"}`}>{text}</div>
       {(clipped || open) && (
         <button type="button" onClick={() => setOpen((value) => !value)} className="rounded-md text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline">

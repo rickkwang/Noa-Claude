@@ -144,9 +144,9 @@ function Select({ width, children, ...props }: { width: string } & React.SelectH
 function PromptBox({ label, value, onChange, placeholder, cwd, onCwd, projects, projectName }: { label: string; value: string; onChange: (value: string) => void; placeholder: string; cwd: string; onCwd: (cwd: string) => void; projects: ProjectInfo[]; projectName: (cwd: string) => string }) {
   return (
     <div className="flex flex-col rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)]">
-      <textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} rows={5} placeholder={placeholder} className="resize-none bg-transparent px-3 py-2.5 text-body leading-5 text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]" />
-      <div className="flex items-center border-t border-[var(--border-default)] px-1.5 py-1.5">
-        <div className="relative inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]">
+      <textarea aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} rows={5} placeholder={placeholder} className="resize-none bg-transparent px-3 py-3 text-body leading-5 text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]" />
+      <div className="flex items-center border-t border-[var(--border-default)] px-1 py-1">
+        <div className="relative inline-flex h-7 items-center gap-bind rounded-lg px-2 text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]">
           <Folder size="sm" />
           {projectName(cwd)}
           <ChevronDown size="xs" />
@@ -162,7 +162,7 @@ function PromptBox({ label, value, onChange, placeholder, cwd, onCwd, projects, 
 type Sort = "name" | "next" | "last"
 type Status = "all" | "on" | "off"
 const iconButton = "inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)]"
-const backLink = "-ml-1 inline-flex items-center gap-1 self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
+const backLink = "-ml-1 inline-flex items-center gap-bind self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
 const fieldHint = "text-caption leading-4 text-[var(--sidebar-text-muted)]"
 const fieldLabel = "text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]"
 const blank = (cwd: string): Draft => ({ name: "", prompt: "", cwd, kind: "daily", time: "09:00", weekday: 1, cron: "", at: tomorrowAtNine(), match: "", mode: "acceptEdits", model: "" })
@@ -287,20 +287,20 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     const close = () => { setCompose(undefined); setError(undefined) }
     return (
       <>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-related">
           <button type="button" className={backLink} onClick={close}>
             <ChevronLeft size="sm" />
             Scheduled
           </button>
           <h1 className="m-0 noa-serif text-title leading-8 text-[var(--text-primary)]">Create with Noa</h1>
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-related">
           <span className={fieldLabel}>What should run on a schedule?</span>
           <PromptBox label="What should run on a schedule?" value={compose.request} onChange={(request) => setCompose({ ...compose, request })} placeholder="Every weekday morning, review yesterday’s commits and list anything risky." cwd={compose.cwd} onCwd={(cwd) => setCompose({ ...compose, cwd })} projects={usable} projectName={projectName} />
           <span className="text-caption text-[var(--sidebar-text-muted)]">Noa asks for any missing details before setting up the task.</span>
         </div>
         {error && <p role="alert" className="m-0 text-chat-sm text-[var(--text-danger)]">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-related pt-2">
           <button type="button" className={`${primaryButton} !bg-transparent !text-[var(--text-primary)] border-[var(--border-default)]`} onClick={close}>Cancel</button>
           <button type="button" className={primaryButton} disabled={saving || !compose.request.trim() || !compose.cwd} onClick={startCompose}>Start</button>
         </div>
@@ -314,26 +314,26 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
     const personal = usable.find((project) => project.path === draft.cwd)?.kind === "personal"
     return (
       <>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-related">
           <button type="button" className={backLink} onClick={() => { setDraft(undefined); setError(undefined) }}>
             <ChevronLeft size="sm" />
             Scheduled
           </button>
           <h1 className="m-0 noa-serif text-title leading-8 text-[var(--text-primary)]">{draft.id ? "Edit scheduled task" : "New scheduled task"}</h1>
         </div>
-        <div className="flex flex-col gap-6">
-          <label className="flex flex-col gap-2">
+        <div className="flex flex-col gap-group">
+          <label className="flex flex-col gap-related">
             <span className={fieldLabel}>Name <span className="font-normal text-[var(--sidebar-text-muted)]">(optional)</span></span>
             <input value={draft.name} onChange={(e) => set({ name: e.target.value })} placeholder="Defaults to the first line of the instructions" className={`${fieldInput} h-8`} />
           </label>
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-related">
             <span className={fieldLabel}>Instructions</span>
             <PromptBox label="Instructions" value={draft.prompt} onChange={(prompt) => set({ prompt })} placeholder={personal ? "Check my calendar and mail for anything urgent today." : "Review yesterday’s commits and list anything risky."} cwd={draft.cwd} onCwd={(cwd) => set({ cwd })} projects={usable} projectName={projectName} />
           </div>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="flex min-w-0 flex-col gap-2">
+          <div className="grid grid-cols-1 gap-group sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="flex min-w-0 flex-col gap-related">
               <span className={fieldLabel}>Schedule</span>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-related">
                 <Select aria-label="Frequency" value={draft.kind} onChange={(e) => set({ kind: e.target.value as Kind })} width="w-[150px]">
                   {KINDS.filter(([kind]) => kind !== "mail" || personal || draft.kind === "mail").map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
                 </Select>
@@ -349,7 +349,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
               </div>
               <span className={fieldHint}>{schedulePreview(draft)}</span>
             </div>
-            <div className="flex min-w-0 flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-related">
               <span className={fieldLabel}>Permissions</span>
               {personal ? (
                 <span className={fieldHint}>Personal tasks follow your Profile → Connectors settings instead of Coding permission modes.</span>
@@ -363,14 +363,14 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
               )}
             </div>
           </div>
-          <label className="flex flex-col gap-2">
+          <label className="flex flex-col gap-related">
             <span className={fieldLabel}>Model <span className="font-normal text-[var(--sidebar-text-muted)]">(optional)</span></span>
             <input value={draft.model} onChange={(e) => set({ model: e.target.value })} placeholder="Default model (e.g. claude-haiku-4-5)" spellCheck={false} className={`${fieldInput} h-8 max-w-[320px] font-mono`} />
             <span className={fieldHint}>Use a lighter model for routine briefings or checks. Pauses automatically after 3 unread runs.</span>
           </label>
         </div>
         {error && <p role="alert" className="m-0 text-chat-sm text-[var(--text-danger)]">{error}</p>}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-related pt-2">
           <button type="button" className={`${primaryButton} !bg-transparent !text-[var(--text-primary)] border-[var(--border-default)]`} onClick={() => { setDraft(undefined); setError(undefined) }}>Cancel</button>
           <button type="button" className={primaryButton} disabled={saving || !draft.prompt.trim() || !draft.cwd} onClick={() => save()}>{draft.id ? "Save" : "Create"}</button>
         </div>
@@ -382,9 +382,9 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
   const open = (kind: "new" | "filter" | "sort") => (e: React.MouseEvent) => setHeaderMenu({ kind, anchor: anchorBelow(e.currentTarget), trigger: e.currentTarget })
   return (
     <>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-stack">
         <WorkspacePageTitle>Scheduled</WorkspacePageTitle>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-bind">
           {(tasks?.length ?? 0) > 0 && (
             <>
               <button type="button" aria-label="Search scheduled tasks" aria-pressed={searching} className={iconButton} onClick={() => { setSearching(!searching); setFilter("") }}><Search size="sm" /></button>
@@ -392,7 +392,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
               <button type="button" aria-label="Sort scheduled tasks" aria-haspopup="menu" className={iconButton} onClick={open("sort")}><ArrowUpDown size="sm" /></button>
             </>
           )}
-          <button type="button" aria-haspopup="menu" className={`${primaryButton} ml-1.5`} onClick={open("new")}>
+          <button type="button" aria-haspopup="menu" className={`${primaryButton} ml-2`} onClick={open("new")}>
             New task
             <ChevronDown size="xs" />
           </button>
@@ -400,7 +400,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
       </div>
       <p className="-mt-3 m-0 text-chat-sm text-[var(--sidebar-text-muted)]">Scheduled tasks run in the background while Noa stays in your menu bar and your computer is awake.</p>
       {searching && (tasks?.length ?? 0) > 0 && (
-        <label className="flex h-7 w-full max-w-[320px] items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2.5 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
+        <label className="flex h-7 w-full max-w-[320px] items-center gap-related rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
           <Search size="sm" className="shrink-0" />
           <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search scheduled tasks" aria-label="Search scheduled tasks" className="min-w-0 flex-1 bg-transparent text-chat-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]" />
         </label>
@@ -427,7 +427,7 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                     </>
                   }
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-related">
                     {task.frequency.kind !== "manual" && <Toggle checked={task.enabled} label={`${task.enabled ? "Turn off" : "Turn on"} ${task.name}`} onChange={(enabled) => toggle(task, enabled)} />}
                     <button
                       type="button"
@@ -442,14 +442,14 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                 </Row>
                 {!!task.runs?.length && (
                   <details className="group px-4 pb-3 text-caption text-[var(--sidebar-text-muted)]">
-                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-bind select-none hover:text-[var(--text-primary)] [&::-webkit-details-marker]:hidden">
                       <ChevronRight size="xs" className="shrink-0 transition-transform duration-150 group-open:rotate-90" />
                       <span>Run history ({task.runs.length})</span>
                     </summary>
-                    <ul className="mt-2 mb-0 flex list-none flex-col gap-1.5 border-t border-[var(--divider-subtle)] pt-2 pl-0">
+                    <ul className="mt-2 mb-0 flex list-none flex-col gap-related border-t border-[var(--divider-subtle)] pt-2 pl-0">
                       {task.runs.map(run => (
                         <li key={run.id} className="break-words">
-                          <div className="flex flex-wrap items-baseline gap-x-1.5">
+                          <div className="flex flex-wrap items-baseline gap-x-related">
                             {run.sessionId ? (
                               <button
                                 type="button"
@@ -472,8 +472,8 @@ export function SchedulePage({ projects, activeCwd, onOpenTask }: { projects: Pr
                             <span>·</span>
                             <span className="tabular-nums">{new Date(run.startedAt).toLocaleString()}</span>
                           </div>
-                          {run.error && <span className="mt-0.5 block text-[var(--text-danger)]">{run.error}</span>}
-                          {run.note && <span className="mt-0.5 block">{run.note}</span>}
+                          {run.error && <span className="block text-[var(--text-danger)]">{run.error}</span>}
+                          {run.note && <span className="block">{run.note}</span>}
                         </li>
                       ))}
                     </ul>

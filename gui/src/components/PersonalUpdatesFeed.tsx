@@ -167,7 +167,7 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
       <div className="noa-briefing-actions">
         {update.choices?.map((choice, index) => (
           <button key={choice} type="button" disabled={!!choosing} onClick={() => choose(update, choice)} className="noa-briefing-choice">
-            {choice}{index === update.recommended && <span className="ml-1.5 text-caption text-[var(--text-tertiary)]">Recommended</span>}
+            {choice}{index === update.recommended && <span className="ml-2 text-caption text-[var(--text-tertiary)]">Recommended</span>}
           </button>
         ))}
         {update.waiting && <button type="button" className="noa-briefing-choice" onClick={() => onOpenThread(update.sessionId)}>Review in chat</button>}
@@ -262,10 +262,10 @@ export function BriefingsPage({ updates, toolbarHost, onUpdate, readingWidth, av
             {!!recentGroups.length && <div data-briefings-recent="" className="noa-briefing-list">{recentGroups.map(renderGroup)}</div>}
             {(olderGroups.length > 0 || undo.length > 0 || error) && (
               <div className="noa-briefing-list noa-briefing-history">
-                <div data-briefings-controls="" className="noa-briefing-controls flex flex-wrap items-center gap-x-4">
+                <div data-briefings-controls="" className="noa-briefing-controls flex flex-wrap items-center gap-x-stack">
                   {!!olderGroups.length && (
                     <button type="button" aria-expanded={olderCount > 0} aria-controls="briefing-older" aria-label={quiet ? `Earlier notifications (${older.length})` : undefined} className="noa-briefing-history-toggle" onClick={() => setOlderCount(olderCount ? 0 : HISTORY_BATCH)}>
-                      <span className="noa-briefing-history-label">Earlier{quiet && <span className="ms-1.5 tabular-nums opacity-70">{older.length}</span>}</span>
+                      <span className="noa-briefing-history-label">Earlier{quiet && <span className="ms-2 tabular-nums opacity-70">{older.length}</span>}</span>
                       <ChevronDown size="xs" aria-hidden="true" />
                     </button>
                   )}

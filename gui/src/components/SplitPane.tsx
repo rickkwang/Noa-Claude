@@ -361,13 +361,13 @@ function SplitPaneView({
 
       {/* Chat + bottom terminal column: clipped on the right when narrower than 320px so the right sidebar masks it instead of squeezing content. */}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className={`relative flex shrink-0 items-center gap-1 pl-3 pr-2 ${titlebar ? "noa-titlebar-row h-11" : "h-9"}`} style={titlebar ? dragRegion : undefined}>
+        <div className={`relative flex shrink-0 items-center gap-bind pl-3 pr-2 ${titlebar ? "noa-titlebar-row h-11" : "h-9"}`} style={titlebar ? dragRegion : undefined}>
           <div className="flex min-w-0 flex-1 items-center">
             <div className="flex min-w-0 max-w-full items-center" style={noDragRegion}>
               <SessionTitle title={name} onRename={!state.busy && onRename ? (name) => onRename(cwd, id, name) : undefined} />
             </div>
           </div>
-          <div className="noa-pane-actions flex shrink-0 items-center gap-0.5" style={noDragRegion}>
+          <div className="noa-pane-actions flex shrink-0 items-center gap-bind" style={noDragRegion}>
             <button
               type="button"
               className={button}
@@ -431,7 +431,7 @@ function SplitPaneView({
               transcriptView={transcriptView}
             />
           ) : showSkeleton ? (
-            <div className="flex flex-1 flex-col gap-3 px-6 pt-6" aria-busy="true" aria-label="Loading conversation">
+            <div className="flex flex-1 flex-col gap-stack px-6 pt-6" aria-busy="true" aria-label="Loading conversation">
               <div className="h-3.5 w-2/5 animate-pulse rounded bg-[var(--fill-hover)]" />
               <div className="h-3.5 w-3/4 animate-pulse rounded bg-[var(--fill-hover)]" />
               <div className="h-3.5 w-3/5 animate-pulse rounded bg-[var(--fill-hover)]" />
@@ -441,10 +441,10 @@ function SplitPaneView({
           )}
 
           <div ref={footerRef} className="noa-conversation-footer">
-            <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${settings.appearance.maxWidth}px` } as CSSProperties}>
+            <div className="noa-conversation-column noa-composer-column flex flex-col gap-related" style={{ "--noa-reading-measure": `${settings.appearance.maxWidth}px` } as CSSProperties}>
               {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect to retry.</p>}
               {(state.permissions.length > 0 || state.elicitations.length > 0) && (
-                <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">
+                <div className="flex min-h-0 max-h-[50vh] flex-col gap-related overflow-y-auto p-px">
                   {state.permissions.map((permission) => (
                     <PermissionCard
                       key={permission.requestId}
@@ -618,7 +618,7 @@ function SplitPaneView({
               onSelectSession={(targetId) => onSelectSession(cwd, targetId)}
               compactHeader={!titlebar}
               headerActions={
-                <div className="noa-pane-actions ml-1 flex shrink-0 items-center gap-0.5" style={noDragRegion}>
+                <div className="noa-pane-actions ml-1 flex shrink-0 items-center gap-bind" style={noDragRegion}>
                   <button
                     type="button"
                     className={button}

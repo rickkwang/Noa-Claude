@@ -113,7 +113,7 @@ function ConfirmDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         onKeyDown={onKeyDown}
-        className="noa-confirm-dialog w-full max-w-[440px] rounded-2xl bg-[var(--bg-card)] p-5 font-ui"
+        className="noa-confirm-dialog w-full max-w-[440px] rounded-2xl bg-[var(--bg-card)] p-inset-dialog font-ui"
       >
         <h2 id={titleId} className="m-0 text-balance text-[length:var(--font-text-md-size)] font-medium text-[var(--text-primary)]">
           {title}
@@ -123,7 +123,7 @@ function ConfirmDialog({
             {description}
           </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex justify-end gap-related">
           <button
             ref={cancelRef}
             type="button"

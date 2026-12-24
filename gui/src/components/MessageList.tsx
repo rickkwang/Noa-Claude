@@ -94,7 +94,8 @@ const PIN_THRESHOLD = 24
 // Only a scroll the user just caused may release the bottom; the list growing under a follow must not.
 const USER_SCROLL_WINDOW_MS = 800
 const JUMP_THRESHOLD = 24
-const TURN_GAP = 16
+// Used until the first measurement; the live value is --transcript-turn-gap, which follows the prose line height.
+const DEFAULT_TURN_GAP = 24
 const TURN_OVERSCAN = 2
 const ESTIMATED_TURN_HEIGHT = 160
 // Dual-threshold windowing for long-lived Personal Agent chats: when new content arrives, fold back
@@ -132,6 +133,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const pendingAnchor = useRef<{ id: string; top: number; scrollTop: number } | undefined>(undefined)
   const historyAnchor = useRef<{ id: string; relativeTop: number; applied: boolean } | undefined>(undefined)
   const heightsRef = useRef(new Map(savedScroll?.heights))
+  const turnGapRef = useRef(DEFAULT_TURN_GAP)
+  // Rows are absolutely placed, so the layout box's row-gap only carries the resolved length here. True when it changed.
+  const syncTurnGap = useCallback(() => {
+    const gap = layoutRef.current ? Number.parseFloat(getComputedStyle(layoutRef.current).rowGap) : Number.NaN
+    if (!Number.isFinite(gap) || gap === turnGapRef.current) return false
+    turnGapRef.current = gap
+    return true
+  }, [])
   const offsetsRef = useRef(new Map<string, number>())
   const focusedTurn = useRef<string | undefined>(undefined)
   // The row whose visual frame a scroll gesture began on. The frame receives the whole gesture, momentum included, and
@@ -257,7 +266,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         measuredAny = true
       }
     }
-    if (measuredAny) setMeasured((value) => value + 1)
+    if (syncTurnGap() || measuredAny) setMeasured((value) => value + 1)
     // While pinned to the bottom, visibleTurnRange only depends on viewport.height; skipping top updates avoids a second sync render before paint.
     setViewport((prev) => pinnedRef.current
       ? (prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight })
@@ -706,7 +715,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     document.addEventListener("visibilitychange", arm)
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", arm) }
   }, [waitingForReply, replySignature, latestUserId])
-  const turnGap = personalMode ? personalTurnGap : TURN_GAP
+  const turnGap = personalMode ? personalTurnGap : turnGapRef.current
   const { layout, offsets } = useMemo(() => {
     const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies, -drift)
     const map = new Map<string, number>()
@@ -733,6 +742,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const el = scrollRef.current
       if (el && !pinnedRef.current) pendingAnchor.current = firstVisibleRow(el)
       for (const [key, height] of changes) heightsRef.current.set(key, height)
+      syncTurnGap()
       setMeasured((value) => value + 1)
     }
     const queue = (row: HTMLElement, measuredHeight?: number) => {
@@ -1168,7 +1178,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       // In Personal chats the reply that follows names its source instead.
       if (personalMode && segments[index + 1]?.role === "assistant") return null
       return (
-        <div role="status" aria-label="Thread activity" className="flex flex-col gap-0.5 text-chat-sm leading-5 text-[var(--text-tertiary)]">
+        <div role="status" aria-label="Thread activity" className="flex flex-col gap-bind text-chat-sm leading-5 text-[var(--text-tertiary)]">
           {relay.lines.map((line, i) => <p key={i} className="m-0 truncate">
             {line.id && onOpenThread ? <button type="button" onClick={() => onOpenThread(line.id!)} className="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline">{line.title}</button> : line.title}{line.text}
           </p>)}
@@ -1177,7 +1187,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
     if (segment.role === "user" && relay?.kind === "coordinator") {
       return (
-        <div className="group/message flex flex-col items-end gap-1">
+        <div className="group/message flex flex-col items-end gap-bind">
           <span className="text-caption text-[var(--text-tertiary)]">From coordinator</span>
           <UserBubble text={relay.text} fold={!personalMode} />
           <MessageActions text={relay.text} kind="user" sentAt={personalMode ? undefined : segment.sentAt} />
@@ -1192,7 +1202,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const receipt = personalMode && index === lastUserIndex ? receipts.get(segment.id) : undefined
       const replyShown = segments.slice(index + 1).some(next => isPromptReply(next) && !pendingPersonalReplies.has(next.id))
       return (
-        <div className="group/message flex flex-col items-end gap-1">
+        <div className="group/message flex flex-col items-end gap-bind">
           {segment.images?.length ? <MessageImages images={segment.images} onOpen={(items, imageIndex) => setPreview({ items, index: imageIndex })} /> : null}
           {paths.length > 0 && <MessageReferences paths={paths} onOpen={onOpenFile} />}
           {leadingQuote && !isEditingInline && (
@@ -1325,10 +1335,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
-      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-4 ${personalMode ? "pt-16" : "pt-8"}`} style={{ "--noa-reading-measure": `${readingWidth}px`, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` } as CSSProperties}>
+      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-[var(--transcript-block-gap)] ${personalMode ? "pt-16" : "pt-8"}`} style={{ "--noa-reading-measure": `${readingWidth}px`, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` } as CSSProperties}>
         {caption && <p className="m-0 self-center text-caption text-[var(--text-tertiary)]">{caption}</p>}
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={loadEarlierAtCurrentPosition} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
-        <div ref={layoutRef} className="relative w-full" style={{ height: layoutHeight }}>
+        <div ref={layoutRef} className="relative w-full gap-y-[var(--transcript-turn-gap)]" style={{ height: layoutHeight }}>
           {visibleRows.map((row, index) => {
             const at = timeDividers?.get(row.segment.id)
             const previous = visibleRows[index - 1]
@@ -1342,7 +1352,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               <VirtualTurnRow key={row.segment.id} id={row.segment.id} top={row.top} observe={observeTurn} joinsPrevious={joinsPrevious}>
                 <ErrorBoundary resetKey={row.segment.id}>
                   <div className="noa-turn-item noa-virtual-turn" {...(settledTurn ? { "data-settled": "" } : undefined)}>
-                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-[11px] pt-3 text-center font-ui text-caption leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
+                    {at !== undefined && <time dateTime={new Date(at).toISOString()} className="block pb-3 pt-3 text-center font-ui text-caption leading-4 text-[var(--text-secondary)]">{formatTimeDivider(at)}</time>}
                     {renderSegment(row.segment, row.index)}
                   </div>
                 </ErrorBoundary>
@@ -1355,12 +1365,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} {...(visibleReplyAtTail ? { "data-in-reply": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (personalMode || !(lastTurn?.role === "assistant" && lastTurn.error)) && (
-          <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-2 text-chat-sm text-[var(--sidebar-text-muted,#898781)]">
+          <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-related text-chat-sm text-[var(--sidebar-text-muted,#898781)]">
             {!turns.some(turn => turn.role === "assistant" && turn.error) && <span className="text-[#C24444]">{personalMode ? "Couldn’t finish that reply." : "Finished with an error"}</span>}
             <button
               type="button"
               onClick={onRetry}
-              className="noa-press flex h-6 items-center rounded-md px-1.5 text-caption text-[var(--accent-color)] first:-ml-1.5 hover:bg-[var(--fill-hover)]"
+              className="noa-press flex h-6 items-center rounded-md px-2 text-caption text-[var(--accent-color)] first:-ml-2 hover:bg-[var(--fill-hover)]"
               title="Send the last message again"
             >
               {personalMode ? "Try again" : "Retry"}
@@ -1393,7 +1403,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
 
 function MessageReferences({ paths, onOpen }: { paths: string[]; onOpen?: (path: string) => void }) {
   return (
-    <div className="flex max-w-[70%] flex-wrap justify-end gap-1.5" aria-label="Referenced files">
+    <div className="flex max-w-[70%] flex-wrap justify-end gap-related" aria-label="Referenced files">
       {paths.map((path) => (
         <button
           key={path}
@@ -1401,7 +1411,7 @@ function MessageReferences({ paths, onOpen }: { paths: string[]; onOpen?: (path:
           title={path}
           disabled={!onOpen}
           onClick={() => onOpen?.(path)}
-          className="noa-press flex max-w-full items-center gap-1 rounded-md bg-[var(--fill-hover)] px-2 py-1 text-caption text-[var(--text-secondary)] enabled:hover:text-[var(--text-primary)]"
+          className="noa-press flex max-w-full items-center gap-bind rounded-md bg-[var(--fill-hover)] px-2 py-1 text-caption text-[var(--text-secondary)] enabled:hover:text-[var(--text-primary)]"
         >
           <FileText size="xs" className="shrink-0" aria-hidden="true" />
           <span className="truncate">{path}</span>
@@ -1420,7 +1430,7 @@ function MessageImages({ images, onOpen }: {
     alt: `Attached image ${i + 1}`,
   }))
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex flex-wrap justify-end gap-related">
       {items.map((item, index) => (
         <button
           key={index}
@@ -1639,7 +1649,7 @@ function PersonalThreadLinks({ links, onOpen }: { links: Map<string, string>; on
       if (thread && readStorage(`noa-agent.read-reply:${id}`) === null) writeStorage(`noa-agent.read-reply:${id}`, thread.lastReplyId ?? "none")
     }
   }, [links, threads])
-  return <div data-personal-source="" className="flex max-w-full flex-col gap-1 ps-2 text-[length:var(--transcript-text-size)]">
+  return <div data-personal-source="" className="flex max-w-full flex-col gap-bind ps-2 text-[length:var(--transcript-text-size)]">
     {[...links].map(([id, fallback]) => {
       const thread = threads.get(id)
       const title = thread?.title && !thread.title.startsWith("<personal-agent-dispatch") ? thread.title : fallback
@@ -1647,7 +1657,7 @@ function PersonalThreadLinks({ links, onOpen }: { links: Map<string, string>; on
       const unread = thread?.lastReplyId && read !== null && read !== thread.lastReplyId
       const status = thread?.status === "waiting" ? "Needs you" : thread?.error ? "Failed" : unread ? "New reply" : null
       return <button key={id} data-personal-thread={id} type="button" title={title} onClick={() => onOpen(id)}
-        className="flex min-h-8 max-w-full cursor-pointer items-center gap-1 rounded-lg px-2 text-start transition-colors hover:bg-[var(--fill-hover)] motion-reduce:transition-none">
+        className="flex min-h-8 max-w-full cursor-pointer items-center gap-bind rounded-lg px-2 text-start transition-colors hover:bg-[var(--fill-hover)] motion-reduce:transition-none">
         <svg aria-hidden width="11" height="14" viewBox="0 0 11 14" fill="none" className="shrink-0 translate-y-[5px] text-current opacity-25">
           <path d="M10 1.25H8.5C4.5 1.25 1.5 4.25 1.5 8.25V12.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
         </svg>
@@ -1768,7 +1778,7 @@ function PersonalMessageGroup({
 }) {
   return (
     <div data-response className="noa-personal-reply flex w-fit min-w-0 flex-col items-start">
-      <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-1">
+      <div data-response-content className="flex min-w-0 max-w-full flex-col items-start gap-bind">
         {messages.map((message, index) => {
           const card = contextCardFor(message)
           const emojiOnly = !card && isEmojiOnlyMessage(message)
@@ -1866,7 +1876,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
   const showReceipt = Boolean(receipt && remaining > 0)
   if (!items.length && !showReceipt && !segment.error) return null
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
+    <div className="flex min-w-0 flex-col items-start gap-bind">
       {items}
       {showReceipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt!} /></div>}
       {!revealing && segment.error && <AssistantError text={segment.error} />}
@@ -1875,7 +1885,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
 })
 
 function AssistantError({ text }: { text: string }) {
-  return <div role="alert" className="flex items-start gap-2 text-chat-sm text-[#C24444]"><AlertTriangle size="sm" className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
+  return <div role="alert" className="flex items-start gap-related text-chat-sm text-[#C24444]"><AlertTriangle size="sm" className="shrink-0" /><span className="whitespace-pre-wrap break-words">{text}</span></div>
 }
 
 function TurnError({ text, live, onRetry }: { text: string; live: boolean; onRetry?: () => void }) {
@@ -2004,7 +2014,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
 
   function renderText(run: Extract<ActivityRun, { kind: "text" }>, index: number, workedFor?: ReactNode) {
     return (
-      <div key={index} data-response className="group/message flex flex-col gap-1">
+      <div key={index} data-response className="group/message flex flex-col gap-bind">
         {workedFor}
         <div data-response-content><BlockView
           block={run.block}
@@ -2047,7 +2057,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
     const completed = !working && finalIndex >= 0 && (finalTextStarted || !!segment.error || interrupted)
     const stepCount = segment.blocks.filter(block => block.kind === "tool").length
     return (
-      <div data-focus-transcript="" className="group flex flex-col gap-3">
+      <div data-focus-transcript="" className="group flex flex-col gap-[var(--transcript-block-gap)]">
         {(working || hasActivity || finalIndex > 0) && (
           <WorkedFor durationMs={working ? workDivider?.durationMs : displayDuration} stepCount={stepCount} interrupted={interrupted} collapsed={false} live={working} />
         )}
@@ -2071,7 +2081,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
     // Children sit in the same slots, with the same keys, as in the expanded view below, so toggling keeps the
     // visible items mounted; a remounted visual would reload and grow in again.
     return (
-      <div className="group flex flex-col gap-3">
+      <div className="group flex flex-col gap-[var(--transcript-block-gap)]">
         <WorkedFor
           durationMs={durationMs}
           count={durationMs === undefined ? collapsedCount : undefined}
@@ -2088,7 +2098,7 @@ function AssistantSegmentView({ segment, busy, durationMs, interrupted, liveDiff
   }
 
   return (
-    <div className="group flex flex-col gap-3">
+    <div className="group flex flex-col gap-[var(--transcript-block-gap)]">
       {canCollapse && (
         <WorkedFor
           durationMs={durationMs}
@@ -2224,9 +2234,9 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="group/activity relative inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 p-0 text-left text-[length:var(--font-text-md-size)] font-normal leading-5 text-[var(--text-secondary)] select-none hover:text-[var(--text-primary,#2D2D2B)]"
+        className="group/activity relative inline-flex max-w-full min-w-0 cursor-pointer items-center gap-bind p-0 text-left text-[length:var(--font-text-md-size)] font-normal leading-5 text-[var(--text-secondary)] select-none hover:text-[var(--text-primary,#2D2D2B)]"
       >
-        <span className="inline-flex min-w-0 items-center gap-1.5">
+        <span className="inline-flex min-w-0 items-center gap-related">
           {live && liveLabel === "Thinking"
             ? <WorkingOrb size={16} />
             : <AnimatedToolIcon icon={<HeaderIcon size="sm" className="shrink-0" aria-hidden="true" />} animated={headerAnimated} active={live} size={16} />}
@@ -2236,7 +2246,7 @@ const ActivityGroup = memo(function ActivityGroup({ blocks, pending, tasks, onSt
       </button>
       <Collapsible open={open}>
         {() => (
-          <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-0.5 overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 pe-1 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
+          <div ref={activityRef} onScroll={(event) => { const e = event.currentTarget; following.current = e.scrollHeight - e.clientHeight - e.scrollTop <= 24 }} className={`noa-activity-list ms-2 mt-2 flex flex-col gap-bind overflow-x-hidden border-l border-[var(--divider-subtle)] ps-3 pe-1 focus-visible:outline-auto ${verbose ? "" : "noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] max-h-56 overflow-y-auto overscroll-contain"}`} role="region" aria-label="Tool activity" tabIndex={open ? 0 : -1}>
             {blocks.flatMap((block, i) => {
               if (block.kind === "thinking") return [<ThinkingActivity key={`thinking-${i}`} block={block} expanded={showThinking} />]
               // A command that only reads, searches or lists shows one row per action once it finishes;
@@ -2309,7 +2319,7 @@ function WorkedFor({ durationMs, count, stepCount, interrupted, collapsed, live,
       : count !== undefined ? `${count} previous ${count === 1 ? "message" : "messages"}` : "Activity"
   if (!onToggle) {
     return (
-      <div data-work-divider="" className="flex w-full min-h-0 flex-col items-start gap-2 text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)]">
+      <div data-work-divider="" className="flex w-full min-h-0 flex-col items-start gap-related text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)]">
         <span className="whitespace-nowrap">{label}</span>
         <span className="h-px w-full bg-[var(--divider-subtle)] opacity-65" aria-hidden="true" />
       </div>
@@ -2321,9 +2331,9 @@ function WorkedFor({ durationMs, count, stepCount, interrupted, collapsed, live,
       type="button"
       aria-expanded={!collapsed}
       onClick={onToggle}
-      className="group/worked flex w-full min-h-0 flex-col items-start gap-2 rounded-md p-0 text-left text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
+      className="group/worked flex w-full min-h-0 flex-col items-start gap-related rounded-md p-0 text-left text-[length:var(--font-text-md-size)] tabular-nums text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
     >
-      <span className="flex items-center gap-1 whitespace-nowrap">
+      <span className="flex items-center gap-bind whitespace-nowrap">
         {label}
         <ChevronRight size="xs" className={`opacity-0 transition-[transform,opacity] duration-150 group-hover/worked:opacity-100 group-focus-visible/worked:opacity-100 ${collapsed ? "" : "rotate-90"}`} />
       </span>
@@ -2410,7 +2420,7 @@ export function UserBubble({
         ref={ref}
         data-user-message-bubble=""
         data-bubble-editing=""
-        className="noa-user-message-bubble noa-bubble-inline-editor relative min-w-[220px] max-w-[85%] rounded-[18px] px-3.5 py-2.5 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
+        className="noa-user-message-bubble noa-bubble-inline-editor relative min-w-[220px] max-w-[85%] rounded-[18px] px-4 py-3 text-[length:var(--font-text-md-size)] leading-[var(--font-text-md-line-height)]"
       >
         <textarea
           ref={editorRef}
@@ -2435,11 +2445,11 @@ export function UserBubble({
           }}
           className="block w-full resize-none bg-transparent text-inherit outline-none placeholder:opacity-60"
         />
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-related">
           <button
             type="button"
             onClick={() => onCancelInlineEdit?.()}
-            className="cursor-pointer rounded-full px-2.5 py-0.5 text-caption opacity-80 transition-opacity hover:opacity-100"
+            className="cursor-pointer rounded-full px-3 py-1 text-caption opacity-80 transition-opacity hover:opacity-100"
           >
             Cancel
           </button>
@@ -2447,7 +2457,7 @@ export function UserBubble({
             type="button"
             disabled={!canSave}
             onClick={commit}
-            className="cursor-pointer rounded-full bg-[color-mix(in_srgb,currentColor_16%,transparent)] px-3 py-0.5 text-caption font-medium transition-opacity hover:bg-[color-mix(in_srgb,currentColor_24%,transparent)] disabled:cursor-default disabled:opacity-40"
+            className="cursor-pointer rounded-full bg-[color-mix(in_srgb,currentColor_16%,transparent)] px-3 py-1 text-caption font-medium transition-opacity hover:bg-[color-mix(in_srgb,currentColor_24%,transparent)] disabled:cursor-default disabled:opacity-40"
           >
             Send
           </button>
@@ -2469,7 +2479,7 @@ export function UserBubble({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
-          className="-mx-2 mt-[5px] block rounded-md px-2 py-0.5 text-start hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
+          className="-mx-2 mt-1 block rounded-md px-2 py-1 text-start hover:bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]"
         >
           {expanded ? "Show less" : "Show more"}
         </button>
@@ -2614,7 +2624,7 @@ export function Working({ personalMode = false, activity, settled = false }: { p
   if (personalMode) return <PersonalTypingBubble activity={activity} settled={settled} />
   // Sits outside the turn items, so it carries the conversation typeface itself to match the rows above.
   return <div
-    className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)]"
+    className="flex items-center gap-related text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)]"
     style={{ fontFamily: "var(--font-content, var(--font-ui))" }}
   >
     <WorkingOrb size={16} />
@@ -2649,7 +2659,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
   const iconSize: IconSize = "sm"
   const copyLabel = kind === "user" ? "Copy message" : "Copy response"
   return (
-    <div className={`${kind === "assistant" ? "-ml-1 mt-0.5 min-h-6 gap-0.5" : "mx-1 items-center gap-1.5"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
+    <div className={`${kind === "assistant" ? "-ml-1 mt-1 min-h-6 gap-bind" : "mx-1 items-center gap-related"} noa-message-actions flex leading-4 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100`}>
       {kind === "user" && sentAt !== undefined && <time dateTime={new Date(sentAt).toISOString()} className="text-caption text-[var(--text-tertiary)]">{formatSentAt(sentAt)}</time>}
       <div className={kind === "user" ? "flex items-center" : "contents"}>
       <button
@@ -2855,12 +2865,12 @@ function ProgressStatus({ block }: { block: Extract<Block, { kind: "compaction" 
   const label = block.kind === "retry" ? `Retrying ${block.attempt}/${block.maxRetries} · ${block.errorStatus ? `HTTP ${block.errorStatus} · ` : ""}${Math.ceil(block.delayMs / 1000)}s delay`
     : block.status === "running" ? `Compacting context${delayed ? " · This can take a few minutes" : ""}`
       : block.status === "unknown" ? "Compaction connection lost" : block.status === "stopped" ? "Compaction interrupted" : `${block.trigger === "auto" ? "Context automatically compacted" : "Context compacted"}${block.preTokens ? ` · from ${compactTokens(block.preTokens)} tokens` : ""}`
-  return <div role="status" className="flex items-center gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size="sm" />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
+  return <div role="status" className="flex items-center gap-related text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]"><span aria-hidden="true">{block.kind === "compaction" ? <ListCollapseIcon /> : <AlertTriangle size="sm" />}</span><span className={live ? "noa-shimmer" : undefined}>{label}</span></div>
 }
 
 // Plain secondary text; only a warning carries an icon.
 function NoticeLine({ block }: { block: Extract<Block, { kind: "notice" }> }) {
-  return <div role="note" className="flex items-start gap-1.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)] select-text">
+  return <div role="note" className="flex items-start gap-related text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)] select-text">
     {block.level === "warning" && <span aria-hidden="true" className="flex h-5 shrink-0 items-center"><AlertTriangle size="sm" /></span>}
     <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{block.text}</span>
   </div>
@@ -2883,7 +2893,7 @@ function RewindMarker({ block }: { block: Extract<Block, { kind: "rewind" }> }) 
     setError(undefined)
     void action().catch(error => setError((error as Error).message)).finally(() => setPending(false))
   }
-  return <div role="status" className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]">
+  return <div role="status" className="flex flex-wrap items-center gap-x-related gap-y-bind text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-secondary)]">
     <RotateCcw size="sm" aria-hidden="true" />
     <span>{isLive ? "Rewound to here" : "Rewound here · later messages were removed"}{block.at !== undefined && <> · <time dateTime={new Date(block.at).toISOString()}>{formatSentAt(block.at)}</time></>}</span>
     {action && <>

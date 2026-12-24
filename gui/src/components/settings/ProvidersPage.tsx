@@ -107,7 +107,7 @@ function ProviderForm({
   // Inset outlined panel, so the open form reads as detail of its row instead of another list row.
   if (signIn)
     return (
-      <div ref={formRef} className="mx-3 mb-3 flex items-center gap-3 rounded-xl border border-[var(--border-default)] p-4">
+      <div ref={formRef} className="mx-3 mb-3 flex items-center gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
         <p className="m-0 flex-1 text-caption text-[var(--sidebar-text-muted)]">
           This plan signs in with your ChatGPT account through /login, so it has no key or endpoint to edit.
         </p>
@@ -123,22 +123,22 @@ function ProviderForm({
       </div>
     )
   return (
-    <div ref={formRef} className="mx-3 mb-3 flex flex-col gap-3 rounded-xl border border-[var(--border-default)] p-4">
-      <label className="flex flex-col gap-1.5 text-chat-sm">
+    <div ref={formRef} className="mx-3 mb-3 flex flex-col gap-stack rounded-xl border border-[var(--border-default)] p-inset-card">
+      <label className="flex flex-col gap-related text-chat-sm">
         Name
         <input className={`${fieldInput} h-8`} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
       </label>
-      <label className="flex flex-col gap-1.5 text-chat-sm">
+      <label className="flex flex-col gap-related text-chat-sm">
         <span className="flex items-center justify-between">
           API key
           {provider?.hasKey && draft.apiKey === "" && (
-            <span className="flex items-center gap-1 text-caption font-normal text-[var(--sidebar-text-muted)]">
+            <span className="flex items-center gap-bind text-caption font-normal text-[var(--sidebar-text-muted)]">
               <Check size="xs" aria-hidden="true" />
               Saved
             </span>
           )}
         </span>
-        <span className="flex gap-2">
+        <span className="flex gap-related">
           <input
             className={`${fieldInput} h-8`}
             type={reveal ? "text" : "password"}
@@ -162,11 +162,11 @@ function ProviderForm({
           )}
         </span>
       </label>
-      <label className="flex flex-col gap-1.5 text-chat-sm">
+      <label className="flex flex-col gap-related text-chat-sm">
         Base URL
         <input className={`${fieldInput} h-8`} value={draft.baseUrl} spellCheck={false} onChange={(e) => set({ baseUrl: e.target.value })} />
       </label>
-      <div className="flex flex-col gap-1.5 text-chat-sm">
+      <div className="flex flex-col gap-related text-chat-sm">
         <div className="flex items-center justify-between">
           <span>{requiresDeployment ? "Azure deployment name" : "Provider default model"}</span>
           {!requiresDeployment && (
@@ -196,8 +196,8 @@ function ProviderForm({
         )}
         {fetched?.models.length ? (
           visibleModels.length ? (
-            <div className="flex flex-col gap-1 pt-0.5">
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+            <div className="flex flex-col gap-bind">
+              <div className="flex max-h-28 flex-wrap gap-bind overflow-y-auto">
                 {visibleModels.map((name) => (
                   <button
                     key={name}
@@ -230,7 +230,7 @@ function ProviderForm({
               )}
             </div>
           ) : (
-            <div className="flex items-center justify-between pt-0.5 text-caption text-[var(--sidebar-text-muted)]">
+            <div className="flex items-center justify-between text-caption text-[var(--sidebar-text-muted)]">
               <span>No matching models</span>
               <button
                 type="button"
@@ -247,7 +247,7 @@ function ProviderForm({
         {fetched?.error && <p className="m-0 text-caption text-[var(--text-danger)]">{fetched.error}</p>}
       </div>
       {problem && touched && <p className="m-0 text-caption text-[var(--text-danger)]">{problem}</p>}
-      <div className="flex items-center gap-2 pt-1">
+      <div className="flex items-center gap-related pt-1">
         {onDelete && (
           <button type="button" className={dangerButton} disabled={pending} onClick={onDelete}>
             <Trash2 size="sm" />
@@ -384,7 +384,7 @@ export function ProvidersPage({
           return (
             <div key={p.id}>
               <Row label={p.name} description={detail} icon={<ProviderIcon type={p.type} size="sm" />}>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-related">
                   {editable && (
                     <button type="button" className={actionButton} aria-expanded={open === p.id} onClick={() => void toggle(p.id)}>
                       Edit

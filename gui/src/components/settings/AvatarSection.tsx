@@ -33,7 +33,7 @@ export function AvatarSection({ darkTheme }: { darkTheme: boolean }) {
             : avatar && !avatar.museAvailable ? "Create an avatar in Muse first."
               : undefined}
       >
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-related">
           <button type="button" className={actionButton} disabled={pending || !avatar?.museAvailable} onClick={() => void run("POST")}>
             {imported ? "Import again" : "Import from Muse"}
           </button>

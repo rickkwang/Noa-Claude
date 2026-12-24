@@ -981,11 +981,11 @@ export const Composer = memo(function Composer({
       )}
       {mentionPresence.mounted && (
         <div data-state={mentionPresence.closing ? "closing" : "open"} className="noa-slash-menu noa-floating-panel absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-panel bg-[var(--bg-card)]">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--divider-subtle)] px-2.5 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
+          <div className="flex items-center justify-between gap-stack border-b border-[var(--divider-subtle)] px-3 py-2 text-caption text-[var(--sidebar-text-muted)]">
             <span>Reference a file</span>
             {mention?.query && <span className="truncate font-mono">@{mention.query}</span>}
           </div>
-          <div id="noa-file-mentions" role="listbox" aria-label="Project files" className="max-h-[min(320px,45vh)] overflow-y-auto p-1">
+          <div id="noa-file-mentions" role="listbox" aria-label="Project files" className="max-h-[min(320px,45vh)] overflow-y-auto p-inset-menu">
             {!mentionItems.length && (
               <p className="m-0 px-3 py-5 text-center text-body text-[var(--sidebar-text-muted)]">
                 {mentionLoading ? "Searching…" : "No matching files"}
@@ -1003,7 +1003,7 @@ export const Composer = memo(function Composer({
                   onMouseEnter={() => setMentionIndex(i)}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => pickMention(entry)}
-                  className={`noa-slash-option flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-body ${i === mentionIndex ? "is-selected" : ""}`}
+                  className={`noa-slash-option flex min-h-9 w-full items-center gap-related rounded-lg px-2 py-2 text-left text-body ${i === mentionIndex ? "is-selected" : ""}`}
                 >
                   <FileText size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
                   <span className="min-w-0 truncate">{entry.name}</span>
@@ -1012,7 +1012,7 @@ export const Composer = memo(function Composer({
               )
             })}
           </div>
-          <div className="flex gap-3 border-t border-[var(--divider-subtle)] px-3 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
+          <div className="flex gap-stack border-t border-[var(--divider-subtle)] px-3 py-2 text-caption text-[var(--sidebar-text-muted)]">
             <span>↑↓ Navigate</span>
             <span>↵ Reference</span>
             <span className="ml-auto">Esc Close</span>
@@ -1044,7 +1044,7 @@ export const Composer = memo(function Composer({
       <div className="noa-agent-input relative flex flex-col">
         <ComposerMascots visible={Boolean(newTask) && !personalMode} choice={mascot} greeting={greeting} typing={text.trim().length > 0} userName={userName} />
         {editDraft && !editDraft.silent && (
-          <div className="flex items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-1.5 text-caption text-[var(--sidebar-text-muted)]">
+          <div className="flex items-center gap-related border-b border-[var(--divider-subtle)] px-3 py-2 text-caption text-[var(--sidebar-text-muted)]">
             <Edit2 size="xs" />
             <span className="min-w-0 flex-1 truncate">{editDraft.label ?? "Edit and resend"}</span>
             <button
@@ -1056,7 +1056,7 @@ export const Composer = memo(function Composer({
                 setFiles([])
                 onCancelEdit?.()
               }}
-              className="rounded p-0.5 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+              className="rounded p-1 hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
               aria-label="Cancel edit"
             >
               <X size="xs" />
@@ -1065,7 +1065,7 @@ export const Composer = memo(function Composer({
         )}
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(event) => { void addImages(Array.from(event.target.files ?? [])); event.target.value = "" }} />
         {(images.length > 0 || files.length > 0) && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3">
+          <div className="flex flex-wrap gap-related px-3 pt-3">
             {files.map((path) => (
               <FileAttachmentCard key={path} path={path} onRemove={() => setFiles((items) => items.filter((item) => item !== path))} />
             ))}
@@ -1096,7 +1096,7 @@ export const Composer = memo(function Composer({
           </div>
         )}
         {pendingImages > 0 && (
-          <div className="flex flex-wrap gap-2 px-3 pt-3" aria-label="Adding images">
+          <div className="flex flex-wrap gap-related px-3 pt-3" aria-label="Adding images">
             {Array.from({ length: pendingImages }, (_, index) => (
               <div key={index} className="noa-attachment-pending size-[122px] rounded-2xl border border-[var(--border-default)]" />
             ))}
@@ -1104,11 +1104,11 @@ export const Composer = memo(function Composer({
         )}
         {attachmentError && <p role="alert" className="m-0 px-3 pt-2 text-caption text-[#C24444]">{attachmentError}</p>}
         {references.length > 0 && (
-          <div className="flex flex-wrap gap-1 px-2 pb-1.5 pt-2">
+          <div className="flex flex-wrap gap-bind px-2 pb-1.5 pt-2">
             {references.map((path) => (
               <span
                 key={path}
-                className="flex max-w-full items-center gap-1 rounded-md bg-[var(--surface-page)] px-2 py-1 text-caption"
+                className="flex max-w-full items-center gap-bind rounded-md bg-[var(--surface-page)] px-2 py-1 text-caption"
               >
                 <FileText size="xs" />
                 <span className="truncate" title={path}>
@@ -1240,7 +1240,7 @@ export const Composer = memo(function Composer({
         </div>
         {argumentCommand?.argumentHint && !submenu && <p className="m-0 px-3 pb-1.5 text-caption text-[var(--sidebar-text-muted)]">/{argumentCommand.name} {argumentCommand.argumentHint}</p>}
       </div>
-      <div data-coding-footer={!personalMode || undefined} data-wide-mode={!personalMode && (!currentMode || mode === "acceptEdits" || mode === "bypassPermissions") || undefined} className="noa-agent-footer mt-[5.6px] flex min-h-[23px] items-center justify-between gap-2 px-[7.5px]">
+      <div data-coding-footer={!personalMode || undefined} data-wide-mode={!personalMode && (!currentMode || mode === "acceptEdits" || mode === "bypassPermissions") || undefined} className="noa-agent-footer mt-[5.6px] flex min-h-[23px] items-center justify-between gap-related px-[7.5px]">
         <div data-footer-group="project" className="-ms-1 flex min-w-0 items-center">
           {newTask && (
             rateLimit && onDismissRateLimit ? <RateLimitNotice info={rateLimit} inline onDismiss={onDismissRateLimit} /> : !personalMode && <>
@@ -1347,14 +1347,14 @@ export const Composer = memo(function Composer({
                 <div
                   role="dialog"
                   aria-label="Context window"
-                  className="noa-floating-panel absolute bottom-full right-0 z-40 mb-2.5 flex max-h-[min(640px,70vh)] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overscroll-contain rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] py-1.5 text-caption tabular-nums text-[var(--text-primary)] shadow-[var(--menu-shadow)]"
+                  className="noa-floating-panel absolute bottom-full right-0 z-40 mb-2 flex max-h-[min(640px,70vh)] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-y-auto overscroll-contain rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] py-2 text-caption tabular-nums text-[var(--text-primary)] shadow-[var(--menu-shadow)]"
                 >
                   <button
                     type="button"
                     aria-expanded={contextUsage.categories?.length ? contextBreakdown : undefined}
                     disabled={!contextUsage.categories?.length}
                     onClick={() => setContextBreakdown(open => !open)}
-                    className="group flex min-h-5 items-center gap-2 px-4 py-1 text-start text-[var(--sidebar-text-muted)]"
+                    className="group flex min-h-5 items-center gap-related px-4 py-1 text-start text-[var(--sidebar-text-muted)]"
                   >
                     <span>Context window</span>
                     <span className="ms-auto">{contextSummary(contextUsage)}</span>
@@ -1364,7 +1364,7 @@ export const Composer = memo(function Composer({
                     ? <div className="px-2"><ContextUsageCard usage={contextUsage} inPopover /></div>
                     : <span className="px-4 pb-1 pt-1"><UsageBar percentage={contextUsage.percentage} label="Context window" /></span>}
                   {contextUsage.percentage >= 50 && (
-                    <span className="flex min-h-5 items-center gap-2 px-4 py-1">
+                    <span className="flex min-h-5 items-center gap-related px-4 py-1">
                       <span className="min-w-0 flex-1 truncate text-[var(--sidebar-text-muted)]">{autoCompactHint}</span>
                       <button
                         type="button"
@@ -1380,8 +1380,8 @@ export const Composer = memo(function Composer({
                   {autoCompactSetting && (
                     <>
                       <span className="mx-4 my-1 h-px shrink-0 bg-[var(--border-default)]" />
-                      <div className="flex flex-col gap-0.5 px-4 py-1" data-auto-compact-setting="">
-                        <div className="flex min-h-5 items-center justify-between gap-2">
+                      <div className="flex flex-col gap-0 px-4 py-1" data-auto-compact-setting="">
+                        <div className="flex min-h-5 items-center justify-between gap-related">
                           <span className="min-w-0 truncate text-[var(--text-primary)]">Auto-compact window</span>
                           <button
                             ref={autoCompactTriggerRef}
@@ -1396,7 +1396,7 @@ export const Composer = memo(function Composer({
                               if (autoCompactMenu) { setAutoCompactMenu(undefined); return }
                               if (autoCompactTriggerRef.current) setAutoCompactMenu(anchorBelow(autoCompactTriggerRef.current))
                             }}
-                            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[var(--noa-highlight-radius-xs)] px-1.5 text-[var(--text-primary)] transition-colors hover:bg-[var(--noa-highlight-fill)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                            className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-bind rounded-[var(--noa-highlight-radius-xs)] px-2 text-[var(--text-primary)] transition-colors hover:bg-[var(--noa-highlight-fill)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
                           >
                             <span>{autoCompactSetting.label}</span>
                             <ComposerChevronIcon size="xs" className="text-[var(--sidebar-text-muted)]" />
@@ -1824,7 +1824,7 @@ function Picker({
               <span>{item.heading}</span>
             </button>
           ) : (
-            <div className="px-2.5 pb-1 pt-2 text-caption text-[var(--sidebar-text-muted)]">{item.heading}</div>
+            <div className="px-2 pb-1 pt-2 text-caption text-[var(--sidebar-text-muted)]">{item.heading}</div>
           )
         )}
         <button
@@ -1836,7 +1836,7 @@ function Picker({
             setOpen(false)
           }}
           aria-pressed={item.active}
-          className={modelPicker ? "noa-model-picker-option" : item.icon || menuTitle ? `noa-approval-item${item.danger ? " is-danger" : ""}` : `flex w-full flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left ${
+          className={modelPicker ? "noa-model-picker-option" : item.icon || menuTitle ? `noa-approval-item${item.danger ? " is-danger" : ""}` : `flex w-full flex-col gap-0 rounded-md px-2 py-1 text-left ${
             item.active
               ? "bg-[var(--fill-hover)]"
               : "hover:bg-[var(--fill-hover)]"
@@ -1845,12 +1845,12 @@ function Picker({
           {item.icon && <span className="noa-approval-icon">{item.icon}</span>}
           <span className={item.icon || menuTitle ? "noa-approval-text" : "contents"}>
             <span className={modelPicker ? "noa-model-picker-option-label" : item.icon || menuTitle ? undefined : "text-body font-medium"}>
-              {item.leading ? <span className="flex min-w-0 items-center gap-2">{item.leading}<span className="truncate">{item.title}</span></span> : item.title}
+              {item.leading ? <span className="flex min-w-0 items-center gap-related">{item.leading}<span className="truncate">{item.title}</span></span> : item.title}
               {modelPicker && item.active && <Check size="sm" aria-hidden="true" />}
             </span>
             {item.description && (
               <span
-                className={item.icon || menuTitle ? "noa-approval-desc" : `break-words text-caption text-[var(--sidebar-text-muted,#898781)]${footerControl === "project" ? " noa-project-menu-path" : ""}${modelPicker ? " mt-0.5" : ""}`}
+                className={item.icon || menuTitle ? "noa-approval-desc" : `break-words text-caption text-[var(--sidebar-text-muted,#898781)]${footerControl === "project" ? " noa-project-menu-path" : ""}${modelPicker ? " mt-0" : ""}`}
               >
                 {item.description}
               </span>
@@ -1877,7 +1877,7 @@ function Picker({
           setShowingModels(false)
           setOpen((o) => !o)
         }}
-        className={`flex min-w-0 items-center gap-1 whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[var(--noa-highlight-radius-xs)] p-0" : `h-[23px] rounded-[var(--noa-highlight-radius-xs)] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-caption font-normal leading-[16px] transition-colors hover:bg-[var(--noa-highlight-fill)] aria-expanded:bg-[var(--noa-highlight-fill)] disabled:opacity-40 ${
+        className={`flex min-w-0 items-center gap-bind whitespace-nowrap ${iconOnly ? "size-[23px] justify-center rounded-[var(--noa-highlight-radius-xs)] p-0" : `h-[23px] rounded-[var(--noa-highlight-radius-xs)] ${compactPadding ? "px-[7.5px]" : hideChevron ? "px-[7.5px]" : "pl-[7.5px] pr-1.5"}`} text-caption font-normal leading-[16px] transition-colors hover:bg-[var(--noa-highlight-fill)] aria-expanded:bg-[var(--noa-highlight-fill)] disabled:opacity-40 ${
           tone === "danger" ? "text-[#C24444]" : iconOnly ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text,#52514E)]"
         }`}
       >
@@ -1891,7 +1891,7 @@ function Picker({
           data-state={presence.closing ? "closing" : "open"}
           className={menuTitle
             ? `noa-approval-menu absolute bottom-full ${align === "left" ? "left-0" : "right-0"} z-30 mb-2 max-h-[55vh] overflow-auto`
-            : `${modelPicker ? "noa-model-picker" : ""} noa-floating-panel absolute bottom-full ${align === "left" ? "left-0" : "right-0"} z-30 mb-2 max-h-[55vh] w-64 max-w-[80vw] overflow-auto rounded-panel p-1 ${header ? "bg-[var(--effort-menu)]" : "bg-[var(--bg-card,#FFFFFF)]"}`}
+            : `${modelPicker ? "noa-model-picker" : ""} noa-floating-panel absolute bottom-full ${align === "left" ? "left-0" : "right-0"} z-30 mb-2 max-h-[55vh] w-64 max-w-[80vw] overflow-auto rounded-panel p-inset-menu ${header ? "bg-[var(--effort-menu)]" : "bg-[var(--bg-card,#FFFFFF)]"}`}
         >
           {menuTitle && <div className="noa-approval-title">{menuTitle}</div>}
           {header ? (

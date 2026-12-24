@@ -137,20 +137,20 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
           else if (await mayDiscard()) { if (snapshot) apply(snapshot); setOpen(false); setError(undefined) }
         }}>{open ? "Close editor" : "Edit"}</button>
       </Row>
-      {open && <div ref={editor} className="flex flex-col gap-4 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-body">Save to</span><Select label="Configuration scope" value={scope} options={scopeOptions} disabled={disabled || pending || !!server} onChange={async value => {
+      {open && <div ref={editor} className="flex flex-col gap-stack p-4">
+        <div className="flex flex-wrap items-center justify-between gap-related"><span className="text-body">Save to</span><Select label="Configuration scope" value={scope} options={scopeOptions} disabled={disabled || pending || !!server} onChange={async value => {
           if (await mayDiscard()) { setSnapshot(undefined); setScope(value as Scope); setNotice(undefined) }
         }} /></div>
         <p className="m-0 text-caption text-[var(--sidebar-text-muted)]">{scope === "user" ? "All projects on this computer." : scope === "project" ? "Saved with the project and shareable." : "This project on this computer only."}</p>
         {!snapshot && !error && <p role="status" className="m-0 text-caption text-[var(--sidebar-text-muted)]">Loading configuration…</p>}
-        {snapshot && <fieldset disabled={disabled || pending} className="flex min-w-0 flex-col gap-3">
+        {snapshot && <fieldset disabled={disabled || pending} className="flex min-w-0 flex-col gap-stack">
           {kind === "permissions" ? <>
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-stack">
               {(["allow", "ask", "deny"] as const).map(key => {
                 const count = rules[key].split("\n").map(line => line.trim()).filter(Boolean).length
                 return (
-                  <label key={key} className="flex min-w-0 flex-col gap-1.5 text-body">
-                    <span className="flex items-center gap-1.5 font-medium capitalize">
+                  <label key={key} className="flex min-w-0 flex-col gap-related text-body">
+                    <span className="flex items-center gap-related font-medium capitalize">
                       <span>{key}</span>
                       <span className="text-caption font-normal text-[var(--sidebar-text-muted)]">({count})</span>
                     </span>
@@ -167,13 +167,13 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
                 )
               })}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3"><p className="m-0 text-caption text-[var(--sidebar-text-muted)]">One rule per line. Other scopes still apply.</p><button type="button" disabled={!rulesDirty || pending} className={primaryButton} onClick={() => void save("save")}>{pending ? "Saving…" : "Save rules"}</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-stack"><p className="m-0 text-caption text-[var(--sidebar-text-muted)]">One rule per line. Other scopes still apply.</p><button type="button" disabled={!rulesDirty || pending} className={primaryButton} onClick={() => void save("save")}>{pending ? "Saving…" : "Save rules"}</button></div>
             {snapshot.path && <details className="text-caption text-[var(--sidebar-text-muted)]"><summary className="cursor-pointer">Configuration file</summary><p className="mt-1 break-all font-mono">{snapshot.path}</p></details>}
           </> : <>
             {Object.keys(snapshot.value).length ? (
               <div className="divide-y divide-[var(--divider-subtle)]">
                 {Object.entries(snapshot.value).map(([name, config]) => (
-                  <div key={name} className="flex items-center gap-3 min-h-12 py-2.5">
+                  <div key={name} className="flex items-center gap-related min-h-12 py-2">
                     <div className="min-w-0 flex-1">
                       <p className="m-0 truncate text-chat-sm leading-[18px] font-medium">{name}</p>
                       <p className="m-0 truncate text-caption text-[var(--sidebar-text-muted)]">
@@ -193,7 +193,7 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
         </fieldset>}
         {!server && fieldError}
         {error && !server && <button type="button" disabled={pending || disabled} className={`${actionButton} self-start`} onClick={async () => { if (await mayDiscard()) { setError(undefined); setSnapshot(undefined) } }}>Reload configuration</button>}
-        {notice && <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-caption text-[var(--sidebar-text-muted)]"><span>{notice}</span>{kind === "mcp" && <button type="button" className={actionButton} disabled={disabled || pending} onClick={() => void reconnect()}>{pending ? "Reconnecting…" : "Reconnect chat"}</button>}</div>}
+        {notice && <div role="status" className="flex flex-wrap items-center justify-between gap-related text-caption text-[var(--sidebar-text-muted)]"><span>{notice}</span>{kind === "mcp" && <button type="button" className={actionButton} disabled={disabled || pending} onClick={() => void reconnect()}>{pending ? "Reconnecting…" : "Reconnect chat"}</button>}</div>}
       </div>}
     </Section>
     {server && <div data-config-server className="noa-confirm-scrim fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) void closeServer() }} onKeyDown={event => {
@@ -206,21 +206,21 @@ export function ConfigurationEditor({ kind, disabled, request, onSaved, onDirtyC
       }
     }}>
       <div ref={serverPanel} role="dialog" aria-modal="true" aria-label={server.original ? `Edit ${server.name}` : "Add MCP server"} className="noa-confirm-dialog flex max-h-[calc(100vh-32px)] w-full max-w-[520px] flex-col rounded-2xl bg-[var(--bg-card)] font-ui">
-        <header className="flex items-start justify-between gap-4 border-b border-[var(--divider-subtle)] p-5"><div><h2 className="m-0 text-body font-medium">{server.original ? "Edit MCP server" : "Add MCP server"}</h2><p className="m-0 mt-1 text-caption text-[var(--sidebar-text-muted)]">{scopeOptions.find(([value]) => value === scope)?.[1]}</p></div><button type="button" aria-label="Close server editor" disabled={pending} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => void closeServer()}><X size="sm" /></button></header>
-        <fieldset disabled={disabled || pending} className="flex min-h-0 flex-col gap-3 overflow-y-auto p-5">
-          <label className="flex flex-col gap-1.5 text-body">Server name<input autoComplete="off" aria-label="Server name" value={server.name} disabled={!!server.original} className={`${fieldInput} h-8`} onChange={event => setServer({ ...server, name: event.target.value })} /></label>
-          <div className="flex items-center justify-between gap-2 text-body"><span>Transport</span><Select label="Server transport" value={server.config.type ?? "stdio"} options={[["stdio", "Local command"], ["http", "HTTP"], ["sse", "SSE"]]} onChange={type => configField("type", type)} /></div>
+        <header className="flex items-start justify-between gap-stack border-b border-[var(--divider-subtle)] p-5"><div><h2 className="m-0 text-body font-medium">{server.original ? "Edit MCP server" : "Add MCP server"}</h2><p className="m-0 mt-1 text-caption text-[var(--sidebar-text-muted)]">{scopeOptions.find(([value]) => value === scope)?.[1]}</p></div><button type="button" aria-label="Close server editor" disabled={pending} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35" onClick={() => void closeServer()}><X size="sm" /></button></header>
+        <fieldset disabled={disabled || pending} className="flex min-h-0 flex-col gap-stack overflow-y-auto p-5">
+          <label className="flex flex-col gap-related text-body">Server name<input autoComplete="off" aria-label="Server name" value={server.name} disabled={!!server.original} className={`${fieldInput} h-8`} onChange={event => setServer({ ...server, name: event.target.value })} /></label>
+          <div className="flex items-center justify-between gap-related text-body"><span>Transport</span><Select label="Server transport" value={server.config.type ?? "stdio"} options={[["stdio", "Local command"], ["http", "HTTP"], ["sse", "SSE"]]} onChange={type => configField("type", type)} /></div>
           {(!server.config.type || server.config.type === "stdio") ? <>
-            <label className="flex flex-col gap-1.5 text-body">Command<input aria-label="Server command" value={server.config.command ?? ""} className={`${fieldInput} h-8`} spellCheck={false} onChange={event => configField("command", event.target.value)} placeholder="npx" /></label>
-            <label className="flex flex-col gap-1.5 text-body">Arguments<textarea aria-label="Server arguments" value={server.args} rows={2} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, args: event.target.value })} placeholder="One argument per line" /></label>
-            <label className="flex flex-col gap-1.5 text-body">Environment variables<textarea aria-label="Server environment" value={server.env} rows={2} spellCheck={false} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, env: event.target.value })} placeholder="KEY=value, one per line" /></label>
+            <label className="flex flex-col gap-related text-body">Command<input aria-label="Server command" value={server.config.command ?? ""} className={`${fieldInput} h-8`} spellCheck={false} onChange={event => configField("command", event.target.value)} placeholder="npx" /></label>
+            <label className="flex flex-col gap-related text-body">Arguments<textarea aria-label="Server arguments" value={server.args} rows={2} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, args: event.target.value })} placeholder="One argument per line" /></label>
+            <label className="flex flex-col gap-related text-body">Environment variables<textarea aria-label="Server environment" value={server.env} rows={2} spellCheck={false} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, env: event.target.value })} placeholder="KEY=value, one per line" /></label>
           </> : <>
-            <label className="flex flex-col gap-1.5 text-body">Server URL<input aria-label="Server URL" value={server.config.url ?? ""} className={`${fieldInput} h-8`} spellCheck={false} onChange={event => configField("url", event.target.value)} placeholder="https://example.com/mcp" /></label>
-            <label className="flex flex-col gap-1.5 text-body">Headers<textarea aria-label="Server headers" value={server.headers} rows={3} spellCheck={false} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, headers: event.target.value })} placeholder="KEY=value, one per line" /></label>
+            <label className="flex flex-col gap-related text-body">Server URL<input aria-label="Server URL" value={server.config.url ?? ""} className={`${fieldInput} h-8`} spellCheck={false} onChange={event => configField("url", event.target.value)} placeholder="https://example.com/mcp" /></label>
+            <label className="flex flex-col gap-related text-body">Headers<textarea aria-label="Server headers" value={server.headers} rows={3} spellCheck={false} className={`${fieldInput} resize-y py-2 font-mono text-caption`} onChange={event => setServer({ ...server, headers: event.target.value })} placeholder="KEY=value, one per line" /></label>
           </>}
           {fieldError}
         </fieldset>
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--divider-subtle)] px-5 py-4"><button type="button" disabled={pending} className={actionButton} onClick={() => void closeServer()}>Cancel</button><button type="button" disabled={disabled || pending || !server.name.trim() || !serverDirty || ((!server.config.type || server.config.type === "stdio") ? !server.config.command?.trim() : !server.config.url?.trim())} className={primaryButton} onClick={() => void save("save", server.name.trim())}>{pending ? "Saving…" : "Save server"}</button></footer>
+        <footer className="flex shrink-0 items-center justify-end gap-related border-t border-[var(--divider-subtle)] px-5 py-4"><button type="button" disabled={pending} className={actionButton} onClick={() => void closeServer()}>Cancel</button><button type="button" disabled={disabled || pending || !server.name.trim() || !serverDirty || ((!server.config.type || server.config.type === "stdio") ? !server.config.command?.trim() : !server.config.url?.trim())} className={primaryButton} onClick={() => void save("save", server.name.trim())}>{pending ? "Saving…" : "Save server"}</button></footer>
       </div>
     </div>}
     {dialog}

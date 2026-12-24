@@ -84,12 +84,12 @@ export function QueuedMessages({
   return (
     <section aria-label="Queued messages" className="noa-queued-messages flex max-h-[30dvh] flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)]">
       <span className="sr-only">{messages.length} queued</span>
-      {paused && <div className="flex min-h-9 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 text-chat-sm">
+      {paused && <div className="flex min-h-9 shrink-0 items-center gap-related border-b border-[var(--divider-subtle)] px-3 text-chat-sm">
         <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
         <span className="min-w-0 flex-1">Queue paused</span>
         <button type="button" disabled={editing} onClick={() => { onPaused(false); if (!busy) onRun() }} className="rounded-md px-2 py-1 hover:bg-[var(--fill-hover)] disabled:opacity-40">Resume</button>
       </div>}
-      <div className="noa-scroll-fade [--edge-fade-distance:24px] min-h-0 flex-1 overflow-y-auto px-2.5 py-1">
+      <div className="noa-scroll-fade [--edge-fade-distance:24px] min-h-0 flex-1 overflow-y-auto px-3 py-1">
         {visible.map((message, index) => {
           const content = parts(message)
           const images = content.images.map((image, imageIndex) => ({
@@ -107,7 +107,7 @@ export function QueuedMessages({
               onKeyDown={(event) => keyboard(event, index)}
               tabIndex={0}
               data-exiting={exiting[message.id] ? true : undefined}
-              className={`group/queue flex min-h-9 items-center gap-2 rounded-md py-0.5 text-chat-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${dragId === message.id ? "opacity-50" : ""}`}
+              className={`group/queue flex min-h-9 items-center gap-related rounded-md py-1 text-chat-sm leading-5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)] ${dragId === message.id ? "opacity-50" : ""}`}
             >
               <span className="relative flex size-5 shrink-0 cursor-grab items-center justify-center text-[var(--text-tertiary)]">
                 <Queue size="sm" className="group-hover/queue:opacity-0 group-focus-within/queue:opacity-0" />
@@ -116,7 +116,7 @@ export function QueuedMessages({
               <div className="min-w-0 flex-1">
                 {content.text && <p title={content.text} className="m-0 truncate">{content.text}</p>}
                 {!!images.length && (
-                  <div className="mt-1 flex gap-1 overflow-x-auto">
+                  <div className="mt-1 flex gap-bind overflow-x-auto">
                     {images.map((image, imageIndex) => (
                       <button
                         key={imageIndex}
@@ -131,8 +131,8 @@ export function QueuedMessages({
                   </div>
                 )}
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <button type="button" disabled={editing} aria-label={busy ? "Steer current turn with queued message" : "Send queued message now"} title={busy ? "Submit without interrupting the model" : "Send now"} onClick={() => busy ? onSteer(message.id) : onRetry(message.id)} className="flex h-7 items-center gap-1 rounded-md px-2 hover:bg-[var(--fill-hover)] disabled:opacity-40">
+              <div className="flex shrink-0 items-center gap-bind">
+                <button type="button" disabled={editing} aria-label={busy ? "Steer current turn with queued message" : "Send queued message now"} title={busy ? "Submit without interrupting the model" : "Send now"} onClick={() => busy ? onSteer(message.id) : onRetry(message.id)} className="flex h-7 items-center gap-bind rounded-md px-2 hover:bg-[var(--fill-hover)] disabled:opacity-40">
                   <Steer size="sm" />{busy ? "Steer" : "Send now"}
                 </button>
                 <button type="button" aria-label="Delete queued message" title="Delete" onClick={() => remove(message, index)} className="flex size-6 items-center justify-center rounded-md hover:bg-[var(--fill-hover)]">

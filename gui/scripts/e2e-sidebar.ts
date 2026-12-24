@@ -70,7 +70,7 @@ window.run=async()=>{
  if(titles().join('|')!=='Older task|Other project task')throw Error('Personal reorder changed the saved Coding order');
  const legacy=JSON.parse(localStorage.getItem('noa-agent.sessionPrefs'));delete legacy.pinnedOrder;root.render(null);await frames();localStorage.setItem('noa-agent.sessionPrefs',JSON.stringify(legacy));await render();
  if(titles().join('|')!=='Older task|Other project task')throw Error('Legacy pins were lost');
- document.querySelector('[data-project-group="/alpha"] [role="button"][title="/alpha"]').click();if(!await wait(()=>row('Latest task',document.querySelector('[data-project-group="/alpha"]'))))throw Error('Project did not expand');
+ document.querySelector('[data-project-group="/alpha"] [data-sidebar-project-row]').click();if(!await wait(()=>row('Latest task',document.querySelector('[data-project-group="/alpha"]'))))throw Error('Project did not expand');
  if(row('Older task',document.querySelector('[data-project-group="/alpha"]')))throw Error('Pinned task remains in project list');
  await menu('Older task');select('Unpin');await frames();
  if(!row('Older task',document.querySelector('[aria-label="Recents"]')))throw Error('Unpin did not restore Recents');
@@ -136,7 +136,9 @@ app.whenReady().then(async()=>{
      const textStarts=[...sidebar.querySelectorAll('[data-sidebar-section-heading] > [data-sidebar-section-label],[data-sidebar-text-list] [data-session-id] .noa-marquee-content')].map(element=>{
       return (wordStart(element)-left)*zoom;
      });
-     resolve({centers,navigation,iconGaps,textStarts,band:sidebar.querySelector('[data-sidebar-titlebar-band]').getBoundingClientRect().height*zoom});
+     const projectNames=[...sidebar.querySelectorAll('[data-sidebar-project-row] > svg + span')].map(wordStart);
+     const taskOffsets=[...sidebar.querySelectorAll('[data-sidebar-depth="1"] .noa-marquee-content')].map(task=>wordStart(task)-projectNames[0]);
+     resolve({centers,navigation,iconGaps,textStarts,taskOffsets,band:sidebar.querySelector('[data-sidebar-titlebar-band]').getBoundingClientRect().height*zoom});
     }));
    });
    for(const mode of ['coding','personal'])for(const theme of ['light','dark']){
@@ -147,8 +149,9 @@ app.whenReady().then(async()=>{
      const navInk=theme==='dark'?'rgba(255, 255, 255, 0.93)':'rgba(0, 0, 0, 0.9)';
      const labelInk=theme==='dark'?'rgba(249, 249, 247, 0.93)':'rgba(45, 45, 43, 0.9)';
      if(measured.centers.length<(mode==='coding'?6:3)||measured.centers.some(x=>Math.abs(x-(native.x+7))>.1)||measured.band<39.9||
-        measured.navigation.some(({w,h,label,icon})=>Math.abs(w-20)>.1||Math.abs(h-30)>.1||label!==labelInk||icon!==navInk)||
+        measured.navigation.some(({w,h,label,icon})=>Math.abs(w-20)>.1||Math.abs(h-28)>.1||label!==labelInk||icon!==navInk)||
         measured.iconGaps.some(gap=>Math.abs(gap-8)>.15)||
+        (mode==='coding'&&!measured.taskOffsets.length)||measured.taskOffsets.some(x=>Math.abs(x)>.15)||
         measured.textStarts.length<4||measured.textStarts.some(x=>Math.abs(x-(native.x+7-7*zoom))>.12)){
       throw Error(mode+' '+theme+' sidebar loses the native control alignment at '+zoom+': '+JSON.stringify(measured));
      }

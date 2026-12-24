@@ -103,7 +103,7 @@ function OutputImage({ href, alt }: { href: string; alt: string }) {
   if (error) return <span className="text-[var(--sidebar-text-muted)]">{alt || mediaType} — {mediaType} unavailable</span>
   if (mediaType !== "image" && src) {
     const Player = mediaType
-    return <span className="not-prose my-3 inline-flex max-w-full flex-col gap-2"><Player src={src} controls preload="metadata" aria-label={alt || mediaType} onError={() => setError(true)} className="max-h-[480px] max-w-full rounded-lg" /><a href={src + (src.startsWith("/api/media?") ? "&download=1" : "")} download className="self-start text-caption text-[var(--accent-color)]">Save copy</a></span>
+    return <span className="not-prose my-3 inline-flex max-w-full flex-col gap-related"><Player src={src} controls preload="metadata" aria-label={alt || mediaType} onError={() => setError(true)} className="max-h-[480px] max-w-full rounded-lg" /><a href={src + (src.startsWith("/api/media?") ? "&download=1" : "")} download className="self-start text-caption text-[var(--accent-color)]">Save copy</a></span>
   }
   return <>{src ? <button type="button" className="my-3 inline-block max-w-full cursor-zoom-in align-top" aria-label={`Open ${alt || "image"}`} onClick={() => onOpenImages ? onOpenImages([{ src, alt }], 0) : setOpen(true)}><img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setError(true)} className="max-h-[420px] max-w-full rounded-lg border border-[var(--border-default)] object-contain" /></button> : <span className="text-[var(--sidebar-text-muted)]">Loading image…</span>}{open && src && <Lightbox items={[{ src, alt }]} index={0} onIndex={() => {}} onClose={() => setOpen(false)} />}</>
 }
@@ -129,8 +129,8 @@ function ReviewComment({ attributes }: { attributes: Record<string, string> }) {
   const { title, body, file, priority } = attributes
   const start = positiveLine(attributes.start), end = positiveLine(attributes.end)
   if (!title || !body || !file) return <span>{"::code-comment"}</span>
-  return <section className="not-prose my-3 rounded-xl border border-[var(--border-default)] p-4" aria-label="Code review comment">
-    <div className="flex items-start gap-2 font-medium">{priority && <span className="text-caption">P{priority}</span>}<span>{title}</span></div>
+  return <section className="not-prose my-3 rounded-xl border border-[var(--border-default)] p-inset-card" aria-label="Code review comment">
+    <div className="flex items-start gap-related font-medium">{priority && <span className="text-caption">P{priority}</span>}<span>{title}</span></div>
     <Markdown text={body} />
     <div className="mt-2 text-caption"><OutputLink href={lineTarget(file, start, end)}>{file}{start ? `:${start}${end && end >= start ? `-${end}` : ""}` : ""}</OutputLink></div>
   </section>
@@ -149,7 +149,7 @@ function RedactedKey({ kind, value }: { kind: SecretKind; value: string }) {
         event.stopPropagation()
         setRevealed((v) => !v)
       }}
-      className="mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1.5 py-0.5 align-baseline font-mono text-[0.88em] leading-snug text-[var(--text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] hover:text-[var(--text-primary)]"
+      className="mx-0.5 inline-flex max-w-full cursor-pointer items-center gap-bind rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1 align-baseline font-mono text-[0.88em] leading-snug text-[var(--text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--text-primary)_9%,transparent)] hover:text-[var(--text-primary)]"
     >
       {revealed ? (
         <>
@@ -178,7 +178,7 @@ function maskTextNode(text: string, keyPrefix: string | number, inLink = false):
             <span
               key={`${keyPrefix}-s${idx}`}
               data-redacted-key={seg.kind}
-              className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1.5 py-0.5 align-baseline font-ui text-[0.88em] leading-snug text-[var(--text-secondary)]"
+              className="mx-0.5 inline-flex items-center gap-bind rounded-md border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-1 align-baseline font-ui text-[0.88em] leading-snug text-[var(--text-secondary)]"
             >
               <span aria-hidden="true" className="text-micro opacity-70">•••</span>
               <span>Redacted {seg.kind}</span>
@@ -454,13 +454,13 @@ export const CodeBlock = memo(function CodeBlock({ lang, code, complete = true, 
 
   return (
     <div className="noa-code-block group/code not-prose relative my-3 min-w-0 overflow-hidden rounded-[20px] border-0">
-      <div data-copy-exclude className="noa-code-block-header flex min-h-9 items-center gap-2 ps-3 pe-2 font-ui text-chat-sm font-medium text-[var(--text-primary)]">
+      <div data-copy-exclude className="noa-code-block-header flex min-h-9 items-center gap-related ps-3 pe-2 font-ui text-chat-sm font-medium text-[var(--text-primary)]">
         <Code size="sm" className="shrink-0" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate">{heading}</span>
         <button type="button" aria-label={wrap ? "Disable word wrap" : "Enable word wrap"} aria-pressed={wrap} title={wrap ? "Disable word wrap" : "Enable word wrap"} onClick={() => setCodeWrap(!wrap)} className="noa-code-block-wrap flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">
           {wrap ? <TextWrap size="sm" /> : <TextOverflow size="sm" />}
         </button>
-        {complete && ["html", "svg"].includes(lang.toLowerCase()) && <button type="button" onClick={() => setPreview(true)} className="noa-code-block-preview flex h-8 shrink-0 items-center rounded-lg px-2.5 text-caption text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">Preview</button>}
+        {complete && ["html", "svg"].includes(lang.toLowerCase()) && <button type="button" onClick={() => setPreview(true)} className="noa-code-block-preview flex h-8 shrink-0 items-center rounded-lg px-3 text-caption text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]">Preview</button>}
         {complete && code.trim().length > 0 && <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy code"} title={copyError ? "Copy failed. Try again." : copied ? "Copied" : "Copy code"} className="noa-code-block-copy flex size-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
           {copied ? <Check size="sm" /> : <Copy size="sm" />}
         </button>}

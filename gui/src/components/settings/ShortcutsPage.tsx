@@ -14,11 +14,11 @@ import { Row, Section, Select, actionButton } from "./controls"
 
 function Keys({ keys }: { keys: string[] }) {
   return (
-    <span className="flex shrink-0 gap-1">
+    <span className="flex shrink-0 gap-bind">
       {keys.map((key, i) => (
         <kbd
           key={`${key}-${i}`}
-          className="flex h-5 min-w-5 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-1.5 text-caption text-[var(--sidebar-text-muted)]"
+          className="flex h-5 min-w-5 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-card)] px-1 text-caption text-[var(--sidebar-text-muted)]"
         >
           {key}
         </kbd>
@@ -92,7 +92,7 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
           const active = recording === id
           return (
             <Row key={id} label={SHORTCUT_LABELS[id]}>
-              <span className="flex shrink-0 items-center gap-2">
+              <span className="flex shrink-0 items-center gap-related">
                 {binding && !active && (
                   <button
                     type="button"
@@ -114,7 +114,7 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
                     setStatus(null)
                     setRecording(active ? null : id)
                   }}
-                  className={`inline-flex h-7 min-w-24 items-center justify-center rounded-[10px] border bg-[var(--bg-card)] px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
+                  className={`inline-flex h-7 min-w-24 items-center justify-center rounded-[10px] border bg-[var(--bg-card)] px-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
                     active
                       ? "border-[var(--accent-color)] text-[var(--accent-color)] ring-2 ring-[var(--accent-color)]/25"
                       : "border-[var(--border-default)] hover:bg-[var(--settings-fill-hover)]"
@@ -158,7 +158,7 @@ export function ShortcutsPage({ settings, onChange }: { settings: AppSettings; o
         ))}
       </Section>
 
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex items-center justify-between gap-stack">
         <span
           role="status"
           className={`text-caption ${status?.danger ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}

@@ -34,7 +34,7 @@ export function PreviewDialog({ title, onClose, children }: { title: string; onC
     return () => dialog.close()
   }, [])
   return <dialog ref={ref} aria-label={title} onCancel={event => { event.preventDefault(); onClose() }} onClick={event => { if (event.target === event.currentTarget) onClose() }} className="noa-content-preview m-auto h-[min(85vh,900px)] w-[min(90vw,1200px)] max-w-none rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] p-0 text-[var(--text-primary)] backdrop:bg-black/40">
-    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose} className="-me-1.5 flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"><X size="md" /></button></div>
+    <div className="flex h-12 items-center justify-between border-b border-[var(--divider-subtle)] px-4"><span>{title}</span><button type="button" aria-label="Close preview" onClick={onClose} className="-me-2 flex size-8 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"><X size="md" /></button></div>
     <div className="h-[calc(100%_-_3rem)] overflow-auto p-5">{children}</div>
   </dialog>
 }
@@ -118,7 +118,7 @@ export function Diagram({ code }: { code: string }) {
     return () => { cancelled = true }
   }, [code, id, dark])
   return <div className="not-prose my-4 overflow-hidden rounded-xl border border-[var(--border-default)]">
-    <div data-copy-exclude className="flex flex-wrap items-center gap-3 border-b border-[var(--divider-subtle)] px-4 py-2 text-caption"><span className="flex-1">Mermaid</span><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopyError(false); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { setCopyError(true) } }}>{copied ? "Copied" : "Copy source"}</button><button type="button" disabled={!svg} onClick={() => { const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); const link = document.createElement("a"); link.href = url; link.download = "diagram.svg"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }}>Save SVG</button><button type="button" onClick={() => setSource(value => !value)}>{source ? "Diagram" : "Source"}</button><button type="button" disabled={!svg} onClick={() => setExpanded(true)}>Expand diagram</button></div>
+    <div data-copy-exclude className="flex flex-wrap items-center gap-stack border-b border-[var(--divider-subtle)] px-4 py-2 text-caption"><span className="flex-1">Mermaid</span><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopyError(false); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { setCopyError(true) } }}>{copied ? "Copied" : "Copy source"}</button><button type="button" disabled={!svg} onClick={() => { const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })); const link = document.createElement("a"); link.href = url; link.download = "diagram.svg"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000) }}>Save SVG</button><button type="button" onClick={() => setSource(value => !value)}>{source ? "Diagram" : "Source"}</button><button type="button" disabled={!svg} onClick={() => setExpanded(true)}>Expand diagram</button></div>
     {copyError && <p role="status" className="px-4 text-caption">Could not copy diagram source.</p>}
     {source || error ? <><pre className="noa-selectable overflow-auto p-4 text-[length:var(--code-font-size)]">{code}</pre>{error && <p role="status" className="px-4 pb-3 text-caption text-[var(--text-secondary)]">Diagram unavailable: {error}</p>}</> : svg ? <div className="noa-diagram overflow-auto p-4" dangerouslySetInnerHTML={svgMarkup} /> : <p role="status" className="p-4 text-caption">Rendering diagram…</p>}
     {expanded && <PreviewDialog title="Diagram preview" onClose={() => setExpanded(false)}><div className="noa-diagram" dangerouslySetInnerHTML={svgMarkup} /></PreviewDialog>}
@@ -212,7 +212,7 @@ export function Widget({ callId, title, code, done }: { callId: string; title: s
   const name = title || "Visual"
   const visual = useVisual(callId, code, done)
   return <div className="not-prose my-2">
-    <div data-copy-exclude className="mb-2 flex items-center gap-0.5 text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
+    <div data-copy-exclude className="mb-2 flex items-center gap-bind text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
       <span title={title} className={`me-1 min-w-0 truncate ${done ? "" : "noa-shimmer"}`}>{done ? "Made a visual" : "Making a visual"}</span>
       {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size="sm" /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size="sm" className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
     </div>
@@ -240,7 +240,7 @@ export function MarkdownTable({ children }: { children: ReactNode }) {
     return () => observer.disconnect()
   }, [])
   return <div className="noa-markdown-table group relative">
-    <div data-copy-exclude className="absolute end-0 top-0 z-10 flex gap-3 rounded-md bg-[var(--surface-page)] px-1 py-1.5 text-caption text-[var(--text-secondary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+    <div data-copy-exclude className="absolute end-0 top-0 z-10 flex gap-related rounded-md bg-[var(--surface-page)] px-1 py-1 text-caption text-[var(--text-secondary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
       <button type="button" aria-label="Copy table" onClick={async () => {
         try {
           const table = ref.current?.querySelector("table")

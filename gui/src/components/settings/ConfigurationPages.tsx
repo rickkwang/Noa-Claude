@@ -37,7 +37,7 @@ export function RefreshBar({ agent }: { agent: AgentState }) {
   const disconnected = agent.connection !== "ready"
   if (!disconnected && !agent.error) return null
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-related">
       {disconnected && (
         <p className="m-0 text-body text-[var(--sidebar-text-muted)]">Connect Noa to load settings.</p>
       )}
@@ -219,7 +219,7 @@ export function ConfigurationPage({
               <details key={kind} data-permission-kind={kind} className="group">
                 <summary className={settingsSummary}>
                   <span className={settingsRowLabel}>{label}</span>
-                  <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+                  <span className="flex items-center gap-related text-caption text-[var(--sidebar-text-muted)]">
                     {rules.length} {rules.length === 1 ? "rule" : "rules"}
                     <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                   </span>
@@ -249,7 +249,7 @@ export function ConfigurationPage({
             <details data-auto-mode-denials className="group" open>
               <summary className={settingsSummary}>
                 <span className={settingsRowLabel}>Recent blocks in this chat</span>
-                <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+                <span className="flex items-center gap-related text-caption text-[var(--sidebar-text-muted)]">
                   {autoModeDenials.length} {autoModeDenials.length === 1 ? "block" : "blocks"}
                   <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                 </span>
@@ -258,9 +258,9 @@ export function ConfigurationPage({
                 {autoModeDenials.map((denial) => (
                   <li
                     key={denial.id}
-                    className="flex flex-col gap-0.5 border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
+                    className="flex flex-col gap-0 border-b border-[var(--divider-subtle)] py-2 last:border-b-0"
                   >
-                    <div className="flex items-baseline justify-between gap-3">
+                    <div className="flex items-baseline justify-between gap-stack">
                       <span className="min-w-0 truncate text-[var(--text-primary)]">
                         {denial.toolName}
                         {denial.target && <span className="font-mono text-[var(--text-secondary)]"> {denial.target}</span>}
@@ -292,7 +292,7 @@ export function ConfigurationPage({
                 <details key={kind} data-auto-mode-kind={kind} className="group">
                   <summary className={settingsSummary}>
                     <span className={settingsRowLabel}>{label}</span>
-                    <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+                    <span className="flex items-center gap-related text-caption text-[var(--sidebar-text-muted)]">
                       {rules.length} {rules.length === 1 ? "rule" : "rules"}
                       <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
                     </span>
@@ -369,13 +369,13 @@ export function McpPage({ agent, onChangeMcp }: { agent: AgentState; onChangeMcp
               key={server.name}
               label={server.name}
               description={
-                <span role="status" className="inline-flex items-center gap-1.5">
+                <span role="status" className="inline-flex items-center gap-related">
                   <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${status.dotClass}`} />
                   <span className={action?.failed ? "break-words text-[var(--text-danger)]" : undefined}>{status.label}</span>
                 </span>
               }
             >
-              <div className="flex gap-2">
+              <div className="flex gap-related">
                 <button
                   type="button"
                   disabled={locked || agent.mcpPending || server.status === "disabled" || server.status === "pending"}
@@ -423,7 +423,7 @@ export function HooksPage({ agent }: { agent: AgentState }) {
           <details key={index} className="group">
             <summary className={settingsSummary}>
               <span className={settingsRowLabel}>{hook.event}</span>
-              <span className="flex items-center gap-2 text-caption text-[var(--sidebar-text-muted)]">
+              <span className="flex items-center gap-related text-caption text-[var(--sidebar-text-muted)]">
                 {sourceLabels[hook.source] ?? hook.source} · {hook.type}
                 <ChevronDown size="sm" className="transition-transform group-open:rotate-180" />
               </span>

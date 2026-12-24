@@ -262,9 +262,9 @@ export function SettingsDialog({
             <ArrowLeft size="md" />
           </button>
         </div>
-        {/* Settings nav: 16px semibold title, a rounded-lg search, sentence-case group label, 30px rows. */}
-        <h2 className="mt-[15px] px-2 text-heading leading-6 font-medium">Settings</h2>
-        <label className="mt-[13px] flex h-[30px] items-center gap-2 rounded-lg bg-[var(--settings-fill-hover)] px-2 text-[var(--sidebar-text-muted)]">
+        {/* Settings nav: 16px semibold title, a rounded-lg search, sentence-case group label, 28px rows. */}
+        <h2 className="mt-4 px-2 text-heading leading-6 font-medium">Settings</h2>
+        <label className="mt-3 flex h-7 items-center gap-related rounded-lg bg-[var(--settings-fill-hover)] px-2 text-[var(--sidebar-text-muted)]">
           <Search size="sm" className="shrink-0" />
           <input
             value={query}
@@ -323,7 +323,7 @@ export function SettingsDialog({
                   key={`${result.page.key}:${result.label}:${index}`}
                   type="button"
                   onMouseEnter={() => setActiveSearchIndex(index)}
-                  className={`mb-px flex w-full flex-col rounded-lg px-2 py-2 text-left transition-colors ${
+                  className={`mb-1 flex w-full flex-col rounded-lg px-2 py-2 text-left transition-colors ${
                     index === activeSearchIndex ? "bg-[var(--settings-fill-hover)]" : "hover:bg-[var(--settings-fill-hover)]"
                   }`}
                   onClick={() => selectSearchResult(result)}
@@ -353,7 +353,7 @@ export function SettingsDialog({
                       setSearchTarget(undefined)
                     }}
                     aria-current={page === p.key ? "page" : undefined}
-                    className={`mb-px flex h-[30px] w-full items-center gap-2.5 rounded-lg px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
+                    className={`mb-1 flex h-7 w-full items-center gap-related rounded-lg px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 ${
                       page === p.key
                         ? "bg-[var(--settings-fill-active)] font-medium text-[var(--text-primary)]"
                         : "text-[var(--sidebar-text,var(--text-primary))] hover:bg-[var(--settings-fill-hover)]"
@@ -382,8 +382,8 @@ export function SettingsDialog({
       <div aria-hidden className="absolute inset-x-0 top-0 z-10 h-11" style={{ ...dragRegion, left: navWidth }} />
       <div className="noa-settings-main flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-primary,#FCFCFB)]">
         <main className="noa-settings-scroll noa-scroll-fade min-h-0 flex-1 overflow-y-auto px-5 pt-16 pb-16">
-        <div className="mx-auto flex max-w-3xl flex-col gap-8">
-          <div className="flex items-center justify-between gap-4">
+        <div className="mx-auto flex max-w-3xl flex-col gap-section">
+          <div className="flex items-center justify-between gap-stack">
             <h1 className="noa-serif text-title leading-8">{current?.label}</h1>
             {(page === "configuration" || page === "hooks" || page === "mcp") && (
               <button

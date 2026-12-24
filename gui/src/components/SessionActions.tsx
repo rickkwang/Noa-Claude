@@ -106,14 +106,14 @@ export function RewindDialog({ message, cwd, preview, initialError, request, onC
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
     }
   }}>
-    <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="rewind-title" aria-busy={pending} className="noa-confirm-dialog flex max-h-[calc(100vh-32px)] w-full max-w-[440px] flex-col gap-3 overflow-y-auto rounded-2xl bg-[var(--bg-card)] p-5 font-ui">
+    <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="rewind-title" aria-busy={pending} className="noa-confirm-dialog flex max-h-[calc(100vh-32px)] w-full max-w-[440px] flex-col gap-stack overflow-y-auto rounded-2xl bg-[var(--bg-card)] p-inset-dialog font-ui">
       <h2 id="rewind-title" className="m-0 text-body font-medium">{restored ? "Files restored" : "Rewind to before this message?"}</h2>
       <div className="rounded-lg bg-[var(--fill-hover)] px-3 py-2"><p className="m-0 line-clamp-2 whitespace-pre-wrap break-words text-body text-[var(--text-primary)]">{message.text}</p></div>
       {restored ? <p role="status" className="m-0 text-caption text-[var(--text-secondary)]">{`${fileCount} ${files.length === 1 ? "is" : "are"} ${theWayBefore} before this message. The chat is unchanged.`}</p> : <>
-      {files.length > 0 && <div role="radiogroup" aria-label="What to rewind" className="flex gap-1 rounded-lg bg-[var(--fill-hover)] p-0.5">
+      {files.length > 0 && <div role="radiogroup" aria-label="What to rewind" className="flex gap-bind rounded-lg bg-[var(--fill-hover)] p-1">
         {options.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={mode === value} disabled={pending} onClick={() => setMode(value)} className={`h-7 flex-1 rounded-md text-body ${mode === value ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}>{label}</button>)}
       </div>}
-      <div className="flex flex-col gap-1 text-caption text-[var(--text-secondary)]">
+      <div className="flex flex-col gap-bind text-caption text-[var(--text-secondary)]">
         <p className="m-0">{consequence}{mode !== "files" && " Your message goes back into the composer so you can edit and resend it."}</p>
         {files.length > 0 && mode !== "conversation" && <>
           <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles(value => !value)} className="w-fit text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
@@ -125,7 +125,7 @@ export function RewindDialog({ message, cwd, preview, initialError, request, onC
       </div>
       </>}
       {error && <p role="alert" className="m-0 text-caption text-[var(--text-danger)]">{error}</p>}
-      <div className="mt-1 flex justify-end gap-2">
+      <div className="mt-1 flex justify-end gap-related">
         {restored ? <button data-rewind-cancel autoFocus type="button" className="h-8 rounded-lg bg-[var(--text-primary)] px-3 text-body text-[var(--bg-card)]" onClick={close}>Done</button> : <>
         <button data-rewind-cancel type="button" disabled={pending} className="noa-confirm-btn h-8 rounded-lg border border-[var(--border-default)] px-3 text-body" onClick={onClose}>Cancel</button>
         <button type="button" disabled={pending} className="h-8 rounded-lg bg-[var(--text-primary)] px-3 text-body text-[var(--bg-card)] disabled:opacity-40" onClick={() => void confirm()}>{pending ? "Rewinding…" : mode === "files" ? "Restore files" : "Rewind"}</button>

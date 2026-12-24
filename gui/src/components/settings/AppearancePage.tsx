@@ -62,7 +62,7 @@ function ColorSwatchPill({
   onChange: (value: string) => void
 }) {
   return (
-    <label className="relative inline-flex h-7 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 transition-colors hover:border-[var(--border-strong)]">
+    <label className="relative inline-flex h-7 cursor-pointer items-center gap-related rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 transition-colors hover:border-[var(--border-strong)]">
       <input
         type="color"
         aria-label={ariaLabel}
@@ -351,7 +351,7 @@ export function AppearancePage({
   const fontPair = ({ role, label, family, face, options }: { role: "ui" | "content" | "code"; label: string; family: string; face?: ThemeFontFace; options: [string, string][] }) => {
     const showFace = family !== SYSTEM_DEFAULT_FONT && family !== CONTENT_SAME_AS_UI && facesFor(family).length > 1
     return (
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-related">
         <Select
           value={family}
           options={options}
@@ -376,7 +376,7 @@ export function AppearancePage({
 
   return (
     <>
-      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-4">
+      <div className="flex flex-col gap-stack rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)] p-inset-card">
         <div className="flex items-center justify-between text-caption leading-4 text-[var(--sidebar-text-muted)]">
           <span>Preview · {isDark ? "Dark" : "Light"}</span>
           {appearance.theme === "system" && <span>Following system</span>}
@@ -403,7 +403,7 @@ export function AppearancePage({
               <span style={{ color: "var(--hljs-number)" }}>42</span>
             </span>
             <span
-              className="mt-1 block rounded-[4px] px-1.5"
+              className="mt-1 block rounded-[4px] px-1"
               style={{
                 color: "var(--diff-removed)",
                 backgroundColor: "color-mix(in srgb, var(--diff-removed) 10%, transparent)",
@@ -412,7 +412,7 @@ export function AppearancePage({
               - timeoutMs: 3000
             </span>
             <span
-              className="block rounded-[4px] px-1.5"
+              className="block rounded-[4px] px-1"
               style={{
                 color: "var(--diff-added)",
                 backgroundColor: "color-mix(in srgb, var(--diff-added) 10%, transparent)",
@@ -458,7 +458,7 @@ export function AppearancePage({
           />
         </Row>
         <Row label="Accent">
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-related">
             <ColorSwatchPill
               ariaLabel="Accent color"
               color={resolvedTheme.accent}
@@ -474,7 +474,7 @@ export function AppearancePage({
           </div>
         </Row>
         <Row label="Semantic colors" description={`For ${variant} mode.`}>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-related">
             {(
               [
                 ["diffAdded", "Added", resolvedSemantics.diffAdded],
@@ -499,7 +499,7 @@ export function AppearancePage({
         </Row>
         <div>
           <Row label="Share theme" description="Codex-compatible theme string.">
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-related">
               <button type="button" className={actionButton} onClick={() => void copyTheme()}>
                 {copiedTheme ? "Copied" : "Export"}
               </button>
@@ -514,7 +514,7 @@ export function AppearancePage({
           </Row>
           {importOpen && (
             <div className="px-4 pb-3 pt-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-related">
                 <input
                   autoFocus
                   type="text"
@@ -680,7 +680,7 @@ export function AppearancePage({
         </Row>
       </Section>
 
-      <div data-settings-label="Reset appearance" className="flex items-center justify-between gap-4 px-1">
+      <div data-settings-label="Reset appearance" className="flex items-center justify-between gap-stack px-1">
         <span className="text-chat-sm leading-[18px] font-medium">Reset appearance</span>
         <button
           type="button"

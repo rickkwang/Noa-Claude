@@ -123,7 +123,7 @@ export function PersonalPage({
         <div
           data-personal-chat=""
           aria-label="Personal chat bubble preview"
-          className="flex flex-col gap-2 bg-[var(--surface-page,#F9F9F7)] px-4 py-4"
+          className="flex flex-col gap-related bg-[var(--surface-page,#F9F9F7)] px-4 py-4"
         >
           <div className="flex justify-start">
             <div className="noa-personal-received text-[length:var(--font-text-md-size)] leading-[calc(var(--font-text-md-size)+6px)]">
@@ -142,7 +142,7 @@ export function PersonalPage({
           </div>
         </div>
 
-        <div data-settings-label="Bubble color" className="noa-bubble-palette flex flex-col gap-3 px-4 py-3">
+        <div data-settings-label="Bubble color" className="noa-bubble-palette flex flex-col gap-related px-4 py-3">
           <span className="text-chat-sm leading-[18px] font-medium">Bubble color</span>
           <div role="radiogroup" aria-label="Bubble color" className="noa-bubble-palette-grid">
             {PERSONAL_BUBBLE_PRESETS.map((preset) => {
@@ -210,10 +210,10 @@ export function PersonalPage({
           )}
         </Row>
         {quietHours?.enabled && (
-          <div data-settings-label="Quiet hours schedule" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div data-settings-label="Quiet hours schedule" className="flex flex-wrap items-center justify-between gap-stack px-4 py-3">
             <span className="text-caption text-[var(--sidebar-text-muted)]">Local time window (1–21 hours)</span>
-            <div className="flex items-center gap-2 text-chat-sm">
-              <label className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
+            <div className="flex items-center gap-related text-chat-sm">
+              <label className="flex items-center gap-related text-[var(--sidebar-text-muted)]">
                 <span>From</span>
                 <input
                   type="time"
@@ -224,7 +224,7 @@ export function PersonalPage({
                 />
               </label>
               <span className="text-[var(--sidebar-text-muted)]">to</span>
-              <label className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
+              <label className="flex items-center gap-related text-[var(--sidebar-text-muted)]">
                 <input
                   type="time"
                   aria-label="Quiet hours end"
@@ -240,8 +240,8 @@ export function PersonalPage({
 
       <AvatarSection darkTheme={isDark} />
 
-      <div data-settings-label="Reset Personal Agent settings" className="flex items-center justify-between gap-4 px-[17px]">
-        <div className="flex flex-col gap-0.5">
+      <div data-settings-label="Reset Personal Agent settings" className="flex items-center justify-between gap-stack px-4">
+        <div className="flex flex-col gap-0">
           <span className="text-chat-sm leading-[18px] font-medium">Reset Personal Agent settings</span>
           <span className="text-caption leading-4 text-[var(--sidebar-text-muted)]">Resets bubble color and tail only.</span>
         </div>

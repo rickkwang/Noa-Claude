@@ -30,7 +30,7 @@ function actionFor(name: string, reveal: (key: SectionKey) => void): { hint: str
 }
 
 // Rows take the size of the surface around them: body text in the Overview, caption text in the composer popover.
-const ROW = "flex h-7 w-full min-w-0 items-center gap-[5px] px-2 text-start text-[length:var(--context-row-size,var(--text-body))]"
+const ROW = "flex h-7 w-full min-w-0 items-center gap-bind px-2 text-start text-[length:var(--context-row-size,var(--text-body))]"
 
 function SectionList({ section, open, onToggle }: { section: Section; open: boolean; onToggle: () => void }) {
   return <div>
@@ -103,10 +103,10 @@ export function ContextUsageCard({ usage, home, onReference, inPopover = false }
   }
   return <div data-context-usage className="flex flex-col" style={inPopover ? { "--context-row-size": "var(--text-caption)" } as CSSProperties : undefined}>
     {!inPopover && <div className="flex h-7 items-center px-2 text-body text-[var(--text-primary)]">{compact(usedTokens)}</div>}
-    <div className="mx-2 my-1.5 flex h-1 gap-px overflow-hidden rounded-full" style={{ background: FREE }} role="meter" aria-label="Context usage" aria-valuenow={Math.round(usedTokens / max * 100)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="mx-2 my-2 flex h-1 gap-px overflow-hidden rounded-full" style={{ background: FREE }} role="meter" aria-label="Context usage" aria-valuenow={Math.round(usedTokens / max * 100)} aria-valuemin={0} aria-valuemax={100}>
       {segments.map((s, i) => <span key={s.key} className="h-full" style={{ width: `${s.tokens / barTotal * 100}%`, background: s.color, borderRadius: `${i === 0 ? 2 : 1}px ${i === segments.length - 1 ? 2 : 1}px ${i === segments.length - 1 ? 2 : 1}px ${i === 0 ? 2 : 1}px` }} title={`${s.label}: ${s.tokens.toLocaleString()} tokens`} />)}
     </div>
-    <div className="mt-1.5 flex flex-col gap-1.5 pb-1.5">
+    <div className="mt-2 flex flex-col gap-related pb-2">
       <div className="flex flex-col">{[...used, ...(buffer ? [buffer] : []), ...(free ? [free] : [])].map(row)}</div>
       {deferred.length > 0 && <div className="flex flex-col">{deferred.map(row)}</div>}
       {sections.length > 0 && <div className="flex flex-col">

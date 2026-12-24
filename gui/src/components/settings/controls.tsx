@@ -3,16 +3,16 @@ import { ChevronDown } from "../../lib/icons"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "../PopupMenu"
 
 export const actionButton =
-  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 disabled:cursor-default disabled:opacity-40"
+  "inline-flex h-7 shrink-0 items-center justify-center gap-bind rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 disabled:cursor-default disabled:opacity-40"
 
 export const iconActionButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-primary)] transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/35 disabled:cursor-default disabled:opacity-40"
 
 export const primaryButton =
-  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-transparent bg-[var(--text-primary)] px-3 text-body font-medium text-[var(--bg-card)] transition-opacity enabled:hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45 disabled:cursor-default disabled:opacity-40"
+  "inline-flex h-7 shrink-0 items-center justify-center gap-bind rounded-[10px] border border-transparent bg-[var(--text-primary)] px-3 text-body font-medium text-[var(--bg-card)] transition-opacity enabled:hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/45 disabled:cursor-default disabled:opacity-40"
 
 export const dangerButton =
-  "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-danger)] transition-colors enabled:hover:border-[var(--text-danger)]/40 enabled:hover:bg-[var(--text-danger)]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-danger)]/35 disabled:cursor-default disabled:opacity-40"
+  "inline-flex h-7 shrink-0 items-center justify-center gap-bind rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-danger)] transition-colors enabled:hover:border-[var(--text-danger)]/40 enabled:hover:bg-[var(--text-danger)]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-danger)]/35 disabled:cursor-default disabled:opacity-40"
 
 export const fieldInput =
   "w-full min-w-0 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--sidebar-text-muted)] disabled:opacity-50"
@@ -22,7 +22,7 @@ export function Section({ title, children }: { title?: string; children: ReactNo
   return (
     // A settings group: a 40px header row above an outlined 16px-radius card whose dividers inset 16px.
     <section data-settings-label={title} className="flex flex-col">
-      {title && <h3 className="flex min-h-10 items-center pb-1.5 text-balance text-body font-medium">{title}</h3>}
+      {title && <h3 className="flex min-h-10 items-center pb-2 text-balance text-body font-medium">{title}</h3>}
       <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[color-mix(in_srgb,var(--bg-card,#FFFFFF)_30%,transparent)]">
         {rows.map((row, i) => (
           <div key={i} className="relative">
@@ -35,15 +35,15 @@ export function Section({ title, children }: { title?: string; children: ReactNo
   )
 }
 
-export const settingsRowFrame = "flex min-h-12 items-center justify-between gap-6 px-4 py-2.5"
+export const settingsRowFrame = "flex min-h-12 items-center justify-between gap-group px-4 py-3"
 export const settingsRowLabel = "text-chat-sm leading-[18px] font-medium"
 
 export function Row({ label, description, icon, children }: { label: string; description?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
   return (
     <div data-settings-label={label} className={settingsRowFrame}>
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-related">
         {icon}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-0">
           <span className={settingsRowLabel}>{label}</span>
           {description && <span className="min-w-0 text-caption leading-4 text-pretty break-words text-[var(--sidebar-text-muted)]">{description}</span>}
         </div>
@@ -77,7 +77,7 @@ export function NumberField({
     if (clamped !== value) onChange(clamped)
   }
   return (
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 items-center gap-related">
       <input
         type="number"
         value={draft}
@@ -115,14 +115,14 @@ export function TextField({ value, placeholder, label, onChange }: { value: stri
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft.trim() !== value) onChange(draft.trim()) }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-7 w-48 shrink-0 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 text-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)]"
+      className="h-7 w-48 shrink-0 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)]"
     />
   )
 }
 
 export function Slider({ value, label, onChange }: { value: number; label: string; onChange: (value: number) => void }) {
   return (
-    <div className="flex h-9 min-w-[12rem] shrink-0 items-center gap-2.5">
+    <div className="flex h-9 min-w-[12rem] shrink-0 items-center gap-related">
       <input
         type="range"
         min={0}
@@ -200,7 +200,7 @@ export function Select({
         aria-expanded={Boolean(menu)}
         disabled={disabled}
         onClick={toggle}
-        className={`flex h-7 max-w-52 items-center justify-between ${compact ? "gap-1 pr-2 pl-2.5 text-chat-sm" : "gap-1.5 pr-2.5 pl-3 text-body"} rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] text-left text-[var(--text-primary)] outline-none transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/25 disabled:cursor-default disabled:opacity-40`}
+        className={`flex h-7 max-w-52 items-center justify-between ${compact ? "gap-bind pr-2 pl-3 text-chat-sm" : "gap-related pr-2 pl-3 text-body"} rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] text-left text-[var(--text-primary)] outline-none transition-colors enabled:hover:bg-[var(--settings-fill-hover)] focus-visible:border-[var(--accent-color)] focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/25 disabled:cursor-default disabled:opacity-40`}
       >
         {triggerLeading}
         <span className="truncate">{selectedLabel}</span>
@@ -270,7 +270,7 @@ export function Segmented({ value, options, onChange, fullWidth = false }: { val
           aria-pressed={value === v}
           aria-label={icon ? label : undefined}
           title={icon || fullWidth ? label : undefined}
-          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] text-chat-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${fullWidth ? "min-w-0 flex-auto px-2" : icon ? "aspect-square" : "px-2.5"} ${
+          className={`relative z-[1] inline-flex items-center justify-center rounded-[9px] text-chat-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-color)]/40 ${fullWidth ? "min-w-0 flex-auto px-2" : icon ? "aspect-square" : "px-3"} ${
             value === v ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >

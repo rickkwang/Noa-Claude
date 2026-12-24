@@ -47,10 +47,10 @@ export function SessionTitle({
   }
 
   return (
-    <div className="relative flex min-w-0 items-center gap-1.5 font-normal">
+    <div className="relative flex min-w-0 items-center gap-related font-normal">
       {editing ? (
         <form
-          className="flex min-w-0 items-center gap-1"
+          className="flex min-w-0 items-center gap-bind"
           onSubmit={(e) => {
             e.preventDefault()
             void save()

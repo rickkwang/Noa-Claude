@@ -75,7 +75,7 @@ function SessionHoverCard({ info, anchor, onEnter, onLeave }: { info: SessionCar
   }, [anchor])
   return createPortal(
     <div ref={ref} role="tooltip" className="noa-session-card font-ui" style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
-      <div className="flex min-w-0 items-baseline gap-3">
+      <div className="flex min-w-0 items-baseline gap-related">
         <span className="noa-session-card-title">{info.title}</span>
         {info.updatedAt !== undefined && <span className="shrink-0 text-caption leading-5 text-[var(--text-tertiary)]">{ageLabel(info.updatedAt)}</span>}
       </div>
@@ -88,7 +88,7 @@ function SessionHoverCard({ info, anchor, onEnter, onLeave }: { info: SessionCar
 
 function CardRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-5 min-w-0 items-center gap-2 leading-5">
+    <div className="flex min-h-5 min-w-0 items-center gap-related leading-5">
       <span className="flex size-4 shrink-0 items-center justify-center text-[var(--text-tertiary)]" aria-hidden="true">{icon}</span>
       <span className="min-w-0 truncate">{children}</span>
     </div>

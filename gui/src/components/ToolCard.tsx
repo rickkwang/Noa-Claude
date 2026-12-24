@@ -84,7 +84,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
           userToggled.current = true
           setOpen((value) => !value)
         }}
-        className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-chat-sm leading-5 select-none text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
+        className="-mx-3 flex min-h-7 w-[calc(100%+1.5rem)] min-w-0 cursor-pointer items-center gap-related overflow-hidden whitespace-nowrap rounded-lg px-3 py-1 text-left text-chat-sm leading-5 select-none text-[var(--text-tertiary)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)]">
         <AnimatedToolIcon icon={<Icon size="sm" className="shrink-0" aria-hidden="true" />} animated={animatedIcon} active={live} size={16} />
         <span className={`min-w-0 flex-1 truncate ${live ? "noa-shimmer" : ""}`}>
           <span>{label.action}</span>
@@ -106,7 +106,7 @@ export const ToolCard = memo(function ToolCard({ block, step: stepProp, defaultO
       </button>
       <Collapsible open={open}>
         {() => (
-          <div className={`mt-1 mb-2 flex flex-col gap-2 [&>.noa-code-block]:my-0 ${block.name === "Bash" && !task ? "" : "ps-1"}`}>
+          <div className={`mt-1 mb-2 flex flex-col gap-related [&>.noa-code-block]:my-0 ${block.name === "Bash" && !task ? "" : "ps-1"}`}>
             {autoModeDenial && <AutoModeDenialNote denial={autoModeDenial} />}
             {task ? <TaskDetail task={task} tasks={tasks} onStopTask={onStopTask} onOpenTask={onOpenTask} />
               : autoModeDenial && !DENIED_INPUT_TOOLS.has(block.name) ? null
@@ -146,8 +146,8 @@ export function TaskDetail({ task, tasks, onStopTask, onOpenTask }: {
   const hasRunningChild = activity.some(block => block.kind === "tool" && (block.name === "Agent" || block.name === "Task") && tasks?.some(child => child.status === "running" && (child.id === block.id || child.toolUseId === block.id)))
   const summary = task.summary?.trim()
   return (
-    <div className="flex flex-col gap-3 px-2 py-1">
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-[var(--text-secondary)]">
+    <div className="flex flex-col gap-related px-2 py-1">
+      <div className="flex flex-wrap items-center gap-x-related gap-y-bind text-caption text-[var(--text-secondary)]">
         {/* The dot sits in the activity rows' 16px icon column, so the status text lines up with their labels. */}
         <span className="flex size-4 shrink-0 items-center justify-center"><span className={`size-1.5 rounded-full ${task.status === "failed" ? "bg-[#C24444]" : task.status === "running" ? "bg-[var(--accent-color)] noa-status-running" : task.status === "completed" ? "bg-[#168447]" : "bg-[var(--sidebar-text-muted)]"}`} /></span>
         <span className="font-medium capitalize text-[var(--text-secondary)]">{task.status}</span>
@@ -159,7 +159,7 @@ export function TaskDetail({ task, tasks, onStopTask, onOpenTask }: {
       {resultText && <div data-task-result className="text-body"><Markdown text={resultText} /></div>}
       {task.outputFile && <p className="m-0 break-all text-caption text-[var(--text-tertiary)]">Output: {task.outputFile}</p>}
       {(onOpenTask || (onStopTask && task.status === "running" && task.id !== task.toolUseId)) && (
-        <div className="mt-1 flex gap-2 border-t border-[var(--divider-subtle)] pt-2">
+        <div className="mt-1 flex gap-related border-t border-[var(--divider-subtle)] pt-2">
           {onOpenTask && (
             <button type="button" onClick={() => onOpenTask(task.id)} className="rounded-md border border-[var(--border-default)] px-2 py-1 text-caption">
               Open in Activity
@@ -184,12 +184,12 @@ function TaskTranscript({ blocks, tasks, active, completed, durationMs }: { bloc
   const label = completed && !active && durationMs !== undefined ? `Worked for ${formatElapsed(durationMs)}` : active ? "Working" : "Activity"
   return (
     <div data-task-process className="noa-task-transcript min-w-0">
-      <button type="button" aria-expanded={open} onClick={() => { toggled.current = true; setOpen(value => !value) }} className="group/task-process flex w-fit max-w-full min-w-0 items-center gap-2 text-left text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
+      <button type="button" aria-expanded={open} onClick={() => { toggled.current = true; setOpen(value => !value) }} className="group/task-process flex w-fit max-w-full min-w-0 items-center gap-related text-left text-[length:var(--font-text-md-size)] leading-5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
         <span className={`shrink-0 ${active ? "noa-shimmer" : ""}`}>{label}</span>
         <ChevronRight size="xs" className={`shrink-0 ${open ? "rotate-90" : ""}`} />
       </button>
       <Collapsible open={open}>
-        <div className="noa-activity-list noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] mt-2 flex max-h-56 flex-col gap-1 overflow-x-hidden overflow-y-auto leading-5">
+        <div className="noa-activity-list noa-activity-scroll noa-scroll-fade [--edge-fade-distance:24px] mt-2 flex max-h-56 flex-col gap-bind overflow-x-hidden overflow-y-auto leading-5">
           {blocks.map((block, index) => <TaskBlock key={index} block={block} tasks={tasks} active={active} />)}
         </div>
       </Collapsible>
@@ -272,11 +272,11 @@ function ToolBody({ block, denied = false, active, onRaw, onCollapse }: { block:
   switch (block.name) {
     case "WebSearch": {
       const result = block.rawResult as { results?: ({ content: { title: string; url: string; snippet?: string }[] } | string)[] } | undefined
-      return <div className="flex flex-col gap-3">{result?.results?.map((group, index) => typeof group === "string" ? <Markdown key={index} text={group} /> : <div key={index} className="flex flex-col gap-2">{group.content.map((hit, i) => <div key={i}>{/^https?:\/\//i.test(hit.url) ? <a href={hit.url} target="_blank" rel="noreferrer" className="text-[var(--accent-color)] underline">{hit.title}</a> : <span>{hit.title}</span>}{hit.snippet && <p className="m-0 mt-1 text-caption">{hit.snippet}</p>}</div>)}</div>) ?? output}</div>
+      return <div className="flex flex-col gap-stack">{result?.results?.map((group, index) => typeof group === "string" ? <Markdown key={index} text={group} /> : <div key={index} className="flex flex-col gap-related">{group.content.map((hit, i) => <div key={i}>{/^https?:\/\//i.test(hit.url) ? <a href={hit.url} target="_blank" rel="noreferrer" className="text-[var(--accent-color)] underline">{hit.title}</a> : <span>{hit.title}</span>}{hit.snippet && <p className="m-0 mt-1 text-caption">{hit.snippet}</p>}</div>)}</div>) ?? output}</div>
     }
     case "WebFetch": {
       const result = block.rawResult as { url?: string; result?: string; code?: number } | undefined
-      return <div className="flex flex-col gap-2">{result?.url && /^https?:\/\//i.test(result.url) && <a href={result.url} target="_blank" rel="noreferrer" className="break-all text-caption text-[var(--accent-color)]">{result.url}{result.code ? ` · HTTP ${result.code}` : ""}</a>}{result?.result ? <Markdown text={result.result} /> : output}</div>
+      return <div className="flex flex-col gap-related">{result?.url && /^https?:\/\//i.test(result.url) && <a href={result.url} target="_blank" rel="noreferrer" className="break-all text-caption text-[var(--accent-color)]">{result.url}{result.code ? ` · HTTP ${result.code}` : ""}</a>}{result?.result ? <Markdown text={result.result} /> : output}</div>
     }
     case "ExitPlanMode": {
       const plan = str(i.plan) || str((block.rawResult as { plan?: unknown } | undefined)?.plan)
@@ -285,10 +285,10 @@ function ToolBody({ block, denied = false, active, onRaw, onCollapse }: { block:
     case "AskUserQuestion": {
       const questions = Array.isArray(i.questions) ? i.questions.filter((q): q is Record<string, unknown> => typeof q === "object" && q !== null) : []
       const answers = (block.rawResult as { answers?: Record<string, string> } | undefined)?.answers ?? {}
-      return <ul data-user-input-response className="m-0 flex list-none flex-col gap-2 p-0">
+      return <ul data-user-input-response className="m-0 flex list-none flex-col gap-related p-0">
         {questions.map((q, index) => {
           const question = str(q.question)
-          return <li key={index} className="flex flex-col gap-0.5">
+          return <li key={index} className="flex flex-col gap-bind">
             <span className="text-[var(--text-secondary)]">{question}</span>
             <span className={answers[question] ? "text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)]"}>{answers[question] || "No answer provided"}</span>
           </li>
@@ -338,7 +338,7 @@ function ToolBody({ block, denied = false, active, onRaw, onCollapse }: { block:
       )
     default:
       return output ? (
-        <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-col gap-bind">
           <div className="max-h-48 overflow-auto">{output}</div>
           <button type="button" onClick={onRaw} className="self-start rounded-md px-2 py-1 text-caption text-[var(--accent-color)] hover:bg-[var(--fill-hover)]">
             Raw output
@@ -351,12 +351,12 @@ function ToolBody({ block, denied = false, active, onRaw, onCollapse }: { block:
 function TaskChecklist({ block, active }: { block: ToolBlock; active: boolean }) {
   const result = block.rawResult as { newTodos?: Record<string, unknown>[]; tasks?: Record<string, unknown>[]; task?: Record<string, unknown> } | undefined
   const entries = result?.newTodos ?? result?.tasks ?? (result?.task ? [result.task] : Array.isArray(block.input.todos) ? block.input.todos : [block.input])
-  return <ul className="m-0 flex list-none flex-col gap-1 p-0" aria-label="Task checklist">
+  return <ul className="m-0 flex list-none flex-col gap-bind p-0" aria-label="Task checklist">
     {entries.map((entry, index) => {
       const text = str(entry.content) || str(entry.subject) || str(entry.taskId)
       if (!text) return null
       const status = str(entry.status) || (block.name === "TaskUpdate" ? "" : "pending")
-      return <li key={index} className="flex items-start gap-2 text-[var(--text-secondary)]">
+      return <li key={index} className="flex items-start gap-related text-[var(--text-secondary)]">
         {status && <span aria-label={status.replaceAll("_", " ")} className={active && status === "in_progress" ? "noa-shimmer" : undefined}>{status === "completed" ? "✓" : status === "in_progress" ? "◉" : status === "deleted" ? "−" : "○"}</span>}
         <span className={status === "completed" ? "text-[var(--text-tertiary)]" : undefined}>{text}</span>
       </li>
@@ -416,7 +416,7 @@ function ToolImages({ images, onOpen, preview, onPreview }: {
   }))
   return (
     <>
-      <div className="hide-scrollbar flex max-w-full gap-2 overflow-x-auto pb-1">
+      <div className="hide-scrollbar flex max-w-full gap-related overflow-x-auto pb-1">
         {items.map((item, index) => (
           <button
             key={index}
@@ -476,9 +476,9 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
 
   return (
     <div className="noa-code-block overflow-hidden rounded-[20px] border-0 pb-3">
-      <div className="flex h-9 items-center gap-2 px-3 font-ui text-caption text-[var(--text-secondary)]">
+      <div className="flex h-9 items-center gap-related px-3 font-ui text-caption text-[var(--text-secondary)]">
         <span className="flex-1">Shell</span>
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/tool:opacity-100 focus-within:opacity-100">
+        <div className="flex items-center gap-bind opacity-0 transition-opacity group-hover/tool:opacity-100 focus-within:opacity-100">
           <button
             type="button"
             onClick={() => copy("all", [`$ ${command}`, output].filter(Boolean).join("\n"))}
@@ -492,7 +492,7 @@ function ShellOutput({ block, denied, onCollapse }: { block: ToolBlock; denied: 
             <ChevronUp size="sm" />
           </button>
         </div>
-        {status && <span className={`flex items-center gap-1 ${block.status === "error" && !denied ? "text-[#C24444]" : ""}`}>{status}</span>}
+        {status && <span className={`flex items-center gap-bind ${block.status === "error" && !denied ? "text-[#C24444]" : ""}`}>{status}</span>}
       </div>
       <div className="group/command relative">
         <pre
@@ -553,7 +553,7 @@ const DiffView = memo(function DiffView({ oldText, newText }: { oldText: string;
   return (
     <pre className="noa-selectable m-0 overflow-auto noa-code-block rounded-[20px] border-0 font-mono text-[length:var(--code-font-size)] leading-[1.625] max-h-80">
       {lines.map(({ kind, line }, i) => (
-        <div key={i} className={`flex gap-2 whitespace-pre-wrap px-3 ${kind === "-" ? "bg-[color-mix(in_srgb,var(--diff-removed,#C24444)_20%,transparent)]" : kind === "+" ? "bg-[color-mix(in_srgb,var(--diff-added,#168447)_20%,transparent)]" : "text-[var(--sidebar-text-muted)]"}`}>
+        <div key={i} className={`flex gap-related whitespace-pre-wrap px-3 ${kind === "-" ? "bg-[color-mix(in_srgb,var(--diff-removed,#C24444)_20%,transparent)]" : kind === "+" ? "bg-[color-mix(in_srgb,var(--diff-added,#168447)_20%,transparent)]" : "text-[var(--sidebar-text-muted)]"}`}>
           <span className={`w-[1ch] shrink-0 select-none ${kind === "-" ? "text-[var(--diff-removed,#C24444)]" : kind === "+" ? "text-[var(--diff-added,#168447)]" : ""}`}>{kind === " " ? "" : kind === "-" ? "−" : "+"}</span>
           <span className="min-w-0 flex-1">{line}</span>
         </div>

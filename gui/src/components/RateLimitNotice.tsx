@@ -21,8 +21,8 @@ export function RateLimitNotice({ info, onDismiss, inline = false }: { info: Rat
   const used = !rejected && info.utilization !== undefined ? ` (${Math.round(info.utilization * 100)}% used)` : ""
   const reset = info.resetsAt ? `Resets ${new Date(info.resetsAt * 1000).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""
   const frame = inline
-    ? "flex h-7 min-w-0 flex-1 items-center gap-2 px-2"
-    : "flex min-h-9 items-center gap-2 rounded-xl bg-[var(--fill-hover)] py-1 pl-3 pr-1.5"
+    ? "flex h-7 min-w-0 flex-1 items-center gap-related px-2"
+    : "flex min-h-9 items-center gap-related rounded-xl bg-[var(--fill-hover)] py-1 pl-3 pr-2"
   return (
     <div role="status" className={`${frame} text-caption`}>
       <Gauge size="sm" className={`shrink-0 ${rejected ? "text-[#C24444]" : "text-[var(--text-secondary)]"}`} aria-hidden="true" />

@@ -34,11 +34,11 @@ export function NewTabPage({ groups, onSelect, suggested = [], onOpenUrl, onDism
             )
           })}
         </nav>
-        {suggested.length > 0 && <section className="mx-auto mt-8 flex w-full max-w-3xl flex-col gap-4" aria-label="Suggested websites">
+        {suggested.length > 0 && <section className="mx-auto mt-8 flex w-full max-w-3xl flex-col gap-stack" aria-label="Suggested websites">
           <h3 className="m-0 ps-2 text-chat-sm font-normal text-[var(--text-primary)]">Suggested</h3>
-          <div className="grid grid-cols-1 gap-3 @md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-stack @md:grid-cols-2">
             {suggested.map(url => <div key={url} className="noa-suggested-site relative min-w-0 rounded-xl">
-              <button type="button" title={url} onClick={() => onOpenUrl?.(url)} className="flex min-h-28 w-full flex-col items-center justify-center gap-4 rounded-xl px-8 py-5 text-chat-sm text-[var(--text-primary)]">
+              <button type="button" title={url} onClick={() => onOpenUrl?.(url)} className="flex min-h-28 w-full flex-col items-center justify-center gap-stack rounded-xl px-8 py-5 text-chat-sm text-[var(--text-primary)]">
                 <Globe size="xl" className="text-[var(--text-secondary)]" />
                 <span className="max-w-full truncate">{new URL(url).host}</span>
               </button>

@@ -284,7 +284,7 @@ window.runChecks=async()=>{
  const replyActions=replyShell.querySelector('.noa-message-actions');
  results.replyActionsStayOnTranscriptRail=!!rail&&!!replyActions&&Math.abs(replyActions.getBoundingClientRect().left-rail.getBoundingClientRect().left-parseFloat(getComputedStyle(replyActions).marginLeft))<1&&Math.abs(replyContent.getBoundingClientRect().left-rail.getBoundingClientRect().left)<1;
  const heading=document.querySelector('[data-response-content] h2');
- results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-28.125)<.1&&Math.abs(parseFloat(getComputedStyle(heading.nextElementSibling).marginTop)-7.5)<.1;
+ results.conversationHeadingSpacing=!!heading&&Math.abs(parseFloat(getComputedStyle(heading).marginTop)-24)<.1&&Math.abs(parseFloat(getComputedStyle(heading.nextElementSibling).marginTop)-8)<.1;
  results.conversationHeadingMetrics=!!heading&&getComputedStyle(heading).fontSize==='17px'&&getComputedStyle(heading).lineHeight==='24px';
  if(!layoutAligned||!widthPresets||!ancillaryAligned||!guttersEven)results.conversationLayoutDiagnostics=layoutDiagnostics;
  await show(null);await show(h(App));await pause(250);

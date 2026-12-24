@@ -23,15 +23,15 @@ const pill = "min-h-8 min-w-8 cursor-pointer rounded-full border border-[var(--b
 function Comparison({ item, mode, select }: { item: Extract<ElementSpec, { type: "Diff" }>; mode: number; select: (value: number) => void }) {
   const parts = useMemo(() => diffWordsWithSpace(item.before, item.after, { maxEditLength: 512 }), [item])
   const versions = ["Diff", "Original", "Revised"]
-  return <div className="space-y-2">
-    <div role="group" aria-label="Document view" className="flex flex-wrap gap-0.5 text-chat-sm font-medium">
+  return <div className="space-y-related">
+    <div role="group" aria-label="Document view" className="flex flex-wrap gap-bind text-chat-sm font-medium">
       {versions.map((name, index) => <button key={name} type="button" aria-pressed={mode === index} onClick={() => select(index)}
         className="cursor-pointer rounded-full px-3 py-1 hover:bg-[var(--fill-hover)] aria-pressed:bg-[var(--fill-active)]">{name}</button>)}
     </div>
     <div className="whitespace-pre-wrap">{mode === 1 ? item.before : mode === 2 ? item.after :
       parts ? parts.map((part, i) => part.added ? <ins key={i} className="rounded-sm bg-green-600/15 no-underline [del+&]:ms-1">{part.value}</ins> : part.removed ? <del key={i}>{part.value}</del> : part.value)
         : <><del>{item.before}</del><br /><ins className="rounded-sm bg-green-600/15 no-underline">{item.after}</ins></>}</div>
-    {mode === 0 && item.before !== item.after && <div className="flex items-center gap-3 text-caption text-[var(--text-secondary)]"><del>Removed</del><span className="flex items-center gap-1"><span className="size-3 rounded-sm bg-green-600/20" />Added</span></div>}
+    {mode === 0 && item.before !== item.after && <div className="flex items-center gap-stack text-caption text-[var(--text-secondary)]"><del>Removed</del><span className="flex items-center gap-bind"><span className="size-3 rounded-sm bg-green-600/20" />Added</span></div>}
   </div>
 }
 
@@ -65,9 +65,9 @@ function Trend({ item, index, select }: { item: Extract<ElementSpec, { type: "Tr
   const tickLabels = new Set(rounded).size === ticks.length ? rounded : ticks.map(String)
   const delta = difference(values[index]!, values[0]!)
   const first = Math.max(0, Math.min(index - 3, values.length - 8))
-  return <div role="group" aria-label={label} className="space-y-3">
+  return <div role="group" aria-label={label} className="space-y-stack">
     <div className="font-semibold">{label}</div>
-    <div className="grid grid-cols-[auto_1fr] gap-x-3 pt-2 pe-2 text-caption">
+    <div className="grid grid-cols-[auto_1fr] gap-x-related pt-2 pe-2 text-caption">
       <div className="relative grid max-w-16 text-end text-[var(--text-secondary)]">
         {tickLabels.map((tick, i) => <span key={i} className="relative col-start-1 row-start-1 h-fit -translate-y-1/2" style={{ top: `${tickY(i)}%` }}>{tick}</span>)}
       </div>
@@ -85,13 +85,13 @@ function Trend({ item, index, select }: { item: Extract<ElementSpec, { type: "Tr
         style={{ left: `${point(i).x}%`, top: `${point(i).y}%` }}
         className="group absolute grid size-6 -translate-1/2 cursor-pointer place-items-center"><span className="size-2 rounded-full border border-[var(--bg-primary)] bg-current group-hover:ring-1 group-aria-pressed:ring-1 group-aria-pressed:ring-offset-2 group-aria-pressed:ring-offset-[var(--bg-primary)]" /></button>)}
       </div>
-      <div className="col-start-2 mt-3 flex justify-between gap-3 text-[var(--text-secondary)]"><span>{labels[0]}</span><span>{labels.at(-1)}</span></div>
+      <div className="col-start-2 mt-3 flex justify-between gap-stack text-[var(--text-secondary)]"><span>{labels[0]}</span><span>{labels.at(-1)}</span></div>
     </div>
-    <div className="flex flex-wrap items-start justify-between gap-2">
+    <div className="flex flex-wrap items-start justify-between gap-related">
       <div><div className="text-caption text-[var(--text-secondary)]">Selected</div><output className="text-heading font-semibold">{labels[index]} · {values[index]} {unit}</output></div>
       <div className="text-end"><div className="text-caption text-[var(--text-secondary)]">Versus {labels[0]}</div><span className="font-medium">{Number(delta) > 0 ? "+" : ""}{delta} {unit}</span></div>
     </div>
-    <div className="flex flex-wrap gap-0.5" role="group" aria-label="Select data point">
+    <div className="flex flex-wrap gap-bind" role="group" aria-label="Select data point">
       {values.slice(first, first + 8).map((_, offset) => {
         const i = first + offset
         return <button key={i} type="button" className={`${pill} flex-1`} aria-pressed={i === index} aria-label={`Point ${i + 1}: ${labels[i]}`} onClick={() => select(i)}>{i + 1}</button>
@@ -120,24 +120,24 @@ export function useVisual(callId: string, code: string, done: boolean) {
         setSnapshot({ session, edits: next })
       }
       switch (item.type) {
-        case "Row": return <div key={key} className="flex flex-wrap items-center gap-2">{nested("row")}</div>
-        case "Column": return <div key={key} className="flex flex-col gap-2">{nested("column")}</div>
-        case "Card": return <section key={key} className={`${layout === "row" ? "min-w-[min(100%,8rem)]" : "min-w-0"} flex-1 space-y-3 self-stretch rounded-xl border border-[var(--border-default)] p-3`}>
+        case "Row": return <div key={key} className="flex flex-wrap items-center gap-related">{nested("row")}</div>
+        case "Column": return <div key={key} className="flex flex-col gap-related">{nested("column")}</div>
+        case "Card": return <section key={key} className={`${layout === "row" ? "min-w-[min(100%,8rem)]" : "min-w-0"} flex-1 space-y-related self-stretch rounded-xl border border-[var(--border-default)] p-inset-compact`}>
           {item.title && <h4 className="text-body font-semibold">{item.title}</h4>}{nested("column")}</section>
         case "Grid": {
           const labelCol = item.children.length > 0 && item.children.every((child, i) => i % item.columns !== 0 || child.type === "Text")
           const gridTemplateColumns = labelCol ? `minmax(0, auto) repeat(${item.columns - 1}, minmax(0, 1fr))` : `repeat(${item.columns}, minmax(0, 1fr))`
-          return <div key={key} className="grid gap-x-4 gap-y-2 text-body" style={{ gridTemplateColumns }}>{nested("grid")}</div>
+          return <div key={key} className="grid gap-x-stack gap-y-related text-body" style={{ gridTemplateColumns }}>{nested("grid")}</div>
         }
-        case "Node": return <div key={key} className={`w-fit rounded-lg border px-3 py-1.5 ${TONE[item.tone ?? "neutral"]}`}>
+        case "Node": return <div key={key} className={`w-fit rounded-lg border px-3 py-2 ${TONE[item.tone ?? "neutral"]}`}>
           <div className="text-body font-medium">{item.label}</div>{item.sub && <div className="text-caption text-[var(--text-secondary)]">{item.sub}</div>}</div>
         case "Arrow": return layout !== "column"
           ? <div key={key} className="flex min-w-12 flex-col items-center text-caption text-[var(--text-secondary)]">{item.label && <span>{item.label}</span>}<span aria-hidden="true" className="text-heading leading-none">⟶</span></div>
-          : <div key={key} className="flex items-center gap-2 ps-4 text-caption text-[var(--text-secondary)]"><span aria-hidden="true" className="text-heading leading-none">↓</span>{item.label && <span>{item.label}</span>}</div>
+          : <div key={key} className="flex items-center gap-related ps-4 text-caption text-[var(--text-secondary)]"><span aria-hidden="true" className="text-heading leading-none">↓</span>{item.label && <span>{item.label}</span>}</div>
         case "Sequence": {
           const column = (actor: string) => item.actors.indexOf(actor)
           const messages = item.children.flatMap(child => child.type === "Message" ? [child] : [])
-          return <div key={key} className="grid min-w-0 flex-1 gap-y-1 text-body" style={{ gridTemplateColumns: `repeat(${item.actors.length * 2}, minmax(0, 1fr))` }}>
+          return <div key={key} className="grid min-w-0 flex-1 gap-y-bind text-body" style={{ gridTemplateColumns: `repeat(${item.actors.length * 2}, minmax(0, 1fr))` }}>
             {item.actors.map((actor, index) => <div key={`a${index}`} className="mx-1 truncate rounded-lg border border-[var(--border-default)] bg-[var(--fill-hover)] px-2 py-1 text-center font-medium" style={{ gridColumn: `${index * 2 + 1} / span 2`, gridRow: 1 }}>{actor}</div>)}
             {item.actors.map((_, index) => <div key={`l${index}`} aria-hidden="true" className="mx-auto w-px bg-[var(--border-default)]" style={{ gridColumn: `${index * 2 + 1} / span 2`, gridRow: `2 / ${messages.length + 2}` }} />)}
             {messages.map((message, index) => {
@@ -149,11 +149,11 @@ export function useVisual(callId: string, code: string, done: boolean) {
         }
         case "Commits": {
           const commits = item.children.flatMap(child => child.type === "Commit" ? [child] : [])
-          return <div key={key} className="grid min-w-0 flex-1 gap-y-1.5 text-body" style={{ gridTemplateColumns: `repeat(${item.actors.length}, minmax(0, 1fr))` }}>
+          return <div key={key} className="grid min-w-0 flex-1 gap-y-related text-body" style={{ gridTemplateColumns: `repeat(${item.actors.length}, minmax(0, 1fr))` }}>
             {item.actors.map((branch, index) => <div key={`b${index}`} className="truncate px-1 text-center text-caption font-medium text-[var(--text-secondary)]" style={{ gridColumn: index + 1, gridRow: 1 }}>{branch}</div>)}
             {item.actors.map((_, index) => <div key={`l${index}`} aria-hidden="true" className="mx-auto w-0.5 rounded bg-[var(--border-default)]" style={{ gridColumn: index + 1, gridRow: `2 / ${commits.length + 2}` }} />)}
             {commits.map((commit, index) => <div key={`c${index}`} className="z-[1] mx-auto max-w-full rounded-full bg-[var(--bg-primary)]" style={{ gridColumn: item.actors.indexOf(commit.branch) + 1, gridRow: index + 2 }}>
-              <div className={`rounded-full border px-2.5 py-0.5 text-center ${TONE[commit.tone ?? "neutral"]}`}>
+              <div className={`rounded-full border px-2 py-1 text-center ${TONE[commit.tone ?? "neutral"]}`}>
                 <span className="font-medium">{commit.label}</span>{commit.sub && <span className="ms-1 text-caption text-[var(--text-secondary)]">{commit.sub}</span>}
               </div>
             </div>)}</div>
@@ -161,14 +161,14 @@ export function useVisual(callId: string, code: string, done: boolean) {
         case "Commit":
         case "Message": return null
         case "Bar": return <div key={key} className={`${layout === "row" ? "min-w-[min(100%,8rem)]" : "min-w-0"} flex-1 text-body`}>
-          <div className="flex justify-between gap-2"><span>{item.label}</span><span className="tabular-nums text-[var(--text-secondary)]">{item.value}{item.max === 100 ? "%" : ` / ${item.max}`}</span></div>
+          <div className="flex justify-between gap-related"><span>{item.label}</span><span className="tabular-nums text-[var(--text-secondary)]">{item.value}{item.max === 100 ? "%" : ` / ${item.max}`}</span></div>
           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--border-default)]"><div className={`h-full rounded-full ${BAR[item.tone ?? "accent"]}`} style={{ width: `${(item.value / item.max) * 100}%` }} /></div></div>
         case "Text": return <div key={key} className={item.tone === "strong" ? "font-semibold" : item.tone === "muted" ? "text-[var(--text-secondary)]" : undefined}>{item.value}</div>
         case "Slider": {
           const value = Math.max(item.min, Math.min(item.max, edits[key] ?? item.value))
           sliders.set(item.id, value)
-          return <div key={key}><div className="flex flex-wrap items-center justify-between gap-2 font-semibold"><span>{item.label}</span>
-            <div className="flex items-center gap-2">
+          return <div key={key}><div className="flex flex-wrap items-center justify-between gap-related font-semibold"><span>{item.label}</span>
+            <div className="flex items-center gap-related">
               <button type="button" className={`${pill} px-3`} aria-label={`Decrease ${item.label}`} disabled={value === item.min} onClick={() => select(value - 1)}>−</button>
               <output className="min-w-9 text-center text-heading-sm">{value}</output>
               <button type="button" className={`${pill} px-3`} aria-label={`Increase ${item.label}`} disabled={value === item.max} onClick={() => select(value + 1)}>+</button>
@@ -179,13 +179,13 @@ export function useVisual(callId: string, code: string, done: boolean) {
         case "Metric": {
           const { digits, places } = decimal(item.factor)
           const value = displayDecimal(digits * BigInt(item.from ? sliders.get(item.from)! : 1), places)
-          return <div key={key} className="flex flex-wrap items-baseline justify-between gap-2 border-t border-[var(--border-default)] pt-2 font-semibold"><span>{item.label}</span><output className="text-heading">{value} {item.unit}</output></div>
+          return <div key={key} className="flex flex-wrap items-baseline justify-between gap-related border-t border-[var(--border-default)] pt-2 font-semibold"><span>{item.label}</span><output className="text-heading">{value} {item.unit}</output></div>
         }
         case "Diff": return <Comparison key={key} item={item} mode={edits[key] ?? 0} select={select} />
         case "Trend": return <Trend key={key} item={item} index={Math.min(edits[key] ?? Infinity, item.values.length - 1)} select={select} />
       }
   }
-  return <div className="space-y-4 [overflow-wrap:anywhere] tabular-nums">
+  return <div className="space-y-stack [overflow-wrap:anywhere] tabular-nums">
     {program.items.map((item, i) => render(item, String(i), "column"))}
     {program.invalid && <div role="status" className="text-body text-[var(--text-secondary)]">Some content could not be displayed.</div>}
   </div>

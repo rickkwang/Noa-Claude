@@ -163,7 +163,7 @@ export function Lightbox({ items, index, onIndex, onClose }: {
       aria-label={item?.name ?? "Image preview"}
     >
       {/* Same metrics as the main titlebar: 44px tall, clear of the traffic lights, 24px buttons 15px from the right edge. */}
-      <div className="flex h-11 shrink-0 items-center gap-0.5 pl-[max(0.75rem,var(--noa-titlebar-inset))] pr-[15px] [&>*]:translate-y-[var(--noa-titlebar-lift,0px)]">
+      <div className="flex h-11 shrink-0 items-center gap-bind pl-[max(0.75rem,var(--noa-titlebar-inset))] pr-[15px] [&>*]:translate-y-[var(--noa-titlebar-lift,0px)]">
         <span className="min-w-0 flex-1 truncate text-caption text-white/70">{item?.name ?? item?.alt ?? "Image"}</span>
         {items.length > 1 && <span className="px-2 font-mono text-caption tabular-nums text-white/50">{index + 1} / {items.length}</span>}
         {item && /^(?:data:image\/|blob:|\/api\/)/i.test(item.src) && <LightboxButton label="Save copy" onClick={() => { const link = document.createElement("a"); link.href = item.src; link.download = item.name ?? "image"; link.click() }}><Download size="sm" /></LightboxButton>}

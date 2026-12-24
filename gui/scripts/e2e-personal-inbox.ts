@@ -98,9 +98,9 @@ app.whenReady().then(async () => {
     const avatar = "document.querySelector('.noa-briefing-frame > [data-agent-avatar]')"
     await wait(avatar + "?.querySelector('button img')?.naturalWidth > 0", "fixture avatar is visible")
     const avatarGap = () => run("document.querySelector('.noa-briefing-panel').getBoundingClientRect().top - " + avatar + ".querySelector('button').getBoundingClientRect().bottom")
-    assert.ok(await avatarGap() >= 18, "the visible avatar and name pill do not crowd the feed")
+    assert.ok(await avatarGap() >= 20, "the visible avatar and name pill do not crowd the feed")
     await run(avatar + ".classList.add('invisible')")
-    assert.equal(await run("getComputedStyle(document.querySelector('.noa-briefing-scroll')).paddingTop"), "18px", "no unused avatar space")
+    assert.equal(await run("getComputedStyle(document.querySelector('.noa-briefing-scroll')).paddingTop"), "20px", "no unused avatar space")
     await run(avatar + ".classList.remove('invisible')")
     const cardStyle = await run("(() => { const s = getComputedStyle(" + result + "); return [s.borderRadius, s.borderTopColor, s.backgroundColor] })()")
     assert.deepEqual(cardStyle, ["12px", "rgba(0, 0, 0, 0.12)", "rgba(0, 0, 0, 0)"], "notice cards have a clearer outline without a resting fill")

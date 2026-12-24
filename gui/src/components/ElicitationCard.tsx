@@ -46,7 +46,7 @@ export function ElicitationCard({
   return (
     <form
       aria-label={`Input requested by ${request.mcp_server_name}`}
-      className="noa-approval-card flex max-h-[50vh] shrink-0 flex-col gap-3 overflow-y-auto rounded-3xl border border-[var(--border-default)] p-4"
+      className="noa-approval-card flex max-h-[50vh] shrink-0 flex-col gap-stack overflow-y-auto rounded-3xl border border-[var(--border-default)] p-inset-card"
       onChange={(event) => {
         const data = new FormData(event.currentTarget)
         onDraftChange?.(Object.fromEntries(fields.map(([name]) => [name, data.getAll(name).map(String)])))
@@ -91,7 +91,7 @@ export function ElicitationCard({
         )
       ) : supported ? (
         fields.map(([name, field]) => (
-          <label key={name} className="flex flex-col gap-1 text-body">
+          <label key={name} className="flex flex-col gap-bind text-body">
             <span>
               {field.title ?? name}
               {required.includes(name) ? " *" : ""}
@@ -164,7 +164,7 @@ export function ElicitationCard({
           This server requested an unsupported form. Cancel this request to continue.
         </p>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex justify-end gap-related">
         <button type="button" className={button} onClick={() => onAnswer(request.requestId, "cancel")}>
           Cancel
         </button>

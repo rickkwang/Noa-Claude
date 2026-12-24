@@ -2122,7 +2122,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           className="noa-titlebar-actions absolute right-[15px] top-[calc(8px+var(--noa-titlebar-lift,0px))] z-40"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-bind">
             {appMode === "personal" && (
               <button
                 type="button"
@@ -2198,7 +2198,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {splitActive ? (
             <div
-              className="noa-titlebar-row pointer-events-none relative flex h-11 shrink-0 items-center gap-1 pr-2"
+              className="noa-titlebar-row pointer-events-none relative flex h-11 shrink-0 items-center gap-bind pr-2"
               style={{ paddingLeft: sidebarOpen ? 12 : TITLEBAR_CAPTION_START }}
             >
               <div className="flex min-w-0 flex-1 items-center">
@@ -2228,7 +2228,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 </div>
               </div>
               <div
-                className="noa-pane-actions pointer-events-auto flex shrink-0 items-center gap-1"
+                className="noa-pane-actions pointer-events-auto flex shrink-0 items-center gap-bind"
                 style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
               >
                 <button
@@ -2359,7 +2359,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             {/* With a conversation the composer floats over the list:
                 messages scroll beneath it and a gradient fades them out above the card. */}
             <div ref={footerRef} data-covered={statsOpen || undefined} inert={statsOpen} className={!isNewTask ? "noa-conversation-footer" : appMode === "coding" ? "noa-conversation-footer-flow noa-new-task-column noa-conversation-column shrink-0 pb-2" : "noa-conversation-footer-flow shrink-0 pb-2 pt-2"}>
-              <div className="noa-conversation-column noa-composer-column flex flex-col gap-2" style={{ "--noa-reading-measure": `${readingWidth}px` } as React.CSSProperties}>
+              <div className="noa-conversation-column noa-composer-column flex flex-col gap-related" style={{ "--noa-reading-measure": `${readingWidth}px` } as React.CSSProperties}>
                 {codingModeSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect or switch views to retry.</p>}
                 {state.external && (
                   <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">
@@ -2376,7 +2376,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   />
                 )}
                 {(state.permissions.length > 0 || state.elicitations.length > 0) && (
-                  <div className="flex min-h-0 max-h-[50vh] flex-col gap-2 overflow-y-auto p-px">
+                  <div className="flex min-h-0 max-h-[50vh] flex-col gap-related overflow-y-auto p-px">
                     {state.permissions.map((permission) => (
                       <PermissionCard key={permission.requestId} permission={permission} onAnswer={answerPermission} draft={questionDrafts.current.get(requestDraftPrefix + permission.requestId)} onDraftChange={draft => questionDrafts.current.set(requestDraftPrefix + permission.requestId, draft)} />
                     ))}
@@ -2409,14 +2409,14 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   </p>
                 )}
                 {nextSteps.length > 0 && (
-                  <div role="group" aria-label="Suggested questions" aria-hidden={!stepsVisible} inert={!stepsVisible} className={`flex flex-wrap gap-1.5 px-1 ${stepsVisible ? "" : "invisible"}`}>
+                  <div role="group" aria-label="Suggested questions" aria-hidden={!stepsVisible} inert={!stepsVisible} className={`flex flex-wrap gap-related px-1 ${stepsVisible ? "" : "invisible"}`}>
                     {nextSteps.map((step) => (
                       <button key={step.id} type="button" onClick={(event) => {
                         // A keyboard press (detail 0) is deliberate; a pointer click this soon after the row appeared is not.
                         if (event.detail && performance.now() - stepsShownAt.current < STEP_CLICK_GUARD_MS) return
                         markSteps([step], false)
                         sendComposer(step.prompt)
-                      }} className="h-6 rounded-full border border-[var(--border-default)] px-2.5 text-caption text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
+                      }} className="h-6 rounded-full border border-[var(--border-default)] px-2 text-caption text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]">
                         {step.label}
                       </button>
                     ))}
@@ -2580,7 +2580,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   onCloseThread={() => setThreadPaneId(undefined)}
                   headerActions={
                     <div
-                      className="noa-pane-actions ml-1 flex shrink-0 items-center gap-0.5"
+                      className="noa-pane-actions ml-1 flex shrink-0 items-center gap-bind"
                       style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
                     >
                       {panelToggle}
@@ -2718,7 +2718,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           {paneDrag && createPortal(
             <div
               aria-hidden="true"
-              className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-[30px] max-w-60 -translate-x-1/2 -translate-y-1/2 items-center overflow-hidden rounded-lg px-3 font-ui text-body"
+              className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-7 max-w-60 -translate-x-1/2 -translate-y-1/2 items-center overflow-hidden rounded-lg px-3 font-ui text-body"
               style={{ left: paneDrag.left, top: paneDrag.top }}
             >
               <span className="min-w-0 truncate">{paneDrag.label}</span>
@@ -2781,7 +2781,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             </ErrorBoundary>
           ) : (
           <div className="h-full overflow-y-auto pt-11 [scrollbar-gutter:stable_both-edges]">
-            <div className="mx-auto flex max-w-[960px] flex-col gap-5 px-8 pb-12 pt-8">
+            <div className="mx-auto flex max-w-[960px] flex-col gap-group px-8 pb-12 pt-8">
               <ErrorBoundary title="This page couldn't render" resetKey={page}>
                 {page === "library" ? (
                   <LibraryPage

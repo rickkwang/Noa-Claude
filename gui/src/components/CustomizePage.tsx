@@ -13,8 +13,8 @@ import { mcpActionStatus, mcpReconnected, sourceLabels } from "./settings/Config
 type PluginsTab = "plugins" | "skills" | "connectors" | "marketplace"
 type SkillCommand = AgentState["commands"][number]
 
-const outlineButton = "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 text-chat-sm hover:bg-[var(--settings-fill-hover)] disabled:opacity-40"
-const primaryButton = "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--text-primary)] px-2.5 text-chat-sm font-medium text-[var(--surface-page,#FFFFFF)] hover:opacity-90 disabled:opacity-40"
+const outlineButton = "inline-flex h-7 shrink-0 items-center gap-bind rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-chat-sm hover:bg-[var(--settings-fill-hover)] disabled:opacity-40"
+const primaryButton = "inline-flex h-7 shrink-0 items-center gap-bind rounded-lg bg-[var(--text-primary)] px-3 text-chat-sm font-medium text-[var(--surface-page,#FFFFFF)] hover:opacity-90 disabled:opacity-40"
 const iconButton = "inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--sidebar-text-muted)] hover:bg-[var(--settings-fill-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
 const tileClass = "flex size-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] text-[var(--text-secondary)]"
 const PAGE_SIZE = 40
@@ -243,12 +243,12 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
 
   // One card: 40px tile, name over a two-line description and a muted meta line, control at the top right.
   const row = (id: string, name: string, muted: string | undefined, description: string | undefined, control: ReactNode, opts: { onOpen?: () => void; round?: boolean; tile?: ReactNode } = {}) => (
-    <div key={id} data-plugin={id} className={`flex items-start gap-3 p-3.5 ${cardClass}`}>
-      <button type="button" disabled={!opts.onOpen} onClick={opts.onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-left disabled:cursor-default">
+    <div key={id} data-plugin={id} className={`flex items-start gap-related p-inset-card ${cardClass}`}>
+      <button type="button" disabled={!opts.onOpen} onClick={opts.onOpen} className="flex min-w-0 flex-1 items-start gap-related text-left disabled:cursor-default">
         <span className={tileClass}>{opts.tile ?? <CubeIcon />}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]">{name}</span>
-          {description && <span className="mt-0.5 line-clamp-2 text-caption leading-[17px] text-[var(--sidebar-text-muted)]">{description}</span>}
+          {description && <span className="line-clamp-2 text-caption leading-[17px] text-[var(--sidebar-text-muted)]">{description}</span>}
           {muted && <span className="mt-1 block truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{muted}</span>}
         </span>
       </button>
@@ -264,13 +264,13 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
 
   const open = (id: string) => { setDetail(id); setError(undefined) }
   const empty = (title: string, hint?: string) => (
-    <div className="flex flex-col items-center gap-1 py-16 text-center">
+    <div className="flex flex-col items-center gap-bind py-16 text-center">
       <span className="text-body text-[var(--text-primary)]">{title}</span>
       {hint && <span className="text-body text-[var(--sidebar-text-muted)]">{hint}</span>}
     </div>
   )
   const flat = (rows: ReactNode[]) => <div className="mt-2 flex flex-col">{rows}</div>
-  const grid = (rows: ReactNode[]) => <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">{rows}</div>
+  const grid = (rows: ReactNode[]) => <div className="grid grid-cols-1 gap-stack lg:grid-cols-2">{rows}</div>
 
   let body: ReactNode
   if (detail) {
@@ -282,14 +282,14 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     const origin = listing?.source && typeof listing.source === "object" ? (listing.source.url ?? listing.source.repo ?? listing.source.path) : undefined
     body = (
       <>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-related">
           <span className={`${tileClass} !size-12 rounded-xl`}><CubeIcon size="lg" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-heading-sm leading-6">{name}</span>
             {marketplace && <span className="block truncate text-body text-[var(--sidebar-text-muted)]">{marketplace}</span>}
           </span>
           {entry ? (manageable(entry) ? (
-            <span className="flex shrink-0 items-center gap-3">
+            <span className="flex shrink-0 items-center gap-related">
               <Toggle checked={entry.enabled} label={entry.enabled ? "Disable plugin" : "Enable plugin"} onChange={(enabled) => void setPluginEnabled(entry.id, enabled, entry.scope)} />
               <button type="button" className={outlineButton} disabled={busyAny} onClick={() => uninstall(entry.id, name, entry.scope)}>
                 {busy === `uninstall:${entry.id}` ? "Uninstalling…" : "Uninstall"}
@@ -315,7 +315,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     )
   } else if (!catalog && (tab === "plugins" || tab === "marketplace")) {
     body = loadError
-      ? <div className="flex flex-col items-center gap-3 py-16 text-center"><span className="text-body">Failed to load plugins</span><span className="text-body text-[var(--sidebar-text-muted)]">{loadError}</span><button type="button" className={outlineButton} onClick={() => { setLoadError(undefined); void load() }}>Retry</button></div>
+      ? <div className="flex flex-col items-center gap-stack py-16 text-center"><span className="text-body">Failed to load plugins</span><span className="text-body text-[var(--sidebar-text-muted)]">{loadError}</span><button type="button" className={outlineButton} onClick={() => { setLoadError(undefined); void load() }}>Retry</button></div>
       : empty("Loading plugins…")
   } else if (browsing && tab === "plugins") {
     // The CLI's available list leaves out what is installed, so fold those back in.
@@ -348,16 +348,16 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       const menuOpen = rowMenu === command.name
       const sourceLabel = command.source ? (SKILL_SOURCE_LABELS[command.source] ?? sourceLabels[command.source] ?? command.source) : ""
       return (
-        <div key={command.name} data-skill={command.name} className={`group relative flex items-start gap-3 p-3.5 ${cardClass}`}>
-          <button type="button" onClick={() => setSkillName(command.name)} className={`flex min-w-0 flex-1 items-start gap-3 text-left ${off ? "opacity-60" : ""}`}>
+        <div key={command.name} data-skill={command.name} className={`group relative flex items-start gap-related p-inset-card ${cardClass}`}>
+          <button type="button" onClick={() => setSkillName(command.name)} className={`flex min-w-0 flex-1 items-start gap-related text-left ${off ? "opacity-60" : ""}`}>
             <span className={tileClass}><CubeIcon /></span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]">{titleCase(command.name)}</span>
-              <span className="mt-0.5 line-clamp-2 text-caption leading-[17px] text-[var(--sidebar-text-muted)]">{description}</span>
+              <span className="line-clamp-2 text-caption leading-[17px] text-[var(--sidebar-text-muted)]">{description}</span>
               {sourceLabel && <span className="mt-1 block truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{sourceLabel}</span>}
             </span>
           </button>
-          <span className="relative flex shrink-0 items-center gap-1">
+          <span className="relative flex shrink-0 items-center gap-bind">
             <span className={`transition-opacity focus-within:opacity-100 group-hover:opacity-100 ${menuOpen ? "opacity-100" : "opacity-0"}`}>
               <button type="button" aria-label="Skill actions" aria-haspopup="menu" aria-expanded={menuOpen} className={iconButton} onClick={() => setRowMenu(menuOpen ? undefined : command.name)}>
                 <span aria-hidden="true" className="px-0.5 text-body leading-none">•••</span>
@@ -367,13 +367,13 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             {menuOpen && (
               <>
                 <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setRowMenu(undefined)} />
-                <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1 flex min-w-44 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 shadow-[var(--menu-shadow)]">
-                  <button type="button" role="menuitem" className="h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); setSkillName(command.name) }}>Details</button>
+                <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1 flex min-w-44 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-inset-menu shadow-[var(--menu-shadow)]">
+                  <button type="button" role="menuitem" className="h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); setSkillName(command.name) }}>Details</button>
                   {own && (
                     <>
-                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void runSkillAction("reveal", command.name).catch((e: Error) => setError(e.message)) }}>Reveal in Finder</button>
-                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void runSkillAction("read", command.name).then((result) => navigator.clipboard.writeText(result.content ?? "")).then(() => flashNotice("Copied Markdown"), (e: Error) => setError(e.message)) }}>Copy Markdown</button>
-                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2.5 text-left text-body text-[#C24444] hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void uninstallSkill(command.name) }}>Uninstall</button>
+                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void runSkillAction("reveal", command.name).catch((e: Error) => setError(e.message)) }}>Reveal in Finder</button>
+                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void runSkillAction("read", command.name).then((result) => navigator.clipboard.writeText(result.content ?? "")).then(() => flashNotice("Copied Markdown"), (e: Error) => setError(e.message)) }}>Copy Markdown</button>
+                      <button type="button" role="menuitem" className="h-8 rounded-lg px-2 text-left text-body text-[#C24444] hover:bg-[var(--settings-fill-hover)]" onClick={() => { setRowMenu(undefined); void uninstallSkill(command.name) }}>Uninstall</button>
                     </>
                   )}
                 </div>
@@ -390,11 +390,11 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       const action = mcpActionStatus(mcpAction, server.name)
       const status = action?.label ?? statusLabel[server.status] ?? server.status
       return (
-        <div key={server.name} data-connector={server.name} className={`flex items-start gap-3 p-3.5 ${cardClass}`}>
+        <div key={server.name} data-connector={server.name} className={`flex items-start gap-related p-inset-card ${cardClass}`}>
           <span className={tileClass}><Plug size="md" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-chat-sm font-medium leading-[18px] text-[var(--text-primary)]">{server.name}</span>
-            <span role="status" title={action?.failed ? status : undefined} className={`mt-0.5 block truncate text-caption leading-[17px] ${action?.failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{status}</span>
+            <span role="status" title={action?.failed ? status : undefined} className={`block truncate text-caption leading-[17px] ${action?.failed ? "text-[var(--text-danger)]" : "text-[var(--sidebar-text-muted)]"}`}>{status}</span>
           </span>
           {server.status !== "disabled" && server.status !== "pending" && <button type="button" className={outlineButton} disabled={mcpLocked} onClick={() => onChangeMcp(server.name)}>{mcpReconnected(mcpAction, server.name) ? <><Check size="sm" />Reconnected</> : "Reconnect"}</button>}
           <Toggle checked={server.status !== "disabled"} label={server.status === "disabled" ? "Enable connector" : "Disable connector"} onChange={(enabled) => onChangeMcp(server.name, enabled)} />
@@ -405,7 +405,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
     body = marketplaces.length ? flat(marketplaces.map((market) => {
       const local = LOCAL_SOURCES.has(market.source)
       return (
-        <div key={market.name} className="flex items-center gap-3.5 px-2 py-3.5">
+        <div key={market.name} className="flex items-center gap-stack px-2 py-4">
           <span className={`${tileClass} rounded-xl !border-transparent !bg-[var(--settings-fill-hover)]`}><Download size="md" /></span>
           <span className="min-w-0 flex-1 pr-8">
             <span className="block truncate text-body leading-[22px] text-[var(--text-primary)]">{market.name}</span>
@@ -431,23 +431,23 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
 
   const inDetail = detail !== undefined
   const marketView = tab === "marketplace"
-  const menuItem = "h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)]"
+  const menuItem = "h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)]"
   return (
     <>
       <WorkspacePageTitle>Customize</WorkspacePageTitle>
       {(inDetail || marketView) && (
-        <button type="button" className="-mt-2 inline-flex items-center gap-1 self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]" onClick={() => { if (inDetail) setDetail(undefined); else { setTab("plugins"); setBrowsing(true); setFilter("") } }}>
+        <button type="button" className="-mt-2 inline-flex items-center gap-bind self-start text-chat-sm text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]" onClick={() => { if (inDetail) setDetail(undefined); else { setTab("plugins"); setBrowsing(true); setFilter("") } }}>
           <ChevronLeft size="sm" />
           {inDetail ? (marketView ? "Marketplaces" : browsing ? "Discover" : "Plugins") : "Plugins"}
         </button>
       )}
       {!inDetail && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-related">
           {!marketView && (
             <>
-              <div className="flex items-center gap-0.5" role="tablist">
+              <div className="flex items-center gap-bind" role="tablist">
                 {tabs.map(([key, label]) => (
-                  <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setBrowsing(false); setFilter(""); setAdding(false); setError(undefined); setRowMenu(undefined) }} className={`h-7 rounded-lg px-2.5 text-chat-sm font-medium transition-colors ${tab === key ? "bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)] text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)] hover:bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]"}`}>{label}</button>
+                  <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setBrowsing(false); setFilter(""); setAdding(false); setError(undefined); setRowMenu(undefined) }} className={`h-7 rounded-lg px-3 text-chat-sm font-medium transition-colors ${tab === key ? "bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)] text-[var(--text-primary)]" : "text-[var(--sidebar-text-muted)] hover:bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] hover:text-[var(--text-primary)]"}`}>{label}</button>
                 ))}
               </div>
               {tab === "plugins" && (
@@ -468,7 +468,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
                         role="tab"
                         aria-selected={browsing === discover}
                         onClick={() => { setBrowsing(discover); setFilter(""); setLimit(PAGE_SIZE) }}
-                        className={`relative z-[1] inline-flex items-center justify-center rounded-[6px] px-2.5 text-chat-sm transition-colors ${browsing === discover ? "text-[var(--text-primary)]" : "text-[var(--text-primary)]/70 hover:text-[var(--text-primary)]"}`}
+                        className={`relative z-[1] inline-flex items-center justify-center rounded-[6px] px-3 text-chat-sm transition-colors ${browsing === discover ? "text-[var(--text-primary)]" : "text-[var(--text-primary)]/70 hover:text-[var(--text-primary)]"}`}
                       >
                         {label}
                       </button>
@@ -480,7 +480,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
           )}
           {marketView && <span className="text-chat-sm font-medium text-[var(--text-primary)]">Marketplaces</span>}
           <span className="flex-1" />
-          <label className="flex h-7 w-52 items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2.5 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
+          <label className="flex h-7 w-52 items-center gap-related rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_5%,transparent)] px-2 text-[var(--sidebar-text-muted)] focus-within:bg-[color-mix(in_srgb,var(--text-primary)_7%,transparent)]">
             <Search size="sm" className="shrink-0" />
             <input
               value={filter}
@@ -490,7 +490,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
               className="min-w-0 flex-1 bg-transparent text-chat-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--sidebar-text-muted)]"
             />
             {filter && (
-              <button type="button" aria-label="Clear search" onClick={() => { setFilter(""); setLimit(PAGE_SIZE) }} className="rounded p-0.5 text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]">
+              <button type="button" aria-label="Clear search" onClick={() => { setFilter(""); setLimit(PAGE_SIZE) }} className="rounded p-1 text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary)]">
                 <X size="xs" />
               </button>
             )}
@@ -505,7 +505,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             {menuOpen && (
               <>
                 <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuOpen(false)} />
-                <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1.5 flex min-w-48 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 shadow-[var(--menu-shadow)]">
+                <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1 flex min-w-48 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-inset-menu shadow-[var(--menu-shadow)]">
                   <button type="button" role="menuitem" className={menuItem} onClick={() => { setMenuOpen(false); setAdding(true); setTab("marketplace"); setBrowsing(false) }}>Add marketplace</button>
                   <button type="button" role="menuitem" className={menuItem} onClick={() => { setMenuOpen(false); setTab("marketplace"); setBrowsing(false); setFilter("") }}>Manage marketplaces</button>
                   <button type="button" role="menuitem" className={menuItem} onClick={() => { setMenuOpen(false); onOpenMcp() }}>Add MCP server</button>
@@ -517,7 +517,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       )}
       {adding && !inDetail && (
         <form
-          className="flex flex-col gap-3 rounded-2xl border border-[var(--border-default)] px-4 py-3.5"
+          className="flex flex-col gap-stack rounded-2xl border border-[var(--border-default)] p-inset-card"
           onSubmit={async (e) => {
             e.preventDefault()
             if (await run("add", "marketplace-add", source.trim(), sparse, "Failed to add marketplace")) {
@@ -533,7 +533,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             ["Source", source, setSource, "owner/repo or git@github.com:org/repo.git", true],
             ["Sparse paths", sparse, setSparse, "plugins/example (optional)", false],
           ] as const).map(([label, value, set, placeholder, focus]) => (
-            <label key={label} className="flex flex-col gap-1.5 text-body text-[var(--text-secondary)]">
+            <label key={label} className="flex flex-col gap-related text-body text-[var(--text-secondary)]">
               {label}
               <input
                 autoFocus={focus}
@@ -545,7 +545,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
               />
             </label>
           ))}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-related">
             <button type="button" className={outlineButton} disabled={busy === "add"} onClick={() => { setAdding(false); setError(undefined) }}>Cancel</button>
             <button type="submit" className={primaryButton} disabled={!source.trim() || busy === "add"}>{busy === "add" ? "Adding…" : "Add marketplace"}</button>
           </div>
@@ -557,10 +557,10 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
           onClick={(event) => { if (event.target === event.currentTarget) setSkillName(undefined) }}
           onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setSkillName(undefined) } }}
         >
-          <div role="dialog" aria-modal="true" aria-label={titleCase(currentSkill.name)} className="noa-confirm-dialog flex max-h-[85vh] w-full max-w-[560px] flex-col gap-3 rounded-2xl bg-[var(--bg-card)] p-5 font-ui">
+          <div role="dialog" aria-modal="true" aria-label={titleCase(currentSkill.name)} className="noa-confirm-dialog flex max-h-[85vh] w-full max-w-[560px] flex-col gap-stack rounded-2xl bg-[var(--bg-card)] p-inset-dialog font-ui">
             <div className="flex items-center justify-between">
               <span className={`${tileClass} rounded-full`}><CubeIcon /></span>
-              <span className="relative flex items-center gap-1">
+              <span className="relative flex items-center gap-bind">
                 {switchable(currentSkill) && <Toggle checked={!skillOff(currentSkill.name)} label={skillOff(currentSkill.name) ? "Enable skill" : "Disable skill"} onChange={(enabled) => void setSkillMode(currentSkill.name, enabled)} />}
                 {removable.has(currentSkill.name) && (
                   <>
@@ -570,9 +570,9 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
                     {skillMenu && (
                       <>
                         <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setSkillMenu(false)} />
-                        <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1 flex min-w-44 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 shadow-[var(--menu-shadow)]">
-                          <button type="button" role="menuitem" className="h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setSkillMenu(false); void runSkillAction("reveal", currentSkill.name).catch((e: Error) => setError(e.message)) }}>Reveal in Finder</button>
-                          <button type="button" role="menuitem" disabled={skillText === undefined} className="h-8 rounded-lg px-2.5 text-left text-body hover:bg-[var(--settings-fill-hover)] disabled:opacity-40" onClick={() => { setSkillMenu(false); void navigator.clipboard.writeText(skillText ?? "").then(() => flashNotice("Copied Markdown"), (e: Error) => setError(e.message)) }}>Copy Markdown</button>
+                        <div role="menu" className="noa-customize-menu noa-floating-panel absolute right-0 top-full z-20 mt-1 flex min-w-44 flex-col rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-inset-menu shadow-[var(--menu-shadow)]">
+                          <button type="button" role="menuitem" className="h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)]" onClick={() => { setSkillMenu(false); void runSkillAction("reveal", currentSkill.name).catch((e: Error) => setError(e.message)) }}>Reveal in Finder</button>
+                          <button type="button" role="menuitem" disabled={skillText === undefined} className="h-8 rounded-lg px-2 text-left text-body hover:bg-[var(--settings-fill-hover)] disabled:opacity-40" onClick={() => { setSkillMenu(false); void navigator.clipboard.writeText(skillText ?? "").then(() => flashNotice("Copied Markdown"), (e: Error) => setError(e.message)) }}>Copy Markdown</button>
                         </div>
                       </>
                     )}
@@ -581,10 +581,10 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
                 <button type="button" aria-label="Close" className={iconButton} onClick={() => setSkillName(undefined)}><X size="sm" /></button>
               </span>
             </div>
-            <h2 className="m-0 flex items-baseline gap-2 text-heading-sm font-medium leading-6">
+            <h2 className="m-0 flex items-baseline gap-related text-heading-sm font-medium leading-6">
               {titleCase(currentSkill.name)}
               <span className="text-heading font-normal text-[var(--sidebar-text-muted)]">Skill</span>
-              {skillOff(currentSkill.name) && <span className="rounded-md border border-[var(--border-default)] px-1.5 text-caption font-normal text-[var(--sidebar-text-muted)]">Disabled</span>}
+              {skillOff(currentSkill.name) && <span className="rounded-md border border-[var(--border-default)] px-2 text-caption font-normal text-[var(--sidebar-text-muted)]">Disabled</span>}
             </h2>
             <p className="noa-selectable m-0 whitespace-pre-wrap break-words text-body leading-[22px] text-[var(--sidebar-text-muted)]">{currentSkill.rawDescription ?? currentSkill.description}</p>
             {skillText !== undefined && skillBody(skillText) && (
@@ -594,7 +594,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
             )}
             <div className="mt-1 flex items-center justify-between">
               {removable.has(currentSkill.name) ? (
-                <button type="button" className="h-8 rounded-[10px] bg-[color-mix(in_srgb,#C24444_12%,transparent)] px-3.5 text-body text-[#C24444] hover:bg-[color-mix(in_srgb,#C24444_18%,transparent)]" onClick={() => void uninstallSkill(currentSkill.name)}>Uninstall</button>
+                <button type="button" className="h-8 rounded-[10px] bg-[color-mix(in_srgb,#C24444_12%,transparent)] px-4 text-body text-[#C24444] hover:bg-[color-mix(in_srgb,#C24444_18%,transparent)]" onClick={() => void uninstallSkill(currentSkill.name)}>Uninstall</button>
               ) : <span />}
               <button type="button" className={primaryButton} disabled={skillOff(currentSkill.name)} onClick={() => onTrySkill(currentSkill.name)}>Try now</button>
             </div>
@@ -605,7 +605,7 @@ export function CustomizePage({ skills: promptCommands, mcpServers, mcpAction, m
       {error && (
         <p role="alert" className="noa-selectable m-0 whitespace-pre-wrap rounded-xl bg-[color-mix(in_srgb,#C24444_10%,transparent)] px-3 py-2 text-body text-[#C24444]">{error}</p>
       )}
-      {notice && !error && <p role="status" className="m-0 inline-flex items-center gap-1.5 text-chat-sm text-[var(--sidebar-text-muted)]"><Check size="sm" />{notice}</p>}
+      {notice && !error && <p role="status" className="m-0 inline-flex items-center gap-related text-chat-sm text-[var(--sidebar-text-muted)]"><Check size="sm" />{notice}</p>}
       {body}
       {dialog}
     </>

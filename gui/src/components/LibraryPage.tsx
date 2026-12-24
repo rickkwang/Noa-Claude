@@ -119,17 +119,17 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
   const switchType = (value: Filter) => { setType(value); setLimit(PAGE_SIZE); setError("") }
 
   return (
-    <section className="flex min-w-0 flex-col gap-6" aria-labelledby="noa-library-title">
+    <section className="flex min-w-0 flex-col gap-group" aria-labelledby="noa-library-title">
       <WorkspacePageTitle id="noa-library-title">Library</WorkspacePageTitle>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Library type">
+      <div className="flex flex-wrap items-center gap-related">
+        <div className="flex shrink-0 items-center gap-bind" role="group" aria-label="Library type">
           {types.map(value => (
             <button key={value} type="button" className="noa-library-control hover:bg-[var(--fill-hover)] aria-pressed:bg-[var(--fill-active)]" aria-pressed={type === value} onClick={() => switchType(value)}>
               {value === "Chats" && mode === "coding" ? "Tasks" : value}
             </button>
           ))}
         </div>
-        <label className="noa-library-control noa-library-search min-w-0 flex-1 gap-2 border border-[var(--border-default)]">
+        <label className="noa-library-control noa-library-search min-w-0 flex-1 gap-related border border-[var(--border-default)]">
           <SidebarSearch size="sm" />
           <input className="min-w-0 flex-1 bg-transparent outline-none" aria-label="Search library" placeholder="Search library" value={search} onChange={event => { setSearch(event.target.value); setLimit(PAGE_SIZE) }} />
         </label>
@@ -149,10 +149,10 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
           {canFindMoreFiles && <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={scanMore}>{olderFilesLabel}</button>}
         </div>
       ) : (
-        <div className="flex min-w-0 flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-group">
           {[...days].map(([day, entries]) => (
             <section key={day} aria-label={day}>
-              <h2 className="mb-1 mt-0 px-2.5 text-caption font-medium text-[var(--text-tertiary)]">{day}</h2>
+              <h2 className="mb-1 mt-0 px-2 text-caption font-medium text-[var(--text-tertiary)]">{day}</h2>
               <ul className="m-0 list-none p-0">
                 {entries.map(item => (
                   <li key={`${item.kind}:${item.key}`}>
@@ -172,10 +172,10 @@ export function LibraryPage({ mode, projects, sessions, onOpenChat }: {
           ))}
         </div>
       )}
-      {current?.incomplete && !loading && type === "Artifacts" && <p role="status" className="m-0 px-2.5 text-caption text-[var(--text-tertiary)]">Some history couldn’t be read. Continue searching to retry.</p>}
-      {loading && type === "Artifacts" && <p role="status" className="m-0 px-2.5 text-caption text-[var(--text-tertiary)]">Finding artifacts…</p>}
+      {current?.incomplete && !loading && type === "Artifacts" && <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">Some history couldn’t be read. Continue searching to retry.</p>}
+      {loading && type === "Artifacts" && <p role="status" className="m-0 px-2 text-caption text-[var(--text-tertiary)]">Finding artifacts…</p>}
       {(items.length > limit || (days.size > 0 && canFindMoreFiles && !loading)) && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-related">
           {items.length > limit && <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={() => setLimit(n => n + PAGE_SIZE)}>Show more</button>}
           {days.size > 0 && canFindMoreFiles && !loading && <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={scanMore}>{olderFilesLabel}</button>}
         </div>
@@ -208,7 +208,7 @@ function LibraryPreview({ file, onClose, onOpenChat, onError }: {
   }, [file])
   return (
     <dialog ref={dialog} className="noa-library-preview" aria-label={file.title} onCancel={event => { event.preventDefault(); onClose() }}>
-      <header className="flex items-center justify-between gap-3 border-b border-[var(--divider-subtle)] p-4">
+      <header className="flex items-center justify-between gap-stack border-b border-[var(--divider-subtle)] p-4">
         <div className="min-w-0">
           <h2 className="m-0 truncate text-body font-medium" title={file.title}>{file.title}</h2>
           <p className="m-0 truncate text-caption text-[var(--text-tertiary)]" title={file.path}>{file.path}</p>
@@ -221,7 +221,7 @@ function LibraryPreview({ file, onClose, onOpenChat, onError }: {
             ? <img src={preview.dataUrl} alt={file.title} className="mx-auto max-h-[51vh] max-w-full object-contain" />
             : <p className="m-0 text-[var(--text-tertiary)]">{hint || (preview ? "Open the original from its folder." : "Loading preview…")}</p>}
       </div>
-      <footer className="flex flex-wrap justify-end gap-2 border-t border-[var(--divider-subtle)] p-3">
+      <footer className="flex flex-wrap justify-end gap-related border-t border-[var(--divider-subtle)] p-3">
         <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={onOpenChat}>Open source chat</button>
         <button type="button" className="noa-library-control hover:bg-[var(--fill-hover)]" onClick={() => openPath(file.source.cwd, file.path, "finder").catch((error: Error) => { onError(error.message); onClose() })}>{revealLabel}</button>
       </footer>

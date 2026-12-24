@@ -210,7 +210,7 @@ export function TurnDiffCard({ diff, onOpen, onAction, pending }: {
       {previewFile && previewPatch && <div ref={preview} popover="manual" role="dialog" aria-label={`Changes to ${previewFile.path}`} data-turn-diff-preview
         className="noa-turn-diff-preview noa-floating-panel m-0 flex flex-col overflow-hidden rounded-lg p-0 text-[var(--text-primary)]" style={{ position: "fixed", inset: "auto" }}
         onMouseLeave={event => { if (!(event.relatedTarget instanceof Node && trigger.current?.contains(event.relatedTarget)) && !preview.current?.contains(document.activeElement)) hidePreview() }}>
-        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-2 text-body">
+        <div className="flex min-w-0 shrink-0 items-center gap-related border-b border-[var(--divider-subtle)] px-3 py-2 text-body">
           <span className="min-w-0 flex-1"><MiddlePath path={previewFile.path} /></span><RowStats file={previewFile} />
           <button type="button" aria-label="Close diff preview" onClick={hidePreview}><X size="sm" /></button>
         </div>
@@ -251,7 +251,7 @@ export function DiffActionDialog({ action, result, onClose }: {
   }, [result, onClose])
   const reverted = action === "undo"
   if (result.ok) return (
-    <div role="status" className="noa-turn-diff-notice noa-floating-panel fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-3 text-body text-[var(--text-primary)]">
+    <div role="status" className="noa-turn-diff-notice noa-floating-panel fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-stack rounded-xl px-4 py-3 text-body text-[var(--text-primary)]">
       {reverted ? "Changes reverted" : "Changes reapplied"}
       <button type="button" aria-label="Dismiss notification" onClick={onClose}><X size="sm" /></button>
     </div>
@@ -276,7 +276,7 @@ export function DiffActionDialog({ action, result, onClose }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="noa-confirm-dialog w-full max-w-md rounded-2xl bg-[var(--bg-card)] p-5 font-ui text-[var(--text-primary)]"
+        className="noa-confirm-dialog w-full max-w-md rounded-2xl bg-[var(--bg-card)] p-inset-dialog font-ui text-[var(--text-primary)]"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 className="m-0 text-balance text-[length:var(--font-text-md-size)] font-medium tabular-nums">{title}</h2>
@@ -287,7 +287,7 @@ export function DiffActionDialog({ action, result, onClose }: {
           <p className="mt-2 text-caption text-[var(--sidebar-text-muted)]">This action only works when running in a Git repository.</p>
         )}
         {groups.length > 0 && (
-          <div className="mt-3 flex max-h-[40vh] flex-col gap-3 overflow-y-auto">
+          <div className="mt-3 flex max-h-[40vh] flex-col gap-stack overflow-y-auto">
             {groups.map((group) => (
               <div key={group.label}>
                 <p className={`m-0 text-caption font-medium tabular-nums ${group.color}`}>{group.label}</p>

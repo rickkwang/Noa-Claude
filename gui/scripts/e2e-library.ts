@@ -85,9 +85,9 @@ const script=String.raw`(async()=>{
  const projectsHeading=projectsToggle.closest("[data-sidebar-section-heading]");
  const recentsHeading=document.querySelector('[aria-label="Recents"] [data-sidebar-section-heading]');
  const gap=(above,below)=>below.getBoundingClientRect().top-above.getBoundingClientRect().bottom;
- must(Math.abs(gap(peers[1],projectsHeading)-10)<.2,"navigation and projects need a separate group gap");
+ must(Math.abs(gap(peers[1],projectsHeading)-16)<.2,"navigation and projects need a separate group gap");
  projectsToggle.click();
- await wait(()=>Math.abs(gap(projectsHeading,recentsHeading)-12)<.2,"collapsed projects and recents need 12px separation");
+ await wait(()=>Math.abs(gap(projectsHeading,recentsHeading)-16)<.2,"collapsed projects and recents need the same group gap");
  projectsToggle.click();
  const heading=t=>[...document.querySelectorAll('[data-customize-page] h1')].find(el=>el.textContent.trim()===t);
  const headingStyle=el=>{const s=getComputedStyle(el);return [s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight]};

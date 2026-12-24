@@ -95,7 +95,7 @@ const Heatmap = memo(function Heatmap({ days, summary }: { days: StatsSummary["d
     setTip(current => current && current.text === text && current.x === x && current.y === rect.top ? current : { text, x, y: rect.top })
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-related">
       <div className="w-full" aria-label={summary} role="img" onPointerMove={hover} onPointerLeave={() => setTip(null)}>
         <div className="grid grid-flow-col" style={{ gridTemplateRows: "repeat(7, auto)", gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))`, gap: GAP }}>
           {cells.map(cell => (
@@ -113,7 +113,7 @@ const Heatmap = memo(function Heatmap({ days, summary }: { days: StatsSummary["d
         <span className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-[var(--text-primary)] px-2 py-1 text-micro text-[var(--bg-primary)]" style={{ left: tip.x, top: tip.y - 6 }}>{tip.text}</span>,
         document.body,
       )}
-      <div className="flex items-center justify-end gap-1 text-micro leading-none text-[var(--text-tertiary)]" aria-hidden="true">
+      <div className="flex items-center justify-end gap-bind text-micro leading-none text-[var(--text-tertiary)]" aria-hidden="true">
         Less
         <span className="flex gap-0.5">
           {LEVELS.map((_, level) => <span key={level} className="size-2 rounded-[2px]" style={{ background: cellBackground(level) }} />)}
@@ -156,7 +156,7 @@ function funFacts(stats: StatsSummary): string[] {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="noa-stats-tile flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5">
+    <div className="noa-stats-tile flex min-w-0 flex-col gap-0 rounded-lg px-2 py-2">
       <span className="truncate text-micro leading-normal text-[var(--text-tertiary)]">{label}</span>
       <span className="truncate text-body font-medium leading-tight text-[var(--text-primary)]" title={value}>{value}</span>
     </div>
@@ -185,9 +185,9 @@ function DailyTokenChart({ stats }: { stats: StatsSummary }) {
   const top = axis.at(-1) ?? 1
   if (!days.length) return null
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-stack">
       <span className="text-caption text-[var(--text-primary)]">Tokens per day</span>
-      <div className="flex gap-2">
+      <div className="flex gap-related">
         <div className="flex flex-col-reverse items-end justify-between text-micro leading-none text-[var(--text-tertiary)]" aria-hidden="true">
           {axis.map(tick => <span key={tick}>{compact(tick)}</span>)}
         </div>
@@ -219,17 +219,17 @@ function ModelsView({ stats, rangeLabel }: { stats: StatsSummary; rangeLabel: st
   const { total, models } = shownModels(stats)
   const rows = all ? models : models.slice(0, MODEL_ROWS)
   return (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-group">
+      <div className="flex flex-col gap-stack">
         <span className="truncate text-micro text-[var(--text-tertiary)]">Share of tokens · {rangeLabel}</span>
         {rows.map((model, i) => (
-          <div key={model.name} className="flex flex-col gap-1 text-caption">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-1.5 text-[var(--text-secondary)]">
+          <div key={model.name} className="flex flex-col gap-bind text-caption">
+            <div className="flex items-baseline justify-between gap-stack">
+              <span className="flex min-w-0 items-center gap-related text-[var(--text-secondary)]">
                 <span className="size-2 shrink-0 rounded-[2px]" style={{ background: modelColor(i) }} aria-hidden="true" />
                 <span className="truncate">{model.name}</span>
               </span>
-              <span className="flex shrink-0 items-baseline gap-1.5 text-[var(--text-tertiary)]">
+              <span className="flex shrink-0 items-baseline gap-related text-[var(--text-tertiary)]">
                 {compact(model.tokens)} tokens <span className="text-[var(--text-primary)]">{percent(total ? model.tokens / total : 0)}</span>
               </span>
             </div>
@@ -329,32 +329,32 @@ export function StatsPanel({ open: controlledOpen, onOpenChange }: { open?: bool
 
   return (
     <section className="relative flex w-full max-w-[560px] flex-col items-center text-left" aria-label="Usage stats">
-      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-1.5 rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
+      <button type="button" onClick={toggle} aria-expanded={open} className="noa-stats-toggle flex items-center gap-related rounded-lg px-3 py-1 text-caption text-[var(--text-tertiary)]">
         <span className={stats ? "" : "opacity-0"}>
           <span className="text-[var(--text-secondary)]">{stats?.allTimeMessages ?? "0"}</span> messages
-          <span className="mx-1.5 opacity-60">·</span>
+          <span className="mx-2 opacity-60">·</span>
           <span className="text-[var(--text-secondary)]">{stats?.currentStreak ?? 0}-day</span> streak
         </span>
         <ChevronDown size="xs" className="noa-stats-chevron" />
       </button>
       <div className={`noa-stats-collapse w-full ${onOpenChange ? "absolute inset-x-0 top-full" : ""}`} data-open={open} inert={!open}>
         <div className="min-h-0 overflow-hidden">
-          <div className={`noa-stats-card mt-2 flex flex-col gap-3 rounded-[var(--radius-panel)] p-2.5 transition-opacity ${loading ? "opacity-70" : ""}`} aria-busy={loading}>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Stats view" onKeyDown={radioKeys(VIEWS, view, setView)}>
+          <div className={`noa-stats-card mt-2 flex flex-col gap-related rounded-[var(--radius-panel)] p-inset-compact transition-opacity ${loading ? "opacity-70" : ""}`} aria-busy={loading}>
+            <div className="flex items-center justify-between gap-stack">
+              <div className="flex items-center gap-bind" role="radiogroup" aria-label="Stats view" onKeyDown={radioKeys(VIEWS, view, setView)}>
                 {VIEWS.map(item => (
-                  <button key={item.id} type="button" role="radio" aria-checked={view === item.id} tabIndex={view === item.id ? 0 : -1} onClick={() => setView(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-caption">{item.label}</button>
+                  <button key={item.id} type="button" role="radio" aria-checked={view === item.id} tabIndex={view === item.id ? 0 : -1} onClick={() => setView(item.id)} className="noa-stats-range-option rounded-md px-2 py-1 text-caption">{item.label}</button>
                 ))}
               </div>
-              <div className="flex items-center gap-0.5" role="radiogroup" aria-label="Stats range" onKeyDown={radioKeys(RANGES, range, pick)}>
+              <div className="flex items-center gap-bind" role="radiogroup" aria-label="Stats range" onKeyDown={radioKeys(RANGES, range, pick)}>
                 {RANGES.map(item => (
-                  <button key={item.id} type="button" role="radio" aria-checked={range === item.id} tabIndex={range === item.id ? 0 : -1} onClick={() => pick(item.id)} className="noa-stats-range-option rounded-md px-2 py-0.5 text-caption">{item.label}</button>
+                  <button key={item.id} type="button" role="radio" aria-checked={range === item.id} tabIndex={range === item.id ? 0 : -1} onClick={() => pick(item.id)} className="noa-stats-range-option rounded-md px-2 py-1 text-caption">{item.label}</button>
                 ))}
               </div>
             </div>
             {stats && view === "models" ? <ModelsView stats={stats} rangeLabel={rangeLabel} /> : (
               <>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-related sm:grid-cols-4">
                   <Metric label="Sessions" value={stats?.totalSessions ?? "–"} />
                   <Metric label="Messages" value={stats?.totalMessages ?? "–"} />
                   <Metric label="Total tokens" value={stats?.totalTokens ?? "–"} />

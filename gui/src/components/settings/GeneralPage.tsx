@@ -98,7 +98,7 @@ export function GeneralPage({
         </Row>
         {sound.enabled && (
           <Row label="Sound preset">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-related">
               <button type="button" className={actionButton} onClick={() => previewStreamSound()}>Preview</button>
               <Segmented
                 value={sound.preset}
@@ -128,7 +128,7 @@ export function GeneralPage({
           />
         </Row>
         <Row label="Terminal font" description="Blank uses the code font.">
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-related">
             <TextField
               value={settings.terminal.fontFamily}
               placeholder="Code font"
@@ -205,7 +205,7 @@ export function GeneralPage({
           label="Notification sound"
           description={notificationsDisabled ? "Desktop notifications are off." : undefined}
         >
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-related">
             {previewNotificationSound && (
               <button
                 type="button"

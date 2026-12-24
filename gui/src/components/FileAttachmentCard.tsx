@@ -30,7 +30,7 @@ export function FileAttachmentCard({ path, onRemove }: { path: string; onRemove:
         <div className="flex h-[90px] shrink-0 items-center justify-center overflow-hidden text-[var(--text-tertiary)]">
           {info?.thumbnail ? <img src={info.thumbnail} alt="" className="size-full object-cover object-left-top" /> : <Icon size="xl" />}
         </div>
-        <div className="flex h-8 min-w-0 shrink-0 items-center gap-1 bg-[var(--bg-card)] px-2 text-caption leading-4 text-[var(--text-primary)]">
+        <div className="flex h-8 min-w-0 shrink-0 items-center gap-bind bg-[var(--bg-card)] px-2 text-caption leading-4 text-[var(--text-primary)]">
           <Icon size="sm" className={`shrink-0 ${pdf ? "text-[#E5483F]" : "text-[var(--text-secondary)]"}`} />
           <span className="truncate">{name}</span>
         </div>

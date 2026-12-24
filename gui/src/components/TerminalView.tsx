@@ -49,11 +49,11 @@ export function TerminalView({ cwd, terminal, visible, focusKey }: { cwd: string
   }, [visible, cwd, id, focusKey])
 
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden ps-[21px] pe-5 pt-2 pb-3">
+    <div className="relative min-h-0 flex-1 overflow-hidden ps-5 pe-5 pt-2 pb-3">
       <div ref={bodyRef} className="relative h-full w-full overflow-hidden" onMouseDown={() => terminalSession(cwd, id).focus()} />
       {terminal.status !== "ready" && (
-        <div role="status" className="pointer-events-none absolute start-[21px] end-5 bottom-3 z-10 flex">
-          <div className="pointer-events-auto flex items-center gap-3 text-chat-sm text-[var(--text-secondary,#60605E)]">
+        <div role="status" className="pointer-events-none absolute start-5 end-5 bottom-3 z-10 flex">
+          <div className="pointer-events-auto flex items-center gap-stack text-chat-sm text-[var(--text-secondary,#60605E)]">
             <span>{STATUS[terminal.status] ?? terminal.message ?? "Shell exited"}</span>
             {terminal.status !== "connecting" && terminal.status !== "reconnecting" && (
               <button type="button" className="text-[var(--text-primary,#2D2D2B)] underline-offset-2 hover:underline" onClick={() => (terminal.status === "failed" ? terminalSession(cwd, id).reconnect() : restartTerminal(cwd, id))}>

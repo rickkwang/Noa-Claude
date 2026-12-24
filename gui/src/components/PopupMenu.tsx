@@ -184,7 +184,7 @@ export function PopupMenu({
             aria-expanded={hasSubmenu ? open === index : undefined}
             disabled={entry.disabled}
             data-danger={entry.danger ? "" : undefined}
-            style={entry.onRemove ? { paddingInlineEnd: 30 } : undefined}
+            style={entry.onRemove ? { paddingInlineEnd: 32 } : undefined}
             onClick={() => {
               if (hasSubmenu) setOpen(open === index ? undefined : index)
               else {
@@ -238,7 +238,7 @@ export function PopupMenu({
         onKeyDown={onKey}
       >
         {!nested && searchable && (
-          <div className="mb-1 flex items-center gap-1.5 border-b border-[var(--divider-subtle)] px-2 py-1.5">
+          <div className="mb-1 flex items-center gap-related border-b border-[var(--divider-subtle)] px-2 py-1">
             <Search size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
             <input
               ref={searchInputRef}

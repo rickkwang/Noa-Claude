@@ -48,7 +48,7 @@ const ACCESS_OPTIONS: SelectOption[] = [
 ]
 // Sending is approved per recipient on the card, never for everyone at once.
 const SEND_OPTIONS: SelectOption[] = [["ask", "Ask every time"], ["off", "Off"]]
-const connectorChildRow = "flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1"
+const connectorChildRow = "flex min-h-9 items-center gap-related rounded-lg px-2 py-1"
 
 function accessSummary(read: ConnectorAccess, second: ConnectorAccess | undefined, secondKind: "write" | "draft" | "send" | undefined, configured = true): string {
   if (!configured) return "Not set"
@@ -105,17 +105,17 @@ export function splitShellArgs(input: string): string[] {
 function ConnectorCard({ icon: Icon = Plug, title, note, children }: { icon?: typeof Plug; title: string; note?: string; children: ReactNode }) {
   return (
     <details data-profile-connector-group="" className="group/connector">
-      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2.5 rounded-lg px-2 py-1.5 text-chat-sm text-[var(--text-primary)] hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-related rounded-lg px-2 py-1 text-chat-sm text-[var(--text-primary)] hover:bg-[var(--fill-hover)] [&::-webkit-details-marker]:hidden">
         <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
         <span className="min-w-0 flex-1 truncate">{title}</span>
         <ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)] group-open/connector:rotate-90" />
       </summary>
       {note && (
-        <p className="mt-0.5 flex min-h-9 items-center pe-2 ps-[34px] text-caption leading-4 text-[var(--sidebar-text-muted)]">
+        <p className="m-0 flex min-h-9 items-center pe-2 ps-8 text-caption leading-4 text-[var(--sidebar-text-muted)]">
           {note}
         </p>
       )}
-      <div className="noa-profile-tree-branch mb-2 mt-0.5 flex flex-col gap-0.5 ps-[22px]">
+      <div className="noa-profile-tree-branch mb-2 mt-1 flex flex-col gap-bind ps-6">
         {children}
       </div>
     </details>
@@ -173,16 +173,16 @@ function MacConnectorRow({
           : <ChevronRight size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />}
       </button>
       {expanded && (
-        <div className="noa-profile-tree-branch flex flex-col gap-2.5 pb-2.5 pe-2 ps-[34px] pt-2">
+        <div className="noa-profile-tree-branch flex flex-col gap-related pb-3 pe-2 ps-8 pt-2">
           {children}
           {showControls && (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-related">
                 <span className="text-caption text-[var(--sidebar-text-muted)]">Read</span>
                 <Select compact value={read} options={ACCESS_OPTIONS} disabled={disabled} label={`${title} read access`} onChange={(next) => onRead(next as ConnectorAccess)} />
               </div>
               {second !== undefined && onSecond && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-related">
                   <span className="text-caption text-[var(--sidebar-text-muted)]">{secondLabel}</span>
                   <Select compact value={second} options={secondOptions} disabled={disabled} label={`${title} ${secondLabel.toLowerCase()} access`} onChange={(next) => onSecond(next as ConnectorAccess)} />
                 </div>
@@ -254,7 +254,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
       {logins?.map((login) => (
         <div key={login.id} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
           <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-bind">
             <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{siteName(login.origin)}</span>
             <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]">{login.username || "No username"}</span>
           </div>
@@ -283,7 +283,7 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
       ))}
       {draft ? (
         <form
-          className="flex flex-col gap-2 px-2 py-2.5"
+          className="flex flex-col gap-related px-2 py-2"
           onSubmit={async (event) => {
             event.preventDefault()
             if (await call({ action: "add", ...draft, mode: "ask" })) setDraft(undefined)
@@ -293,13 +293,13 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
           <input autoFocus type="url" required value={draft.origin} placeholder="https://example.com" aria-label="Site" spellCheck={false} onChange={(e) => setDraft({ ...draft, origin: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
           <input type="text" value={draft.username} placeholder="Username or email" aria-label="Username" autoComplete="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, username: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
           <input type="password" required value={draft.password} placeholder="Password" aria-label="Password" autoComplete="new-password" onChange={(e) => setDraft({ ...draft, password: e.target.value })} className={`${fieldInput} h-7 text-caption`} />
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-related">
             <button type="button" className={actionButton} onClick={() => setDraft(undefined)}>Cancel</button>
             <button type="submit" className={primaryButton} disabled={busy}>Save</button>
           </div>
         </form>
       ) : !scan && (
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-bind">
           <button
             type="button"
             disabled={busy}
@@ -337,12 +337,12 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
         </div>
       )}
       {scan && (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg bg-[var(--fill-hover)] px-2 py-3">
+        <div className="mt-2 flex flex-col gap-related rounded-lg bg-[var(--fill-hover)] px-2 py-3">
           <span className="text-chat-sm font-medium">Choose sites to import</span>
           {sites.length === 0 && <span className="text-caption text-[var(--sidebar-text-muted)]">Chrome has no saved passwords.</span>}
-          <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+          <div className="flex max-h-48 flex-col gap-bind overflow-y-auto">
             {sites.map((origin) => (
-              <label key={origin} className="flex items-center gap-2 text-caption">
+              <label key={origin} className="flex items-center gap-related text-caption">
                 <input
                   type="checkbox"
                   checked={scan.picked.has(origin)}
@@ -358,12 +358,12 @@ function WebsiteLogins({ cwd, confirm }: { cwd: string; confirm: ReturnType<type
             ))}
           </div>
           {scan.cookies && (
-            <label className="flex items-start gap-2 pt-2 text-caption">
+            <label className="flex items-start gap-related pt-2 text-caption">
               <input type="checkbox" checked={scan.copyCookies} onChange={(e) => setScan({ ...scan, copyCookies: e.target.checked })} />
               <span>Also copy Chrome’s cookies for the sites you picked, so you stay signed in to them.</span>
             </label>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-related">
             <button type="button" className={actionButton} onClick={() => setScan(undefined)}>Cancel</button>
             <button type="button" className={primaryButton} disabled={busy || !scan.picked.size} onClick={() => void finishImport()}>Import</button>
           </div>
@@ -568,9 +568,9 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
   const isMac = state?.platform === "darwin"
 
   return (
-    <div className="mt-3 flex flex-col gap-0.5 px-[5px]" data-profile-connectors="">
+    <div className="mt-3 flex flex-col gap-bind px-1" data-profile-connectors="">
       {error && (
-        <p role="alert" className="pe-2 ps-[34px] text-caption text-[var(--text-danger)]">
+        <p role="alert" className="pe-2 ps-8 text-caption text-[var(--text-danger)]">
           {error}
         </p>
       )}
@@ -694,7 +694,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
 
       <ConnectorCard title="MCP apps" note={state && state.mcpServers.length === 0 && !adding ? "No MCP apps." : undefined}>
         {!!statusError && ready && hasMcpServers && (
-          <div className="flex items-center justify-between gap-2 px-2 text-caption text-[var(--sidebar-text-muted)]" role="status">
+          <div className="flex items-center justify-between gap-related px-2 text-caption text-[var(--sidebar-text-muted)]" role="status">
             <span>Couldn’t refresh connection status.</span>
             <button type="button" className="noa-panel-button is-text shrink-0" onClick={() => {
               setStatusError(false)
@@ -713,7 +713,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
           return (
             <div key={server.name} className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
               <Plug size="sm" className="shrink-0 text-[var(--icon-ink)]" />
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-0">
                 <span className="truncate text-chat-sm leading-[18px] font-medium text-[var(--text-primary)]">{server.name}</span>
                 <span className="truncate text-caption leading-4 text-[var(--sidebar-text-muted)]" title={server.host ?? (server.type === "stdio" ? "Local command" : undefined)} data-mcp-connection-status="" role="status">
                   {label}
@@ -734,8 +734,8 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
         })}
 
         {adding ? (
-          <form onSubmit={(e) => void submitMcp(e)} className="flex flex-col gap-2.5 px-2 py-2.5">
-            <div className="flex flex-wrap gap-1.5">
+          <form onSubmit={(e) => void submitMcp(e)} className="flex flex-col gap-related px-2 py-2">
+            <div className="flex flex-wrap gap-related">
               {MCP_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
@@ -745,7 +745,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
                     setMcpType(preset.type)
                     setMcpUrl(preset.url)
                   }}
-                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-0.5 text-caption text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)]"
+                  className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2 py-1 text-caption text-[var(--text-primary)] transition-colors hover:bg-[var(--fill-hover)]"
                 >
                   {preset.label}
                 </button>
@@ -818,7 +818,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
             <p className="text-caption leading-4 text-[var(--sidebar-text-muted)]">
               MCP calls may send task data to the connected service.
             </p>
-            <div className="flex items-center justify-end gap-1.5 pt-0.5">
+            <div className="flex items-center justify-end gap-related">
               <button type="button" className={actionButton} disabled={busy} onClick={resetForm}>
                 Cancel
               </button>

@@ -51,14 +51,14 @@ const draftKey = (file: MemoryFile) => `noa-memory-draft:${file.path}`
 
 // Keep a consistent rhythm and hover surface, without outlining each row.
 function Group({ children }: { children: ReactNode }) {
-  return <div className="flex shrink-0 flex-col gap-0.5">{children}</div>
+  return <div className="flex shrink-0 flex-col gap-bind">{children}</div>
 }
 
 function Row({ icon: Icon, title, detail, trailing, hint, failed, ...button }: {
   icon: typeof Clock; title: string; detail?: string; trailing?: string; hint?: string; failed?: boolean
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title">) {
   return (
-    <button type="button" title={hint} {...button} className="flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
+    <button type="button" title={hint} {...button} className="flex min-h-9 w-full cursor-pointer items-center gap-related rounded-lg px-2 py-1 text-left transition-colors enabled:hover:bg-[var(--fill-hover)] disabled:cursor-default">
       <Icon size="sm" className="shrink-0 text-[var(--icon-ink)]" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-chat-sm leading-[18px] text-[var(--text-primary)]">{title}</span>
@@ -84,7 +84,7 @@ function ProfileLoadState({ label, loaded, empty, error, onRetry }: {
   label: string; loaded: boolean; empty?: string; error: string; onRetry: () => void
 }) {
   if (error) return (
-    <div className="flex min-h-9 items-center justify-between gap-2 px-2 py-2 text-caption">
+    <div className="flex min-h-9 items-center justify-between gap-related px-2 py-2 text-caption">
       <p role="alert" title={error} className="text-[var(--text-danger)]">
         {loaded ? `Could not refresh ${label}. Showing the last loaded data.` : `Could not load ${label}.`}
       </p>
@@ -120,8 +120,8 @@ function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActi
     keys.add(key)
     return { entries, key }
   }).reverse()
-  const rowClass = "flex min-h-9 items-center gap-2.5 rounded-lg px-2 py-1.5"
-  const branchClass = "noa-profile-tree-branch space-y-2 pb-2 pe-2 ps-[34px] pt-1 text-caption leading-4 text-[var(--sidebar-text-muted)]"
+  const rowClass = "flex min-h-9 items-center gap-related rounded-lg px-2 py-1"
+  const branchClass = "noa-profile-tree-branch space-y-related pb-2 pe-2 ps-8 pt-1 text-caption leading-4 text-[var(--sidebar-text-muted)]"
 
   const renderRow = ({ entries, key }: (typeof rows)[number]) => {
     const entry = entries[0]!
@@ -148,7 +148,7 @@ function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActi
         {grouped ? (
           <ul className={branchClass}>
             {entries.map((item, index) => (
-              <li key={`${item.at}-${entries.length - index}`} className="space-y-0.5">
+              <li key={`${item.at}-${entries.length - index}`} className="space-y-bind">
                 <div>{new Date(item.at).toLocaleString()}</div>
                 {item.detail && <p className="break-words">{item.detail}</p>}
               </li>
@@ -165,20 +165,20 @@ function ProfileActivity({ activity, error, onRetry }: { activity?: PersonalActi
   }
 
   return (
-    <div className="mt-3 px-[5px]" data-profile-activity="">
+    <div className="mt-3 px-1" data-profile-activity="">
       <Group>
         <ProfileLoadState label="activity" loaded={activity !== undefined} empty={!rows.length ? "No recent activity." : undefined} error={error} onRetry={onRetry} />
         {rows.slice(0, ACTIVITY_PREVIEW_SIZE).map(renderRow)}
         {rows.length > ACTIVITY_PREVIEW_SIZE && (
           <>
-            <div id={moreId} className={expanded ? "flex flex-col gap-0.5" : "hidden"}>
+            <div id={moreId} className={expanded ? "flex flex-col gap-bind" : "hidden"}>
               {expanded && rows.slice(ACTIVITY_PREVIEW_SIZE).map(renderRow)}
             </div>
             <button
               type="button"
               aria-expanded={expanded}
               aria-controls={moreId}
-              className="flex min-h-9 cursor-pointer items-center rounded-lg pe-2 ps-[9px] text-left text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
+              className="flex min-h-9 cursor-pointer items-center rounded-lg pe-2 ps-2 text-left text-chat-sm text-[var(--sidebar-text-muted)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)]"
               onClick={() => setExpanded((value) => !value)}
             >
               {expanded ? "Show less" : "Show more"}
@@ -408,13 +408,13 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
       {/* The same strip as the right panel's, clear of the buttons fixed over this corner. */}
       <PanelTabStrip className="noa-titlebar-row h-11 pr-[100px]" style={dragRegion} controlStyle={noDragRegion} label={displayName} tabs={tabs} activeKey="profile" onSelect={showOverview} onClose={onClose} />
       {/* Hidden rather than removed while a file is open, so the avatar never reloads on the way back. */}
-      <div className={`noa-panel-body noa-profile-overview px-[7px] pt-2 pb-4 ${selected || memoryOpen ? "hidden" : "flex flex-col"}`}>
+      <div className={`noa-panel-body noa-profile-overview px-2 pt-2 pb-4 ${selected || memoryOpen ? "hidden" : "flex flex-col"}`}>
         {/* The avatar and the rows' icons start on the tab icon's column; the pencil and chevrons centre under the corner button. */}
-        <div className="flex items-center gap-3 pr-2 pl-[13px]">
+        <div className="flex items-center gap-related pr-2 pl-3">
           {avatar}
           <button type="button" className="noa-panel-button ml-auto size-6 !p-0" aria-label="Change avatar" title="Change avatar" onClick={onEditAvatar}><SquarePen size="sm" /></button>
         </div>
-        {error && !selected && <p className="px-[13px] pt-3 text-caption text-[var(--text-danger)]" role="alert">{error}</p>}
+        {error && !selected && <p className="px-3 pt-3 text-caption text-[var(--text-danger)]" role="alert">{error}</p>}
         <div className="mt-3">
           <Segmented
             fullWidth
@@ -433,7 +433,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
                 <PersonalConnectorsSection open={open && !covered && section === "connectors" && !selected && !memoryOpen} cwd={cwd} runtime={connectorRuntime} />
               </div>
               {section === "identity" ? (
-                <div className="mt-3 px-[5px]" data-profile-identity="">
+                <div className="mt-3 px-1" data-profile-identity="">
                   <Group>
                     <Row icon={User} title="Name & vibe" disabled={!identityFile} onClick={() => show("identity")} />
                     <Row icon={BookOpen} title="Soul" hint="Persona and boundaries" disabled={!soulFile} data-memory-row="soul" onClick={() => show("soul")} />
@@ -444,7 +444,7 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
               ) : section === "connectors" ? null : section === "activity" ? (
                 <ProfileActivity activity={activity} error={activityError} onRetry={() => setActivityRetry((current) => current + 1)} />
               ) : (
-                <div className="mt-3 px-[5px]" data-profile-schedule="">
+                <div className="mt-3 px-1" data-profile-schedule="">
                   <Group>
                     <ProfileLoadState label="schedules" loaded={schedules !== undefined} empty={!orderedSchedules.length ? "No scheduled tasks." : undefined} error={scheduleError} onRetry={() => setScheduleRetry((current) => current + 1)} />
                     {orderedSchedules.map((task) => {
@@ -490,24 +490,24 @@ export function AgentProfile({ cwd, projects, open, covered, refreshKey, avatar,
             ]} />}
           </div>
           {error && <p className="noa-panel-error" role="alert">{error}</p>}
-          <div className="noa-panel-body flex flex-col gap-2 px-3 pb-4" data-profile-memory="">
+          <div className="noa-panel-body flex flex-col gap-related px-3 pb-4" data-profile-memory="">
             {importing !== undefined ? (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-related">
                 <textarea autoFocus value={importing} aria-label="Memory to import" placeholder="Paste memory here." onChange={(event) => setImporting(event.target.value)} className={`${fieldInput} h-28 resize-none py-2 text-chat-sm`} />
-                <div className="flex justify-end gap-2">
+                <div className="flex justify-end gap-related">
                   <button type="button" className={actionButton} onClick={() => setImporting(undefined)}>Cancel</button>
                   <button type="button" className={primaryButton} disabled={!importing.trim()} onClick={() => void sendImport()}>Import</button>
                 </div>
               </div>
             ) : <>
-              <label className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-default)] px-2 focus-within:border-[var(--accent-color)]">
+              <label className="flex h-8 shrink-0 items-center gap-related rounded-lg border border-[var(--border-default)] px-2 focus-within:border-[var(--accent-color)]">
                 <Search size="sm" className="shrink-0 text-[var(--sidebar-text-muted)]" />
                 <input type="search" value={query} placeholder="Search memories" aria-label="Search memories" spellCheck={false} onChange={(event) => setQuery(event.target.value)} className="min-w-0 flex-1 bg-transparent text-chat-sm outline-none placeholder:text-[var(--sidebar-text-muted)]" />
               </label>
               <Group>
                 {query.trim() ? (
-                  results === undefined ? <p className="px-2 py-1.5 text-caption text-[var(--sidebar-text-muted)]" role="status">Searching…</p> :
-                  results.length === 0 ? <p className="px-2 py-1.5 text-caption text-[var(--sidebar-text-muted)]">No matches.</p> :
+                  results === undefined ? <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]" role="status">Searching…</p> :
+                  results.length === 0 ? <p className="px-2 py-2 text-caption text-[var(--sidebar-text-muted)]">No matches.</p> :
                   results.map((result) => (
                     <Row key={result.name ?? "MEMORY.md"} icon={Brain} title={result.name?.replace(/\.md$/, "") ?? "Memory index"} detail={result.matches[0]} onClick={() => { topicFromIndex.current = false; show("memory", result.name) }} />
                   ))

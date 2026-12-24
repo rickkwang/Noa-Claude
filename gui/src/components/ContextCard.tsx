@@ -15,10 +15,10 @@ export function ContextCard({ data }: { data: ContextOutput }) {
   const colorOf = (category: ContextOutput["categories"][number], index: number) =>
     category.kind !== "used" ? "color-mix(in srgb, var(--text-primary, #2d2d2b) 22%, transparent)" : category.color ?? PALETTE[index % PALETTE.length]!
   return (
-    <section data-context-card className="not-prose w-full max-w-[560px] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] px-4 py-3.5 text-chat-sm">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex w-full items-center justify-between gap-3 text-left text-[var(--text-primary)]">
+    <section data-context-card className="not-prose w-full max-w-[560px] rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] p-inset-card text-chat-sm">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="flex w-full items-center justify-between gap-stack text-left text-[var(--text-primary)]">
         <span className="font-medium">Context window{data.model ? <span className="ms-2 font-normal text-[var(--sidebar-text-muted)]">{data.model}</span> : null}</span>
-        <span className="flex items-center gap-1.5 text-[var(--sidebar-text-muted)]">
+        <span className="flex items-center gap-related text-[var(--sidebar-text-muted)]">
           {data.usedLabel} / {data.maxLabel} ({Math.round(data.percent)}%)
           <ChevronDown size="sm" className={open ? "rotate-180" : undefined} aria-hidden="true" />
         </span>
@@ -28,9 +28,9 @@ export function ContextCard({ data }: { data: ContextOutput }) {
       </div>
       {open && (
         <>
-          <ul className="m-0 mt-3 flex list-none flex-col gap-1.5 p-0">
+          <ul className="m-0 mt-3 flex list-none flex-col gap-related p-0">
             {data.categories.map((category, index) => (
-              <li key={category.name} className="flex items-center gap-2">
+              <li key={category.name} className="flex items-center gap-related">
                 <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: colorOf(category, index) }} aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]">{category.name}</span>
                 <span className="tabular-nums text-[var(--sidebar-text-muted)]">{category.tokens}</span>
@@ -39,14 +39,14 @@ export function ContextCard({ data }: { data: ContextOutput }) {
             ))}
           </ul>
           {data.sections.length > 0 && (
-            <ul className="m-0 mt-3 flex list-none flex-col gap-1 border-t border-[var(--divider-subtle)] p-0 pt-2.5 text-[var(--sidebar-text-muted)]">
-              {data.sections.map((section) => <li key={section.name} className="flex justify-between gap-3"><span>{section.name}</span><span className="tabular-nums">{section.detail}</span></li>)}
+            <ul className="m-0 mt-3 flex list-none flex-col gap-bind border-t border-[var(--divider-subtle)] p-0 pt-3 text-[var(--sidebar-text-muted)]">
+              {data.sections.map((section) => <li key={section.name} className="flex justify-between gap-stack"><span>{section.name}</span><span className="tabular-nums">{section.detail}</span></li>)}
             </ul>
           )}
           {data.suggestions.length > 0 && (
-            <ul className="m-0 mt-3 flex list-none flex-col gap-2 border-t border-[var(--divider-subtle)] p-0 pt-2.5">
+            <ul className="m-0 mt-3 flex list-none flex-col gap-related border-t border-[var(--divider-subtle)] p-0 pt-3">
               {data.suggestions.map((suggestion) => (
-                <li key={suggestion.title} className="flex flex-col gap-0.5">
+                <li key={suggestion.title} className="flex flex-col gap-0">
                   <span className="text-[var(--text-primary)]">{suggestion.title}</span>
                   {suggestion.detail && <span className="text-[var(--sidebar-text-muted)]">{suggestion.detail}</span>}
                 </li>

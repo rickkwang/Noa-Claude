@@ -28,12 +28,12 @@ interface PanelTabStripProps {
   onReorder?: (from: string, to: string) => void
 }
 
-// Fitting tabs into the strip: a title stops at TITLE_MAX; around it a tab has 13px + 16px icon + 5px before the title,
-// a 30px close seat and a 3px gap; long tabs shrink to TAB_FLOOR. The row keeps 3px + 8px of inset and 32px for each control.
+// Fitting tabs into the strip: a title stops at TITLE_MAX; around it a tab has 12px + 16px icon + 4px before the title,
+// a 28px close seat and a 4px gap; long tabs shrink to TAB_FLOOR. The row keeps 4px + 8px of inset and 32px for each control.
 const TITLE_MAX = 140
-const TAB_CHROME = 13 + 16 + 5 + 30 + 3
+const TAB_CHROME = 12 + 16 + 4 + 28 + 4
 const TAB_FLOOR = 112
-const ROW_INSET = 3 + 8 + 4
+const ROW_INSET = 4 + 8 + 4
 const CONTROL_WIDTH = 28 + 4
 const measureCanvas = document.createElement("canvas")
 
@@ -118,7 +118,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
       const context = measureCanvas.getContext("2d")
       if (!title || !context) return undefined
       context.font = getComputedStyle(title).font
-      // A tab's floor: its whole width when that is under 7rem, else 7rem; each includes the 3px gap after it.
+      // A tab's floor: its whole width when that is under 7rem, else 7rem; each includes the 4px gap after it.
       cachedLeast = tabs.map((tab) => Math.min(Math.ceil(Math.min(context.measureText(tab.title).width, TITLE_MAX)) + TAB_CHROME, TAB_FLOOR))
       return cachedLeast
     }
@@ -170,16 +170,16 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-tab="${CSS.escape(next.key)}"]`)?.focus({ preventScroll: true }))
   }
   return (
-    <div className={`noa-panel-strip flex shrink-0 items-center gap-1.5 select-none ${className}`} style={style}>
-      {/* With the list's 4px inline padding the first plate sits 7px from the panel edge. */}
-      <div ref={rowRef} className="flex h-full min-w-0 flex-1 items-center ps-[3px]">
+    <div className={`noa-panel-strip flex shrink-0 items-center gap-related select-none ${className}`} style={style}>
+      {/* With the list's 4px inline padding the first plate sits 8px from the panel edge. */}
+      <div ref={rowRef} className="flex h-full min-w-0 flex-1 items-center ps-1">
         {/* The 4px inline padding keeps the plate's shadow inside the list, which clips it. */}
         <div ref={listRef} role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex h-full min-w-0 flex-initial items-center overflow-hidden px-1">
           {shown.map((tab, index) => {
             const selected = tab.key === activeKey
             const Icon = tab.icon
             return (
-              // The wrapper keeps 3px between tabs. Long tabs shrink to 7rem before any move to the menu; shorter ones keep their width.
+              // The wrapper keeps 4px between tabs. Long tabs shrink to 7rem before any move to the menu; shorter ones keep their width.
               <div
                 key={tab.key}
                 className={`relative isolate flex items-center ${shown.length === 1 ? "min-w-0 max-w-full" : "min-w-[7rem] data-[short]:min-w-max"}`}
@@ -198,7 +198,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                   zIndex: drag?.key === tab.key ? 20 : undefined,
                 }}
               >
-                <div className="flex min-w-0 flex-1 items-center pe-[3px]">
+                <div className="flex min-w-0 flex-1 items-center pe-1">
                   <div
                     className="group/tab relative flex h-8 min-w-0 flex-1 items-center rounded-[var(--noa-highlight-radius)]"
                     style={controlStyle}
@@ -213,9 +213,9 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       tabIndex={selected ? 0 : -1}
                       onClick={() => onSelect(tab.key)}
                       onAuxClick={(event) => { if (event.button === 1) onClose(tab.key) }}
-                      className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-[13px] pe-[30px] text-start text-chat-sm ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
+                      className={`relative z-10 flex h-full min-w-0 flex-1 items-center rounded-[inherit] ps-3 pe-7 text-start text-chat-sm ${selected ? "text-[var(--text-primary,#2D2D2B)]" : "text-[var(--text-secondary,#60605E)] hover:text-[var(--text-primary,#2D2D2B)]"}`}
                     >
-                      <span className="flex min-w-0 flex-1 items-center gap-[5px]">
+                      <span className="flex min-w-0 flex-1 items-center gap-bind">
                         <Icon size="sm" className="shrink-0" />
                         <span className="noa-tab-title">{tab.title}</span>
                       </span>
@@ -225,7 +225,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       tabIndex={-1}
                       aria-label={`Close ${tab.title} tab`}
                       onClick={() => onClose(tab.key)}
-                      className={`noa-tab-close absolute end-[5px] top-1/2 z-30 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] ${selected ? "" : "pointer-events-none opacity-0"} group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100`}
+                      className={`noa-tab-close absolute end-1 top-1/2 z-30 flex size-[22px] -translate-y-1/2 items-center justify-center rounded-[var(--noa-highlight-radius-xs)] ${selected ? "" : "pointer-events-none opacity-0"} group-focus-within/tab:pointer-events-auto group-focus-within/tab:opacity-100 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100`}
                     >
                       <X size="sm" />
                     </button>
@@ -235,7 +235,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
             )
           })}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-bind">
           {hidden.length > 0 && (
             <button
               type="button"

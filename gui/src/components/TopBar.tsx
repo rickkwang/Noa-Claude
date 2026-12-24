@@ -103,7 +103,7 @@ export default function TopBar({
       <div aria-hidden="true" className="absolute inset-y-0 left-0 z-0" style={{ ...dragRegion, right: rightWidth }} />
       <div className="flex min-w-0 items-center justify-start pl-[var(--noa-titlebar-inset)] pr-4">
         <div
-          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-2"
+          className="noa-titlebar-nav relative z-50 flex min-w-0 items-center gap-related"
           style={{ ...noDragRegion, transform: "translateY(var(--noa-titlebar-lift, 0px))" }}
         >
           <button
@@ -165,7 +165,7 @@ export default function TopBar({
         </div>
       </div>
       <div className="noa-titlebar-row absolute inset-y-0 flex items-center z-40" style={{ right: 15 }}>
-        <div className="relative flex items-center gap-0.5" style={noDragRegion}>
+        <div className="relative flex items-center gap-bind" style={noDragRegion}>
           {right && (
             <span className="px-2 font-mono text-caption text-[var(--sidebar-text-muted,#898781)]">{right}</span>
           )}

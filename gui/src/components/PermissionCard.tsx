@@ -155,12 +155,12 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
       }}
       className="noa-tool-approval flex min-w-0 shrink-0 flex-col overflow-hidden font-ui text-[var(--text-primary)]"
     >
-      <div className="flex min-h-0 min-w-0 shrink-0 flex-col gap-2">
+      <div className="flex min-h-0 min-w-0 shrink-0 flex-col gap-related">
         <div className="min-w-0" role="alert" aria-atomic="true">
           <h3 className="m-0 break-words text-[length:var(--font-text-md-size)] font-medium leading-5">
             {permission.title ?? `Allow ${permission.toolName}?`}
           </h3>
-          {description && <p className="m-0 mt-0.5 text-chat-sm text-[var(--text-secondary)]">{description}</p>}
+          {description && <p className="m-0 text-chat-sm text-[var(--text-secondary)]">{description}</p>}
         </div>
         {(permission.decisionReason || !!properties.length) && (
           <dl className="noa-tool-approval-fields">
@@ -177,13 +177,13 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                         <span>{targetSummary}</span>
                         <details className="noa-tool-approval-disclosure">
                           <summary>Element details<ChevronRight size="xs" aria-hidden="true" /></summary>
-                          <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
+                          <pre className="noa-tool-approval-block mt-2 max-h-48">{formatValue(value)}</pre>
                         </details>
                       </>
                     ) : (!shortInlineContent && key === "content") || typeof value === "object" || String(value).length > 120 ? (
                       <details className="noa-tool-approval-disclosure">
                         <summary>{key === "content" ? "View proposed content" : typeof value === "object" ? "View full input" : "View value"}<ChevronRight size="xs" aria-hidden="true" /></summary>
-                        <pre className="noa-tool-approval-block mt-1.5 max-h-48">{formatValue(value)}</pre>
+                        <pre className="noa-tool-approval-block mt-2 max-h-48">{formatValue(value)}</pre>
                       </details>
                     ) : formatValue(value)}
                   </dd>
@@ -197,7 +197,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
         <pre className="noa-tool-approval-block max-h-80">{command}</pre>
       )}
       {file && !edit && (
-        <div className="flex items-center gap-2 rounded-md border border-[var(--border-default)] bg-[var(--surface-page)] px-2.5 py-2 text-caption">
+        <div className="flex items-center gap-related rounded-md border border-[var(--border-default)] bg-[var(--surface-page)] px-3 py-2 text-caption">
           <span className="text-[var(--sidebar-text-muted)]">File</span>
           <span className="min-w-0 truncate text-right text-[var(--text-secondary)]" title={file}>{file}</span>
         </div>
@@ -209,7 +209,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
       ) : null}
       {edit && <EditApprovalPreview file={file ?? "Proposed changes"} oldText={permission.input.old_string as string} newText={permission.input.new_string as string} />}
 
-      <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-2 self-end">
+      <div className="grid shrink-0 auto-cols-fr grid-flow-col gap-related self-end">
         <button
           type="button"
           disabled={!!submitting}
@@ -253,14 +253,14 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
             popover="manual"
             role="menu"
             style={{ position: "fixed", inset: "auto" }}
-            className={`noa-floating-panel noa-permission-options m-0 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-1 text-caption text-[var(--text-primary)] shadow-[var(--menu-shadow)]`}
+            className={`noa-floating-panel noa-permission-options m-0 ${hasMultipleChoices ? "w-60" : "w-48"} rounded-[var(--menu-popover-radius)] bg-[var(--bg-card)] p-inset-menu text-caption text-[var(--text-primary)] shadow-[var(--menu-shadow)]`}
           >
             <button
               type="button"
               role="menuitem"
               disabled={!!submitting}
               onClick={() => answer(true, false)}
-              className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
+              className="block w-full rounded px-2 py-1 text-left disabled:opacity-40"
             >
               {primaryAllowLabel}
             </button>
@@ -272,7 +272,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                   role="menuitem"
                   disabled={!!submitting}
                   onClick={() => answer(true, true, [choice])}
-                  className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
+                  className="block w-full rounded px-2 py-1 text-left disabled:opacity-40"
                 >
                   {submitting === "remember" ? "Allowing…" : choice.label}
                 </button>
@@ -283,7 +283,7 @@ function ToolPermissionCard({ permission, onAnswer }: PermissionCardProps) {
                 role="menuitem"
                 disabled={!!submitting}
                 onClick={() => answer(true, true)}
-                className="block w-full rounded px-2 py-1.5 text-left disabled:opacity-40"
+                className="block w-full rounded px-2 py-1 text-left disabled:opacity-40"
               >
                 {submitting === "remember" ? "Allowing…" : rememberLabel}
               </button>
@@ -348,7 +348,7 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
   const counts = stats && <span className="noa-turn-diff-stats"><span className="is-added">+{stats.additions}</span><span className="is-removed">-{stats.deletions}</span></span>
   return <div>
     <div className="noa-turn-diff-card">
-      <button ref={trigger} type="button" className="flex w-full min-w-0 items-center gap-2 p-1.5 text-left text-body hover:bg-[var(--fill-hover)]"
+      <button ref={trigger} type="button" className="flex w-full min-w-0 items-center gap-related p-2 text-left text-body hover:bg-[var(--fill-hover)]"
         aria-label={`Preview proposed changes to ${file}`} aria-expanded={open} aria-controls={open ? id : undefined} disabled={!stats}
         onMouseEnter={() => { window.clearTimeout(timer.current); if (stats) timer.current = window.setTimeout(() => setOpen(true), 800) }}
         onMouseLeave={event => { window.clearTimeout(timer.current); if (document.activeElement !== trigger.current && !preview.current?.contains(document.activeElement) && !(event.relatedTarget instanceof Node && preview.current?.contains(event.relatedTarget))) setOpen(false) }}
@@ -364,7 +364,7 @@ function EditApprovalPreview({ file, oldText, newText }: { file: string; oldText
       className="noa-floating-panel m-0 flex flex-col overflow-hidden rounded-lg bg-[var(--bg-card)] p-0 text-[var(--text-primary)]" style={{ position: "fixed", inset: "auto" }}
       onMouseLeave={event => { if (document.activeElement !== trigger.current && !preview.current?.contains(document.activeElement) && !(event.relatedTarget instanceof Node && trigger.current?.contains(event.relatedTarget))) setOpen(false) }}
       onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close() } }}>
-      <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-[var(--divider-subtle)] px-3 py-2 text-body"><span className="min-w-0 flex-1"><MiddlePath path={file} /></span>{counts}<button type="button" aria-label="Close diff preview" onClick={close}><X size="sm" /></button></div>
+      <div className="flex min-w-0 shrink-0 items-center gap-related border-b border-[var(--divider-subtle)] px-3 py-2 text-body"><span className="min-w-0 flex-1"><MiddlePath path={file} /></span>{counts}<button type="button" aria-label="Close diff preview" onClick={close}><X size="sm" /></button></div>
       <div className="noa-panel-body"><CodeView path={file} content={patch} diff /></div>
     </div>}
   </div>
@@ -429,7 +429,7 @@ function QuestionCard({ permission, onAnswer, draft, onDraftChange }: Permission
           {q.options.map((option) => (
             <label
               key={option.label}
-              className="flex cursor-pointer items-start gap-3 px-5 py-2.5 text-body leading-5 hover:bg-[var(--fill-hover)]"
+              className="flex cursor-pointer items-start gap-related px-5 py-2 text-body leading-5 hover:bg-[var(--fill-hover)]"
             >
               <input
                 type={q.multiSelect ? "checkbox" : "radio"}
@@ -467,7 +467,7 @@ function QuestionCard({ permission, onAnswer, draft, onDraftChange }: Permission
           />
         </fieldset>
       ))}
-      <div className="flex justify-end gap-2 px-5 pb-5 pt-4">
+      <div className="flex justify-end gap-related px-5 pb-5 pt-4">
         <button type="button" onClick={() => onAnswer(permission, false, false)} className="noa-press h-8 rounded-lg bg-[color-mix(in_srgb,var(--text-primary)_6%,transparent)] px-3 text-body">
           Skip
         </button>
@@ -477,7 +477,7 @@ function QuestionCard({ permission, onAnswer, draft, onDraftChange }: Permission
           className="noa-press h-8 rounded-lg bg-[var(--text-primary)] px-3 text-body text-[var(--surface-page)] disabled:opacity-40"
         >
           {questionIndex < questions.length - 1 ? "Next" : "Submit"}
-          <span aria-hidden className="ml-1.5 inline-flex gap-0.5 align-middle text-micro opacity-70"><kbd className="rounded border border-current/30 px-1">⌘</kbd><kbd className="rounded border border-current/30 px-1">↵</kbd></span>
+          <span aria-hidden className="ml-2 inline-flex gap-bind align-middle text-micro opacity-70"><kbd className="rounded border border-current/30 px-1">⌘</kbd><kbd className="rounded border border-current/30 px-1">↵</kbd></span>
         </button>
       </div>
     </form>

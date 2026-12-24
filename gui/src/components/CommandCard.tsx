@@ -51,8 +51,8 @@ export function PlanUsageRows({ usage, rowClassName = "" }: { usage?: ContextUsa
         if (!window) return null
         const pct = window.utilization * 100
         return (
-          <span key={key} className={`flex flex-col gap-1 ${rowClassName}`}>
-            <span className="flex items-baseline justify-between gap-3">
+          <span key={key} className={`flex flex-col gap-bind ${rowClassName}`}>
+            <span className="flex items-baseline justify-between gap-stack">
               <span>{label}</span>
               <span className="text-[var(--sidebar-text-muted)]">{Math.round(pct)}% used</span>
             </span>
@@ -89,8 +89,8 @@ function CopyText({ text, label }: { text: string; label: string }) {
 // A bordered card with a title row; the transcript shows one for each command the app answers itself.
 function Frame({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <div data-command-card="" className="flex w-[520px] max-w-full flex-col gap-3 rounded-lg p-4 font-ui text-caption tabular-nums text-[var(--text-primary)] shadow-[0_0_0_1px_var(--border-default)]">
-      <span className="flex min-h-6 items-center justify-between gap-3">
+    <div data-command-card="" className="flex w-[520px] max-w-full flex-col gap-stack rounded-lg p-inset-card font-ui text-caption tabular-nums text-[var(--text-primary)] shadow-[0_0_0_1px_var(--border-default)]">
+      <span className="flex min-h-6 items-center justify-between gap-stack">
         <span>{title}</span>
         {action}
       </span>
@@ -101,7 +101,7 @@ function Frame({ title, action, children }: { title: string; action?: ReactNode;
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <span className="flex items-baseline justify-between gap-3">
+    <span className="flex items-baseline justify-between gap-stack">
       <span className="shrink-0 text-[var(--sidebar-text-muted)]">{label}</span>
       <span className="min-w-0 truncate text-end" title={value}>{value}</span>
     </span>
@@ -113,9 +113,9 @@ export function CommandCardView({ card }: { card: CommandCardData }) {
     const report = card.groups.map((group) => [group.label, ...group.rows.map((row) => `${row.label}: ${row.value}`)].join("\n")).join("\n\n")
     return (
       <Frame title="Session info" action={<CopyText text={report} label="Copy session info" />}>
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-stack">
           {card.groups.map((group) => (
-            <div key={group.label} className="flex flex-col gap-1.5">
+            <div key={group.label} className="flex flex-col gap-related">
               <span className="font-medium">{group.label}</span>
               {group.rows.map((row) => <Row key={row.label} label={row.label} value={row.value} />)}
             </div>
@@ -128,7 +128,7 @@ export function CommandCardView({ card }: { card: CommandCardData }) {
     return (
       <Frame title="Plan usage limits">
         {hasPlanUsage(card.usage)
-          ? <div className="flex flex-col gap-3"><PlanUsageRows usage={card.usage} /></div>
+          ? <div className="flex flex-col gap-stack"><PlanUsageRows usage={card.usage} /></div>
           : <span className="text-[var(--sidebar-text-muted)]">Plan usage unavailable</span>}
       </Frame>
     )

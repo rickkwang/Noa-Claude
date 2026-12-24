@@ -26,16 +26,16 @@ export function SubagentActivity({ blocks, tasks = [], onOpenTask, details, trac
   const agents = [...new Map(entries.filter(entry => entry.task && !trackedTaskIds?.has(entry.task.id)).map(entry => [entry.task!.id, entry.task!])).values()]
   const action = entries.some(({ block, task }) => block.status === "running" && (!task || task.status === "running")) ? "Creating" : blocks.some(block => block.status === "error") ? "Failed to create" : blocks.some(block => block.status === "stopped") ? "Stopped creating" : "Created"
   const label = `${action} ${blocks.length === 1 ? "an agent" : `${blocks.length} agents`}`
-  return <div data-subagent-group className="not-prose flex min-w-0 flex-col gap-2 text-[length:var(--font-text-md-size)] leading-5">
-    <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} className="group/agents flex min-w-0 items-center gap-1.5 text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+  return <div data-subagent-group className="not-prose flex min-w-0 flex-col gap-related text-[length:var(--font-text-md-size)] leading-5">
+    <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)} className="group/agents flex min-w-0 items-center gap-related text-left text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
       <Users size="sm" className="shrink-0" />
       <span className={action === "Creating" ? "noa-shimmer" : ""}>{label}</span>
       <ChevronRight size="xs" className={`shrink-0 opacity-0 group-hover/agents:opacity-100 group-focus-visible/agents:opacity-100 ${open ? "rotate-90" : ""}`} />
     </button>
     <Collapsible open={open}>
-      <div data-agent-instructions className="ms-2 flex flex-col gap-1 border-l border-[var(--divider-subtle)] ps-3 text-[var(--text-secondary)]">
+      <div data-agent-instructions className="ms-2 flex flex-col gap-bind border-l border-[var(--divider-subtle)] ps-3 text-[var(--text-secondary)]">
         {entries.map(({ block, task }) => <div key={block.id}>
-          <div className="flex min-w-0 gap-1">
+          <div className="flex min-w-0 gap-bind">
           <span className="shrink-0">{block.status === "running" ? "Creating" : block.status === "error" ? "Failed to create" : "Created"}</span>
           {task && onOpenTask ? <button type="button" onClick={() => onOpenTask(task.id)} className="min-w-0 truncate font-medium hover:underline">{task.description}</button> : <span className="min-w-0 truncate">{String(block.input.description ?? "agent")}</span>}
           {typeof block.input.prompt === "string" && <span className="min-w-0 flex-1 truncate text-[var(--text-tertiary)]" title={block.input.prompt}>with the instructions: {block.input.prompt}</span>}
@@ -58,8 +58,8 @@ export function SubagentStatus({ members, status, onOpenTask, expanded }: {
   if (!members.length) return null
   const label = status === "running" ? "started working" : status === "completed" ? "finished" : status === "failed" ? "finished with errors" : status === "stopped" ? "were interrupted" : "disconnected"
   const named = members.length > 3 ? members.slice(0, 2) : members
-  return <div data-subagent-activity-row data-subagent-state={status} className="flex min-w-0 items-start gap-1.5 text-left text-[var(--text-secondary)]">
-    <span className="inline-flex h-5 shrink-0 items-center gap-1.5">
+  return <div data-subagent-activity-row data-subagent-state={status} className="flex min-w-0 items-start gap-related text-left text-[var(--text-secondary)]">
+    <span className="inline-flex h-5 shrink-0 items-center gap-related">
       {members.slice(0, 4).map((task, index) => index < named.length
         ? <span key={task.id}><SubagentAvatar id={task.id} size={16} /></span>
         : <button key={task.id} type="button" aria-label={`Open ${task.description} subagent`} disabled={!onOpenTask} onClick={() => onOpenTask?.(task.id)}><SubagentAvatar id={task.id} size={16} /></button>)}

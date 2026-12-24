@@ -169,7 +169,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                   <span aria-hidden="true" className="noa-popup-switch" data-checked={worktree || undefined} />
                 </button>
               </div>
-              {error && <p role="alert" className="m-0 px-2 py-1.5 text-caption text-[#C24444]">{error}</p>}
+              {error && <p role="alert" className="m-0 px-2 py-2 text-caption text-[#C24444]">{error}</p>}
               <div className="noa-context-menu-entry">
                 <button type="button" disabled={!git} onClick={() => setView("branches")} aria-haspopup="menu">
                   <ComposerBranchIcon className="noa-popup-menu-icon" />
@@ -193,7 +193,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
           {view === "branches" && git && (
             <>
               {/* Menu search: the row padding, a leading tertiary search icon, no field chrome. */}
-              <label className="flex items-center gap-1.5 px-2 py-[5px] text-[var(--text-tertiary)]">
+              <label className="flex items-center gap-related px-2 py-1 text-[var(--text-tertiary)]">
                 <Search size="sm" className="shrink-0" />
                 <input
                   autoFocus
@@ -228,7 +228,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                 {!shown.length && <p className="m-0 px-2 py-3 text-center text-caption text-[var(--sidebar-text-muted)]">No branches found</p>}
               </div>
               {error && (
-                <p role="alert" className="m-0 px-2 py-1.5 text-caption text-[#C24444]">
+                <p role="alert" className="m-0 px-2 py-2 text-caption text-[#C24444]">
                   {error}
                   {git.uncommitted > 0 && <span className="block text-[var(--sidebar-text-muted)]">Please commit your changes to continue</span>}
                 </p>
@@ -253,7 +253,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
           )}
           {view === "create" && git && (
             <form
-              className="flex flex-col gap-2 p-2"
+              className="flex flex-col gap-related p-2"
               onSubmit={(event) => {
                 event.preventDefault()
                 if (draft.trim() && !createError) void run({ action: "create", branch: draft.trim() })
@@ -272,7 +272,7 @@ export function EnvironmentMenu({ cwd, branch, onBranchChange, worktree, canTogg
                 className="h-8 rounded-lg border border-[var(--border-default)] bg-transparent px-2 text-body outline-none"
               />
               {(createError || error) && <span role="alert" className="text-caption text-[#C24444]">{createError ?? error}</span>}
-              <div className="flex justify-end gap-2">
+              <div className="flex justify-end gap-related">
                 <button type="button" onClick={() => setView("branches")} className="h-7 rounded-lg px-3 text-body noa-sidebar-hover-surface">
                   Cancel
                 </button>
