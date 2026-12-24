@@ -12,7 +12,8 @@ const turnDiffOnly = process.argv.includes("--turn-diff")
 const temporary = mkdtempSync(join(tmpdir(), "noa-remaining-runtime-"))
 const cwd = join(temporary, "workspace"), config = join(temporary, "config")
 for (const folder of [cwd, config, output]) mkdirSync(folder, { recursive: true })
-process.env.CLAUDE_CONFIG_DIR = config
+// Inside a Noa session CLAUDE_CODE_PRODUCT_DIR names the real home and wins when the server modules load.
+process.env.CLAUDE_CONFIG_DIR = process.env.CLAUDE_CODE_PRODUCT_DIR = config
 const { initialState, reducer } = await import(join(gui, "src/agent/reducer.ts"))
 const agents = await import(join(gui, "server/agents.ts"))
 let emit = agents.emit
