@@ -13,13 +13,14 @@ import { TurnReview } from "./TurnReview"
 import { WorkspaceFiles } from "./WorkspaceFiles"
 import { SubagentsPanel } from "./SubagentsPanel"
 import { ThreadsPanel } from "./ThreadsPanel"
-import type { SessionSummary } from "../api"
+import type { ProjectInfo, SessionSummary } from "../api"
 import { NewTabPage, ShortcutKeys, type NewTabTool } from "./NewTabPage"
 import { PanelTabStrip } from "./PanelTabStrip"
 import { TerminalView } from "./TerminalView"
 import { SideChat } from "./SideChat"
 import { ThreadPane } from "./ThreadPane"
-import { clearSideChat, type SideChatRequest } from "../lib/sideChat"
+import { SIDE_CHAT_TITLE, closeSideChat, dismissReopenError, openSideChat, renameSideChat, reopenSideChat, selectSideChat, sideChats, sideChatsVersion, subscribeSideChats, type SideChatHost } from "../lib/sideChats"
+import type { AppSettings } from "../types"
 import { type PanelTab, type RightTab } from "../lib/panePrefs"
 
 // The panel sits in a no-drag column; its tab row drags the window again, except on the tabs themselves.
@@ -33,11 +34,11 @@ const TOOLS = {
   changes: { title: "Changes", icon: PaneChanges },
   subagents: { title: "Subagents", icon: PaneSubagents },
   threads: { title: "Threads", icon: PaneThreads },
-  sidechat: { title: "Side chat", icon: PaneSideChat },
   thread: { title: "Thread", icon: MessageCircle },
 } as const
 const TERMINAL_KEY = "terminal:"
 const BROWSER_KEY = "browser:"
+const SIDE_CHAT_KEY = "sidechat:"
 // A hidden pane keeps its state but skips rendering until it is shown again.
 const Pane = memo(({ children }: { hidden: boolean; children: ReactNode }) => children, (previous, next) => previous.hidden && next.hidden)
 
@@ -70,8 +71,8 @@ interface RightPanelProps {
   onSelectSession: (id: string) => void
   onRemindThread?: (id: string, at: number | null) => void
   onResolveThread?: (id: string, resolved: boolean) => void
-  // The current session's side chat; closing its tab clears it.
-  sideChat: { key: string; ready: boolean; draftKey: string; request: SideChatRequest; focusKey: number }
+  // The session its side chats belong to, and where they put text for its composer.
+  sideChat: { host: SideChatHost; settings: AppSettings; projects: ProjectInfo[]; onAddToPrompt: (text: string) => void }
   // A thread opened beside the project chat; closing its tab closes it.
   thread?: { id: string; cwd: string; title: string }
   onOpenThreadFull?: () => void
@@ -118,25 +119,27 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
     return out
   }, [open, state.turns])
   const suggested = [...new Set([...browser.suggested, ...replyUrls])].filter(url => !browser.dismissed.has(url))
+  useSyncExternalStore(subscribeSideChats, sideChatsVersion, sideChatsVersion)
+  const chats = sideChats(sideChat.host)
   const terminals = snapshotTerminals(cwd, "right")
   const activeTerminal = terminals.find((terminal) => terminal.id === terminalTabs(cwd, "right").active) ?? terminals[0]
-  // Strip order: tools, terminals, browser pages, unless tabs were dragged into another order.
+  // Strip order: tools, side chats, terminals, browser pages, unless tabs were dragged into another order.
   const [order, setOrder] = useState<string[]>([])
   const visibleTabs = isPersonal
     // Personal has no Git working tree: Changes appears only to review a turn's edits.
     ? tabs.filter((item) => item === "changes" ? item === tab && !!turnDiff : item === tab || (item !== "threads" && item !== "subagents"))
     : tabs
-  const naturalKeys = [...visibleTabs, ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id)]
+  const naturalKeys = [...visibleTabs, ...chats.open.map((chat) => SIDE_CHAT_KEY + chat.id), ...(isPersonal ? [] : terminals.map((terminal) => TERMINAL_KEY + terminal.id)), ...browser.tabs.map(page => BROWSER_KEY + page.id)]
   const rank = (key: string) => { const index = order.indexOf(key); return index < 0 ? order.length + naturalKeys.indexOf(key) : index }
   const stripKeys = [...naturalKeys].sort((a, b) => rank(a) - rank(b))
-  const activeKey = tab === "terminal" ? (activeTerminal ? TERMINAL_KEY + activeTerminal.id : undefined) : tab === "browser" ? (activeBrowser ? BROWSER_KEY + activeBrowser.id : undefined) : tab
+  const activeKey = tab === "terminal" ? (activeTerminal ? TERMINAL_KEY + activeTerminal.id : undefined) : tab === "browser" ? (activeBrowser ? BROWSER_KEY + activeBrowser.id : undefined) : tab === "sidechat" ? (chats.active && SIDE_CHAT_KEY + chats.active) : tab
   const shownKey = activeKey && stripKeys.includes(activeKey) ? activeKey : stripKeys.at(-1)
   // With no tabs at all the New tab page fills the panel, as an empty state.
-  const shown: RightTab = !shownKey ? "new" : shownKey.startsWith(TERMINAL_KEY) ? "terminal" : shownKey.startsWith(BROWSER_KEY) ? "browser" : (shownKey as PanelTab)
+  const shown: RightTab = !shownKey ? "new" : shownKey.startsWith(TERMINAL_KEY) ? "terminal" : shownKey.startsWith(BROWSER_KEY) ? "browser" : shownKey.startsWith(SIDE_CHAT_KEY) ? "sidechat" : (shownKey as PanelTab)
   // A tool's pane mounts when first shown, then stays so unsaved edits survive closing its tab.
   const visited = useRef(new Set<string>())
-  if (open) visited.current.add(shown)
-  const mounted = (key: PanelTab) => visited.current.has(key)
+  if (open) visited.current.add(shown === "sidechat" ? shownKey! : shown)
+  const mounted = (key: string) => visited.current.has(key)
   useEffect(() => {
     if (shownKey && shownKey !== activeKey) select(shownKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,6 +151,9 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
     } else if (key.startsWith(BROWSER_KEY)) {
       selectBrowser(cwd, key.slice(BROWSER_KEY.length))
       onTab("browser")
+    } else if (key.startsWith(SIDE_CHAT_KEY)) {
+      selectSideChat(sideChat.host, key.slice(SIDE_CHAT_KEY.length))
+      onTab("sidechat")
     } else onTab(key as RightTab)
   }
   function close(key: string) {
@@ -155,8 +161,10 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
     const rest = stripKeys.filter((other) => other !== key)
     if (key.startsWith(TERMINAL_KEY)) closeTerminal(cwd, key.slice(TERMINAL_KEY.length))
     else if (key.startsWith(BROWSER_KEY)) closeBrowser(cwd, key.slice(BROWSER_KEY.length))
-    else onTabs(tabs.filter((other) => other !== key))
-    if (key === "sidechat") clearSideChat(sideChat.key)
+    else if (key.startsWith(SIDE_CHAT_KEY)) {
+      visited.current.delete(key)
+      closeSideChat(sideChat.host, key.slice(SIDE_CHAT_KEY.length))
+    } else onTabs(tabs.filter((other) => other !== key))
     if (key === "thread") onCloseThread?.()
     if (key === shownKey) {
       const next = rest[Math.min(index, rest.length - 1)]
@@ -173,6 +181,11 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
       onTab("terminal")
       return
     }
+    if (id === "sidechat") {
+      openSideChat(sideChat.host, { fresh: true })
+      onTab("sidechat")
+      return
+    }
     const tool = id as PanelTab
     if (!tabs.includes(tool)) onTabs([...tabs, tool])
     onTab(tool)
@@ -186,9 +199,10 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
       ...(!isPersonal ? [{ id: "terminal", title: "Terminal", icon: PaneTerminal, keys: formatBinding(shortcuts.terminal) }] : []),
       ...(!isPersonal ? [{ id: "threads", ...TOOLS.threads }] : []),
     ],
-    ...(!isPersonal ? [[{ id: "sidechat", ...TOOLS.sidechat, keys: formatBinding(shortcuts.sideChat) }, { id: "subagents", ...TOOLS.subagents }]] : []),
+    ...(!isPersonal ? [[{ id: "sidechat", title: "New side chat", icon: PaneSideChat, keys: formatBinding(shortcuts.sideChat) }, { id: "subagents", ...TOOLS.subagents }]] : []),
   ]
   const [newMenu, setNewMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
+  const [renaming, setRenaming] = useState<string>()
   const [tabMenu, setTabMenu] = useState<{ key: string; anchor: PopupMenuAnchor }>()
   const [selectedTask, setSelectedTask] = useState<string>()
   useEffect(() => { setSelectedTask(focusTask?.id) }, [focusTask, state.sessionId])
@@ -277,14 +291,24 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
             const page = browser.tabs.find(page => BROWSER_KEY + page.id === key)
             return { key, title: page?.title || (page?.url ? safeUrlHost(page.url) : "Browser"), icon: PaneBrowser }
           }
+          if (key.startsWith(SIDE_CHAT_KEY)) {
+            const chat = chats.open.find((chat) => SIDE_CHAT_KEY + chat.id === key)
+            return { key, title: chat?.title ?? SIDE_CHAT_TITLE, icon: PaneSideChat, waiting: chat?.waiting }
+          }
           return { key, ...TOOLS[key as PanelTab], ...(key === "thread" && thread && { title: thread.title }) }
         })}
         activeKey={shownKey}
         onSelect={select}
         onClose={close}
-        onContextMenu={(key, event) => { if (key.startsWith(TERMINAL_KEY)) setTabMenu({ key, anchor: { left: event.clientX, top: event.clientY, bottom: event.clientY } }) }}
+        onContextMenu={(key, event) => { if (key.startsWith(TERMINAL_KEY) || chats.open.some((chat) => SIDE_CHAT_KEY + chat.id === key && !chat.starting)) setTabMenu({ key, anchor: { left: event.clientX, top: event.clientY, bottom: event.clientY } }) }}
         onNew={(button) => setNewMenu(newMenu ? undefined : { anchor: anchorBelow(button), trigger: button })}
         newLabel="New tab"
+        editing={renaming}
+        onEdited={(key, title) => {
+          setRenaming(undefined)
+          const name = title?.trim()
+          if (name && name !== chats.open.find((chat) => SIDE_CHAT_KEY + chat.id === key)?.title) renameSideChat(sideChat.host, key.slice(SIDE_CHAT_KEY.length), name)
+        }}
         onReorder={(from, to) => {
           const next = stripKeys.filter((key) => key !== from)
           next.splice(stripKeys.indexOf(to), 0, from)
@@ -297,19 +321,31 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           trigger={newMenu.trigger}
           label="New tab"
           onClose={() => setNewMenu(undefined)}
-          entries={toolGroups.flatMap((group, index) => [
-            ...(index > 0 ? [{ kind: "separator" as const }] : []),
-            ...group.map((tool) => ({ key: tool.id, icon: tool.icon, onSelect: () => openTool(tool.id), label: tool.keys?.length ? <span className="flex w-full items-center justify-between gap-6">{tool.title}<ShortcutKeys keys={tool.keys} /></span> : tool.title })),
-          ])}
+          entries={[
+            ...toolGroups.flatMap((group, index) => [
+              ...(index > 0 ? [{ kind: "separator" as const }] : []),
+              ...group.map((tool) => ({ key: tool.id, icon: tool.icon, onSelect: () => openTool(tool.id), label: tool.keys?.length ? <span className="flex w-full items-center justify-between gap-group">{tool.title}<ShortcutKeys keys={tool.keys} /></span> : tool.title })),
+            ]),
+            ...(chats.closed.length ? [{ key: "reopen-side-chat", label: "Reopen closed side chat", submenu: chats.closed.slice(0, 10).map((chat) => ({ key: chat.id, label: chat.title, onSelect: () => { void reopenSideChat(sideChat.host, chat); onTab("sidechat") } })) }] : []),
+          ]}
         />
       )}
       {tabMenu && (
         <PopupMenu
           anchor={tabMenu.anchor}
-          label="Terminal tab"
+          label={tabMenu.key.startsWith(SIDE_CHAT_KEY) ? "Side chat tab" : "Terminal tab"}
           onClose={() => setTabMenu(undefined)}
-          entries={[{ key: "move-bottom", label: "Move to bottom pane", icon: PanelBottom, onSelect: () => { moveTerminal(cwd, tabMenu.key.slice(TERMINAL_KEY.length), "bottom"); onBottomTerminal?.() } }]}
+          entries={tabMenu.key.startsWith(SIDE_CHAT_KEY) ? [
+            { key: "rename", label: "Rename side chat", onSelect: () => setRenaming(tabMenu.key) },
+            { key: "close", label: "Close side chat", onSelect: () => close(tabMenu.key) },
+          ] : [{ key: "move-bottom", label: "Move to bottom pane", icon: PanelBottom, onSelect: () => { moveTerminal(cwd, tabMenu.key.slice(TERMINAL_KEY.length), "bottom"); onBottomTerminal?.() } }]}
         />
+      )}
+      {chats.reopenError && (
+        <div role="alert" className="flex shrink-0 items-start gap-related px-3 py-2 text-caption text-[#C24444]">
+          <p className="m-0 min-w-0 flex-1 break-words">{chats.reopenError}</p>
+          <button type="button" onClick={() => dismissReopenError(sideChat.host)} className="noa-press shrink-0 rounded-md px-2 text-[var(--accent-color)] hover:bg-[var(--fill-hover)]">Dismiss</button>
+        </div>
       )}
       {shown === "new" && (
         <NewTabPage
@@ -419,11 +455,16 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           <ThreadPane key={thread.id} thread={thread} onOpenFull={() => onOpenThreadFull?.()} />
         </div>
       )}
-      {shown === "sidechat" && (
-        <div id="panel-sidechat" role="tabpanel" aria-labelledby="panel-tab-sidechat" className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <SideChat chatKey={sideChat.key} ready={sideChat.ready} draftKey={sideChat.draftKey} request={sideChat.request} focusKey={sideChat.focusKey} />
-        </div>
-      )}
+      {/* A side chat keeps its connection while another tab is shown, so its work stays in view when it is back. */}
+      {chats.open.map((chat) => {
+        const key = SIDE_CHAT_KEY + chat.id
+        const visible = shownKey === key
+        return mounted(key) && (
+          <div key={key} role="tabpanel" aria-label={chat.title} className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: visible ? "flex" : "none" }}>
+            <SideChat id={chat.id} title={chat.title} host={sideChat.host} settings={sideChat.settings} projects={sideChat.projects} visible={open && visible} focusKey={chats.focus} starting={chat.starting} error={chats.errors.get(chat.id)} onAddToPrompt={sideChat.onAddToPrompt} />
+          </div>
+        )
+      })}
     </div>
   )
 }, (prev, next) => !prev.open && !next.open && prev.cwd === next.cwd && prev.tab === next.tab && prev.tabs === next.tabs)

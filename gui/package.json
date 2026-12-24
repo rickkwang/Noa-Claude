@@ -12,6 +12,7 @@
     "test": "bun test",
     "test:bridge": "bun run scripts/e2e-personal-feed-deadline.ts && bun run tests/personalLifecycle.e2e.ts && bun run tests/bridge.e2e.ts",
     "test:coordinator": "bun run tests/coordinator.e2e.ts",
+    "test:side-chats": "bun run tests/sideChats.e2e.ts",
     "test:rendering": "bun scripts/e2e-conversation-remaining.ts",
     "test:session-sync": "bun scripts/e2e-session-sync.ts",
     "test:split": "bun scripts/e2e-split-view.ts",

@@ -59,7 +59,7 @@ import { useDesktopZoomFactor } from "./hooks/useDesktopZoomFactor"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./components/TerminalPanel"
 import { openTerminal, setTerminalFontFamily, terminalTabs } from "./lib/terminalSessions"
 import { openBrowser, projectBrowser } from "./lib/browserTabs"
-import { abandonSideChat, askSideChat, clearSideChat, moveSideChat, pumpSideChat } from "./lib/sideChat"
+import { forgetSideChats, openSideChat, sessionStarted, syncSideChats, type SideChatHost } from "./lib/sideChats"
 import { useAppSettings } from "./hooks/useAppSettings"
 import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
@@ -326,7 +326,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   const [rightTab, selectRightTab] = useState<RightTab>(() => loadPaneSideState(session.resume ?? session.runtimeId).tab)
   // Showing a tool opens its tab when it was closed.
   const setRightTab = (tab: RightTab) => {
-    if (tab !== "new" && tab !== "terminal" && tab !== "browser") setRightTabs((tabs) => tabs.includes(tab) ? tabs : [...tabs, tab])
+    if (tab !== "new" && tab !== "terminal" && tab !== "browser" && tab !== "sidechat") setRightTabs((tabs) => tabs.includes(tab) ? tabs : [...tabs, tab])
     selectRightTab(tab)
   }
   useEffect(() => {
@@ -386,23 +386,10 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (session.resume && state.sessionId && state.sessionId !== session.resume) return
     savePaneSideState(session.resume ?? state.sessionId ?? session.runtimeId, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
   }, [syncedSideKey, session.key, session.resume, session.runtimeId, state.sessionId, rightOpen, primarySideRatio, rightTabs, rightTab])
-  const [sideChatFocus, setSideChatFocus] = useState(0)
-  // A side chat belongs to its session; until the session has an id, questions queue under its runtime.
-  const runtimeSideChatKey = `runtime:${session.runtimeId}`
-  const sideChatKey = activeId ?? runtimeSideChatKey
-  const sideChatReady = !!activeId && state.connection === "ready"
-  const sideChatSession = useRef(sideChatKey)
+  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd: session.cwd, sessionId: activeId, runtimeId: session.runtimeId }), [session.cwd, activeId, session.runtimeId])
   useEffect(() => {
-    const previous = sideChatSession.current
-    sideChatSession.current = sideChatKey
-    if (previous === sideChatKey) return
-    if (previous === runtimeSideChatKey) moveSideChat(previous, sideChatKey)
-    else if (previous.startsWith("runtime:")) clearSideChat(previous)
-    else abandonSideChat(previous)
-  }, [sideChatKey])
-  useEffect(() => {
-    if (sideChatReady) pumpSideChat(sideChatKey, request)
-  }, [sideChatReady, sideChatKey])
+    if (activeId) sessionStarted({ ...sideChatHost, sessionId: activeId })
+  }, [sideChatHost])
   useEffect(() => {
     if (!customizeOpen) return
     const close = (event: KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("[role=dialog]")) setPage(undefined) }
@@ -847,6 +834,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       return
     }
     removeSessionBrowserState(cwd, id)
+    forgetSideChats(cwd, id)
     setSplit((layout) => removeTasks(layout, (pane) => pane.id === id))
     const owner = projects.find((project) => sessionsByProject[project.path]?.some((item) => item.id === id))?.path ?? cwd
     const updated = await fetchSessions(owner).catch(() => undefined)
@@ -944,8 +932,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           else showPanelTool("browser")
         } else if (matchesShortcut(e, bindings.sideChat)) {
           e.preventDefault()
-          showPanelTool("sidechat")
-          setSideChatFocus((n) => n + 1)
+          showSideChat()
         }
       }
       if (
@@ -973,7 +960,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       setRightTerminalFocus(n => n + 1)
     } else showBottomTerminal()
   }
-  function showPanelTool(tool: "changes" | "files" | "browser" | "sidechat") {
+  function showPanelTool(tool: "changes" | "files" | "browser") {
     setRightOpen(true)
     setRightTab(tool)
   }
@@ -982,8 +969,17 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setTerminalFocus(n => n + 1)
   }
 
+  function showSideChat(options?: Parameters<typeof openSideChat>[1]) {
+    openSideChat(sideChatHost, { ...options, focusView: settings.appearance.transcriptView === "focus" })
+    setRightOpen(true)
+    setRightTab("sidechat")
+  }
+  const sideChatProps = { host: sideChatHost, settings, projects, onAddToPrompt: (text: string) => setQuote({ text, key: Date.now() }) }
+
   const activeSummary = sessionsByProject[session.cwd]?.find((s) => s.id === activeId)
   const threadsById = useMemo(() => new Map(Object.values(sessionsByProject).flat().map(item => [item.id, item])), [sessionsByProject])
+  const listedSideChats = activeId ? threadsById.get(activeId)?.sideChats : undefined
+  useEffect(() => syncSideChats(sideChatHost, listedSideChats), [sideChatHost, listedSideChats])
   const replyId = activeId && threadsById.get(activeId)?.lastReplyId
   useEffect(() => {
     if (appMode !== "coding" || !activeId || !replyId || page || state.connection !== "ready" || !state.turns.length) return
@@ -1411,10 +1407,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
         else if (coordinatorId) void forkThread(value)
         else forkOrExplain()
       } else if (action === "btw") {
-        setRightOpen(true)
-        setRightTab("sidechat")
-        setSideChatFocus((n) => n + 1)
-        if (value) askSideChat(sideChatKey, value, sideChatReady ? request : undefined)
+        showSideChat({ text: value })
       } else if (action === "new") newSession()
       else if (action === "resume") {
         setSearchOpen(true)
@@ -1992,7 +1985,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 turnDiff={turnDiff}
                 sessions={sessionsByProject[worktreeOf ?? session.cwd] ?? []}
                 activeSessionId={activeId}
-                sideChat={{ key: sideChatKey, ready: sideChatReady, draftKey: session.runtimeId, request, focusKey: sideChatFocus }}
+                sideChat={sideChatProps}
                 onRemindThread={coordinatorId ? remindThread : undefined}
                 onResolveThread={coordinatorId ? resolveThread : undefined}
                 onSelectSession={(id) => inCoordinator ? openThread(id) : selectSession(sessionsByProject[worktreeOf ?? session.cwd]?.find((s) => s.id === id)?.cwd ?? worktreeOf ?? session.cwd, id)}
@@ -2330,6 +2323,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   rewindBlocked={rewindBlocked}
                   onUndoRewind={state.external || appMode === "personal" ? undefined : undoRewind}
                   onQuote={text => setQuote({ text, key: Date.now() })}
+                  onAskAside={quote => showSideChat({ quote })}
                   onRemember={appMode === "personal" ? text => void sendComposer(`Remember this for future conversations:\n\n${text.split("\n").map(line => `> ${line}`).join("\n")}`) : undefined}
                   tasks={state.tasks}
                   onStopTask={stopTask}
@@ -2571,7 +2565,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   turnDiff={turnDiff}
                   sessions={sessionsByProject[worktreeOf ?? session.cwd] ?? []}
                   activeSessionId={activeId}
-                  sideChat={{ key: sideChatKey, ready: sideChatReady, draftKey: session.runtimeId, request, focusKey: sideChatFocus }}
+                  sideChat={sideChatProps}
                   onRemindThread={coordinatorId ? remindThread : undefined}
                   onResolveThread={coordinatorId ? resolveThread : undefined}
                   onSelectSession={(id) => inCoordinator ? openThread(id) : selectSession(sessionsByProject[worktreeOf ?? session.cwd]?.find((s) => s.id === id)?.cwd ?? worktreeOf ?? session.cwd, id)}

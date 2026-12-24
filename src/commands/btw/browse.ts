@@ -5,7 +5,7 @@ export const VISIBLE_HISTORY = 5
  * Step through the panel's history. `browsed` is an index into the earlier
  * exchanges, or null for the current question. Only the listed (most recent
  * VISIBLE_HISTORY) exchanges are reachable. `wrap` cycles past either end back
- * to the current question (Tab); otherwise the ends clamp ([ ] and ⇧←/→).
+ * to the current question (Tab); otherwise the ends clamp (⇧←/→).
  */
 export function stepBrowse(
   historyLength: number,

@@ -83,10 +83,11 @@ export function parseSessionInfoFromLite(
 ): SessionInfo | null {
   const { head, tail, mtime, size } = lite
 
-  // Check first line for sidechain sessions
+  // Check first line for sidechain sessions and the desktop app's side chats
   const firstNewline = head.indexOf('\n')
   const firstLine = firstNewline >= 0 ? head.slice(0, firstNewline) : head
   if (
+    firstLine.startsWith('{"type":"side-chat"') ||
     firstLine.includes('"isSidechain":true') ||
     firstLine.includes('"isSidechain": true')
   ) {

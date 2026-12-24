@@ -653,8 +653,11 @@ export function restoreSessionStateFromLog(
   // the resumed chain is empty (goalState survives boundaries that the chain
   // does not).
   if (result.goalState !== undefined || result.messages?.length) {
+    // A goal set before a side chat was opened is its parent's to work on.
+    const messages = result.messages ?? []
+    const own = messages.slice(messages.findLastIndex(m => m.sideChatStart) + 1)
     const goal = extractGoalFromTranscript(
-      replayableSince(result.messages ?? [], result.goalStateAt),
+      replayableSince(own, result.goalStateAt),
       result.goalState,
     )
     setAppState(prev => ({ ...prev, goal }))

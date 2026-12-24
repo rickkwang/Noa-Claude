@@ -42,7 +42,7 @@ import {
 } from './messages.js'
 import { getMainLoopModel } from './model/model.js'
 import { getActiveChatReasoningSignature, getAPIProvider } from './model/providers.js'
-import { copyPlanForResume } from './plans.js'
+import { copyPlanForResume, restoreSideChatPlan } from './plans.js'
 import {
   dropRepeatedSessionStartContext,
   processSessionStartHooks,
@@ -385,7 +385,9 @@ export function deserializeMessagesWithInterruptDetection(
     )
     if (
       lastRelevantIdx !== -1 &&
-      filteredMessages[lastRelevantIdx]!.type === 'user'
+      filteredMessages[lastRelevantIdx]!.type === 'user' &&
+      // A new side chat ends on its opening reminder, which goes out with its first message.
+      !filteredMessages[lastRelevantIdx]!.sideChatStart
     ) {
       filteredMessages.splice(
         lastRelevantIdx + 1,
@@ -710,7 +712,10 @@ export async function loadConversationForResume(
       // Pass the original session ID to ensure the plan slug is associated with
       // the session we're resuming, not the temporary session ID before resume
       if (sessionId) {
-        await copyPlanForResume(log, asSessionId(sessionId))
+        const restorePlan = log.messages?.some(m => m.sideChatStart)
+          ? restoreSideChatPlan
+          : copyPlanForResume
+        await restorePlan(log, asSessionId(sessionId))
       }
 
       void copyFileHistoryForResume(log)

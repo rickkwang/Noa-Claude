@@ -62,7 +62,7 @@ function ContextProbe() {
 function WorkspacePanelProbe() {
   const [refreshKey, setRefreshKey] = useState(0)
   const [tab, setTab] = useState<PanelTab>("changes")
-  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={refreshKey} onWorkspaceChange={() => setRefreshKey(n => n + 1)} sessions={[]} onSelectSession={() => {}} sideChat={{ key: "fixture", ready: false, draftKey: "fixture", request: {}, focusKey: 0 } as any} /></div>
+  return <div style={{ width: 700, height: 500 }}><RightPanel state={{ ...initialState, connection: "ready" }} cwd="/fixture" tabs={["files", "changes", "subagents"]} onTabs={() => {}} tab={tab} onTab={setTab} onStopTask={() => {}} onReference={() => {}} workspaceRefreshKey={refreshKey} onWorkspaceChange={() => setRefreshKey(n => n + 1)} sessions={[]} onSelectSession={() => {}} sideChat={{ host: { cwd: "/fixture", runtimeId: "fixture" }, settings: defaultSettings, projects: [], onAddToPrompt: () => {} }} /></div>
 }
 
 function Comparison() {

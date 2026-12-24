@@ -10,7 +10,7 @@ import { openBrowser, projectBrowser } from "../lib/browserTabs"
 import { ListDetails, SidebarClosed, SidebarOpen, X } from "../lib/icons"
 import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, loadPaneSideState, paneRightWidth, savePaneSideState } from "../lib/panePrefs"
 import { matchesShortcut } from "../lib/shortcuts"
-import { abandonSideChat, askSideChat, pumpSideChat } from "../lib/sideChat"
+import { openSideChat, syncSideChats, type SideChatHost } from "../lib/sideChats"
 import { openTerminal, terminalTabs } from "../lib/terminalSessions"
 import type { AppSettings } from "../types"
 import { Composer } from "./Composer"
@@ -112,7 +112,6 @@ function SplitPaneView({
     if (sideState.open && !rightMounted) setRightMounted(true)
   }, [sideState.open, rightMounted])
   const [rightTerminalFocus, setRightTerminalFocus] = useState(0)
-  const [sideChatFocus, setSideChatFocus] = useState(0)
   const [refreshTick, setRefreshTick] = useState(0)
   const [focusFile, setFocusFile] = useState<{ path: string; at: number; line?: number; endLine?: number }>()
   const [focusTask, setFocusTask] = useState<{ id?: string; key: number }>()
@@ -128,10 +127,10 @@ function SplitPaneView({
   const setRightTab = (tab: RightTab) =>
     setSideState((prev) => ({
       ...prev,
-      tabs: tab !== "new" && tab !== "terminal" && tab !== "browser" && !prev.tabs.includes(tab) ? [...prev.tabs, tab] : prev.tabs,
+      tabs: tab !== "new" && tab !== "terminal" && tab !== "browser" && tab !== "sidechat" && !prev.tabs.includes(tab) ? [...prev.tabs, tab] : prev.tabs,
       tab,
     }))
-  const showPanelTool = (tool: "changes" | "files" | "browser" | "sidechat") => {
+  const showPanelTool = (tool: "changes" | "files" | "browser") => {
     setSideState((prev) => ({
       ...prev,
       open: true,
@@ -233,12 +232,14 @@ function SplitPaneView({
     else setOverviewPopover(true)
   }
 
-  // Side chat synchronization for this session.
-  const sideChatReady = state.connection === "ready"
-  useEffect(() => {
-    if (sideChatReady) pumpSideChat(id, request)
-  }, [sideChatReady, id])
-  useEffect(() => () => abandonSideChat(id), [id])
+  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd, sessionId: id, runtimeId }), [cwd, id, runtimeId])
+  const listedSideChats = sessions.find((item) => item.id === id)?.sideChats
+  useEffect(() => syncSideChats(sideChatHost, listedSideChats), [sideChatHost, listedSideChats])
+  const showSideChat = (options?: Parameters<typeof openSideChat>[1]) => {
+    openSideChat(sideChatHost, { ...options, focusView: settings.appearance.transcriptView === "focus" })
+    setRightOpen(true)
+    setRightTab("sidechat")
+  }
 
   // Follow live/current turn diff when Changes tab is open.
   useTurnDiffSync({ turns: state.turns, liveDiff: state.liveDiff, rightOpen: sideState.open, rightTab: sideState.tab, setTurnDiff })
@@ -273,8 +274,7 @@ function SplitPaneView({
         showPanelTool("browser")
       } else if (matchesShortcut(e, bindings.sideChat)) {
         e.preventDefault()
-        showPanelTool("sidechat")
-        setSideChatFocus((n) => n + 1)
+        showSideChat()
       } else if (
         e.key === "Escape" &&
         state.busy &&
@@ -328,9 +328,7 @@ function SplitPaneView({
       if (action === "stats" || state.busy) show(state)
       else afterContextRefresh(show)
     } else if (action === "btw") {
-      showPanelTool("sidechat")
-      setSideChatFocus((n) => n + 1)
-      if (value) askSideChat(id, value, sideChatReady ? request : undefined)
+      showSideChat({ text: value })
     } else if (["theme", "output-style", "advisor", "rewind", "memory", "rename", "copy", "diff", "mcp", "hooks", "plugin"].includes(action)) notify(`Open this task on its own to use /${action}.`)
   })
 
@@ -424,6 +422,7 @@ function SplitPaneView({
               onTurnDiff={openTurnDiff}
               onOpenTask={openTask}
               onQuote={(text) => setQuote({ text, key: Date.now() })}
+              onAskAside={(quote) => showSideChat({ quote })}
               historyBefore={state.historyBefore}
               historyLoading={state.historyLoading}
               onLoadEarlier={loadEarlier}
@@ -614,7 +613,7 @@ function SplitPaneView({
               turnDiff={turnDiff}
               sessions={sessions}
               activeSessionId={id}
-              sideChat={{ key: id, ready: sideChatReady, draftKey: runtimeId, request, focusKey: sideChatFocus }}
+              sideChat={{ host: sideChatHost, settings, projects, onAddToPrompt: (text) => setQuote({ text, key: Date.now() }) }}
               onSelectSession={(targetId) => onSelectSession(cwd, targetId)}
               compactHeader={!titlebar}
               headerActions={

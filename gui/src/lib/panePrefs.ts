@@ -1,7 +1,7 @@
-// Tools that open at most once; terminals open as many tabs as wanted.
-export type PanelTab = "files" | "changes" | "subagents" | "threads" | "sidechat" | "thread"
-// The shown pane: a tool, the New tab page, or the panel's active terminal/browser.
-export type RightTab = PanelTab | "new" | "terminal" | "browser"
+// Tools that open at most once; terminals, browser pages and side chats open as many tabs as wanted.
+export type PanelTab = "files" | "changes" | "subagents" | "threads" | "thread"
+// The shown pane: a tool, the New tab page, or the panel's active terminal, browser page or side chat.
+export type RightTab = PanelTab | "new" | "terminal" | "browser" | "sidechat"
 
 // Per-session right sidebar preferences: open state, width share within its pane, and open tabs.
 export type PaneSideState = {
@@ -13,7 +13,7 @@ export type PaneSideState = {
 }
 
 const STORAGE_KEY = "noa-agent.paneSidebars.v2"
-const VALID_PANEL_TABS = new Set<PanelTab>(["files", "changes", "subagents", "threads", "sidechat"])
+const VALID_PANEL_TABS = new Set<PanelTab>(["files", "changes", "subagents", "threads"])
 const MAX_STORED = 64
 const DEFAULT_RATIO = 0.44
 

@@ -372,12 +372,12 @@ export function useTextInput({
       case key.pageDown:
         // In fullscreen mode, PgUp/PgDn scroll the message viewport instead
         // of moving the cursor — no-op here, ScrollKeybindingHandler handles it.
-        if (isFullscreenEnvEnabled()) {
+        if (isFullscreenEnvEnabled() || disableCursorMovementForUpDownKeys) {
           return NOOP_HANDLER
         }
         return () => cursor.endOfLine()
       case key.pageUp:
-        if (isFullscreenEnvEnabled()) {
+        if (isFullscreenEnvEnabled() || disableCursorMovementForUpDownKeys) {
           return NOOP_HANDLER
         }
         return () => cursor.startOfLine()

@@ -4,7 +4,7 @@ import type { Dirent } from 'fs'
 // Sync fs primitives for transcript reads and cancellation markers — separate from fs/promises
 // imports above. Named (not wildcard) per CLAUDE.md style; no collisions
 // with the async-suffixed names.
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'fs'
+import { closeSync, createReadStream, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import {
   appendFile as fsAppendFile,
   open as fsOpen,
@@ -19,6 +19,7 @@ import {
 } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join } from 'path'
+import { createInterface } from 'readline'
 import {
   getOriginalCwd,
   getPlanSlugCache,
@@ -61,6 +62,7 @@ import type {
   UserMessage,
 } from '../types/message.js'
 import type { QueueOperationMessage } from '../types/messageQueueTypes.js'
+import type { BtwExchange } from './btwHistory.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { updateSessionName } from './concurrentSessions.js'
 import { getCwd } from './cwd.js'
@@ -3203,6 +3205,47 @@ export async function saveCustomTitle(
 }
 
 /**
+ * Keeps a /btw exchange with its session, or that the earlier ones were
+ * cleared. A session with no transcript has nothing to resume, so nothing is
+ * written for it.
+ */
+export function saveBtwEntry(
+  sessionId: UUID,
+  entry: BtwExchange | { cleared: true },
+): void {
+  const path = getTranscriptPathForSession(sessionId)
+  if (!existsSync(path)) return
+  appendEntryToFile(path, { type: 'btw', ...entry, sessionId })
+}
+
+/** The /btw exchanges kept with a session since they were last cleared. */
+export async function loadBtwExchanges(
+  sessionId: UUID,
+): Promise<BtwExchange[]> {
+  const exchanges: BtwExchange[] = []
+  const path = getTranscriptPathForSession(sessionId)
+  if (!existsSync(path)) return exchanges
+  try {
+    const lines = createInterface({
+      input: createReadStream(path),
+      crlfDelay: Infinity,
+    })
+    for await (const line of lines) {
+      if (!line.startsWith('{"type":"btw"')) continue
+      const entry = jsonParse(line)
+      if (entry.cleared) exchanges.length = 0
+      else {
+        const { question, response, agentId } = entry
+        exchanges.push({ question, response, agentId })
+      }
+    }
+  } catch (error) {
+    logForDebugging(`Could not read /btw history: ${error}`)
+  }
+  return exchanges
+}
+
+/**
  * Persist an AI-generated title to the JSONL as a distinct `ai-title` entry.
  *
  * Writing a separate entry type (vs. reusing `custom-title`) is load-bearing:
@@ -5354,8 +5397,11 @@ async function readLiteMetadata(
 
   // Extract stable metadata from the first line via string search.
   // Works even when the first line is truncated (>64KB message).
+  // The desktop app's side chats are reached from the session they belong to.
   const isSidechain =
-    head.includes('"isSidechain":true') || head.includes('"isSidechain": true')
+    head.startsWith('{"type":"side-chat"') ||
+    head.includes('"isSidechain":true') ||
+    head.includes('"isSidechain": true')
   const projectPath = extractJsonStringField(head, 'cwd')
   const teamName = extractJsonStringField(head, 'teamName')
   const agentSetting = extractJsonStringField(head, 'agentSetting')

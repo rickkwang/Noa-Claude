@@ -1,7 +1,7 @@
 import type { ServerWebSocket, Subprocess } from "bun"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
-import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, fileContainsText, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, transcriptPath } from "./sessions"
+import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, fileContainsText, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, sideChatParent, sideChatUsed, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import {
   activeProviderId,
@@ -47,6 +47,12 @@ export const SPAWN_PERMISSION_MODES = new Set(["default", "acceptEdits", "plan",
 // Last known mode per task (per runtime until the task has a session id), so a CLI respawned for it resumes in that mode.
 const runModes = new Map<string, string>()
 
+// Side chats started since the bridge did, with the session each was opened from.
+const sideChatParents = new Map<string, string>()
+const MODE_RANK: Record<string, number> = { default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 }
+const MODE_LABEL: Record<string, string> = { default: "Ask permissions", acceptEdits: "Accept edits" }
+const allowsMore = (mode: string | undefined, than: string | undefined) => (MODE_RANK[mode ?? ""] ?? 0) > (MODE_RANK[than ?? ""] ?? 0)
+
 export interface SocketData {
   cwd: string
   resume?: string
@@ -90,6 +96,12 @@ interface AgentRun {
   extraToolServersSessionId?: string
   additionalDirectories: string[]
   mode?: string
+  // The effort level chosen in this session; unset while it follows the settings.
+  effort?: string
+  // What plan mode returns to; the session's own limit while it plans.
+  modeBeforePlan?: string
+  // The session this side chat was opened from.
+  sideChatOf?: string
   sessionId?: string
   pendingTimeline?: { sessionId: string; turn: number; offset: number; message: AgentMessage }[]
   lastTranscriptUuid?: string
@@ -260,13 +272,39 @@ function removeLatest(journal: Envelope[], matches: (entry: Envelope) => boolean
   if (index !== -1) journal.splice(index, 1)
 }
 
+function setRunMode(run: AgentRun, mode: string) {
+  const previous = run.mode
+  const limit = previous === "plan" ? run.modeBeforePlan : previous
+  if (mode === "plan" && previous !== "plan") run.modeBeforePlan = previous
+  run.mode = mode
+  runModes.set(run.sessionId ?? run.id, mode)
+  if (mode === previous || mode === "plan") return
+  // A side chat shares its parent's folder, so lowering the parent lowers it too.
+  if (run.sessionId && allowsMore(limit, mode)) for (const [id, parent] of sideChatParents) if (parent === run.sessionId) lowerSideChat(id, mode)
+  // Approving a plan picks a mode, which must not exceed the parent's either.
+  if (previous === "plan" && run.sideChatOf && run.sessionId) {
+    const parent = liveRun(run.sideChatOf)
+    const parentMode = parent?.mode === "plan" ? parent.modeBeforePlan : parent?.mode ?? runModes.get(run.sideChatOf)
+    if (parentMode && parentMode !== "plan") lowerSideChat(run.sessionId, parentMode)
+  }
+}
+
+function lowerSideChat(id: string, parentMode: string) {
+  const child = liveRun(id)
+  if (!allowsMore(child?.mode ?? runModes.get(id), parentMode)) return
+  const mode = parentMode === "acceptEdits" ? "acceptEdits" : "default"
+  if (!child) return void runModes.set(id, mode)
+  write(child, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "set_permission_mode", mode } })
+  if (child.turnCounter) emit(child, { kind: "agent", message: { type: "system", subtype: "informational", level: "notice", tag: "side_chat_mode", content: `This side chat now uses ${MODE_LABEL[mode]}, because its permission mode allowed more than the main session’s. A new side chat starts in the main session’s mode.` } })
+}
+
 export function emit(run: AgentRun, envelope: Envelope) {
   let finishedTask = false
   if (envelope.kind === "agent" && envelope.message.type === "system") {
     const message = envelope.message
     if (message.subtype === "init") run.initEnvelope = envelope
     if (message.subtype === "compact_boundary" && run.personal) run.needsJournalFold = true
-    if ((message.subtype === "init" || message.subtype === "status") && message.permissionMode) { run.mode = message.permissionMode; runModes.set(run.sessionId ?? run.id, message.permissionMode) }
+    if ((message.subtype === "init" || message.subtype === "status") && message.permissionMode) setRunMode(run, message.permissionMode)
     if (message.subtype === "task_started" || message.subtype === "task_progress") (run.activeTasks ??= new Set()).add(message.task_id)
     else if (message.subtype === "task_notification" && ["completed", "failed", "stopped"].includes(message.status ?? "")) {
       run.activeTasks?.delete(message.task_id)
@@ -1055,7 +1093,12 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   for (const serverName of mcpServerNames) args.push("--allowedTools", `mcp__${serverName}`)
   // A respawn keeps the mode the session was in; only start-safe modes are restored, never bypass.
   // Personal chats have no modes: their own folder is editable and every other action asks through Personal approvals.
-  const lastMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
+  // A side chat starts in its parent's mode, model, effort and output style.
+  const sideChatOf = opts.resume ? sideChatParent(opts.cwd, opts.resume) : undefined
+  const parent = sideChatOf ? liveRun(sideChatOf) : undefined
+  if (sideChatOf) sideChatParents.set(opts.resume!, sideChatOf)
+  const ownMode = previous?.mode ?? runModes.get(opts.resume ?? opts.runtimeId)
+  const lastMode = ownMode ?? (sideChatOf && (parent?.mode ?? runModes.get(sideChatOf)))
   // Untrusted-input scheduled runs (e.g., incoming mail) and read-only automatic check-ins use `default`
   // so workspace edits (SOUL.md / USER.md / memory/*) still require approval instead of auto-accepting.
   const startMode = personalWorkspace
@@ -1064,9 +1107,12 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   if (startMode) args.push("--permission-mode", startMode)
   // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
   const boundProvider = personalWorkspace ? activeProviderId() : undefined
-  const model = opts.model ?? (boundProvider ? personalSessionModelFor(boundProvider, targetSessionId) : undefined)
+  const model = opts.model ?? (boundProvider ? personalSessionModelFor(boundProvider, targetSessionId) ?? (sideChatOf && personalSessionModelFor(boundProvider, sideChatOf)) : parent?.model)
   if (model) args.push("--model", model)
-  const settings = { ...(!personalWorkspace && opts.outputStyle && { outputStyle: opts.outputStyle }), ...(personalWorkspace && personalCliSettings()) }
+  const effort = sideChatOf && !personalWorkspace ? (previous ?? parent)?.effort : undefined
+  if (effort) args.push("--effort", effort)
+  const outputStyle = parent ? parent.outputStyle : opts.outputStyle
+  const settings = { ...(!personalWorkspace && outputStyle && { outputStyle }), ...(personalWorkspace && personalCliSettings()) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never in the CLI's session-local timers.
@@ -1118,7 +1164,9 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     cwd: opts.cwd,
     cliRoot: root,
     model,
-    outputStyle: opts.outputStyle,
+    effort,
+    outputStyle,
+    sideChatOf,
     runtimeSignature: computeRuntimeSignature(opts.cwd, targetSessionId, mcpConfigContent),
     extraToolServers: new Map(extraTools.map((item) => [item.server, item])),
     extraToolServersSessionId: targetSessionId,
@@ -1143,12 +1191,13 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     onAllowScheduledSite: opts.onAllowScheduledSite,
     requireInitialization: !!personalWorkspace,
     ...(personalWorkspace && { personal: true, personalProviderId: boundProvider }),
-    ...((opts.untrustedTrigger || opts.automaticCheckIn) && { privateContext: true }),
+    // A side chat also holds its parent's conversation, which its own history does not show.
+    ...((opts.untrustedTrigger || opts.automaticCheckIn || (personalWorkspace && sideChatOf)) && { privateContext: true }),
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
     exited: false,
-    titlePending: !opts.resume && !coordinator,
+    titlePending: sideChatOf ? !sideChatUsed(opts.cwd, opts.resume!) : !opts.resume && !coordinator,
   }
   // Proactively initialize every spawned CLI so its startup handshake overlaps with
   // transcript history loading and WebSocket attachment; clients share the cached answer.
@@ -1167,6 +1216,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       ...(initPrompts.length > 0 && { appendSystemPrompt: initPrompts.join("\n\n") }),
     },
   })
+  // Bypass cannot be a start mode; the parent's own switch to it already asked the user.
+  if (sideChatOf && !personalWorkspace && !ownMode && lastMode === "bypassPermissions") write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "set_permission_mode", mode: lastMode } })
   if (opts.resume) {
     const current = run
     const resumeId = opts.resume
@@ -1736,6 +1787,7 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       if (!run.personal && settings && typeof settings.outputStyle === "string") {
         run.outputStyle = settings.outputStyle === "default" ? undefined : settings.outputStyle
       }
+      if (settings && "effortLevel" in settings) run.effort = typeof settings.effortLevel === "string" ? settings.effortLevel : undefined
     }
     if (message.type === "control_request" && message.request.subtype === "set_provider") {
       if (run.personal) {
@@ -1803,7 +1855,7 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return undefined
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string; focusView?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
@@ -1813,6 +1865,7 @@ export async function sendToSession(target: { cwd: string; sessionId: string; is
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
+  if (target.focusView) write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { viewMode: "focus" } } })
   if (target.messageId) {
     if (run.queue.some(message => message.id === target.messageId)) return
     const accepted = run.durableMessageIds ??= new Set()
@@ -1833,6 +1886,18 @@ export function interruptSession(sessionId: string): boolean {
   answerHostApprovals(run)
   emit(run, { kind: "interrupt" })
   return write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
+}
+// Stops a side chat's work so its tab can close; throws when something still needs it.
+export async function stopSideChat(sessionId: string): Promise<void> {
+  const run = liveRun(sessionId)
+  if (!run) return
+  run.queue = []
+  emit(run, queueEnvelope(run))
+  interruptSession(sessionId)
+  for (let waited = 0; waited < 10_000 && (run.busy || run.waiting.size) && !run.exited; waited += 50) await Bun.sleep(50)
+  if (run.exited) return
+  if (run.busy || run.waiting.size) throw new Error("Couldn’t stop the side chat. Try closing it again.")
+  if (run.activeTasks.size) throw new Error("Couldn’t close this side chat. It stays open while something still needs it, such as a background task.")
 }
 // Writes a queued message into the running turn instead of waiting for it to finish.
 function steerQueued(run: AgentRun, id: string) {
@@ -1876,6 +1941,7 @@ export function listAgentRuns() {
       runtimeId: r.id,
       cwd: r.cwd,
       sessionId: r.sessionId,
+      ...(r.sideChatOf && { sideChatOf: r.sideChatOf }),
       title: coordinator ? "Coordinator" : r.title,
       coordinator,
       busy: r.busy,

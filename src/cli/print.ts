@@ -4485,6 +4485,11 @@ function runHeadlessStreaming(
                     toolUseContext: {
                       ...saved.toolUseContext,
                       abortController: createAbortController(),
+                      // The model may have been switched since that turn.
+                      options: {
+                        ...saved.toolUseContext.options,
+                        mainLoopModel: getMainLoopModel(),
+                      },
                     },
                     // The snapshot ends at the last finished turn; fork from the
                     // live messages so a question asked mid-turn sees the turn in

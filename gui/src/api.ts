@@ -48,6 +48,19 @@ export interface SessionSummary {
   resolvedAt?: number
   // The session this one was forked from.
   forkedFrom?: string
+  // Side chats opened beside this session, oldest first; they are not listed as sessions of their own.
+  sideChats?: SideChatSummary[]
+}
+
+export interface SideChatSummary {
+  id: string
+  title: string
+  createdAt: number
+  // Its tab was closed; it can be reopened.
+  closed?: boolean
+  closedAt?: number
+  // It is asking the user something.
+  waiting?: boolean
 }
 
 export interface ProjectInfo {
@@ -267,6 +280,20 @@ export const deleteSession = async (cwd: string, id: string): Promise<void> => {
 
 export const renameSession = (cwd: string, id: string, title: string) =>
   apiFetch<SessionSummary[]>(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, jsonInit({ title }, "PATCH"), "Could not rename task")
+
+const SIDE_CHAT_START_TIMEOUT_MS = 20_000
+// Asking again with the same id finds the side chat an earlier request started.
+export const createSideChat = async (cwd: string, parent: string, chat: { id: string; text?: string; focusView?: boolean }) => {
+  const signal = AbortSignal.timeout(SIDE_CHAT_START_TIMEOUT_MS)
+  try {
+    return await apiFetch<{ id: string }>(`/api/side-chats${query(cwd)}`, { ...jsonInit({ parent, ...chat }), signal }, "Couldn’t start the side chat")
+  } catch (error) {
+    if (signal.aborted) throw new Error("The side chat is taking too long to start.")
+    throw error
+  }
+}
+export const setSideChatClosed = (cwd: string, id: string, closed: boolean) =>
+  apiFetch<{ deleted: boolean }>(`/api/side-chats${query(cwd)}`, jsonInit({ id, closed }), closed ? "Couldn’t close the side chat" : "Couldn’t reopen the side chat")
 
 export type StatsRange = "7d" | "30d" | "all"
 

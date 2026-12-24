@@ -135,6 +135,7 @@ import { useManagePlugins } from '../hooks/useManagePlugins.js';
 import { Messages } from '../components/Messages.js';
 import { TaskListV2 } from '../components/TaskListV2.js';
 import { TeammateViewHeader } from '../components/TeammateViewHeader.js';
+import { ScrollTargetContext } from '../context/modalContext.js';
 import { useTasksV2WithCollapseEffect } from '../hooks/useTasksV2.js';
 import type { MCPServerConnection } from '../services/mcp/types.js';
 import type { ScopedMcpServerConfig } from '../services/mcp/types.js';
@@ -839,6 +840,14 @@ export function REPL({
   // PgUp/PgDn/wheel always scroll the transcript behind the modal.
   // Plumbing kept for future modal-scroll wiring.
   const modalScrollRef = useRef<ScrollBoxHandle>(null);
+  // What the scroll keys and the wheel move: a command's own ScrollBox while it
+  // has attached one (see ScrollTargetContext), else the transcript.
+  const scrollTargetRef = useRef<ScrollBoxHandle>(null);
+  const activeScrollRef = useMemo(() => ({
+    get current() {
+      return scrollTargetRef.current ?? scrollRef.current;
+    }
+  }), []);
   // Timestamp of the last user-initiated scroll (wheel, PgUp/PgDn, ctrl+u,
   // End/Home, G, drag-to-scroll). Stamped in composedOnScroll — the single
   // chokepoint ScrollKeybindingHandler calls for every user scroll action.
@@ -1877,8 +1886,9 @@ export function REPL({
   }
   const focusedInputDialog = getFocusedInputDialog();
 
-  // True when permission prompts exist but are hidden because the user is typing
-  const hasSuppressedDialogs = isPromptInputActive && (heldPeerMessages[0] || sandboxPermissionRequestQueue[0] || toolUseConfirmQueue[0] || promptQueue[0] || workerSandboxPermissions.queue[0] || elicitation.queue[0] || showingCostDialog);
+  // True when permission prompts exist but are hidden because the user is typing or has a command's panel open
+  const hiddenByPanel = toolJSX?.isLocalJSXCommand && !toolJSX.shouldContinueAnimation;
+  const hasSuppressedDialogs = isPromptInputActive && sandboxPermissionRequestQueue[0] || (isPromptInputActive || hiddenByPanel) && (heldPeerMessages[0] || toolUseConfirmQueue[0] || promptQueue[0] || workerSandboxPermissions.queue[0] || elicitation.queue[0] || showingCostDialog);
 
   // Keep ref in sync so timer callbacks can read the current value
   focusedInputDialogRef.current = focusedInputDialog;
@@ -2297,6 +2307,7 @@ export function REPL({
       resume,
       setConversationId,
       isTurnRunning: () => queryGuard.isRunning,
+      getLatestMessages: () => messagesRef.current,
       requestPrompt: requestPrompt,
       contentReplacementState: contentReplacementStateRef.current
     };
@@ -2975,6 +2986,7 @@ export function REPL({
           const onDone = (result?: string, doneOptions?: {
             display?: CommandResultDisplay;
             metaMessages?: string[];
+            nextInput?: string;
           }): void => {
             doneWasCalled = true;
             setToolJSX({
@@ -3009,7 +3021,11 @@ export function REPL({
             // Restore stashed prompt after local-jsx command completes.
             // The normal stash restoration path (below) is skipped because
             // local-jsx commands return early from onSubmit.
-            if (stashedPrompt !== undefined) {
+            // A command that hands text to the prompt keeps the stash for after it.
+            if (doneOptions?.nextInput) {
+              setInputValue(doneOptions.nextInput);
+              helpers.setCursorOffset(doneOptions.nextInput.length);
+            } else if (stashedPrompt !== undefined) {
               setInputMode(stashedPrompt.mode);
               setInputValue(stashedPrompt.text);
               helpers.setCursorOffset(stashedPrompt.cursorOffset);
@@ -4292,14 +4308,18 @@ export function REPL({
   // (immediate: /model, /mcp, /btw, ...) and scrollable (non-immediate:
   // /config, /theme, /diff, ...) both go here now.
   const toolJsxCentered = isFullscreenEnvEnabled() && toolJSX?.isLocalJSXCommand === true;
-  const centeredModal: React.ReactNode = toolJsxCentered ? toolJSX!.jsx : null;
+  // The modal covers the prompt, which says this outside fullscreen.
+  const centeredModal: React.ReactNode = toolJsxCentered ? <>
+      {hasSuppressedDialogs && <Box flexShrink={0} marginLeft={2}><Text dimColor>Waiting for your answer · close this panel to see the question</Text></Box>}
+      {toolJSX!.jsx}
+    </> : null;
 
   // <AlternateScreen> at the root: everything below is inside its
   // <Box height={rows}>. Handlers/contexts are zero-height so ScrollBox's
   // flexGrow in FullscreenLayout resolves against this Box. The transcript
   // early return above wraps its virtual-scroll branch the same way; only
   // the 30-cap dump branch stays unwrapped for native terminal scrollback.
-  const mainReturn = <PermissionQueueCountContext.Provider value={permissionQueueLabel}><KeybindingSetup>
+  const mainReturn = <PermissionQueueCountContext.Provider value={permissionQueueLabel}><ScrollTargetContext.Provider value={scrollTargetRef}><KeybindingSetup>
       <AnimatedTerminalTitle isAnimating={titleIsAnimating} title={terminalTitle} disabled={titleDisabled} noPrefix={false} />
       <GlobalKeybindingHandlers {...globalKeybindingProps} />
       <VoiceKeybindingHandler voiceHandleKeyEvent={voice.handleKeyEvent} stripTrailing={voice.stripTrailing} resetAnchor={voice.resetAnchor} isActive={!toolJSX?.isLocalJSXCommand} />
@@ -4308,11 +4328,11 @@ export function REPL({
           ctrl+c-with-selection copies instead of cancelling the active task.
           Its raw useInput handler only stops propagation when a selection
           exists — without one, ctrl+c falls through to CancelRequestHandler.
-          PgUp/PgDn/wheel always scroll the transcript behind the modal —
-          the modal's inner ScrollBox is not keyboard-driven. onScroll
+          PgUp/PgDn/wheel scroll the transcript behind the modal, unless
+          the command attached a ScrollBox of its own. onScroll
           stays suppressed while a modal is showing so scroll doesn't
           stamp divider/pill state. */}
-      <ScrollKeybindingHandler scrollRef={scrollRef} isActive={isFullscreenEnvEnabled() && (centeredModal != null || !focusedInputDialog || focusedInputDialog === 'tool-permission')} onScroll={centeredModal || toolPermissionOverlay || viewedAgentTask ? undefined : composedOnScroll} />
+      <ScrollKeybindingHandler scrollRef={activeScrollRef} isActive={isFullscreenEnvEnabled() && (centeredModal != null || !focusedInputDialog || focusedInputDialog === 'tool-permission')} onScroll={centeredModal || toolPermissionOverlay || viewedAgentTask ? undefined : composedOnScroll} />
       {isFullscreenEnvEnabled() && !disableMessageActions ? <MessageActionsKeybindings handlers={messageActionHandlers} isActive={cursor !== null} /> : null}
       <CancelRequestHandler {...cancelRequestProps} />
       <MCPConnectionManager key={remountKey} dynamicMcpConfig={dynamicMcpConfig} isStrictMcpConfig={strictMcpConfig}>
@@ -4672,7 +4692,7 @@ export function REPL({
               </Box>
             </Box>} />
       </MCPConnectionManager>
-    </KeybindingSetup></PermissionQueueCountContext.Provider>;
+    </KeybindingSetup></ScrollTargetContext.Provider></PermissionQueueCountContext.Provider>;
   if (isFullscreenEnvEnabled()) {
     return <AlternateScreen mouseTracking={isMouseTrackingEnabled()}>
         {mainReturn}

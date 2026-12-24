@@ -111,6 +111,8 @@ export type LocalJSXCommandContext = ToolUseContext & {
    */
   dispatchedAsImmediate?: boolean
   isTurnRunning?: () => boolean
+  /** The conversation as it is now; `messages` is from when the command started. */
+  getLatestMessages?: () => Message[]
   canUseTool?: CanUseToolFn
   setMessages: (updater: (prev: Message[]) => Message[]) => void
   options: {

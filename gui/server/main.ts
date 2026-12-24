@@ -7,7 +7,7 @@ import { join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { brotliDecompress } from "node:zlib"
 import type { ServerWebSocket } from "bun"
-import { SESSION_ID, countUserTurns, deleteSession, getHistoryContextUsage, historyPage, listSessions, loadHistory, renameSession } from "./sessions"
+import { SESSION_ID, countUserTurns, deleteSession, getHistoryContextUsage, historyPage, listSessions, loadHistory, renameSession, setSideChatClosed, sideChatsOf } from "./sessions"
 import { addProject, isPathInListedProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
 import { avatarFile, avatarRequest } from "./avatar"
@@ -16,6 +16,7 @@ import { listPlugins, pluginAction } from "./plugins"
 import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
 import { briefingScheduleIds, initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
+import { closeSideChat, createSideChat } from "./sideChats"
 import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, sendToSession, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
@@ -291,6 +292,26 @@ cwdRoutes["/api/session-history"] = {
   },
 }
 
+cwdRoutes["/api/side-chats"] = {
+  methods: ["POST"],
+  async handler({ req, cwd }) {
+    const body = await req.json().catch(() => null) as { parent?: unknown; id?: unknown; text?: unknown; focusView?: unknown; closed?: unknown } | null
+    try {
+      if (typeof body?.parent === "string") return json(await createSideChat(cwd, body.parent, REPO_ROOT, {
+        ...(typeof body.id === "string" && { id: body.id }),
+        ...(typeof body.text === "string" && { text: body.text }),
+        focusView: body.focusView === true,
+      }))
+      if (typeof body?.id !== "string" || typeof body.closed !== "boolean") return json({ error: "Expected parent, or id and closed" }, 400)
+      if (body.closed) return json(await closeSideChat(cwd, body.id))
+      setSideChatClosed(cwd, body.id, false)
+      return json({ deleted: false })
+    } catch (error) {
+      return json({ error: (error as Error).message }, 409)
+    }
+  },
+}
+
 cwdRoutes["/api/coordinator"] = {
   methods: ["POST"],
   handler({ cwd }) {
@@ -368,9 +389,12 @@ async function sessionRequest(req: Request, cwd: string, id: string): Promise<Re
   }
   if (req.method === "DELETE") {
     if (externalHolder(id)) return json({ error: "This task is open in another Noa process. Close it there before deleting it." }, 409)
+    // Its side chats are only reachable from it, so they go with it.
+    const sideChats = sideChatsOf(cwd, id)
+    for (const sideChat of sideChats) if (externalHolder(sideChat) || !await releaseSessionRuns(cwd, sideChat)) return json({ error: "Stop its side chats before deleting this task" }, 409)
     if (!await releaseSessionRuns(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
     try {
-      deleteSession(cwd, id)
+      for (const session of [...sideChats, id]) deleteSession(cwd, session)
       return json({ ok: true })
     } catch (error) {
       return json({ error: (error as Error).message }, 400)

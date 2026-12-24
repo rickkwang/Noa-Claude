@@ -167,8 +167,6 @@ type Props = {
   onSendNow?: (submit: () => Promise<void>) => void;
   isSearchingHistory: boolean;
   setIsSearchingHistory: (isSearching: boolean) => void;
-  onDismissSideQuestion?: () => void;
-  isSideQuestionVisible?: boolean;
   helpOpen: boolean;
   setHelpOpen: React.Dispatch<React.SetStateAction<boolean>>;
   hasSuppressedDialogs?: boolean;
@@ -221,8 +219,6 @@ function PromptInput({
   onSendNow,
   isSearchingHistory,
   setIsSearchingHistory,
-  onDismissSideQuestion,
-  isSideQuestionVisible,
   helpOpen,
   setHelpOpen,
   hasSuppressedDialogs,
@@ -1027,8 +1023,9 @@ function PromptInput({
     removeNotification('stash-hint');
 
     // Route input to viewed agent (in-process teammate or named local_agent).
+    // A side question is asked about the agent, not sent to it.
     const activeAgent = getActiveAgentForInput(store.getState());
-    if (activeAgent.type !== 'leader' && onAgentSubmit) {
+    if (activeAgent.type !== 'leader' && onAgentSubmit && !/^\/btw(\s|$)/.test(inputParam.trim())) {
       await onAgentSubmit(inputParam, activeAgent.task, {
         setCursorOffset,
         clearBuffer,
@@ -1965,12 +1962,6 @@ function PromptInput({
         return;
       }
 
-      // Dismiss side question response if visible
-      if (isSideQuestionVisible && onDismissSideQuestion) {
-        onDismissSideQuestion();
-        return;
-      }
-
       // Close help menu if open
       if (helpOpen) {
         setHelpOpen(false);
@@ -2343,7 +2334,7 @@ function PromptInput({
   return <Box flexDirection="column" marginTop={briefOwnsGap ? 0 : 1}>
       {!isFullscreenEnvEnabled() && <PromptInputQueuedCommands isLoading={isLoading} />}
       {hasSuppressedDialogs && <Box marginTop={1} marginLeft={2}>
-          <Text dimColor>Waiting for permission…</Text>
+          <Text dimColor>{isLocalJSXCommandActive ? 'Waiting for your answer · close the panel above to see the question' : 'Waiting for permission…'}</Text>
         </Box>}
       <PromptInputStashNotice hasStash={stashedPrompt !== undefined} />
       {swarmBanner ? <>

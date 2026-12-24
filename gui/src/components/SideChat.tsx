@@ -1,143 +1,212 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
-import { Edit2, PixelIcon, Queue, Steer, X } from "../lib/icons"
-import { askSideChat, clearSideChat, sendQueuedSideChatNow, sideChat, sideChatVersion, stopSideChat, subscribeSideChat, takeQueuedSideChat, type SideChatRequest } from "../lib/sideChat"
-import { readStorage, removeStorage, writeStorage } from "../lib/storage"
-import { Markdown } from "./Markdown"
-import { UserBubble, Working } from "./MessageList"
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
+import { useAgent } from "../agent/useAgent"
+import { commandCardFor } from "../agent/commandCards"
+import type { ProjectInfo } from "../api"
+import { useEvent } from "../hooks/useEvent"
+import { useCodingFocusMode, useThinkingDisplay } from "../hooks/useCodingFocusMode"
+import { useElementHeight } from "../hooks/usePaneHelpers"
+import { openSideChat, retrySideChat, sideChatQuote, sideChatsVersion, subscribeSideChats, takeSideChatQuote, type SideChatHost, type StartingSideChat } from "../lib/sideChats"
+import type { AppSettings } from "../types"
+import { Composer } from "./Composer"
+import { ElicitationCard } from "./ElicitationCard"
+import { MessageList } from "./MessageList"
+import { PermissionCard } from "./PermissionCard"
+import { QueuedMessages } from "./QueuedMessages"
 
-const CLEAR_COMMAND = /^\/(?:clear|reset|new)(?:\s|$)/i
+const noop = () => {}
 
-// A side conversation about the session: Noa answers from the session's context without tools,
-// and nothing here is added to the session.
-// Until the session can answer (`ready`), questions wait in the queue.
-export function SideChat({ chatKey, ready, draftKey, request, focusKey }: { chatKey: string; ready: boolean; draftKey: string; request: SideChatRequest; focusKey?: number }) {
-  useSyncExternalStore(subscribeSideChat, sideChatVersion, sideChatVersion)
-  const chat = sideChat(chatKey)
-  // Only a session id survives a window replacement. Keep the current text when
-  // this runtime receives its first id, and restore other sessions independently.
-  const storageKey = chatKey.startsWith("runtime:") ? undefined : `noa-agent.side-draft:${chatKey}`
-  const restore = () => storageKey ? readStorage(storageKey) ?? "" : ""
-  const [text, setText] = useState(restore)
-  const [shown, setShown] = useState({ draftKey, storageKey })
-  if (shown.draftKey !== draftKey || shown.storageKey !== storageKey) {
-    setShown({ draftKey, storageKey })
-    if (shown.draftKey !== draftKey || shown.storageKey) setText(restore())
-  }
-  useLayoutEffect(() => {
-    if (!text) {
-      if (storageKey) removeStorage(storageKey)
-      return
-    }
-    if (storageKey && writeStorage(storageKey, text)) return
-    const guard = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ""
-    }
-    window.addEventListener("beforeunload", guard)
-    return () => window.removeEventListener("beforeunload", guard)
-  }, [storageKey, text])
-  const [composing, setComposing] = useState(false)
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLTextAreaElement>(null)
-  // After the main composer's own refocus, which runs in the next frame once a command clears it.
+// One side chat: a session of its own that starts from its parent's conversation and works in the same folder.
+export function SideChat({ id, title, host, settings, projects, visible, focusKey, starting, error, onAddToPrompt }: {
+  id: string
+  title: string
+  host: SideChatHost
+  settings: AppSettings
+  projects: ProjectInfo[]
+  visible: boolean
+  focusKey: number
+  // Set until its session is there; the composer already takes text and holds what is sent.
+  starting?: StartingSideChat
+  // Why its last rename or close failed.
+  error?: string
+  // Puts text from this side chat in the main session's composer.
+  onAddToPrompt: (text: string) => void
+}) {
+  const { cwd } = host
+  const personalMode = projects.some((project) => project.kind === "personal" && project.path === cwd)
+  const [runtimeId] = useState(() => crypto.randomUUID())
+  const {
+    state, request, sendMessage, interrupt, answerPermission, answerElicitation, loadEarlier, setModel, setPermissionMode, setEffort,
+    reloadCommands, removeQueued, moveQueued, steerQueued, setQueuePaused, runQueued, stopTask, notify, addCommandCard, afterContextRefresh,
+  } = useAgent({
+    cwd,
+    resume: id,
+    sessionKey: 0,
+    runtimeId,
+    persistPreview: false,
+    waiting: !!starting,
+    defaultPermissionMode: settings.agent.permissionDefault === "inherit" ? undefined : settings.agent.permissionDefault,
+    defaultOutputStyle: settings.agent.outputStyle,
+  })
+  const ready = state.connection === "ready"
+  const transcriptView = settings.appearance.transcriptView
+  const viewSync = useCodingFocusMode(ready && !personalMode, transcriptView === "focus", runtimeId, request)
+  const canSend = personalMode || viewSync.canSend
+  useThinkingDisplay(ready && !personalMode, transcriptView, runtimeId, request)
+
+  useSyncExternalStore(subscribeSideChats, sideChatsVersion, sideChatsVersion)
+  const waitingQuote = sideChatQuote(id)
+  // Shown until the conversation brings it back as a message.
+  const [firstText, setFirstText] = useState(starting?.text)
+  if (starting?.text && starting.text !== firstText) setFirstText(starting.text)
+  const [ownQuote, setOwnQuote] = useState<{ text: string; key: number }>()
+
+  const rootRef = useRef<HTMLDivElement>(null)
+  // Only being opened takes the keyboard; coming back to its tab, or to the app, does not.
+  const focused = useRef(0)
   useEffect(() => {
-    const frame = requestAnimationFrame(() => inputRef.current?.focus())
-    return () => cancelAnimationFrame(frame)
-  }, [focusKey])
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [chat.messages.length, chat.thinking])
+    if (!visible || focused.current === focusKey) return
+    focused.current = focusKey
+    rootRef.current?.querySelector<HTMLTextAreaElement>(".noa-side-chat-composer textarea")?.focus({ preventScroll: true })
+  }, [visible, focusKey])
 
-  function submit() {
-    const question = text.trim()
-    if (!question) return
-    setText("")
-    if (CLEAR_COMMAND.test(question)) clearSideChat(chatKey)
-    else askSideChat(chatKey, question, ready ? request : undefined)
-  }
-  const stop = () => stopSideChat(chatKey, request)
-  // A queued question goes back into the composer, after any draft already there.
-  function edit(index: number) {
-    const question = takeQueuedSideChat(chatKey, index)
-    if (question === undefined) return
-    setText((draft) => draft.trim() ? `${draft}\n${question}` : question)
-    inputRef.current?.focus()
-  }
+  const drafts = useRef(new Map<string, unknown>())
+  const footerRef = useRef<HTMLDivElement>(null)
+  const footerHeight = useElementHeight(footerRef)
+  const onSend = useEvent((content: Parameters<typeof sendMessage>[0]) =>
+    canSend ? sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined) : Promise.resolve(false))
+  const onCommand = useEvent((action: string, value?: string) => {
+    if (action === "stop") interrupt()
+    else if (action === "plan") setPermissionMode("plan")
+    else if (action === "reload") reloadCommands()
+    else if (action === "btw") openSideChat(host, { text: value, fresh: true, focusView: transcriptView === "focus" })
+    else if (action === "status" || action === "usage" || action === "context" || action === "stats") {
+      const show = (current: typeof state) => {
+        const card = commandCardFor(action, current, { title, cwd, sessionId: id })
+        if (typeof card === "string") notify(card)
+        else addCommandCard(`/${action}`, card)
+      }
+      if (action === "stats" || state.busy) show(state)
+      else afterContextRefresh(show)
+    } else notify(`Use /${action} in the main conversation.`)
+  })
 
-  const started = chat.messages.length > 0
   return (
-    <div role="group" aria-label="Side chat" className="flex h-full min-h-0 flex-col pt-3 font-ui">
-      {started ? (
-        <div ref={scrollRef} className="noa-agent-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pt-3 pb-6">
-          {chat.messages.map((message, index) => message.role === "user"
-            ? <div key={index} className="flex flex-col items-end"><UserBubble text={message.text} /></div>
-            : <div key={index} className="noa-selectable min-w-0"><Markdown text={message.text} /></div>)}
-          {chat.thinking && <Working />}
-        </div>
+    <div
+      ref={rootRef}
+      role="group"
+      aria-label={title}
+      data-personal-conversation={personalMode || undefined}
+      className="flex h-full min-h-0 flex-col font-ui"
+      style={{ "--composer-overlay": `${footerHeight}px` } as CSSProperties}
+      // Handled here, so Escape stops this side chat and not the main session's turn.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.target instanceof HTMLTextAreaElement || document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
+        event.preventDefault()
+        if (state.busy) interrupt()
+      }}
+    >
+      {state.turns.length > 0 ? (
+        <MessageList
+          turns={state.turns}
+          cwd={cwd}
+          sessionId={id}
+          busy={state.busy}
+          activePromptId={state.activePromptId}
+          result={state.result}
+          readingWidth={settings.appearance.maxWidth}
+          tasks={state.tasks}
+          onStopTask={stopTask}
+          liveDiff={state.liveDiff}
+          onQuote={(text) => setOwnQuote({ text, key: Date.now() })}
+          onAddToPrompt={onAddToPrompt}
+          historyBefore={state.historyBefore}
+          historyLoading={state.historyLoading}
+          onLoadEarlier={loadEarlier}
+          transcriptView={transcriptView}
+          personalMode={personalMode}
+        />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2">
-          <p className="mt-auto px-2 text-caption text-pretty text-[var(--sidebar-text-muted)]">
-            {ready
-              ? "Chat about this session without touching the main thread. Noa sees the full context, and nothing here is added to the session."
-              : "Side chat is available once this session starts. Send your first message to start it."}
-          </p>
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-related px-6 text-center text-chat-sm text-[var(--text-tertiary)]">
+          {firstText && <p className="m-0 max-w-full whitespace-pre-wrap break-words text-[var(--text-secondary)]">{firstText}</p>}
+          {starting?.error ? (
+            <>
+              <p role="alert" className="m-0 max-w-full break-words text-[#C24444]">{starting.error}</p>
+              <button type="button" onClick={() => retrySideChat(host, id)} className="noa-press h-6 rounded-md px-2 text-caption text-[var(--accent-color)] hover:bg-[var(--fill-hover)]">Try again</button>
+            </>
+          ) : starting ? (
+            <p role="status" className="m-0 text-caption">{host.sessionId ? "Starting side chat…" : "Starts with this session. Send your first message there."}</p>
+          ) : ready && !firstText && <p className="m-0">Ask about the conversation so far, or for a change on the side. Nothing here is added to the main session.</p>}
         </div>
       )}
-      {chat.error && <p className="shrink-0 px-5 pb-1.5 text-caption text-[var(--text-danger)] select-text">{chat.error}</p>}
-      <div className="shrink-0 px-3 pb-3">
-        {chat.queued.length > 0 && (
-          <section aria-label="Queued side questions" className="mb-2 flex max-h-[30dvh] flex-col overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 py-1 text-chat-sm leading-5 text-[var(--text-secondary)]">
-            {chat.queued.map((question, index) => (
-              <div key={index} className="flex min-h-9 items-center gap-2">
-                <Queue size="sm" className="shrink-0 text-[var(--text-tertiary)]" />
-                <p title={question} className="m-0 min-w-0 flex-1 truncate">{question}</p>
-                {ready && <button type="button" aria-label="Send queued question now" title={chat.thinking ? "Stop the current answer and send this now" : "Send now"} onClick={() => sendQueuedSideChatNow(chatKey, index, request)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Steer size="sm" /></button>}
-                <button type="button" aria-label="Edit queued question" title="Edit" onClick={() => edit(index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><Edit2 size="sm" /></button>
-                <button type="button" aria-label="Remove queued question" onClick={() => takeQueuedSideChat(chatKey, index)} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--fill-hover)]"><X size="sm" /></button>
-              </div>
-            ))}
-            {!ready && <p className="m-0 pb-1 text-caption text-[var(--sidebar-text-muted)]">Sends when the side chat is ready</p>}
-          </section>
-        )}
-        <div className="noa-agent-input relative flex items-end">
-          <textarea
-            ref={inputRef}
-            value={text}
-            rows={1}
-            onChange={(event) => setText(event.target.value)}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && chat.thinking) {
-                event.preventDefault()
-                event.stopPropagation()
-                stop()
-                return
-              }
-              if (event.key !== "Enter" || event.shiftKey || composing || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              submit()
-            }}
-            placeholder={started ? "Follow up…" : "Ask a quick question…"}
-            aria-label="Side chat message"
-            className="noa-scroll-fade [field-sizing:content] max-h-[min(25dvh,240px)] min-h-[40px] w-full resize-none border-none bg-transparent pt-[10px] pb-[8px] pl-3 pr-[42px] text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] outline-none placeholder:text-[var(--text-tertiary)]"
+      <div ref={footerRef} className="noa-conversation-footer">
+        <div className="noa-side-chat-composer noa-conversation-column noa-composer-column flex flex-col gap-related" style={{ "--noa-reading-measure": `${settings.appearance.maxWidth}px` } as CSSProperties}>
+          {viewSync.failed && <p role="alert" className="m-0 px-2 text-caption text-[var(--text-danger)]">Couldn’t confirm the transcript view with the agent. Reconnect to retry.</p>}
+          {(state.permissions.length > 0 || state.elicitations.length > 0) && (
+            <div className="flex min-h-0 max-h-[50vh] flex-col gap-related overflow-y-auto p-px">
+              {state.permissions.map((permission) => (
+                <PermissionCard key={permission.requestId} permission={permission} onAnswer={answerPermission} draft={drafts.current.get(permission.requestId) as never} onDraftChange={(draft) => drafts.current.set(permission.requestId, draft)} />
+              ))}
+              {state.elicitations.map((elicitation) => (
+                <ElicitationCard key={elicitation.requestId} request={elicitation} onAnswer={answerElicitation} draft={drafts.current.get(elicitation.requestId) as never} onDraftChange={(draft) => drafts.current.set(elicitation.requestId, draft)} />
+              ))}
+            </div>
+          )}
+          {state.queue.length > 0 && (
+            <QueuedMessages
+              messages={state.queue}
+              busy={state.busy}
+              paused={state.queuePaused}
+              editing={false}
+              onMove={moveQueued}
+              onRemove={removeQueued}
+              onEdit={noop}
+              onSteer={steerQueued}
+              onRetry={(queuedId) => {
+                moveQueued(queuedId, 0)
+                setQueuePaused(false)
+                runQueued()
+              }}
+              onRun={runQueued}
+              onPaused={setQueuePaused}
+            />
+          )}
+          {[error, state.turns.some((turn) => turn.role === "assistant" && turn.error === state.error) ? undefined : state.error].map((text, index) => text && <p key={index} role="alert" className="m-0 break-words px-1 text-caption text-[#C24444]">{text}</p>)}
+          {state.notice && <p role="status" className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">{state.notice}</p>}
+          <Composer
+            draftKey={`noa-agent.draft:${cwd}:${id}`}
+            effort={state.effort}
+            onEffort={setEffort}
+            cwd={cwd}
+            projects={projects}
+            personalMode={personalMode}
+            onProject={noop}
+            onBranchChange={noop}
+            onWorktree={async () => {}}
+            newTask={false}
+            quote={waitingQuote ?? ownQuote}
+            onQuoteConsumed={() => { if (waitingQuote) takeSideChatQuote(id); else setOwnQuote(undefined) }}
+            contextUsage={settings.composer.showContextUsage ? state.contextUsage : undefined}
+            sendShortcut={settings.composer.sendShortcut}
+            followUpMode={settings.composer.followUpMode}
+            showFullAccess={settings.composer.showFullAccess}
+            systemCaret={settings.composer.systemCaret}
+            mascot={settings.composer.mascot}
+            connection={state.connection}
+            readOnly={!!state.external}
+            busy={state.busy}
+            models={state.models}
+            model={state.model}
+            mode={state.permissionMode}
+            commands={state.commands}
+            terminalCommands={state.terminalCommands}
+            onNotice={notify}
+            onSend={onSend}
+            viewSync={viewSync.failed ? "failed" : viewSync.pending ? "pending" : undefined}
+            onCommand={onCommand}
+            onInterrupt={interrupt}
+            onModel={setModel}
+            onMode={setPermissionMode}
           />
-          <button
-            type="button"
-            onClick={chat.thinking && !text.trim() ? stop : submit}
-            disabled={!chat.thinking && !text.trim()}
-            aria-label={chat.thinking && !text.trim() ? "Stop side chat (Esc)" : "Send to side chat"}
-            className="noa-press absolute right-2 bottom-1.5 flex size-7 items-center justify-center rounded-[7px] text-[var(--sidebar-text,#52514E)] hover:bg-[var(--fill-hover)] disabled:opacity-60"
-          >
-            {chat.thinking && !text.trim()
-              ? <span aria-hidden="true" className="block size-[11px] rounded-[1.25px] bg-current" />
-              : <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <PixelIcon name="corner-down-left" />
-                <polyline points="6 7 3 10 6 13" />
-                <path d="M13 4v4a2 2 0 0 1-2 2H3" />
-              </svg>}
-          </button>
         </div>
       </div>
     </div>

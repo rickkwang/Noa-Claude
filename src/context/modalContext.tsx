@@ -32,6 +32,16 @@ type ModalCtx = {
   setTopRight: (label: string | null) => void;
 };
 export const ModalContext = createContext<ModalCtx | null>(null);
+
+/**
+ * A command that scrolls its own content inside the modal attaches its
+ * ScrollBox here, and the fullscreen scroll keys and the wheel move that
+ * instead of the transcript behind it.
+ */
+export const ScrollTargetContext = createContext<RefObject<ScrollBoxHandle | null> | null>(null);
+export function useScrollTargetRef() {
+  return useContext(ScrollTargetContext);
+}
 export function useIsInsideModal() {
   return useContext(ModalContext) !== null;
 }

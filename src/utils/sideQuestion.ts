@@ -7,17 +7,25 @@
  * while keeping the side question response separate from main conversation.
  */
 
+import { getSessionId } from '../bootstrap/state.js'
 import { API_ERROR_MESSAGE_PREFIX } from '../services/api/errors.js'
 import { formatAPIError } from '../services/api/errorUtils.js'
 import { EMPTY_USAGE, type NonNullableUsage } from '../services/api/logging.js'
+import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { FILE_READ_TOOL_NAME } from '../tools/FileReadTool/prompt.js'
+import { GLOB_TOOL_NAME } from '../tools/GlobTool/prompt.js'
+import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
+import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
 import type { Message, SystemAPIErrorMessage } from '../types/message.js'
-import { type BtwExchange, getBtwHistory } from './btwHistory.js'
+import { type BtwExchange, type BtwHistory, getBtwHistory } from './btwHistory.js'
 import { type CacheSafeParams, runForkedAgent } from './forkedAgent.js'
 import {
   createAssistantMessage,
   createUserMessage,
   extractTextContent,
 } from './messages.js'
+import { hasPermissionsToUseTool } from './permissions/permissions.js'
+import { loadBtwExchanges, saveBtwEntry } from './sessionStorage.js'
 
 // Pattern to detect "/btw" at start of input (case-insensitive, word boundary)
 const BTW_PATTERN = /^\/btw\b/gi
@@ -29,8 +37,22 @@ const ANTML_PREFIX = 'antml:'
 const LEAKED_TOOL_CALL_PATTERN = new RegExp(
   `<(?:${ANTML_PREFIX})?(?:function_calls>|invoke name=)|</(?:${ANTML_PREFIX})?(?:function_calls|invoke)>`,
 )
+const READING_TOOLS = new Set([
+  FILE_READ_TOOL_NAME,
+  GREP_TOOL_NAME,
+  GLOB_TOOL_NAME,
+  BASH_TOOL_NAME,
+])
+// Requests per question, the answer included.
+const MAX_TURNS = 12
+// How much of the earlier exchanges is replayed.
+const MAX_REPLAYED_EXCHANGES = 20
+const MAX_REPLAYED_ANSWER_CHARS = 8_000
+const MAX_REPLAYED_CHARS = 80_000
+// The same for a fork, whose prompt is passed on the command line.
+const MAX_FORKED_CHARS = 24_000
 const NOT_EXECUTED_NOTICE =
-  "_/btw can't run tools: any tool calls or tool output shown above were not executed and may not reflect your actual files or data. Ask in the main conversation to check._"
+  "_The tool calls in this answer were only written as text: any tool calls or tool output shown above were not executed and may not reflect your actual files or data. Ask in the main conversation to check._"
 // Replayed in place of such an answer, so the next side question doesn't
 // see fabricated tool output as established context.
 const LEAKED_TOOL_CALL_OMITTED =
@@ -90,38 +112,71 @@ export type SideQuestionResult = {
   aborted?: true
 }
 
-const SIDE_QUESTION_REMINDER = `<system-reminder>This is a side question from the user. You must answer this question directly in a single response.
+const SIDE_QUESTION_REMINDER = `<system-reminder>This is a side question from the user, asked beside the conversation above. You are a separate instance that answers it: the main conversation carries on by itself and sees neither the question nor your answer, so don't continue its work, and don't describe yourself as interrupted.
 
-IMPORTANT CONTEXT:
-- You are a separate, lightweight agent spawned to answer this one question
-- The main agent is NOT interrupted - it continues working independently in the background
-- You share the conversation context but are a completely separate instance
-- Do NOT reference being interrupted or what you were "previously doing" - that framing is incorrect
+- You can read and search files with ${FILE_READ_TOOL_NAME}, ${GREP_TOOL_NAME} and ${GLOB_TOOL_NAME}, or with read-only shell commands. Every other tool call is refused, whatever was allowed above: you cannot edit files, run anything that changes state, or start agents.
+- Look things up only when the answer needs it; if the conversation already answers the question, answer right away.
+- Never write tool calls or tool output as text. If something can't be checked by reading, say so and suggest asking in the main conversation.
+- Answer directly and briefly, and don't promise further work. The user may follow up with another side question.</system-reminder>`
 
-CRITICAL CONSTRAINTS:
-- You have NO tools available - you cannot read files, run commands, search, or take any actions
-- Do NOT write tool calls or tool output as text (for example invoke or function_calls XML blocks) - nothing you write here is executed; if answering would need reading files, running commands, or searching, say that can't be checked from a side question and suggest asking in the main conversation
-- This is a one-off response - there will be no follow-up turns
-- You can ONLY provide information based on what you already know from the conversation context
-- NEVER say things like "Let me try...", "I'll now...", "Let me check...", or promise to take any action
-- If you don't know the answer, say so - do not offer to look it up or investigate
-
-Simply answer the question with the information you have.</system-reminder>`
+/** The latest exchanges that fit in `maxChars`, with answers fit to be repeated. */
+function replayableExchanges(
+  exchanges: readonly BtwExchange[],
+  maxChars: number,
+): { question: string; answer: string }[] {
+  const replayed: { question: string; answer: string }[] = []
+  let chars = 0
+  for (const { question, response } of exchanges
+    .slice(-MAX_REPLAYED_EXCHANGES)
+    .reverse()) {
+    const answer = containsLeakedToolCall(response)
+      ? LEAKED_TOOL_CALL_OMITTED
+      : response.endsWith(CUT_OFF_NOTICE)
+        ? CUT_OFF_OMITTED
+        : response.length > MAX_REPLAYED_ANSWER_CHARS
+          ? `${response.slice(0, MAX_REPLAYED_ANSWER_CHARS)}\n\n(shortened here)`
+          : response
+    chars += question.length + answer.length
+    if (chars > maxChars) break
+    replayed.unshift({ question, answer })
+  }
+  return replayed
+}
 
 /** Earlier side questions, replayed as prior user/assistant turns. */
 export function buildBtwHistoryMessages(
   exchanges: readonly BtwExchange[],
 ): Message[] {
-  return exchanges.flatMap(exchange => [
-    createUserMessage({ content: exchange.question }),
-    createAssistantMessage({
-      content: containsLeakedToolCall(exchange.response)
-        ? LEAKED_TOOL_CALL_OMITTED
-        : exchange.response.endsWith(CUT_OFF_NOTICE)
-          ? CUT_OFF_OMITTED
-          : exchange.response,
-    }),
-  ])
+  return replayableExchanges(exchanges, MAX_REPLAYED_CHARS).flatMap(
+    ({ question, answer }) => [
+      createUserMessage({ content: question }),
+      createAssistantMessage({ content: answer }),
+    ],
+  )
+}
+
+/**
+ * What a session forked from a side question is asked: the question, with the
+ * answer it got and the exchanges before it, which the session has not seen.
+ */
+export function buildBtwForkPrompt(
+  { question, response }: BtwExchange,
+  earlier: readonly BtwExchange[],
+): string {
+  const answer = response.slice(0, MAX_REPLAYED_ANSWER_CHARS)
+  const before = replayableExchanges(earlier, MAX_FORKED_CHARS - answer.length)
+  return [
+    question,
+    `(This was a side question. Pick up from the answer it got, below, rather than answering again: finish it if it was cut off, and check or do what it couldn't. If nothing is left, say so. This session hasn't seen that answer, so include its gist.)`,
+    ...(before.length > 0
+      ? [
+          `Side questions before it:\n\n${before
+            .map(e => `Q: ${e.question}\nA: ${e.answer}`)
+            .join('\n\n')}`,
+        ]
+      : []),
+    `The answer:\n\n${answer}`,
+  ].join('\n\n')
 }
 
 /**
@@ -163,9 +218,53 @@ export function buildInProgressToolResults(
 }
 
 /**
+ * Lets a side question look things up: reads and searches this session may
+ * already do without asking. Everything else is refused, never prompted for.
+ */
+const canReadOnly: CanUseToolFn = async (tool, input, ...rest) => {
+  if (
+    READING_TOOLS.has(tool.name) &&
+    tool.inputSchema.safeParse(input).success &&
+    tool.isReadOnly(input)
+  ) {
+    const decision = await hasPermissionsToUseTool(tool, input, ...rest)
+    if (decision.behavior === 'allow') return decision
+  }
+  return {
+    behavior: 'deny' as const,
+    message:
+      'A side question can only read and search files this session may already read. Answer with what you have, or say it has to be asked in the main conversation.',
+    decisionReason: { type: 'other' as const, reason: 'side_question' },
+  }
+}
+
+/** This session's side questions, with those of an earlier run of it. */
+export async function openBtwHistory(): Promise<BtwHistory> {
+  const history = getBtwHistory()
+  if (!history.loaded) {
+    history.loaded = true
+    const saved = await loadBtwExchanges(getSessionId())
+    for (const { question, response, agentId } of saved) {
+      history.append(question, response, agentId)
+    }
+  }
+  return history
+}
+
+/** Drops the given exchanges, and with them everything asked so far on resume. */
+export function clearBtwExchanges(cleared: readonly BtwExchange[]): void {
+  const history = getBtwHistory()
+  history.replace(history.exchanges.filter(e => !cleared.includes(e)))
+  saveBtwEntry(getSessionId(), { cleared: true })
+  for (const exchange of history.exchanges) {
+    saveBtwEntry(getSessionId(), exchange)
+  }
+}
+
+/**
  * Run a side question using a forked agent.
  * Shares the parent's prompt cache — no thinking override, no cache write.
- * All tools are blocked and we cap at 1 turn.
+ * It can read and search files, and change nothing.
  *
  * Earlier /btw exchanges from this session are replayed before the question
  * (`threadHistory`), and a real answer is appended to that history. A caller
@@ -178,7 +277,8 @@ export async function runSideQuestion({
   onRetry,
   threadHistory = true,
   history: exchanges,
-  turnInProgress = false,
+  turnInProgress = true,
+  agentId,
 }: {
   question: string
   cacheSafeParams: CacheSafeParams
@@ -186,12 +286,14 @@ export async function runSideQuestion({
   onRetry?: (retry: SideQuestionRetry) => void
   threadHistory?: boolean
   history?: readonly BtwExchange[]
-  /** The main turn is still running, so its last tool calls may have no result yet. */
+  /** Whether the last tool calls without a result may still be running. */
   turnInProgress?: boolean
+  /** The subagent the question is about, when asked from its transcript. */
+  agentId?: string
 }): Promise<SideQuestionResult> {
   const history = threadHistory ? getBtwHistory() : null
   const historyMessages = buildBtwHistoryMessages(
-    exchanges ?? history?.exchanges ?? [],
+    exchanges ?? history?.exchanges.filter(e => e.agentId === agentId) ?? [],
   )
   const inProgress = turnInProgress
     ? buildInProgressToolResults(cacheSafeParams.forkContextMessages)
@@ -210,39 +312,37 @@ export async function runSideQuestion({
       // and diverging from the main thread's config busts the prompt cache.
       // Adaptive thinking on a quick Q&A has negligible overhead.
       cacheSafeParams,
-      canUseTool: async () => ({
-        behavior: 'deny' as const,
-        message: 'Side questions cannot use tools',
-        decisionReason: { type: 'other' as const, reason: 'side_question' },
-      }),
+      canUseTool: canReadOnly,
       querySource: 'side_question',
       forkLabel: 'side_question',
-      maxTurns: 1, // Single turn only - no tool use loops
+      maxTurns: MAX_TURNS,
       // No future request shares this suffix; skip writing cache entries.
       skipCacheWrite: true,
       // Sidechain entries are filtered out of resume/branch/stats anyway, so
       // recording would only re-write the whole fork context to the session log
       // (awaited before the first token) for nobody to read.
       skipTranscript: true,
-      overrides: abortController ? { abortController } : undefined,
-      onMessage: onRetry
-        ? message => {
-            if (isAPIErrorMessage(message)) {
-              onRetry({
-                retryAttempt: message.retryAttempt,
-                maxRetries: message.maxRetries,
-                retryInMs: message.retryInMs,
-                status: message.error?.status,
-              })
-            }
-          }
-        : undefined,
+      // A hook that approves a tool must not get around canReadOnly.
+      overrides: { abortController, requireCanUseTool: true },
+      onMessage: message => {
+        if (isAPIErrorMessage(message)) {
+          onRetry?.({
+            retryAttempt: message.retryAttempt,
+            maxRetries: message.maxRetries,
+            retryInMs: message.retryInMs,
+            status: message.error?.status,
+          })
+        }
+      },
     })
 
     const { response, synthetic } = extractSideQuestionResponse(
       agentResult.messages,
     )
-    if (history && response && !synthetic) history.append(question, response)
+    if (history && response && !synthetic) {
+      history.append(question, response, agentId)
+      saveBtwEntry(getSessionId(), { question, response, agentId })
+    }
     return { response, synthetic, usage: agentResult.totalUsage }
   } catch (error) {
     if (abortController?.signal.aborted) {
@@ -280,9 +380,13 @@ export function extractSideQuestionResponse(messages: Message[]): {
 } {
   // Flatten all assistant content blocks across the per-block messages. An
   // API error arrives as an assistant message too; it is not part of the answer.
-  const assistantBlocks = messages.flatMap(m =>
-    m.type === 'assistant' && !m.isApiErrorMessage ? m.message.content : [],
-  )
+  // What it wrote before its last look-up is not part of the answer either.
+  const answerFrom = messages.findLastIndex(m => m.type === 'user') + 1
+  const blocksOf = (from: readonly Message[]) =>
+    from.flatMap(m =>
+      m.type === 'assistant' && !m.isApiErrorMessage ? m.message.content : [],
+    )
+  const assistantBlocks = blocksOf(messages.slice(answerFrom))
   const apiErrorMessage = messages.find(
     m => m.type === 'assistant' && m.isApiErrorMessage === true,
   )
@@ -309,6 +413,13 @@ export function extractSideQuestionResponse(messages: Message[]): {
         response: `(The model tried to call ${toolName} instead of answering directly. Try rephrasing or ask in the main conversation.)`,
         synthetic: true,
       }
+    }
+  }
+  if (!apiErrorMessage && answerFrom > 0 && blocksOf(messages).length > 0) {
+    return {
+      response:
+        '(It was still looking things up when it ran out of steps. Ask something narrower, or ask in the main conversation.)',
+      synthetic: true,
     }
   }
 

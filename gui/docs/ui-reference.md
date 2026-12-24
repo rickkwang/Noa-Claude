@@ -193,17 +193,22 @@ GUI actions route `/new` (`/clear`, `/reset`), `/resume`, `/model`, `/effort`,
 `/skills`, `/help` and `/stop` to their existing controls. Native local commands
 and prompt skills continue through the CLI. `/reload-plugins` uses the CLI's
 reload control and refreshes the command list, including on reconnect.
-`/btw [question]` opens the Side chat tab in the right panel and asks the
-question through the CLI's `side_question` control request, sending the chat's
-earlier exchanges as `history`. Answers arrive whole, never enter the session,
-and the chat clears on `/clear` inside it or when its tab closes. Questions
-asked while an answer is pending, or before the session has an id, queue and
-send in order; a queued question can go back to the composer for editing, or
-be sent now, which stops the pending answer and asks that question again
-after it. Stop (or Esc) cancels the pending answer through
-`control_cancel_request`; leaving the session puts it back at the front of the
-queue, and it is sent again on return. A side question times out after two
-minutes.
+`/btw [question]`, the side chat shortcut, "New side chat" in the panel's `+` menu
+and "Ask in side chat" on selected text open a side chat: a tab in the right
+panel with a session of its own, forked from the task as it stands, mid-turn
+included (`gui/server/sideChats.ts`). It has the task's conversation as context
+but shows only its own, works in the same folder, and starts with the task's
+permission mode, model, effort and output style. Its goal stays with the task, and
+plan mode writes to a copy of the task's plan file. The composer takes text while
+it starts, and the bridge sends a question asked with it, so leaving the task does
+not hold it back. Lowering the task's mode lowers its side
+chats, and a notice says so. The task never sees what is said there; "Add to main
+prompt" puts an answer or a selection in its composer. Side chats have no sidebar
+row: their transcripts open with a `side-chat` entry that names the parent, and
+`/api/sessions` lists them under it in `sideChats`. Closing a tab stops its work
+and keeps the chat under "Reopen closed side chat", last closed first; one that was never used is
+deleted. Deleting a task deletes its side chats. `/btw` in a project's Coordinator
+sends the question to the Coordinator instead.
 
 The CLI's initialize/reload descriptors include optional type, source, aliases
 and hidden fields. Terminal-only and hidden/removed commands are excluded from

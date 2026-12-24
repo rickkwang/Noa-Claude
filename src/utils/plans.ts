@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { randomUUID } from 'crypto'
+import { constants } from 'fs'
 import { copyFile, readFile, writeFile } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { join, resolve, sep } from 'path'
@@ -16,11 +17,12 @@ import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
-import { isENOENT } from './errors.js'
+import { getErrnoCode, isENOENT } from './errors.js'
 import { getEnvironmentKind } from './filePersistence/outputsScanner.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import { getInitialSettings } from './settings/settings.js'
+import { sideChatPlanPrefix } from './sideChatPlan.js'
 import { generateWordSlug } from './words.js'
 
 const MAX_SLUG_RETRIES = 10
@@ -248,6 +250,36 @@ export async function copyPlanForFork(
     logError(error)
     return false
   }
+}
+
+/**
+ * Give a side chat a plan file of its own, so planning in it leaves its parent's
+ * plan alone. The file starts as a copy; its name follows from the session id, so
+ * resuming again finds the same file and keeps what was written to it.
+ */
+export async function restoreSideChatPlan(
+  log: LogOption,
+  sessionId: SessionId,
+): Promise<boolean> {
+  const slug = getSlugFromLog(log)
+  if (!slug) return false
+  const prefix = sideChatPlanPrefix(sessionId)
+  if (slug.startsWith(prefix)) return copyPlanForResume(log, sessionId)
+
+  setPlanSlug(sessionId, prefix + slug)
+  const plansDir = getPlansDirectory()
+  try {
+    await copyFile(
+      join(plansDir, `${slug}.md`),
+      join(plansDir, `${prefix}${slug}.md`),
+      constants.COPYFILE_EXCL,
+    )
+  } catch (error) {
+    if (getErrnoCode(error) === 'EEXIST') return true
+    if (!isENOENT(error)) logError(error)
+    return false
+  }
+  return true
 }
 
 /**

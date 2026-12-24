@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { deleteImageDraft } from "../agent/imageDrafts"
 import type { AgentState } from "../agent/reducer"
 import { fetchSessions, type ProjectInfo, type SessionSummary } from "../api"
+import { sessionStarted } from "../lib/sideChats"
 import { removeStorage } from "../lib/storage"
 
 const SESSION_LIST_LIMIT = 200
@@ -14,7 +15,7 @@ type SidebarSession = SessionSummary & { [RUN_ONLY]?: true }
 export function isRunOnlySession(session: SidebarSession): boolean {
   return Boolean(session[RUN_ONLY])
 }
-type SessionRun = { cwd: string; sessionId?: string; title?: string; coordinator?: boolean; busy: boolean; waiting: boolean; waitingFor?: string; queued: number }
+type SessionRun = { runtimeId: string; cwd: string; sessionId?: string; sideChatOf?: string; title?: string; coordinator?: boolean; busy: boolean; waiting: boolean; waitingFor?: string; queued: number }
 
 export interface SessionTarget {
   cwd: string
@@ -80,7 +81,6 @@ export function removeSessionBrowserState(cwd: string, id: string): void {
   removeStorage(draftKey)
   removeStorage(`${draftKey}:references`)
   removeStorage(`${draftKey}:files`)
-  removeStorage(`noa-agent.side-draft:${id}`)
   removeStorage(`noa-agent.read-reply:${id}`)
   removeStorage(`noa-agent.bookmarks.v2.${id}`)
   void deleteImageDraft(draftKey).catch(() => {})
@@ -148,27 +148,36 @@ export function useSessionSync({
     const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(SESSION_REQUEST_TIMEOUT)])
 
     const sameSession = (s: SidebarSession, v: SidebarSession) =>
-      s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.lastReplyId === v.lastReplyId && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt
+      s[RUN_ONLY] === v[RUN_ONLY] && s.id === v.id && s.title === v.title && s.updatedAt === v.updatedAt && s.lastReplyId === v.lastReplyId && s.status === v.status && s.cwd === v.cwd && s.summary === v.summary && s.error === v.error && s.pr?.state === v.pr?.state && s.waitingFor === v.waitingFor && s.resolvedAt === v.resolvedAt && s.remindAt === v.remindAt && JSON.stringify(s.sideChats) === JSON.stringify(v.sideChats)
 
     const updateList = (path: string, prev: SidebarSession[], base: SidebarSession[], runs: SessionRun[]) => {
       const runByKey = new Map<string, SessionRun>()
-      for (const r of runs) if (r.sessionId) runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
+      const waitingSideChats = new Set<string>()
+      for (const r of runs) if (r.sessionId) {
+        runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
+        if (r.sideChatOf && r.waiting) waitingSideChats.add(r.sessionId)
+      }
       const prevById = new Map(prev.map((s) => [s.id, s]))
       const visibleIds = new Set<string>()
       const visible: SidebarSession[] = []
       for (const session of base) {
         if (session[RUN_ONLY]) continue
         visibleIds.add(session.id)
-        const run = runByKey.get(sessionUpdateKey(session.cwd ?? path, session.id))
+        const key = (id: string) => sessionUpdateKey(session.cwd ?? path, id)
+        const own = runByKey.get(key(session.id))
+        // A side chat has no row, so its parent's shows that it works or waits.
+        const sideRuns = (session.sideChats ?? []).flatMap((chat) => runByKey.get(key(chat.id)) ?? [])
+        const run = own?.waiting || own?.busy ? own : sideRuns.find((r) => r.waiting) ?? sideRuns.find((r) => r.busy) ?? own
+        const sideChats = session.sideChats?.map(({ waiting: _, ...chat }) => ({ ...chat, ...(waitingSideChats.has(chat.id) && { waiting: true }) }))
         const nextStatus = run?.waiting ? "waiting" as const : run?.busy ? "running" as const : run?.queued ? "queued" as const : undefined
         const nextWaitingFor = run?.waiting ? run.waitingFor : undefined
-        const candidate: SidebarSession = { ...session, status: nextStatus, waitingFor: nextWaitingFor }
+        const candidate: SidebarSession = { ...session, ...(sideChats && { sideChats }), status: nextStatus, waitingFor: nextWaitingFor }
         const existing = prevById.get(session.id)
         // Preserve previous object identity when unchanged so memoized Sidebar rows skip re-render.
         visible.push(existing && sameSession(existing, candidate) ? existing : candidate)
       }
       for (const run of runs) {
-        if (run.cwd !== path || !run.sessionId || visibleIds.has(run.sessionId)) continue
+        if (run.cwd !== path || !run.sessionId || run.sideChatOf || visibleIds.has(run.sessionId)) continue
         visibleIds.add(run.sessionId)
         const existing = prevById.get(run.sessionId)
         const now = Date.now()
@@ -196,6 +205,8 @@ export function useSessionSync({
         const runs = await response.json() as SessionRun[]
         if (controller.signal.aborted) return
         runsRef.current = runs
+        // Its window may have moved on to another session before the id arrived.
+        for (const run of runs) if (run.sessionId) sessionStarted({ cwd: run.cwd, sessionId: run.sessionId, runtimeId: run.runtimeId })
         setSessionsByProject((current) => {
           const next: Record<string, SessionSummary[]> = {}
           for (const path of paths) {

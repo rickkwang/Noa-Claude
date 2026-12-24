@@ -31,6 +31,8 @@ interface AgentOptions {
   defaultOutputStyle?: string
   // False for a second view of another session in the same folder, so it does not overwrite the folder's model preview.
   persistPreview?: boolean
+  // True while the session to reopen is not there yet; connects once it is.
+  waiting?: boolean
 }
 
 // Requests whose responses carry data the UI needs; everything else is fire-and-forget.
@@ -63,7 +65,7 @@ function readModelPreview(cwd?: string): ModelPreview {
 
 const INITIALIZE_TIMEOUT_MS = 20_000
 
-export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermissionMode, defaultOutputStyle, persistPreview = true }: AgentOptions) {
+export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermissionMode, defaultOutputStyle, persistPreview = true, waiting = false }: AgentOptions) {
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     const cached = resume ? readCachedHistory(cwd, resume) : undefined
     const cachedContext = resume ? cached?.contextUsage ?? readCachedContextUsage(cwd, resume) : undefined
@@ -243,6 +245,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
     initCommandsRef.current = []
     lastInitMcpKeyRef.current = ""
     reloadedForCommandsRef.current = ""
+    if (waiting) return
 
     let cancelledHydrate = false
     if (cwd && resume && !readCachedHistory(cwd, resume)) {
@@ -656,7 +659,7 @@ export function useAgent({ cwd, resume, sessionKey, runtimeId, defaultPermission
       socketRef.current = null
       socket.close()
     }
-  }, [cwd, resume, sessionKey, runtimeId, control, followEnded])
+  }, [cwd, resume, sessionKey, runtimeId, control, followEnded, waiting])
 
   const sendWithConfirmation = useCallback((message: Extract<Outgoing, { type: "user" | "queue_update" }>) => new Promise<boolean>(resolve => {
     const id = crypto.randomUUID()

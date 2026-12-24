@@ -40,6 +40,9 @@ interface SessionSummaryCacheEntry extends ReadPosition {
   lastReplyId?: string
   pr?: SessionPullRequest
   forkedFrom?: string
+  sideChatOf?: string
+  // When its tab was closed; unset while it is open.
+  sideChatClosedAt?: number
 }
 
 const sessionSummaryCaches = new Map<string, Map<string, SessionSummaryCacheEntry>>()
@@ -71,6 +74,17 @@ export interface SessionSummary {
   pr?: SessionPullRequest
   // The session this one was forked from.
   forkedFrom?: string
+  // Side chats opened beside this session, oldest first. They are not listed as sessions of their own.
+  sideChats?: SideChatSummary[]
+}
+
+export interface SideChatSummary {
+  id: string
+  title: string
+  createdAt: number
+  // Its tab was closed; it can be reopened.
+  closed?: boolean
+  closedAt?: number
 }
 
 const CANONICAL_CWD_TTL_MS = 30_000
@@ -213,6 +227,8 @@ interface Entry {
   customTitle?: string
   aiTitle?: string
   forkedFrom?: { sessionId?: string }
+  parentSessionId?: string
+  closedAt?: number
   lastPrompt?: string
   prNumber?: number
   prUrl?: string
@@ -433,15 +449,21 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
   let first: string | null = incremental ? (cached!.first ?? null) : null
   let started: number | undefined = incremental ? cached!.createdAt : undefined
   let forkedFrom: string | undefined = incremental ? cached!.forkedFrom : undefined
+  // A side chat's transcript opens with its marker; closing or reopening its tab adds another.
+  const sideChatOf = incremental ? cached!.sideChatOf : entries[0]?.type === "side-chat" ? entries[0].parentSessionId : undefined
+  const lastMarker = entries.findLast((entry) => entry.type === "side-chat")
+  const sideChatClosedAt = lastMarker ? lastMarker.closedAt : cached?.sideChatClosedAt
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!
     if (owner === undefined && typeof entry.cwd === "string") owner = canonicalCwd(entry.cwd)
+    // What a side chat copied from its parent is not its own conversation.
+    if (sideChatOf && entry.forkedFrom) continue
     if (first === null && !isCommandEntry(entry)) first = userText(entry)
     if (started === undefined && entry.timestamp !== undefined) {
       const t = Date.parse(String(entry.timestamp))
       if (Number.isFinite(t)) started = t
     }
-    if (forkedFrom === undefined && entry.forkedFrom?.sessionId) forkedFrom = entry.forkedFrom.sessionId
+    if (forkedFrom === undefined && !sideChatOf && entry.forkedFrom?.sessionId) forkedFrom = entry.forkedFrom.sessionId
     if (owner !== undefined && first !== null && started !== undefined && forkedFrom !== undefined) break
   }
   let customTitle: string | undefined
@@ -490,7 +512,7 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
     customTitle,
     aiTitle,
     lastPrompt,
-    title: customTitle || aiTitle || (lastPrompt ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
+    title: customTitle || aiTitle || ((sideChatOf ? undefined : lastPrompt) ?? first ?? undefined)?.replace(/\s+/g, " ").trim().slice(0, 80),
     summary: nextSummary,
     progress: nextProgress,
     stepState,
@@ -498,6 +520,8 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
     lastReplyId: lastReplyId ?? (incremental && !foundLastPromptId ? cached!.lastReplyId : undefined),
     pr: nextPr,
     forkedFrom,
+    sideChatOf,
+    sideChatClosedAt,
   }
 }
 
@@ -529,6 +553,7 @@ export function listSessions(cwd: string): SessionSummary[] {
   files.sort((a, b) => b.updatedAt - a.updatedAt)
 
   const sessions: SessionSummary[] = []
+  const sideChats = new Map<string, SideChatSummary[]>()
   for (const file of files) {
     if (sessions.length >= MAX_SESSION_SUMMARIES) break
     let cached = cache.get(file.path)
@@ -542,6 +567,13 @@ export function listSessions(cwd: string): SessionSummary[] {
       }
     }
     if (cached.owner && cached.owner !== currentOwner) continue
+    // One whose parent is gone is listed as a session, so it stays reachable.
+    if (cached.sideChatOf && existingPaths.has(join(dir, `${cached.sideChatOf}.jsonl`))) {
+      const siblings = sideChats.get(cached.sideChatOf) ?? []
+      siblings.push({ id: file.id, title: cached.title || SIDE_CHAT_TITLE, createdAt: cached.createdAt, ...(cached.sideChatClosedAt && { closed: true, closedAt: cached.sideChatClosedAt }) })
+      sideChats.set(cached.sideChatOf, siblings)
+      continue
+    }
     if (!cached.title) continue
     const turnResultName = `${file.id}.turn-results.jsonl`
     sessions.push({
@@ -559,7 +591,45 @@ export function listSessions(cwd: string): SessionSummary[] {
     })
   }
   for (const path of cache.keys()) if (!existingPaths.has(path)) cache.delete(path)
+  if (sideChats.size) for (const session of sessions) {
+    const own = sideChats.get(session.id)
+    if (own) session.sideChats = own.sort((a, b) => a.createdAt - b.createdAt)
+  }
   return sessions
+}
+
+const SIDE_CHAT_TITLE = "Side chat"
+const NO_RESPONSE_REQUESTED = "No response requested."
+
+/** The session a side chat was opened from; undefined for any other session. */
+export function sideChatParent(cwd: string, id: string): string | undefined {
+  const file = transcriptPath(cwd, id)
+  if (!SESSION_ID.test(id) || !existsSync(file)) return undefined
+  // The marker is the transcript's first line, so the rest is not read.
+  for (const entry of scanEntries(file)) return entry.type === "side-chat" ? entry.parentSessionId : undefined
+  return undefined
+}
+
+/** Every side chat of a session, closed ones included. */
+export function sideChatsOf(cwd: string, parent: string): string[] {
+  const dir = projectDir(cwd)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir).flatMap((file) => {
+    const id = file.endsWith(".jsonl") ? file.slice(0, -".jsonl".length) : ""
+    return SESSION_ID.test(id) && sideChatParent(cwd, id) === parent ? [id] : []
+  })
+}
+
+export function setSideChatClosed(cwd: string, id: string, closed: boolean): void {
+  const parentSessionId = sideChatParent(cwd, id)
+  if (!parentSessionId) throw new Error("Side chat not found")
+  appendJsonLine(transcriptPath(cwd, id), { type: "side-chat", sessionId: id, parentSessionId, ...(closed && { closedAt: Date.now() }) })
+}
+
+/** Whether anything was asked in a side chat, beyond what it copied from its parent. */
+export function sideChatUsed(cwd: string, id: string): boolean {
+  for (const entry of scanEntries(transcriptPath(cwd, id))) if (!entry.forkedFrom && userText(entry) !== null) return true
+  return false
 }
 
 // The bridge records a failed turn against its prompt; only a failure of the latest prompt counts.
@@ -985,13 +1055,16 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
   // Personal chats run indefinitely, so their view spans every compaction instead of stopping at the latest one.
   const personal = isPersonalCwd(cwd)
   const recordedOrder = personal ? new Map<string, number>() : undefined
-  const entries = await conversationChain(file, false, personal, recordedOrder)
+  const chain = await conversationChain(file, false, personal, recordedOrder)
+  // A side chat shows its own conversation, not the one it copied from its parent.
+  const sideChat = sideChatParent(cwd, id) !== undefined
+  const entries = sideChat ? chain.filter((entry) => !entry.forkedFrom) : chain
   // A rewind that was later undone left no cut; only rescan the file if any rewind entry exists.
   const undoneRewinds = new Set<string>()
   if (entries.some((e) => e.type === "system" && e.rewindMetadata) && await fileContainsText(file, "rewindUndoMetadata")) {
     for (const entry of scanEntries(file)) for (const uuid of entry.rewindUndoMetadata?.rewindUuids ?? []) undoneRewinds.add(uuid)
   }
-  const owner = entries.find((entry) => typeof entry.cwd === "string")?.cwd
+  const owner = chain.find((entry) => typeof entry.cwd === "string")?.cwd
   if (owner && canonicalCwd(owner) !== canonicalCwd(cwd)) return null
 
   const guiCommandIds = new Set(entries.flatMap(entry => entry.uuid && isGuiCommandEntry(entry) ? [entry.uuid] : []))
@@ -1053,6 +1126,7 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
   if (byTurn.size) {
     let rawTurn = 0
     for (const entry of scanEntries(file)) {
+      if (sideChat && entry.forkedFrom) continue
       if ((entry.type === "system" && entry.subtype === "local_command" && entry.content?.startsWith("/") && !isGuiCommandEntry(entry)) || userText(entry) !== null) {
         rawTurn++
         const messages = byTurn.get(rawTurn)
@@ -1118,6 +1192,9 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       apiError = content.map((block: any) => block?.type === "text" ? block.text : "").join("").trim() || apiError
       continue
     }
+
+    // The CLI puts this after a prompt that never got an answer; it is not a reply.
+    if (entry.type === "assistant" && Array.isArray(entry.message?.content) && entry.message.content.length === 1 && entry.message.content[0]?.text === NO_RESPONSE_REQUESTED) continue
 
     if (entry.type === "assistant") {
       const blocks = (Array.isArray(entry.message?.content) ? entry.message.content : []).filter(
@@ -1222,5 +1299,5 @@ async function loadHistoryUncached(cwd: string, id: string, file: string): Promi
       items[++i] = boundary
     }
   }
-  return { items, contextUsage: await transcriptContextUsage(entries) }
+  return { items, contextUsage: await transcriptContextUsage(chain) }
 }

@@ -116,7 +116,7 @@ const guiCommands: ComposerCommand[] = [
     group: "Commands",
   },
   { name: "login", description: "Sign in with your Claude account", argumentHint: "", action: "login", group: "Commands" },
-  { name: "btw", description: "Ask a quick side question without adding to the session", argumentHint: "[question]", action: "btw", group: "Commands" },
+  { name: "btw", description: "Ask in a side chat that continues from here, without adding to the session", argumentHint: "[question]", action: "btw", group: "Commands" },
   { name: "fork", description: "Branch this conversation; in a project thread, ask the coordinator for a new thread from it", argumentHint: "[direction]", action: "fork", group: "Commands" },
 ]
 // GUI commands that only make sense in a Coding project, hidden from Personal Agent's composer menu.

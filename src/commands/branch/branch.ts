@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { randomUUID, type UUID } from 'crypto'
-import { mkdir, rename, writeFile } from 'fs/promises'
+import { mkdir } from 'fs/promises'
 import { getOriginalCwd, getSessionId } from '../../bootstrap/state.js'
 import type { LocalJSXCommandContext } from '../../commands.js'
 import type { LocalJSXCommandOnDone } from '../../types/command.js'
@@ -8,28 +8,18 @@ import type {
   ContentReplacementEntry,
   LogOption,
   SerializedMessage,
-  TranscriptMessage,
 } from '../../types/logs.js'
 import { getPreferredCliCommandName } from '../../utils/commandName.js'
+import { forkTranscript } from '../../utils/forkTranscript.js'
 import {
   getFirstMeaningfulUserMessageTextContent,
   getProjectDir,
   getTranscriptPath,
   getTranscriptPathForSession,
-  isTranscriptMessage,
-  loadTranscriptFile,
   saveCustomTitle,
   searchSessionsByCustomTitle,
 } from '../../utils/sessionStorage.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
-
-type TranscriptEntry = TranscriptMessage & {
-  forkedFrom?: {
-    sessionId: string
-    messageUuid: UUID
-  }
-}
 
 /**
  * Derive a single-line title base from the first prompt the user wrote,
@@ -44,11 +34,6 @@ export function deriveFirstPrompt(messages: SerializedMessage[]): string {
   )
 }
 
-/**
- * Creates a fork of the current conversation by copying from the transcript file.
- * Preserves all original metadata (timestamps, gitBranch, etc.) while updating
- * sessionId and adding forkedFrom traceability.
- */
 async function createFork(customTitle?: string): Promise<{
   sessionId: UUID
   title: string | undefined
@@ -56,105 +41,20 @@ async function createFork(customTitle?: string): Promise<{
   serializedMessages: SerializedMessage[]
   contentReplacementRecords: ContentReplacementEntry['replacements']
 }> {
-  const forkSessionId = randomUUID() as UUID
-  const originalSessionId = getSessionId()
-  const projectDir = getProjectDir(getOriginalCwd())
-  const forkSessionPath = getTranscriptPathForSession(forkSessionId)
-  const currentTranscriptPath = getTranscriptPath()
-
+  const sessionId = randomUUID() as UUID
   // Ensure project directory exists
-  await mkdir(projectDir, { recursive: true, mode: 0o700 })
-
-  // Load the current transcript through loadTranscriptFile so that compact
-  // boundaries and snip removals are applied. Without this, forked transcripts
-  // copy entries that have been compacted or snipped away, which can leave
-  // dangling tool_use blocks without matching tool_result blocks on resume.
-  const {
-    messages,
-    contentReplacements,
-  } = await loadTranscriptFile(currentTranscriptPath)
-
-  if (messages.size === 0) {
-    throw new Error('No conversation to branch')
-  }
-
-  // Filter to only main conversation messages (exclude sidechains).
-  const mainConversationEntries = Array.from(messages.values()).filter(
-    (entry): entry is TranscriptMessage =>
-      isTranscriptMessage(entry) && !entry.isSidechain,
-  )
-
-  // Content-replacement entries for the original session. These record which
-  // tool_result blocks were replaced with previews by the per-message budget.
-  // Without them in the fork JSONL, `noa --resume {forkId}` reconstructs state
-  // with an empty replacements Map → previously-replaced results are classified
-  // as FROZEN and sent as full content (prompt cache miss + permanent overage).
-  // sessionId must be rewritten since loadTranscriptFile keys lookup by the
-  // session's messages' sessionId.
-  const contentReplacementRecords =
-    contentReplacements.get(originalSessionId) ?? []
-
-  if (mainConversationEntries.length === 0) {
-    throw new Error('No messages to branch')
-  }
-
-  // Build forked entries with new sessionId and preserved metadata
-  let parentUuid: UUID | null = null
-  const lines: string[] = []
-  const serializedMessages: SerializedMessage[] = []
-
-  for (const entry of mainConversationEntries) {
-    // Create forked transcript entry preserving all original metadata
-    const forkedEntry: TranscriptEntry = {
-      ...entry,
-      sessionId: forkSessionId,
-      parentUuid,
-      isSidechain: false,
-      forkedFrom: {
-        sessionId: originalSessionId,
-        messageUuid: entry.uuid,
-      },
-    }
-
-    // Build serialized message for LogOption
-    const serialized: SerializedMessage = {
-      ...entry,
-      sessionId: forkSessionId,
-    }
-
-    serializedMessages.push(serialized)
-    lines.push(jsonStringify(forkedEntry))
-    if (entry.type !== 'progress') {
-      parentUuid = entry.uuid
-    }
-  }
-
-  // Append content-replacement entry (if any) with the fork's sessionId.
-  // Written as a SINGLE entry (same shape as insertContentReplacement) so
-  // loadTranscriptFile's content-replacement branch picks it up.
-  if (contentReplacementRecords.length > 0) {
-    const forkedReplacementEntry: ContentReplacementEntry = {
-      type: 'content-replacement',
-      sessionId: forkSessionId,
-      replacements: contentReplacementRecords,
-    }
-    lines.push(jsonStringify(forkedReplacementEntry))
-  }
-
-  // Write the fork session file atomically via tmp + rename
-  const tmpPath = `${forkSessionPath}.tmp`
-  await writeFile(tmpPath, lines.join('\n') + '\n', {
-    encoding: 'utf8',
-    mode: 0o600,
-  })
-  await rename(tmpPath, forkSessionPath)
-
+  await mkdir(getProjectDir(getOriginalCwd()), { recursive: true, mode: 0o700 })
+  const forkPath = getTranscriptPathForSession(sessionId)
   return {
-    sessionId: forkSessionId,
+    sessionId,
     title: customTitle,
-    forkPath: forkSessionPath,
-    serializedMessages,
-    contentReplacementRecords,
+    forkPath,
+    ...(await forkTranscript({
+      sourcePath: getTranscriptPath(),
+      sourceSessionId: getSessionId() as UUID,
+      forkPath,
+      forkSessionId: sessionId,
+    })),
   }
 }
 

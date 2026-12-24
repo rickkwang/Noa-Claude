@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Desktop app: a side chat (`/btw`, ⌘; or the panel's `+` menu) is now a full chat of its own that starts from the task's conversation, even mid-turn. It can read and edit files and run commands in the same folder, streams its answers, and survives closing the app. Open several as tabs, rename, close and reopen them, ask about selected text in one, and add its answers to the main prompt.
+- Desktop app: side chats start in the task's permission mode, model, effort and output style, and are lowered when the task's mode is lowered. The task's goal stays with it, and planning in a side chat leaves the task's plan file alone.
+- `/btw` in the terminal can now read and search files, takes follow-ups in the panel, can send its answer to the main prompt, and brings its history back when the session is resumed. Its single-key commands moved behind `Ctrl+X` so that follow-ups can be typed.
+- `/btw` in the terminal: forking a question now carries its answer over, a command that is still running is no longer taken for a failed one, long answers say how much is left and scroll with PgUp/PgDn, and a question asked from a subagent's transcript is about that subagent. While a panel such as `/btw` hides a permission prompt, a line says so.
+- Fixed a `PreToolUse` hook that approves tools letting `/btw` change files.
+- Fixed SDK `side_question` requests using the previous model after a model switch, and capped the `history` they replay.
 - `/code-review`: on Opus 5.5 and later and on Fable, `medium` to `xhigh` reviews now take a second look for missed bugs, with up to 25 findings unless you set `--max-findings`. This takes more time and tokens; `low` and `max` still make one pass.
 - `/code-review`: a mistyped flag such as `--fixx` now stops the review and lists the valid flags, instead of becoming the review target.
 - `/code-review`: a branch, tag or commit that is not checked out is read through git, so the review no longer relies on the checked-out files.

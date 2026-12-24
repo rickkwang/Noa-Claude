@@ -5,7 +5,7 @@ import { getInitialSettings } from './settings/settings.js'
 /**
  * Query sources covered when the env opt-in is set to a bare boolean.
  *
- * Covers the interactive main thread, the SDK driver, and the single-turn
+ * Covers the interactive main thread, the SDK driver, and the short
  * `skipCacheWrite` forks (`compact`, `side_question` for `/btw`, and
  * `prompt_suggestion`) that share the main thread's `CacheSafeParams` prefix.
  * Because those forks place their breakpoint on `messages.length - 2` (an

@@ -6,6 +6,8 @@ export interface PanelTab {
   key: string
   title: string
   icon: ComponentType<{ size?: IconSize; className?: string }>
+  // Something in the tab waits for the user.
+  waiting?: boolean
 }
 
 interface PanelTabStripProps {
@@ -24,6 +26,9 @@ interface PanelTabStripProps {
   style?: CSSProperties
   // Interactive parts opt out of a window-drag strip.
   controlStyle?: CSSProperties
+  // The tab whose title is being edited, and what ends the edit: a new title, or none when cancelled.
+  editing?: string
+  onEdited?: (key: string, title?: string) => void
   // Dragging a tab onto another moves it to that tab's place.
   onReorder?: (from: string, to: string) => void
 }
@@ -40,7 +45,7 @@ const measureCanvas = document.createElement("canvas")
 // The bottom and right panels' tab strip: each tab is as wide as its icon, title and close button (always shown on
 // the selected tab, on hover elsewhere). Tabs that don't fit go into a "More tabs" menu; the new-tab button follows
 // the last visible tab. The selected tab is a raised plate.
-export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onContextMenu, onNew, newLabel, trailing, className = "", style, controlStyle, onReorder }: PanelTabStripProps) {
+export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onContextMenu, onNew, newLabel, trailing, className = "", style, controlStyle, editing, onEdited, onReorder }: PanelTabStripProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const [hidden, setHidden] = useState<string[]>([])
@@ -205,7 +210,24 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                     onContextMenu={onContextMenu ? (event) => { event.preventDefault(); onContextMenu(tab.key, event) } : undefined}
                   >
                     <div aria-hidden="true" data-selected={selected || undefined} className="noa-tab-plate pointer-events-none absolute inset-0 z-0 rounded-[inherit] border border-transparent group-hover/tab:bg-[var(--fill-hover)]" />
-                    <button
+                    {tab.key === editing ? (
+                      <input
+                        autoFocus
+                        aria-label={`Rename ${tab.title}`}
+                        defaultValue={tab.title}
+                        maxLength={120}
+                        onFocus={(event) => event.target.select()}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onBlur={(event) => onEdited?.(tab.key, event.target.value)}
+                        onKeyDown={(event) => {
+                          event.stopPropagation()
+                          if (event.nativeEvent.isComposing) return
+                          if (event.key === "Enter") event.currentTarget.blur()
+                          else if (event.key === "Escape") { event.preventDefault(); onEdited?.(tab.key) }
+                        }}
+                        className="relative z-10 h-full min-w-0 flex-1 rounded-[inherit] bg-transparent ps-3 pe-7 text-chat-sm text-[var(--text-primary,#2D2D2B)] outline-none"
+                      />
+                    ) : <button
                       type="button"
                       role="tab"
                       data-tab={tab.key}
@@ -218,8 +240,9 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       <span className="flex min-w-0 flex-1 items-center gap-bind">
                         <Icon size="sm" className="shrink-0" />
                         <span className="noa-tab-title">{tab.title}</span>
+                        {tab.waiting && <span role="img" aria-label="Needs input" className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
                       </span>
-                    </button>
+                    </button>}
                     <button
                       type="button"
                       tabIndex={-1}
