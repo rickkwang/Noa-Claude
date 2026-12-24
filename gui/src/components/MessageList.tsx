@@ -754,8 +754,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const id = row.dataset.virtualTurnId
       if (!id) return
       pendingHeights.current.set(id, measuredHeight ?? row.offsetHeight)
-      if (isWindowResizing() || measureFrame.current !== undefined) return
-      measureFrame.current = requestAnimationFrame(commit)
+      measureFrame.current ??= requestAnimationFrame(commit)
     }
     measureObserver.current ??= new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -763,8 +762,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         queue(entry.target as HTMLElement, blockSize !== undefined ? Math.round(blockSize) : undefined)
       }
       // Outside a reply (or while a newly revealed Personal bubble is waiting to animate), lay out rows that changed
-      // size before paint so they never overlap neighbors or jump a frame ahead of their receive motion.
-      if ((!busyRef.current || pendingReceive.current) && measureFrame.current !== undefined) {
+      // size before paint so they never overlap neighbors or jump a frame ahead of their receive motion. While a side
+      // panel slides or the window resizes, every row on screen rewraps as the width changes, so this cannot wait for
+      // the resize to settle, even during a reply.
+      if ((!busyRef.current || pendingReceive.current || isWindowResizing()) && measureFrame.current !== undefined) {
         cancelAnimationFrame(measureFrame.current)
         flushSync(commit)
       }
@@ -774,15 +775,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         if (scroller) scroller.scrollTop = scroller.scrollHeight
       }
     })
-    const unsubMeasureSettle = onWindowResizeSettled(() => {
-      if (pendingHeights.current.size && measureFrame.current === undefined) {
-        measureFrame.current = requestAnimationFrame(commit)
-      }
-    })
     measureObserver.current.observe(element)
     queue(element)
     return () => {
-      unsubMeasureSettle()
       measureObserver.current?.unobserve(element)
       if (element.dataset.virtualTurnId) pendingHeights.current.delete(element.dataset.virtualTurnId)
     }

@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8">
+<div id="root" style="display:flex;height:760px"></div>
+<script type="module">
+import "../../src/styles/noa.css"
+import { createElement as h, StrictMode } from "react"
+import { createRoot } from "react-dom/client"
+import { MessageList } from "../../src/components/MessageList"
+import { setDockMotionActive } from "../../src/lib/windowResize"
+
+const [motion, position, state] = location.search.slice(1).split("-")
+const host = document.getElementById("root")
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const paragraph = "A long line of explanation that wraps differently at every width. ".repeat(8) + "\n\n"
+const turns = Array.from({ length: 40 }, (_, i) => [
+  { role: "user", id: `u${i}`, text: `Prompt ${i}` },
+  { role: "assistant", id: `a${i}`, streaming: false, blocks: [{ kind: "text", done: true, text: paragraph.repeat(i % 3 ? 2 : 5) }] },
+]).flat()
+
+host.style.width = "1000px"
+if (motion === "dock") host.style.transition = "width 500ms ease-in-out"
+createRoot(host).render(h(StrictMode, null, h("div", { style: { display: "flex", width: "100%" } },
+  h(MessageList, { turns, busy: state === "busy", readingWidth: 900, personalMode: true }))))
+await pause(500)
+const scroller = host.querySelector(".noa-agent-scroll")
+if (position === "scrolled") {
+  scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }))
+  scroller.scrollTop = scroller.scrollHeight / 2
+  await pause(500)
+}
+
+// Sample after each frame has been laid out and painted: neighbors keep their 4-16px gap at every size, and a list
+// following the bottom stays there.
+const worst = { overlap: 0, gap: 0, below: 0, frames: 0, sizes: 0 }
+const sizes = new Set()
+let sampling = true
+const sample = () => requestAnimationFrame(() => setTimeout(() => {
+  const rows = [...scroller.querySelectorAll("[data-virtual-turn-id]")].map((row) => row.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+  for (let i = 1; i < rows.length; i++) {
+    const space = rows[i].top - rows[i - 1].bottom
+    worst.overlap = Math.max(worst.overlap, Math.round(-space))
+    worst.gap = Math.max(worst.gap, Math.round(space))
+  }
+  if (position === "pinned") worst.below = Math.max(worst.below, Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop))
+  worst.frames++
+  sizes.add(`${host.offsetWidth}x${host.offsetHeight}`)
+  if (sampling) sample()
+}))
+sample()
+for (const [width, height] of [[560, 760], [1000, 760]]) {
+  if (motion === "dock") {
+    setDockMotionActive(true)
+    host.style.width = `${width}px`
+    await pause(520)
+    setDockMotionActive(false)
+  } else {
+    const from = { width: host.offsetWidth, height: host.offsetHeight }
+    // Resize inside animation frames, so a sample never reads a size that has not been painted yet.
+    for (let step = 1; step <= 25; step++) {
+      await new Promise(requestAnimationFrame)
+      host.style.width = `${from.width + (width - from.width) * step / 25}px`
+      host.style.height = `${from.height + (height - from.height) * step / 25}px`
+      window.dispatchEvent(new Event("resize"))
+    }
+  }
+  await pause(250)
+}
+sampling = false
+worst.sizes = sizes.size
+await fetch(`/result${location.search}`, { method: "POST", body: JSON.stringify(worst) })
+</script>

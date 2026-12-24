@@ -17,6 +17,7 @@
     "test:session-sync": "bun scripts/e2e-session-sync.ts",
     "test:split": "bun scripts/e2e-split-view.ts",
     "test:scroll": "bun scripts/e2e-scroll.ts",
+    "test:transcript-resize": "bun scripts/e2e-transcript-resize.ts",
     "test:streaming": "bun scripts/e2e-streaming.ts",
     "test:terminal": "bun scripts/e2e-terminal.ts",
     "test:browser": "bun scripts/e2e-browser.ts",
