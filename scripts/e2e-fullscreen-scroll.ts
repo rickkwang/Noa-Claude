@@ -11,6 +11,7 @@ import { useDeclaredCursor } from '../src/ink/hooks/use-declared-cursor.js'
 import instances from '../src/ink/instances.js'
 import { useTerminalViewport } from '../src/ink/hooks/use-terminal-viewport.js'
 import { SYNC_OUTPUT_SUPPORTED } from '../src/ink/terminal.js'
+import { renderToScreen, scanPositions } from '../src/ink/render-to-screen.js'
 import { renderSync } from '../src/ink/root.js'
 
 import Output from '../src/ink/output.js'
@@ -34,6 +35,13 @@ const selection = createSelectionState()
 startSelection(selection, 0, 0)
 updateSelection(selection, 11, 3)
 assert.equal(getSelectedText(selection, paint.get()), 'XXXXXXXXXXXXYYYYYYYYYYYY\nZZZb  ZZZZZZ\nWWW     bWWW')
+
+// Text that fits its row only if its margin is ignored wraps, and the next line stays below it.
+const margined = renderToScreen(h(Box, { flexDirection: 'column' },
+  h(Box, null, h(Box, { marginLeft: 2, flexShrink: 0 }, h(Text, null, `${'a'.repeat(34)} tail`))),
+  h(Text, null, 'below')), 40).screen
+assert.deepEqual(scanPositions(margined, 'tail'), [{ row: 1, col: 2, len: 4 }])
+assert.deepEqual(scanPositions(margined, 'below'), [{ row: 2, col: 0, len: 5 }])
 
 const stdout = Object.assign(new PassThrough(), { columns: 80, rows: 20, isTTY: true }) as unknown as NodeJS.WriteStream
 let output = ''

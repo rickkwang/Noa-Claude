@@ -2169,7 +2169,10 @@ function computeFlexBasis(
   let mainConstraint = NaN
   let mainConstraintMode: MeasureMode = MeasureMode.Undefined
   if (isMainRow && isDefined(availableMain) && hasMeasureFuncInSubtree(child)) {
-    mainConstraint = availableMain
+    mainConstraint = Math.max(
+      0,
+      availableMain - childMarginForAxis(child, mainAxis, ownerWidth),
+    )
     mainConstraintMode = MeasureMode.AtMost
   }
 
