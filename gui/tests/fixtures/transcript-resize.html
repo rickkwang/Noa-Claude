@@ -47,7 +47,7 @@ const sample = () => requestAnimationFrame(() => setTimeout(() => {
   if (sampling) sample()
 }))
 sample()
-for (const [width, height] of [[560, 760], [1000, 760]]) {
+for (const [width, height] of motion === "height" ? [[1000, 460], [1000, 760]] : [[560, 760], [1000, 760]]) {
   if (motion === "dock") {
     setDockMotionActive(true)
     host.style.width = `${width}px`

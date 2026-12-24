@@ -1,5 +1,6 @@
 // Run from gui with bun scripts/e2e-transcript-resize.ts. Transcript rows are absolutely placed, so they must be laid
-// out again on every frame in which a sliding side panel or a window drag rewraps them. Uses headless Chrome.
+// out again on every frame in which a sliding side panel or a window drag rewraps them. A list following the bottom
+// also stays there while the window gets shorter. Uses headless Chrome.
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -52,7 +53,7 @@ try {
   await server.listen()
   console.log(`revision ${revision}`)
   // The first page warms Vite's dependency cache for the rest.
-  const passed = [await run("dock-pinned-idle"), ...await Promise.all(["dock-scrolled-idle", "dock-pinned-busy", "window-pinned-idle"].map(run))]
+  const passed = [await run("dock-pinned-idle"), ...await Promise.all(["dock-scrolled-idle", "dock-pinned-busy", "window-pinned-idle", "height-pinned-idle"].map(run))]
   if (passed.includes(false)) throw new Error("The transcript was painted at stale positions while its size changed")
 } finally {
   await server.close()

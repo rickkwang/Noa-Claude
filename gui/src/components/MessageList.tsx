@@ -288,7 +288,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       const nextHeight = el.clientHeight
       setViewport((prev) => (prev.top === nextTop && prev.height === nextHeight ? prev : { top: nextTop, height: nextHeight }))
     }
+    let lastHeight = el.clientHeight
     const observer = new ResizeObserver(() => {
+      // A shorter viewport keeps its scroll position, which would leave the newest message below the edge.
+      if (el.clientHeight !== lastHeight) {
+        lastHeight = el.clientHeight
+        if (pinnedRef.current && contentRef.current) el.scrollTop = layoutBottom(contentRef.current, el) - lastHeight
+      }
       if (isWindowResizing()) { deferred = true; return }
       if (!viewportFrame) viewportFrame = requestAnimationFrame(syncViewport)
     })
