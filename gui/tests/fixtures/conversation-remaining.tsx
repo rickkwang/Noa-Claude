@@ -184,7 +184,7 @@ window.runChecks = async () => {
   results.treeKeyboardExpand = await wait(() => !!fileRow("folder/child.ts"))
   const childIcon = fileRow("folder/child.ts")?.querySelector<HTMLElement>(".noa-file-icon")!
   const folderIcon = folder.querySelector<HTMLElement>(".noa-file-icon")!
-  results.treeFileIndent = Math.abs(childIcon.getBoundingClientRect().left - folderIcon.getBoundingClientRect().left - 12.5) < 0.1
+  results.treeFileIndent = Math.abs(childIcon.getBoundingClientRect().left - folderIcon.getBoundingClientRect().left - 12) < 0.1
   const guide = folder.querySelector<HTMLElement>(".noa-file-guides > span:last-child")!
   const childGuide = fileRow("folder/child.ts")?.querySelector<HTMLElement>(".noa-file-guides > span:first-child")!
   results.treeGuidesContinuous = !!guide && !!childGuide && Math.abs(guide.getBoundingClientRect().height - folder.getBoundingClientRect().height) < 0.1 && Math.abs(guide.getBoundingClientRect().left - childGuide.getBoundingClientRect().left) < 0.1 && Math.abs(guide.getBoundingClientRect().bottom - childGuide.getBoundingClientRect().top) < 0.1 && getComputedStyle(guide.parentElement!).overflow === "visible"

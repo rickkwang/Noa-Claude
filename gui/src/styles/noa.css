@@ -219,7 +219,7 @@ body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { p
 :root[data-theme="dark"]:not([data-appearance-preset="system7"]) .noa-agent-composer,
 :root:not([data-appearance-preset="system7"]) [data-theme="dark"] .noa-agent-composer { --noa-composer-ink: #efefef; --noa-composer-ink-soft: #a4a4a4; }
 .noa-agent-footer { container: noa-agent-footer / inline-size; }
-:root:not([data-appearance-preset="system7"]) .noa-agent-footer { min-height: 24px; }
+:root:not([data-appearance-preset="system7"]) .noa-agent-footer { min-height: 24px; margin-top: 8px; }
 .noa-agent-mode-icon { display: none; }
 /* Match the compact Coding controls without changing Personal or bitmap themes. */
 :root:not([data-appearance-preset="system7"]) [data-coding-footer] {
@@ -229,12 +229,12 @@ body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { p
   --noa-footer-rail-offset: calc(var(--noa-composer-edge-action-center) - calc(var(--noa-footer-unit) * 16) - var(--noa-footer-inline-inset));
   padding-inline: var(--noa-footer-inline-inset);
   column-gap: var(--spacing-bind);
-  margin-top: 8px;
 
   & [data-footer-group] {
     --noa-footer-project-min: 50px;
     --noa-footer-project-max: min(196px, 32cqi);
-    --noa-footer-branch-min: 33px;
+    /* The branch icon, its chevron and their gaps, once the label has given up all its width. */
+    --noa-footer-branch-min: calc(var(--noa-footer-unit) * 58);
     column-gap: var(--spacing-bind);
   }
   /* Put the footer's end icons on the same vertical axes as the input's actions. */
@@ -268,7 +268,8 @@ body[data-mascot-bubble="waiting"] .noa-new-task-head:not([data-stats-open]) { p
     font-size: var(--text-chat-sm);
     line-height: calc(var(--noa-footer-unit) * 19);
   }
-  & [data-icon-only] { width: calc(var(--noa-footer-unit) * 24); }
+  /* The branch icon keeps its place when the label arrives after the Git scan. */
+  & [data-icon-only] { width: calc(var(--noa-footer-unit) * 32); padding-inline: calc(var(--noa-footer-unit) * 8); }
   & [data-footer-control="context"] { width: calc(var(--noa-footer-unit) * 32); }
   & .noa-agent-branch-icon { width: calc(var(--noa-footer-unit) * 16); }
   /* Labels and icons take the near-black ink; chevrons and the effort are a step softer. A risky mode keeps its red. */
@@ -375,9 +376,10 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-group] { --noa-footer-branch-min: calc(var(--noa-footer-unit) * 24); }
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="branch"] {
     width: calc(var(--noa-footer-unit) * 24);
+    justify-content: center;
     padding-inline: 0;
   }
-  :root:not([data-appearance-preset="system7"]) [data-coding-footer] :is(.noa-agent-branch-label, .noa-agent-effort-label) { display: none; }
+  :root:not([data-appearance-preset="system7"]) [data-coding-footer] :is(.noa-agent-branch-label, .noa-agent-effort-label, [data-footer-control="branch"] > svg) { display: none; }
 }
 @container noa-agent-footer (max-width: 220px) {
   :root:not([data-appearance-preset="system7"]) [data-coding-footer] [data-footer-control="mode"] {

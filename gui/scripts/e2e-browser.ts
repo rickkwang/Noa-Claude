@@ -6,6 +6,7 @@ import { join, resolve, sep } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { createCipheriv, createHash, pbkdf2Sync } from 'node:crypto'
 import electron from 'electron'
+import { viteGlob } from './viteGlob'
 import { attachTerminal, detachTerminal, terminalMessage, type TerminalSocketData } from '../server/terminal'
 
 const gui = resolve(import.meta.dir, '..')
@@ -69,7 +70,7 @@ function Fixture(){const [folder,setFolder]=useState(cwd),[tab,setTab]=useState(
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `)
-  const build = await Bun.build({ entrypoints: [join(temporary, 'renderer.tsx')], outdir: temporary, target: 'browser', splitting: true, define: { 'process.env.NODE_ENV': '"production"' } })
+  const build = await Bun.build({ entrypoints: [join(temporary, 'renderer.tsx')], outdir: temporary, target: 'browser', splitting: true, external: ['/mascots/*'], plugins: [viteGlob], define: { 'process.env.NODE_ENV': '"production"' } })
   assert.ok(build.success, build.logs.join('\n'))
   const css = readdirSync(join(gui, 'dist/assets')).find(name => name.startsWith('index-') && name.endsWith('.css'))!
   writeFileSync(join(temporary, 'index.html'), `<link rel="stylesheet" href="/assets/${css}"><style>body{margin:0}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)

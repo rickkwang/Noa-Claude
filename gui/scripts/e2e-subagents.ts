@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import electron from "electron"
+import { viteGlob } from "./viteGlob"
 
 const gui = resolve(import.meta.dir, "..")
 const output = resolve(process.argv[2] ?? mkdtempSync(join(tmpdir(), "noa-subagents-")))
@@ -95,7 +96,7 @@ window.runChecks=async()=>{
  return {...checks,...await window.overviewChecks()};
 };
 `)
-const built = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, define: { "process.env.NODE_ENV": '"production"' } })
+const built = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["/mascots/*"], plugins: [viteGlob], define: { "process.env.NODE_ENV": '"production"' } })
 assert.ok(built.success, built.logs.join("\n"))
 const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "index.html"), `<link rel="stylesheet" href="file://${join(gui, "dist/assets", css)}"><style>html,body{margin:0;height:100%;overflow:hidden}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)

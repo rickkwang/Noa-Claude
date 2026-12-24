@@ -45,7 +45,7 @@ window.runChecks=async()=>{
  return checks;
 };
 `)
-const built = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, define: { "process.env.NODE_ENV": '"production"' } })
+const built = await Bun.build({ entrypoints: [join(temporary, "renderer.ts")], outdir: temporary, target: "browser", format: "esm", splitting: true, external: ["/mascots/*"], define: { "process.env.NODE_ENV": '"production"' } })
 assert.ok(built.success, built.logs.join("\n"))
 const css = readdirSync(join(gui, "dist/assets")).find(name => name.startsWith("index-") && name.endsWith(".css"))!
 writeFileSync(join(temporary, "index.html"), `<link rel="stylesheet" href="file://${join(gui, "dist/assets", css)}"><style>html,body{margin:0;min-height:100%;background:var(--surface-page);color:var(--text-primary)}body{padding:24px}</style><div id="root"></div><script type="module" src="renderer.js"></script>`)

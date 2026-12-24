@@ -177,7 +177,7 @@ app.whenReady().then(async () => {
         parentTitle: parent?.querySelector('.noa-marquee-content')?.textContent,
         childTitle: child?.querySelector('.noa-marquee-content')?.textContent,
         sameFamily: !!parent && parent.closest('[data-project-group]') === child?.closest('[data-project-group]'),
-        deeper: parseFloat(child?.style.paddingLeft) > parseFloat(parent?.style.paddingLeft),
+        deeper: !!child && !!parent && parseFloat(getComputedStyle(child).paddingLeft) > parseFloat(getComputedStyle(parent).paddingLeft),
         toggle: !!toggle,
       }
     }, original, fork)

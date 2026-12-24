@@ -8,6 +8,7 @@
 - `/btw` in the terminal: forking a question now carries its answer over, a command that is still running is no longer taken for a failed one, long answers say how much is left and scroll with PgUp/PgDn, and a question asked from a subagent's transcript is about that subagent. While a panel such as `/btw` hides a permission prompt, a line says so.
 - Fixed a `PreToolUse` hook that approves tools letting `/btw` change files.
 - Fixed SDK `side_question` requests using the previous model after a model switch, and capped the `history` they replay.
+- Desktop app: in a narrow window the branch button no longer overlaps the model name, its icon stays put when the branch name loads, and the message box no longer shifts when switching between Personal and Coding.
 - `/code-review`: on Opus 5.5 and later and on Fable, `medium` to `xhigh` reviews now take a second look for missed bugs, with up to 25 findings unless you set `--max-findings`. This takes more time and tokens; `low` and `max` still make one pass.
 - `/code-review`: a mistyped flag such as `--fixx` now stops the review and lists the valid flags, instead of becoming the review target.
 - `/code-review`: a branch, tag or commit that is not checked out is read through git, so the review no longer relies on the checked-out files.

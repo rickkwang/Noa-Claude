@@ -363,7 +363,7 @@ app.whenReady().then(async()=>{
     action:'rgba(45, 45, 43, 0.9)',
     actionIcon:'rgba(0, 0, 0, 0.9)',
     glyphSource:'#000000e6',
-    navRowHeight:30,
+    navRowHeight:28,
     navIconWidth:20,
     fontSize:'14px',
     fontWeight:'400',
@@ -389,7 +389,7 @@ app.whenReady().then(async()=>{
     action:'rgba(249, 249, 247, 0.93)',
     actionIcon:'rgba(255, 255, 255, 0.93)',
     glyphSource:'#ffffffed',
-    navRowHeight:30,
+    navRowHeight:28,
     navIconWidth:20,
     fontSize:'14px',
     fontWeight:'400',
@@ -427,8 +427,8 @@ app.whenReady().then(async()=>{
   assert.deepEqual(checks, {
     created: true, renamed: true, historyReloaded: true, temporaryFailureRetainedList: true, otherProjectUpdated: true, runStatusUpdated: true, deleted: true, browserStateCleared: true, deletionNavigation: true, personalHistory: true, trayNewChat: true,
     sidebarColors: {
-      light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.9)', actionIcon: 'rgba(0, 0, 0, 0.9)', glyphSource: '#000000e6', navRowHeight: 30, navIconWidth: 20, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.9)', projectIcon: 'rgba(0, 0, 0, 0.9)', heading: 'rgba(0, 0, 0, 0.6)', secondarySource: '#0009', recents: 'rgba(0, 0, 0, 0.6)', selected: 'rgba(45, 45, 43, 0.9)', selectedBackground: 'rgba(45, 45, 43, 0.1)', hover: 'rgba(45,45,43,0.05)', mainInk: 'rgb(45, 45, 43)', iconInk: 'rgba(45, 45, 43, 0.796)' },
-      dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.93)', actionIcon: 'rgba(255, 255, 255, 0.93)', glyphSource: '#ffffffed', navRowHeight: 30, navIconWidth: 20, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.93)', projectIcon: 'rgba(255, 255, 255, 0.93)', heading: 'rgba(255, 255, 255, 0.57)', secondarySource: '#ffffff91', recents: 'rgba(255, 255, 255, 0.57)', selected: 'rgba(249, 249, 247, 0.93)', selectedBackground: 'rgba(249, 249, 247, 0.15)', hover: 'rgba(249,249,247,0.075)', mainInk: 'rgb(249, 249, 247)', iconInk: 'rgba(249, 249, 247, 0.81)' },
+      light: { surface: 'rgb(245, 245, 243)', action: 'rgba(45, 45, 43, 0.9)', actionIcon: 'rgba(0, 0, 0, 0.9)', glyphSource: '#000000e6', navRowHeight: 28, navIconWidth: 20, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(45, 45, 43, 0.9)', projectIcon: 'rgba(0, 0, 0, 0.9)', heading: 'rgba(0, 0, 0, 0.6)', secondarySource: '#0009', recents: 'rgba(0, 0, 0, 0.6)', selected: 'rgba(45, 45, 43, 0.9)', selectedBackground: 'rgba(45, 45, 43, 0.1)', hover: 'rgba(45,45,43,0.05)', mainInk: 'rgb(45, 45, 43)', iconInk: 'rgba(45, 45, 43, 0.796)' },
+      dark: { surface: 'rgb(39, 39, 37)', action: 'rgba(249, 249, 247, 0.93)', actionIcon: 'rgba(255, 255, 255, 0.93)', glyphSource: '#ffffffed', navRowHeight: 28, navIconWidth: 20, fontSize: '14px', fontWeight: '400', lineHeight: '21px', project: 'rgba(249, 249, 247, 0.93)', projectIcon: 'rgba(255, 255, 255, 0.93)', heading: 'rgba(255, 255, 255, 0.57)', secondarySource: '#ffffff91', recents: 'rgba(255, 255, 255, 0.57)', selected: 'rgba(249, 249, 247, 0.93)', selectedBackground: 'rgba(249, 249, 247, 0.15)', hover: 'rgba(249,249,247,0.075)', mainInk: 'rgb(249, 249, 247)', iconInk: 'rgba(249, 249, 247, 0.81)' },
     },
   })
   console.log(`PASS Electron session sync with live history reload, missing/failed projects, run status, browser-state cleanup, Codex colors, and global font smoothing (${requests} reads)`)
