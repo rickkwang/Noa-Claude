@@ -1,5 +1,4 @@
 // @ts-nocheck
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import type { Tools } from '../Tool.js'
 import type { MCPServerConnection } from '../services/mcp/types.js'
 import { isEnvTruthy } from '../utils/envUtils.js'
@@ -21,7 +20,6 @@ import {
   buildSimpleModeSystemPrompt,
   buildStaticSystemPromptSections,
   enhanceSystemPromptWithAssemblyDetails,
-  getOptionalProactiveSection,
   resolveSystemPromptBuildInputs,
 } from './systemPromptAssemblyHelpers.js'
 
@@ -74,7 +72,6 @@ export async function getSystemPrompt(
       ? SYSTEM_PROMPT_DYNAMIC_BOUNDARY
       : null,
     resolvedDynamicSections,
-    proactiveSection: getOptionalProactiveSection(),
     useCompactPrompt: shouldUseCompactSystemPrompt(model),
     midConversationNotice: leanHeadHasMidConversationNotice(model),
     hasOutputStyle: outputStyleConfig !== null,

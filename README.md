@@ -242,8 +242,8 @@ Entry → QueryEngine → Agent Loop → Tools / Services / State
 | Tools | `src/tools/` | Tool implementations (file, shell, web, tasks, MCP, computer) |
 | Components | `src/components/` | React TUI components |
 | Hooks | `src/hooks/` | React state and side-effect hooks |
-| Bridge | `src/cli/remoteIO.ts` | SDK/remote bidirectional streaming and session tracking |
-| Services | `src/services/` | Backend services (API, MCP, OAuth, LSP, analytics, autoFix) |
+| Structured I/O | `src/cli/structuredIO.ts` | SDK bidirectional streaming and session tracking |
+| Services | `src/services/` | Backend services (API, MCP, OAuth, LSP, autoFix) |
 | Utils | `src/utils/` | Shared utilities (git, auth, file, session, ssrf) |
 
 ## Build Commands

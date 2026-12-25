@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { isImmediateCommand } from './commandImmediate.js'
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { type Command, getCommandName, isCommandEnabled } from '../commands.js'
 import type { SetToolJSXFn } from '../Tool.js'
 import type { Message } from '../types/message.js'

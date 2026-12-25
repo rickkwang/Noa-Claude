@@ -90,24 +90,9 @@ function shouldRetry529(querySource: QuerySource | undefined): boolean {
   )
 }
 
-// CLAUDE_CODE_UNATTENDED_RETRY: for unattended sessions (ant-only). Retries 429/529
-// indefinitely with higher backoff and periodic keep-alive yields so the host
-// environment does not mark the session idle mid-wait.
-// TODO(ANT-344): the keep-alive via SystemAPIErrorMessage yields is a stopgap
-// until there's a dedicated keep-alive channel.
-const PERSISTENT_MAX_BACKOFF_MS = 5 * 60 * 1000
-const PERSISTENT_RESET_CAP_MS = 6 * 60 * 60 * 1000
-const PERSISTENT_TOTAL_TIMEOUT_MS = 24 * 60 * 60 * 1000
-const HEARTBEAT_INTERVAL_MS = 30_000
 // Interactive sessions honor Retry-After as a floor, but a wait beyond
 // RETRY_AFTER_TOO_LONG_MS fails the request instead of parking the session.
 const RETRY_AFTER_TOO_LONG_MS = 60_000
-
-function isPersistentRetryEnabled(): boolean {
-  return feature('UNATTENDED_RETRY')
-    ? isEnvTruthy(process.env.CLAUDE_CODE_UNATTENDED_RETRY)
-    : false
-}
 
 function isTransientCapacityError(error: unknown): boolean {
   return (
@@ -191,8 +176,6 @@ export async function* withRetry<T>(
   let client: Anthropic | null = null
   let consecutive529Errors = options.initialConsecutive529Errors ?? 0
   let lastError: unknown
-  let persistentAttempt = 0
-  const persistentStartTime = Date.now()
   for (let attempt = 1; attempt <= maxRetries + 1; attempt++) {
     if (options.signal?.aborted) {
       throw new APIUserAbortError()
@@ -272,7 +255,6 @@ export async function* withRetry<T>(
       // on the standard-speed attempt `wasFastModeActive` is false.
       const isFastModeOverageFallback =
         wasFastModeActive &&
-        !isPersistentRetryEnabled() &&
         error instanceof APIError &&
         error.status === 429 &&
         error.headers?.get?.(OVERAGE_DISABLED_REASON_HEADER) != null
@@ -290,13 +272,8 @@ export async function* withRetry<T>(
 
       // Fast mode fallback: on 429/529, either wait and retry (short delays)
       // or fall back to standard speed (long delays) to avoid cache thrashing.
-      // Skip in persistent mode: the short-retry path below loops with fast
-      // mode still active, so its `continue` never reaches the attempt clamp
-      // and the for-loop terminates. Persistent sessions want the chunked
-      // keep-alive path instead of fast-mode cache-preservation anyway.
       if (
         wasFastModeActive &&
-        !isPersistentRetryEnabled() &&
         error instanceof APIError &&
         (error.status === 429 || is529Error(error))
       ) {
@@ -379,10 +356,7 @@ export async function* withRetry<T>(
             )
           }
 
-          if (
-            !process.env.IS_SANDBOX &&
-            !isPersistentRetryEnabled()
-          ) {
+          if (!process.env.IS_SANDBOX) {
             throw new CannotRetryError(
               new Error(REPEATED_529_ERROR_MESSAGE),
               retryContext,
@@ -394,15 +368,7 @@ export async function* withRetry<T>(
       }
 
       // Only retry if the error indicates we should
-      const persistent =
-        isPersistentRetryEnabled() && isTransientCapacityError(error)
-      if (attempt > maxRetries && !persistent) {
-        throw new CannotRetryError(error, retryContext)
-      }
-      if (
-        persistent &&
-        Date.now() - persistentStartTime > PERSISTENT_TOTAL_TIMEOUT_MS
-      ) {
+      if (attempt > maxRetries) {
         throw new CannotRetryError(error, retryContext)
       }
 
@@ -466,76 +432,15 @@ export async function* withRetry<T>(
       // For other errors, proceed with normal retry logic
       // Get retry-after header if available
       const retryAfter = getRetryAfter(error)
-      let delayMs: number
-      if (persistent && error instanceof APIError && error.status === 429) {
-        persistentAttempt++
-        // Window-based limits (e.g. 5hr Max/Pro) include a reset timestamp.
-        // Wait until reset rather than polling every 5 min uselessly.
-        const resetDelay = getRateLimitResetDelayMs(error)
-        delayMs =
-          resetDelay ??
-          Math.min(
-            getRetryDelay(
-              persistentAttempt,
-              retryAfter,
-              PERSISTENT_MAX_BACKOFF_MS,
-            ),
-            PERSISTENT_RESET_CAP_MS,
-          )
-      } else if (persistent) {
-        persistentAttempt++
-        // Retry-After is a server directive and bypasses maxDelayMs inside
-        // getRetryDelay (intentional — honoring it is correct). Cap at the
-        // 6hr reset-cap here so a pathological header can't wait unbounded.
-        delayMs = Math.min(
-          getRetryDelay(
-            persistentAttempt,
-            retryAfter,
-            PERSISTENT_MAX_BACKOFF_MS,
-          ),
-          PERSISTENT_RESET_CAP_MS,
-        )
-      } else {
-        delayMs = getRetryDelay(attempt + persistentAttempt, retryAfter)
-        if (delayMs > RETRY_AFTER_TOO_LONG_MS) {
-          throw new CannotRetryError(error, retryContext)
-        }
+      const delayMs = getRetryDelay(attempt, retryAfter)
+      if (delayMs > RETRY_AFTER_TOO_LONG_MS) {
+        throw new CannotRetryError(error, retryContext)
       }
 
-      // In persistent mode the for-loop `attempt` is clamped at maxRetries+1;
-      // use persistentAttempt for telemetry/yields so they show the true count.
-      const reportedAttempt = persistent ? persistentAttempt : attempt
-
-      if (persistent) {
-        if (delayMs > 60_000) {
-        }
-        // Chunk long sleeps so the host sees periodic stdout activity and
-        // does not mark the session idle. Each yield surfaces as
-        // {type:'system', subtype:'api_retry'} on stdout via QueryEngine.
-        let remaining = delayMs
-        while (remaining > 0) {
-          if (options.signal?.aborted) throw new APIUserAbortError()
-          if (error instanceof APIError) {
-            yield createSystemAPIErrorMessage(
-              error,
-              remaining,
-              reportedAttempt,
-              maxRetries,
-            )
-          }
-          const chunk = Math.min(remaining, HEARTBEAT_INTERVAL_MS)
-          await sleep(chunk, options.signal, { abortError })
-          remaining -= chunk
-        }
-        // Clamp so the for-loop never terminates. Backoff uses the separate
-        // persistentAttempt counter which keeps growing to the 5-min cap.
-        if (attempt >= maxRetries) attempt = maxRetries
-      } else {
-        if (error instanceof APIError) {
-          yield createSystemAPIErrorMessage(error, delayMs, attempt, maxRetries)
-        }
-        await sleep(delayMs, options.signal, { abortError })
+      if (error instanceof APIError) {
+        yield createSystemAPIErrorMessage(error, delayMs, attempt, maxRetries)
       }
+      await sleep(delayMs, options.signal, { abortError })
     }
   }
 
@@ -801,11 +706,6 @@ function shouldRetry(error: APIError): boolean {
     return false
   }
 
-  // Explicit capacity vetoes were checked before fast-mode and model fallback.
-  if (isPersistentRetryEnabled() && isTransientCapacityError(error)) {
-    return true
-  }
-
   // CCR mode: auth is via infrastructure-provided JWTs, so a 401/403 is a
   // transient blip (auth service flap, network hiccup) rather than bad
   // credentials. Bypass x-should-retry:false — the server assumes we'd retry
@@ -889,13 +789,12 @@ function shouldRetry(error: APIError): boolean {
 }
 
 const MAX_EXTERNAL_RETRIES = 15
-const PERSISTENT_DEFAULT_MAX_RETRIES = 300
 
 export function getDefaultMaxRetries(): number {
   if (process.env.CLAUDE_CODE_MAX_RETRIES) {
     const parsed = parseInt(process.env.CLAUDE_CODE_MAX_RETRIES, 10)
     if (!Number.isNaN(parsed) && parsed >= 0) {
-      if (parsed > MAX_EXTERNAL_RETRIES && !isPersistentRetryEnabled()) {
+      if (parsed > MAX_EXTERNAL_RETRIES) {
         logForDebugging(
           `CLAUDE_CODE_MAX_RETRIES=${parsed} clamped to ${MAX_EXTERNAL_RETRIES}`,
           { level: 'warn' },
@@ -905,9 +804,7 @@ export function getDefaultMaxRetries(): number {
       return parsed
     }
   }
-  return isPersistentRetryEnabled()
-    ? PERSISTENT_DEFAULT_MAX_RETRIES
-    : DEFAULT_MAX_RETRIES
+  return DEFAULT_MAX_RETRIES
 }
 function getMaxRetries(options: RetryOptions): number {
   return options.maxRetries ?? getDefaultMaxRetries()
@@ -926,14 +823,4 @@ function getRetryAfterMs(error: APIError): number | null {
     }
   }
   return null
-}
-
-function getRateLimitResetDelayMs(error: APIError): number | null {
-  const resetHeader = error.headers?.get?.('anthropic-ratelimit-unified-reset')
-  if (!resetHeader) return null
-  const resetUnixSec = Number(resetHeader)
-  if (!Number.isFinite(resetUnixSec)) return null
-  const delayMs = resetUnixSec * 1000 - Date.now()
-  if (delayMs <= 0) return null
-  return Math.min(delayMs, PERSISTENT_RESET_CAP_MS)
 }

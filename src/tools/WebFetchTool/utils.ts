@@ -1,9 +1,6 @@
 // @ts-nocheck
 import axios, { type AxiosResponse } from 'axios'
 import { LRUCache } from 'lru-cache'
-import {
-  type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-} from '../../services/analytics/metadata.js'
 import { queryHaiku } from '../../services/api/claude.js'
 import { AbortError } from '../../utils/errors.js'
 import { getWebFetchUserAgent } from '../../utils/http.js'

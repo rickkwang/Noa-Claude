@@ -171,16 +171,6 @@ export function configureProgramOptions(program: CommanderCommand): void {
     )
     .option('--fork-session', 'When resuming, create a new session ID instead of reusing the original (use with --resume or --continue)', () => true)
     .addOption(new Option('--prefill <text>', 'Pre-fill the prompt input with text without submitting it').hideHelp())
-    .addOption(new Option('--deep-link-origin', 'Signal that this session was launched from a deep link').hideHelp())
-    .addOption(new Option('--deep-link-repo <slug>', 'Repo slug the deep link ?repo= parameter resolved to the current cwd').hideHelp())
-    .addOption(
-      new Option('--deep-link-last-fetch <ms>', 'FETCH_HEAD mtime in epoch ms, precomputed by the deep link trampoline')
-        .argParser(v => {
-          const n = Number(v);
-          return Number.isFinite(n) ? n : undefined;
-        })
-        .hideHelp()
-    )
     .option(
       '--from-pr [value]',
       'Resume a session linked to a PR by PR number/URL, or open interactive picker with optional search term',
@@ -263,9 +253,6 @@ export function configureProgramOptions(program: CommanderCommand): void {
   if (feature('AUTO_MODE')) {
     program.addOption(new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp());
   }
-  if (feature('KAIROS')) {
-    program.addOption(new Option('--proactive', 'Start in proactive autonomous mode'));
-  }
   if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
     program.addOption(new Option('--brief', 'Enable SendUserMessage tool for agent-to-user communication'));
   }
@@ -296,16 +283,8 @@ export function configureProgramOptions(program: CommanderCommand): void {
     .addOption(new Option('--teammate-mode <mode>', 'How to spawn teammates: "tmux", "in-process", or "auto"').choices(['auto', 'tmux', 'in-process']).hideHelp())
     .addOption(new Option('--agent-type <type>', 'Custom agent type for this teammate').hideHelp());
 
-  // Enable SDK URL for all builds but hide from help
-  program.addOption(
-    new Option('--sdk-url <url>', 'Use remote WebSocket endpoint for SDK I/O streaming (only with -p and stream-json format)').hideHelp()
-  );
-
   // Keep these flags parseable even when cloud sessions are unavailable.
   program
     .addOption(new Option('--teleport [session]', 'Resume a teleport session, optionally specify session ID').hideHelp())
     .addOption(new Option('--remote [description]', 'Create a remote session with the given description').hideHelp());
-  if (feature('HARD_FAIL')) {
-    program.addOption(new Option('--hard-fail', 'Crash on logError calls instead of silently logging').hideHelp());
-  }
 }

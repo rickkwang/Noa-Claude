@@ -86,14 +86,12 @@ const getTeammateModeSnapshot = () => require('./utils/swarm/backends/teammateMo
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { relative, resolve } from 'path';
 import { isDirectFirstParty } from './utils/model/providers.js';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js';
 import { getOriginalCwd, isPersonalSession, setAdditionalDirectoriesForClaudeMd, setIsRemoteMode, setMainLoopModelOverride, setMainThreadAgentType, setTeleportedSessionInfo } from './bootstrap/state.js';
 import { filterCommandsForRemoteMode, getCommands } from './commands.js';
 import type { StatsStore } from './context/stats.js';
 import { launchInvalidSettingsDialog, launchResumeChooser, launchSnapshotUpdateDialog } from './dialogLaunchers.js';
 import { SHOW_CURSOR } from './ink/termio/dec.js';
 import { exitWithError, getRenderContext, renderAndRun, showSetupScreens } from './interactiveHelpers.js';
-import { initBuiltinPlugins } from './plugins/bundled/index.js';
 import { checkQuotaStatus } from './services/claudeAiLimits.js';
 import { getMcpToolsCommandsAndResources, prefetchAllMcpResources } from './services/mcp/client.js';
 import { VALID_INSTALLABLE_SCOPES, VALID_UPDATE_SCOPES } from './services/plugins/pluginCliCommands.js';
@@ -103,7 +101,6 @@ import { getActiveAgentsFromList, getAgentDefinitionsWithOverrides, isBuiltInAge
 import type { LogOption } from './types/logs.js';
 import type { Message as MessageType } from './types/message.js';
 import { loadConversationForResume } from './utils/conversationRecovery.js';
-import { buildDeepLinkBanner } from './utils/deepLink/banner.js';
 import { isBareMode, isEnvTruthy, isRestrictedMode, isSafeMode } from './utils/envUtils.js';
 import { refreshExampleCommands } from './utils/exampleCommands.js';
 import type { FpsMetrics } from './utils/fpsTracker.js';
@@ -170,7 +167,6 @@ import * as autoModeState from './utils/permissions/autoModeState.js';
 const autoModeStateModule = feature('AUTO_MODE') ? autoModeState : null;
 
 // TeleportRepoMismatchDialog, TeleportResumeWrapper dynamically imported at call sites
-import { migrateAutoUpdatesToSettings } from './migrations/migrateAutoUpdatesToSettings.js';
 import { migrateEnableAllProjectMcpServersToSettings } from './migrations/migrateEnableAllProjectMcpServersToSettings.js';
 import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurrent.js';
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js';
@@ -224,7 +220,6 @@ function formatDiagnosticError(code: DiagnosticErrorCode, message: string): stri
 const CURRENT_MIGRATION_VERSION = 11;
 function runMigrations(): void {
   if (getGlobalConfig().migrationVersion !== CURRENT_MIGRATION_VERSION) {
-    migrateAutoUpdatesToSettings();
     migrateEnableAllProjectMcpServersToSettings();
     migrateLegacyOpusToCurrent();
     migrateSonnet45ToSonnet46();
@@ -480,52 +475,12 @@ export async function main() {
   });
   profileCheckpoint('main_warning_handler_initialized');
 
-  // Handle deep link URIs early — this is invoked by the OS protocol handler
-  // and should bail out before full init since it only needs to parse the URI
-  // and open a terminal.
-  if (feature('LODESTONE')) {
-    const handleUriIdx = process.argv.indexOf('--handle-uri');
-    if (handleUriIdx !== -1 && process.argv[handleUriIdx + 1]) {
-      const {
-        enableConfigs
-      } = await import('./utils/config.js');
-      enableConfigs();
-      const uri = process.argv[handleUriIdx + 1]!;
-      const {
-        handleDeepLinkUri
-      } = await import('./utils/deepLink/protocolHandler.js');
-      const exitCode = await handleDeepLinkUri(uri);
-      process.exit(exitCode);
-    }
-
-    // macOS URL handler: when LaunchServices launches our .app bundle, the
-    // URL arrives via Apple Event (not argv). LaunchServices overwrites
-    // __CFBundleIdentifier to the launching bundle's ID, which is a precise
-    // positive signal — cheaper than importing and guessing with heuristics.
-    if (
-      process.platform === 'darwin' &&
-      (process.env.__CFBundleIdentifier === 'com.noa.claude-url-handler' ||
-        process.env.__CFBundleIdentifier === 'com.anthropic.claude-code-url-handler')
-    ) {
-      const {
-        enableConfigs
-      } = await import('./utils/config.js');
-      enableConfigs();
-      const {
-        handleUrlSchemeLaunch
-      } = await import('./utils/deepLink/protocolHandler.js');
-      const urlSchemeResult = await handleUrlSchemeLaunch();
-      process.exit(urlSchemeResult ?? 1);
-    }
-  }
-
   // Check for -p/--print and --init-only flags early to set isInteractiveSession before init()
   // This is needed because telemetry initialization calls auth functions that need this flag
   const cliArgs = process.argv.slice(2);
   const hasPrintFlag = cliArgs.includes('-p') || cliArgs.includes('--print');
   const hasInitOnlyFlag = cliArgs.includes('--init-only');
-  const hasSdkUrl = cliArgs.some(arg => arg.startsWith('--sdk-url'));
-  const isNonInteractive = hasPrintFlag || hasInitOnlyFlag || hasSdkUrl || !process.stdout.isTTY;
+  const isNonInteractive = hasPrintFlag || hasInitOnlyFlag || !process.stdout.isTTY;
 
   // Stop capturing early input for non-interactive modes
   if (isNonInteractive) {
@@ -918,39 +873,16 @@ async function run(): Promise<CommanderCommand> {
       }
     }
 
-    // Extract remote sdk options
-    const sdkUrl = (options as {
-      sdkUrl?: string;
-    }).sdkUrl ?? undefined;
-
     // Allow env var to enable partial messages (used by sandbox gateway for baku)
     const effectiveIncludePartialMessages = includePartialMessages || isEnvTruthy(process.env.CLAUDE_CODE_INCLUDE_PARTIAL_MESSAGES);
 
     // Enable all hook event types when explicitly requested via SDK option
-    // or when running in CLAUDE_CODE_REMOTE mode (CCR needs them).
+    // or when running in CLAUDE_CODE_REMOTE mode.
     // Without this, only SessionStart and Setup events are emitted.
     if (includeHookEvents || isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
       setAllHookEventsEnabled(true);
     }
 
-    // Auto-set input/output formats, verbose mode, and print mode when SDK URL is provided
-    if (sdkUrl) {
-      // If SDK URL is provided, automatically use stream-json formats unless explicitly set
-      if (!inputFormat) {
-        inputFormat = 'stream-json';
-      }
-      if (!outputFormat) {
-        outputFormat = 'stream-json';
-      }
-      // Auto-enable verbose mode unless explicitly disabled or already set
-      if (options.verbose === undefined) {
-        verbose = true;
-      }
-      // Auto-enable print mode unless explicitly disabled
-      if (!options.print) {
-        print = true;
-      }
-    }
     if (getIsNonInteractiveSession()) {
       setPrintOutputFormat(outputFormat ?? 'text');
     }
@@ -975,21 +907,16 @@ async function run(): Promise<CommanderCommand> {
         process.exit(1);
       }
 
-      // When --sdk-url is provided (bridge/remote mode), the session ID is a
-      // server-assigned tagged ID (e.g. "session_local_01...") rather than a
-      // UUID. Skip UUID validation and local existence checks in that case.
-      if (!sdkUrl) {
-        const validatedSessionId = validateUuid(sessionId);
-        if (!validatedSessionId) {
-          process.stderr.write(chalk.red('Error: Invalid session ID. Must be a valid UUID.\n'));
-          process.exit(1);
-        }
+      const validatedSessionId = validateUuid(sessionId);
+      if (!validatedSessionId) {
+        process.stderr.write(chalk.red('Error: Invalid session ID. Must be a valid UUID.\n'));
+        process.exit(1);
+      }
 
-        // Check if session ID already exists
-        if (sessionIdExists(validatedSessionId)) {
-          process.stderr.write(chalk.red(`Error: Session ID ${validatedSessionId} is already in use.\n`));
-          process.exit(1);
-        }
+      // Check if session ID already exists
+      if (sessionIdExists(validatedSessionId)) {
+        process.stderr.write(chalk.red(`Error: Session ID ${validatedSessionId} is already in use.\n`));
+        process.exit(1);
       }
     }
 
@@ -1289,18 +1216,6 @@ async function run(): Promise<CommanderCommand> {
           devChannels = parseChannelEntries(rawDev, '--dangerously-load-development-channels');
         }
       }
-      // Flag-usage telemetry. Plugin identifiers are logged (same tier as
-      // tengu_plugin_installed — public-registry-style names); server-kind
-      // names are not (MCP-server-name tier, opt-in-only elsewhere).
-      // Per-server gate outcomes land in tengu_mcp_channel_gate once
-      // servers connect. Dev entries go through a confirmation dialog after
-      // this — dev_plugins captures what was typed, not what was accepted.
-      if (channelEntries.length > 0 || (devChannels?.length ?? 0) > 0) {
-        const joinPluginIds = (entries: ChannelEntry[]) => {
-          const ids = entries.flatMap(e => e.kind === 'plugin' ? [`${e.name}@${e.marketplace}`] : []);
-          return ids.length > 0 ? ids.sort().join(',') as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS : undefined;
-        };
-      }
     }
 
     // SDK opt-in for SendUserMessage via --tools. All sessions require
@@ -1417,15 +1332,6 @@ async function run(): Promise<CommanderCommand> {
       process.exit(1);
     }
 
-    // Validate sdkUrl is only used with appropriate formats (formats are auto-set above)
-    if (sdkUrl) {
-      if (inputFormat !== 'stream-json' || outputFormat !== 'stream-json') {
-        // biome-ignore lint/suspicious/noConsole:: intentional console output
-        console.error(`Error: --sdk-url requires both --input-format=stream-json and --output-format=stream-json.`);
-        process.exit(1);
-      }
-    }
-
     // Validate replayUserMessages is only used with stream-json formats
     if (options.replayUserMessages) {
       if (inputFormat !== 'stream-json' || outputFormat !== 'stream-json') {
@@ -1463,15 +1369,8 @@ async function run(): Promise<CommanderCommand> {
     if (skipBuiltinTools) {
       logForDebugging('[STARTUP] Skipping built-in tool initialization because --tools explicitly disabled all tools');
     } else {
-      // Activate proactive mode BEFORE getTools() so SleepTool.isEnabled()
-      // (which returns isProactiveActive()) passes and Sleep is included.
-      // The later REPL-path maybeActivateProactive() calls are idempotent.
-      logForDebugging('[STARTUP] Activating proactive mode...');
-      maybeActivateProactive(options);
-      logForDebugging('[STARTUP] Proactive mode activation complete');
       logForDebugging('[STARTUP] Loading tools...');
-      // A remote SDK host (--sdk-url) relays permission prompts like the tool does.
-      setPermissionPromptToolConfigured(!!options.permissionPromptTool || !!sdkUrl);
+      setPermissionPromptToolConfigured(!!options.permissionPromptTool);
       tools = getTools(toolPermissionContext);
     }
 
@@ -1512,7 +1411,6 @@ async function run(): Promise<CommanderCommand> {
     // reads synchronously. Previously ran inside setup() after ~20ms of
     // await points, so the parallel getCommands() memoized an empty list.
     if (process.env.CLAUDE_CODE_ENTRYPOINT !== 'local-agent') {
-      initBuiltinPlugins();
       initBundledSkills();
     }
     const setupPromise = setup(preSetupCwd, permissionMode, allowDangerouslySkipPermissions, worktreeEnabled, worktreeName, tmuxEnabled, sessionId ? validateUuid(sessionId) : undefined, worktreePRNumber);
@@ -1760,19 +1658,6 @@ async function run(): Promise<CommanderCommand> {
         setUserMsgOptIn(true);
       }
     }
-    // Coordinator mode has its own system prompt and filters out Sleep, so
-    // the generic proactive prompt would tell it to call a tool it can't
-    // access and conflict with delegation instructions.
-    if (feature('KAIROS') && ((options as {
-      proactive?: boolean;
-    }).proactive || isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE))) {
-      /* eslint-disable @typescript-eslint/no-require-imports */
-      const briefVisibility = feature('KAIROS') || feature('KAIROS_BRIEF') ? (require('./tools/BriefTool/BriefTool.js') as typeof import('./tools/BriefTool/BriefTool.js')).isBriefEnabled() ? 'Call SendUserMessage at checkpoints to mark where things stand.' : 'The user will see any text you output.' : 'The user will see any text you output.';
-      /* eslint-enable @typescript-eslint/no-require-imports */
-      const proactivePrompt = `\n# Proactive Mode\n\nYou are in proactive mode. Take initiative — explore, act, and make progress without waiting for instructions.\n\nStart by briefly greeting the user.\n\nYou will receive periodic <tick> prompts. These are check-ins. Do whatever seems most useful, or call Sleep if there's nothing to do. ${briefVisibility}`;
-      appendSystemPrompt = appendSystemPrompt ? `${appendSystemPrompt}\n\n${proactivePrompt}` : proactivePrompt;
-    }
-
     // Ink root is only needed for interactive sessions — patchConsole in the
     // Ink constructor would swallow console output in headless mode.
     let root!: Root;
@@ -2292,7 +2177,7 @@ async function run(): Promise<CommanderCommand> {
       // Keep first-turn MCP guarantees for explicit flows that depend on it
       // (strict mode, SDK transport, custom permission prompt MCP tool).
       const shouldAllowRegularMcpBackgroundFallback =
-        !strictMcpConfig && !sdkUrl && !options.permissionPromptTool;
+        !strictMcpConfig && !options.permissionPromptTool;
 
       if (
         shouldAllowRegularMcpBackgroundFallback &&
@@ -2470,7 +2355,6 @@ async function run(): Promise<CommanderCommand> {
         userSpecifiedModel: effectiveModel,
         fallbackModel: userSpecifiedFallbackModel,
         teleport,
-        sdkUrl,
         replayUserMessages: effectiveReplayUserMessages,
         includePartialMessages: effectiveIncludePartialMessages,
         forkSession: options.forkSession || false,
@@ -2527,7 +2411,7 @@ async function run(): Promise<CommanderCommand> {
       const n = displayList.length;
       initialNotifications.push({
         key: 'overly-broad-bash-notification',
-        text: `${displays} allow ${plural(n, 'rule')} from ${sources} ${plural(n, 'was', 'were')} ignored \u2014 not available for Ants, please use auto-mode instead`,
+        text: `${displays} allow ${plural(n, 'rule')} from ${sources} ${plural(n, 'was', 'were')} ignored \u2014 overly broad, please use auto-mode instead`,
         color: 'warning',
         priority: 'high'
       });
@@ -2614,9 +2498,6 @@ async function run(): Promise<CommanderCommand> {
       },
       speculation: IDLE_SPECULATION_STATE,
       speculationSessionTimeSavedMs: 0,
-      skillImprovement: {
-        suggestion: null
-      },
       workerSandboxPermissions: {
         queue: [],
         selectedIndex: 0
@@ -2736,7 +2617,6 @@ async function run(): Promise<CommanderCommand> {
         if (loaded.restoredAgentDef) {
           mainThreadAgentDefinition = loaded.restoredAgentDef;
         }
-        maybeActivateProactive(options);
         maybeActivateBrief(options);
         resumeSucceeded = true;
         await launchRepl(root, {
@@ -2903,7 +2783,6 @@ async function run(): Promise<CommanderCommand> {
         contentReplacements: undefined
       } : undefined);
       if (resumeData) {
-        maybeActivateProactive(options);
         maybeActivateBrief(options);
         await launchRepl(root, {
           getFpsMetrics,
@@ -2939,29 +2818,9 @@ async function run(): Promise<CommanderCommand> {
       // the first API call so the model always sees hook context.
       const pendingHookMessages = hooksPromise && hookMessages.length === 0 ? hooksPromise : undefined;
       profileCheckpoint('action_after_hooks');
-      maybeActivateProactive(options);
       maybeActivateBrief(options);
 
-      // If launched via a deep link, show a provenance banner so the user
-      // knows the session originated externally. Linux xdg-open and
-      // browsers with "always allow" set dispatch the link with no OS-level
-      // confirmation, so this is the only signal the user gets that the
-      // prompt — and the working directory / CLAUDE.md it implies — came
-      // from an external source rather than something they typed.
-      let deepLinkBanner: ReturnType<typeof createSystemMessage> | null = null;
-      if (feature('LODESTONE')) {
-        if (options.deepLinkOrigin) {
-          deepLinkBanner = createSystemMessage(buildDeepLinkBanner({
-            cwd: getCwd(),
-            prefillLength: options.prefill?.length,
-            repo: options.deepLinkRepo,
-            lastFetch: options.deepLinkLastFetch !== undefined ? new Date(options.deepLinkLastFetch) : undefined
-          }), 'warning');
-        } else if (options.prefill) {
-          deepLinkBanner = createSystemMessage('Launched with a pre-filled prompt — review it before pressing Enter.', 'warning');
-        }
-      }
-      const initialMessages = deepLinkBanner ? [deepLinkBanner, ...hookMessages] : hookMessages.length > 0 ? hookMessages : undefined;
+      const initialMessages = hookMessages.length > 0 ? hookMessages : undefined;
       await launchRepl(root, {
         getFpsMetrics,
         stats,
@@ -3408,7 +3267,7 @@ async function run(): Promise<CommanderCommand> {
   // Rolls back to previous releases
 
   // noa install
-  program.command('install [target]').description('Show Noa Claude reinstall instructions. Use [target] and --force only for native/internal builds.').option('--force', 'Force installation even if already installed').action(async (target: string | undefined, options: {
+  program.command('install [target]').description('Show Noa Claude reinstall instructions.').option('--force', 'Force installation even if already installed').action(async (target: string | undefined, options: {
     force?: boolean;
   }) => {
     const {
@@ -3477,17 +3336,6 @@ async function logTenguInit({
   try {
   } catch (error) {
     logError(error);
-  }
-}
-function maybeActivateProactive(options: unknown): void {
-  if (feature('KAIROS') && ((options as {
-    proactive?: boolean;
-  }).proactive || isEnvTruthy(process.env.CLAUDE_CODE_PROACTIVE))) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const proactiveModule = require('./proactive/index.js');
-    if (!proactiveModule.isProactiveActive()) {
-      proactiveModule.activateProactive('command');
-    }
   }
 }
 function maybeActivateBrief(options: unknown): void {

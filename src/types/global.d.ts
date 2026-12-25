@@ -2,7 +2,6 @@
 declare global {
   const MACRO: {
     VERSION: string
-    BUILD_TIME?: string
     ISSUES_EXPLAINER: string
     PACKAGE_URL?: string
     VERSION_CHANGELOG?: string

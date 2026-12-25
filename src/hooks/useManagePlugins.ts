@@ -200,11 +200,6 @@ export function useManagePlugins({
         hook_count,
         mcp_count,
         lsp_count,
-        // Ant-only: which plugins are enabled, to correlate with RSS/FPS.
-        // Kept separate from base metrics so it doesn't flow into
-        // logForDiagnosticsNoPII.
-        ant_enabled_names:
-          undefined,
       }
     } catch (error) {
       // Only plugin loading errors should reach here - log for monitoring
@@ -246,7 +241,6 @@ export function useManagePlugins({
         mcp_count: 0,
         lsp_count: 0,
         load_failed: true,
-        ant_enabled_names: undefined,
       }
     }
   }, [setAppState, addNotification])
@@ -255,9 +249,8 @@ export function useManagePlugins({
   useEffect(() => {
     if (!enabled) return
     void initialPluginLoad().then(metrics => {
-      const { ant_enabled_names, ...baseMetrics } = metrics
       const allMetrics = {
-        ...baseMetrics,
+        ...metrics,
         has_custom_plugin_cache_dir: !!process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR,
       }
       logForDiagnosticsNoPII('info', 'tengu_plugins_loaded', allMetrics)

@@ -22,6 +22,7 @@
 - Background dreams can no longer delete the memory index (`MEMORY.md`) by writing its name in lowercase on a case-insensitive disk.
 - The notice shown when a permission rule blocks background dreams now names the rule and where it is set.
 - Dreams, including `/dream`, are now told not to copy connector or MCP output from past conversations into memory unless you asked to save it. A link or ticket id may still be kept.
+- Removed the hidden `--sdk-url` option. Scripts that still pass it now fail with an unknown-option error; use `-p` with `--input-format stream-json --output-format stream-json` over stdin and stdout.
 - Removed the undocumented `NOA_AUTODREAM_FORCE` variable. Use `/dream`, or lower `autoDreamMinHours` and `autoDreamMinSessions`.
 
 ## 1.34.1

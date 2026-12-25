@@ -1,5 +1,4 @@
 // @ts-nocheck
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import addDir from './commands/add-dir/index.js'
 import autocompact from './commands/autocompact/index.js'
 import autocompactHeadless from './commands/autocompact/headless.js'

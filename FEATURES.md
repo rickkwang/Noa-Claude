@@ -130,30 +130,17 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 - `FILE_PERSISTENCE`
 - `HISTORY_PICKER`
 - `KAIROS_BRIEF`
-- `LODESTONE`
 - `MCP_RICH_OUTPUT`
 - `MESSAGE_ACTIONS`
 - `MONITOR_TOOL` (default-on; the `Monitor` tool: runs a shell command in the background and reports its output lines as batched task-notification events. Uses Bash permissions and sandboxing, and `--restricted` removes it like Bash)
-- `POWERSHELL_AUTO_MODE`
 - `PROMPT_CACHE_BREAK_DETECTION`
 - `QUICK_SEARCH`
 - `SHOT_STATS`
-- `SKILL_IMPROVEMENT`
-- `SLOW_OPERATION_LOGGING`
 - `TOKEN_BUDGET`
 - `TREE_SITTER_BASH`
-- `TREE_SITTER_BASH_SHADOW`
 - `ULTRATHINK`
-- `UNATTENDED_RETRY`
 - `VOICE_MODE` (default-on; `/voice` push-to-talk with Noa's native SoX/arecord capture and a pluggable STT backend — an OpenAI-compatible Whisper API or a local offline Whisper CLI — so it needs a working recorder and STT path at runtime)
 - `VERIFICATION_AGENT` (default-on; enables the built-in `verification` subagent, system-prompt verification guidance, and 3+ task completion verification nudges in `TaskUpdate`/`TodoWrite`. `NOA_CLAUDE_VERIFICATION_AGENT=0` / `CLAUDE_CODE_VERIFICATION_AGENT=0` turns it off)
-
-## Unlocked but Runtime-Caveated
-
-- `KAIROS_PUSH_NOTIFICATION` (requires notification-capable context)
-- `IS_LIBC_GLIBC` (platform-specific)
-- `IS_LIBC_MUSL` (platform-specific)
-- `HARD_FAIL` (runtime mode behavior gate)
 
 ## Unlocked but Inert (placeholder implementation)
 

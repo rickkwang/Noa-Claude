@@ -1,4 +1,3 @@
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { getAPIProvider, isFirstPartyAnthropicBaseUrl } from './utils/model/providers.js'
 import type {
   ToolResultBlockParam,
@@ -32,7 +31,6 @@ import {
   shouldInjectIdleClearedNotice,
 } from './services/compact/apiMicrocompact.js'
 import * as reactiveCompact from './services/compact/reactiveCompact.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { ImageSizeError } from './utils/imageValidation.js'
 import { ImageResizeError } from './utils/imageResizer.js'
 import { findToolByName, type ToolUseContext } from './Tool.js'
@@ -690,9 +688,6 @@ async function* queryLoop(
           chainId: deps.uuid(),
           depth: 0,
         }
-
-    const queryChainIdForAnalytics =
-      queryTracking.chainId as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 
     toolUseContext = {
       ...toolUseContext,

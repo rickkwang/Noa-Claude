@@ -105,21 +105,6 @@ function getLogWriter(path: string): JsonlWriter {
   return writer
 }
 
-function appendToLog(path: string, message: object): void {
-  return
-
-  const messageWithTimestamp = {
-    timestamp: new Date().toISOString(),
-    ...message,
-    cwd: getFsImplementation().cwd(),
-    userType: 'external',
-    sessionId: getSessionId(),
-    version: MACRO.VERSION,
-  }
-
-  getLogWriter(path).write(messageWithTimestamp)
-}
-
 function extractServerMessage(data: unknown): string | undefined {
   if (typeof data === 'string') {
     return data
@@ -162,10 +147,6 @@ function logErrorImpl(error: Error): void {
   }
 
   logForDebugging(`${error.name}: ${context}${errorStr}`, { level: 'error' })
-
-  appendToLog(getErrorsPath(), {
-    error: `${context}${errorStr}`,
-  })
 }
 
 /**

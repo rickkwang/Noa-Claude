@@ -906,7 +906,6 @@ export async function* runAgent({
         message.event.type === 'message_start' &&
         message.ttftMs != null
       ) {
-        toolUseContext.pushApiMetricsEntry?.(message.ttftMs)
         continue
       }
 

@@ -82,7 +82,7 @@ function check(name: string) {
 }
 
 // An app launched from an agent session carries that session's variables; the user's own toggles stay.
-const secure = await startBridge({ NOA_GUI_TOKEN: token, CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "parent-session", CLAUDE_CODE_USE_BEDROCK: "kept" })
+const secure = await startBridge({ NOA_GUI_TOKEN: token, CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "parent-session", CLAUDE_CODE_BRIDGE_SESSION_ID: "parent-bridge", CLAUDE_CODE_USE_BEDROCK: "kept" })
 const insecure = await startBridge({ NOA_GUI_INSECURE: "1" })
 try {
   const added = await fetch(`${secure.origin}/api/projects`, {
@@ -111,10 +111,10 @@ try {
 
   const id = crypto.randomUUID()
   const first = await Client.open(secure.origin, root, id, 100, 30)
-  first.type("echo cwd=$(pwd) term=$TERM program=$TERM_PROGRAM color=$COLORTERM token=${NOA_GUI_TOKEN:-none} session=${CLAUDECODE:-none}/${CLAUDE_CODE_SESSION_ID:-none} toggle=$CLAUDE_CODE_USE_BEDROCK; stty size\n")
+  first.type("echo cwd=$(pwd) term=$TERM program=$TERM_PROGRAM color=$COLORTERM token=${NOA_GUI_TOKEN:-none} session=${CLAUDECODE:-none}/${CLAUDE_CODE_SESSION_ID:-none}/${CLAUDE_CODE_BRIDGE_SESSION_ID:-none} toggle=$CLAUDE_CODE_USE_BEDROCK; stty size\n")
   await first.until(() => /cwd=.* token=\w+/.test(first.output) && /\b30 100\b/.test(first.output), "environment line")
   assert.match(first.output, new RegExp(`cwd=(/private)?${root}`))
-  assert.match(first.output, /term=xterm-256color program=noa color=truecolor token=none session=none\/none toggle=kept/)
+  assert.match(first.output, /term=xterm-256color program=noa color=truecolor token=none session=none\/none\/none toggle=kept/)
   check("the shell starts in the project with terminal variables, without the bridge token or an inherited agent session")
 
   first.send({ type: "resize", cols: 132, rows: 40 })

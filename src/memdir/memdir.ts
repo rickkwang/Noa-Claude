@@ -13,7 +13,6 @@ const teamMemPaths = feature('TEAMMEM')
 
 import { getKairosActive, getOriginalCwd } from '../bootstrap/state.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../services/analytics/metadata.js'
 import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
 import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { logForDebugging } from '../utils/debug.js'
@@ -205,38 +204,6 @@ export async function ensureMemoryDirExists(memoryDir: string): Promise<void> {
 }
 
 /**
- * Log memory directory file/subdir counts asynchronously.
- * Fire-and-forget — doesn't block prompt building.
- */
-function logMemoryDirCounts(
-  memoryDir: string,
-  baseMetadata: Record<
-    string,
-    | number
-    | boolean
-    | AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-  >,
-): void {
-  const fs = getFsImplementation()
-  void fs.readdir(memoryDir).then(
-    dirents => {
-      let fileCount = 0
-      let subdirCount = 0
-      for (const d of dirents) {
-        if (d.isFile()) {
-          fileCount++
-        } else if (d.isDirectory()) {
-          subdirCount++
-        }
-      }
-    },
-    () => {
-      // Directory unreadable — log without counts
-    },
-  )
-}
-
-/**
  * Build the typed-memory behavioral instructions (without MEMORY.md content).
  * Constrains memories to a closed four-type taxonomy (user / feedback / project /
  * reference) — content that is derivable from the current project state (code
@@ -379,15 +346,6 @@ export function buildMemoryPrompt(params: {
 
   if (entrypointContent.trim()) {
     const t = truncateEntrypointContent(entrypointContent)
-    const memoryType = displayName === AUTO_MEM_DISPLAY_NAME ? 'auto' : 'agent'
-    logMemoryDirCounts(memoryDir, {
-      content_length: t.byteCount,
-      line_count: t.lineCount,
-      was_truncated: t.wasLineTruncated,
-      was_byte_truncated: t.wasByteTruncated,
-      memory_type:
-        memoryType as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     lines.push(`## ${ENTRYPOINT_NAME}`, '', t.content)
   } else {
     lines.push(
@@ -512,10 +470,6 @@ export async function loadMemoryPrompt(
   // means the !autoEnabled case falls through to the tengu_memdir_disabled
   // telemetry block below, matching the non-KAIROS path.
   if (feature('KAIROS') && autoEnabled && getKairosActive()) {
-    logMemoryDirCounts(getAutoMemPath(), {
-      memory_type:
-        'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     return buildAssistantDailyLogPrompt(skipIndex)
   }
 
@@ -539,14 +493,6 @@ export async function loadMemoryPrompt(
       // out from under the auto dir, add a second ensureMemoryDirExists call
       // for autoDir here.
       await ensureMemoryDirExists(teamDir)
-      logMemoryDirCounts(autoDir, {
-        memory_type:
-          'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
-      logMemoryDirCounts(teamDir, {
-        memory_type:
-          'team' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-      })
       return teamMemPrompts!.buildCombinedMemoryPrompt(
         extraGuidelines,
         skipIndex,
@@ -560,10 +506,6 @@ export async function loadMemoryPrompt(
     // checking. The prompt text reflects this ("already exists").
     await ensureMemoryDirExists(autoDir)
     if (!skipIndex) await backfillMemoryIndex(autoDir)
-    logMemoryDirCounts(autoDir, {
-      memory_type:
-        'auto' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-    })
     if (model !== undefined && !skipIndex && shouldUseCompactSystemPrompt(model)) {
       return buildCompactMemoryLines(autoDir, extraGuidelines).join('\n')
     }

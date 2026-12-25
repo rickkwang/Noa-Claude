@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { feature } from 'bun:bundle';
 import { snapshotOutputTokensForTurn, getCurrentTurnTokenBudget, getTurnOutputTokens, getBudgetContinuationCount, getTotalInputTokens, getSessionCronTasks } from '../bootstrap/state.js';
 import { cancelLoopWakeups, hasCronTasksSync } from '../utils/cronTasks.js';
@@ -180,13 +179,8 @@ import { abandonableTasks, BackgroundConfirmDialog } from '../components/Backgro
 
 import { isInProcessTeammateTask, type InProcessTeammateTaskState } from '../tasks/InProcessTeammateTask/types.js';
 import { useInboxPoller } from '../hooks/useInboxPoller.js';
-// Dead code elimination: conditional import for loop mode
-/* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule = feature('KAIROS') ? require('../proactive/index.js') as typeof import('../proactive/index.js') : null;
-const PROACTIVE_NO_OP_SUBSCRIBE = (_cb: () => void) => () => {};
 /** How long ← waits for a turn busy between model calls before stopping it. */
 const BACKGROUND_DEFER_CAP_MS = 10_000;
-const PROACTIVE_FALSE = () => false;
 const SUGGEST_BG_PR_NOOP = (_p: string, _n: string): boolean => false;
 const useScheduledTasks = require('../hooks/useScheduledTasks.js').useScheduledTasks;
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -664,9 +658,6 @@ export function REPL({
   // Watch for skill file changes and reload all commands
   useSkillsChange(isRemoteSession ? undefined : getProjectRoot(), setLocalCommands);
 
-  // Track proactive mode for tools dependency - SleepTool filters by proactive state
-  const proactiveActive = React.useSyncExternalStore(proactiveModule?.subscribeToProactiveChanges ?? PROACTIVE_NO_OP_SUBSCRIBE, proactiveModule?.isProactiveActive ?? PROACTIVE_FALSE);
-
   // BriefTool.isEnabled() reads getUserMsgOptIn() from bootstrap state, which
   // /brief flips mid-session alongside isBriefOnly. The memo below needs a
   // React-visible dep to re-run getTools() when that happens; isBriefOnly is
@@ -675,7 +666,7 @@ export function REPL({
   // the model emits plain text the brief filter hides.
   const isBriefOnly = useAppState(s => s.isBriefOnly);
   // The todo/task tool gate depends on the model, so /model re-runs it too.
-  const localTools = useMemo(() => filterTodoToolsForModel(getTools(toolPermissionContext), mainLoopModel), [toolPermissionContext, proactiveActive, isBriefOnly, mainLoopModel]);
+  const localTools = useMemo(() => filterTodoToolsForModel(getTools(toolPermissionContext), mainLoopModel), [toolPermissionContext, isBriefOnly, mainLoopModel]);
   useKickOffCheckAndDisableAutoModeIfNeeded();
   const [dynamicMcpConfig, setDynamicMcpConfig] = useState<Record<string, ScopedMcpServerConfig> | undefined>(initialDynamicMcpConfig);
   const onChangeDynamicMcpConfig = useCallback((config: Record<string, ScopedMcpServerConfig>) => {
@@ -1935,11 +1926,6 @@ export function REPL({
     // esc while waiting to background: stay here.
     clearHandoffPending();
 
-    // Pause proactive mode so the user gets control back.
-    // It will resume when they submit their next input (see onSubmit).
-    if (proactiveModule?.isProactiveActive()) {
-      proactiveModule?.pauseProactive();
-    }
     // Esc also ends a dynamic /loop: its pending wakeup would otherwise fire
     // again right after the user took control back.
     cancelLoopWakeups();
@@ -2268,7 +2254,6 @@ export function REPL({
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: discoveredSkillNamesRef.current,
       setResponseLength,
-      pushApiMetricsEntry: undefined,
       setStreamMode,
       onCompactProgress: event => {
         switch (event.type) {
@@ -2421,7 +2406,6 @@ export function REPL({
         // Bump conversationId so Messages.tsx row keys change and
         // stale memoized rows remount with post-compact content.
         setConversationId(randomUUID());
-        proactiveModule?.setContextBlocked(false);
       } else if (newMessage.type === 'progress' && isEphemeralToolProgress(newMessage.data.type)) {
         // Replace the previous ephemeral progress tick for the same tool
         // call instead of appending. Sleep/Bash emit a tick per second and
@@ -2444,11 +2428,6 @@ export function REPL({
         });
       } else {
         setMessages(oldMessages => [...oldMessages, newMessage]);
-      }
-      if (newMessage.type === 'assistant' && 'isApiErrorMessage' in newMessage && newMessage.isApiErrorMessage) {
-        proactiveModule?.setContextBlocked(true);
-      } else if (newMessage.type === 'assistant') {
-        proactiveModule?.setContextBlocked(false);
       }
     }, newContent => {
       // setResponseLength handles updating both responseLengthRef (for
@@ -2553,7 +2532,6 @@ export function REPL({
         // Bump conversationId so Messages.tsx row keys change and
         // stale memoized rows remount with post-compact content.
         setConversationId(randomUUID());
-        proactiveModule?.setContextBlocked(false);
       }
       resetLoadingState();
       setAbortController(null);
@@ -2585,12 +2563,7 @@ export function REPL({
     // IMPORTANT: do this after setMessages() above, to avoid UI jank
     // Gated on AUTO_MODE so GrowthBook kill switch runs wherever auto mode is built in
     checkAndDisableAutoModeIfNeeded(toolPermissionContext, setAppState, store.getState().fastMode), getSystemPrompt(freshTools, mainLoopModelParam, Array.from(toolPermissionContext.additionalWorkingDirectories.keys()), freshMcpClients), getUserContext(), getSystemContext()]);
-    const userContext = {
-      ...baseUserContext,
-      ...(proactiveModule?.isProactiveActive() && !terminalFocusRef.current ? {
-        terminalFocus: 'The terminal is unfocused \u2014 the user is not actively watching.'
-      } : {})
-    };
+    const userContext = baseUserContext;
     queryCheckpoint('query_context_loading_end');
     const systemPrompt = buildEffectiveSystemPrompt({
       mainThreadAgentDefinition,
@@ -2734,7 +2707,7 @@ export function REPL({
         const endedWithApiError = Boolean(lastAssistant?.isApiErrorMessage);
         const tailMessage = messagesRef.current.at(-1);
         const endedWithMaxTurns = tailMessage?.type === 'attachment' && tailMessage.attachment?.type === 'max_turns_reached';
-        if (shouldQuery && queryCompleted && !abortController.signal.aborted && !endedWithApiError && !endedWithMaxTurns && !proactiveActive) {
+        if (shouldQuery && queryCompleted && !abortController.signal.aborted && !endedWithApiError && !endedWithMaxTurns) {
           const hasRunningSwarmAgents = getAllInProcessTeammateTasks(store.getState().tasks).some(t => t.status === 'running');
           if (hasRunningSwarmAgents) {
             // Only record start time on the first deferred turn
@@ -2943,7 +2916,6 @@ export function REPL({
       })()
     if (!isFullscreenModal) repinScroll();
 
-    proactiveModule?.resumeProactive();
     releaseQueueHold();
 
     // Handle immediate commands - these bypass the queue and execute right away
@@ -4663,9 +4635,6 @@ export function REPL({
             } else {
               setMessages(postCompact);
             }
-            // Partial compact bypasses handleMessageFromStream — clear
-            // the context-blocked flag so proactive ticks resume.
-        proactiveModule?.setContextBlocked(false);
             setConversationId(randomUUID());
             runPostCompactCleanup(context.options.querySource);
             if (direction === 'from') {

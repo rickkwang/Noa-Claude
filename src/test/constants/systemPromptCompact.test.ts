@@ -463,7 +463,6 @@ describe('static section assembly', () => {
     includeCodingStyleSection: false,
     boundaryMarker: null,
     resolvedDynamicSections: ['# Memory\nremembered thing'],
-    proactiveSection: null,
   }
 
   test('compact mode collapses the static head to one section', () => {

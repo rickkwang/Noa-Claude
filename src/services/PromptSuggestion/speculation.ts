@@ -44,7 +44,6 @@ import { getClaudeTempDir } from '../../utils/permissions/filesystem.js'
 import { extractReadFilesFromMessages } from '../../utils/queryHelpers.js'
 import { getTranscriptPath } from '../../utils/sessionStorage.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../analytics/metadata.js'
 import {
   generateSuggestion,
   getPromptVariant,
@@ -118,17 +117,6 @@ export type ActiveSpeculationState = Extract<
   SpeculationState,
   { status: 'active' }
 >
-
-function logSpeculation(
-  id: string,
-  outcome: 'accepted' | 'aborted' | 'error',
-  startTime: number,
-  suggestionLength: number,
-  messages: Message[],
-  boundary: CompletionBoundary | null,
-  extras?: Record<string, string | number | boolean | undefined>,
-): void {
-}
 
 function countToolsInMessages(messages: Message[]): number {
   const blocks = messages
@@ -218,40 +206,12 @@ export function prepareMessagesForInjection(messages: Message[]): Message[] {
 }
 
 function createSpeculationFeedbackMessage(
-  messages: Message[],
-  boundary: CompletionBoundary | null,
-  timeSavedMs: number,
-  sessionTotalMs: number,
+  _messages: Message[],
+  _boundary: CompletionBoundary | null,
+  _timeSavedMs: number,
+  _sessionTotalMs: number,
 ): Message | null {
   return null
-
-  if (messages.length === 0 || timeSavedMs === 0) return null
-
-  const toolUses = countToolsInMessages(messages)
-  const tokens = boundary?.type === 'complete' ? boundary.outputTokens : null
-
-  const parts = []
-  if (toolUses > 0) {
-    parts.push(`Speculated ${toolUses} tool ${toolUses === 1 ? 'use' : 'uses'}`)
-  } else {
-    const turns = messages.length
-    parts.push(`Speculated ${turns} ${turns === 1 ? 'turn' : 'turns'}`)
-  }
-
-  if (tokens !== null) {
-    parts.push(`${formatNumber(tokens)} tokens`)
-  }
-
-  const savedText = `+${formatDuration(timeSavedMs)} saved`
-  const sessionSuffix =
-    sessionTotalMs !== timeSavedMs
-      ? ` (${formatDuration(sessionTotalMs)} this session)`
-      : ''
-
-  return createSystemMessage(
-    `[ANT-ONLY] ${parts.join(' · ')} · ${savedText}${sessionSuffix}`,
-    'warning',
-  )
 }
 
 function updateActiveSpeculationState(
@@ -636,25 +596,6 @@ export async function startSpeculation(
     // eslint-disable-next-line no-restricted-syntax -- custom fallback message, not toError(e)
     logError(error instanceof Error ? error : new Error('Speculation failed'))
 
-    logSpeculation(
-      id,
-      'error',
-      startTime,
-      suggestionText.length,
-      messagesRef.current,
-      null,
-      {
-        error_type: error instanceof Error ? error.name : 'Unknown',
-        error_message: errorMessage(error).slice(
-          0,
-          200,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        error_phase:
-          'start' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        is_pipelined: isPipelined,
-      },
-    )
-
     resetSpeculationState(setAppState)
   }
 }
@@ -712,20 +653,6 @@ export async function acceptSpeculation(
       : `[Speculation] Accept ${id}: already complete`,
   )
 
-  logSpeculation(
-    id,
-    'accepted',
-    startTime,
-    suggestionLength,
-    messages,
-    boundary,
-    {
-      message_count: messages.length,
-      time_saved_ms: timeSavedMs,
-      is_pipelined: isPipelined,
-    },
-  )
-
   if (timeSavedMs > 0) {
     const entry: SpeculationAcceptMessage = {
       type: 'speculation-accept',
@@ -759,16 +686,6 @@ export function abortSpeculation(setAppState: SetAppState): void {
     } = prev.speculation
 
     logForDebugging(`[Speculation] Aborting ${id}`)
-
-    logSpeculation(
-      id,
-      'aborted',
-      startTime,
-      suggestionLength,
-      messagesRef.current,
-      boundary,
-      { abort_reason: 'user_typed', is_pipelined: isPipelined },
-    )
 
     abort()
     safeRemoveOverlay(getOverlayPath(id))
@@ -910,24 +827,6 @@ export async function handleSpeculationAccept(
         : new Error('handleSpeculationAccept failed'),
     )
     /* eslint-enable no-restricted-syntax */
-    logSpeculation(
-      speculationState.id,
-      'error',
-      speculationState.startTime,
-      speculationState.suggestionLength,
-      speculationState.messagesRef.current,
-      speculationState.boundary,
-      {
-        error_type: error instanceof Error ? error.name : 'Unknown',
-        error_message: errorMessage(error).slice(
-          0,
-          200,
-        ) as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        error_phase:
-          'accept' as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        is_pipelined: speculationState.isPipelined,
-      },
-    )
     safeRemoveOverlay(getOverlayPath(speculationState.id))
     resetSpeculationState(setAppState)
     // Query required so user's message is processed normally (without speculated work)

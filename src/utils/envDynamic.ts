@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { env, JETBRAINS_IDES } from './env.js'
@@ -23,15 +22,10 @@ function getIsBubblewrapSandbox(): boolean {
   )
 }
 
-// Cache for the runtime musl detection fallback (node/unbundled only).
-// In native linux builds, feature flags resolve this at compile time, so the
-// cache is only consulted when both IS_LIBC_MUSL and IS_LIBC_GLIBC are false.
+// Cache for runtime musl detection; null until the stat below settles.
 let muslRuntimeCache: boolean | null = null
 
-// Fire-and-forget: populate the musl cache for the node fallback path.
-// Native builds never reach this (feature flags short-circuit), so this only
-// matters for unbundled node on Linux. Installer calls on native builds are
-// unaffected since feature() resolves at compile time.
+// Fire-and-forget: populate the musl cache on Linux.
 if (process.platform === 'linux') {
   const muslArch = process.arch === 'x64' ? 'x86_64' : 'aarch64'
   void stat(`/lib/libc.musl-${muslArch}.so.1`).then(
@@ -45,16 +39,9 @@ if (process.platform === 'linux') {
 }
 
 /**
- * Checks if the system is using MUSL libc instead of glibc.
- * In native linux builds, this is statically known at compile time via IS_LIBC_MUSL/IS_LIBC_GLIBC flags.
- * In node (unbundled), both flags are false and we fall back to a runtime async stat check
- * whose result is cached at module load. If the cache isn't populated yet, returns false.
+ * Checks if the system is using MUSL libc instead of glibc via runtime detection.
  */
 function isMuslEnvironment(): boolean {
-  if (feature('IS_LIBC_MUSL')) return true
-  if (feature('IS_LIBC_GLIBC')) return false
-
-  // Fallback for node: runtime detection via pre-populated cache
   if (process.platform !== 'linux') return false
   return muslRuntimeCache ?? false
 }

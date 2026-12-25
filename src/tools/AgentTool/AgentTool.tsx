@@ -57,7 +57,6 @@ import { runAgent } from './runAgent.js';
 import { renderGroupedAgentToolUse, renderToolResultMessage, renderToolUseErrorMessage, renderToolUseMessage, renderToolUseProgressMessage, renderToolUseRejectedMessage, renderToolUseTag, userFacingName, userFacingNameBackgroundColor } from './UI.js';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule = feature('KAIROS') ? require('../../proactive/index.js') as typeof import('../../proactive/index.js') : null;
 const autoModeStateModule = feature('AUTO_MODE') ? require('../../utils/permissions/autoModeState.js') as typeof import('../../utils/permissions/autoModeState.js') : null;
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -573,8 +572,7 @@ export const AgentTool = buildTool({
     // executeForkedSlashCommand's fire-and-forget path; the
     // <task-notification> re-entry there is handled by the else branch
     // below (registerAsyncAgentTask + notifyOnCompletion).
-    const assistantForceAsync = feature('KAIROS') ? appState.kairosEnabled : false;
-    const shouldRunAsync = (runInBackground || forceAsync || assistantForceAsync || (proactiveModule?.isProactiveActive() ?? false)) && !isBackgroundTasksDisabled;
+    const shouldRunAsync = (runInBackground || forceAsync) && !isBackgroundTasksDisabled;
     // Check before allocation, then again after asynchronous worktree setup.
     // Foreground and background subagents share the same capacity budget.
     assertCanStartAgent(toolUseContext.getAppState().tasks);

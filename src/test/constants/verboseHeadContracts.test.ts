@@ -20,7 +20,6 @@ describe('the verbose head follows the output-style gate', () => {
     includeCodingStyleSection: false,
     boundaryMarker: null,
     resolvedDynamicSections: [],
-    proactiveSection: null,
     hasOutputStyle: false,
   }).filter((s): s is string => s !== null)
 
@@ -110,7 +109,6 @@ describe('both tiers defer to a configured output style', () => {
       includeCodingStyleSection: false,
       boundaryMarker: null,
       resolvedDynamicSections: [],
-      proactiveSection: null,
       hasOutputStyle: true,
     }).join('\n')
     expect(withStyle).toContain(STYLE_CLAUSE)

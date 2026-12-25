@@ -1,7 +1,7 @@
 // @ts-nocheck
 /**
  * Auto mode subcommand handlers — dump default/merged classifier rules and
- * critique user-written rules. Dynamically imported when `claude auto-mode ...` runs.
+ * critique user-written rules. Dynamically imported when `noa auto-mode ...` runs.
  */
 
 import { createInterface } from 'node:readline/promises'
@@ -177,7 +177,7 @@ export async function autoModeCritiqueHandler(options: {
     process.stdout.write(
       'No custom auto mode rules found.\n\n' +
         'Add rules to your settings file under autoMode.{allow, soft_deny, hard_deny, environment}.\n' +
-        'Run `claude auto-mode defaults` to see the default rules for reference.\n',
+        'Run `noa auto-mode defaults` to see the default rules for reference.\n',
     )
     return
   }

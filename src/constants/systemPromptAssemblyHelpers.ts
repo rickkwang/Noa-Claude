@@ -68,7 +68,6 @@ import {
 } from './systemPromptEnvHelpers.js'
 import {
   getBriefSection,
-  getProactiveSection,
 } from './systemPromptFeatureSections.js'
 import { getSubagentSteer } from '../utils/subagentSteer.js'
 import { isFocusModePromptOn } from '../utils/focusView.js'
@@ -314,7 +313,6 @@ export function buildStaticSystemPromptSections(params: {
   includeCodingStyleSection: boolean
   boundaryMarker: string | null
   resolvedDynamicSections: Array<string | null>
-  proactiveSection: string | null
   useCompactPrompt?: boolean
   midConversationNotice?: boolean
   hasOutputStyle?: boolean
@@ -324,7 +322,6 @@ export function buildStaticSystemPromptSections(params: {
     includeCodingStyleSection,
     boundaryMarker,
     resolvedDynamicSections,
-    proactiveSection,
     useCompactPrompt = false,
     midConversationNotice = false,
     hasOutputStyle = false,
@@ -347,7 +344,6 @@ export function buildStaticSystemPromptSections(params: {
     ...head,
     ...(boundaryMarker !== null ? [boundaryMarker] : []),
     ...resolvedDynamicSections,
-    proactiveSection,
   ]
 }
 
@@ -368,8 +364,4 @@ export async function enhanceSystemPromptWithAssemblyDetails(
     ...(discoverSkillsGuidance !== null ? [discoverSkillsGuidance] : []),
     envInfo,
   ]
-}
-
-export function getOptionalProactiveSection(): string | null {
-  return getProactiveSection()
 }

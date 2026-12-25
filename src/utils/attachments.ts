@@ -1,5 +1,4 @@
 // @ts-nocheck
-// biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
 import { compareAsciiFirst } from './compareAsciiFirst.js'
 import {
   toolMatchesName,
@@ -190,7 +189,6 @@ import { isEnvDefinedFalsy, isEnvTruthy, getClaudeConfigHomeDir } from './envUti
 const BRIEF_TOOL_NAME: string | null = (
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
       ).BRIEF_TOOL_NAME
-const sessionTranscriptModule = (require('../services/sessionTranscript/sessionTranscript.js') as typeof import('../services/sessionTranscript/sessionTranscript.js'))
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { hasUltrathinkKeyword, isUltrathinkEnabled } from './thinking.js'
 import {
@@ -1821,14 +1819,6 @@ export function getDateChangeAttachments(
 
   setLastEmittedDate(currentDate)
 
-  // Assistant mode: flush yesterday's transcript to the per-day file so
-  // the /dream skill (1–5am local) finds it even if no compaction fires
-  // today. Fire-and-forget; writeSessionTranscriptSegment buckets by
-  // message timestamp so a multi-day gap flushes each day correctly.
-  if (getKairosActive() && messages !== undefined) {
-    sessionTranscriptModule?.flushOnDateChange(messages, currentDate)
-  }
-
   return [{ type: 'date_change', newDate: currentDate }]
 }
 
@@ -2400,8 +2390,6 @@ async function processAtMentionedFiles(
         return await generateFileAttachment(
           absoluteFilename,
           toolUseContext,
-          'tengu_at_mention_extracting_filename_success',
-          'tengu_at_mention_extracting_filename_error',
           'at-mention',
           {
             offset: lineStart,
@@ -3423,8 +3411,6 @@ export async function tryGetPDFReference(
 export async function generateFileAttachment(
   filename: string,
   toolUseContext: ToolUseContext,
-  successEventName: string,
-  errorEventName: string,
   mode: 'compact' | 'at-mention',
   options?: {
     offset?: number

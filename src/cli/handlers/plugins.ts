@@ -7,7 +7,6 @@
 import figures from 'figures'
 import { basename, dirname } from 'path'
 import { setUseCoworkPlugins } from '../../bootstrap/state.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js'
 import {
   disableAllPlugins,
   disablePlugin,
@@ -596,12 +595,6 @@ export async function marketplaceAddHandler(
     saveMarketplaceToSettings(name, { source: resolvedSource }, settingSource)
 
     clearAllCaches()
-
-    let sourceType = marketplaceSource.source
-    if (marketplaceSource.source === 'github') {
-      sourceType =
-        marketplaceSource.repo as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
-    }
 
     cliOk(
       alreadyMaterialized

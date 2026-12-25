@@ -62,7 +62,6 @@ import {
   getAskRuleForTool,
   getDenyRuleForTool,
 } from '../../utils/permissions/permissions.js'
-import { sanitizeToolNameForAnalytics } from '../analytics/metadata.js'
 import { isAutoDreamRunning } from '../autoDream/config.js'
 import {
   buildExtractAutoOnlyPrompt,

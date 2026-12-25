@@ -367,7 +367,6 @@ async function computeSummary(
     // no-op rather than nulling it out — the background summary must not move
     // the live session's response-length counter.
     setResponseLength: () => {},
-    pushApiMetricsEntry: undefined,
   }
 
   const summaryRequest = createUserMessage({

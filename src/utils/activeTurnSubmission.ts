@@ -1,6 +1,5 @@
 // @ts-nocheck
 import type { UUID } from 'crypto'
-import type { AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { type SpinnerMode } from '../components/Spinner/types.js'
 import { type PromptInputMode } from '../types/textInputTypes.js'
 import type { PastedContent } from './config.js'

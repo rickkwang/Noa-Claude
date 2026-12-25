@@ -18,7 +18,6 @@ export const PRODUCT_SETTINGS_PATH: string
 export const LAUNCHER_MACRO: {
   VERSION: string
   DISPLAY_VERSION: string
-  BUILD_TIME: string
   ISSUES_EXPLAINER: string
   PACKAGE_URL: string
   DISTRIBUTION: string

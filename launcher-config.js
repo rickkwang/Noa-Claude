@@ -66,7 +66,6 @@ const PRODUCT_GLOBAL_CONFIG_PATH = join(
 export const LAUNCHER_MACRO = {
   VERSION: pkg.version,
   DISPLAY_VERSION: pkg.version,
-  BUILD_TIME: '',
   ISSUES_EXPLAINER: 'report the issue at https://github.com/rickkwang/Noa-Claude/issues',
   PACKAGE_URL: '@rickkwang/noa-claude',
   DISTRIBUTION: 'curl',

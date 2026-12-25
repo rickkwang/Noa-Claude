@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { sanitizeToolNameForAnalytics } from '../../../services/analytics/metadata.js'
 import type { ToolPermissionContext } from '../../../Tool.js'
 import {
   FILE_EDIT_TOOL_NAME,

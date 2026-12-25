@@ -6,7 +6,6 @@ import memoize from 'lodash-es/memoize.js'
 import { join } from 'path'
 import stripAnsi from 'strip-ansi'
 import { CLAUDE_AI_PROFILE_SCOPE } from 'src/constants/oauth.js'
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from 'src/services/analytics/metadata.js'
 import { getModelStrings } from 'src/utils/model/modelStrings.js'
 import {
   getAPIProvider,
@@ -1282,8 +1281,6 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
   }
 
   const secureStorage = getSecureStorage()
-  const storageBackend =
-    secureStorage.name as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS
 
   try {
     const storageData = secureStorage.read() || {}
@@ -1859,8 +1856,8 @@ export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
         `Unable to verify organization for the current authentication token.\n` +
         `This machine requires organization ${requiredOrgUuid} but the profile could not be fetched.\n` +
         `This may be a network error, or the token may lack the user:profile scope required for\n` +
-        `verification (tokens from 'claude setup-token' do not include this scope).\n` +
-        `Try again, or obtain a full-scope token via 'claude auth login'.`,
+        `verification (tokens from 'noa setup-token' do not include this scope).\n` +
+        `Try again, or obtain a full-scope token via 'noa auth login'.`,
     }
   }
 
@@ -1871,7 +1868,7 @@ export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
       message:
         `Unable to verify organization for the current authentication token.\n` +
         `This machine requires organization ${requiredOrgUuid} but the fetched profile did not include an organization UUID.\n` +
-        `Try again with a full-scope token via 'claude auth login'.`,
+        `Try again with a full-scope token via 'noa auth login'.`,
     }
   }
   if (tokenOrgUuid === requiredOrgUuid) {
@@ -1899,7 +1896,7 @@ export async function validateForceLoginOrg(): Promise<OrgValidationResult> {
     message:
       `Your authentication token belongs to organization ${tokenOrgUuid},\n` +
       `but this machine requires organization ${requiredOrgUuid}.\n\n` +
-      `Please log in with the correct organization: claude auth login`,
+      `Please log in with the correct organization: noa auth login`,
   }
 }
 

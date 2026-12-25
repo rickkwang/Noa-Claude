@@ -4,7 +4,6 @@ import React, { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { Box, Text } from '../../ink.js';
 import type { KeybindingAction } from '../../keybindings/types.js';
 import { useKeybindings } from '../../keybindings/useKeybinding.js';
-import { type AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS } from '../../services/analytics/metadata.js';
 import { useSetAppState } from '../../state/AppState.js';
 import { type OptionWithDescription, Select } from '../CustomSelect/select.js';
 export type FeedbackType = 'accept' | 'reject';
@@ -137,10 +136,6 @@ export function PermissionPrompt(t0) {
       const {
         type: type_0
       } = option.feedbackConfig;
-      const analyticsProps = {
-        toolName: toolAnalyticsContext?.toolName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-        isMcp: toolAnalyticsContext?.isMcp ?? false
-      };
       if (type_0 === "accept") {
         if (acceptInputMode) {
           setAcceptInputMode(false);
@@ -183,13 +178,6 @@ export function PermissionPrompt(t0) {
         if (trimmedFeedback) {
           feedback = trimmedFeedback;
         }
-        const analyticsProps_0 = {
-          toolName: toolAnalyticsContext?.toolName as AnalyticsMetadata_I_VERIFIED_THIS_IS_NOT_CODE_OR_FILEPATHS,
-          isMcp: toolAnalyticsContext?.isMcp ?? false,
-          has_instructions: !!trimmedFeedback,
-          instructions_length: trimmedFeedback?.length ?? 0,
-          entered_feedback_mode: option_0.feedbackConfig.type === "accept" ? acceptFeedbackModeEntered : rejectFeedbackModeEntered
-        };
         if (option_0.feedbackConfig.type === "accept") {
         } else {
           if (option_0.feedbackConfig.type === "reject") {

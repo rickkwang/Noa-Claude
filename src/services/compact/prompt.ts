@@ -1,15 +1,6 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { isPersonalSession } from '../../bootstrap/state.js'
 import type { PartialCompactDirection } from '../../types/message.js'
-
-// Dead code elimination: conditional import for proactive mode
-/* eslint-disable @typescript-eslint/no-require-imports */
-const proactiveModule =
-  feature('KAIROS')
-    ? (require('../../proactive/index.js') as typeof import('../../proactive/index.js'))
-    : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 // Aggressive no-tools preamble. The cache-sharing fork path inherits the
 // parent's full tool set (required for cache-key match), and on Sonnet 4.6+
@@ -376,8 +367,6 @@ export const COMPACT_SUMMARY_TRANSCRIPT_HINT_PREFIX =
   'If you need specific details from before compaction'
 export const COMPACT_SUMMARY_CONTINUATION_PREFIX =
   'Continue the conversation from where it left off'
-export const COMPACT_SUMMARY_PROACTIVE_MODE_PREFIX =
-  'You are running in autonomous/proactive mode.'
 
 // Written when the recent tail is kept verbatim AFTER the summary ('up_to').
 // The summary was drafted without seeing that tail, so its Pending Tasks /
@@ -420,15 +409,6 @@ ${formattedSummary}`
   if (suppressFollowUpQuestions) {
     let continuation = `${baseSummary}
 ${COMPACT_SUMMARY_CONTINUATION_PREFIX} without asking the user any further questions. Resume directly — do not acknowledge the summary, do not recap what was happening, do not preface with "I'll continue" or similar. Pick up the last task as if the break never happened.`
-
-    if (
-      feature('KAIROS') &&
-      proactiveModule?.isProactiveActive()
-    ) {
-      continuation += `
-
-${COMPACT_SUMMARY_PROACTIVE_MODE_PREFIX} This is NOT a first wake-up — you were already working autonomously before compaction. Continue your work loop: pick up where you left off based on the summary above. Do not greet the user or ask what to work on.`
-    }
 
     return continuation
   }
