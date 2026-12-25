@@ -42,7 +42,7 @@ export function getMaxTimeoutMs(): number {
 }
 
 function getBackgroundUsageNote(): string | null {
-  if (isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS)) {
+  if (!isBackgroundAvailable()) {
     return null
   }
   const deadline = isBackgroundDeadlineEnabled()
@@ -51,29 +51,19 @@ function getBackgroundUsageNote(): string | null {
   return `You can use the \`run_in_background\` parameter to run the command in the background. Only use this if you don't need the result immediately and are OK being notified when the command completes later. You do not need to check the output right away - you'll be notified when it finishes. You do not need to use '&' at the end of the command when using this parameter.${deadline}`
 }
 
-/**
- * Upstream gates its sleep guidance on two settings states: background tasks
- * being available, and the sandbox being required with unsandboxed commands
- * disallowed (sandbox.failIfUnavailable). In the usual configuration only the
- * poll/sleep lines apply.
- */
-function getSleepGates(): {
-  backgroundAvailable: boolean
-  sandboxLocked: boolean
-  blockingSleep: boolean
-} {
-  const backgroundAvailable = !isEnvTruthy(
-    process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
-  )
-  const sandboxLocked =
-    SandboxManager.isSandboxRequired() &&
-    !SandboxManager.areUnsandboxedCommandsAllowed()
-  return {
-    backgroundAvailable,
-    sandboxLocked,
-    blockingSleep: backgroundAvailable && sandboxLocked,
-  }
+type BashPromptOptions = {
+  /** The Bash-first steer is active, so don't steer away from cat, sed, etc. */
+  bashFirst?: boolean
+  /** The Monitor tool is available to wait on conditions with. */
+  hasMonitor?: boolean
 }
+
+function isBackgroundAvailable(): boolean {
+  return !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS)
+}
+
+const GITHUB_MENTION_NOTE =
+  'GitHub notifies the owner of any `@name` written in a PR, issue, or comment. Write a bare `@name` only for a real login you mean to notify. Put roles, placeholders, and code (`@human`, `@reviewer`, `@types/node`) in backticks or drop the `@`, even when copied from project files.'
 
 export function getRunInBackgroundDescription(): string {
   return isBackgroundDeadlineEnabled()
@@ -145,6 +135,8 @@ git commit -m "$(cat <<'EOF'
 
 # Creating pull requests
 Use the gh command via the Bash tool for ALL GitHub-related tasks including working with issues, pull requests, checks, and releases. If given a Github URL use the gh command to get the information needed.
+
+${GITHUB_MENTION_NOTE}
 
 IMPORTANT: When the user asks you to create a pull request, follow these steps carefully:
 
@@ -283,7 +275,12 @@ function getSimpleSandboxSection(): string {
         ]
       : []),
     'If a command fails to bind or listen on a local port with "Operation not permitted" (EPERM), local port binding is off in this sandbox. Tell the user they can allow it with `sandbox.network.allowLocalBinding: true` in their settings (it applies without a restart).',
-    'The sandbox creates 0-byte placeholder files, such as `.mcp.json` and `.claude/settings.json`, where those files were missing in the working directory and the folders above it; `git add -A` would stage them. A 0-byte one belongs to the sandbox: do not stage, commit, move or delete it. If git says it is in the way, tell the user. Do not git-ignore it or suggest that: while it is untracked, git cleanly refuses a pull or merge that brings the real file; once ignored, that pull can fail halfway. One with content is the user\'s file.',
+    // Only bwrap leaves these mount points behind; macOS Seatbelt creates none.
+    ...(process.platform === 'linux'
+      ? [
+          'The sandbox creates 0-byte placeholder files, such as `.mcp.json` and `.claude/settings.json`, where those files were missing in the working directory and the folders above it; `git add -A` would stage them. A 0-byte one belongs to the sandbox: do not stage, commit, move or delete it. If git says it is in the way, tell the user. Do not git-ignore it or suggest that: while it is untracked, git cleanly refuses a pull or merge that brings the real file; once ignored, that pull can fail halfway. One with content is the user\'s file.',
+        ]
+      : []),
   ]
 
   return [
@@ -301,11 +298,12 @@ function getSimpleSandboxSection(): string {
 /**
  * Lean git section, ported from upstream's `bash_lean` variant.
  *
- * Upstream drops the safety protocol here (no force-push, no `--no-verify`, no
- * committing secrets) rather than compressing it: the lean-trained models this
- * is gated to already hold those rules, and the compact prompt head states the
- * general form — "For actions that are hard to reverse or outward-facing,
- * confirm first". Attribution stays, because it lands in real commits and PRs.
+ * Upstream drops most of the safety protocol here (no force-push, no
+ * `--no-verify`) rather than compressing it, keeping only the rule against
+ * committing secrets: the lean-trained models this is gated to already hold
+ * the rest, and the compact prompt head states the general form — "For actions
+ * that are hard to reverse or outward-facing, confirm first". Attribution
+ * stays, because it lands in real commits and PRs.
  *
  * The undercover block is ours and is kept unconditionally: it is the last
  * defense against leaking an internal codename, and it is USER_TYPE-gated, so
@@ -332,7 +330,9 @@ function getLeanCommitAndPRInstructions(): string {
   return `${stripAttributionSection}# Git
 - Interactive flags (\`-i\`, e.g. \`git rebase -i\`, \`git add -i\`) are not supported in this environment.
 - Use the \`gh\` CLI for GitHub operations (PRs, issues, API).
-- Commit or push only when the user asks. If on the default branch, branch first.${attribution ? `\n${attribution}` : ''}
+- ${GITHUB_MENTION_NOTE}
+- Commit or push only when the user asks. If on the default branch, branch first.
+- Do not commit files that likely contain secrets (.env, credentials.json, .noa/settings.local.json, etc). Warn the user if they specifically request to commit those files.${attribution ? `\n${attribution}` : ''}
 
 # Writing commit messages and PR descriptions
 
@@ -356,10 +356,9 @@ function getWorkingDirectoryParagraph(): string {
  * Lean variant, ported from upstream's `bash_lean` builder — same bullets, same
  * order, same wording.
  *
- * Two of upstream's optional clauses are omitted because they describe
- * behaviour we do not have: its "foreground `sleep` is blocked; use Monitor"
- * note (flag-gated off by default there, and there is no Monitor tool here) and
- * its Windows Git Bash preamble.
+ * Upstream's optional clauses for behaviour we do not have are omitted: its
+ * "Foreground `sleep` is blocked" note (nothing here blocks sleep), the note on
+ * `find`/`grep` skipping app containers, and its Windows Git Bash preamble.
  *
  * The sandbox section is shared with the verbose prompt. Upstream does not
  * split it either: it states the permission boundary rather than giving advice,
@@ -374,7 +373,7 @@ function getWorkingDirectoryParagraph(): string {
  * Confirmed by diffing the minified `d4y()`/`ITy()` builders across the
  * builds on either side of that change, not inferred from the changelog.
  */
-function getLeanPrompt(model?: string): string {
+function getLeanPrompt({ bashFirst, hasMonitor }: BashPromptOptions): string {
   const avoidCommands = hasEmbeddedSearchTools()
     ? '`cat`, `head`, `tail`, `sed`, `awk`, or `echo`'
     : '`find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, or `echo`'
@@ -384,25 +383,32 @@ function getLeanPrompt(model?: string): string {
   return [
     'Executes a bash command and returns its output.',
     '',
-    `- IMPORTANT: Avoid using this tool to run ${avoidCommands} commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.`,
+    `- ${getWorkingDirectoryParagraph()} Prefer absolute paths — \`cd\` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; aliases and functions from the user's profile are loaded.`,
+    ...(bashFirst
+      ? []
+      : [
+          `- IMPORTANT: Avoid using this tool to run ${avoidCommands} commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.`,
+        ]),
     '- Command output is displayed to you, not reliably to the user.',
     `- \`timeout\` is in milliseconds: default ${getDefaultTimeoutMs()}, max ${getMaxTimeoutMs()} for a foreground command.`,
     ...(getBackgroundUsageNote() !== null
       ? [
-          `- \`run_in_background\` runs the command detached: it keeps running across turns and re-invokes you when it exits.${isBackgroundDeadlineEnabled() ? ` With it, \`timeout\` is how long the command may run in the background (default ${DEFAULT_BACKGROUND_TIMEOUT_MS}, max ${getMaxBackgroundTimeoutMs()}); at that limit it is stopped and you are re-invoked.` : ''} No \`&\` needed.${getSleepGates().blockingSleep ? ' Foreground `sleep` is blocked; use Monitor with an until-loop to wait on a condition.' : ''}`,
+          `- \`run_in_background\` runs the command detached: it keeps running across turns and re-invokes you when it exits.${isBackgroundDeadlineEnabled() ? ` With it, \`timeout\` is how long the command may run in the background (default ${DEFAULT_BACKGROUND_TIMEOUT_MS}, max ${getMaxBackgroundTimeoutMs()}); at that limit it is stopped and you are re-invoked.` : ''} No \`&\` needed.${hasMonitor ? ' To wait on a condition, use Monitor with an until-loop, not a long foreground `sleep`.' : ''}`,
         ]
       : []),
     ...(sandboxSection ? [sandboxSection] : []),
     ...(gitSection ? ['', gitSection] : []),
-    '',
-    getWorkingDirectoryParagraph(),
   ].join('\n')
 }
 
-export function getSimplePrompt(model?: string): string {
+export function getSimplePrompt(
+  model?: string,
+  options: BashPromptOptions = {},
+): string {
   if (shouldUseCompactSystemPrompt(model)) {
-    return getLeanPrompt(model)
+    return getLeanPrompt(options)
   }
+  const { bashFirst, hasMonitor } = options
   // Ant-native builds alias find/grep to embedded bfs/ugrep in Claude's shell,
   // so we don't steer away from them (and Glob/Grep tools are removed).
   const embedded = hasEmbeddedSearchTools()
@@ -430,30 +436,29 @@ export function getSimplePrompt(model?: string): string {
     'Never skip hooks (--no-verify) or bypass signing (--no-gpg-sign, -c commit.gpgsign=false) unless the user has explicitly asked for it. If a hook fails, investigate and fix the underlying issue.',
   ]
 
-  const { backgroundAvailable, sandboxLocked, blockingSleep } = getSleepGates()
+  const backgroundAvailable = isBackgroundAvailable()
+  const useMonitor = backgroundAvailable && hasMonitor
   const sleepSubitems = [
     'Do not sleep between commands that can run immediately — just run them.',
-    ...(sandboxLocked
+    ...(useMonitor
       ? [
-          backgroundAvailable
-            ? 'Use the Monitor tool to stream events from a background process (each stdout line is a notification). For one-shot "wait until done," use Bash with run_in_background instead.'
-            : 'Use the Monitor tool to stream events from a background process (each stdout line is a notification).',
+          'Use the Monitor tool to stream events from a background process (each stdout line is a notification). For one-shot "wait until done," use Bash with run_in_background instead.',
         ]
       : []),
-    ...(blockingSleep
+    ...(backgroundAvailable
       ? [
           'If your command is long running and you would like to be notified when it finishes — use `run_in_background`. No sleep needed.',
         ]
       : []),
     'Do not retry failing commands in a sleep loop — diagnose the root cause.',
-    ...(blockingSleep
+    ...(backgroundAvailable
       ? [
           'If waiting for a background task you started with `run_in_background`, you will be notified when it completes — do not poll.',
         ]
       : []),
-    ...(blockingSleep
+    ...(useMonitor
       ? [
-          'Long leading `sleep` commands are blocked. To poll until a condition is met, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`) — you get a notification when the loop exits. Do not chain shorter sleeps to work around the block.',
+          'To poll until a condition is met, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`), not a long foreground `sleep` — you get a notification when the loop exits.',
         ]
       : [
           'If you must poll an external process, use a check command (e.g. `gh run view`) rather than sleeping first.',
@@ -483,11 +488,15 @@ export function getSimplePrompt(model?: string): string {
     '',
     'Shell state does not persist. The shell environment is initialized from the user\'s profile (bash or zsh).',
     '',
-    `IMPORTANT: Avoid using this tool to run ${avoidCommands} commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user:`,
-    '',
-    ...prependBullets(toolPreferenceItems),
-    `While the ${BASH_TOOL_NAME} tool can do similar things, it’s better to use the built-in tools as they provide a better user experience and make it easier to review tool calls and give permission.`,
-    '',
+    ...(bashFirst
+      ? []
+      : [
+          `IMPORTANT: Avoid using this tool to run ${avoidCommands} commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user:`,
+          '',
+          ...prependBullets(toolPreferenceItems),
+          `While the ${BASH_TOOL_NAME} tool can do similar things, it’s better to use the built-in tools as they provide a better user experience and make it easier to review tool calls and give permission.`,
+          '',
+        ]),
     '# Instructions',
     ...prependBullets(instructionItems),
     getSimpleSandboxSection(),

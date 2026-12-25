@@ -28,8 +28,6 @@ import type { UnknownCommandFallbackAttachment } from './processUserInput/unknow
 import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../tools/TaskUpdateTool/constants.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
-import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
-import { FILE_WRITE_TOOL_NAME } from '../tools/FileWriteTool/prompt.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import type { TodoList } from './todo/types.js'
 import {
@@ -215,11 +213,11 @@ import {
 } from '../constants/outputStyles.js'
 import { getLocalISODate } from '../constants/common.js'
 import {
-  hasFable51PromptBundle,
   hasOpus55PromptBundle,
   hasOpus56PromptBundle,
   shouldUseCompactSystemPrompt,
 } from '../constants/systemPromptCompact.js'
+import { isBashFirstActive } from './bashFirst.js'
 import { getPDFPageCount } from './pdf.js'
 import { PDF_AT_MENTION_INLINE_THRESHOLD } from '../constants/apiLimits.js'
 import { isAgentSwarmsEnabled } from './agentSwarmsEnabled.js'
@@ -1681,22 +1679,6 @@ function getLatestAutoModeAttachment(messages: Message[]) {
   return null
 }
 
-// Upstream forces the Bash-first steer only for models whose manifest declares
-// `opus_5_5_prompt_bundle`, `opus_5_6_prompt_bundle` or
-// `fable_5_1_prompt_bundle`; its Opus 5 cohort is a GrowthBook rollout that
-// defaults off. Every other model, including untrusted third-party identities,
-// gets no steer unless the env override asks for it.
-function isBashFirstEnabled(model: string | undefined): boolean {
-  const override =
-    process.env.NOA_CLAUDE_BASH_FIRST ?? process.env.CLAUDE_CODE_THRIFTY_SONIC
-  if (override !== undefined) return isEnvTruthy(override)
-  return (
-    hasOpus55PromptBundle(model) ||
-    hasOpus56PromptBundle(model) ||
-    hasFable51PromptBundle(model)
-  )
-}
-
 function getBashFirstSteer(model: string | undefined): 'strict' | 'relaxed' {
   const override =
     process.env.NOA_CLAUDE_BASH_FIRST_VARIANT ??
@@ -1717,15 +1699,11 @@ async function getAutoModeAttachments(
 
   const model = toolUseContext.options.mainLoopModel
   const steerOnly = bypass || shouldUseCompactSystemPrompt(model)
-  const tools = toolUseContext.options.tools
-  const bashFirst =
-    isBashFirstEnabled(model) &&
-    tools.some(tool => toolMatchesName(tool, BASH_TOOL_NAME)) &&
-    tools.some(
-      tool =>
-        toolMatchesName(tool, FILE_EDIT_TOOL_NAME) ||
-        toolMatchesName(tool, FILE_WRITE_TOOL_NAME),
-    )
+  const bashFirst = isBashFirstActive(
+    permissionContext.mode,
+    model,
+    toolUseContext.options.tools,
+  )
   if (steerOnly && !bashFirst) return []
 
   const previous = getLatestAutoModeAttachment(messages ?? [])

@@ -20,7 +20,12 @@ import type { AgentId } from 'src/types/ids.js'
 import type { z } from 'zod/v4'
 import { CLI_SYSPROMPT_PREFIXES } from '../constants/system.js'
 import { roughTokenCountEstimation } from '../services/tokenEstimation.js'
-import type { Tool, ToolPermissionContext, Tools } from '../Tool.js'
+import {
+  toolMatchesName,
+  type Tool,
+  type ToolPermissionContext,
+  type Tools,
+} from '../Tool.js'
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../tools/ExitPlanModeTool/constants.js'
@@ -54,6 +59,9 @@ import { getPlatform } from './platform.js'
 import { jsonStringify } from './slowOperations.js'
 import type { SystemPrompt } from './systemPromptType.js'
 import { shouldUseCompactSystemPrompt } from '../constants/systemPromptCompact.js'
+import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { MONITOR_TOOL_NAME } from '../tools/MonitorTool/prompt.js'
+import { supportsBashFirst } from './bashFirst.js'
 import {
   getToolSchemaCache,
   getToolSchemaCacheGeneration,
@@ -234,6 +242,16 @@ export async function toolToAPISchema(
       ? `${tool.name}:${jsonStringify(tool.inputJSONSchema)}`
       : tool.name) +
     leanSuffix +
+    // Bash's description also depends on the agent's tool set, which subagents
+    // do not share with the main loop. The permission mode stays out of the
+    // key: like upstream, a mid-session mode switch keeps the bytes already
+    // sent, so it does not bust the prompt cache.
+    (tool.name === BASH_TOOL_NAME
+      ? (supportsBashFirst(options.model, options.tools) ? ':B' : '') +
+        (options.tools.some(t => toolMatchesName(t, MONITOR_TOOL_NAME))
+          ? ':M'
+          : '')
+      : '') +
     (supportsStructuredOutputs ? ':X' : '') +
     (eagerInputStreaming ? ':E' : '') +
     // A TTL change must not rewrite tools bound to previously sent thinking.

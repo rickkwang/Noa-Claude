@@ -8,7 +8,7 @@ import { getKairosActive } from '../../bootstrap/state.js';
 import { TOOL_SUMMARY_MAX_LENGTH } from '../../constants/toolLimits.js';
 import { notifyVscodeFileUpdated } from '../../services/mcp/vscodeSdkMcp.js';
 import type { SetToolJSXFn, ToolCallProgress, ToolUseContext, ValidationResult } from '../../Tool.js';
-import { buildTool, type ToolDef } from '../../Tool.js';
+import { buildTool, toolMatchesName, type ToolDef } from '../../Tool.js';
 import { backgroundExistingForegroundTask, markTaskNotified, registerForeground, spawnShellTask, unregisterForeground, wasBackgroundedToDeliverMessage } from '../../tasks/LocalShellTask/LocalShellTask.js';
 import type { AgentId } from '../../types/ids.js';
 import type { AssistantMessage } from '../../types/message.js';
@@ -36,6 +36,8 @@ import { getTaskOutputPath } from '../../utils/task/diskOutput.js';
 import { TaskOutput } from '../../utils/task/TaskOutput.js';
 import { buildLargeToolResultMessage, generatePreview, PREVIEW_SIZE_BYTES } from '../../utils/toolResultStorage.js';
 import { validateUuid } from '../../utils/uuid.js';
+import { isBashFirstActive } from '../../utils/bashFirst.js';
+import { MONITOR_TOOL_NAME } from '../MonitorTool/prompt.js';
 import { userFacingName as fileEditUserFacingName } from '../FileEditTool/UI.js';
 import { trackGitOperations } from '../shared/gitOperationTracking.js';
 import { persistLargeOutput } from '../shared/persistLargeOutput.js';
@@ -498,8 +500,12 @@ export const BashTool = buildTool({
   }) {
     return description || 'Run shell command';
   },
-  async prompt({ model }) {
-    return getSimplePrompt(model);
+  async prompt({ model, tools, getToolPermissionContext }) {
+    const { mode } = await getToolPermissionContext();
+    return getSimplePrompt(model, {
+      bashFirst: isBashFirstActive(mode, model, tools),
+      hasMonitor: tools.some(tool => toolMatchesName(tool, MONITOR_TOOL_NAME))
+    });
   },
   isConcurrencySafe(input) {
     // A sleep is read-only but exists to delay what comes next: calls after it
