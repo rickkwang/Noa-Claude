@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import type { Message } from '../../types/message.js'
+import {
+  createSidechainTranscriptRecorder,
+  flushSessionStorage,
+  getAgentTranscriptPath,
+  getProjectDir,
+} from '../../utils/sessionStorage.js'
 import { aggregateClaudeCodeStatsForRange } from '../../utils/stats.js'
+import { clearStaleUsage } from '../../utils/tokens.js'
 
 const savedConfigDir = process.env.CLAUDE_CONFIG_DIR
 let configDir: string
@@ -114,5 +122,33 @@ describe('stats token usage', () => {
     expect(stats.totalMessages).toBe(2)
     expect(stats.dailyActivity.reduce((n, d) => n + d.toolCallCount, 0)).toBe(1)
     expect(stats.modelUsage['claude-opus-5']!.cacheReadInputTokens).toBe(9_000)
+  })
+
+  test('keeps the usage of subagent replies a compaction kept', async () => {
+    const savedPersistence = process.env.TEST_ENABLE_SESSION_PERSISTENCE
+    process.env.TEST_ENABLE_SESSION_PERSISTENCE = '1'
+    // Memoized, so it may still point at another test's config dir.
+    getProjectDir.cache.clear?.()
+    try {
+      const usage = { input_tokens: 2, output_tokens: 100, cache_read_input_tokens: 50_000, cache_creation_input_tokens: 500 }
+      const entry = assistantEntry('msg_k', { type: 'text', text: 'ok' }, usage, new Date().toISOString())
+      const reply = { ...entry, message: { ...entry.message, stop_reason: 'end_turn' } } as unknown as Message
+      const agentId = 'a0123456789abcdef'
+      {
+        await using transcript = createSidechainTranscriptRecorder(agentId, [])
+        await transcript.record(reply)
+        // The query loop yields kept messages again after the summary.
+        await transcript.record(clearStaleUsage([reply])[0]!)
+      }
+      await flushSessionStorage()
+      const lines = readFileSync(getAgentTranscriptPath(agentId as never), 'utf8').trim().split('\n')
+      expect(lines.length).toBe(2)
+      const stats = await aggregateClaudeCodeStatsForRange('7d')
+      expect(stats.modelUsage['claude-opus-5']!.cacheReadInputTokens).toBe(50_000)
+    } finally {
+      getProjectDir.cache.clear?.()
+      if (savedPersistence === undefined) delete process.env.TEST_ENABLE_SESSION_PERSISTENCE
+      else process.env.TEST_ENABLE_SESSION_PERSISTENCE = savedPersistence
+    }
   })
 })

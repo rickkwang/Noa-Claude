@@ -934,8 +934,13 @@ async function transcriptContextUsage(entries: Entry[]): Promise<ContextUsage | 
     if (entries[i]?.type === "system" && entries[i]?.subtype === "compact_boundary") break
     const msg = entries[i]?.type === "assistant" && !entries[i]?.isSidechain ? entries[i]?.message as { model?: unknown; usage?: Record<string, unknown> } | undefined : undefined
     const model = typeof msg?.model === "string" && msg.model && msg.model !== "<synthetic>" ? msg.model : undefined
-    const u = msg?.usage
-    if (!model || !u) continue
+    if (!model || !msg?.usage) continue
+    // The advisor splits a response into several model calls and the top-level
+    // usage adds them up; the last conversation call is the real context.
+    const iterations = msg.usage.iterations
+    const u: Record<string, unknown> = (Array.isArray(iterations)
+      ? iterations.findLast((it) => typeof it?.input_tokens === "number" && it.type !== "advisor_message" && it.type !== "compaction")
+      : undefined) ?? msg.usage
     const input = typeof u.input_tokens === "number" ? u.input_tokens : 0
     const output = typeof u.output_tokens === "number" ? u.output_tokens : 0
     const cacheCreate = typeof u.cache_creation_input_tokens === "number" ? u.cache_creation_input_tokens : 0

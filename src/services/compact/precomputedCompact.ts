@@ -39,7 +39,7 @@ import {
 } from '../../utils/messages.js'
 import { streamCompactSummary } from './compact.js'
 import { estimateMessageTokens } from './microCompact.js'
-import { getPartialCompactPrompt, hasSummaryBlock } from './prompt.js'
+import { findEarlierSummaryIntro, getPartialCompactPrompt, hasSummaryBlock } from './prompt.js'
 import { modelThinkingCannotBeDisabled } from '../../utils/thinking.js'
 
 export function isPrecomputeEnabled(): boolean {
@@ -304,6 +304,11 @@ export function tryDeferBesideTurn(params: {
   return false
 }
 
+/** Whether a finished summary covers a prefix of `messages`. Takes nothing. */
+export function hasReadyPrecompute(messages: Message[]): boolean {
+  return armed?.status === 'ready' && armedPrefixMatches(messages)
+}
+
 /**
  * If a ready summary matches the current (append-only) message set and the
  * verbatim tail is within budget, return it for consumption and clear the slot.
@@ -371,6 +376,7 @@ async function computeSummary(
 
   const summaryRequest = createUserMessage({
     content: getPartialCompactPrompt(undefined, 'up_to', undefined, {
+      earlierSummaryIntro: findEarlierSummaryIntro(messages),
       thinkingAlwaysOn: modelThinkingCannotBeDisabled(
         context.options.mainLoopModel,
       ),

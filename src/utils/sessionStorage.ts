@@ -80,6 +80,7 @@ import { gracefulShutdownSync, isShuttingDown } from './gracefulShutdown.js'
 import { parseJSONL } from './json.js'
 import { logError } from './log.js'
 import { extractTag, isCompactBoundaryMessage } from './messages.js'
+import { getTokenUsage, zeroUsage } from './tokens.js'
 import { sanitizePath } from './path.js'
 import {
   extractJsonStringField,
@@ -1874,10 +1875,26 @@ export async function recordSidechainTranscript(
 export function createSidechainTranscriptRecorder(agentId: string, initialMessages: Message[]) {
   let parentUuid = initialMessages.findLast(isLoggableMessage)?.uuid ?? null
   const pending: Message[] = []
+  // Compaction yields the messages it kept again with their usage cleared, and
+  // the last entry per uuid wins on read. Writing the measured usage back keeps
+  // the agent's tokens in the usage stats; the loader clears it on resume.
+  const measuredUsage = new Map<string, AssistantMessage['message']['usage']>()
+  const rememberUsage = (m: Message) => {
+    if (m.type === 'assistant' && getTokenUsage(m)) {
+      measuredUsage.set(m.uuid, m.message.usage)
+    }
+  }
+  initialMessages.forEach(rememberUsage)
 
   async function flush() {
     if (!pending.length) return
-    const batch = pending.splice(0)
+    const batch = pending.splice(0).map(m => {
+      rememberUsage(m)
+      const usage = m.type === 'assistant' && measuredUsage.get(m.uuid)
+      return usage && usage !== m.message.usage
+        ? { ...m, message: { ...m.message, usage } }
+        : m
+    })
     const start = parentUuid
     parentUuid = batch.at(-1)!.uuid
     await recordSidechainTranscript(batch, agentId, start).catch(error =>
@@ -2322,7 +2339,7 @@ function applyPreservedSegmentRelinks(
       }
     }
     // Zero stale usage: on-disk input_tokens reflect pre-compact context
-    // (~190K) — stripStaleUsage only patched in-memory copies that were
+    // (~190K) — clearStaleUsage only patched in-memory copies that were
     // dedup-skipped. Without this, resume → immediate autocompact spiral.
     for (const uuid of preservedUuids) {
       const msg = messages.get(uuid)
@@ -2332,13 +2349,7 @@ function applyPreservedSegmentRelinks(
         ...msg,
         message: {
           ...payload,
-          usage: {
-            ...payload.usage,
-            input_tokens: 0,
-            output_tokens: 0,
-            cache_creation_input_tokens: 0,
-            cache_read_input_tokens: 0,
-          },
+          usage: zeroUsage(payload.usage),
         },
       } as typeof msg)
     }

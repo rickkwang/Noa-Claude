@@ -227,6 +227,7 @@ jobs:
             build: bun run compile
             run: |
               bun run e2e:tool-boundaries
+              bun run e2e:compact
               bun run e2e:startup
           - name: compiled harness, background
             build: bun run compile

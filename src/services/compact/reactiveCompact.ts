@@ -261,14 +261,23 @@ export async function runReactiveCompaction(params: {
   querySource: QuerySource
   /** The withheld API error that triggered recovery, if any. */
   error?: AssistantMessage
+  /** Background summary for these messages. Only `take` uses it up. */
+  precomputed?: {
+    isReady: () => boolean
+    take: () => { pivotIndex: number; summaryText: string } | null
+  }
 }): Promise<ReactiveCompactOutcome> {
   const { querySource, cacheSafeParams, error } = params
-  if (groupMessagesByApiRound(params.messages).length < MIN_GROUPS_TO_COMPACT) {
+  const tooFewRounds =
+    groupMessagesByApiRound(params.messages).length < MIN_GROUPS_TO_COMPACT
+  const failTooFewRounds = (): ReactiveCompactOutcome => {
     logForDebugging(
       '[REACTIVE] too few rounds — compaction cannot help; surfacing error',
     )
     return { kind: 'failed' }
   }
+  // A summary that is already written helps whatever the number of rounds.
+  if (tooFewRounds && !params.precomputed?.isReady()) return failTooFewRounds()
 
   const context = cacheSafeParams.toolUseContext
   // A media rejection repeats on every request that still carries the media —
@@ -321,9 +330,17 @@ export async function runReactiveCompaction(params: {
       )
       return { kind: 'hook_blocked' }
     }
+    // Cancelled while the hooks ran. A ready summary makes no request that
+    // would notice, so stop before it is taken.
+    if (context.abortController.signal.aborted) return { kind: 'failed' }
+    const precomputed = preCompactHookResult.newCustomInstructions
+      ? null
+      : (params.precomputed?.take() ?? null)
+    if (tooFewRounds && !precomputed) return failTooFewRounds()
     context.onCompactProgress?.({ type: 'compact_start' })
+    const cut = precomputed?.pivotIndex ?? pivot
     const result =
-      pivot === null
+      cut === null
         ? await compactConversation(
             messages,
             context,
@@ -336,7 +353,7 @@ export async function runReactiveCompaction(params: {
           )
         : await partialCompactConversation(
             messages,
-            pivot,
+            cut,
             context,
             compactParams,
             undefined,
@@ -346,6 +363,7 @@ export async function runReactiveCompaction(params: {
               suppressFollowUpQuestions: true,
               preCompactHookResult,
               ownsLifecycle: false,
+              precomputedSummary: precomputed?.summaryText,
             },
           )
     runPostCompactCleanup(querySource)

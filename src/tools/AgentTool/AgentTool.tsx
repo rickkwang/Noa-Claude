@@ -45,7 +45,7 @@ import { BackgroundHint } from '../BashTool/UI.js';
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js';
 import { spawnTeammate } from '../shared/spawnMultiAgent.js';
 import { setAgentColor } from './agentColorManager.js';
-import { agentToolResultSchema, classifyHandoffIfNeeded, emitTaskProgress, finalizeAgentTool, findAgentsByType, getLastToolUseName, runAsyncAgentLifecycle } from './agentToolUtils.js';
+import { agentToolResultSchema, classifyHandoffIfNeeded, emitTaskProgress, finalizeAgentTool, findAgentsByType, getLastToolUseName, isReplayedMessage, runAsyncAgentLifecycle } from './agentToolUtils.js';
 import { GENERAL_PURPOSE_AGENT } from './built-in/generalPurposeAgent.js';
 import { AGENT_TOOL_NAME, assignAgentPersonalityName, LEGACY_AGENT_TOOL_NAME, ONE_SHOT_BUILTIN_AGENT_TYPES, releaseAgentPersonalityName, shouldUseAgentPersonalityName } from './constants.js';
 import { buildForkedMessages, buildWorktreeNotice, FORK_AGENT, FORK_SUBAGENT_TYPE, isForkSubagentEnabled, isInForkChild } from './forkSubagent.js';
@@ -1067,7 +1067,9 @@ export const AgentTool = buildTool({
             const result = raceResult.type === 'message' ? raceResult.result : await nextMessagePromise;
             if (result.done) break;
             const message = result.value;
+            const replayed = isReplayedMessage(agentMessages, message);
             agentMessages.push(message);
+            if (replayed) continue;
 
             // Emit task_progress for the VS Code subagent panel
             updateProgressFromMessage(syncTracker, message, syncResolveActivity, toolUseContext.options.tools);

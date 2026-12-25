@@ -60,7 +60,7 @@ import {
 } from '../../utils/permissions/yoloClassifier.js'
 import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkProgress.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
-import { getTokenCountFromUsage } from '../../utils/tokens.js'
+import { getTokenCountFromUsage, getTokenUsage } from '../../utils/tokens.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../SendMessageTool/constants.js'
 import {
@@ -289,10 +289,26 @@ export function findAgentsByType<T extends { agentType: string }>(
   return agents.filter(a => normalizeAgentType(a.agentType) === key)
 }
 
+/**
+ * Whether a run already yielded this message. Compaction yields the messages it
+ * kept again after its summary, for consumers that rebuild the history; they
+ * are not new progress.
+ */
+export function isReplayedMessage(
+  yielded: readonly MessageType[],
+  message: MessageType,
+): boolean {
+  return message.uuid !== undefined && yielded.some(m => m.uuid === message.uuid)
+}
+
 export function countToolUses(messages: MessageType[]): number {
   let count = 0
+  // Compaction yields the messages it kept a second time.
+  const seen = new Set<string>()
   for (const m of messages) {
     if (m.type === 'assistant') {
+      if (m.uuid && seen.has(m.uuid)) continue
+      seen.add(m.uuid)
       for (const block of m.message.content) {
         if (block.type === 'tool_use') {
           count++
@@ -434,7 +450,11 @@ export function finalizeAgentTool(
     }
   }
 
-  const totalTokens = getTokenCountFromUsage(lastAssistantMessage.message.usage)
+  // The last measured usage: a reply kept through a compaction carries none.
+  const usage =
+    reportMessages.map(getTokenUsage).findLast(u => u !== undefined) ??
+    lastAssistantMessage.message.usage
+  const totalTokens = getTokenCountFromUsage(usage)
   const totalToolUseCount = countToolUses(agentMessages)
 
 
@@ -499,7 +519,7 @@ export function finalizeAgentTool(
     totalDurationMs: Date.now() - startTime,
     totalTokens,
     totalToolUseCount,
-    usage: lastAssistantMessage.message.usage,
+    usage,
   }
 }
 
@@ -700,8 +720,10 @@ export async function runAsyncAgentLifecycle({
       toolUseContext.options.tools,
     )
     if (seedMessages?.length) {
-      agentMessages.push(...seedMessages)
       for (const seed of seedMessages) {
+        const replayed = isReplayedMessage(agentMessages, seed)
+        agentMessages.push(seed)
+        if (replayed) continue
         updateProgressFromMessage(
           tracker,
           seed,
@@ -722,6 +744,7 @@ export async function runAsyncAgentLifecycle({
         }
       : undefined
     for await (const message of makeStream(onCacheSafeParams)) {
+      const replayed = isReplayedMessage(agentMessages, message)
       agentMessages.push(message)
       // Append immediately when UI holds the task (retain). Bootstrap reads
       // disk in parallel and UUID-merges the prefix — disk-write-before-yield
@@ -738,6 +761,7 @@ export async function runAsyncAgentLifecycle({
           },
         }
       })
+      if (replayed) continue
       updateProgressFromMessage(
         tracker,
         message,

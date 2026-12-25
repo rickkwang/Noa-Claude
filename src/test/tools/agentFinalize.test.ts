@@ -8,6 +8,7 @@ import {
   createAssistantAPIErrorMessage,
   createAssistantMessage,
 } from '../../utils/messages.js'
+import { clearStaleUsage } from '../../utils/tokens.js'
 
 const metadata = {
   prompt: 'do the thing',
@@ -112,5 +113,21 @@ describe('finalizeAgentTool', () => {
         metadata,
       ),
     ).toThrow('Agent terminated early due to an API error')
+  })
+
+  test('replies a compaction yields again are not counted, and the last measured usage stands', () => {
+    const reply = createAssistantMessage({
+      content: [
+        { type: 'text', text: 'step 1' },
+        { type: 'tool_use', id: 'tool_1', name: 'Bash', input: {} },
+      ] as never,
+      usage: { input_tokens: 4, output_tokens: 50, cache_creation_input_tokens: 0, cache_read_input_tokens: 172_000 } as never,
+    })
+    reply.message.model = 'claude-haiku-5-5'
+    const error = createAssistantAPIErrorMessage({ content: 'API Error: Overloaded', error: 'server_error' })
+    const result = finalizeAgentTool([reply, ...clearStaleUsage([reply]), error], 'agent-1', metadata)
+    expect(result.totalToolUseCount).toBe(1)
+    expect(result.totalTokens).toBe(172_054)
+    expect(result.usage.cache_read_input_tokens).toBe(172_000)
   })
 })

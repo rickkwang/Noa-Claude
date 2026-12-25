@@ -15,7 +15,7 @@ import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
-import { getTokenUsage, tokenCountWithEstimation } from '../../utils/tokens.js'
+import { getContextUsage, getTokenUsage, tokenCountWithEstimation } from '../../utils/tokens.js'
 import {
   roughTokenCountEstimationForMessage,
   roughTokenCountEstimationForMessages,
@@ -54,6 +54,7 @@ import {
 import {
   armPrecompute,
   consumePrecompute,
+  hasReadyPrecompute,
   isPrecomputeEnabled,
   tryDeferBesideTurn,
 } from './precomputedCompact.js'
@@ -354,7 +355,8 @@ export function updateLowerAutoWindow(
           tokens >= getAutoCompactThreshold(model, LOWER_AUTO_WINDOW)) ||
         messages.some(m => {
           if (m.type !== 'assistant') return false
-          const usage = getTokenUsage(m)
+          const measured = getTokenUsage(m)
+          const usage = measured && getContextUsage(measured)
           const input = usage
             ? usage.input_tokens +
               (usage.cache_creation_input_tokens ?? 0) +
@@ -1103,43 +1105,6 @@ function compactRouted(
   summaryModel?: string,
   override: AutoCompactWindowOverride | undefined = toolUseContext.options.autoCompactWindow,
 ): Promise<ReactiveCompactOutcome> {
-  // A ready precompute summary is swapped in before the reactive compactor
-  // runs, as upstream does; the swap skips the pre-compact hooks, which only
-  // run when the summary is produced fresh.
-  if (summaryModel === undefined && isPrecomputeOwner(querySource) && isPrecomputeEnabled()) {
-    const model = toolUseContext.options.mainLoopModel
-    const pre = consumePrecompute({
-      messages,
-      maxTailTokens: precomputeTailBudget(model, override),
-    })
-    if (pre) {
-      return partialCompactConversation(
-        messages,
-        pre.pivotIndex,
-        toolUseContext,
-        cacheSafeParams,
-        undefined,
-        'up_to',
-        {
-          trigger: 'auto',
-          suppressFollowUpQuestions: true,
-          autoCompactThreshold: getAutoCompactThreshold(model, override),
-          precomputedSummary: pre.summaryText,
-        },
-      ).then(
-        result => {
-          runPostCompactCleanup(querySource)
-          return { kind: 'compacted' as const, result }
-        },
-        error => {
-          if (!isCompactionUserAbort(error, toolUseContext.abortController.signal)) {
-            logError(error)
-          }
-          return { kind: 'failed' as const }
-        },
-      )
-    }
-  }
   const context =
     summaryModel === undefined
       ? toolUseContext
@@ -1151,6 +1116,22 @@ function compactRouted(
     messages,
     cacheSafeParams: { ...cacheSafeParams, toolUseContext: context },
     querySource,
+    // Taken only after the pre-compact hooks have run: a veto must leave the
+    // summary in place, and hook instructions need a fresh one.
+    precomputed:
+      summaryModel === undefined && isPrecomputeOwner(querySource) && isPrecomputeEnabled()
+        ? {
+            isReady: () => hasReadyPrecompute(messages),
+            take: () =>
+              consumePrecompute({
+                messages,
+                maxTailTokens: precomputeTailBudget(
+                  toolUseContext.options.mainLoopModel,
+                  override,
+                ),
+              }),
+          }
+        : undefined,
   })
 }
 
@@ -1418,6 +1399,12 @@ export async function autoCompactIfNeeded(
         wasCompacted: false,
         consecutiveFailures: failures,
       }
+    }
+
+    // Cancelled while the hooks ran. A ready summary makes no request that
+    // would notice, so stop before it is taken.
+    if (toolUseContext.abortController.signal.aborted) {
+      return { wasCompacted: false, consecutiveFailures: failures }
     }
 
     toolUseContext.onCompactProgress?.({ type: 'compact_start' })

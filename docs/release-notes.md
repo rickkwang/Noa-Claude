@@ -22,6 +22,12 @@
 - Background dreams can no longer delete the memory index (`MEMORY.md`) by writing its name in lowercase on a case-insensitive disk.
 - The notice shown when a permission rule blocks background dreams now names the rule and where it is set.
 - Dreams, including `/dream`, are now told not to copy connector or MCP output from past conversations into memory unless you asked to save it. A link or ticket id may still be kept.
+- Fixed auto-compact running at about half the window after the model used the advisor: the context was counted twice. `/context`, the status line and the desktop context meter show the real size too.
+- Fixed a second compaction, or a wrongly raised auto-compact window, after a compacted turn was interrupted.
+- A `PreCompact` hook that blocks auto-compact no longer counts as a failure when a background summary is ready, and instructions the hook adds are no longer ignored then.
+- Stopping a turn while a `PreCompact` hook runs now cancels the compaction when a background summary is ready.
+- A subagent's token and tool counts no longer jump when it compacts.
+- Background compaction summaries now carry over the user requests recorded in an earlier summary, as other summaries do.
 - Removed the hidden `--sdk-url` option. Scripts that still pass it now fail with an unknown-option error; use `-p` with `--input-format stream-json --output-format stream-json` over stdin and stdout.
 - Removed the undocumented `NOA_AUTODREAM_FORCE` variable. Use `/dream`, or lower `autoDreamMinHours` and `autoDreamMinSessions`.
 - Auto mode no longer lets an allow rule for `bun`, `osascript` or a package runner (`npm exec`, `npm x`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bun x`) skip the safety check. Rules that name an interpreter by path or version, such as `Bash(/opt/homebrew/bin/python3.12:*)`, or allow a whole directory, such as `Bash(/usr/bin/*)`, no longer skip it either.

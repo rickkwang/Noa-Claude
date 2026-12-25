@@ -15,9 +15,63 @@ export function getTokenUsage(message: Message): Usage | undefined {
     ) &&
     message.message.model !== SYNTHETIC_MODEL
   ) {
-    return message.message.usage
+    const usage = message.message.usage
+    // All-zero usage carries no measurement: compaction clears it on the
+    // messages it keeps, and some providers never report it. Callers estimate.
+    return usage && getTokenCountFromUsage(usage) > 0 ? usage : undefined
   }
   return undefined
+}
+
+type UsageIteration = Usage & { type?: string }
+
+/**
+ * The usage of the last model call in a response. A server tool such as the
+ * advisor splits one response into several calls and the top-level usage adds
+ * them up: right for billing, but about twice the real context. Advisor calls
+ * run on their own context and compaction calls on the one they replace, so
+ * neither describes the conversation.
+ */
+export function getContextUsage<T extends object>(usage: T): T {
+  const iterations = (usage as { iterations?: UsageIteration[] | null }).iterations
+  const last = Array.isArray(iterations)
+    ? iterations.findLast(
+        it => it && it.type !== 'advisor_message' && it.type !== 'compaction',
+      )
+    : undefined
+  return last && typeof last.input_tokens === 'number'
+    ? (last as unknown as T)
+    : usage
+}
+
+/** `usage` with every context measurement removed, per-call ones included. */
+export function zeroUsage<T extends object | undefined>(usage: T) {
+  return {
+    ...usage,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_creation_input_tokens: 0,
+    cache_read_input_tokens: 0,
+    iterations: null,
+  }
+}
+
+/**
+ * Clears the usage of messages kept verbatim after a summary. It measured the
+ * context before compaction; left in place, the next threshold check would
+ * compact again or mistake the difference for fixed load.
+ */
+export function clearStaleUsage(messages: Message[]): Message[] {
+  return messages.map(message => {
+    if (message.type !== 'assistant' || !message.message.usage) return message
+    return {
+      ...message,
+      message: {
+        ...message.message,
+        usage: zeroUsage(message.message.usage),
+      },
+    } as Message
+  })
 }
 
 /**
@@ -45,11 +99,12 @@ function getAssistantMessageId(message: Message): string | undefined {
  * Use tokenCountWithEstimation() when you need context size from messages.
  */
 export function getTokenCountFromUsage(usage: Usage): number {
+  const context = getContextUsage(usage)
   return (
-    usage.input_tokens +
-    (usage.cache_creation_input_tokens ?? 0) +
-    (usage.cache_read_input_tokens ?? 0) +
-    usage.output_tokens
+    context.input_tokens +
+    (context.cache_creation_input_tokens ?? 0) +
+    (context.cache_read_input_tokens ?? 0) +
+    context.output_tokens
   )
 }
 
@@ -67,7 +122,7 @@ export function tokenCountFromLastAPIResponse(messages: Message[]): number {
 }
 
 /**
- * Final context window size from the last API response's usage.iterations[-1].
+ * Final context window size from the last API response's last model call.
  * Used for task_budget.remaining computation across compaction boundaries —
  * the server's budget countdown is context-based, so remaining decrements by
  * the pre-compact final window, not billing spend. The server computes the
@@ -85,27 +140,11 @@ export function finalContextTokensFromLastResponse(
     const message = messages[i]
     const usage = message ? getTokenUsage(message) : undefined
     if (usage) {
-      // Stainless types don't include iterations yet — cast like advisor.ts:43
-      const iterations = (
-        usage as {
-          iterations?: Array<{
-            input_tokens: number
-            output_tokens: number
-          }> | null
-        }
-      ).iterations
-      if (iterations && iterations.length > 0) {
-        const last = iterations.at(-1)!
-        return last.input_tokens + last.output_tokens
-      }
-      // No iterations → no server tool loop → top-level usage IS the final
-      // window. Match the iterations path's formula (input + output, no cache)
-      // rather than getTokenCountFromUsage — #304930 defines final window as
-      // non-cache input + output. Whether the server's budget countdown
-      // (server-side calculate_context_tokens) counts cache the same way
-      // is an open question; aligning with the iterations path keeps the two
-      // branches consistent until that's resolved.
-      return usage.input_tokens + usage.output_tokens
+      // Input + output without cache, not getTokenCountFromUsage: #304930
+      // defines the final window that way. Whether the server's budget
+      // countdown counts cache the same way is an open question.
+      const context = getContextUsage(usage)
+      return context.input_tokens + context.output_tokens
     }
     i--
   }
@@ -120,8 +159,9 @@ export function getCurrentUsage(messages: Message[]): {
 } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
-    const usage = message ? getTokenUsage(message) : undefined
-    if (usage) {
+    const measured = message ? getTokenUsage(message) : undefined
+    if (measured) {
+      const usage = getContextUsage(measured)
       return {
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,

@@ -26,6 +26,7 @@ import { evictTaskOutput, getTaskOutputPath, initTaskOutputAsSymlink } from '../
 import { PANEL_GRACE_MS, registerTask, updateTaskState } from '../../utils/task/framework.js';
 import { getMaxConcurrentAgents } from '../../utils/task/sessionBudget.js';
 import { emitTaskProgress } from '../../utils/task/sdkProgress.js';
+import { getContextUsage, getTokenUsage } from '../../utils/tokens.js';
 import type { TaskState } from '../types.js';
 export type PendingAgentMessage = {
   text: string;
@@ -85,10 +86,14 @@ export function updateProgressFromMessage(tracker: ProgressTracker, message: Mes
   if (message.type !== 'assistant') {
     return;
   }
-  const usage = message.message.usage;
-  // Keep latest input (it's cumulative in the API), sum outputs
-  tracker.latestInputTokens = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
-  tracker.cumulativeOutputTokens += usage.output_tokens;
+  // Keep latest input (it's cumulative in the API), sum outputs. A message
+  // without a measurement leaves the last one standing.
+  const usage = getTokenUsage(message);
+  if (usage) {
+    const context = getContextUsage(usage);
+    tracker.latestInputTokens = context.input_tokens + (context.cache_creation_input_tokens ?? 0) + (context.cache_read_input_tokens ?? 0);
+    tracker.cumulativeOutputTokens += usage.output_tokens;
+  }
   for (const content of message.message.content) {
     if (content.type === 'tool_use') {
       tracker.toolUseCount++;

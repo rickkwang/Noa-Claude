@@ -31,6 +31,7 @@ import { getPlan, getPlanFilePath } from '../../../utils/plans.js';
 import { editFileInEditor, editPromptInEditor } from '../../../utils/promptEditor.js';
 import { getCurrentSessionTitle, getTranscriptPath, saveAgentName, saveCustomTitle } from '../../../utils/sessionStorage.js';
 import { getSettings_DEPRECATED, hasSkipDangerousModePermissionPrompt } from '../../../utils/settings/settings.js';
+import { getContextUsage } from '../../../utils/tokens.js';
 import { type OptionWithDescription, Select } from '../../CustomSelect/index.js';
 import { Markdown } from '../../Markdown.js';
 import { PermissionDialog } from '../PermissionDialog.js';
@@ -635,6 +636,7 @@ function getContextUsedPercent(usage: {
   cache_read_input_tokens?: number | null;
 } | undefined, permissionMode: PermissionMode): number | null {
   if (!usage) return null;
+  const context = getContextUsage(usage);
   const runtimeModel = getRuntimeMainLoopModel({
     permissionMode,
     mainLoopModel: getMainLoopModel(),
@@ -644,9 +646,9 @@ function getContextUsedPercent(usage: {
   const {
     used
   } = calculateContextPercentages({
-    input_tokens: usage.input_tokens,
-    cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
-    cache_read_input_tokens: usage.cache_read_input_tokens ?? 0
+    input_tokens: context.input_tokens,
+    cache_creation_input_tokens: context.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: context.cache_read_input_tokens ?? 0
   }, contextWindowSize);
   return used;
 }

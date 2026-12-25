@@ -490,3 +490,91 @@ describe('a session dominated by a huge first prompt', () => {
     expect(JSON.stringify(forkCalls[2])).toContain(OPENING_ROUND_SUMMARY_MARKER)
   })
 })
+
+describe('an earlier summary dropped by head truncation', () => {
+  // The last message is too large to keep verbatim, so no boundary fits and
+  // the head is truncated. The first overflow names its size, which keeps the
+  // summary; the second does not, and the summary goes with the oldest rounds.
+  const messages = () => {
+    const turns = makeTurns(11)
+    const last = turns.at(-1) as unknown as { message: { content: unknown } }
+    last.message.content = [{ type: 'text', text: 'x'.repeat(450_000) }]
+    return [
+      {
+        type: 'user',
+        uuid: 'earlier',
+        isCompactSummary: true,
+        message: { role: 'user', content: 'EARLIER_RECORD' },
+      } as unknown as Message,
+      ...turns,
+    ]
+  }
+
+  const expectAnnouncedOnlyWhilePresent = () => {
+    const present = forkCalls.map(c =>
+      JSON.stringify(c.forkContextMessages).includes('EARLIER_RECORD'),
+    )
+    const announced = forkCalls.map(c =>
+      JSON.stringify(c.promptMessages).includes('An earlier summary is in the transcript above'),
+    )
+    expect(present.slice(1)).toEqual([true, false])
+    expect(announced).toEqual([true, true, false])
+  }
+
+  test('is no longer announced by the full compaction prompt', async () => {
+    forkReplies = ['api-ptl', 'ptl', 'final summary']
+    streamingReplies = ['ptl']
+    await compactConversation(
+      messages(),
+      makeContext(),
+      { forkContextMessages: messages() } as never,
+      false,
+      undefined,
+      true,
+    )
+    expectAnnouncedOnlyWhilePresent()
+  })
+
+  test('is no longer announced by the partial compaction prompt', async () => {
+    forkReplies = ['api-ptl', 'ptl', 'final summary']
+    streamingReplies = ['ptl']
+    await partialCompactConversation(
+      [...messages(), ...makeTurns(1)],
+      12,
+      makeContext(),
+      {} as never,
+      undefined,
+      'up_to',
+      { trigger: 'auto', ownsLifecycle: false },
+    )
+    expectAnnouncedOnlyWhilePresent()
+  })
+
+  test('hands its record to the summary of a condensed opening round', async () => {
+    const conversation = [
+      messages()[0]!,
+      {
+        type: 'user',
+        uuid: 'huge',
+        message: { role: 'user', content: 'SPEC '.repeat(100_000) },
+      } as unknown as Message,
+      ...makeTurns(4),
+    ]
+    forkReplies = ['api-ptl', 'OPENING_RECORD', 'final summary']
+    streamingReplies = ['ptl']
+    await partialCompactConversation(
+      conversation,
+      4,
+      makeContext(),
+      {} as never,
+      undefined,
+      'up_to',
+      { trigger: 'auto', ownsLifecycle: false },
+    )
+    const prompts = forkCalls.map(c => JSON.stringify(c.promptMessages))
+    expect(prompts.map(p => p.includes('An earlier summary is in the transcript above'))).toEqual([true, true, true])
+    // The last request holds only the stand-in, so that is what it points to.
+    expect(JSON.stringify(forkCalls[2]!.forkContextMessages)).not.toContain('EARLIER_RECORD')
+    expect(prompts.map(p => p.includes(OPENING_ROUND_SUMMARY_MARKER))).toEqual([false, false, true])
+  })
+})

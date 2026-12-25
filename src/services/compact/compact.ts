@@ -86,6 +86,7 @@ import { jsonStringify } from '../../utils/slowOperations.js'
 import { asSystemPrompt } from '../../utils/systemPromptType.js'
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js'
 import {
+  clearStaleUsage,
   getTokenUsage,
   tokenCountFromLastAPIResponse,
   tokenCountWithEstimation,
@@ -115,9 +116,12 @@ import { adjustIndexToPreserveAPIInvariants } from './preservedTail.js'
 import {
   FOR_REPLY_ONLY_INSTRUCTION,
   formatCompactSummary,
+  findEarlierSummaryIntro,
   getCompactPrompt,
   getCompactUserSummaryMessage,
+  getKeepEarlierAsksInstruction,
   getPartialCompactPrompt,
+  OPENING_ROUND_SUMMARY_MARKER,
   hasSummaryBlock,
   RESTATE_SUMMARY_NUDGE,
 } from './prompt.js'
@@ -471,8 +475,7 @@ function buildPTLRetryMarker(): string {
   }
 }
 
-export const OPENING_ROUND_SUMMARY_MARKER =
-  '[The conversation opened with a message too long to include in compaction. A summary of that opening round stands in for it:]'
+export { OPENING_ROUND_SUMMARY_MARKER }
 
 // Room the summary request needs besides the summarized messages: the compact
 // prompt plus the summary it asks for. Shrinking the opening round is only
@@ -538,9 +541,16 @@ export async function summarizeOpeningRoundForPTLRetry({
       : openingTokens * 2 >= roughTokenCountEstimationForMessages(messages)
   if (!worthIt) return null
 
+  // The opening round can hold an earlier summary, whose record of what the
+  // user asked for would otherwise end here.
+  const earlierSummaryIntro = findEarlierSummaryIntro(opening)
   const response = await streamCompactSummary({
     messages: opening,
-    summaryRequest: createUserMessage({ content: OPENING_ROUND_SUMMARY_PROMPT }),
+    summaryRequest: createUserMessage({
+      content: earlierSummaryIntro
+        ? `${OPENING_ROUND_SUMMARY_PROMPT}${getKeepEarlierAsksInstruction(earlierSummaryIntro)}`
+        : OPENING_ROUND_SUMMARY_PROMPT,
+    }),
     appState,
     context,
     preCompactTokenCount,
@@ -903,18 +913,20 @@ export async function compactConversation(
     const userDisplayMessage = hookResult.userDisplayMessage
 
     let messagesToSummarize = messages
-    // Same gate as upstream's keepEarlierAsks: only when a transcript exists
-    // to read the earlier summary's record back from.
     const transcriptPath = getTranscriptPath()
-    const compactPrompt = getCompactPrompt(customInstructions, {
-      keepEarlierAsks: transcriptPath !== undefined,
-      thinkingAlwaysOn: modelThinkingCannotBeDisabled(
-        context.options.mainLoopModel,
-      ),
-    })
-    let summaryRequest = createUserMessage({
-      content: compactPrompt,
-    })
+    // Rebuilt whenever a retry changes the messages: the prompt says whether an
+    // earlier summary is present, and a retry can drop or replace it.
+    const buildSummaryRequest = (withRetryHint = false): UserMessage =>
+      createUserMessage({
+        content:
+          getCompactPrompt(customInstructions, {
+            earlierSummaryIntro: findEarlierSummaryIntro(messagesToSummarize),
+            thinkingAlwaysOn: modelThinkingCannotBeDisabled(
+              context.options.mainLoopModel,
+            ),
+          }) + (withRetryHint ? FOR_REPLY_ONLY_INSTRUCTION : ''),
+      })
+    let summaryRequest = buildSummaryRequest()
     let retryCacheSafeParams = cacheSafeParams
     let summaryResponse: AssistantMessage
     let summary: string | null
@@ -948,9 +960,7 @@ export async function compactConversation(
             )
           }
           triedSummaryFormatRetry = true
-          summaryRequest = createUserMessage({
-            content: compactPrompt + FOR_REPLY_ONLY_INSTRUCTION,
-          })
+          summaryRequest = buildSummaryRequest(true)
           continue
         }
         break
@@ -1012,6 +1022,7 @@ export async function compactConversation(
         })
         if (condensed) {
           messagesToSummarize = condensed
+          summaryRequest = buildSummaryRequest(triedSummaryFormatRetry)
           retryCacheSafeParams = {
             ...retryCacheSafeParams,
             forkContextMessages: condensed,
@@ -1028,6 +1039,7 @@ export async function compactConversation(
       }
       headTruncated = true
       messagesToSummarize = truncated
+      summaryRequest = buildSummaryRequest(triedSummaryFormatRetry)
       // The forked-agent path reads from cacheSafeParams.forkContextMessages,
       // not the messages param — thread the truncated set through both paths.
       retryCacheSafeParams = {
@@ -1309,6 +1321,9 @@ export async function partialCompactConversation(
     }
 
     const transcriptPath = getTranscriptPath()
+    // 'up_to' prefix hits cache directly; 'from' sends all (tail wouldn't cache).
+    // PTL retry breaks the cache prefix but unblocks the user.
+    let apiMessages = direction === 'up_to' ? messagesToSummarize : allMessages
     const buildSummaryRequest = (
       withRetryHint = false,
     ): UserMessage =>
@@ -1319,7 +1334,13 @@ export async function partialCompactConversation(
             direction,
             messagesToSummarize.length,
             {
-              keepEarlierAsks: transcriptPath !== undefined,
+              // Of what is still in the request, only the summarized part: a
+              // kept prefix is not replaced by this summary.
+              earlierSummaryIntro: findEarlierSummaryIntro(
+                direction === 'up_to'
+                  ? apiMessages
+                  : apiMessages.filter(m => messagesToSummarize.includes(m)),
+              ),
               thinkingAlwaysOn: modelThinkingCannotBeDisabled(
                 context.options.mainLoopModel,
               ),
@@ -1330,9 +1351,6 @@ export async function partialCompactConversation(
     let triedSummaryFormatRetry = false
     let headTruncated = false
 
-    // 'up_to' prefix hits cache directly; 'from' sends all (tail wouldn't cache).
-    // PTL retry breaks the cache prefix but unblocks the user.
-    let apiMessages = direction === 'up_to' ? messagesToSummarize : allMessages
     let retryCacheSafeParams =
       direction === 'up_to'
         ? { ...cacheSafeParams, forkContextMessages: messagesToSummarize }
@@ -1411,9 +1429,9 @@ export async function partialCompactConversation(
             pivot,
             direction,
           )
+          apiMessages = messagesToSummarize
           // Rebuilt because the prompt embeds the summarized-message count.
           summaryRequest = buildSummaryRequest(triedSummaryFormatRetry)
-          apiMessages = messagesToSummarize
           retryCacheSafeParams = {
             ...retryCacheSafeParams,
             forkContextMessages: messagesToSummarize,
@@ -1434,6 +1452,7 @@ export async function partialCompactConversation(
           })
           if (condensed) {
             apiMessages = condensed
+            summaryRequest = buildSummaryRequest(triedSummaryFormatRetry)
             retryCacheSafeParams = {
               ...retryCacheSafeParams,
               forkContextMessages: condensed,
@@ -1448,6 +1467,7 @@ export async function partialCompactConversation(
         }
         headTruncated = true
         apiMessages = truncated
+        summaryRequest = buildSummaryRequest(triedSummaryFormatRetry)
         retryCacheSafeParams = {
           ...retryCacheSafeParams,
           forkContextMessages: truncated,
@@ -1603,7 +1623,9 @@ export async function partialCompactConversation(
         messagesToKeep,
       ),
       summaryMessages,
-      messagesToKeep,
+      // A kept prefix ('from') is still measured correctly by its own usage.
+      messagesToKeep:
+        direction === 'up_to' ? clearStaleUsage(messagesToKeep) : messagesToKeep,
       messagesToKeepPlacement:
         direction === 'from' ? 'before_summary' : 'after_summary',
       attachments: postCompactContextAttachments,

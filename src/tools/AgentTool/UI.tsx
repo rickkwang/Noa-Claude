@@ -26,6 +26,7 @@ import { buildSubagentLookups, createAssistantMessage, EMPTY_LOOKUPS } from '../
 import type { ModelAlias } from '../../utils/model/aliases.js';
 import { getMainLoopModel, parseUserSpecifiedModel, renderModelName } from '../../utils/model/model.js';
 import type { Theme, ThemeName } from '../../utils/theme.js';
+import { getTokenCountFromUsage, getTokenUsage } from '../../utils/tokens.js';
 import type { outputSchema, Progress, RemoteLaunchedOutput } from './AgentTool.js';
 import { getAgentPersonalityName, getPersonalityNameColor, shouldUseAgentPersonalityName } from './constants.js';
 import { inputSchema } from './AgentTool.js';
@@ -490,15 +491,9 @@ export function renderToolUseProgressMessage(progressMessages: ProgressMessage<P
       const message = msg.data.message;
       return message.message.content.some(content => content.type === 'tool_use');
     });
-    const latestAssistant = progressMessages.findLast((msg): msg is ProgressMessage<AgentToolProgress> => hasProgressMessage(msg.data) && msg.data.message.type === 'assistant');
-    let tokens = null;
-    if (latestAssistant?.data.message.type === 'assistant') {
-      const usage = latestAssistant.data.message.message.usage;
-      tokens = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + usage.input_tokens + usage.output_tokens;
-    }
     return {
       toolUseCount,
-      tokens
+      tokens: getLatestTokenCount(progressMessages)
     };
   };
   if (shouldUseCondensedMode) {
@@ -634,6 +629,15 @@ export function renderToolUseErrorMessage(result: ToolResultBlockParam['content'
       <FallbackToolUseErrorMessage result={result} verbose={verbose} />
     </>;
 }
+/** Context size from the last reply with measured usage; one kept through a compaction has none. */
+function getLatestTokenCount(progressMessages: ProgressMessage<Progress>[]): number | null {
+  for (let i = progressMessages.length - 1; i >= 0; i--) {
+    const data = progressMessages[i]!.data;
+    const usage = hasProgressMessage(data) ? getTokenUsage(data.message) : undefined;
+    if (usage) return getTokenCountFromUsage(usage);
+  }
+  return null;
+}
 function calculateAgentStats(progressMessages: ProgressMessage<Progress>[]): {
   toolUseCount: number;
   tokens: number | null;
@@ -645,15 +649,9 @@ function calculateAgentStats(progressMessages: ProgressMessage<Progress>[]): {
     const message = msg.data.message;
     return message.type === 'user' && message.message.content.some(content => content.type === 'tool_result');
   });
-  const latestAssistant = progressMessages.findLast((msg): msg is ProgressMessage<AgentToolProgress> => hasProgressMessage(msg.data) && msg.data.message.type === 'assistant');
-  let tokens = null;
-  if (latestAssistant?.data.message.type === 'assistant') {
-    const usage = latestAssistant.data.message.message.usage;
-    tokens = (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + usage.input_tokens + usage.output_tokens;
-  }
   return {
     toolUseCount,
-    tokens
+    tokens: getLatestTokenCount(progressMessages)
   };
 }
 export function renderGroupedAgentToolUse(toolUses: Array<{

@@ -42,6 +42,7 @@ import {
   updateProgressFromMessage,
 } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import type { CustomAgentDefinition } from '../../tools/AgentTool/loadAgentsDir.js'
+import { isReplayedMessage } from '../../tools/AgentTool/agentToolUtils.js'
 import { inheritedAgentEffort, runAgent } from '../../tools/AgentTool/runAgent.js'
 import { awaitClassifierAutoApproval } from '../../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
@@ -1231,15 +1232,18 @@ export async function runInProcessTeammate(
               break
             }
 
+            const replayed = isReplayedMessage(allMessages, message)
             iterationMessages.push(message)
             allMessages.push(message)
 
-            updateProgressFromMessage(
-              tracker,
-              message,
-              resolveActivity,
-              toolUseContext.options.tools,
-            )
+            if (!replayed) {
+              updateProgressFromMessage(
+                tracker,
+                message,
+                resolveActivity,
+                toolUseContext.options.tools,
+              )
+            }
             const progress = getProgressUpdate(tracker)
 
             updateTaskState(
