@@ -22,7 +22,7 @@ export function renderToolResultMessage(output: Output): React.ReactNode {
   if ('status' in output && output.status === 'forked') {
     return <MessageResponse height={1}>
         <Text>
-          <Byline>{[output.background ? 'Running in the background' : 'Done']}</Byline>
+          <Byline>{[output.background ? 'Running in the background' : output.success ? 'Done' : 'Did not finish']}</Byline>
         </Text>
       </MessageResponse>;
   }

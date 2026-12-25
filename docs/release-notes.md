@@ -28,6 +28,7 @@
 - Stopping a turn while a `PreCompact` hook runs now cancels the compaction when a background summary is ready.
 - A subagent's token and tool counts no longer jump when it compacts.
 - A subagent cut off by a server or connection error now hands back what it had finished, and its task is reported as failed. Those errors reach `StopFailure` hooks as `server_error` instead of `unknown`.
+- A forked skill cut off by an API error is no longer reported as completed with the error text as its result: it is marked unfinished and keeps what it had done, or fails if there is nothing to keep.
 - Background compaction summaries now carry over the user requests recorded in an earlier summary, as other summaries do.
 - On third-party providers, reading a file no longer adds a reminder that could make the model refuse to change ordinary code. Subagents now get the same security policy as the main session.
 - `WebFetch` is no longer limited to 125-character quotes, so exact wording, code and error text from a page can come through intact.

@@ -56,7 +56,7 @@ import {
 } from '../../tasks/LocalAgentTask/LocalAgentTask.js'
 import { asAgentId, toAgentId } from '../../types/ids.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
-import { runAsyncAgentLifecycle } from '../AgentTool/agentToolUtils.js'
+import { getForkApiFailure, runAsyncAgentLifecycle } from '../AgentTool/agentToolUtils.js'
 import { isBuiltInAgent } from '../AgentTool/loadAgentsDir.js'
 import { runAgent } from '../AgentTool/runAgent.js'
 import {
@@ -288,22 +288,27 @@ async function executeForkedSkill(
       }
     }
 
+    // An API error ends the run with an error message instead of throwing.
+    const failure = getForkApiFailure(agentMessages, followUp)
+    if (failure && failure.report === undefined) throw new Error(failure.error)
+
     const lastReply = extractResultText(
       agentMessages,
       'Skill execution completed',
     )
-    const resultText = followUp?.finish(lastReply) ?? lastReply
+    const resultText =
+      failure?.report ?? followUp?.finish(lastReply) ?? lastReply
     // Release message memory after extracting result
     agentMessages.length = 0
 
     const durationMs = Date.now() - startTime
     logForDebugging(
-      `SkillTool forked skill ${commandName} completed in ${durationMs}ms`,
+      `SkillTool forked skill ${commandName} ${failure ? 'failed' : 'completed'} in ${durationMs}ms`,
     )
 
     return {
       data: {
-        success: true,
+        success: failure === undefined,
         commandName,
         status: 'forked',
         agentId,
@@ -762,7 +767,7 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         tool_use_id: toolUseID,
         content: result.background
           ? `Skill "${result.commandName}" launched (forked execution, running in the background).\n\n${result.result}`
-          : `Skill "${result.commandName}" completed (forked execution).\n\nResult:\n${result.result}`,
+          : `Skill "${result.commandName}" ${result.success ? 'completed' : 'did not finish'} (forked execution).\n\nResult:\n${result.result}`,
       }
     }
 

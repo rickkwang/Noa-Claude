@@ -13,6 +13,7 @@ import type { CanUseToolFn } from '../../hooks/useCanUseTool.js';
 import { recordConsolidation } from '../../services/autoDream/consolidationLock.js';
 import { buildPostCompactMessages } from '../../services/compact/compact.js';
 import type { Progress as AgentProgress } from '../../tools/AgentTool/AgentTool.js';
+import { getForkApiFailure } from '../../tools/AgentTool/agentToolUtils.js';
 import { runAgent } from '../../tools/AgentTool/runAgent.js';
 import { renderToolUseProgressMessage } from '../../tools/AgentTool/UI.js';
 import type { CommandResultDisplay } from '../../types/command.js';
@@ -31,7 +32,7 @@ import { toArray } from '../generators.js';
 import { registerSkillHooks } from '../hooks/registerSkillHooks.js';
 import { logError } from '../log.js';
 import { enqueuePendingNotification } from '../messageQueueManager.js';
-import { createCommandInputMessage, createSyntheticUserCaveatMessage, createSystemMessage, createUserInterruptionMessage, createUserMessage, formatCommandInputTags, getLastAssistantMessage, isCompactBoundaryMessage, isSystemLocalCommandMessage, normalizeMessages, prepareUserContent } from '../messages.js';
+import { createCommandInputMessage, createSyntheticUserCaveatMessage, createSystemMessage, createUserInterruptionMessage, createUserMessage, formatCommandInputTags, isCompactBoundaryMessage, isSystemLocalCommandMessage, normalizeMessages, prepareUserContent } from '../messages.js';
 import type { ModelAlias } from '../model/aliases.js';
 import { parseToolListFromCLI } from '../permissions/permissionSetup.js';
 import { hasPermissionsToUseTool } from '../permissions/permissions.js';
@@ -155,6 +156,12 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
       })) {
         agentMessages.push(message);
       }
+      const failure = getForkApiFailure(agentMessages, followUp);
+      if (failure) {
+        logForDebugging(`Background forked command /${commandName} failed (agent ${agentId}): ${failure.error}`);
+        enqueueResult(`<scheduled-task-result command="/${commandName}" status="failed">\n${failure.report ?? failure.error}\n</scheduled-task-result>`);
+        return;
+      }
       const lastReply = extractResultText(agentMessages, 'Command completed');
       const resultText = followUp?.finish(lastReply) ?? lastReply;
       logForDebugging(`Background forked command /${commandName} completed (agent ${agentId})`);
@@ -271,8 +278,9 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
   // the mtime untouched and auto-dream remains free to fire as scheduled.
   // An API error does not throw — query() ends the run with an error
   // message — so it must not stamp either.
-  const isApiError = getLastAssistantMessage(agentMessages)?.isApiErrorMessage === true;
-  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !isApiError && runError === undefined) {
+  const apiFailure = runError === undefined ? getForkApiFailure(agentMessages, followUp) : undefined;
+  keptResult ??= apiFailure?.report;
+  if (command.loadedFrom === 'bundled' && command.name === 'dream' && !apiFailure && runError === undefined) {
     await recordConsolidation().catch((e: unknown) =>
       logForDebugging(`[dream] post-skill stamp failed: ${(e as Error).message}`),
     );
@@ -303,7 +311,7 @@ async function executeForkedSlashCommand(command: CommandBase & PromptCommand, a
     shouldQuery: false,
     command,
     resultText,
-    isError: isApiError || (runError !== undefined && !(runError instanceof AbortError))
+    isError: apiFailure !== undefined || (runError !== undefined && !(runError instanceof AbortError))
   };
 }
 

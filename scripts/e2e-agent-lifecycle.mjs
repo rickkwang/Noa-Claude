@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const entry = resolve(option('--entry') || join(repo, 'dist/cli'));
 const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'noa-agent-lifecycle-')));
-const cases = ['team-empty', 'team-shutdown', 'team-compact', 'resume-depth', 'resume-legacy', 'api-error'].filter(name => !option('--case') || name === option('--case'));
+const cases = ['team-empty', 'team-shutdown', 'team-compact', 'resume-depth', 'resume-legacy', 'api-error', 'skill-error', 'skill-error-empty', 'slash-skill-error'].filter(name => !option('--case') || name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 mkdirSync(artifacts, { recursive: true });
 const entryRepo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(entry), encoding: 'utf8' }).trim();
@@ -42,7 +42,7 @@ for (const scenario of cases) {
       const first = text(body.messages?.find(m => m.role === 'user')?.content);
       const summary = text(body.messages?.at(-1)?.content).includes('CRITICAL: Respond with TEXT ONLY.');
       // A summary request opens on the oldest message it keeps, so look at all of them.
-      const role = [...(summary ? JSON.stringify(body.messages) : first).matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B|E529|EDROP|E400|EBG)\b/g)].at(-1)?.[1] || 'SIDE';
+      const role = [...(summary ? JSON.stringify(body.messages) : first).matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B|E529|EDROP|E400|EBG|SKILL)\b/g)].at(-1)?.[1] || 'SIDE';
       const row = { role, body, summary }; requests.push(row);
       const n = summary ? 0 : counts[role] = (counts[role] || 0) + 1;
       let usage = { input_tokens: 10, output_tokens: 5 };
@@ -69,6 +69,15 @@ for (const scenario of cases) {
             // A full context at the end of the first prompt: the next one compacts first.
             if (scenario === 'team-compact' && n === 2) usage = { input_tokens: 199_000, output_tokens: 5 };
           }
+        }
+      } else if (scenario.includes('skill-error')) {
+        // A foreground forked skill makes one tool call with some text, then its next request fails.
+        if (role === 'MAIN') blocks = n === 1 ? [tool('run_skill', 'Skill', { skill: 'probe' })] : say('AUDIT_OK');
+        else if (n === 1 && scenario !== 'skill-error-empty') blocks = [...say('PARTIAL_SKILL'), tool('call_skill', 'SendMessage', { to: 'nobody', message: 'hello', summary: 'Fixture call' })];
+        else {
+          res.writeHead(529, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Fixture failure' } }));
+          return;
         }
       } else if (scenario === 'api-error') {
         // Each agent makes one tool call with some text, then every request it sends fails.
@@ -129,8 +138,13 @@ for (const scenario of cases) {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LANG'].includes(k)));
   Object.assign(env, { CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1', CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '2', CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1', ...(scenario === 'team-compact' && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' }) });
-  if (scenario === 'api-error') env.CLAUDE_CODE_MAX_RETRIES = '0';
-  const cliArgs = ['--print', '--verbose', '--output-format', 'stream-json', '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', 'Agent,SendMessage,TeamCreate', '--allowedTools', 'SendMessage,TeamCreate', '--teammate-mode', 'in-process', ...(scenario === 'team-compact' ? ['--effort', 'high'] : []), '--debug', '--debug-file', join(dir, 'debug.log'), '--max-turns', '20', '--', 'LIFECYCLE_MAIN Complete the lifecycle fixture.'];
+  if (scenario.includes('error')) env.CLAUDE_CODE_MAX_RETRIES = '0';
+  const usesSkill = scenario.includes('skill-error');
+  if (usesSkill) {
+    mkdirSync(join(config, 'skills/probe'), { recursive: true });
+    writeFileSync(join(config, 'skills/probe/SKILL.md'), '---\nname: probe\ndescription: Fixture skill\ncontext: fork\nbackground: false\n---\nLIFECYCLE_SKILL Complete the fixture.\n');
+  }
+  const cliArgs = ['--print', '--verbose', '--output-format', 'stream-json', '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', usesSkill ? 'user' : '', '--permission-mode', 'dontAsk', '--tools', 'Agent,SendMessage,TeamCreate,Skill', '--allowedTools', 'SendMessage,TeamCreate,Skill', '--teammate-mode', 'in-process', ...(scenario === 'team-compact' ? ['--effort', 'high'] : []), '--debug', '--debug-file', join(dir, 'debug.log'), '--max-turns', '20', '--', scenario === 'slash-skill-error' ? '/probe' : 'LIFECYCLE_MAIN Complete the lifecycle fixture.'];
   const command = entry.endsWith('.js') ? ['bun', entry, ...cliArgs] : [entry, ...cliArgs];
   const start = performance.now();
   const child = spawn(command[0], command.slice(1), { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -144,9 +158,13 @@ for (const scenario of cases) {
   let failure;
   try {
     assert.equal(serverError, undefined, serverError);
-    assert.equal(exit.signal, null, `CLI did not exit: ${exit.signal}`); assert.equal(exit.code, 0);
+    assert.equal(exit.signal, null, `CLI did not exit: ${exit.signal}`); assert.equal(exit.code, scenario === 'slash-skill-error' ? 1 : 0);
     const events = stdout.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
-    assert.equal(events.filter(e => e.type === 'result').at(-1)?.result, 'AUDIT_OK');
+    const final = events.filter(e => e.type === 'result').at(-1);
+    if (scenario === 'slash-skill-error') {
+      assert.equal(final?.is_error, true);
+      assert.ok(final.result.includes('HTTP 529') && final.result.includes('did NOT finish') && final.result.includes('PARTIAL_SKILL'), `slash skill: ${final.result}`);
+    } else assert.equal(final?.result, 'AUDIT_OK');
     const main = requests.filter(r => r.role === 'MAIN');
     if (scenario === 'team-empty') assert.equal(main.length, 2, 'leader-only team triggered extra shutdown work');
     if (scenario === 'team-shutdown') {
@@ -180,6 +198,13 @@ for (const scenario of cases) {
     if (scenario === 'resume-legacy') {
       assert.ok(editedLegacy); assert.equal(counts.LEAF || 0, 0, 'unknown-depth legacy resume bypassed cap');
       assert.ok(main.some(r => JSON.stringify(r.body.messages).includes('LEGACY_LIMIT_PRESERVED')));
+    }
+    if (scenario === 'skill-error' || scenario === 'skill-error-empty') {
+      const result = main.at(-1).body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).find(b => b.tool_use_id === 'run_skill');
+      const said = text(result.content);
+      assert.ok(said.includes('HTTP 529') && !said.includes('completed'), `skill failure not reported: ${said}`);
+      if (scenario === 'skill-error') assert.ok(said.includes('did not finish') && said.includes('PARTIAL_SKILL'), `skill lost its partial result: ${said}`);
+      else assert.equal(result.is_error, true, 'a skill with nothing to keep must fail');
     }
     if (scenario === 'api-error') {
       const last = main.at(-1).body.messages;

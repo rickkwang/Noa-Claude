@@ -408,6 +408,29 @@ function getInterruptedReport(messages: MessageType[]): string | undefined {
   return parts.length > 0 ? parts.join('\n\n') : undefined
 }
 
+function describePartialRun(error: string): string {
+  return `${error}\n\nEverything below is PARTIAL output recovered from the agent before it was cut off. The agent did NOT finish its task — treat these results as incomplete.`
+}
+
+/**
+ * How a forked skill run ended, if an API error is what ended it. `report` is
+ * the work to keep, already marked incomplete; undefined when there is none.
+ */
+export function getForkApiFailure(
+  messages: MessageType[],
+  followUp?: ForkFollowUp,
+): { error: string; report?: string } | undefined {
+  const error = getTerminalApiError(messages)
+  if (error === undefined) return undefined
+  const kept = followUp?.interrupted(error)
+  if (kept !== undefined) return { error, report: kept }
+  const partial = getInterruptedReport(messages)
+  return {
+    error,
+    report: partial && `${describePartialRun(error)}\n\n${partial}`,
+  }
+}
+
 export function finalizeAgentTool(
   agentMessages: MessageType[],
   agentId: string,
@@ -460,7 +483,7 @@ export function finalizeAgentTool(
     }
     reportMessages = withoutErrors
     lastAssistantMessage = getLastAssistantMessage(withoutErrors)!
-    apiErrorNote = `${errorDescription}\n\nEverything below is PARTIAL output recovered from the agent before it was cut off. The agent did NOT finish its task — treat these results as incomplete.`
+    apiErrorNote = describePartialRun(errorDescription)
   }
   // Extract text content from the agent's response. If the final assistant
   // message is a pure tool_use block (loop exited mid-turn), fall back to
