@@ -291,6 +291,10 @@ export function convertToSandboxRuntimeConfig(
   settings: SettingsJson,
 ): SandboxRuntimeConfig {
   const permissions = settings.permissions || {}
+  // A Personal session's host sets its whole sandbox; exceptions the user made for coding do not widen it.
+  const granted = inheritsGrants('userSettings')
+    ? settings.sandbox
+    : getSettingsForSource('flagSettings')?.sandbox
 
   // Extract network domains from WebFetch rules
   const allowedDomains: string[] = []
@@ -332,7 +336,7 @@ export function convertToSandboxRuntimeConfig(
       }
     }
   } else {
-    for (const domain of settings.sandbox?.network?.allowedDomains || []) {
+    for (const domain of granted?.network?.allowedDomains || []) {
       allowedDomains.push(domain)
     }
     for (const ruleString of inheritedGrants(settings, 'allow')) {
@@ -493,7 +497,7 @@ export function convertToSandboxRuntimeConfig(
     // NOT the permission-rule convention (/path = settings-relative). #30067
     const fs = sourceSettings?.sandbox?.filesystem
     if (fs) {
-      for (const p of fs.allowWrite || []) {
+      for (const p of (inheritsGrants(source) && fs.allowWrite) || []) {
         allowWrite.push(resolveSandboxFilesystemPath(p, source))
       }
       for (const p of fs.denyWrite || []) {
@@ -503,7 +507,7 @@ export function convertToSandboxRuntimeConfig(
         denyRead.push(resolveSandboxFilesystemPath(p, source))
       }
       if (!shouldAllowManagedReadPathsOnly() || source === 'policySettings') {
-        for (const p of fs.allowRead || []) {
+        for (const p of (inheritsGrants(source) && fs.allowRead) || []) {
           allowRead.push(resolveSandboxFilesystemPath(p, source))
         }
       }
@@ -618,11 +622,11 @@ export function convertToSandboxRuntimeConfig(
     network: {
       allowedDomains,
       deniedDomains,
-      allowUnixSockets: settings.sandbox?.network?.allowUnixSockets,
-      allowAllUnixSockets: settings.sandbox?.network?.allowAllUnixSockets,
-      allowLocalBinding: settings.sandbox?.network?.allowLocalBinding,
-      allowLocalPorts: settings.sandbox?.network?.allowLocalPorts,
-      allowMachLookup: settings.sandbox?.network?.allowMachLookup,
+      allowUnixSockets: granted?.network?.allowUnixSockets,
+      allowAllUnixSockets: granted?.network?.allowAllUnixSockets,
+      allowLocalBinding: granted?.network?.allowLocalBinding,
+      allowLocalPorts: granted?.network?.allowLocalPorts,
+      allowMachLookup: granted?.network?.allowMachLookup,
       httpProxyPort: settings.sandbox?.network?.httpProxyPort,
       socksProxyPort: settings.sandbox?.network?.socksProxyPort,
       ...(finalTlsTerminate !== undefined && {
@@ -634,15 +638,14 @@ export function convertToSandboxRuntimeConfig(
       allowRead,
       allowWrite,
       denyWrite,
-      allowGitConfig: settings.sandbox?.filesystem?.allowGitConfig,
+      allowGitConfig: granted?.filesystem?.allowGitConfig,
       disabled: settings.sandbox?.filesystem?.disabled,
     },
     ...(credentialsConfig !== undefined && { credentials: credentialsConfig }),
     ignoreViolations: settings.sandbox?.ignoreViolations,
-    enableWeakerNestedSandbox: settings.sandbox?.enableWeakerNestedSandbox,
-    enableWeakerNetworkIsolation:
-      settings.sandbox?.enableWeakerNetworkIsolation,
-    allowAppleEvents: settings.sandbox?.allowAppleEvents,
+    enableWeakerNestedSandbox: granted?.enableWeakerNestedSandbox,
+    enableWeakerNetworkIsolation: granted?.enableWeakerNetworkIsolation,
+    allowAppleEvents: granted?.allowAppleEvents,
     ripgrep: ripgrepConfig,
   }
 }

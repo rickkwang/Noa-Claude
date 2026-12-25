@@ -385,7 +385,7 @@ export interface PersonalActivity {
   sessionId?: string
   title: string
   detail?: string
-  outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent"
+  outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent" | "blocked"
 }
 
 const personalActivityResource = cachedResource(() => apiFetch<PersonalActivity[]>("/api/personal/activity", undefined, "Could not load activity"))
@@ -431,6 +431,7 @@ export interface PersonalConnectorsState {
   mcpRevision?: string
   browserSites: string[]
   interactSites: string[]
+  networkHosts: string[]
   webRead: "allow" | "ask" | "deny"
   scheduleActions: string[]
   toolAccess: Record<string, "allow" | "deny">
@@ -444,7 +445,7 @@ export type PersonalConnectorsRequest =
   | { action: "set-mac"; connector: "obsidian"; patch: Partial<{ read: ConnectorAccess; write: ConnectorAccess; vaultPath: string }> }
   | { action: "upsert-mcp"; name: string; config: { type: "http" | "sse" | "stdio"; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string> } }
   | { action: "remove-mcp"; name: string }
-  | { action: "remove-site" | "remove-interact-site"; site: string }
+  | { action: "remove-site" | "remove-interact-site" | "remove-network-host"; site: string }
   | { action: "set-web-read"; access: "allow" | "ask" | "deny" }
   | { action: "remove-schedule-action"; name: string }
   | { action: "set-tool-action"; name: string; access: "allow" | "ask" | "deny" }

@@ -531,7 +531,7 @@ window.runChecks=async()=>{
    {title:'Read a file?',at:99995,outcome:'auto',sessionId:'three'},
    ...Array.from({length:8},(_,i)=>({title:'Posted to Briefings',outcome:'sent',at:99994-i})),
  ];
- const fixtureConnectors={platform:'darwin',mac:{calendar:localAccess,reminders:localAccess,notes:localAccess,mail:{read:'ask',draft:'ask',allowedActions:[]},messages:{read:'ask',send:'ask',allowedActions:[]},contacts:{read:'ask',allowedActions:[]},obsidian:{...localAccess,vaultPath:''}},mcpServers:[],browserSites:[],interactSites:[],webRead:'allow',scheduleActions:[],toolAccess:{}};
+ const fixtureConnectors={platform:'darwin',mac:{calendar:localAccess,reminders:localAccess,notes:localAccess,mail:{read:'ask',draft:'ask',allowedActions:[]},messages:{read:'ask',send:'ask',allowedActions:[]},contacts:{read:'ask',allowedActions:[]},obsidian:{...localAccess,vaultPath:''}},mcpServers:[],browserSites:[],interactSites:[],networkHosts:[],webRead:'allow',scheduleActions:[],toolAccess:{}};
 
  window.fetch=async(input,opts)=>{
   const url=new URL(String(input),location.href);

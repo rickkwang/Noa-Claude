@@ -9,6 +9,7 @@ import { join as posixJoin } from 'path/posix'
 import {
   getOriginalCwd,
   getSessionId,
+  isPersonalSession,
   setCwdState,
 } from '../bootstrap/state.js'
 import { generateTaskId } from '../Task.js'
@@ -40,7 +41,7 @@ import { createBashShellProvider } from './shell/bashProvider.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
 import { createPowerShellProvider } from './shell/powershellProvider.js'
 import type { ShellProvider, ShellType } from './shell/shellProvider.js'
-import { subprocessEnv } from './subprocessEnv.js'
+import { credentialFreeSubprocessEnv, subprocessEnv } from './subprocessEnv.js'
 import { posixPathToWindowsPath } from './windowsPaths.js'
 
 const DEFAULT_TIMEOUT = 30 * 60 * 1000 // 30 minutes
@@ -315,7 +316,8 @@ export async function exec(
     trackTaskOutputFile(taskOutput.path)
   }
 
-  const baseEnv = subprocessEnv()
+  // A Personal chat reads mail and web pages, so its commands get no credentials.
+  const baseEnv = isPersonalSession() ? credentialFreeSubprocessEnv({}) : subprocessEnv()
   // When the parent process has no TMPDIR (GUI/daemon launch), unsandboxed
   // children see $TMPDIR expand empty while sandboxed ones get the sandbox
   // override — backstop it so every spawned shell has a usable temp dir.

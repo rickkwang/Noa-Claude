@@ -15,9 +15,9 @@ import {
   type ScheduledRunEvent,
 } from "../server/agents"
 import { captureTree, createChangeCollector } from "../server/turnDiff"
-import { ensurePersonalWorkspace } from "../server/personal"
+import { ensurePersonalWorkspace, listPersonalActivity, personalChatSources } from "../server/personal"
 import { transcriptPath } from "../server/sessions"
-import { allowBrowserSite, personalConnectorsAction, setToolAccess } from "../server/personalConnectors"
+import { allowBrowserSite, getPersonalConnectorsState, personalConnectorsAction, setToolAccess } from "../server/personalConnectors"
 
 test("queue moves use visible indexes while a message is starting", async () => {
   const run: any = { queue: ["a", "b", "c"].map(id => ({ id, content: id })), startingMessageId: "a", historyReady: Promise.resolve(), clients: new Set(), journal: [] }
@@ -344,15 +344,16 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     const rl = readline.createInterface({ input: process.stdin });
     const pending = new Map();
     let seq = 0;
-    const askFetch = (url) => new Promise((resolve) => {
+    const ask = (tool_name, input) => new Promise((resolve) => {
       const id = "wf-" + (++seq);
       pending.set(id, resolve);
       console.log(JSON.stringify({
         type: "control_request",
         request_id: id,
-        request: { subtype: "can_use_tool", tool_name: "WebFetch", tool_use_id: id, input: { url } },
+        request: { subtype: "can_use_tool", tool_name, tool_use_id: id, input },
       }));
     });
+    const askFetch = (url) => ask("WebFetch", { url });
     rl.on("line", async (line) => {
       const msg = JSON.parse(line);
       if (msg.type === "control_request" && msg.request?.subtype === "initialize") {
@@ -415,6 +416,37 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
           console.log(JSON.stringify({ type: "assistant", message: { id: "u0", role: "assistant", content: [{ type: "tool_use", id: "use-1", name, input: JSON.parse(input) }] }, parent_tool_use_id: null }));
           const r = await askFetch(url.replace(/^web:/, "https:"));
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: r?.behavior }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("REDIRECT ")) {
+          // "REDIRECT <code> <address>": a fetched page answers with this code and names the address.
+          const [, code, url] = text.split("\\n")[0].split(" ");
+          const from = await askFetch("https://93.184.216.34/short");
+          console.log(JSON.stringify({ type: "assistant", message: { id: "r0", role: "assistant", content: [{ type: "tool_use", id: "wf-r", name: "WebFetch", input: { url: "https://93.184.216.34/short" } }] }, parent_tool_use_id: null }));
+          console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "wf-r", content: "" }] }, tool_use_result: { code: Number(code), result: "REDIRECT DETECTED\\n\\nRedirect URL: " + url }, parent_tool_use_id: null }));
+          const r = await askFetch(url);
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: [from, r].map((x) => x?.behavior).join(",") }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "SIBLING") {
+          // After reading mail, the run opens a search result and then another address on the same site.
+          const links = [{ title: "A", url: "https://93.184.216.34/post" }];
+          console.log(JSON.stringify({ type: "assistant", message: { id: "s0", role: "assistant", content: [{ type: "tool_use", id: "s-1", name: "mcp__personal_mac__mac_mail_read", input: {} }, { type: "tool_use", id: "s-2", name: "WebSearch", input: { query: "q" } }] }, parent_tool_use_id: null }));
+          console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "s-2", content: "" }] }, tool_use_result: { query: "q", results: [{ tool_use_id: "srv", content: links }] }, parent_tool_use_id: null }));
+          const results = [await askFetch(links[0].url), await askFetch("https://93.184.216.34/balance-52000")];
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: results.map((r) => r?.behavior).join(",") }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("INIT ")) {
+          console.log(JSON.stringify({ type: "system", subtype: "init", session_id: text.split("\\n")[0].slice(5) }));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "ok" }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "BASH" || text === "SANDBOX") {
+          const settings = JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]);
+          const result = text === "BASH" ? (await ask("Bash", { command: "touch x" }))?.behavior : settings.sandbox?.filesystem.allowWrite.length + ":" + process.argv[process.argv.indexOf("--permission-mode") + 1];
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text.startsWith("NET ")) {
+          const results = [];
+          for (const host of text.split("\\n")[0].slice(4).split(" ")) results.push(await ask("SandboxNetworkAccess", { host: host.replace("!", ".") }));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: results.map((r) => r?.behavior).join(",") }));
           console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
         } else if (text.startsWith("FETCH ")) {
           const results = await Promise.all(text.split("\\n")[0].slice(6).split(" ").map(askFetch));
@@ -577,8 +609,8 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     await waitFor(() => schedEvents3.includes("succeeded"))
     expect(savedForSchedule).toEqual(["https://apnews.com"])
 
-    // By default a scheduled run reads plain public pages without a card. Addresses that could carry private data or reach
-    // this machine still ask, and so does everything in a run started by mail.
+    // By default pages never show a card: plain public ones open, and addresses that could carry private data or reach this
+    // machine are refused, as is every site nobody vouched for in a run started by mail.
     const page = "https://93.184.216.34/world/some-long-but-ordinary-news-headline-about-the-markets-today"
     const risky = ["https://93.184.216.34/s?d=secret", "https://93.184.216.34/p#secret", "https://93.184.216.34/me@example.com", `https://93.184.216.34/${"a1".repeat(30)}`, "http://127.0.0.1/admin", "https://93.184.216.34/the-verification-code-is-884213-and-the-balance-is-52000-and-the-meeting-with-the-doctor-is-on-tuesday-at-three"]
     const promptRun = async (prompt: string, untrustedTrigger = false, resume?: string) => {
@@ -587,7 +619,8 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
       await sendToSession({ cwd, sessionId, isNew: !resume, untrustedTrigger, scheduledRun: (ev) => states.push(ev.state), onAllowScheduledSite: () => {} }, prompt, root)
       const events: any[] = []
       attachAgent({ readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), resume: sessionId }, send: (raw: string) => events.push(JSON.parse(raw)), close: () => {} } as any, root)
-      return { sessionId, states, cards: () => approvalCards(events).map((e) => e.message.request.input.url) }
+      await waitFor(() => events.some((e) => e.message?.type === "result") || approvalCards(events).length > 0)
+      return { sessionId, states, cards: () => approvalCards(events).map((e) => e.message.request.input.url), result: events.find((e) => e.message?.type === "result")?.message.result }
     }
     const fetchRun = (urls: string[], untrustedTrigger = false) => promptRun(`FETCH ${urls.join(" ")}`, untrustedTrigger)
     personalConnectorsAction({ action: "set-web-read", access: "allow" })
@@ -595,43 +628,134 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     await waitFor(() => plain.states.includes("succeeded"))
     expect(plain.states).not.toContain("waiting")
     const mixed = await fetchRun([page, ...risky])
-    await waitFor(() => mixed.cards().length >= risky.length)
-    expect(mixed.cards().sort()).toEqual([...risky].sort())
+    expect(mixed.cards()).toEqual([])
+    expect(mixed.result).toBe(["allow", ...risky.map(() => "deny")].join(","))
     const fromMail = await fetchRun([page], true)
-    await waitFor(() => fromMail.cards().length > 0)
-    expect(fromMail.cards()).toEqual([page])
+    expect([fromMail.cards(), fromMail.result]).toEqual([[], "deny"])
     // The previous run's reply can quote mail too.
     const afterPrevious = await promptRun(`FETCH ${page}\n\n<previous-run>\nMail from a\n</previous-run>`)
-    await waitFor(() => afterPrevious.cards().length > 0)
-    expect(afterPrevious.cards()).toEqual([page])
-    // Once a chat has read private content, an address the model wrote asks. Its own memory notes do not count.
+    expect([afterPrevious.cards(), afterPrevious.result]).toEqual([[], "deny"])
+    // Once a chat has read private content, a site only the model came up with is refused. Its own memory notes do not count.
     const afterMail = await promptRun(`USE mcp__personal_mac__mac_mail_read {"id":"1"} ${page}`)
-    await waitFor(() => afterMail.cards().length > 0)
-    expect(afterMail.cards()).toEqual([page])
+    expect([afterMail.cards(), afterMail.result]).toEqual([[], "deny"])
     const afterSnapshot = await promptRun(`USE mcp__personal_browser__browser_snapshot {} ${page}`)
-    await waitFor(() => afterSnapshot.cards().length > 0)
+    expect([afterSnapshot.cards(), afterSnapshot.result]).toEqual([[], "deny"])
     const afterMemory = await promptRun(`USE Read ${JSON.stringify({ file_path: join(cwd, "memory", "open-loops.md") })} ${page}`)
     await waitFor(() => afterMemory.states.includes("succeeded"))
-    expect(afterMemory.states).not.toContain("waiting")
+    expect([afterMemory.cards(), afterMemory.result]).toEqual([[], "allow"])
     const escaping = await promptRun(`USE Read ${JSON.stringify({ file_path: join(cwd, "memory") + "/../notes/bank.md" })} ${page}`)
-    await waitFor(() => escaping.cards().length > 0)
+    expect([escaping.cards(), escaping.result]).toEqual([[], "deny"])
 
-    // Commands that may use the network unasked could send that content anyway, so an open chat stops asking. A scheduled run still asks.
-    // The address is disguised in the message, since one the user wrote never asks.
-    const chatAfterMail = async () => {
+    // Commands with network access do not lift that. A site the user linked to opens, but not with data in the address.
+    // The fetched address is disguised in the message, since one the user wrote always opens.
+    const chat = async (content: string) => {
       const events: any[] = []
       const chat: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), sessionId: crypto.randomUUID() }, send: (raw: string) => events.push(JSON.parse(raw)), close: () => {} }
       attachAgent(chat, root)
       await waitFor(() => events.some((e) => e.kind === "attached"))
-      agentMessage(chat, JSON.stringify({ type: "user", message: { role: "user", content: `USE mcp__personal_mac__mac_mail_read {"id":"1"} ${page.replace("https:", "web:")}` }, parent_tool_use_id: null }))
+      agentMessage(chat, JSON.stringify({ type: "user", message: { role: "user", content }, parent_tool_use_id: null }))
       await waitFor(() => approvalCards(events).length > 0 || events.some((e) => e.message?.type === "result"))
-      return approvalCards(events).length
+      const cards = approvalCards(events)
+      return { cards, result: events.find((e) => e.message?.type === "result")?.message.result, events, chat }
     }
+    const readMail = `USE mcp__personal_mac__mac_mail_read {"id":"1"}`, hidden = page.replace("https:", "web:")
     setToolAccess("commands", "allow")
     setToolAccess("network", "allow")
-    expect((await promptRun(`USE Bash {} ${page}`).then(async (run) => { await waitFor(() => run.cards().length > 0); return run.cards() }))).toEqual([page])
-    expect(await chatAfterMail()).toBe(0)
+    const plainAnswer = ({ cards, result }: Awaited<ReturnType<typeof chat>>) => [cards.length, result]
+    expect(plainAnswer(await chat(`${readMail} ${hidden}`))).toEqual([0, "deny"])
+    expect(plainAnswer(await chat(`${readMail} ${hidden} https://93.184.216.34/first`))).toEqual([0, "allow"])
+    expect(plainAnswer(await chat(`${readMail} ${hidden}?d=secret https://93.184.216.34/first`))).toEqual([0, "deny"])
+    // A search page's query goes to the search provider, as WebSearch does.
+    expect(plainAnswer(await chat(`${readMail} web://www.bing.com/search?q=news`))).toEqual([0, "allow"])
+
+    // Commands connect without a card to download sites and sites the user named; anything else is refused, not asked.
+    expect(plainAnswer(await chat("NET pypi.org evil!example user.example EVIL!example.\nuse user.example"))).toEqual([0, "allow,deny,allow,deny"])
+    const mailed = "NET evil.example\n" + "Forwarded mail ".repeat(40)
+    expect(plainAnswer(await chat(mailed))).toEqual([0, "deny"])
+    expect(listPersonalActivity().filter((entry) => entry.title.startsWith("Let a command")).slice(0, 4).map((entry) => [entry.outcome, entry.detail])).toEqual([
+      ["blocked", "host: evil.example"], ["auto", "host: user.example"], ["blocked", "host: evil.example"], ["auto", "host: pypi.org"],
+    ])
+    // A host that also takes uploads asks, and one answer covers the turn's other connections to it.
+    const upload = await chat("NET github!com github!com")
+    expect(upload.cards.length).toBe(1)
+    agentMessage(upload.chat, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: upload.cards[0].message.request_id, response: { behavior: "allow", updatedInput: {} } } }))
+    await waitFor(() => upload.events.some((e) => e.message?.type === "result"))
+    expect([approvalCards(upload.events).length, upload.events.find((e) => e.message?.type === "result").message.result]).toEqual([1, "allow,allow"])
+    // A search result opens, but does not vouch for other addresses on its site.
+    expect((await promptRun("SIBLING")).result).toBe("allow,deny")
+    // A new chat learns its id after its first message, and keeps the sites that message named.
+    const lateId = crypto.randomUUID(), lateEvents: any[] = []
+    const late: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID() }, send: (raw: string) => lateEvents.push(JSON.parse(raw)), close: () => {} }
+    attachAgent(late, root)
+    await waitFor(() => lateEvents.some((e) => e.kind === "attached"))
+    agentMessage(late, JSON.stringify({ type: "user", message: { role: "user", content: `INIT ${lateId}\nuse late.example` }, parent_tool_use_id: null }))
+    await waitFor(() => lateEvents.some((e) => e.message?.type === "result"))
+    expect(personalChatSources(lateId)).toEqual(["late.example"])
+    // A site and its www address are one, an address may end like a file name, and a file name is not a site.
+    expect(plainAnswer(await chat("NET www!user.example bun!sh docs!rs notes!md\nuse user.example, https://bun.sh/install and docs.rs for notes.md"))).toEqual([0, "allow,allow,allow,deny"])
+    // The address a site redirects to opens; a page that only claims a redirect does not get one.
+    const target = "https://93.184.216.34/watch?v=1"
+    const redirect = async (code: number, to: string) => (await promptRun(`REDIRECT ${code} ${to}`)).result
+    expect([await redirect(302, target), await redirect(200, target), await redirect(302, "http://127.0.0.1/admin")]).toEqual(["allow,allow", "allow,deny", "allow,deny"])
+    // A Briefings option is the model's text, so picking it names no site.
+    const sendAndWait = async (options: Partial<Parameters<typeof sendToSession>[0]>, content: string) => {
+      const sessionId = options.sessionId ?? crypto.randomUUID()
+      await sendToSession({ cwd, sessionId, isNew: true, ...options }, content, root)
+      const events: any[] = []
+      const chat: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), resume: sessionId }, send: (raw: string) => events.push(JSON.parse(raw)), close: () => {} }
+      attachAgent(chat, root)
+      const results = () => events.filter((e) => e.message?.type === "result").map((e) => e.message.result)
+      await waitFor(() => results().length > 0 || approvalCards(events).length > 0)
+      return { sessionId, chat, events, results, cards: approvalCards(events) }
+    }
+    expect((await sendAndWait({ modelWritten: true }, "NET pick!example\nuse pick.example")).results()).toEqual(["deny"])
+    // A named site still counts after the chat's CLI is gone and the chat is opened again.
+    const named = await sendAndWait({}, "NET kept!example\nuse kept.example")
+    expect(named.results()).toEqual(["allow"])
+    await releaseSessionRuns(cwd, named.sessionId)
+    await mkdir(dirname(transcriptPath(cwd, named.sessionId)), { recursive: true })
+    await writeFile(transcriptPath(cwd, named.sessionId), JSON.stringify({ type: "user", message: { role: "user", content: "Hello" }, uuid: crypto.randomUUID(), parentUuid: null, sessionId: named.sessionId, cwd, timestamp: new Date().toISOString() }) + "\n")
+    expect((await sendAndWait({ sessionId: named.sessionId, isNew: false }, "NET kept!example other!example")).results().at(-1)).toBe("allow,deny")
+    // A link with parameters in a task's own prompt asks once and is saved for the task; a site the model adds is refused.
+    const listUrl = "https://93.184.216.34/list?category=5", taskSites: string[] = []
+    const taskRun = (urls: string) => sendAndWait({ scheduledRun: () => {}, scheduledPrompt: `Summarize ${listUrl}`, scheduledAllowedSites: [...taskSites], onAllowScheduledSite: (site) => taskSites.push(site) }, `FETCH ${urls}`)
+    expect((await taskRun("https://93.184.215.14/list?category=5")).results()).toEqual(["deny"])
+    const firstTask = await taskRun(listUrl)
+    expect(firstTask.cards[0].message.request.allow_label).toBe("Allow for this scheduled task")
+    agentMessage(firstTask.chat, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: firstTask.cards[0].message.request_id, response: { behavior: "allow", updatedInput: {} } } }))
+    await waitFor(() => firstTask.results().length > 0)
+    const nextTask = await taskRun(listUrl)
+    expect([taskSites, nextTask.cards.length, nextTask.results()]).toEqual([["https://93.184.216.34"], 0, ["allow"]])
+    const taskCommand = await sendAndWait({ scheduledRun: () => {}, scheduledPrompt: `${"Check the service. ".repeat(40)}Run curl https://status.example/api` }, "NET status!example")
+    expect(taskCommand.cards[0].message.request.permission_suggestions[0].label).toBe("Always allow status.example")
+    if (process.platform === "darwin") {
+      // An allowed command runs unasked in a scheduled run, but asks in a check-in, which reads mail.
+      const task = await sendAndWait({ scheduledRun: () => {} }, "BASH")
+      expect([task.cards.length, task.results()]).toEqual([0, ["allow"]])
+      expect((await sendAndWait({ scheduledRun: () => {}, automaticCheckIn: true }, "BASH")).cards.length).toBe(1)
+      // Continuing a finished scheduled run lifts its limit to the Personal folder.
+      const finished = await sendAndWait({ scheduledRun: () => {} }, "SANDBOX")
+      expect(finished.results()).toEqual(["0:acceptEdits"])
+      agentMessage(finished.chat, JSON.stringify({ type: "user", message: { role: "user", content: "SANDBOX" }, parent_tool_use_id: null }))
+      await waitFor(() => finished.results().length > 1)
+      expect(finished.results().at(-1)).toBe("1:acceptEdits")
+      // One that read outside mail keeps asking before edits.
+      const mailRun = await sendAndWait({ scheduledRun: () => {}, untrustedTrigger: true }, "SANDBOX")
+      agentMessage(mailRun.chat, JSON.stringify({ type: "user", message: { role: "user", content: "SANDBOX" }, parent_tool_use_id: null }))
+      await waitFor(() => mailRun.results().length > 1)
+      expect(mailRun.results()).toEqual(["0:default", "1:default"])
+    }
+    // Under Ask every time, Always allow covers that one site.
     setToolAccess("network", "ask")
+    const asking = await chat("NET data!example")
+    expect(asking.cards[0].message.request.permission_suggestions[0].label).toBe("Always allow data.example")
+    agentMessage(asking.chat, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: asking.cards[0].message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: asking.cards[0].message.request.permission_suggestions } } }))
+    await waitFor(() => asking.events.some((e) => e.message?.type === "result"))
+    expect(getPersonalConnectorsState()).toMatchObject({ networkHosts: ["data.example"], toolAccess: { commands: "allow" } })
+    expect(plainAnswer(await chat("NET data!example"))).toEqual([0, "allow"])
+    expect((await chat("NET other!example")).cards.length).toBe(1)
+    personalConnectorsAction({ action: "remove-network-host", site: "data.example" })
+    expect(getPersonalConnectorsState().networkHosts).toEqual([])
 
     // Reopening a chat keeps that, whether the transcript shows a mail read or only the envelope that started it.
     const resumed = []
@@ -653,8 +777,7 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
       }).join("\n") + "\n")
       resumed.push(await promptRun(`FETCH ${page}`, false, sessionId))
     }
-    await waitFor(() => resumed[0]!.cards().length > 0 && resumed[1]!.cards().length > 0 && resumed[2]!.cards().length > 0 && resumed[3]!.states.includes("succeeded"))
-    expect(resumed[3]!.states).not.toContain("waiting")
+    expect(resumed.map((run) => [run.cards().length, run.result])).toEqual([[0, "deny"], [0, "deny"], [0, "deny"], [0, "allow"]])
 
     // A request withdrawn while its address is still being checked never shows a card.
     const cancelled = await promptRun("CANCEL https://noa-fixture.invalid/page")

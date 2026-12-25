@@ -49,6 +49,7 @@ export interface PersonalConnectorsState {
   browserSites: string[]
   interactSites: string[]
   webRead: WebReadAccess
+  networkHosts: string[]
   scheduleActions: string[]
   toolAccess: Record<string, ToolAccess>
 }
@@ -181,8 +182,15 @@ function updateConnectorsFile(mutate: (current: Record<string, unknown>) => Reco
 }
 
 export function readMacConnectors(): MacConnectorConfig {
-  const parsed = readConnectorsFile()
-  return normalizeMacConfig(parsed.mac ?? parsed)
+  try {
+    const parsed = readConnectorsFileStrict()
+    return normalizeMacConfig(parsed.mac ?? parsed)
+  } catch {
+    // The defaults would turn on reads the user may have turned off, so an unreadable config asks for everything.
+    const config = normalizeMacConfig({})
+    for (const entry of Object.values(config)) if (entry.read === "allow") entry.read = "ask"
+    return config
+  }
 }
 
 export function canReadMacInBackground(connector: keyof MacConnectorConfig): boolean {
@@ -293,6 +301,17 @@ export function allowInteractSite(origin: string): void {
   updateConnectorsFile((parsed) => withBrowserSites(parsed, "interactSites", [...browserSitesFrom(parsed, "interactSites"), origin]))
 }
 
+// Hosts the user chose "Always allow" for on a command's network card.
+function networkHostsFrom(parsed: Record<string, unknown>): string[] {
+  return asActions((parsed.network as { allowedHosts?: unknown } | undefined)?.allowedHosts).sort()
+}
+export function readNetworkHosts(): string[] {
+  return networkHostsFrom(readConnectorsFile())
+}
+export function allowNetworkHost(host: string): void {
+  updateConnectorsFile((parsed) => ({ ...parsed, network: { allowedHosts: [...new Set([...networkHostsFrom(parsed), host])] } }))
+}
+
 function readPersonalMcpText(): string {
   try { return readFileSync(personalMcpFilePath(), "utf8") }
   catch (error) {
@@ -383,6 +402,7 @@ export function getPersonalConnectorsState(): PersonalConnectorsState {
     browserSites: readBrowserSites(),
     interactSites: readInteractSites(),
     webRead: readWebAccess(),
+    networkHosts: readNetworkHosts(),
     scheduleActions: readScheduleActions(),
     toolAccess: readToolAccess(),
   }
@@ -472,6 +492,11 @@ function runPersonalConnectorsAction(raw: unknown): { status: number; body: unkn
   if (action === "remove-site" || action === "remove-interact-site") {
     const list = action === "remove-site" ? "allowedSites" : "interactSites"
     updateConnectorsFile((parsed) => withBrowserSites(parsed, list, browserSitesFrom(parsed, list).filter((item) => item !== body.site)))
+    return { status: 200, body: getPersonalConnectorsState() }
+  }
+
+  if (action === "remove-network-host") {
+    updateConnectorsFile((parsed) => ({ ...parsed, network: { allowedHosts: networkHostsFrom(parsed).filter((item) => item !== body.site) } }))
     return { status: 200, body: getPersonalConnectorsState() }
   }
 

@@ -526,7 +526,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
   const setWebRead = async (next: "allow" | "ask" | "deny") => {
     if (next === "allow" && state?.webRead !== "allow" && !await confirm({
       title: "Always allow “Read web pages”?",
-      description: "Personal Agent will read public pages without asking first. It still asks about new sites once a chat has read your mail, files or other private content.",
+      description: "Personal Agent will read public pages without asking first. Addresses that could carry your private information are blocked.",
       confirmLabel: "Allow",
     })) return
     await mutate({ action: "set-web-read", access: next })
@@ -537,6 +537,8 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
       title: `Always allow “${label}”?`,
       description: name === "commands"
         ? "Personal Agent will run shell commands without asking first. Commands can change files in your home folder."
+        : name === "network"
+          ? "Commands will connect to common download sites and sites you name in the chat without asking first. GitHub and npm ask once. Other sites are blocked."
         : `Personal Agent will be able to ${label.toLowerCase()} without asking first.`,
       confirmLabel: "Allow",
     })) return
@@ -612,6 +614,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
       {state && ([
         ["Browser sites", state.browserSites, "remove-site", "Remove"],
         ["Links and typing without asking", state.interactSites, "remove-interact-site", "Ask before following links or typing on"],
+        ["Sites commands may use", state.networkHosts, "remove-network-host", "Remove"],
       ] as const).map(([title, sites, action, removeLabel]) => !!sites.length && (
         <ConnectorCard key={action} icon={Globe} title={title}>
           {sites.map((site) => (
@@ -637,7 +640,7 @@ export function PersonalConnectorsSection({ open, cwd, runtime }: { open: boolea
         <ConnectorCard icon={Terminal} title="Agent actions">
           <div className={`${connectorChildRow} transition-colors hover:bg-[var(--fill-hover)]`}>
             <Globe size="sm" className="shrink-0 text-[var(--icon-ink)]" />
-            <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]" title="Addresses that could carry private information still ask, as do new sites once a chat has read your mail, files or other private content">Read web pages</span>
+            <span className="min-w-0 flex-1 truncate text-chat-sm leading-[18px] text-[var(--text-primary)]" title="With Always allow, pages open without asking, and addresses that could carry your private information are blocked">Read web pages</span>
             <Select compact value={state.webRead} options={TOOL_ACCESS} disabled={busy} label="Read web pages access" onChange={(next) => void setWebRead(next as "allow" | "ask" | "deny")} />
           </div>
           {TOOL_ACTIONS.map(([name, label, Icon]) => (

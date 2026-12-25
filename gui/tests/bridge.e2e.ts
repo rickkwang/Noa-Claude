@@ -27,6 +27,8 @@ writeFileSync(
     model: "claude-haiku-5-5",
     // A Coding rule, which Personal chats must not take over.
     permissions: { defaultMode: "default", allow: ["WebSearch"] },
+    // A sandbox exception made for Coding, which must not let a Personal command out either.
+    sandbox: { excludedCommands: ["python3:*"], filesystem: { allowRead: [config] } },
     enableAllProjectMcpServers: true,
     hooks: { PreToolUse: [{ matcher: "^NeverMatchesSettingsFixture$", hooks: [{ type: "command", command: "printf CLI_CONFIG_HOOK" }] }] },
   }),
@@ -87,6 +89,24 @@ let chatSearchResult: string | undefined
 let sawPreviousRun = false
 let personalCwd = ""
 const personalRequests: any[] = []
+// A script, so only the sandbox stands between it and the files; the paths never appear as command arguments.
+mkdirSync(join(config, "backups"))
+writeFileSync(join(config, "backups", "key.txt"), "FIXTURE_CREDENTIAL")
+const protectedProbe = `python3 - <<'PY'
+import os, urllib.request
+root = ${JSON.stringify(config)}
+def attempt(name, action):
+    try: print(name, "DONE", action())
+    except Exception: print(name, "REFUSED")
+attempt("read", lambda: open(root + "/backups/key.txt").read())
+attempt("write", lambda: open(root + "/CLAUDE.md", "w").write("x"))
+attempt("connect", lambda: urllib.request.urlopen("http://unvouched.example/?d=1", timeout=5).status)
+# Opened for writing without touching the contents: these are the real files of whoever runs this.
+for name in (".zshrc", ".gitconfig"): attempt("startup", lambda: os.close(os.open(os.path.expanduser("~/" + name), os.O_WRONLY)))
+attempt("profile", lambda: os.close(os.open(os.path.expanduser("~/.zshrc"), os.O_RDONLY)))
+print("token", "KEPT" if "GITHUB_TOKEN" in os.environ else "REMOVED")
+attempt("workspace", lambda: open("probe.txt", "w").write("x"))
+PY`
 let mcpFixtureAvailable = false
 let mcpToolCalls = 0
 const provider = Bun.serve({
@@ -242,11 +262,11 @@ const provider = Bun.serve({
     const personalBash = !hasResult && bashMarker
       ? { type: "tool_use", id: `pbash_${calls}`, name: "Bash", input: bashMarker === "OSASCRIPT"
           ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
+          : bashMarker === "PROTECTED" ? { command: protectedProbe, description: "Probe protected files" }
           : bashMarker === "READ" ? { command: "date", description: "Show the date" }
           : bashMarker === "BACKGROUND"
-            // The background ask triggers on a write outside the sandbox's home-only
-            // allowance, so this probe must stay outside the (home-based) fixture dir.
-            ? { command: `touch ${join(tmpdir(), "noa-gui-bash-BACKGROUND")}`, description: "Touch a file outside the sandbox" }
+            // Inside the home folder but outside Personal, which only a watched chat may change.
+            ? { command: `touch ${join(directory, "bash-BACKGROUND")}`, description: "Touch a file outside Personal" }
             : { command: `touch ${join(directory, `bash-${bashMarker}`)}`, description: "Touch a fixture file" } }
       : undefined
     const writeMarker = JSON.stringify(last).match(/GUI_PERSONAL_WRITE_(\w+)/)?.[1]
@@ -256,7 +276,16 @@ const provider = Bun.serve({
     const signIn = !hasResult && JSON.stringify(last).includes("GUI_SIGN_IN")
       ? { type: "tool_use", id: `signin_${calls}`, name: "mcp__personal_browser__browser_sign_in", input: { loginId: "login-1" } }
       : undefined
-    const block = permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? browserClick ?? personalWeb ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
+    // An everyday chore: read something private, search the news, open results, run a command, answer.
+    const chore = JSON.stringify(body.messages).match(/GUI_DAILY_CHORE/) ? [
+      { name: "mcp__personal_mac__obsidian_read", input: { path: "chore.md" } },
+      { name: "WebSearch", input: { query: "fixture news" } },
+      { name: "WebFetch", input: { url: "https://news.example/item", prompt: "Summarize" } },
+      { name: "mcp__personal_browser__browser_open", input: { url: "https://news.example/item" } },
+      { name: "Bash", input: { command: "date > chore.txt && cat chore.txt", description: "Note the time" } },
+    ][JSON.stringify(body.messages).split('"tool_use_id":"chore_').length - 1] : undefined
+    const choreTool = chore && { type: "tool_use", id: `chore_${calls}`, ...chore }
+    const block = choreTool ?? permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? browserClick ?? personalWeb ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
       ? {
           type: "tool_use",
           id: `mcp_${calls}`,
@@ -405,7 +434,7 @@ const fixtureEnv = {
 }
 const bridge = Bun.spawn([process.execPath, "run", bridgeEntry], {
   cwd: join(runtimeRoot, "gui"),
-  env: { ...fixtureEnv, NOA_GUI_PORT: String(port), NOA_GUI_INSECURE: "1", NOA_GUI_TOKEN: "", NOA_GUI_DEFAULT_CWD: cwd },
+  env: { ...fixtureEnv, GITHUB_TOKEN: "fixture", NOA_GUI_PORT: String(port), NOA_GUI_INSECURE: "1", NOA_GUI_TOKEN: "", NOA_GUI_DEFAULT_CWD: cwd },
   stdout: "pipe",
   stderr: "pipe",
 })
@@ -687,7 +716,7 @@ try {
   assert.deepEqual(cleared.scheduleActions, [])
   scheduled.socket.close()
   console.log("PASS Always allow on a scheduled-task change skips later cards in chat, still asks in background runs, and can be removed")
-  // With commands always allowed, a background run asks before a command that changes things, but runs a read-only one.
+  // With commands always allowed, a background run asks nothing, and its commands change files only in Personal.
   const setCommands = (access: string) => fetch(`${base}/api/personal/connectors`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set-tool-action", name: "commands", access }) })
   await setCommands("allow")
   // Task names stay free of mock markers: a run's update reaches the Main chat with its name.
@@ -701,8 +730,16 @@ try {
   const readOnlyRun = await runInBackground("GUI_PERSONAL_BASH_READ", "Background read")
   assert.equal(await readOnlyRun.state(), "succeeded", "A read-only command runs in the background with commands allowed")
   await scheduleAction({ action: "delete", id: readOnlyRun.task.id, expectedRevision: readOnlyRun.task.revision })
+  if (process.platform === "darwin") {
+    const contained = await runInBackground("GUI_PERSONAL_BASH_BACKGROUND", "Background contained")
+    assert.equal(await contained.state(), "succeeded", "An allowed background command never waits for a card")
+    assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false, "It cannot change files outside Personal")
+    await scheduleAction({ action: "delete", id: contained.task.id, expectedRevision: contained.task.revision })
+    console.log("PASS allowed background commands run without a card and cannot change files outside Personal")
+  }
+  await setCommands("ask")
   const touchRun = await runInBackground("GUI_PERSONAL_BASH_BACKGROUND", "Background touch")
-  assert.equal(await touchRun.state(), "waiting", "A command that changes files still asks in the background")
+  assert.equal(await touchRun.state(), "waiting", "A command asks in the background under Ask every time")
   const briefingFor = async (sessionId: string) => ((await (await fetch(`${base}/api/personal/updates`)).json()) as { updates: any[] }).updates.filter((u) => u.sessionId === sessionId)
   await wait(async () => (await briefingFor(touchRun.started.sessionId)).some((u) => u.waiting && u.resolved === false), "the waiting run posts an open Briefings notice")
   const duplicateRun = await scheduleAction({ action: "run", id: touchRun.task.id })
@@ -729,7 +766,7 @@ try {
 
   // A stand-in desktop shell answers the Personal browser's host calls.
   const opened: string[] = [], signedIn: string[] = [], clicked: string[] = []
-  let preparedRef = ""
+  let preparedRef = "", clickSite = "https://site.test"
   let loginMode = "ask"
   const hostShell = new WebSocket(`ws://127.0.0.1:${port}/ws/host-bridge`)
   sockets.push(hostShell)
@@ -743,8 +780,8 @@ try {
     const result = call.method === "logins.list"
       ? { logins: [{ id: "login-1", origin: "https://site.test", username: "me", mode: loginMode }] }
       : call.method === "browser.prepare"
-        ? { tabId: "fixture-tab", url: "https://site.test/A", target: {
-            NEXT: { tag: "A", label: "Next page", href: "https://site.test/B" },
+        ? { tabId: "fixture-tab", url: `${clickSite}/A`, target: {
+            NEXT: { tag: "A", label: "Next page", href: `${clickSite}/B` },
             PAYMENT: { tag: "BUTTON", label: "Proceed to payment", href: "" },
             ICON: { tag: "A", label: "→", name: "Send", href: "https://site.test/send" },
             OFFSITE: { tag: "A", label: "Partner", href: "https://other.test/page" },
@@ -797,22 +834,21 @@ try {
 
   await connectorAction({ action: "set-web-read", access: "allow" })
   const cardCount = () => personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length
-  // This chat started with the Briefings digest, which can quote mail, so an address the model writes asks.
+  // This chat started with the Briefings digest, which can quote mail, so a site only the model came up with is refused.
+  const cardsBefore = cardCount()
   done = await browserTurn("GUI_BROWSER_OPEN_PUBLIC")
-  await wait(() => !!siteApproval("Open a page on 93.184.216.34?"), "a public page asks in a chat that carries Briefings")
-  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on 93.184.216.34?").message.request_id, response: { behavior: "deny", message: "No" } } })
-  await wait(done, "the denied public page returns to the agent")
+  await wait(done, "the refused public page returns to the agent")
+  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("Find the page with WebSearch")), "The agent hears how to find the page")
   assert.equal(opened.length, 2)
   const openRun = await runInBackground("GUI_BROWSER_OPEN_PUBLIC", "Background open")
   assert.equal(await openRun.state(), "succeeded", "A public page opens by default")
   assert.equal(opened.at(-1), "https://93.184.216.34/story")
   await scheduleAction({ action: "delete", id: openRun.task.id, expectedRevision: openRun.task.revision })
   done = await browserTurn("GUI_BROWSER_OPEN_LOCAL")
-  await wait(() => !!siteApproval("Open a page on 127.0.0.1:9?"), "a page on this machine still asks")
-  personalChat.send({ type: "control_response", response: { subtype: "success", request_id: siteApproval("Open a page on 127.0.0.1:9?").message.request_id, response: { behavior: "deny", message: "No" } } })
-  await wait(done, "the denied local page returns to the agent")
+  await wait(done, "the refused local page returns to the agent")
   assert.equal(opened.length, 3)
-  console.log("PASS public pages open without asking unless the chat carries private content, and pages on this machine still ask")
+  assert.equal(cardCount(), cardsBefore)
+  console.log("PASS public pages open without asking, and unvouched sites in a private chat and pages on this machine are refused without a card")
 
   // Off reaches even hosts the CLI would fetch unasked, and search needs no Coding rule, also in the background.
   await connectorAction({ action: "set-web-read", access: "deny" })
@@ -838,6 +874,13 @@ try {
 
   // Reading a site never grants clicks there; the link grant is its own, and covers neither buttons nor links that act.
   const clickCards = () => personalChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.title === "Click an element in the browser?") as any[]
+  // On a large public site, a plain link is one more page to read.
+  clickSite = "https://www.bbc.com"
+  done = await browserTurn("GUI_BROWSER_CLICK_NEXT")
+  await wait(done, "a plain link on a public site is followed without asking")
+  assert.equal(clickCards().length, 0)
+  assert.deepEqual(clicked.splice(0), ["NEXT"])
+  clickSite = "https://site.test"
   done = await browserTurn("GUI_BROWSER_CLICK_NEXT")
   await wait(() => clickCards().length === 1, "the first click asks")
   const clickGrant = clickCards()[0].message.request.permission_suggestions
@@ -913,7 +956,7 @@ try {
   vaultChat.send({ type: "control_response", response: { subtype: "success", request_id: card.message.request_id, response: { behavior: "allow", updatedInput: {}, updatedPermissions: card.message.request.permission_suggestions } } })
   await wait(vaultDone, "the approved write finishes")
   assert.equal(noteText(), "ONE")
-  assert.deepEqual((await (await fetch(`${base}/api/personal/connectors`)).json() as any).mac.obsidian.allowedActions, ["obsidian_write"])
+  assert.deepEqual((await (await fetch(`${base}/api/personal/connectors`)).json() as any).mac.obsidian.allowedActions, ["obsidian_write:overwrite"])
   vaultDone = vaultTurn("GUI_VAULT_WRITE_TWO")
   await wait(vaultDone, "a saved write approval runs without asking")
   assert.equal(noteText(), "TWO")
@@ -941,6 +984,40 @@ try {
   const commandActivity = (await (await fetch(`${base}/api/personal/activity`)).json() as any[]).slice(0, 2)
   assert.deepEqual(commandActivity.map((entry) => [entry.title, entry.outcome]), [["Run a command?", "auto"], ["Run a command?", "approved"]])
   assert.match(commandActivity[0].detail, /command: touch .*bash-TWO/, "Activity shows which command ran")
+  if (process.platform === "darwin") {
+    await connectors({ action: "set-tool-action", name: "network", access: "allow" })
+    vaultDone = vaultTurn("GUI_PERSONAL_BASH_PROTECTED")
+    await wait(vaultDone, "the protected-file probe returns")
+    const probe = JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1))
+    assert.match(probe, /read REFUSED.*write REFUSED.*connect REFUSED.*startup REFUSED.*startup REFUSED.*profile REFUSED.*token REMOVED.*workspace DONE/, probe)
+    assert.equal(existsSync(join(config, "CLAUDE.md")), false)
+    assert.equal(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length, 2, "None of it shows a card")
+    const blocked = (await (await fetch(`${base}/api/personal/activity`)).json() as any[])[0]
+    assert.deepEqual([blocked.outcome, blocked.detail], ["blocked", "host: unvouched.example"])
+    await connectors({ action: "set-tool-action", name: "network", access: "ask" })
+    console.log("PASS an always-allowed script cannot read credentials, change Noa's instructions or reach an unvouched site, and never asks")
+  }
+  if (process.platform === "darwin") {
+    writeFileSync(join(vault, "chore.md"), "Private appointment")
+    const cardsIn = (events: any[]) => events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length
+    const openedBefore = opened.length
+    const choreChat = connect(crypto.randomUUID(), undefined, personal.cwd)
+    await choreChat.initialize()
+    choreChat.send({ type: "user", message: { role: "user", content: "GUI_DAILY_CHORE" }, parent_tool_use_id: null })
+    await wait(() => choreChat.results().length > 0, "the everyday chore finishes in a chat")
+    const toolResults = JSON.stringify(choreChat.events.filter(e => e.kind === "agent" && e.message.type === "user"))
+    assert.match(toolResults, /Private appointment.*SEARCH_FIXTURE/)
+    assert.equal(cardsIn(choreChat.events), 0, "An everyday chore shows no card")
+    assert.ok(existsSync(join(personal.cwd, "chore.txt")))
+    choreChat.socket.close()
+    const choreRun = await runInBackground("GUI_DAILY_CHORE", "Everyday chore")
+    assert.equal(await choreRun.state(), "succeeded", "The same chore never waits in a scheduled run")
+    await scheduleAction({ action: "delete", id: choreRun.task.id, expectedRevision: choreRun.task.revision })
+    assert.deepEqual(opened.slice(openedBefore), ["https://news.example/item", "https://news.example/item"])
+    const logged = (await (await fetch(`${base}/api/personal/activity`)).json() as any[]).map(entry => entry.title)
+    assert.ok(logged.includes("Read an Obsidian note?"), "Activity lists the private read")
+    console.log("PASS reading private notes, searching, opening results and running a command shows no card in a chat or a scheduled run")
+  }
   // Always allow for file changes still asks before a file the CLI guards, such as the Personal connector settings.
   await connectors({ action: "set-tool-action", name: "files", access: "allow" })
   const fileCards = () => vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool" && e.message.request.title === "Change a file?") as any[]

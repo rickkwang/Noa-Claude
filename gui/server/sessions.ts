@@ -10,7 +10,7 @@ import { dirname, join } from "node:path"
 import type { AgentMessage, ContentBlock, ContextUsage, ImageBlock, TurnDiff } from "../src/agent/protocol"
 import { isGuiCommand } from "../src/agent/commands"
 import { sanitizePath } from "../../src/utils/sessionStoragePortable"
-import { isPersonalCwd } from "./personal"
+import { isPersonalCwd, savePersonalChatSources } from "./personal"
 import { appendJsonLine } from "./safeWrite"
 
 export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -777,6 +777,7 @@ export function deleteSession(cwd: string, id: string): void {
   for (const suffix of [".turn-diffs.jsonl", ".turn-results.jsonl", ".gui-events.jsonl"]) rmSync(join(dir, `${id}${suffix}`), { force: true })
   rmSync(join(dir, id), { recursive: true, force: true })
   rmSync(file)
+  if (isPersonalCwd(cwd)) savePersonalChatSources(id, [])
   sessionSummaryCaches.get(dir)?.delete(file)
 }
 

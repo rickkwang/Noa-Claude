@@ -57,13 +57,70 @@ export async function validatePublicUrl(raw: string, resolveHost = resolvePublic
 
 const PUBLIC_CHECK_MS = 3000
 
+// Throws when the lookup itself fails or takes too long, which says nothing about the address.
 export async function isPublicUrl(raw: string): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<false>((resolve) => { timer = setTimeout(() => resolve(false), PUBLIC_CHECK_MS) })
-  try { return await Promise.race([validatePublicUrl(raw).then(() => true, () => false), timeout]) } finally { clearTimeout(timer) }
+  const unknown = () => new Error("The site's address could not be looked up. Try again, or use another source.")
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(unknown()), PUBLIC_CHECK_MS) })
+  // Only a failed lookup carries a system error code.
+  const check = validatePublicUrl(raw).then(() => true, (error) => { if (error.code) throw unknown(); return false })
+  try { return await Promise.race([check, timeout]) } finally { clearTimeout(timer) }
 }
 
-// The model wrote this address itself, so anything that could hold private context needs the user's approval. This checks
+// Large sites whose operators, not strangers, see the requests. Sites that host pages or logs for anyone are left out.
+const WELL_KNOWN_SITES = [
+  "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "nytimes.com", "wsj.com", "ft.com", "bloomberg.com", "cnn.com", "theguardian.com",
+  "theverge.com", "techcrunch.com", "arstechnica.com", "wired.com", "36kr.com", "ithome.com", "sspai.com", "thepaper.cn", "caixin.com",
+  "xinhuanet.com", "people.com.cn", "wikipedia.org", "python.org", "mozilla.org", "anthropic.com", "openai.com", "apple.com", "github.com",
+]
+// Result pages of search sites. Their query goes to the search provider, as a WebSearch query does. Sites that forward
+// a query elsewhere, such as DuckDuckGo with its `!site` shortcuts, are left out.
+const SEARCH_PAGES: Record<string, string> = {
+  "www.google.com": "/search", "www.bing.com": "/search", "www.baidu.com": "/s", "search.jd.com": "/Search",
+  "s.taobao.com": "/search", "search.bilibili.com": "/all", "www.youtube.com": "/results", "www.amazon.com": "/s", "github.com": "/search",
+}
+// Hosts commands may reach: package and source downloads, and weather data. None takes uploads.
+const COMMAND_HOSTS = new Set([
+  "raw.githubusercontent.com", "codeload.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
+  "pypi.org", "files.pythonhosted.org", "formulae.brew.sh", "api.open-meteo.com", "wttr.in",
+])
+
+// Common download hosts that also take uploads from any account, including one an attacker names, so the user decides once.
+const UPLOAD_HOSTS = new Set(["github.com", "api.github.com", "registry.npmjs.org"])
+
+export function normalizeHost(host: string): string {
+  return host.trim().toLowerCase().replace(/\.$/, "")
+}
+// A site and its www address are one site to the person who named it.
+export function siteOf(host: string): string {
+  return normalizeHost(host).replace(/^www\./, "")
+}
+export function isWellKnownSite(host: string): boolean {
+  return WELL_KNOWN_SITES.some((site) => host === site || host.endsWith(`.${site}`))
+}
+export function isSearchPage(raw: string): boolean {
+  const url = URL.parse(raw)
+  return url?.protocol === "https:" && !url.port && !url.username && !url.password && url.href.length <= 300 && SEARCH_PAGES[url.hostname] === url.pathname
+}
+export function isCommandHost(host: string): boolean {
+  return COMMAND_HOSTS.has(host)
+}
+export function takesUploads(host: string): boolean {
+  return UPLOAD_HOSTS.has(host)
+}
+
+// Sites the user names in a short message, such as "check example.com". Long messages are often pasted mail, whose
+// links the user did not vouch for, and file names such as notes.md are not sites.
+const NAMED_SITE = /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w@-])/gi
+const FILE_NAME = /\.(?:md|py|zip|mov|ts|js|json|txt|pdf|csv|html?)$/i
+export function sitesNamedIn(text: string, maxLength = 400): string[] {
+  if (text.length > maxLength) return []
+  const linked = [...text.matchAll(/https?:\/\/[^\s"'<>\\)\]]+/gi)].flatMap((match) => URL.parse(match[0])?.hostname || [])
+  const named = [...text.matchAll(NAMED_SITE)].map((match) => match[0]).filter((host) => !FILE_NAME.test(host))
+  return [...new Set([...linked, ...named].map(siteOf))]
+}
+
+// The model wrote this address itself, so it may hold private context. This checks
 // the shape only: a short private word in a plain path still passes.
 export function mayCarryPrivateData(raw: string): boolean {
   const url = URL.parse(raw)

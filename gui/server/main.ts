@@ -219,7 +219,7 @@ cwdRoutes["/terminal"] = {
 
 function dispatchBriefingChoices() {
   return dispatchPendingPersonalBriefingChoices(choice =>
-    sendToSession({ cwd: personalDir(), sessionId: choice.sessionId, messageId: choice.messageId }, choice.choice, REPO_ROOT),
+    sendToSession({ cwd: personalDir(), sessionId: choice.sessionId, messageId: choice.messageId, modelWritten: true }, choice.choice, REPO_ROOT),
   )
 }
 void dispatchBriefingChoices()

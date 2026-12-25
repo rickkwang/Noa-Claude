@@ -1,5 +1,5 @@
 // Fixed personal workspace under <config>/personal for non-repository general assistant sessions.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { appendJsonLine, writeFileAtomic } from "./safeWrite"
 import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { homedir } from "node:os"
@@ -80,6 +80,8 @@ const MAX_QUIET_MINUTES = 21 * 60
 type PersonalState = {
   models?: Record<string, string>
   sessionModels?: Record<string, string>
+  // Links and sites the user gave in each chat, so they still count after the app restarts.
+  chatSources?: Record<string, string[]>
   provider?: string
   lastSeenUpdatesAt?: number
   readBriefings?: string[]
@@ -100,6 +102,18 @@ function readPersonalState(): PersonalState {
 
 function writePersonalState(state: PersonalState): void {
   writeFileAtomic(personalStatePath(), JSON.stringify(state, null, 2) + "\n", 0o600)
+}
+
+export function personalChatSources(sessionId: string): string[] {
+  const sources = readPersonalState().chatSources?.[sessionId]
+  return Array.isArray(sources) ? sources.filter((item) => typeof item === "string") : []
+}
+export function savePersonalChatSources(sessionId: string, sources: string[]): void {
+  const state = readPersonalState()
+  const { [sessionId]: previous, ...others } = state.chatSources ?? {}
+  if (!sources.length && !previous) return
+  // The chat used last goes to the end, and only the latest chats are kept.
+  writePersonalState({ ...state, chatSources: Object.fromEntries([...Object.entries(others), ...(sources.length ? [[sessionId, sources.slice(-100)] as const] : [])].slice(-100)) })
 }
 
 // The CLI's id for the Anthropic account in provider lists.
@@ -248,10 +262,43 @@ const CONNECTOR_STORES = [
   "Group Containers/group.com.apple.notes", "Group Containers/group.com.apple.reminders", "Group Containers/group.com.apple.calendar",
 ]
 
+// Credentials in the home folder. Nothing a Personal chat does needs their contents, so neither its file tools nor its
+// commands can read or change them, whatever the user allowed.
+const CREDENTIAL_STORES = [
+  ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".password-store", ".netrc", ".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc",
+  ".git-credentials", ".vault-token", ".config/gh", ".config/hub", ".config/gcloud", ".config/git/credentials", ".config/containers/auth.json",
+  ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials",
+  // Shell profiles often export API keys. Commands start from a snapshot that Noa takes outside the sandbox.
+  ".zshrc", ".zprofile", ".profile", ".bash_profile", ".bashrc", ".config/fish", ".config/zsh",
+  ".terraform.d/credentials.tfrc.json", ".codex/auth.json", ".claude/.credentials.json", ".claude.json",
+]
+const MAC_CREDENTIAL_STORES = [
+  "Keychains", "Cookies", "Safari", "Containers/com.apple.Safari", "Application Support/Google", "Application Support/Chromium",
+  "Application Support/Microsoft Edge", "Application Support/BraveSoftware", "Application Support/Arc", "Application Support/Firefox",
+  "Application Support/Vivaldi", "Application Support/com.operasoftware.Opera", "Application Support/com.operasoftware.OperaGX", "Application Support/zen",
+  "Application Support/LibreWolf", "Application Support/Waterfox", "Application Support/Orion", "Application Support/Dia", "Application Support/Comet", "HTTPStorages",
+  "Application Support/Noa Agent",
+]
+const NOA_CREDENTIALS = [".credentials.json", "chatgpt-auth.json", "provider-profiles.json", ".config.json", ".claude.json", "settings.json", "settings.local.json", "backups"]
+// Files that run code or instruct an agent later, outside this chat's limits. They stay readable.
+// The sandbox guards some of these by itself, but only in the working folder.
+const STARTUP_FILES = [
+  ".zshenv", ".zlogin", ".zlogout", ".bash_login", ".bash_logout", ".gitconfig", ".config/git", ".claude", ".codex", ".agents", "Library/LaunchAgents",
+]
+const NOA_INSTRUCTIONS = ["CLAUDE.md", ".mcp.json", "mcp.json", "skills", "plugins", "agents", "commands", "hooks", "rules", "session-env", "gui-projects.json", "gui-coordinators.json", "shell-snapshots"]
+
+// The sandbox matches real locations, so a linked file is covered under both names.
+function withRealPaths(paths: string[]): string[] {
+  return [...new Set(paths.flatMap((path) => {
+    try { return [path, realpathSync(path)] } catch { return [path] }
+  }))]
+}
+
 // CLI settings for a Personal chat. Every command and page fetch goes through Personal approvals, even ones the CLI would
 // run unasked. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
-export function personalCliSettings(): Record<string, unknown> {
+// Nobody watches a scheduled run, so its commands write only in the Personal folder.
+export function personalCliSettings({ scheduled = false } = {}): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
   const includeGitInstructions = false
   const home = homedir()
@@ -270,14 +317,24 @@ export function personalCliSettings(): Record<string, unknown> {
   const paths = process.platform === "darwin"
     ? [...CONNECTOR_STORES.map((store) => `/${join(home, "Library", store)}/**`), ...personalProtectedPaths]
     : personalProtectedPaths
+  const credentials = withRealPaths([
+    ...CREDENTIAL_STORES.map((store) => join(home, store)),
+    ...(process.platform === "darwin" ? MAC_CREDENTIAL_STORES.map((store) => join(home, "Library", store)) : []),
+    ...NOA_CREDENTIALS.map((name) => join(configHome(), name)),
+  ])
+  const startup = withRealPaths([...STARTUP_FILES.map((name) => join(home, name)), ...NOA_INSTRUCTIONS.map((name) => join(configHome(), name))])
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
     includeGitInstructions,
     disableAllHooks: true,
-    permissions: { ask: ["Bash", "WebFetch"], deny: [...paths.flatMap((path) => [`Read(${path})`, `Edit(${path})`]), ...loopback] },
+    permissions: { ask: ["Bash", "WebFetch"], deny: [
+      ...[...paths, ...credentials.map((path) => `/${path}`)].flatMap((path) => [`Read(${path})`, `Edit(${path})`]),
+      ...startup.map((path) => `Edit(/${path})`),
+      ...loopback,
+    ] },
     ...(process.platform === "darwin" && {
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { allowWrite: [home] } },
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home] } },
     }),
   }
 }
@@ -303,13 +360,13 @@ export interface PersonalActivity {
   sessionId?: string
   title: string
   detail?: string
-  outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent"
+  outcome: "auto" | "approved" | "denied" | "cancelled" | "expired" | "sent" | "blocked"
 }
 
 const ACTIVITY_KEEP = 500
 const ACTIVITY_TRIM_INTERVAL = 50
 let activityWritesSinceTrim = 0
-const DETAIL_KEYS = ["name", "title", "command", "file_path", "to", "subject", "url", "site", "username", "project", "thread", "destination", "list", "path", "action"]
+const DETAIL_KEYS = ["name", "title", "command", "file_path", "to", "subject", "url", "site", "host", "username", "project", "thread", "destination", "list", "path", "action"]
 
 function activityPath(): string {
   return join(personalDir(), "activity.jsonl")

@@ -426,8 +426,17 @@ function clampInt(value: unknown, fallback: number, min: number, max: number): n
 const CODE_WORDS = /验证码|校验码|动态码|动态密码|确认码|认证码|安全码|verification code|security code|confirmation code|login code|sign-in code|one-time (?:code|password|passcode)|passcode|\botp\b|\b2fa\b|your (?:\w+ )?code is/i
 const CODE = /(?<!\d|\d[.,])\d{4,8}(?!\d|[.,]\d)/
 const LINK_WORDS = /magic link|sign-in link|login link|登录链接|reset your password|重置密码|verify your email|验证邮箱/i
+// Wordings that name the code itself, so ordinary mail with a year or an amount in it stays readable.
+const CODE_PHRASES = [
+  /\b(?:use|enter)\s+\d{3}[ -]?\d{1,5}\s+to\s+(?:sign|log)\s?in\b/i,
+  /\b(?:[a-z]{1,3}-)?\d{3}[ -]?\d{1,5}\s+is\s+your\b[^.\n]{0,40}\b(?:code|pin|password|passcode)\b/i,
+  /(?:[Cc]ode|CODE|码)(?:\s+is)?\s*[:：为是]?\s*(?:\d{3}[ -]\d{3}|[A-Z0-9]{3}-[A-Z0-9]{3})(?![\w-])/,
+  /】\s*\d{4,8}\s*[，,（(][^。]{0,20}(?:登录|验证|注册)/,
+]
+// A sign-in mail is short and its link carries a long token. Statements and newsletters only invite the reader to log in.
+const LINK_PHRASE = /(?:\b(?:click|tap)\b[^.\n]{0,30}\bto\s+(?:sign|log)\s?in\b|点击[^。\n]{0,15}登录)[\s\S]{0,200}?https?:\/\/[^\s"'<>]*[/=](?=[\w.-]*\d)[\w.-]{16,}/i
 function mayHoldSecret(text: string): boolean {
-  return (CODE_WORDS.test(text) && CODE.test(text)) || (LINK_WORDS.test(text) && /https?:\/\//i.test(text))
+  return CODE_PHRASES.some((phrase) => phrase.test(text)) || (text.length <= 1500 && LINK_PHRASE.test(text)) || (CODE_WORDS.test(text) && CODE.test(text)) || (LINK_WORDS.test(text) && /https?:\/\//i.test(text))
 }
 function hiddenSecret(app: "Messages" | "Mail"): string {
   return `[Hidden: this may hold a one-time code or sign-in link. The user can read it in ${app}; do not ask them for it.]`
@@ -1930,23 +1939,23 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
   const sendTo = name === "mac_messages_send"
     ? (typeof args.chatId === "string" && args.chatId.trim() ? `chat:${args.chatId.trim()}` : `to:${String(args.to ?? "").trim().toLowerCase()}`)
     : undefined
-  const action = sendTo ? `${name}:${sendTo}` : name
+  // Replacing a whole note is saved apart from adding to one.
+  const overwrites = name === "obsidian_write" && args.mode === "overwrite"
+  const action = sendTo ? `${name}:${sendTo}` : overwrites ? `${name}:overwrite` : name
   const preapproved = toolAccess(cfg, name) === "allow" || cfg[connector].allowedActions.includes(action)
   let vaultPath = cfg.obsidian.vaultPath
-  // A preapproved write still goes through the gate, which refuses it in Plan mode or after the turn ended.
-  if (!preapproved || kind === "write") {
-    const target = name === "obsidian_write"
-      ? resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true)
-      : undefined
-    const allowRemember = !preapproved
-    const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), preapproved, askInBackground: kind === "write" })
-    const latest = readMacConnectors()
-    if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
-    vaultPath = latest.obsidian.vaultPath
-    if (target && resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true) !== target)
-      throw new Error("The Obsidian destination changed. Request approval again.")
-    if (remember && allowRemember) rememberMacApproval(connector, kind, action)
-  }
+  // Preapproved calls still go through the gate, which logs them and refuses them after the turn ended.
+  const target = name === "obsidian_write"
+    ? resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true)
+    : undefined
+  const allowRemember = !preapproved
+  const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), ...(overwrites && { rememberLabel: "Always allow replacing notes" }), log: true, preapproved, askInBackground: kind === "write" })
+  const latest = readMacConnectors()
+  if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
+  vaultPath = latest.obsidian.vaultPath
+  if (target && resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true) !== target)
+    throw new Error("The Obsidian destination changed. Request approval again.")
+  if (remember && allowRemember) rememberMacApproval(connector, kind, action)
   let result: unknown
   switch (name) {
     case "mac_calendar_list_events": result = await calendarListEvents(args); break

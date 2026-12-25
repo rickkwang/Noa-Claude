@@ -14,7 +14,9 @@ import {
   personalMcpConfigPath,
   personalMemoryDir,
   personalProvider,
+  personalChatSources,
   personalSessionModelFor,
+  savePersonalChatSources,
   recentPersonalUpdates,
   recordPersonalActivity,
   settlePersonalBriefingChoice,
@@ -23,8 +25,8 @@ import {
   type PersonalActivity,
 } from "./personal"
 import { formatRecentBriefings, RUN_CONTEXT_TAGS } from "./personalAgent"
-import { allowBrowserSite, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
-import { isPublicUrl, mayCarryPrivateData } from "./publicUrl"
+import { allowBrowserSite, allowNetworkHost, readNetworkHosts, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
+import { isCommandHost, isPublicUrl, isSearchPage, isWellKnownSite, mayCarryPrivateData, normalizeHost, siteOf, sitesNamedIn, takesUploads } from "./publicUrl"
 import {
   applyTurnDiff,
   captureTree,
@@ -113,7 +115,8 @@ interface AgentRun {
   journalFoldPending?: Promise<void>
   history?: import("./sessions").HistoryItem[]
   durableMessageIds?: Set<string>
-  queue: (QueuedMessage & { synthetic?: boolean })[]
+  // `modelWritten`: the user picked it, but the model wrote it, so its sites are not the user's.
+  queue: (QueuedMessage & { synthetic?: boolean; modelWritten?: boolean })[]
   startingMessageId?: string
   busy: boolean
   queuePaused?: boolean
@@ -137,6 +140,21 @@ interface AgentRun {
   // because its address was not composed by the model and so cannot carry private context out.
   webSourceUrls?: Set<string>
   webSourceToolIds?: Set<string>
+  // Sites the user named in this chat, which commands may connect to. Kept without `www.`.
+  userSites?: Set<string>
+  // The links and sites the user gave, saved with the chat once its id is known.
+  userSources?: Set<string>
+  // Addresses a page the agent was allowed to fetch redirected to. The site chose them, not the model.
+  redirectUrls?: Set<string>
+  webFetchIds?: Set<string>
+  // Sites in a scheduled task's own prompt, which ask the user instead of being refused.
+  scheduledPromptSites?: Set<string>
+  // This CLI's commands write only in the Personal folder, as a scheduled run's do.
+  scheduledSandbox?: boolean
+  // The user's answers about sites commands connect to in this turn.
+  hostAnswers?: { turn?: number; byHost: Map<string, Promise<void>> }
+  // What this turn already logged, so a page's many connections or reads make one Activity entry.
+  loggedThisTurn?: { turn?: number; keys: Set<string> }
   // The conversation holds private content (mail, files, command output), so an address the model writes may carry it out.
   privateContext?: boolean
   // Default-allowed web reads still being checked, so a cancelled one neither proceeds nor shows a card.
@@ -384,7 +402,8 @@ type HostApproval = {
 // `rememberLabel` names what "Always allow" covers when it is narrower than the action.
 // `webReadOrigin`: gates a Personal web read (WebFetch, feed, browser open) with same-origin batching,
 // per-chat web-read grant, and per-schedule site persistence. `webReadUrl` passes without asking when it came from the user or a search.
-export type ApproveOptions = { readOnly?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean; webReadOrigin?: string; webReadUrl?: string }
+// `log` records a read in the Activity list, without what was asked for.
+export type ApproveOptions = { readOnly?: boolean; log?: boolean; remember?: boolean; rememberLabel?: string; preapproved?: boolean; askInBackground?: boolean; webReadOrigin?: string; webReadUrl?: string }
 export type ApproveAction = (title: string, input: Record<string, unknown>, options?: ApproveOptions) => Promise<{ remember: boolean }>
 
 // These tools return real addresses in structured fields; only those fields count, because their text also
@@ -398,11 +417,8 @@ function normalizeWebUrl(raw: string): string | undefined {
   return url.href
 }
 
-function addWebSourceUrls(run: AgentRun, text: string) {
-  for (const match of text.matchAll(/https?:\/\/[^\s"'<>\\)\]]+/g)) {
-    const url = normalizeWebUrl(match[0])
-    if (url) (run.webSourceUrls ??= new Set()).add(url)
-  }
+function urlsIn(text: string): string[] {
+  return [...text.matchAll(/https?:\/\/[^\s"'<>\\)\]]+/g)].flatMap((match) => normalizeWebUrl(match[0]) ?? [])
 }
 
 const WEB_SOURCE_KEYS = new Set(["url", "hnUrl", "feedUrl"])
@@ -428,10 +444,29 @@ function contentText(content: unknown): string {
   return content.map((block) => block?.type === "text" && typeof block.text === "string" ? block.text : "").join("\n")
 }
 
-// Commands can already send anything anywhere, so asking about a web address would protect nothing. A scheduled run still asks for both.
-function commandsReachNetworkUnasked(run: AgentRun): boolean {
-  const access = readToolAccess()
-  return !run.scheduledRun && access.commands === "allow" && access.network === "allow"
+function addUserSources(run: AgentRun, text: string) {
+  const urls = urlsIn(text), sites = sitesNamedIn(text)
+  if (!urls.length && !sites.length) return
+  addSources(run, urls, sites)
+  for (const source of [...urls, ...sites]) (run.userSources ??= new Set()).add(source)
+  saveUserSources(run)
+}
+
+function saveUserSources(run: AgentRun) {
+  if (!run.sessionId || !run.userSources) return
+  try {
+    savePersonalChatSources(run.sessionId, [...new Set([...personalChatSources(run.sessionId), ...run.userSources])])
+  } catch (error) { console.error(`Could not save the sites named in a chat: ${String(error)}`) }
+}
+
+function addSources(run: AgentRun, urls: string[], sites: string[]) {
+  for (const url of urls) (run.webSourceUrls ??= new Set()).add(url)
+  for (const site of sites) (run.userSites ??= new Set()).add(site)
+}
+
+function restoreUserSources(run: AgentRun, sessionId: string) {
+  const isUrl = (item: string) => /^https?:/.test(item), saved = personalChatSources(sessionId)
+  addSources(run, saved.filter(isUrl), saved.filter((item) => !isUrl(item)))
 }
 
 // Tools whose results bring in nothing private. Reading a browser page is not one: the user may be signed in there. Any other tool, including ones added later, marks the conversation private.
@@ -456,6 +491,13 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
   if (!run.personal || (message.type !== "assistant" && message.type !== "user") || !Array.isArray(message.message.content)) return
   for (const block of message.message.content as any[]) {
     if (block.type === "tool_use" && WEB_SOURCE_TOOLS.has(block.name)) (run.webSourceToolIds ??= new Set()).add(block.id)
+    else if (block.type === "tool_use" && block.name === "WebFetch") (run.webFetchIds ??= new Set()).add(block.id)
+    else if (block.type === "tool_result" && run.webFetchIds?.delete(block.tool_use_id)) {
+      // Only a redirect answer has a 3xx code, and the tool, not the page, writes its text.
+      const output = (block.tool_use_result ?? (message as { tool_use_result?: unknown }).tool_use_result) as { code?: number; result?: string } | undefined
+      const target = output?.code && output.code >= 300 && output.code < 400 ? normalizeWebUrl(/^Redirect URL: (\S+)$/m.exec(output.result ?? "")?.[1] ?? "") : undefined
+      if (target) (run.redirectUrls ??= new Set()).add(target)
+    }
     else if (block.type === "tool_result" && run.webSourceToolIds?.delete(block.tool_use_id)) {
       // WebSearch's structured output, or the JSON a feed tool returns as text.
       addStructuredWebSources(run, block.tool_use_result ?? (message as { tool_use_result?: unknown }).tool_use_result)
@@ -464,19 +506,86 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
   }
 }
 
+const NOT_APPROVED = "The operation was not approved."
+const WEB_REFUSED = "This address was not opened: it is not a public page, or it is one you wrote yourself that could carry the user's private information. Find the page with WebSearch and open a link from the results. If only this address will do, tell the user in your reply; they can send you the address."
+
+function webPreapproved(run: AgentRun, options: ApproveOptions): boolean {
+  const origin = options.webReadOrigin!
+  return readBrowserSites().includes(origin) ||
+    Boolean(run.scheduledAllowedSites?.has(origin)) ||
+    // Allowing every page in a chat does not cover carrying out what the chat read later.
+    ((run.webReadAll === true || Boolean(run.scheduledRun && run.scheduledWebReadAll)) && !(run.privateContext && options.webReadUrl && mayCarryPrivateData(options.webReadUrl))) ||
+    Boolean(options.webReadUrl && run.webSourceUrls?.has(normalizeWebUrl(options.webReadUrl) ?? ""))
+}
+
+// Whether a page may be read without the user when web pages are set to Always allow.
+async function mayReadPage(run: AgentRun, options: ApproveOptions): Promise<boolean> {
+  if (webPreapproved(run, options)) return true
+  const url = options.webReadUrl!
+  if (isSearchPage(url)) return true
+  if (run.redirectUrls?.has(normalizeWebUrl(url) ?? "")) return isPublicUrl(url)
+  if (mayCarryPrivateData(url) || !await isPublicUrl(url)) return false
+  if (!run.privateContext) return true
+  // Anyone can get a site into search results, so a result vouches for its own address, not for the rest of the site.
+  const host = siteOf(URL.parse(url)?.hostname ?? "")
+  return isWellKnownSite(host) || Boolean(run.userSites?.has(host))
+}
+
+function recordActivity(run: AgentRun, title: string, outcome: PersonalActivity["outcome"], input?: Record<string, unknown>, oncePerTurn = false) {
+  if (!run.personal) return
+  if (oncePerTurn) {
+    if (!run.loggedThisTurn || run.loggedThisTurn.turn !== run.turn?.index) run.loggedThisTurn = { turn: run.turn?.index, keys: new Set() }
+    const key = JSON.stringify([title, outcome, input])
+    if (run.loggedThisTurn.keys.has(key)) return
+    run.loggedThisTurn.keys.add(key)
+  }
+  recordPersonalActivity({ sessionId: run.sessionId, title, input, outcome })
+}
+
+// A command's connection. Allowed means common download sites and sites the user named or saved; others are refused
+// without a card, since a command can send anything it read. A site the task's own prompt names, or a common one that
+// takes uploads, asks once.
+async function approveConnection(run: AgentRun, rawHost: string, requestId: string): Promise<void> {
+  const host = normalizeHost(rawHost), access = readToolAccess().network, title = "Let a command connect to the internet?"
+  if (access === "deny") throw new Error("The user turned this off in Profile → Connectors → Agent actions.")
+  if (run.exited || run.turn?.interrupted) throw new Error("This turn has ended.")
+  const saved = readNetworkHosts().some((item) => siteOf(item) === siteOf(host))
+  if (saved || (access === "allow" && (isCommandHost(host) || run.userSites?.has(siteOf(host))))) return recordActivity(run, title, "auto", { host }, true)
+  if (access === "allow" && !takesUploads(host) && !(run.scheduledRun && run.scheduledPromptSites?.has(siteOf(host)))) {
+    recordActivity(run, title, "blocked", { host }, true)
+    throw new Error("This site is not one commands may connect to.")
+  }
+  // One command can open many connections to a host, so an answer holds for the rest of the turn.
+  if (!run.hostAnswers || run.hostAnswers.turn !== run.turn?.index) run.hostAnswers = { turn: run.turn?.index, byHost: new Map() }
+  const { byHost } = run.hostAnswers
+  let answer = byHost.get(host)
+  if (!answer) {
+    answer = approveHostAction(run, title, { host }, requestId, { remember: true, rememberLabel: `Always allow ${host}` })
+      .then(({ remember }) => { if (remember) allowNetworkHost(host) })
+    byHost.set(host, answer)
+    // A request withdrawn or left unanswered is not an answer.
+    answer.catch((error) => { if ((error as Error).message !== NOT_APPROVED) byHost.delete(host) })
+  }
+  await answer
+}
+
 async function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
   if (options.webReadOrigin) {
     const access = readWebAccess()
     if (access === "deny") throw new Error("The user turned web pages off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user.")
-    if (access === "allow" && options.webReadUrl && !mayCarryPrivateData(options.webReadUrl)) {
+    if (access === "allow" && options.webReadUrl) {
       const check = { mcpRequestId, cancelled: false }
       const checks = run.webChecks ??= new Set()
       checks.add(check)
       try {
         await run.historyReady
-        const readable = (!run.privateContext || commandsReachNetworkUnasked(run)) && await isPublicUrl(options.webReadUrl)
+        const readable = await mayReadPage(run, options)
         if (check.cancelled || run.exited || run.turn?.interrupted) throw new Error("This turn has ended.")
         if (readable) return { remember: false }
+        // The task's own prompt names this site, so the user can allow it once for the task.
+        if (run.scheduledRun && run.scheduledPromptSites?.has(siteOf(URL.parse(options.webReadUrl)?.hostname ?? ""))) return askHostAction(run, title, input, mcpRequestId, options)
+        recordActivity(run, title, "blocked", { site: options.webReadOrigin }, true)
+        throw new Error(WEB_REFUSED)
       } finally { checks.delete(check) }
     }
   }
@@ -488,16 +597,11 @@ function askHostAction(run: AgentRun, title: string, input: Record<string, unkno
   if (run.mode === "plan" && !options.readOnly) return Promise.reject(new Error("This action is unavailable in Plan mode."))
   const webOrigin = options.webReadOrigin
   if (webOrigin) {
-    const webPreapproved =
-      readBrowserSites().includes(webOrigin) ||
-      Boolean(run.scheduledAllowedSites?.has(webOrigin)) ||
-      run.webReadAll === true ||
-      Boolean(options.webReadUrl && run.webSourceUrls?.has(normalizeWebUrl(options.webReadUrl) ?? "")) ||
-      Boolean(run.scheduledRun && run.scheduledWebReadAll)
-    if (webPreapproved) return Promise.resolve({ remember: false })
+    if (webPreapproved(run, options)) return Promise.resolve({ remember: false })
   }
   const record = (outcome: PersonalActivity["outcome"]) => {
-    if (run.personal && !options.readOnly) recordPersonalActivity({ sessionId: run.sessionId, title, input, outcome })
+    if (!options.readOnly) recordActivity(run, title, outcome, input)
+    else if (options.log) recordActivity(run, title, outcome, undefined, outcome === "auto")
   }
   if (options.preapproved && !(options.askInBackground && run.scheduledRun)) {
     record("auto")
@@ -557,7 +661,7 @@ function askHostAction(run: AgentRun, title: string, input: Record<string, unkno
           }
           resolve({ remember })
         }
-        else reject(new Error(ended === "cancelled" ? "The turn stopped before the user answered." : ended === "expired" ? "The user did not answer within 15 minutes." : "The operation was not approved."))
+        else reject(new Error(ended === "cancelled" ? "The turn stopped before the user answered." : ended === "expired" ? "The user did not answer within 15 minutes." : NOT_APPROVED))
       },
     })
     setRunWaiting(run, id, { kind: "permission", text: title })
@@ -687,7 +791,8 @@ async function startNextSerialized(run: AgentRun) {
     !run.turn &&
     !run.activeTasks.size &&
     !run.sessionAction &&
-    runtimeSignatureChanged(run, run.sessionId)
+    // A finished scheduled run the user continues becomes an ordinary chat, whose commands may write outside Personal.
+    (run.scheduledSandbox || runtimeSignatureChanged(run, run.sessionId))
   ) {
     await refreshStaleRun(run)
     return
@@ -715,7 +820,7 @@ async function startNextSerialized(run: AgentRun) {
   run.lastTranscriptUuid = undefined
   run.turn = { index, transcriptOffset, startedAt: Date.now(), before, changes: createChangeCollector() }
   // A scheduled prompt may have been written by the model, so only messages the user sent count as sources.
-  if (run.personal && !next.synthetic && !run.scheduledRun) addWebSourceUrls(run, contentText(next.content))
+  if (run.personal && !next.synthetic && !next.modelWritten && !run.scheduledRun) addUserSources(run, contentText(next.content))
   let cliContent = next.content
   if (run.personal && !run.scheduledRun && !next.synthetic && index === 1 && !(run.history && run.history.length > 0)) {
     const recent = recentPersonalUpdates()
@@ -1006,6 +1111,7 @@ interface SpawnOptions {
   untrustedTrigger?: boolean
   title?: string
   scheduledAllowedSites?: string[]
+  scheduledPrompt?: string
   onAllowScheduledSite?: (origin: string) => void
 }
 export interface SessionToolServer {
@@ -1102,7 +1208,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   // Untrusted-input scheduled runs (e.g., incoming mail) and read-only automatic check-ins use `default`
   // so workspace edits (SOUL.md / USER.md / memory/*) still require approval instead of auto-accepting.
   const startMode = personalWorkspace
-    ? (opts.untrustedTrigger || opts.automaticCheckIn ? "default" : "acceptEdits")
+    ? (opts.untrustedTrigger || opts.automaticCheckIn || previous?.mode === "default" ? "default" : "acceptEdits")
     : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
@@ -1112,7 +1218,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const effort = sideChatOf && !personalWorkspace ? (previous ?? parent)?.effort : undefined
   if (effort) args.push("--effort", effort)
   const outputStyle = parent ? parent.outputStyle : opts.outputStyle
-  const settings = { ...(!personalWorkspace && outputStyle && { outputStyle }), ...(personalWorkspace && personalCliSettings()) }
+  const settings = { ...(!personalWorkspace && outputStyle && { outputStyle }), ...(personalWorkspace && personalCliSettings({ scheduled: !!opts.scheduledRun })) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never in the CLI's session-local timers.
@@ -1184,6 +1290,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     turnCounter: 0,
     waiting: new Map(),
     scheduledRun: opts.scheduledRun,
+    scheduledSandbox: !!personalWorkspace && !!opts.scheduledRun,
+    ...(opts.scheduledPrompt && !opts.untrustedTrigger && !opts.automaticCheckIn && { scheduledPromptSites: new Set(sitesNamedIn(opts.scheduledPrompt, Infinity)) }),
     automaticCheckIn: opts.automaticCheckIn,
     untrustedTrigger: opts.untrustedTrigger,
     ...(opts.title && { title: opts.title }),
@@ -1192,13 +1300,14 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     requireInitialization: !!personalWorkspace,
     ...(personalWorkspace && { personal: true, personalProviderId: boundProvider }),
     // A side chat also holds its parent's conversation, which its own history does not show.
-    ...((opts.untrustedTrigger || opts.automaticCheckIn || (personalWorkspace && sideChatOf)) && { privateContext: true }),
+    ...((opts.untrustedTrigger || opts.automaticCheckIn || (personalWorkspace && (sideChatOf || previous?.privateContext))) && { privateContext: true }),
     activeTasks: new Set(),
     initializeWaiters: new Map(),
     historyReady: Promise.resolve(),
     exited: false,
     titlePending: sideChatOf ? !sideChatUsed(opts.cwd, opts.resume!) : !opts.resume && !coordinator,
   }
+  if (personalWorkspace) for (const id of [opts.resume, sideChatOf]) if (id) restoreUserSources(run, id)
   // Proactively initialize every spawned CLI so its startup handshake overlaps with
   // transcript history loading and WebSocket attachment; clients share the cached answer.
   const initPrompts = [
@@ -1226,6 +1335,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       .then(async (items) => {
         if (!items) throw new Error("Task history not found")
         current.history = items
+        // Search results and redirects in the history are still sources.
+        if (personalWorkspace) for (const item of items) if (item.kind === "agent") trackWebSources(current, item.message)
         // The history omits what Noa added to a prompt, so look for those blocks in the transcript.
         if (personalWorkspace && (items.some((item) => item.kind === "agent" && readsPrivateContent(item.message))
           || (await Promise.all(RUN_CONTEXT_TAGS.map((tag) => fileContainsText(transcriptPath(current.cwd, resumeId), tag)))).includes(true))) current.privateContext = true
@@ -1436,21 +1547,30 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
           (error) => answer({ behavior: "deny", message: (error as Error).message }),
         )
       }
+      if (tool_name === "SandboxNetworkAccess") {
+        return void approveConnection(current, String(input.host ?? ""), message.request_id).then(
+          () => answer({ behavior: "allow", updatedInput: input }),
+          (error) => answer({ behavior: "deny", message: (error as Error).message }),
+        )
+      }
       const { action, title } = personalToolAction(tool_name)
       const access = readToolAccess()[action]
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       // Files the CLI guards (shell profiles, settings, Personal connector access) ask every time, whatever was saved.
-      // A scheduled run still asks before allowed commands, except ones the CLI would run unasked, such as read-only ones.
+      // A scheduled run still asks before allowed file changes. Its allowed commands run, since the sandbox keeps their
+      // writes in the Personal folder; without a sandbox, or when the run reads outside mail, they ask unless read-only.
       // Web search only sends a query to the search provider, so it runs unless the user turned it off.
       const isSearch = tool_name === "WebSearch"
       const preapproved = (access === "allow" || isSearch) && !safety_check
-      return void approveHostAction(current, title, input, message.request_id, { readOnly: isSearch, remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" && !isSearch && !tool_allows }).then(
+      const contained = action === "commands" && process.platform === "darwin" && !current.untrustedTrigger && !current.automaticCheckIn
+      return void approveHostAction(current, title, input, message.request_id, { readOnly: isSearch, remember: !preapproved && !safety_check, preapproved, askInBackground: action !== "reading" && !isSearch && !contained && !tool_allows }).then(
         ({ remember }) => { if (remember) setToolAccess(action, "allow"); answer({ behavior: "allow", updatedInput: input }) },
         (error) => answer({ behavior: "deny", message: (error as Error).message }),
       )
     }
     if (message.type === "system" && message.subtype === "init") {
       current.sessionId = message.session_id
+      if (current.personal) saveUserSources(current)
       if (current.personal && current.pendingPersonalModel && current.sessionId) {
         setPersonalSessionModel(current.sessionId, current.pendingPersonalModel.model, current.pendingPersonalModel.providerId)
         current.pendingPersonalModel = undefined
@@ -1837,9 +1957,9 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
     write(run, message)
   }
 }
-function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false, id: string = crypto.randomUUID()): QueuedMessage {
+function enqueue(run: AgentRun, content: QueuedMessage["content"], steer = false, synthetic = false, id: string = crypto.randomUUID(), modelWritten = false): QueuedMessage {
   if (!run.busy) run.queuePaused = false
-  const queued = { id, content, at: Date.now(), ...(synthetic && { synthetic: true }) }
+  const queued = { id, content, at: Date.now(), ...(synthetic && { synthetic: true }), ...(modelWritten && { modelWritten: true }) }
   run.queue.push(queued)
   if (steer && run.busy && run.turn && !run.turn.finalizing) return queued
   if (run.busy || run.waiting.size) emit(run, queueEnvelope(run))
@@ -1855,13 +1975,13 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return undefined
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string; focusView?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string; modelWritten?: boolean; scheduledPrompt?: string; focusView?: boolean }, content: string, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
     const mode = target.mode && SPAWN_PERMISSION_MODES.has(target.mode) ? target.mode : undefined
     const model = target.model?.trim() || undefined
-    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, title: target.title, headless: true, scheduledRun: target.scheduledRun, automaticCheckIn: target.automaticCheckIn, untrustedTrigger: target.untrustedTrigger, scheduledAllowedSites: target.scheduledAllowedSites, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
+    run = spawnRun({ cwd: target.cwd, runtimeId: crypto.randomUUID(), mode, model, title: target.title, headless: true, scheduledRun: target.scheduledRun, automaticCheckIn: target.automaticCheckIn, untrustedTrigger: target.untrustedTrigger, scheduledAllowedSites: target.scheduledAllowedSites, scheduledPrompt: target.scheduledPrompt, onAllowScheduledSite: target.onAllowScheduledSite, ...(target.isNew ? { sessionId: target.sessionId } : { resume: target.sessionId }) }, root)
   }
   await run.historyReady
   if (run.exited) throw new Error("The task's agent exited before it took the message.")
@@ -1872,7 +1992,7 @@ export async function sendToSession(target: { cwd: string; sessionId: string; is
     if (accepted.has(target.messageId)) return
     accepted.add(target.messageId)
   }
-  enqueue(run, content, false, target.synthetic, target.messageId)
+  enqueue(run, content, false, target.synthetic, target.messageId, target.modelWritten)
 }
 export function sessionMode(sessionId: string): string | undefined {
   return liveRun(sessionId)?.mode ?? runModes.get(sessionId)
@@ -1904,7 +2024,7 @@ function steerQueued(run: AgentRun, id: string) {
   const index = run.queue.findIndex((item) => item.id === id)
   const item = index === -1 ? undefined : run.queue[index]
   if (!item || !run.busy || !run.turn || run.turn.finalizing) return
-  if (run.personal && !item.synthetic && !run.scheduledRun) addWebSourceUrls(run, contentText(item.content))
+  if (run.personal && !item.synthetic && !item.modelWritten && !run.scheduledRun) addUserSources(run, contentText(item.content))
   if (!write(run, { type: "user", message: { role: "user", content: item.content }, parent_tool_use_id: null, uuid: item.id, ...(item.synthetic && { isSynthetic: true }) })) {
     emit(run, queueEnvelope(run))
     return

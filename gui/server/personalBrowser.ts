@@ -2,7 +2,8 @@
 import { callHostBridge, isHostBridgeConnected } from "./hostBridge"
 import { isPersonalCwd } from "./personal"
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
-import { allowInteractSite, readInteractSites } from "./personalConnectors"
+import { isWellKnownSite } from "./publicUrl"
+import { allowInteractSite, readInteractSites, readWebAccess } from "./personalConnectors"
 
 const SERVER = "personal_browser"
 
@@ -90,8 +91,8 @@ const TOOLS = [
 ]
 
 // A link can also act at once, such as a one-click unsubscribe, so these words in its label or address ask every time.
-const ACTION_WORDS = "unsubscribe|log[ -]?out|log[ -]?off|sign[ -]?out|sign[ -]?off|opt[ -]?out|pay|buy|purchase|check[ -]?out|subscribe|donate|transfer|send|publish|share|reply|submit|confirm|delete|remove|cancel|authorize|allow|accept|agree"
-const ACTION_WORDS_ZH = "支付|付款|购买|下单|订阅|转账|发送|发布|发表|分享|回复|提交|确认|确定|删除|移除|取消|授权|允许|同意|退订|注销|退出"
+const ACTION_WORDS = "unsubscribe|log[ -]?out|log[ -]?off|sign[ -]?out|sign[ -]?off|opt[ -]?out|pay|buy|purchase|check[ -]?out|subscribe|donate|transfer|send|publish|share|reply|submit|confirm|delete|remove|cancel|authorize|allow|accept|agree|approve|reject|decline|renew|enable|disable|activate|deactivate|reset|revoke|upvote|downvote|follow|unfollow"
+const ACTION_WORDS_ZH = "支付|付款|购买|下单|订阅|转账|发送|发布|发表|分享|回复|提交|确认|确定|删除|移除|取消|批准|拒绝|续订|续费|启用|停用|重置|关注|授权|允许|同意|退订|注销|退出"
 const CONSEQUENTIAL_LABEL = new RegExp(`\\b(${ACTION_WORDS}|order|post)\\b|${ACTION_WORDS_ZH}`, "i")
 // Addresses use "post" and "order" as plain nouns, as in /post/12.
 const CONSEQUENTIAL_ADDRESS = new RegExp(`\\b(${ACTION_WORDS})\\b|${ACTION_WORDS_ZH}`, "i")
@@ -146,11 +147,15 @@ async function callBrowserTool(cwd: string, name: string, args: Record<string, u
       try {
         const page = URL.parse(prepared.url)
         const site = page?.protocol === "https:" || page?.protocol === "http:" ? page : undefined
-        const rememberable = site && (args.action === "type" || isPlainLink(site, prepared.target)) ? site : undefined
+        const plainLink = args.action === "click" && !!site && isPlainLink(site, prepared.target)
+        const rememberable = site && (args.action === "type" || plainLink) ? site : undefined
+        // On large public sites a page's own link only opens another page, so the web pages setting covers it. Elsewhere
+        // the user may be signed in to something a link can act on.
+        const readsPage = plainLink && isWellKnownSite(site.hostname) && readWebAccess() === "allow"
         const { remember } = await approve(args.action === "click" ? "Click an element in the browser?" : "Enter text in the browser?", {
           page: prepared.url, target: prepared.target, ...(args.action === "type" && { content: args.text }),
         }, rememberable ? {
-          preapproved: readInteractSites().includes(rememberable.origin),
+          preapproved: readsPage || readInteractSites().includes(rememberable.origin),
           askInBackground: true,
           remember: true,
           rememberLabel: `Always allow links and typing on ${rememberable.host}`,

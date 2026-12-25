@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { isPersonalSession } from '../../bootstrap/state.js'
 import { splitCommand_DEPRECATED } from '../../utils/bash/commands.js'
 import type { PermissionResult } from '../../types/permissions.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
@@ -20,6 +21,9 @@ type SandboxInput = {
 // It is not a security bug to be able to bypass excludedCommands — the sandbox permission
 // system (which prompts users) is the actual security control.
 function containsExcludedCommand(command: string): boolean {
+  // The exclusions were made for coding; a Personal session's commands always stay in its sandbox.
+  if (isPersonalSession()) return false
+
   // Check dynamic config for disabled commands and substrings (only for ants)
 
   // Check user-configured excluded commands from settings

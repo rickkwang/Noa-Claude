@@ -508,6 +508,7 @@ async function fire(id: string, manual: boolean, mail?: MailSummary[], snapshot?
       ...(!manual && task.id === PROACTIVE_TASK_ID && { automaticCheckIn: true }),
       ...(!manual && mail?.length && { untrustedTrigger: true }),
       scheduledAllowedSites: task.allowedSites,
+      scheduledPrompt: task.prompt,
       onAllowScheduledSite: (origin) => allowScheduledTaskSite(id, origin),
       synthetic: isPersonalCwd(task.cwd),
     }, runPrompt(task, manual, mail), cliRoot)
