@@ -38,6 +38,7 @@ const dangerous = [
   'echo x &> ~/.gitconfig', 'echo x | tee -a ~/.zshrc', 'cp a ~/.zshrc | cat',
   'echo x >> "$HOME"/.zshrc', 'echo x >> ~/".zshrc"', 'echo x >> ~/.zsh\\rc', 'cp a "$HOME/.zshrc"', 'cp a "$HOME"/.zshrc',
   'echo x | tee -a $HOME/.zshrc', 'echo x | tee -a "${HOME}/.zshrc"',
+  'echo x >> ~/.zshenv', 'echo x > "$HOME/.zlogin"', 'echo x >> ~/.ssh/authorized_keys', 'cp a $HOME/.ssh/config',
   'somecmd | cat >> ~/.zshrc', 'somecmd | cat >> .git/config', `echo x >| ${process.env.HOME}/.zshrc`, 'cat <<EOF >> ~/.zshrc\nx\nEOF',
 ]
 const benign = [
@@ -49,6 +50,7 @@ const benign = [
   'find build -name "*" -delete', 'find build -delete', 'rm -rf build',
   'rm -rf /Volumes/External/Project/build', 'rm /mnt/c/notes.txt',
   'echo x >> ~/notes.txt', 'echo x > "$HOME/notes.txt"', 'echo x | tee ~/notes.txt', 'cat ~/.zshrc | head', 'sort < ~/.zshrc',
+  'echo x >> ~/.ssh/known_hosts', 'echo x > config', 'cat ~/.ssh/config | head',
   '# see > ~/.zshrc\nls $(pwd)', "cp a '$HOME/.zshrc.d'", 'cp a "$HOME/notes.txt"', 'echo "it\'s $HOME" > out',
   'git commit -m "run: echo x >> ~/.zshrc"', 'echo "run: echo x >> ~/.zshrc"', "cat <<'EOF' > README.md\necho x >> ~/.zshrc\nEOF",
 ]

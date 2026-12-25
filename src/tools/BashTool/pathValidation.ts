@@ -369,6 +369,24 @@ export function checkDangerousRemovalInCommands(
   return null
 }
 
+/** Absolute paths, possibly with globs, that the `rm`s in a command would delete. */
+export function getRemovalTargets(command: string, cwd: string): string[] {
+  let dir = cwd
+  const targets: string[] = []
+  for (const part of splitCommand_DEPRECATED(command)) {
+    const [baseCmd, ...args] = parseCommandArguments(stripSafeWrappers(part))
+    if (baseCmd === 'cd') {
+      const target = args.find(arg => !/^-./.test(arg)) ?? '~'
+      if (target !== '-') dir = resolve(dir, expandTilde(target))
+    } else if (baseCmd === 'rm') {
+      targets.push(
+        ...PATH_EXTRACTORS.rm(args).map(arg => resolve(dir, expandTilde(arg))),
+      )
+    }
+  }
+  return targets
+}
+
 const CMDSUB = '__CMDSUB__'
 /** A variable the command itself assigns from something not known statically. */
 const UNKNOWN_VALUE = '__UNKNOWN__'

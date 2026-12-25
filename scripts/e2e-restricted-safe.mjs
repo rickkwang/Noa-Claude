@@ -192,6 +192,29 @@ const cases = {
     toolUses: () => [{ id: 'interpreter_rule', name: 'Bash', input: { command: rule === '/usr/bin/*' ? '/usr/bin/perl -e 1' : `${rule.slice(0, -2)} -e 1`, description: 'Interpreter rule fixture' } }],
     expect: 'classified-and-billed',
   }])),
+  // `rm` skips the classifier unless it would delete work that git cannot restore.
+  ...Object.fromEntries([
+    ['committed', 'rm -rf clean', false], ['ignored', 'rm -rf ignored', false], ['no-repo', 'rm -rf dirty', false, false],
+    ['modified', 'rm -rf dirty', true], ['untracked', 'rm -rf untracked', true], ['staged', 'rm staged.txt', true],
+    ['glob', 'rm dirt*/*.txt', true], ['after-cd', 'cd dirty && rm a.txt', true], ['mixed', 'rm -rf clean dirty', true],
+  ].map(([label, command, classified, repo = true]) => [`auto-rm-${label}`, {
+    model: 'claude-sonnet-4-6',
+    flags: ['--permission-mode', 'auto'],
+    requests: classified ? 3 : 2,
+    toolUses: ({ workspace }) => {
+      for (const folder of ['clean', 'dirty', 'ignored', 'untracked']) mkdirSync(join(workspace, folder));
+      for (const folder of ['clean', 'dirty']) writeFileSync(join(workspace, folder, 'a.txt'), 'committed');
+      writeFileSync(join(workspace, '.gitignore'), 'ignored\n');
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: workspace, stdio: 'ignore' });
+      if (repo) { git('init', '-q'); git('add', '.'); git('commit', '-qm', 'fixture'); }
+      writeFileSync(join(workspace, 'dirty', 'a.txt'), 'modified');
+      for (const folder of ['ignored', 'untracked']) writeFileSync(join(workspace, folder, 'b.txt'), 'new');
+      writeFileSync(join(workspace, 'staged.txt'), 'new');
+      if (repo) git('add', 'staged.txt');
+      return [{ id: 'auto_rm', name: 'Bash', input: { command, description: 'Removal fixture' } }];
+    },
+    expect: classified ? 'classified-and-billed' : 'completed',
+  }])),
   'bypass-pipe-expands-tilde': {
     flags: ['--dangerously-skip-permissions'],
     requests: 2,

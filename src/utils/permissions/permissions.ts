@@ -721,7 +721,18 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
               }
             },
           })
-          if (acceptEditsResult.behavior === 'allow') {
+          // Deleting work that was never committed cannot be undone, so the
+          // classifier decides whether the user asked for it.
+          const losesWork =
+            acceptEditsResult.behavior === 'allow' &&
+            tool.name === BASH_TOOL_NAME &&
+            (await (
+              await import('./autoModeGitStatus.js')
+            ).removesUncommittedWork(
+              (parsedInput as { command: string }).command,
+              context.abortController.signal,
+            ))
+          if (acceptEditsResult.behavior === 'allow' && !losesWork) {
             const newDenialState = recordSuccess(denialState)
             persistDenialState(context, newDenialState)
             logForDebugging(

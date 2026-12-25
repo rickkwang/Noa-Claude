@@ -79,11 +79,16 @@ export const DANGEROUS_FILES = [
   '.bash_profile',
   '.zshrc',
   '.zprofile',
+  '.zshenv',
+  '.zlogin',
   '.profile',
   '.ripgreprc',
   '.mcp.json',
   '.noa/mcp.json',
 ] as const
+
+/** Files in `.ssh` that grant logins or can run commands. Keys and known_hosts are left out. */
+const DANGEROUS_SSH_FILES = ['authorized_keys', 'config']
 
 /**
  * Dangerous directories that should be protected from auto-editing.
@@ -505,6 +510,12 @@ function isDangerousFilePathToAutoEdit(path: string): boolean {
   // Check for dangerous configuration files (case-insensitive)
   if (fileName) {
     const normalizedFileName = normalizeCaseForComparison(fileName)
+    if (
+      normalizeCaseForComparison(pathSegments.at(-2) ?? '') === '.ssh' &&
+      DANGEROUS_SSH_FILES.includes(normalizedFileName)
+    ) {
+      return true
+    }
     if (
       (DANGEROUS_FILES as readonly string[]).some(
         dangerousFile =>

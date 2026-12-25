@@ -1,7 +1,10 @@
+import { lstat } from 'fs/promises'
+import { basename, dirname, relative } from 'path'
 import { execFileNoThrowWithCwd } from '../execFileNoThrow.js'
 import { findGitRoot, gitExe } from '../git.js'
 import { getCwd } from '../cwd.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
+import { getRemovalTargets } from '../../tools/BashTool/pathValidation.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
 
@@ -155,4 +158,44 @@ export async function computeGitStatusMeta(
   } catch {
     return null
   }
+}
+
+/**
+ * Whether a command's `rm` would delete work git cannot bring back: modified,
+ * staged or untracked files. Ignored files do not count, and neither does
+ * anything outside a repository, where git has no answer.
+ */
+export async function removesUncommittedWork(
+  command: string,
+  abortSignal?: AbortSignal,
+): Promise<boolean> {
+  if (!/\brm\b/.test(command)) return false
+  const results = await Promise.all(
+    getRemovalTargets(command, getCwd()).map(async target => {
+      // Run git from the target itself, so nested repositories and other
+      // working directories answer for their own files.
+      const stats = await lstat(target).catch(() => null)
+      let cwd = target
+      let pathspec = '.'
+      if (stats && !stats.isDirectory()) {
+        cwd = dirname(target)
+        pathspec = `:(literal)${basename(target)}`
+      } else if (!stats) {
+        const glob = target.search(/[*?[]/)
+        if (glob === -1) return false
+        cwd = dirname(target.slice(0, glob) + 'x')
+        pathspec = relative(cwd, target)
+        if (!(await lstat(cwd).catch(() => null))) return false
+      }
+      if (findGitRoot(cwd) === null) return false
+      const { code, stdout } = await execFileNoThrowWithCwd(
+        gitExe(),
+        ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal', '--', pathspec],
+        { cwd, abortSignal, timeout: GIT_STATUS_TIMEOUT_MS, preserveOutputOnError: false },
+      )
+      // No answer from git is not proof that the files are safe to lose.
+      return code !== 0 || stdout.trim() !== ''
+    }),
+  )
+  return results.includes(true)
 }
