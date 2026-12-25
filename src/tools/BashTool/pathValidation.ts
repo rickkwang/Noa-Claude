@@ -8,12 +8,14 @@ import {
   extractOutputRedirections,
   splitCommand_DEPRECATED,
 } from '../../utils/bash/commands.js'
+import { extractHeredocs } from '../../utils/bash/heredoc.js'
 import { tryParseShellCommand } from '../../utils/bash/shellQuote.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getDirectoryForPath } from '../../utils/path.js'
 import { getPathsForPermissionCheck } from '../../utils/fsOperations.js'
 import {
   allWorkingDirectories,
+  checkPathSafetyForAutoEdit,
   getResolvedWorkingDirPaths,
 } from '../../utils/permissions/filesystem.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
@@ -2249,6 +2251,55 @@ function validateOutputRedirections(
     behavior: 'passthrough',
     message: 'No unsafe redirections found',
   }
+}
+
+/** Writes out `$HOME` wherever the shell would expand it. */
+export function expandHomeVariable(command: string): string {
+  const home = homedir()
+  const expand = (text: string) =>
+    text.replace(/\\.|\$HOME(?![A-Za-z0-9_])|\$\{HOME\}/gs, match =>
+      match.startsWith('$') ? home : match,
+    )
+  return command.replace(
+    /'[^']*'|"(?:\\.|[^"\\])*"|(?:\\.|[^'"\\])+/gs,
+    match => (match.startsWith("'") ? match : expand(match)),
+  )
+}
+
+/**
+ * Finds a redirect into a protected file, including the forms that make the
+ * permission pipeline give up early with a generic ask (`~`, `>|`, `&>`).
+ * bypassPermissions approves a generic ask, but not a safety check.
+ */
+export function checkProtectedRedirects(
+  command: string,
+  cwd: string,
+): PermissionResult | null {
+  // Consumes comments and quoted arguments whole, so that a `>` inside them is
+  // not taken for a redirect. Group 1 is the target word of a real one.
+  const tokens =
+    /(?:^|(?<=[\s;&|(]))#[^\n]*|\\.|>[>|]?[ \t]*((?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s"'`;|&<>()\\])+)|'[^']*'|"(?:\\.|[^"\\])*"/gs
+  const { processedCommand } = extractHeredocs(command)
+  for (const [, word] of processedCommand.matchAll(tokens)) {
+    if (word === undefined) continue
+    const path = expandTilde(word).replace(
+      /'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/gs,
+      (_match, single, double, escaped) => single ?? double ?? escaped,
+    )
+    const safety = checkPathSafetyForAutoEdit(resolve(cwd, path))
+    if (!safety.safe) {
+      return {
+        behavior: 'ask',
+        message: safety.message,
+        decisionReason: {
+          type: 'safetyCheck',
+          reason: safety.message,
+          classifierApprovable: safety.classifierApprovable,
+        },
+      }
+    }
+  }
+  return null
 }
 
 /**

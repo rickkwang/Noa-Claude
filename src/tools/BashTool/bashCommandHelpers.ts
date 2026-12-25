@@ -21,6 +21,25 @@ export type CommandIdentityCheckers = {
   isNormalizedGitCommand: (command: string) => boolean
 }
 
+/**
+ * The strictest safety-check ask among several results: one the auto-mode
+ * classifier may not approve outranks one it may.
+ */
+export function findSafetyAsk(
+  results: PermissionResult[],
+): PermissionResult | undefined {
+  const safetyAsks = results.filter(
+    result =>
+      result.behavior === 'ask' &&
+      result.decisionReason?.type === 'safetyCheck' &&
+      !result.bashAllowRuleOverridable,
+  )
+  return (
+    safetyAsks.find(result => !result.decisionReason.classifierApprovable) ??
+    safetyAsks[0]
+  )
+}
+
 async function segmentedCommandPermissionResult(
   input: z.infer<typeof BashTool.inputSchema>,
   segments: string[],
@@ -130,6 +149,11 @@ async function segmentedCommandPermissionResult(
       },
     }
   }
+
+  // SECURITY: A safety-check ask must reach the caller as itself. Folded into
+  // 'subcommandResults', bypassPermissions would approve it.
+  const safetyAsk = findSafetyAsk([...segmentResults.values()])
+  if (safetyAsk !== undefined) return safetyAsk
 
   // Collect suggestions from segments that need approval
   const suggestions: PermissionUpdate[] = []

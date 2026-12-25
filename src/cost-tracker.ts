@@ -224,7 +224,7 @@ function formatModelUsage(): string {
 export function formatTotalCost(): string {
   const classifierCost = getAutoModeClassifierStats().costUSD
   const costDisplay =
-    formatCost(getTotalCostUSD() + classifierCost) +
+    formatCost(getTotalCostUSD()) +
     (hasUnknownModelCost()
       ? ' (costs may be inaccurate due to usage of unknown models)'
       : '')
@@ -235,7 +235,7 @@ export function formatTotalCost(): string {
   return chalk.dim(
     `Total cost:            ${costDisplay}\n` +
       (classifierCost > 0
-        ? `  main conversation:   ${formatCost(getTotalCostUSD())}\n  auto classifier:     ${formatCost(classifierCost)}\n`
+        ? `  main conversation:   ${formatCost(getTotalCostUSD() - classifierCost)}\n  auto classifier:     ${formatCost(classifierCost)}\n`
         : '') +
       `Total duration (API):  ${formatDuration(getTotalAPIDuration())}
 Total duration (wall): ${formatDuration(getTotalDuration())}

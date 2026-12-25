@@ -81,6 +81,17 @@ import {
 } from './permissionRuleParser.js'
 
 /**
+ * Reduces a rule's command to the name the pattern lists use, so that
+ * `/opt/homebrew/bin/python3.12:*` is recognized as `python:*`.
+ */
+function normalizeInterpreterName(content: string): string {
+  return content
+    .replace(/^(?:[^\s:*]*\/)?env\s+(?!-)/, '')
+    .replace(/^[^\s:*]*\//, '')
+    .replace(/^(python|ruby|perl|php|lua|node)\d[\d.]*/, '$1')
+}
+
+/**
  * Checks if a Bash permission rule is dangerous for auto mode.
  * A rule is dangerous if it would auto-allow commands that execute arbitrary code,
  * bypassing the classifier's safety evaluation.
@@ -113,31 +124,34 @@ export function isDangerousBashPermission(
 
   // Check for dangerous patterns with prefix syntax (e.g., "python:*")
   // or wildcard syntax (e.g., "python*")
+  const command = normalizeInterpreterName(content)
+  // `/usr/bin/*` covers every interpreter in that directory
+  if (command === '*') return true
   for (const pattern of DANGEROUS_BASH_PATTERNS) {
     const lowerPattern = pattern.toLowerCase()
 
     // Exact match to the pattern itself (e.g., "python" as a rule)
-    if (content === lowerPattern) {
+    if (command === lowerPattern) {
       return true
     }
 
     // Prefix syntax: "python:*" allows any python command
-    if (content === `${lowerPattern}:*`) {
+    if (command === `${lowerPattern}:*`) {
       return true
     }
 
     // Wildcard at end: "python*" matches python, python3, etc.
-    if (content === `${lowerPattern}*`) {
+    if (command === `${lowerPattern}*`) {
       return true
     }
 
     // Wildcard with space: "python *" would match "python script.py"
-    if (content === `${lowerPattern} *`) {
+    if (command === `${lowerPattern} *`) {
       return true
     }
 
     // Check for patterns like "python -*" which would match "python -c 'code'"
-    if (content.startsWith(`${lowerPattern} -`) && content.endsWith('*')) {
+    if (command.startsWith(`${lowerPattern} -`) && command.endsWith('*')) {
       return true
     }
   }

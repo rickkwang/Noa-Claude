@@ -22,6 +22,7 @@ export const CROSS_PLATFORM_CODE_EXEC = [
   'python3',
   'python2',
   'node',
+  'bun',
   'deno',
   'tsx',
   'ruby',
@@ -35,6 +36,14 @@ export const CROSS_PLATFORM_CODE_EXEC = [
   'yarn run',
   'pnpm run',
   'bun run',
+  'npm exec',
+  'npm x',
+  'yarn exec',
+  'pnpm exec',
+  'yarn dlx',
+  'pnpm dlx',
+  'pnpx',
+  'bun x',
   // Shells reachable from both (Git Bash / WSL on Windows, native on Unix)
   'bash',
   'sh',
@@ -51,6 +60,7 @@ export const DANGEROUS_BASH_PATTERNS: readonly string[] = [
   'env',
   'xargs',
   'sudo',
+  'osascript',
   // Anthropic internal: ant-only tools plus general tools that ant sandbox
   // dotfile data shows are commonly over-allowlisted as broad prefixes.
   // These stay ant-only — external users don't have coo, and the rest are

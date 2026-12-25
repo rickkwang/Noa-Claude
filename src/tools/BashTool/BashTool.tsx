@@ -39,6 +39,7 @@ import { validateUuid } from '../../utils/uuid.js';
 import { userFacingName as fileEditUserFacingName } from '../FileEditTool/UI.js';
 import { trackGitOperations } from '../shared/gitOperationTracking.js';
 import { persistLargeOutput } from '../shared/persistLargeOutput.js';
+import { checkProtectedRedirects, expandHomeVariable } from './pathValidation.js';
 import { bashToolHasPermission, commandHasAnyCd, matchWildcardPattern, permissionRuleExtractPrefix } from './bashPermissions.js';
 import { interpretCommandResult } from './commandSemantics.js';
 import { getDefaultTimeoutMs, getMaxTimeoutMs, getRunInBackgroundDescription, getSimplePrompt } from './prompt.js';
@@ -355,7 +356,7 @@ export type Out = z.infer<OutputSchema>;
 export type { BashProgress } from '../../types/tools.js';
 import type { BashProgress } from '../../types/tools.js';
 import { getBashPersistenceThreshold } from '../../utils/shell/outputLimits.js';
-import { getCwdOverride, pwd } from '../../utils/cwd.js';
+import { getCwd, getCwdOverride, pwd } from '../../utils/cwd.js';
 import { checkWorktreeEscape, checkWorktreeEscapeForCommand } from '../../utils/worktreeEscape.js';
 
 /**
@@ -630,10 +631,19 @@ export const BashTool = buildTool({
     };
   },
   async checkPermissions(input, context): Promise<PermissionResult> {
-    return requireSandboxOverrideApproval(
-      input,
-      await bashToolHasPermission(input, context),
-    );
+    let result = await bashToolHasPermission(input, context);
+    // Asks from a rule or a safety check already hold in bypassPermissions.
+    if (result.behavior === 'ask' && result.decisionReason?.type !== 'rule' && result.decisionReason?.type !== 'safetyCheck') {
+      // $HOME hides the path from every path check, so look again with it written out.
+      const command = expandHomeVariable(input.command);
+      const expanded = command === input.command ? result : await bashToolHasPermission({ ...input, command }, context);
+      if (expanded.behavior === 'deny' || (expanded.behavior === 'ask' && expanded.decisionReason?.type === 'safetyCheck')) {
+        result = expanded;
+      } else {
+        result = checkProtectedRedirects(command, getCwd()) ?? result;
+      }
+    }
+    return requireSandboxOverrideApproval(input, result);
   },
   renderToolUseMessage,
   renderToolUseProgressMessage,

@@ -33,6 +33,12 @@ const dangerous = [
   'find -delete', 'find -L -delete', 'find "$(pwd)" -delete',
   'rm -rf /Volumes/External', 'rm -r /Volumes/External/Project', 'rm -R /media/user/USB',
   'rm -rf /mnt/c', 'rm --recursive /run/media/user/USB/',
+  // Writes to protected home files, however the path is spelled.
+  'echo x >> ~/.zshrc', 'echo x > ~/.bashrc', 'echo x >> "$HOME/.profile"', 'echo x >| ${HOME}/.zprofile',
+  'echo x &> ~/.gitconfig', 'echo x | tee -a ~/.zshrc', 'cp a ~/.zshrc | cat',
+  'echo x >> "$HOME"/.zshrc', 'echo x >> ~/".zshrc"', 'echo x >> ~/.zsh\\rc', 'cp a "$HOME/.zshrc"', 'cp a "$HOME"/.zshrc',
+  'echo x | tee -a $HOME/.zshrc', 'echo x | tee -a "${HOME}/.zshrc"',
+  'somecmd | cat >> ~/.zshrc', 'somecmd | cat >> .git/config', `echo x >| ${process.env.HOME}/.zshrc`, 'cat <<EOF >> ~/.zshrc\nx\nEOF',
 ]
 const benign = [
   'sudo -iu root rm -rf build', 'sudo -uroot rm -rf build',
@@ -42,6 +48,9 @@ const benign = [
   'find . -name "*.o" -delete', 'find / -name "fixture-specific-file" -delete',
   'find build -name "*" -delete', 'find build -delete', 'rm -rf build',
   'rm -rf /Volumes/External/Project/build', 'rm /mnt/c/notes.txt',
+  'echo x >> ~/notes.txt', 'echo x > "$HOME/notes.txt"', 'echo x | tee ~/notes.txt', 'cat ~/.zshrc | head', 'sort < ~/.zshrc',
+  '# see > ~/.zshrc\nls $(pwd)', "cp a '$HOME/.zshrc.d'", 'cp a "$HOME/notes.txt"', 'echo "it\'s $HOME" > out',
+  'git commit -m "run: echo x >> ~/.zshrc"', 'echo "run: echo x >> ~/.zshrc"', "cat <<'EOF' > README.md\necho x >> ~/.zshrc\nEOF",
 ]
 const observed: unknown[] = []
 let passed = false

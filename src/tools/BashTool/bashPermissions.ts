@@ -64,7 +64,10 @@ import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { windowsPathToPosixPath } from '../../utils/windowsPaths.js'
 import { BashTool } from './BashTool.js'
-import { checkCommandOperatorPermissions } from './bashCommandHelpers.js'
+import {
+  checkCommandOperatorPermissions,
+  findSafetyAsk,
+} from './bashCommandHelpers.js'
 import {
   bashCommandIsSafeAsync_DEPRECATED,
   stripSafeHeredocSubstitutions,
@@ -2326,16 +2329,10 @@ export async function bashToolHasPermission(
   // 'subcommandResults' ask, which bypassPermissions auto-approves — and it
   // gets there whenever a second part also needs approval: a redirect target
   // (`rm -rf / > ~/out`, split off as its own part) or another subcommand.
-  const safetyAsks = [pathResult, ...subcommandPermissionDecisions].filter(
-    _ =>
-      _.behavior === 'ask' &&
-      _.decisionReason?.type === 'safetyCheck' &&
-      !_.bashAllowRuleOverridable,
-  )
-  // One the auto-mode classifier may not approve outranks one it may.
-  const safetyAsk =
-    safetyAsks.find(_ => !_.decisionReason.classifierApprovable) ??
-    safetyAsks[0]
+  const safetyAsk = findSafetyAsk([
+    pathResult,
+    ...subcommandPermissionDecisions,
+  ])
   if (safetyAsk !== undefined) {
     return {
       ...safetyAsk,

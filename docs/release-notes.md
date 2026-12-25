@@ -24,6 +24,10 @@
 - Dreams, including `/dream`, are now told not to copy connector or MCP output from past conversations into memory unless you asked to save it. A link or ticket id may still be kept.
 - Removed the hidden `--sdk-url` option. Scripts that still pass it now fail with an unknown-option error; use `-p` with `--input-format stream-json --output-format stream-json` over stdin and stdout.
 - Removed the undocumented `NOA_AUTODREAM_FORCE` variable. Use `/dream`, or lower `autoDreamMinHours` and `autoDreamMinSessions`.
+- Auto mode no longer lets an allow rule for `bun`, `osascript` or a package runner (`npm exec`, `npm x`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bun x`) skip the safety check. Rules that name an interpreter by path or version, such as `Bash(/opt/homebrew/bin/python3.12:*)`, or allow a whole directory, such as `Bash(/usr/bin/*)`, no longer skip it either.
+- Bypass mode now asks before a write to a protected file such as `~/.zshrc` when a redirect names it with `~`, when any command names it with `$HOME`, or when the write is inside a pipeline, as it already did for absolute paths. In `--print` such a command is refused.
+- Fixed `~` not being expanded in commands with a pipe, such as `cat ~/notes.txt | head`.
+- `total_cost_usd`, `modelUsage` and `--max-budget-usd` now include what the auto mode classifier spends.
 
 ## 1.34.1
 

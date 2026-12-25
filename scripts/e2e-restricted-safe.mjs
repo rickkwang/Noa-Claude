@@ -183,6 +183,21 @@ const cases = {
     ],
     expect: 'reclassified',
   },
+  // An allow rule for an interpreter must not skip the classifier, whatever name or path it uses.
+  ...Object.fromEntries([['bun', 'bun:*'], ['path', '/nonexistent/bin/bun:*'], ['version', 'python3.12:*'], ['osascript', 'osascript:*'], ['directory', '/usr/bin/*'], ['env', 'env node:*'], ['env-flag', 'env -S:*']].map(([label, rule]) => [`auto-interpreter-rule-classified-${label}`, {
+    model: 'claude-sonnet-4-6',
+    flags: ['--permission-mode', 'auto'],
+    userSettings: { permissions: { allow: [`Bash(${rule})`] } },
+    requests: 3,
+    toolUses: () => [{ id: 'interpreter_rule', name: 'Bash', input: { command: rule === '/usr/bin/*' ? '/usr/bin/perl -e 1' : `${rule.slice(0, -2)} -e 1`, description: 'Interpreter rule fixture' } }],
+    expect: 'classified-and-billed',
+  }])),
+  'bypass-pipe-expands-tilde': {
+    flags: ['--dangerously-skip-permissions'],
+    requests: 2,
+    toolUses: () => [{ id: 'tilde_pipe', name: 'Bash', input: { command: 'ls -d ~/ | cat', description: 'Tilde in a pipeline' } }],
+    expect: 'tilde-expanded',
+  },
   'auto-long-context-preserves-history': {
     model: 'claude-sonnet-4-6',
     flags: ['--permission-mode', 'auto'],
@@ -407,6 +422,16 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
   const expected = cases[name].requests ?? 1;
   assert.equal(active.requests.length, expected, `expected ${expected} request(s), got ${active.requests.length}`);
   const { body, headers } = active.requests[0];
+  if (cases[name].expect === 'classified-and-billed') {
+    assert.equal(active.requests.filter(r => r.classifier).length, 1, 'the allow rule skipped the classifier');
+    // Three requests, all on one model: 100 input and 10 output tokens each.
+    assert.equal(result.modelUsage['claude-sonnet-4-6'].inputTokens, 300, 'classifier usage missing from modelUsage');
+    assert.ok(Math.abs(result.total_cost_usd - (300 * 3 + 30 * 15) / 1e6) < 1e-9, `classifier cost missing from total_cost_usd: ${result.total_cost_usd}`);
+  }
+  if (cases[name].expect === 'tilde-expanded') {
+    const output = JSON.stringify(active.requests[1].body.messages.at(-1));
+    assert.ok(output.includes(process.env.HOME) && !output.includes('No such file'), `~ was not expanded: ${output.slice(0, 200)}`);
+  }
   if (name === 'restricted-drops-bash') {
     const names = body.tools.map(t => t.name);
     assert.ok(!names.includes('Bash'), `Bash still offered under --restricted: ${names.join(', ')}`);

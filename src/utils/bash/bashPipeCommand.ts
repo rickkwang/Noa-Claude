@@ -32,6 +32,12 @@ export function rearrangePipeCommand(command: string): string {
     return quoteWithEvalStdinRedirect(command)
   }
 
+  // Skip if a word starts with ~: quote() escapes it, so `cat ~/x | head` would
+  // look for a directory literally named "~".
+  if (/(?:^|[\s=:<>|&;(])~/.test(command)) {
+    return quoteWithEvalStdinRedirect(command)
+  }
+
   // Skip if command contains bash control structures (for/while/until/if/case/select)
   // shell-quote cannot parse these correctly and will incorrectly find pipes inside
   // the control structure body, breaking the command when rearranged

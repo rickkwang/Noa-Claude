@@ -9,6 +9,7 @@ import {
 import { mkdir, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import {
+  addForkOutputTokens,
   getCachedClaudeMdContent,
   getSessionId,
   recordAutoModeClassifierCall,
@@ -54,6 +55,7 @@ import {
   waitForClassifierProbe,
 } from './autoModeState.js'
 import { calculateCostFromTokens } from '../modelCost.js'
+import { addToTotalSessionCost } from '../../cost-tracker.js'
 import { getClaudeTempDir } from './filesystem.js'
 import { permissionRuleValueFromString } from './permissionRuleParser.js'
 
@@ -1863,6 +1865,22 @@ function recordClassifierOutcome(result: YoloClassifierResult): void {
         result.fallbackFromTelemetry.usage,
       )
     : 0
+  // Counted in the session totals too, so total_cost_usd and --max-budget-usd see it.
+  for (const attempt of [result, result.fallbackFromTelemetry]) {
+    if (!attempt?.usage) continue
+    addToTotalSessionCost(
+      attempt === result ? finalCost : fallbackCost,
+      {
+        input_tokens: attempt.usage.inputTokens,
+        output_tokens: attempt.usage.outputTokens,
+        cache_read_input_tokens: attempt.usage.cacheReadInputTokens,
+        cache_creation_input_tokens: attempt.usage.cacheCreationInputTokens,
+      } as Anthropic.Beta.Messages.BetaUsage,
+      attempt.model,
+    )
+    // Not the agent's own output, so it must not use up the turn's token budget.
+    addForkOutputTokens(attempt.usage.outputTokens)
+  }
   recordAutoModeClassifierCall({
     calls: 1,
     resolvedAtStage1: result.stage === 'fast' ? 1 : 0,
