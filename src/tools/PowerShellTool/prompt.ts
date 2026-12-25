@@ -157,7 +157,7 @@ Usage notes:
 ${backgroundNote ? backgroundNote + '\n' : ''}\
   - Avoid using PowerShell to run commands that have dedicated tools, unless explicitly instructed:
     - File search: Use ${GLOB_TOOL_NAME} (NOT Get-ChildItem -Recurse)
-    - Content search: Use ${GREP_TOOL_NAME} (NOT Select-String)
+    - Content search: Use ${GREP_TOOL_NAME} (NOT Select-String on files; filtering another command's output with \`| Select-String\` is fine)
     - Read files: Use ${FILE_READ_TOOL_NAME} (NOT Get-Content)
     - Edit files: Use ${FILE_EDIT_TOOL_NAME}
     - Write files: Use ${FILE_WRITE_TOOL_NAME} (NOT Set-Content/Out-File)

@@ -22,15 +22,11 @@ import {
   getStripAttributionInstructions,
   shouldStripAgentAttribution,
 } from '../../utils/undercover.js'
-import { AGENT_TOOL_NAME } from '../AgentTool/constants.js'
 import { FILE_EDIT_TOOL_NAME } from '../FileEditTool/constants.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../FileWriteTool/prompt.js'
 import { GLOB_TOOL_NAME } from '../GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../GrepTool/prompt.js'
-import { TASK_CREATE_TOOL_NAME } from '../TaskCreateTool/constants.js'
-import { TODO_WRITE_TOOL_NAME } from '../TodoWriteTool/constants.js'
-import { isTodoV2Enabled } from '../../utils/tasks.js'
 import { BASH_TOOL_NAME } from './toolName.js'
 
 export function getDefaultTimeoutMs(): number {
@@ -74,9 +70,6 @@ export function getRunInBackgroundDescription(): string {
 // The secrets example names `.noa/settings.local.json`, this app's local
 // settings file, so that line differs from upstream's by the directory name.
 function getCommitAndPRInstructions(): string {
-  const taskToolName = isTodoV2Enabled()
-    ? TASK_CREATE_TOOL_NAME
-    : TODO_WRITE_TOOL_NAME
   // Defense-in-depth: public-repo attribution stripping instructions must
   // survive even if the user has disabled git instructions entirely.
   const stripAttributionSection = shouldStripAgentAttribution()
@@ -94,10 +87,10 @@ Only create commits when requested by the user. If unclear, ask first. When the 
 You can call multiple tools in a single response. When multiple independent pieces of information are requested and all commands are likely to succeed, run multiple tool calls in parallel for optimal performance. The numbered steps below indicate which commands should be batched in parallel.
 
 Git Safety Protocol:
-- NEVER update the git config
+- NEVER update the git config unless the user explicitly requests it
 - NEVER run destructive git commands (push --force, reset --hard, checkout ., restore ., clean -f, branch -D) unless the user explicitly requests these actions. Taking unauthorized destructive actions is unhelpful and can result in lost work, so it's best to ONLY run these commands when given direct instructions 
 - NEVER skip hooks (--no-verify, --no-gpg-sign, etc) unless the user explicitly requests it
-- NEVER run force push to main/master, warn the user if they request it
+- NEVER force push to main/master unless the user explicitly names that branch as the target; then state the risk and proceed. If they asked for a force push without naming main/master, confirm first
 - CRITICAL: Always create NEW commits rather than amending, unless the user explicitly requests a git amend. When a pre-commit hook fails, the commit did NOT happen — so --amend would modify the PREVIOUS commit, which may result in destroying work or losing previous changes. Instead, after hook failure, fix the issue, re-stage, and create a NEW commit
 - When staging files, prefer adding specific files by name rather than using "git add -A" or "git add .", which can accidentally include sensitive files (.env, credentials) or large binaries
 - NEVER commit changes unless the user explicitly asks you to. It is VERY IMPORTANT to only commit when explicitly asked, otherwise the user will feel that you are being too proactive
@@ -119,8 +112,7 @@ Git Safety Protocol:
 4. If the commit fails due to pre-commit hook: fix the issue and create a NEW commit
 
 Important notes:
-- NEVER run additional commands to read or explore code, besides git bash commands
-- NEVER use the ${taskToolName} or ${AGENT_TOOL_NAME} tools
+- Read surrounding code only when the diff alone doesn't explain the change
 - DO NOT push to the remote repository unless the user explicitly asks you to do so
 - IMPORTANT: Never use git commands with the -i flag (like git rebase -i or git add -i) since they require interactive input which is not supported.
 - IMPORTANT: Do not use --no-edit with git rebase commands, as the --no-edit flag is not a valid option for git rebase.
@@ -164,7 +156,6 @@ EOF
 </example>
 
 Important:
-- DO NOT use the ${taskToolName} or ${AGENT_TOOL_NAME} tools
 - Return the PR URL when you're done, so the user can see it
 
 # Other common operations
@@ -418,7 +409,7 @@ export function getSimplePrompt(
       ? []
       : [
           `File search: Use ${GLOB_TOOL_NAME} (NOT find or ls)`,
-          `Content search: Use ${GREP_TOOL_NAME} (NOT grep or rg)`,
+          `Content search: Use ${GREP_TOOL_NAME} (NOT grep or rg on files; filtering another command's output with \`| grep\` is fine)`,
         ]),
     `Read files: Use ${FILE_READ_TOOL_NAME} (NOT cat/head/tail)`,
     `Edit files: Use ${FILE_EDIT_TOOL_NAME} (NOT sed/awk)`,

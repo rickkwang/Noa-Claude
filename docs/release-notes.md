@@ -28,6 +28,10 @@
 - Stopping a turn while a `PreCompact` hook runs now cancels the compaction when a background summary is ready.
 - A subagent's token and tool counts no longer jump when it compacts.
 - Background compaction summaries now carry over the user requests recorded in an earlier summary, as other summaries do.
+- On third-party providers, reading a file no longer adds a reminder that could make the model refuse to change ordinary code. Subagents now get the same security policy as the main session.
+- `WebFetch` is no longer limited to 125-character quotes, so exact wording, code and error text from a page can come through intact.
+- Models on the longer prompt may now read surrounding code while preparing a commit. They may change git config when you explicitly ask, and force-push to main when you name that branch.
+- Models on the longer prompt are no longer told never to run `grep` or `rg` in Bash: filtering a command's output with them (or with `Select-String` in PowerShell) is fine, while file searches still use the Grep tool.
 - Removed the hidden `--sdk-url` option. Scripts that still pass it now fail with an unknown-option error; use `-p` with `--input-format stream-json --output-format stream-json` over stdin and stdout.
 - Removed the undocumented `NOA_AUTODREAM_FORCE` variable. Use `/dream`, or lower `autoDreamMinHours` and `autoDreamMinSessions`.
 - Auto mode no longer lets an allow rule for `bun`, `osascript` or a package runner (`npm exec`, `npm x`, `pnpm dlx`, `pnpx`, `yarn dlx`, `bun x`) skip the safety check. Rules that name an interpreter by path or version, such as `Bash(/opt/homebrew/bin/python3.12:*)`, or allow a whole directory, such as `Bash(/usr/bin/*)`, no longer skip it either.

@@ -286,7 +286,7 @@ export const PORTED_DIGESTS: Record<string, string> = {
   'PowerShell edition (desktop)': 'b84252846b69ab41',
   'PowerShell edition (core)': 'b911baef6ada701e',
   'PowerShell edition (unknown)': '029e116530be9302',
-  'PowerShell description': '770183cff1c206af',
+  'PowerShell description': '875b532416dda301',
   // Verbatim ports from upstream. Digests are the sha256 prefix that
   // outputStyles.test.ts used to pin in full.
   'Proactive output style': 'a8402e1396f828e5',

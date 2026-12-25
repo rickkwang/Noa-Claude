@@ -32,6 +32,7 @@ import {
   HAIKU_55_EARLY_STOPPING_SECTION,
   hasOpus5PromptBundle,
   shouldUseCompactSystemPrompt,
+  SECURITY_POLICY,
 } from './systemPromptCompact.js'
 import {
   ACT_DONT_REDERIVE_SECTION,
@@ -359,6 +360,10 @@ export async function enhanceSystemPromptWithAssemblyDetails(
 
   return [
     ...existingSystemPrompt,
+    // Teammate prompts are built from the main prompt and already carry it.
+    ...(existingSystemPrompt.some(part => part.includes(SECURITY_POLICY))
+      ? []
+      : [SECURITY_POLICY]),
     SUBAGENT_AUTHORITY_NOTICE,
     getSubagentNotes(),
     ...(discoverSkillsGuidance !== null ? [discoverSkillsGuidance] : []),
