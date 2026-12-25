@@ -127,12 +127,12 @@ describe('resolveMemorySelectorModel', () => {
   })
 })
 
-describe('dream consolidation prompt enhancements', () => {
-  test('includes wikilink maintenance, 4KB bloat guard, and high-decay project priority', () => {
+describe('dream consolidation prompt', () => {
+  test('corrects contradicted facts without extra topic maintenance rules', () => {
     const prompt = buildConsolidationPrompt('/tmp/mem', '/tmp/transcripts', '')
-    expect(prompt).toContain('[[name]]')
-    expect(prompt).toContain('under 4KB')
-    expect(prompt).toContain('high-decay `project` memories')
+    expect(prompt).toContain('Deleting contradicted facts')
+    expect(prompt).toContain('if two files disagree, fix the wrong one')
+    expect(prompt).not.toMatch(/\[\[name\]\]|under 4KB|high-decay|conflicts with <other file>/)
   })
 })
 

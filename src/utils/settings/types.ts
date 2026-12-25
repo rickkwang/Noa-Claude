@@ -1163,7 +1163,7 @@ export const SettingsSchema = lazySchema(() =>
         .number()
         .optional()
         .describe(
-          'Minimum number of sessions since the last memory consolidation before auto-dream runs. Defaults to 5.',
+          'Minimum number of other sessions active since the last memory consolidation before auto-dream runs. Defaults to 3.',
         ),
       showThinkingSummaries: z
         .boolean()

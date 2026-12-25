@@ -39,7 +39,8 @@ const cases = [
   { name: 'interactive-dream', interactive: true, dream: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }), until: /Improved \d+ memor/ },
   { name: 'interactive-dream-blocked', interactive: true, dream: true, blocked: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1, permissions: { deny: ['Edit'] } }), until: /Auto-dream skipped/ },
   // The desktop app's host opt-in lets a dream run in a -p session; other -p runs never dream.
-  { name: 'print-host-dream', host: true, dream: true, turns: 1, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }) },
+  { name: 'print-host-dream', host: true, dream: true, turns: 1, sessions: 3, settings: off },
+  { name: 'print-host-dream-below-threshold', host: true, dream: true, turns: 1, sessions: 2, noDream: true, settings: off },
   { name: 'print-plain-dream', dream: true, noDream: true, settings: JSON.stringify({ autoMemoryExtractEnabled: false, autoDreamMinSessions: 1 }) },
 ].filter(c => !option('--case') || c.name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
@@ -59,8 +60,10 @@ async function run(c) {
     for (const f of ['old-a.md', 'old-b.md', 'old-c.md', 'old-d.md', 'sub/x.md']) writeFileSync(join(memory, f), `---\nname: ${f.replace(/\W/g, '-')}\ndescription: Fixture note about session consolidation\nmetadata:\n  type: project\n---\n\nFixture.\n`);
     writeFileSync(join(memory, 'MEMORY.md'), '- [Old](old-a.md) — fixture\n');
     for (const f of ['old-d.md', 'keep.md']) writeFileSync(join(cwd, f), 'project file\n');
-    const id = randomUUID();
-    writeFileSync(join(memory, '..', `${id}.jsonl`), JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, sessionId: id, cwd: realpathSync(cwd), timestamp: new Date().toISOString(), message: { role: 'user', content: 'earlier session' } }) + '\n');
+    for (let i = 0; i < (c.sessions ?? 1); i++) {
+      const id = randomUUID();
+      writeFileSync(join(memory, '..', `${id}.jsonl`), JSON.stringify({ type: 'user', uuid: randomUUID(), parentUuid: null, isSidechain: false, sessionId: id, cwd: realpathSync(cwd), timestamp: new Date().toISOString(), message: { role: 'user', content: 'earlier session' } }) + '\n');
+    }
   }
   let dreamPrompt = '', dreamResults = [];
   const server = createServer(async (req, res) => {
@@ -237,7 +240,7 @@ async function run(c) {
     const text = output.replace(/\s+/g, ' ');
     const dreams = requests.filter(q => q.kind === 'dream').length;
     if (c.noDream) {
-      assert.equal(dreams, 0, 'a plain -p run started a dream');
+      assert.equal(dreams, 0, `${c.name} unexpectedly started a dream`);
     } else if (c.blocked) {
       assert.equal(dreams, 0, 'the dream ran against a rule that blocks its writes');
       assert.match(text, /Auto-dream skipped: the deny rule Edit from user settings/);
@@ -248,6 +251,7 @@ async function run(c) {
       assert.deepEqual(dreamResults.filter(b => b.is_error).map(b => b.tool_use_id), ['dream_index', 'dream_index_lowercase', 'dream_outside', 'dream_subfolder', 'dream_write_outside']);
       assert.match(JSON.stringify(dreamResults), /`MEMORY.md` cannot be deleted/, 'the refusal does not explain the delete rule');
       assert.match(dreamPrompt, /what connectors and other MCP servers returned/, 'the prompt has no rule for connector content');
+      assert.match(dreamPrompt, /Deleting contradicted facts — if today's investigation disproves an old memory, fix it at the source/);
       if (c.interactive) assert.match(text, /Improved 5 memories/);
       assert.equal(requests.filter(q => q.kind === 'dream-side').length, 0, 'the dream started a memory recall request');
     }

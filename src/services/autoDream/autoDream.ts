@@ -271,7 +271,7 @@ export function createDreamCanUseTool(memoryRoot: string, toolUseContext) {
 }
 
 const DEFAULT_MIN_HOURS = 24
-const DEFAULT_MIN_SESSIONS = 5
+const DEFAULT_MIN_SESSIONS = 3
 
 function positiveNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
