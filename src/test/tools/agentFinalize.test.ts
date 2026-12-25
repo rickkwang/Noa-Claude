@@ -7,6 +7,7 @@ import { createAttachmentMessage } from '../../utils/attachments.js'
 import {
   createAssistantAPIErrorMessage,
   createAssistantMessage,
+  createUserMessage,
 } from '../../utils/messages.js'
 import { clearStaleUsage } from '../../utils/tokens.js'
 
@@ -113,6 +114,22 @@ describe('finalizeAgentTool', () => {
         metadata,
       ),
     ).toThrow('Agent terminated early due to an API error')
+  })
+
+  test('an API error is reported in schema mode, with any validated output kept', () => {
+    const error = createAssistantAPIErrorMessage({ content: 'API Error: 529', error: 'server_error' })
+    const schemaMode = { ...metadata, requiresStructuredOutput: true }
+    const partial = resultText(finalizeAgentTool([createAssistantMessage({ content: 'half done' }), error], 'a1', schemaMode))
+    expect(partial).toContain('API Error: 529')
+    expect(partial).toContain('half done')
+
+    const output = createAssistantMessage({
+      content: [{ type: 'tool_use', id: 'out_1', name: 'StructuredOutput', input: { answer: 42 } }] as never,
+    })
+    const accepted = createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'out_1', content: 'ok' }] })
+    const kept = finalizeAgentTool([output, accepted, error], 'a1', schemaMode)
+    expect(kept.structured_output).toEqual({ answer: 42 })
+    expect(resultText(kept)).toContain('did NOT finish')
   })
 
   test('replies a compaction yields again are not counted, and the last measured usage stands', () => {

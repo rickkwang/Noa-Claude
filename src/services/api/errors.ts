@@ -601,7 +601,13 @@ export function getAssistantMessageFromError(
     model,
     options?.sentMessages ?? options?.messagesForAPI?.map(m => m.message) ?? [],
   )
-  return { ...message, apiFailureCategory: category, ...(rejectedImages && { rejectedImages }) }
+  const status = error instanceof APIError ? error.status : undefined
+  return {
+    ...message,
+    apiFailureCategory: category,
+    ...(status !== undefined && { failedRequest: { status, model } }),
+    ...(rejectedImages && { rejectedImages }),
+  }
 }
 
 function mapAssistantMessageFromError(
@@ -621,7 +627,7 @@ function mapAssistantMessageFromError(
   ) {
     return createAssistantAPIErrorMessage({
       content: API_TIMEOUT_ERROR_MESSAGE,
-      error: 'unknown',
+      error: 'server_error',
     })
   }
 
@@ -1185,14 +1191,14 @@ function mapAssistantMessageFromError(
         : ''
     return createAssistantAPIErrorMessage({
       content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)}${hint}`,
-      error: 'unknown',
+      error: 'server_error',
     })
   }
 
   if (error instanceof APIError && error.status >= 500) {
     return createAssistantAPIErrorMessage({
       content: `${API_ERROR_MESSAGE_PREFIX}: ${formatAPIError(error)} · Server error. If it persists, check the provider or gateway.`,
-      error: 'unknown',
+      error: 'server_error',
     })
   }
 

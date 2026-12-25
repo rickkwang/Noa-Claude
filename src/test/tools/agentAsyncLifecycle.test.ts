@@ -6,7 +6,12 @@ import '../../tools/AgentTool/AgentTool.js'
 import { runAsyncAgentLifecycle } from '../../tools/AgentTool/agentToolUtils.js'
 import { AbortError } from '../../utils/errors.js'
 import { dequeue } from '../../utils/messageQueueManager.js'
-import { createAssistantMessage } from '../../utils/messages.js'
+import { StopHookLimitError } from '../../query.js'
+import {
+  createAssistantAPIErrorMessage,
+  createAssistantMessage,
+  createUserMessage,
+} from '../../utils/messages.js'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -184,6 +189,50 @@ describe('runAsyncAgentLifecycle', () => {
     expect(final.status).toBe('failed')
     expect(final.error).toBe('boom')
     expect(final.notified).toBe(true)
+  })
+
+  test('a failed run hands back its work after an API error, but not after a stop hook rejects it', async () => {
+    const work = [
+      createAssistantMessage({
+        content: [
+          { type: 'text', text: 'partial work' },
+          { type: 'tool_use', id: 'out_1', name: 'StructuredOutput', input: { answer: 42 } },
+        ] as never,
+      }),
+      createUserMessage({ content: [{ type: 'tool_result', tool_use_id: 'out_1', content: 'ok' }] }),
+    ]
+    const notificationFor = async (id: string, end: () => AsyncGenerator<any, void>) => {
+      while (dequeue()) {}
+      const task = makeTask(id)
+      const store = makeStore(task)
+      await runAsyncAgentLifecycle({
+        ...baseArgs(task, store, async function* () {
+          yield* streamOf(...work)
+          yield* end()
+        }),
+        toolUseContext: {
+          options: { tools: [] },
+          getAppState: () => ({ toolPermissionContext: { mode: 'default' } }),
+        } as any,
+      })
+      expect(store.getState().tasks[id].status).toBe('failed')
+      return String(dequeue()?.value)
+    }
+
+    const cutOff = await notificationFor('agent-api-error', () =>
+      streamOf(createAssistantAPIErrorMessage({ content: 'API Error: 529', error: 'server_error' })),
+    )
+    expect(cutOff).toContain('<status>failed</status>')
+    expect(cutOff).toContain('partial work')
+    expect(cutOff).toContain('Structured output:')
+    expect(cutOff).toContain('42')
+
+    const rejected = await notificationFor('agent-hook-limit', async function* () {
+      throw new StopHookLimitError('verification failed')
+    })
+    expect(rejected).toContain('verification failed')
+    expect(rejected).not.toContain('partial work')
+    expect(rejected).not.toContain('Structured output:')
   })
 
   test('runs without seedMessages (async-from-start path unchanged)', async () => {

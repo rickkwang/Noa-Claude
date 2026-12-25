@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const entry = resolve(option('--entry') || join(repo, 'dist/cli'));
 const artifacts = resolve(option('--artifacts') || mkdtempSync(join(tmpdir(), 'noa-agent-lifecycle-')));
-const cases = ['team-empty', 'team-shutdown', 'team-compact', 'resume-depth', 'resume-legacy'].filter(name => !option('--case') || name === option('--case'));
+const cases = ['team-empty', 'team-shutdown', 'team-compact', 'resume-depth', 'resume-legacy', 'api-error'].filter(name => !option('--case') || name === option('--case'));
 assert.ok(cases.length, 'unknown --case');
 mkdirSync(artifacts, { recursive: true });
 const entryRepo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: dirname(entry), encoding: 'utf8' }).trim();
@@ -42,7 +42,7 @@ for (const scenario of cases) {
       const first = text(body.messages?.find(m => m.role === 'user')?.content);
       const summary = text(body.messages?.at(-1)?.content).includes('CRITICAL: Respond with TEXT ONLY.');
       // A summary request opens on the oldest message it keeps, so look at all of them.
-      const role = [...(summary ? JSON.stringify(body.messages) : first).matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B)\b/g)].at(-1)?.[1] || 'SIDE';
+      const role = [...(summary ? JSON.stringify(body.messages) : first).matchAll(/LIFECYCLE_(MAIN|PARENT|LEAF|GRAND|A|B|E529|EDROP|E400|EBG)\b/g)].at(-1)?.[1] || 'SIDE';
       const row = { role, body, summary }; requests.push(row);
       const n = summary ? 0 : counts[role] = (counts[role] || 0) + 1;
       let usage = { input_tokens: 10, output_tokens: 5 };
@@ -69,6 +69,19 @@ for (const scenario of cases) {
             // A full context at the end of the first prompt: the next one compacts first.
             if (scenario === 'team-compact' && n === 2) usage = { input_tokens: 199_000, output_tokens: 5 };
           }
+        }
+      } else if (scenario === 'api-error') {
+        // Each agent makes one tool call with some text, then every request it sends fails.
+        if (role === 'MAIN') {
+          if (n === 1) blocks = ['E529', 'EDROP', 'E400', 'EBG'].map(r => launch(`spawn_${r}`, r, { run_in_background: r === 'EBG' }));
+          else blocks = say(all.includes('<status>failed</status>') ? 'AUDIT_OK' : 'WAIT_FOR_NOTIFICATION');
+        } else if (n === 1) blocks = [...say(`PARTIAL_${role}`), tool(`call_${role}`, 'SendMessage', { to: 'nobody', message: 'hello', summary: 'Fixture call' })];
+        else if (role === 'EDROP') { res.destroy(); return; }
+        else {
+          const status = { E529: 529, E400: 400, EBG: 500 }[role];
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ type: 'error', error: { type: { 529: 'overloaded_error', 400: 'invalid_request_error', 500: 'api_error' }[status], message: 'Fixture failure' } }));
+          return;
         }
       } else if (role === 'MAIN') {
         if (n === 1) blocks = [launch('spawn_parent', 'PARENT', { effort: 'low' })];
@@ -116,6 +129,7 @@ for (const scenario of cases) {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => ['PATH', 'HOME', 'TMPDIR', 'USER', 'LANG'].includes(k)));
   Object.assign(env, { CLAUDE_CONFIG_DIR: config, ANTHROPIC_API_KEY: 'local-fixture-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1', CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '2', CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1', ...(scenario === 'team-compact' && { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' }) });
+  if (scenario === 'api-error') env.CLAUDE_CODE_MAX_RETRIES = '0';
   const cliArgs = ['--print', '--verbose', '--output-format', 'stream-json', '--model', 'claude-haiku-5-5', '--strict-mcp-config', '--setting-sources', '', '--permission-mode', 'dontAsk', '--tools', 'Agent,SendMessage,TeamCreate', '--allowedTools', 'SendMessage,TeamCreate', '--teammate-mode', 'in-process', ...(scenario === 'team-compact' ? ['--effort', 'high'] : []), '--debug', '--debug-file', join(dir, 'debug.log'), '--max-turns', '20', '--', 'LIFECYCLE_MAIN Complete the lifecycle fixture.'];
   const command = entry.endsWith('.js') ? ['bun', entry, ...cliArgs] : [entry, ...cliArgs];
   const start = performance.now();
@@ -166,6 +180,19 @@ for (const scenario of cases) {
     if (scenario === 'resume-legacy') {
       assert.ok(editedLegacy); assert.equal(counts.LEAF || 0, 0, 'unknown-depth legacy resume bypassed cap');
       assert.ok(main.some(r => JSON.stringify(r.body.messages).includes('LEGACY_LIMIT_PRESERVED')));
+    }
+    if (scenario === 'api-error') {
+      const last = main.at(-1).body.messages;
+      const results = Object.fromEntries(last.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result').map(b => [b.tool_use_id, { error: b.is_error === true, text: text(b.content) }]));
+      for (const [role, detail] of [['E529', 'error type server_error, HTTP 529, requested model: claude-haiku-5-5'], ['EDROP', 'error type server_error']]) {
+        const result = results[`spawn_${role}`];
+        assert.ok(!result.error && result.text.includes(`PARTIAL_${role}`) && result.text.includes('did NOT finish') && result.text.includes(detail), `${role} lost its partial result: ${result.text}`);
+      }
+      assert.ok(results.spawn_E400.error && results.spawn_E400.text.includes('HTTP 400') && results.spawn_E400.text.includes('can continue from where it stopped'), `E400: ${results.spawn_E400.text}`);
+      const notice = JSON.stringify(last).match(/<task-notification>.*?<\/task-notification>/s)?.[0] ?? '';
+      assert.ok(notice.includes('<status>failed</status>') && notice.includes('HTTP 500') && /<result>.*PARTIAL_EBG/s.test(notice), `background: ${notice}`);
+      const ended = events.filter(e => e.subtype === 'task_notification');
+      assert.equal(ended.length, 4); assert.ok(ended.every(e => e.status === 'failed'), `task status: ${ended.map(e => e.status)}`);
     }
   } catch (error) { failed = true; failure = String(error); }
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ command, revision, entry_sha256: createHash('sha256').update(readFileSync(entry)).digest('hex'), source_diff_sha256: createHash('sha256').update(execFileSync('git', ['diff', '--', 'src'], { cwd: entryRepo })).digest('hex'), input: cliArgs.at(-1), exit, seconds: (performance.now() - start) / 1000, counts, passed: !failure, failure }, null, 2));

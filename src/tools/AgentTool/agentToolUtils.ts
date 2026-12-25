@@ -58,6 +58,7 @@ import {
   buildTranscriptForClassifier,
   classifyYoloAction,
 } from '../../utils/permissions/yoloClassifier.js'
+import { logError } from '../../utils/log.js'
 import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkProgress.js'
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
 import { getTokenCountFromUsage, getTokenUsage } from '../../utils/tokens.js'
@@ -328,7 +329,22 @@ const TRANSIENT_API_ERROR_KINDS: ReadonlySet<string> = new Set([
 
 function describeApiError(message: AssistantMessage): string {
   const text = extractTextContent(message.message.content, '\n')
-  return message.error ? `${text} (error type ${message.error})` : text
+  const details = [
+    message.error && `error type ${message.error}`,
+    message.failedRequest &&
+      `HTTP ${message.failedRequest.status}, requested model: ${message.failedRequest.model}`,
+  ].filter(Boolean)
+  return details.length > 0 ? `${text} (${details.join(', ')})` : text
+}
+
+/** Why the run failed, if an API error is what ended it. */
+export function getTerminalApiError(
+  messages: MessageType[],
+): string | undefined {
+  const last = getLastAssistantMessage(messages)
+  return last?.isApiErrorMessage
+    ? `Agent terminated early due to an API error: ${describeApiError(last)}`
+    : undefined
 }
 
 /** The turn cap the run stopped at, if its last event was hitting it. */
@@ -378,6 +394,20 @@ export function extractStructuredOutput(
   return undefined
 }
 
+function formatStructuredOutput(output: unknown): string {
+  return `Structured output:\n\`\`\`json\n${JSON.stringify(output, null, 2)}\n\`\`\``
+}
+
+/** What a run cut off by an API error leaves behind: its last text and any validated structured output. */
+function getInterruptedReport(messages: MessageType[]): string | undefined {
+  const structuredOutput = extractStructuredOutput(messages)
+  const parts = [
+    extractPartialResult(messages),
+    structuredOutput !== undefined && formatStructuredOutput(structuredOutput),
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join('\n\n') : undefined
+}
+
 export function finalizeAgentTool(
   agentMessages: MessageType[],
   agentId: string,
@@ -417,14 +447,14 @@ export function finalizeAgentTool(
   // that text, marked partial; anything else fails the run.
   let reportMessages = agentMessages
   let apiErrorNote: string | undefined
-  if (lastAssistantMessage.isApiErrorMessage) {
-    const errorDescription = `Agent terminated early due to an API error: ${describeApiError(lastAssistantMessage)}`
+  const errorDescription = getTerminalApiError(agentMessages)
+  if (errorDescription !== undefined) {
     const withoutErrors = agentMessages.filter(
       m => m.type !== 'assistant' || !m.isApiErrorMessage,
     )
     if (
       !TRANSIENT_API_ERROR_KINDS.has(lastAssistantMessage.error ?? '') ||
-      extractPartialResult(withoutErrors) === undefined
+      getInterruptedReport(withoutErrors) === undefined
     ) {
       throw new Error(errorDescription)
     }
@@ -495,7 +525,8 @@ export function finalizeAgentTool(
   // No validated call means the run failed — same contract as upstream's
   // "subagent completed without calling StructuredOutput" error.
   const structuredOutput = extractStructuredOutput(agentMessages)
-  if (requiresStructuredOutput && structuredOutput === undefined) {
+  // A run cut off by an API error already says why it has none.
+  if (requiresStructuredOutput && structuredOutput === undefined && !apiErrorNote) {
     throw new Error('Agent completed without a valid StructuredOutput call: the schema parameter was set but no call passed validation.')
   }
   if (structuredOutput !== undefined) {
@@ -503,7 +534,7 @@ export function finalizeAgentTool(
       ...content,
       {
         type: 'text',
-        text: `Structured output:\n\`\`\`json\n${JSON.stringify(structuredOutput, null, 2)}\n\`\`\``,
+        text: formatStructuredOutput(structuredOutput),
       },
     ]
   }
@@ -632,7 +663,7 @@ export function extractPartialResult(
 ): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!
-    if (m.type !== 'assistant') continue
+    if (m.type !== 'assistant' || m.isApiErrorMessage) continue
     const text = extractTextContent(m.message.content, '\n')
     if (text) {
       return text
@@ -708,6 +739,7 @@ export async function runAsyncAgentLifecycle({
   // task would stay notified=false and never be evicted from the panel. Track
   // explicitly and force a terminal notification in finally as a last resort.
   let notificationFired = false
+  let apiError: string | undefined
   const notify = (
     args: Parameters<typeof enqueueAgentNotification>[0],
   ): void => {
@@ -785,6 +817,10 @@ export async function runAsyncAgentLifecycle({
         )
       }
     }
+
+    // The run did not finish: report a failure, with what it had so far.
+    apiError = getTerminalApiError(agentMessages)
+    if (apiError !== undefined) throw new Error(apiError)
 
     const agentResult = finalizeAgentTool(agentMessages, taskId, metadata)
     if (followUp) {
@@ -869,13 +905,36 @@ export async function runAsyncAgentLifecycle({
     }
     const msg = errorMessage(error)
     failAsyncAgent(taskId, msg, rootSetAppState)
-    const worktreeResult = await safeWorktreeResult()
+    // Only an API error leaves usable partial work. Other failures, such as a
+    // stop hook rejecting the result, must not hand the text back.
+    let finalMessage =
+      followUp?.interrupted(msg) ??
+      (apiError !== undefined ? getInterruptedReport(agentMessages) : undefined)
+    const [handoffWarning, worktreeResult] = await Promise.all([
+      feature('AUTO_MODE') && finalMessage !== undefined
+        ? classifyHandoffIfNeeded({
+            agentMessages,
+            tools: toolUseContext.options.tools,
+            toolPermissionContext:
+              toolUseContext.getAppState().toolPermissionContext,
+            abortSignal: abortController.signal,
+            subagentType: metadata.agentType,
+            totalToolUseCount: countToolUses(agentMessages),
+            handBackText: finalMessage,
+          }).catch(classifierError => {
+            logError(classifierError)
+            return null
+          })
+        : null,
+      safeWorktreeResult(),
+    ])
+    if (handoffWarning) finalMessage = `${handoffWarning}\n\n${finalMessage}`
     notify({
       taskId,
       description,
       status: 'failed',
       error: msg,
-      finalMessage: followUp?.interrupted(msg),
+      finalMessage,
       setAppState: rootSetAppState,
       personalityName: metadata.personalityName,
       toolUseId: toolUseContext.toolUseId,

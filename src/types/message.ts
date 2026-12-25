@@ -130,6 +130,8 @@ export type AssistantMessage = MessageBase & {
   perTurnEffort?: EffortLevel
   apiError?: string
   apiFailureCategory?: ApiFailureCategory
+  /** The HTTP status and requested model behind an API error message. */
+  failedRequest?: { status: number; model: string }
   error?: SDKAssistantMessageError
   errorDetails?: string
   rejectedPdfSource?: string

@@ -43,9 +43,10 @@ import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree } from '..
 import { BASH_TOOL_NAME } from '../BashTool/toolName.js';
 import { BackgroundHint } from '../BashTool/UI.js';
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js';
+import { SEND_MESSAGE_TOOL_NAME } from '../SendMessageTool/constants.js';
 import { spawnTeammate } from '../shared/spawnMultiAgent.js';
 import { setAgentColor } from './agentColorManager.js';
-import { agentToolResultSchema, classifyHandoffIfNeeded, emitTaskProgress, finalizeAgentTool, findAgentsByType, getLastToolUseName, isReplayedMessage, runAsyncAgentLifecycle } from './agentToolUtils.js';
+import { agentToolResultSchema, classifyHandoffIfNeeded, emitTaskProgress, finalizeAgentTool, findAgentsByType, getLastToolUseName, getTerminalApiError, isReplayedMessage, runAsyncAgentLifecycle } from './agentToolUtils.js';
 import { GENERAL_PURPOSE_AGENT } from './built-in/generalPurposeAgent.js';
 import { AGENT_TOOL_NAME, assignAgentPersonalityName, LEGACY_AGENT_TOOL_NAME, ONE_SHOT_BUILTIN_AGENT_TYPES, releaseAgentPersonalityName, shouldUseAgentPersonalityName } from './constants.js';
 import { buildForkedMessages, buildWorktreeNotice, FORK_AGENT, FORK_SUBAGENT_TYPE, isForkSubagentEnabled, isInForkChild } from './forkSubagent.js';
@@ -1160,14 +1161,15 @@ export const AgentTool = buildTool({
             // NOT trigger the print.ts XML task_notification parser or the LLM loop.
             if (!wasBackgrounded) {
               const progress = getProgressUpdate(syncTracker);
+              const apiError = getTerminalApiError(agentMessages);
               enqueueSdkEvent({
                 type: 'system',
                 subtype: 'task_notification',
                 task_id: foregroundTaskId,
                 tool_use_id: toolUseContext.toolUseId,
-                status: syncAgentError ? 'failed' : wasAborted ? 'stopped' : 'completed',
+                status: wasAborted ? 'stopped' : syncAgentError || apiError ? 'failed' : 'completed',
                 output_file: '',
-                summary: description,
+                summary: !wasAborted && apiError ? apiError : description,
                 usage: {
                   total_tokens: progress.tokenCount,
                   tool_uses: progress.toolUseCount,
@@ -1238,8 +1240,10 @@ export const AgentTool = buildTool({
         } catch (error) {
           // The worktree may hold the agent's edits; a thrown result would
           // otherwise drop the only pointer to it.
-          if (!worktreeResult.worktreePath) throw error;
-          throw new Error(`${errorMessage(error)} Changes kept in worktree ${worktreeResult.worktreePath}.`);
+          const worktreeHint = worktreeResult.worktreePath ? ` Changes kept in worktree ${worktreeResult.worktreePath}.` : '';
+          const resumeHint = getTerminalApiError(agentMessages) && !ONE_SHOT_BUILTIN_AGENT_TYPES.has(selectedAgent.agentType) ? `\n\nThis agent can continue from where it stopped: use ${SEND_MESSAGE_TOOL_NAME} with to: '${syncAgentId}'.` : '';
+          if (!worktreeHint && !resumeHint) throw error;
+          throw new Error(`${errorMessage(error)}${worktreeHint}${resumeHint}`);
         }
         if (syncAgentError) {
           agentResult.content = [{
