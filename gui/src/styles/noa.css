@@ -2053,7 +2053,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 [data-personal-conversation] {
   --noa-conversation-edge-inset: 0.5px;
 }
-/* The last message sits 16px above the input card, so the fade above the card is 16px too. */
+/* Keep a 16px fade above the input card; MessageList adds 24px above that so bubbles and Read receipts sit clear of the fade. */
 [data-personal-conversation] > .noa-conversation-footer {
   padding-top: 16px;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--surface-page, #F9F9F7) 0%, transparent), var(--surface-page, #F9F9F7) 16px);

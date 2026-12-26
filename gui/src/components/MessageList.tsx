@@ -256,7 +256,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     previousLayoutOffset.current = offset
     if (!restoredRef.current && savedScroll && !savedScroll.pinned) el.scrollTop = savedScroll.top
     restoredRef.current = true
-    if (pinnedRef.current) el.scrollTop = el.scrollHeight
+    if (pinnedRef.current) el.scrollTop = contentRef.current ? Math.max(0, layoutBottom(contentRef.current, el) - el.clientHeight) : el.scrollHeight
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
     // Measure mounted virtual rows synchronously before paint so initial session mount never paints estimated spacer heights and jumps on the next rAF.
@@ -327,7 +327,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const relayout = laidOutAt.current !== measured
     laidOutAt.current = measured
     if (!el) return
-    if (relayout && pinnedRef.current) el.scrollTop = el.scrollHeight
+    if (relayout && pinnedRef.current) el.scrollTop = contentRef.current ? Math.max(0, layoutBottom(contentRef.current, el) - el.clientHeight) : el.scrollHeight
     else if (relayout && historyAnchor.current?.applied) {
       const top = offsetsRef.current.get(historyAnchor.current.id)
       if (top !== undefined) el.scrollTop = top + (layoutRef.current?.offsetTop ?? 0) - historyAnchor.current.relativeTop
@@ -808,7 +808,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   const awaitingInGroup = awaitingModel && tail?.role === "assistant" && endsInToolGroup(tail.blocks)
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && (awaitingModel || waitingForReply) && pinnedRef.current) el.scrollTop = el.scrollHeight
+    if (el && (awaitingModel || waitingForReply) && pinnedRef.current) {
+      el.scrollTop = contentRef.current ? Math.max(0, layoutBottom(contentRef.current, el) - el.clientHeight) : el.scrollHeight
+    }
   }, [awaitingModel, waitingForReply, typingRevealed])
 
   // While following the bottom, growth outside the measured rows (the typing row opening, the composer overlay padding
@@ -879,7 +881,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const others = rows.filter((item) => item !== row)
     const shift = el.scrollTop - pending.scrollTop
     for (const item of pending.held) item.style.removeProperty("translate")
-    if (!bubble || !heightsRef.current.has(pending.id)) {
+    const measuredHeight = heightsRef.current.get(pending.id)
+    const laidOutHeight = layout.find((item) => item.segment.id === pending.id)?.height
+    if (!bubble || measuredHeight === undefined || laidOutHeight !== measuredHeight) {
       if (bubble) bubble.style.visibility = "hidden"
       for (const item of others) item.style.translate = `0px ${shift}px`
       pending.held = others
@@ -993,8 +997,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       }
     }
     const measuredHeight = heightsRef.current.get(pending.id)
+    const laidOutHeight = layout.find((item) => item.segment.id === pending.id)?.height
     const waitingForMeasure = !pending.continuation && (
-      measuredHeight === undefined || (pending.prevHeight !== undefined && measuredHeight === pending.prevHeight)
+      measuredHeight === undefined
+      || laidOutHeight !== measuredHeight
+      || (pending.prevHeight !== undefined && measuredHeight === pending.prevHeight)
     )
     // A late bubble has no typing origin to measure. Animate it before its first paint.
     if (!row || waitingForMeasure) {
@@ -1342,7 +1349,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
-      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-[var(--transcript-block-gap)] ${personalMode ? "pt-16" : "pt-8"}`} style={{ "--noa-reading-measure": `${readingWidth}px`, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 0 : 32}px)` } as CSSProperties}>
+      <div ref={contentRef} className={`noa-conversation-column noa-transcript-column flex flex-col gap-[var(--transcript-block-gap)] ${personalMode ? "pt-16" : "pt-8"}`} style={{ "--noa-reading-measure": `${readingWidth}px`, paddingBottom: `calc(var(--composer-overlay, 0px) + ${personalMode ? 24 : 32}px)` } as CSSProperties}>
         {caption && <p className="m-0 self-center text-caption text-[var(--text-tertiary)]">{caption}</p>}
         {!!historyBefore && <button type="button" disabled={historyLoading} onClick={loadEarlierAtCurrentPosition} className="self-center rounded-lg px-3 py-2 text-caption text-[var(--text-secondary)]">{historyLoading ? "Loading earlier messages…" : "Load earlier messages"}</button>}
         <div ref={layoutRef} className="relative w-full gap-y-[var(--transcript-turn-gap)]" style={{ height: layoutHeight }}>
