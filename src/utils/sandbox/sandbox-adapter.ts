@@ -767,7 +767,7 @@ function getSandboxEnabledSetting(): boolean {
 
 function isAutoAllowBashIfSandboxedEnabled(): boolean {
   const settings = getSettings_DEPRECATED()
-  return settings?.sandbox?.autoAllowBashIfSandboxed ?? true
+  return settings?.sandbox?.autoAllowBashIfSandboxed ?? isPersonalSession()
 }
 
 function areUnsandboxedCommandsAllowed(): boolean {

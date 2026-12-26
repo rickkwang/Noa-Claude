@@ -85,6 +85,16 @@ try {
     if (behavior === 'ask') assert.equal(result.decisionReason?.type, 'safetyCheck', `sandbox: ${command}`)
   }
   writeFileSync(join(artifacts, 'results.json'), JSON.stringify(observed, null, 2))
+  for (const autoAllowBashIfSandboxed of [undefined, false]) {
+    writeFileSync(join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json'), JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed } }))
+    resetSettingsCache()
+    assert.ok(SandboxManager.isSandboxingEnabled())
+    const command = 'rm -rf build'
+    const result = await hasPermissionsToUseTool(BashTool, { command }, sandboxed, createAssistantMessage({ content: 'Permission fixture' }), 'fixture')
+    observed.push({ mode: 'sandbox', autoAllowBashIfSandboxed: autoAllowBashIfSandboxed ?? 'unset', command, result })
+    writeFileSync(join(artifacts, 'results.json'), JSON.stringify(observed, null, 2))
+    assert.equal(result.behavior, 'ask', `sandbox auto-allow: ${autoAllowBashIfSandboxed}`)
+  }
   passed = true
   console.log(`PASS ${observed.length} permission decisions; no shell command executed`)
 } finally {
