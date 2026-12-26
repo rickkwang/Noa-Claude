@@ -1,6 +1,7 @@
 // In-process SDK MCP server giving Personal Agent lightweight read-only access to RSS/Atom/JSON feeds and Hacker News.
 import { registerSessionToolProvider, type ApproveAction } from "./agents"
 import { isPersonalCwd } from "./personal"
+import { readToolAccess, readWebAccess } from "./personalConnectors"
 import { resolvePublicHost, validatePublicUrl, type ResolveHost } from "./publicUrl"
 
 const SERVER = "personal_feeds"
@@ -11,8 +12,9 @@ const MAX_SUMMARY_CHARS = 280
 const USER_AGENT = "NoaPersonalFeeds/1.0"
 
 const FEEDS_PROMPT = `# News Feeds and Community Sources
-- Use \`fetch_feed\` for RSS, Atom, JSON Feeds, newsletters, and Reddit \`.rss\` URLs (no browser needed), and \`search_hn\` for Hacker News. For X/Twitter, use \`WebSearch\` with \`allowed_domains: ["x.com", "twitter.com"]\` and \`recency: "day"\`.
-- For today's news or a daily digest, cover the past 24 hours with 2–3 complementary searches in parallel (e.g. \`WebSearch(topic: "news", recency: "day")\`, \`search_hn\`), and do not put a calendar date in a query that sets \`recency: "day"\`.`
+- Use \`search_news\` to find news on a topic, company or person; its links open without asking. Use \`fetch_feed\` for RSS, Atom, JSON Feeds, newsletters, and Reddit \`.rss\` URLs (no browser needed), and \`search_hn\` for Hacker News.
+- \`WebSearch\` exists only with some model providers. Without it, find pages that are not news with \`fetch_feed\` on \`https://www.bing.com/search?format=rss&q=<words>\`. With it, for X/Twitter use \`allowed_domains: ["x.com", "twitter.com"]\` and \`recency: "day"\`, and do not put a calendar date in a query that sets \`recency: "day"\`.
+- For today's news or a daily digest, run 2–4 searches or feeds in parallel once, covering the past 24 hours (\`sinceHours: 24\`). Headlines and summaries are enough for most items: do at most one follow-up round, opening up to 5 pages for the stories that matter most, then write the answer. If a source fails, go on with what you have instead of hunting for a replacement.`
 
 const TOOLS = [
   {
@@ -26,6 +28,19 @@ const TOOLS = [
         sinceHours: { type: "number", description: "Optional recency filter: keep only items published within the last N hours" },
       },
       required: ["url"],
+    },
+  },
+  {
+    name: "search_news",
+    description: "Search recent news on any topic, in any language. Returns headlines with source, url, publishedAt and summary. Only the query is sent, to Bing News or, when that has nothing, Google News, so keep the user's private details out of it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Keywords, in the language of the news you want" },
+        sinceHours: { type: "number", description: "Optional recency filter: keep only items published within the last N hours (24 for today's news)" },
+        limit: { type: "number", description: "Maximum items to return (default 12, max 30)" },
+      },
+      required: ["query"],
     },
   },
   {
@@ -48,6 +63,7 @@ export interface FeedItem {
   url: string
   publishedAt?: string
   summary?: string
+  source?: string
 }
 
 export interface ParsedFeed {
@@ -161,7 +177,10 @@ function resolveItemUrl(raw: string | undefined, baseUrl?: string): string {
   const cleaned = cleanText(raw)
   if (!cleaned) return ""
   try {
-    return baseUrl ? new URL(cleaned, baseUrl).toString() : new URL(cleaned).toString()
+    const url = baseUrl ? new URL(cleaned, baseUrl) : new URL(cleaned)
+    // Bing News wraps each article in a click counter; the article's own address is what can be opened.
+    const article = url.hostname.endsWith("bing.com") && url.pathname === "/news/apiclick.aspx" ? URL.parse(url.searchParams.get("url") ?? "") : null
+    return (article?.protocol === "https:" || article?.protocol === "http:" ? article : url).toString()
   } catch {
     return cleaned
   }
@@ -210,6 +229,7 @@ function parseFeedContent(raw: string, baseUrl?: string): ParsedFeed {
       url: resolveItemUrl(extractTag(block, ["link", "guid"]), baseUrl),
       publishedAt: normalizeDate(extractTag(block, ["pubDate", "dc:date", "published", "updated"])),
       summary: cleanText(extractTag(block, ["description", "content:encoded", "summary"]), MAX_SUMMARY_CHARS) || undefined,
+      source: cleanText(extractTag(block, ["News:Source", "source"]), 80) || undefined,
     }
   })
   return { title: feedTitle || undefined, items }
@@ -252,6 +272,51 @@ export async function fetchFeed(args: Record<string, unknown>, approve: ApproveA
     returned: Math.min(filtered.length, limit),
     items: filtered.slice(0, limit),
   }, null, 2)
+}
+
+export async function searchNews(args: Record<string, unknown>, { timeoutMs = 10_000, resolveHost = resolvePublicHost } = {}): Promise<string> {
+  const query = typeof args.query === "string" ? args.query.trim().slice(0, 200) : ""
+  if (!query) throw new Error("query is required.")
+  // It sends a query and reads the web, so either switch turns it off.
+  if (readToolAccess().WebSearch === "deny" || readWebAccess() === "deny") {
+    throw new Error("The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user.")
+  }
+  const limit = Math.min(30, Math.max(1, Math.floor(Number(args.limit) || 12)))
+  const sinceHours = typeof args.sinceHours === "number" && Number.isFinite(args.sinceHours) && args.sinceHours > 0 ? args.sinceHours : undefined
+  const bing = new URL("https://www.bing.com/news/search")
+  bing.searchParams.set("q", query)
+  bing.searchParams.set("format", "rss")
+  // Bing otherwise answers an English query with local-language news. Its Chinese market redirects away from the feed.
+  if (/^[\x20-\x7e]+$/.test(query)) bing.searchParams.set("mkt", "en-US")
+  // Bing's own past-day and past-week filters; the exact cut is made below.
+  if (sinceHours && sinceHours <= 168) bing.searchParams.set("qft", `interval="${sinceHours <= 24 ? 7 : 8}"`)
+  const google = new URL("https://news.google.com/rss/search")
+  google.searchParams.set("q", sinceHours ? `${query} when:${Math.ceil(sinceHours / 24)}d` : query)
+  const [hl, gl, ceid] = /\p{Script=Han}/u.test(query) ? ["zh-CN", "CN", "CN:zh-Hans"] : ["en-US", "US", "US:en"]
+  for (const [key, value] of Object.entries({ hl, gl, ceid })) google.searchParams.set(key, value)
+
+  const cutoffMs = sinceHours ? Date.now() - sinceHours * 3_600_000 : 0
+  let failure: unknown, answered = false
+  for (const [provider, url] of [["Bing News", bing], ["Google News", google]] as const) {
+    try {
+      const { text, finalUrl } = await withinFeedDeadline(timeoutMs, (signal) => fetchPublicText(url.toString(), signal, resolveHost))
+      // A search without results is a feed without items.
+      const found = /<rss[\s>]/i.test(text) && !/<item[\s>]/i.test(text) ? [] : parseFeedContent(text, finalUrl).items
+      answered = true
+      const items = found.filter((item) => !cutoffMs || (item.publishedAt && Date.parse(item.publishedAt) >= cutoffMs))
+      if (!items.length) continue
+      return JSON.stringify({
+        query,
+        provider,
+        // Its links lead to a page that only a browser can follow, and its summaries repeat the headline.
+        ...(provider === "Google News" && { note: "These links do not open with WebFetch. Work from the headlines and sources." }),
+        returned: Math.min(items.length, limit),
+        items: items.slice(0, limit).map((item) => provider === "Google News" ? { ...item, summary: undefined } : item),
+      }, null, 2)
+    } catch (error) { failure ??= error }
+  }
+  if (!answered) throw new Error(`News search failed: ${(failure as Error).message}`)
+  return JSON.stringify({ query, returned: 0, items: [] }, null, 2)
 }
 
 async function searchHackerNews(args: Record<string, unknown>): Promise<string> {
@@ -322,7 +387,9 @@ export function initPersonalFeeds(): void {
           try {
             const text = name === "fetch_feed"
               ? await fetchFeed(args, approve)
-              : name === "search_hn"
+              : name === "search_news"
+                ? await searchNews(args)
+                : name === "search_hn"
                 ? await searchHackerNews(args)
                 : (() => { throw new Error(`Unknown feed tool: ${name}`) })()
             return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text }] } }

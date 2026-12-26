@@ -1,4 +1,11 @@
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+// News search reads the user's web switches, so they come from an empty config folder.
+const configDir = mkdtempSync(join(tmpdir(), "noa-feeds-"))
+process.env.CLAUDE_CONFIG_DIR = process.env.NOA_CONFIG_DIR = configDir
 
 const never = new Promise<never>(() => {})
 const publicAddress = [{ address: "93.184.216.34", family: 4 }]
@@ -7,7 +14,7 @@ const redirectedUrl = "https://other.example.org/news"
 const feed = JSON.stringify({ title: "News", items: [{ title: "Fixture", url: "https://feed.example.org/story" }] })
 let resolveHost: (host: string) => Promise<typeof publicAddress> = async () => publicAddress
 
-const { fetchFeed } = await import(process.argv[2] ?? "../server/personalFeeds")
+const { fetchFeed, searchNews } = await import(process.argv[2] ?? "../server/personalFeeds")
 const timeoutMs = 80
 const network = { timeoutMs, resolveHost: (host: string) => resolveHost(host) }
 async function waitForDeadline(promise: Promise<unknown>) {
@@ -95,6 +102,20 @@ try {
   assert.equal(reading, true)
   assert.equal(aborted, true)
   console.log("slow body times out and fetch signal aborts")
+
+  const newsItem = (link: string, date = new Date()) => `<rss><channel><item><title>Story</title><link>${link}</link><pubDate>${date.toUTCString()}</pubDate><News:Source>Paper</News:Source></item></channel></rss>`
+  installFetch(() => new Response(newsItem("http://www.bing.com/news/apiclick.aspx?ref=x&amp;url=https%3a%2f%2fpaper.example.org%2fstory%3fid%3d1&amp;c=2")))
+  const news = JSON.parse(await searchNews({ query: "fixture", sinceHours: 24 }, network))
+  assert.deepEqual([news.items[0].url, news.items[0].source], ["https://paper.example.org/story?id=1", "Paper"])
+  assert.equal(fetched.length, 1)
+  installFetch((url) => url.includes("bing.com") ? new Response(newsItem("https://a.example.org/", new Date(0))) : new Response(newsItem("https://news.google.com/rss/articles/x")))
+  assert.equal(JSON.parse(await searchNews({ query: "fixture", sinceHours: 24 }, network)).provider, "Google News")
+  installFetch(() => new Response("<rss><channel></channel></rss>"))
+  assert.equal(JSON.parse(await searchNews({ query: "fixture" }, network)).returned, 0)
+  installFetch(() => new Response("", { status: 503 }))
+  await assert.rejects(searchNews({ query: "fixture" }, network), /News search failed: .*503/)
+  console.log("news search returns the articles' own addresses, falls back when nothing is recent, and reports an outage")
 } finally {
+  rmSync(configDir, { recursive: true, force: true })
   globalThis.fetch = savedFetch
 }

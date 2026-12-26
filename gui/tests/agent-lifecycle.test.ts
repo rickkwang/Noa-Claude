@@ -17,6 +17,7 @@ import {
 import { captureTree, createChangeCollector } from "../server/turnDiff"
 import { ensurePersonalWorkspace, listPersonalActivity, personalChatSources } from "../server/personal"
 import { transcriptPath } from "../server/sessions"
+import { isWellKnownSite } from "../server/publicUrl"
 import { allowBrowserSite, getPersonalConnectorsState, personalConnectorsAction, setToolAccess } from "../server/personalConnectors"
 
 test("queue moves use visible indexes while a message is starting", async () => {
@@ -676,6 +677,11 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     expect(plainAnswer(await chat(`${readMail} ${hidden}?d=secret https://93.184.216.34/first`))).toEqual([0, "deny"])
     // A search page's query goes to the search provider, as WebSearch does.
     expect(plainAnswer(await chat(`${readMail} web://www.bing.com/search?q=news`))).toEqual([0, "allow"])
+    expect(plainAnswer(await chat(`${readMail} web://news.google.com/rss/search?q=news&hl=en-US`))).toEqual([0, "allow"])
+    expect(plainAnswer(await chat(`${readMail} web://feeds.bbci.co.uk/news/rss.xml`))).toEqual([0, "allow"])
+    // Reading these opens, but their links can act for a signed-in user, so they do not count for clicks.
+    expect(plainAnswer(await chat(`${readMail} web://news.ycombinator.com/newest`))).toEqual([0, "allow"])
+    expect(["news.ycombinator.com", "old.reddit.com", "www.bbc.com"].map(isWellKnownSite)).toEqual([false, false, true])
 
     // Commands connect without a card to download sites and sites the user named; anything else is refused, not asked.
     expect(plainAnswer(await chat("NET pypi.org evil!example user.example EVIL!example.\nuse user.example"))).toEqual([0, "allow,deny,allow,deny"])

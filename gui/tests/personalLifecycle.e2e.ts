@@ -178,6 +178,20 @@ try {
     await advance()
     assert.equal(calls.length, 2)
   })
+  await check("Briefings times are local, and send_to_user states its limit", async () => {
+    const zone = process.env.TZ
+    process.env.TZ = "Asia/Shanghai"
+    try {
+      const digest = pa.formatRecentBriefings([{ id: "a", sessionId: "s", title: "T", message: "M", at: Date.UTC(2026, 0, 1, 20, 5) }])
+      assert.match(digest, /\[2026-01-02 04:05\]/)
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone }
+    pa.initPersonalAgent()
+    const server = providers.map(p => p(cwd, crypto.randomUUID())).find(s => s?.server === "personal_agent")
+    const { tools } = (await server.mcp({ id: 1, method: "tools/list" })).result
+    const send = tools.find((tool: { name: string }) => tool.name === "send_to_user")
+    assert.match(send.description, /at most 2000 characters/)
+    assert.equal(send.inputSchema.properties.message.maxLength, 2000)
+  })
   await check("failed outbox write permits one successful retry", async () => {
     pa.initPersonalAgent()
     const session = crypto.randomUUID()

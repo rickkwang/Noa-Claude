@@ -69,16 +69,20 @@ export async function isPublicUrl(raw: string): Promise<boolean> {
 
 // Large sites whose operators, not strangers, see the requests. Sites that host pages or logs for anyone are left out.
 const WELL_KNOWN_SITES = [
-  "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "nytimes.com", "wsj.com", "ft.com", "bloomberg.com", "cnn.com", "theguardian.com",
+  "bbc.com", "bbc.co.uk", "bbci.co.uk", "reuters.com", "apnews.com", "nytimes.com", "wsj.com", "ft.com", "bloomberg.com", "cnn.com", "theguardian.com",
   "theverge.com", "techcrunch.com", "arstechnica.com", "wired.com", "36kr.com", "ithome.com", "sspai.com", "thepaper.cn", "caixin.com",
-  "xinhuanet.com", "people.com.cn", "wikipedia.org", "python.org", "mozilla.org", "anthropic.com", "openai.com", "apple.com", "github.com",
+  "xinhuanet.com", "people.com.cn", "chinanews.com.cn", "cctv.com", "ifeng.com", "yicai.com", "cls.cn", "jiemian.com", "huxiu.com", "solidot.org",
+  "zaobao.com", "zaobao.com.sg", "scmp.com", "nikkei.com", "cnbc.com", "npr.org", "washingtonpost.com", "economist.com", "aljazeera.com", "dw.com",
+  "axios.com", "politico.com", "nbcnews.com", "cbsnews.com", "engadget.com", "wikipedia.org", "python.org", "mozilla.org", "anthropic.com", "openai.com", "apple.com", "github.com",
 ]
+// Read like the sites above, but their links can vote, hide or flag for a signed-in user, so clicks there still ask.
+const READ_ONLY_SITES = ["news.ycombinator.com", "reddit.com"]
 // Result pages of search sites. Their query goes to the search provider, as a WebSearch query does. Sites that forward
 // a query elsewhere, such as DuckDuckGo with its `!site` shortcuts, are left out.
-const SEARCH_PAGES: Record<string, string> = {
-  "www.google.com": "/search", "www.bing.com": "/search", "www.baidu.com": "/s", "search.jd.com": "/Search",
-  "s.taobao.com": "/search", "search.bilibili.com": "/all", "www.youtube.com": "/results", "www.amazon.com": "/s", "github.com": "/search",
-}
+const SEARCH_PAGES = new Set([
+  "www.google.com/search", "news.google.com/search", "news.google.com/rss", "news.google.com/rss/search", "www.bing.com/search", "www.bing.com/news/search",
+  "www.baidu.com/s", "search.jd.com/Search", "s.taobao.com/search", "search.bilibili.com/all", "www.youtube.com/results", "www.amazon.com/s", "github.com/search",
+])
 // Hosts commands may reach: package and source downloads, and weather data. None takes uploads.
 const COMMAND_HOSTS = new Set([
   "raw.githubusercontent.com", "codeload.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
@@ -96,12 +100,16 @@ export function normalizeHost(host: string): string {
 export function siteOf(host: string): string {
   return normalizeHost(host).replace(/^www\./, "")
 }
+const isOneOf = (sites: string[], host: string) => sites.some((site) => host === site || host.endsWith(`.${site}`))
 export function isWellKnownSite(host: string): boolean {
-  return WELL_KNOWN_SITES.some((site) => host === site || host.endsWith(`.${site}`))
+  return isOneOf(WELL_KNOWN_SITES, host)
+}
+export function isReadableSite(host: string): boolean {
+  return isWellKnownSite(host) || isOneOf(READ_ONLY_SITES, host)
 }
 export function isSearchPage(raw: string): boolean {
   const url = URL.parse(raw)
-  return url?.protocol === "https:" && !url.port && !url.username && !url.password && url.href.length <= 300 && SEARCH_PAGES[url.hostname] === url.pathname
+  return url?.protocol === "https:" && !url.port && !url.username && !url.password && url.href.length <= 300 && SEARCH_PAGES.has(url.hostname + url.pathname)
 }
 export function isCommandHost(host: string): boolean {
   return COMMAND_HOSTS.has(host)

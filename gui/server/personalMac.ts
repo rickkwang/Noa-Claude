@@ -917,6 +917,36 @@ end run${APPLESCRIPT_CLEAN_DELIM}`
   return { count: accounts.length, accounts }
 }
 
+// Mail answers from its saved list while it starts, which can be days old. After opening it, waits for the newest
+// message to change and settle, or for as long as a normal fetch takes. Returns whether it had to open Mail.
+async function openMailAndFetch(): Promise<boolean> {
+  const script = `
+on run
+  if application "Mail" is running then return "running"
+  tell application "Mail"
+    launch
+    -- Without this, Mail still fetches on its own a little later.
+    try
+      check for new mail
+    end try
+    set firstSeen to ""
+    set lastSeen to ""
+    repeat with i from 1 to 12
+      delay 1
+      set newest to ""
+      try
+        set newest to (id of message 1 of inbox) as string
+      end try
+      if firstSeen is "" then set firstSeen to newest
+      if newest is not firstSeen and newest is lastSeen then exit repeat
+      set lastSeen to newest
+    end repeat
+  end tell
+  return "opened"
+end run`
+  return (await runAppleScript(script)) === "opened"
+}
+
 async function mailList(args: Record<string, unknown>) {
   const query = typeof args.query === "string" ? args.query.trim() : ""
   const unreadOnly = args.unreadOnly === true ? "1" : "0"
@@ -1972,7 +2002,14 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
     case "mac_notes_create": result = await notesCreate(args); break
     case "mac_notes_append": result = await notesAppend(args); break
     case "mac_mail_accounts": result = await mailAccounts(); break
-    case "mac_mail_list": result = await mailList(args); break
+    case "mac_mail_list": {
+      const opened = await openMailAndFetch()
+      result = {
+        ...await mailList(args),
+        ...(opened && { note: "Mail was closed and has just been opened, so it may still be fetching. If the newest message looks older than expected, list again before saying there is no new mail." }),
+      }
+      break
+    }
     case "mac_mail_read": result = await mailRead(args); break
     case "mac_mail_draft": result = await mailDraft(args); break
     case "mac_messages_list_chats": result = messagesListChats(args); break

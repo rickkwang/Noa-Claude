@@ -26,7 +26,7 @@ import {
 } from "./personal"
 import { CHECK_IN_NOTE, formatRecentBriefings, RUN_CONTEXT_TAGS } from "./personalAgent"
 import { allowBrowserSite, allowNetworkHost, readNetworkHosts, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
-import { isCommandHost, isPublicUrl, isSearchPage, isWellKnownSite, mayCarryPrivateData, normalizeHost, siteOf, sitesNamedIn, takesUploads } from "./publicUrl"
+import { isCommandHost, isPublicUrl, isReadableSite, isSearchPage, mayCarryPrivateData, normalizeHost, siteOf, sitesNamedIn, takesUploads } from "./publicUrl"
 import {
   applyTurnDiff,
   captureTree,
@@ -532,7 +532,7 @@ async function mayReadPage(run: AgentRun, options: ApproveOptions): Promise<bool
   if (!run.privateContext) return true
   // Anyone can get a site into search results, so a result vouches for its own address, not for the rest of the site.
   const host = siteOf(URL.parse(url)?.hostname ?? "")
-  return isWellKnownSite(host) || Boolean(run.userSites?.has(host))
+  return isReadableSite(host) || Boolean(run.userSites?.has(host))
 }
 
 function recordActivity(run: AgentRun, title: string, outcome: PersonalActivity["outcome"], input?: Record<string, unknown>, oncePerTurn = false) {
