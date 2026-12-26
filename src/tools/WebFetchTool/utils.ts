@@ -546,6 +546,17 @@ export async function applyPromptToMarkdown(
   }
 
   const { content } = assistantMessage.message
+  // An API failure arrives as an ordinary message; its text is not the page.
+  if (assistantMessage.isApiErrorMessage) {
+    // The advice to switch the model means the main one, which is not at fault.
+    const detail = content
+      .map(b => ('text' in b ? b.text : ''))
+      .join('')
+      .replace(/ (?:Run|Try) (?:--|\/)model .*$/s, '')
+    throw new Error(
+      `The page was fetched, but the small model that reads it failed, so other pages will likely fail too: ${detail} The user can fix this by setting a working small (Haiku-tier) model for this provider; changing the main model does not help.`,
+    )
+  }
   if (content.length > 0) {
     const contentBlock = content[0]
     if ('text' in contentBlock!) {
