@@ -13,8 +13,9 @@ type PersonalPromptFiles = {
   memoryIndex: string
 }
 
-// Reuse the exact prefix while its source files are unchanged. Signed-thinking
-// models keep the original prefix until the existing compaction boundary clears it.
+// Reuse the exact prefix while its source files are unchanged. Active sessions
+// freeze the prefix until compaction clears it so mid-session memory writes do
+// not bust prompt caches (or signed-thinking prefix bindings) on any model.
 const promptFilesCache = new Map<string, { revision: string; files: PersonalPromptFiles }>()
 const promptPaths = ["IDENTITY.md", "SOUL.md", "USER.md", "memory/MEMORY.md", "memory"]
 
@@ -110,8 +111,7 @@ function readMemoryIndexSnippet(path: string): string {
 
 function readPersonalPromptFiles(dir: string, preservePrefix: () => boolean): PersonalPromptFiles {
   const cached = promptFilesCache.get(dir)
-  const revision = personalPromptRevision(dir)
-  if (cached && (cached.revision === revision || preservePrefix())) return cached.files
+  if (cached && (preservePrefix() || cached.revision === personalPromptRevision(dir))) return cached.files
   const files: PersonalPromptFiles = {
     identity: readPromptSnippet(join(dir, "IDENTITY.md")),
     soul: readPromptSnippet(join(dir, "SOUL.md")),
