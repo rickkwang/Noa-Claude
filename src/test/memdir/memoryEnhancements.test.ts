@@ -224,6 +224,7 @@ describe('personal memory upgrade guarantees', () => {
   test('Personal system prompt, extraction prompt, and compaction prompt enforce filtering, correction overwrite, and closed-items tracking', () => {
     const personalSys = buildPersonalSystemPrompt('/tmp/nonexistent-personal-ws', 'claude-sonnet-4-6')
     expect(personalSys).toContain('Do NOT save small talk')
+    expect(personalSys).toContain('temporary failures or limits')
     expect(personalSys).toContain('Corrections must replace, not coexist')
     expect(personalSys).toContain('User instructions override your filtering judgment')
     expect(personalSys).toContain('Verify before recalling')
@@ -233,10 +234,12 @@ describe('personal memory upgrade guarantees', () => {
     try {
       const extractPrompt = buildExtractAutoOnlyPrompt(4, '')
       expect(extractPrompt).toContain('Do NOT save:')
+      expect(extractPrompt).toContain('temporary failures or limits')
       expect(extractPrompt).toContain('overwrite/remove the old entry in place')
 
       const dreamPrompt = buildConsolidationPrompt('/tmp/mem', '/tmp/transcripts', '')
       expect(dreamPrompt).toContain("Delete, don't archive")
+      expect(dreamPrompt).toContain('temporary failure or limit notes')
       expect(dreamPrompt).toContain('Demote verbose entries')
       expect(dreamPrompt).toContain('**Deleted**')
 

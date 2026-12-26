@@ -48,7 +48,7 @@ ${EXTERNAL_CONTENT_RULE}
 For each durable topic, update an existing topic file or add a concise new one under 4KB with frontmatter (\`name\`, one-line \`description\`, and \`metadata.type\`: \`user\`, \`feedback\`, \`project\`, or \`reference\`).
 
 Focus on:
-- **Delete, don't archive**: directly remove resolved, expired, or useless entries (and delete obsolete topic files + their index links) rather than moving them to an archive
+- **Delete, don't archive**: directly remove resolved, expired, or useless entries — including temporary failure or limit notes for a site, tool, connector, command, or permission (blocked, refused, timed out, unavailable) — and delete obsolete topic files plus their index links rather than moving them to an archive
 - **Resolve contradictions**: when two entries disagree, fix or remove the older one based on the newest confirmed user evidence; only leave it if truly ambiguous, and flag it in your summary
 - **Merge duplicates**: consolidate overlapping notes into one focused topic file under 4KB
 - Maintaining \`[[name]]\` wikilinks across topic files: repoint broken links whose target slug changed, clean up or repoint references when deleting/merging a file, and fill in a missing linked page when multiple memories reference it and transcripts support it

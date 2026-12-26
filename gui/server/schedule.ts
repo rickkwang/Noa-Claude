@@ -958,7 +958,7 @@ export const MEMORY_GC_PROMPT = `Weekly memory maintenance (GC). Review the user
 
 1. Orient: read \`USER.md\`, \`memory/MEMORY.md\`, \`memory/open-loops.md\`, and the topic files in \`memory/\`. Use \`search_chats\` with \`daysBack: 7\` (empty query to list recent threads, plus targeted queries only when verifying a specific status change or correction). Do not modify \`IDENTITY.md\` or \`SOUL.md\`.
 2. Clean up \`memory/\`:
-   - Delete resolved, expired, or useless entries directly (do not archive them), and remove obsolete topic files and their \`MEMORY.md\` pointers.
+   - Delete resolved, expired, or useless entries directly (do not archive them) — including temporary failure or limit notes for a site, tool, connector, command, or permission (blocked, refused, timed out, unavailable) — and remove obsolete topic files and their \`MEMORY.md\` pointers.
    - Fix contradictory entries using the newest confirmed user statement or transcript evidence.
    - Merge duplicate entries into a single focused topic file under 4KB.
    - Move verbose detail out of \`memory/MEMORY.md\` into topic files so \`MEMORY.md\` stays a concise one-line-per-topic index (\`- [Title](file.md) — hook\`).
