@@ -1401,7 +1401,8 @@ export function REPL({
   // saveGlobalConfig writes back-to-back. Reset at submit in onSubmit.
   const tipPickedThisTurnRef = React.useRef(false);
   const pickNewSpinnerTip = useCallback(() => {
-    if (tipPickedThisTurnRef.current) return;
+    // Tips show only in fullscreen; picking one records it as shown.
+    if (!isFullscreenEnvEnabled() || tipPickedThisTurnRef.current) return;
     tipPickedThisTurnRef.current = true;
     const newMessages = messagesRef.current.slice(bashToolsProcessedIdx.current);
     for (const tool of extractBashToolsFromMessages(newMessages)) {
@@ -1554,6 +1555,9 @@ export function REPL({
   // but keep it when isBriefOnly suppresses the streaming text display
   !replyHidesSpinner && !(replyTextSettling && isLoading));
   const spinnerStatusOnly = useMemo(() => {
+    // On the main screen a reply's first line replaces the spinner. A taller
+    // spinner would shrink the frame and print the whole history again.
+    if (!isFullscreenEnvEnabled()) return true;
     if (streamingToolUses.length > 0) return false;
     // A turn_duration row closes the previous turn: its reply says nothing about
     // a prompt that is still being processed and not in the list yet.

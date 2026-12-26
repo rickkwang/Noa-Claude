@@ -104,22 +104,38 @@ export function Markdown(props) {
     />
   );
 }
+// The table the content ends with, also inside a list. Quotes are drawn as text,
+// so a table in one is not a separate box.
+function trailingTable(tokens: Token[]): Token | undefined {
+  let last = tokens.findLast(token => token.type !== 'space');
+  while (last?.type === 'list') {
+    last = last.items.at(-1)?.tokens.findLast(token => token.type !== 'space');
+  }
+  return last?.type === 'table' ? last : undefined;
+}
+
 function MarkdownBody({
   children,
   dimColor,
   highlight,
-  maxProseWidth
+  maxProseWidth,
+  trailingTableRows
 }) {
   const [theme] = useTheme();
   configureMarked();
   // Issue links depend on the git host, which resolves asynchronously; re-render when it arrives.
   const repoHost = useSyncExternalStore(subscribeRepositoryHost, getCachedRepositoryHost);
-  const blocks = useMemo(() => renderBlocks(cachedLexer(normalizeMarkdown(children)), {
-    theme,
-    highlight,
-    dimColor,
-    maxProseWidth
-  }, null, 0), [children, dimColor, highlight, theme, maxProseWidth, repoHost]);
+  const blocks = useMemo(() => {
+    const tokens = cachedLexer(normalizeMarkdown(children));
+    return renderBlocks(tokens, {
+      theme,
+      highlight,
+      dimColor,
+      maxProseWidth,
+      clippedTable: trailingTableRows === undefined ? undefined : trailingTable(tokens),
+      trailingTableRows
+    }, null, 0);
+  }, [children, dimColor, highlight, theme, maxProseWidth, trailingTableRows, repoHost]);
   return <Box flexDirection="column">{blocks}</Box>;
 }
 
@@ -150,7 +166,10 @@ function renderBlocks(tokens, ctx, parent, listDepth, leadingText = '') {
     }
     if (token.type === 'table') {
       // Tables always sit a blank line away from their neighbours.
-      place(<MarkdownTable token={token} highlight={ctx.highlight} />, nodes.length === 0 ? 0 : Math.max(blankLines, 1));
+      const table = <MarkdownTable token={token} highlight={ctx.highlight} />;
+      place(token === ctx.clippedTable ? <Box flexDirection="column" justifyContent="flex-end" maxHeight={ctx.trailingTableRows} overflow="hidden">
+          <Box flexDirection="column" flexShrink={0}>{table}</Box>
+        </Box> : table, nodes.length === 0 ? 0 : Math.max(blankLines, 1));
       blankLines = 1;
       continue;
     }
@@ -342,8 +361,7 @@ export function StreamingMarkdown({
   // A new row can widen the columns and so repaint every row above it. Rows
   // already in the main screen's scrollback cannot be repainted, only printed
   // again, so there a growing table shows just its latest rows.
-  const tableRows = growingTable && !isFullscreenEnvEnabled() ? Math.max(MIN_TABLE_ROWS, rows - TABLE_RESERVED_ROWS) : undefined;
-  const suffix = <Markdown>{unstableSuffix}</Markdown>;
+  const trailingTableRows = !isFullscreenEnvEnabled() ? Math.max(MIN_TABLE_ROWS, rows - TABLE_RESERVED_ROWS) : undefined;
 
   // stablePrefix is memoized inside <Markdown> via useMemo([children, ...])
   // so it never re-parses as the unstable suffix grows
@@ -353,9 +371,7 @@ export function StreamingMarkdown({
         </Box>)}
       {stablePrefix && <Box marginTop={gapBeforeRest}><Markdown>{stablePrefix}</Markdown></Box>}
       {unstableSuffix && <Box flexDirection="column" marginTop={growingTable && (stablePrefix || last) ? Math.max(gapBeforeSuffix, 1) : gapBeforeSuffix}>
-          {tableRows === undefined ? suffix : <Box flexDirection="column" justifyContent="flex-end" maxHeight={tableRows} overflow="hidden">
-              <Box flexDirection="column" flexShrink={0}>{suffix}</Box>
-            </Box>}
+          <Markdown trailingTableRows={trailingTableRows}>{unstableSuffix}</Markdown>
         </Box>}
     </Box>;
 }

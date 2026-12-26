@@ -822,7 +822,7 @@ export const SettingsSchema = lazySchema(() =>
       spinnerTipsEnabled: z
         .boolean()
         .optional()
-        .describe('Whether to show tips in the spinner'),
+        .describe('Whether to show tips in the spinner (fullscreen only)'),
       viewMode: z
         .enum(['default', 'verbose', 'focus'])
         .optional()

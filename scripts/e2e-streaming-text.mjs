@@ -3,7 +3,7 @@
 // bun run build && bun scripts/e2e-streaming-text.mjs [--entry dist/main.js] [--case <name>]
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +24,68 @@ const cases = {
     async check(ui) {
       const all = await ui.wait('ALLDONE', true);
       for (const row of ['row0.', 'row40.', 'row79.']) assert.equal(count(all, row), 1, `${row} printed ${count(all, row)} times`);
+    },
+  },
+  // The same table inside a list.
+  'list-table-scrollback': {
+    async reply(s) { await s.text(0, `- listed\n\n${table.replace(/^/gm, '  ')}\n\nALLDONE`); s.end(0); },
+    async check(ui) {
+      const all = await ui.wait('ALLDONE', true);
+      for (const row of ['listed', 'row0.', 'row40.', 'row79.']) assert.equal(count(all, row), 1, `${row} printed ${count(all, row)} times`);
+    },
+  },
+  // A table must not hide the rows of a long list or quote above it.
+  ...Object.fromEntries([['list', '  ', list], ['quote', '> ', list.replaceAll('- ', '> ')]].map(([kind, prefix, above]) => [`table-after-long-${kind}`, {
+    async reply(s) {
+      const rows = ['| a | b |', '|---|---|', ...Array.from({ length: 10 }, (_, i) => `| row${i}. | xxxxx |`)];
+      await s.text(0, `${above}\n${prefix}\n${rows.map(row => prefix + row).join('\n')}\n\nALLDONE`);
+      s.end(0);
+    },
+    async check(ui) {
+      const all = await ui.wait('ALLDONE', true);
+      for (const row of ['entry0 ', 'entry59 ', 'row0.', 'row9.']) assert.equal(count(all, row), 1, `${row} printed ${count(all, row)} times`);
+    },
+  }])),
+  // Once the history is taller than the screen, a short reply that replaces the
+  // spinner must not print it again: in later turns, and between tool calls.
+  'later-turns-scrollback': {
+    async reply(s, turn) {
+      await sleep(500);
+      await s.text(0, turn === 1 ? `${list}\n\n` : `REPLY${turn} `);
+      await sleep(500);
+      s.delta(0, `DONE${turn}`);
+      s.end(0);
+    },
+    async check(ui) {
+      await ui.wait('DONE1');
+      for (let turn = 2; turn <= 4; turn++) {
+        await sleep(800);
+        ui.keys('-l', 'more');
+        await sleep(200);
+        ui.keys('Enter');
+        const all = await ui.wait(`DONE${turn}`, true);
+        assert.equal(count(all, 'entry0 '), 1, `history printed ${count(all, 'entry0 ')} times by turn ${turn}`);
+      }
+    },
+  },
+  'tool-steps-scrollback': {
+    async reply(s, turn) {
+      await sleep(500);
+      if (turn === 1 || turn > 4) { await s.text(0, turn === 1 ? `${list}\n\nDONE1` : 'ALLDONE'); return s.end(0); }
+      await s.text(0, `STEP${turn}`);
+      await sleep(300);
+      s.stop(0);
+      s.tool(1, 'Bash', { command: `sleep 1; echo out${turn}`, description: 'x' });
+      s.finish('tool_use');
+    },
+    async check(ui) {
+      await ui.wait('DONE1');
+      await sleep(800);
+      ui.keys('-l', 'more');
+      await sleep(200);
+      ui.keys('Enter');
+      const all = await ui.wait('ALLDONE', true);
+      for (const text of ['entry0 ', 'STEP2', 'STEP4']) assert.equal(count(all, text), 1, `${text} printed ${count(all, text)} times`);
     },
   },
   // A tool that finishes while the same reply still streams text.
@@ -105,12 +167,13 @@ async function run(name, { reply, check }) {
         for (let i = 0; i < text.length; i += 12) { s.delta(index, text.slice(i, i + 12)); await sleep(6); }
       },
       tool(index, toolName, input) {
-        emit('content_block_start', { index, content_block: { type: 'tool_use', id: 'toolu_1', name: toolName, input: {} } });
+        emit('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${turn}`, name: toolName, input: {} } });
         emit('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
         emit('content_block_stop', { index });
       },
-      end(index, stop_reason = 'end_turn') {
-        emit('content_block_stop', { index });
+      stop(index) { emit('content_block_stop', { index }); },
+      end(index, stop_reason = 'end_turn') { s.stop(index); s.finish(stop_reason); },
+      finish(stop_reason) {
         emit('message_delta', { delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 9 } });
         emit('message_stop', {});
         res.end();
@@ -147,6 +210,7 @@ async function run(name, { reply, check }) {
     await sleep(200);
     ui.keys('Enter');
     await check(ui);
+    for (const file of ['.config.json', '.claude.json']) assert.equal(JSON.parse(readFileSync(join(config, file), 'utf8')).tipsHistory, undefined, 'a tip that was never displayed was recorded as shown');
     return { name, result: 'pass' };
   } catch (error) {
     return { name, result: 'fail', dir, error: error.message };
