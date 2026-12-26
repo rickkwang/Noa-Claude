@@ -18,7 +18,7 @@ export function createVisualSession() {
   return new Map<string, Edits>()
 }
 
-const pill = "min-h-8 min-w-8 cursor-pointer rounded-full border border-[var(--border-default)] text-body text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:cursor-default disabled:opacity-40 aria-pressed:border-transparent aria-pressed:bg-[var(--text-primary)] aria-pressed:text-[var(--bg-primary)]"
+const pill = "min-h-8 cursor-pointer rounded-full border border-[var(--border-default)] text-body text-[var(--text-secondary)] hover:bg-[var(--fill-hover)] disabled:cursor-default disabled:opacity-40 aria-pressed:border-transparent aria-pressed:bg-[var(--text-primary)] aria-pressed:text-[var(--bg-primary)]"
 
 function Comparison({ item, mode, select }: { item: Extract<ElementSpec, { type: "Diff" }>; mode: number; select: (value: number) => void }) {
   const parts = useMemo(() => diffWordsWithSpace(item.before, item.after, { maxEditLength: 512 }), [item])
@@ -71,7 +71,7 @@ function Trend({ item, index, select }: { item: Extract<ElementSpec, { type: "Tr
       <div className="relative grid max-w-16 text-end text-[var(--text-secondary)]">
         {tickLabels.map((tick, i) => <span key={i} className="relative col-start-1 row-start-1 h-fit -translate-y-1/2" style={{ top: `${tickY(i)}%` }}>{tick}</span>)}
       </div>
-      <div className="relative h-28">
+      <div className="relative h-56">
       <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" className="size-full overflow-visible">
         {ticks.map((_, i) => <line key={i} x2="100" y1={tickY(i)} y2={tickY(i)} stroke="currentColor" strokeOpacity="0.12" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" />)}
         <polyline fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" points={values.map((_, i) => `${point(i).x},${point(i).y}`).join(" ")} />
@@ -94,7 +94,7 @@ function Trend({ item, index, select }: { item: Extract<ElementSpec, { type: "Tr
     <div className="flex flex-wrap gap-bind" role="group" aria-label="Select data point">
       {values.slice(first, first + 8).map((_, offset) => {
         const i = first + offset
-        return <button key={i} type="button" className={`${pill} flex-1`} aria-pressed={i === index} aria-label={`Point ${i + 1}: ${labels[i]}`} onClick={() => select(i)}>{i + 1}</button>
+        return <button key={i} type="button" className={`${pill} min-w-7 flex-1`} aria-pressed={i === index} aria-label={`Point ${i + 1}: ${labels[i]}`} onClick={() => select(i)}>{i + 1}</button>
       })}
     </div>
   </div>
@@ -169,9 +169,9 @@ export function useVisual(callId: string, code: string, done: boolean) {
           sliders.set(item.id, value)
           return <div key={key}><div className="flex flex-wrap items-center justify-between gap-related font-semibold"><span>{item.label}</span>
             <div className="flex items-center gap-related">
-              <button type="button" className={`${pill} px-3`} aria-label={`Decrease ${item.label}`} disabled={value === item.min} onClick={() => select(value - 1)}>−</button>
+              <button type="button" className={`${pill} min-w-8 px-3`} aria-label={`Decrease ${item.label}`} disabled={value === item.min} onClick={() => select(value - 1)}>−</button>
               <output className="min-w-9 text-center text-heading-sm">{value}</output>
-              <button type="button" className={`${pill} px-3`} aria-label={`Increase ${item.label}`} disabled={value === item.max} onClick={() => select(value + 1)}>+</button>
+              <button type="button" className={`${pill} min-w-8 px-3`} aria-label={`Increase ${item.label}`} disabled={value === item.max} onClick={() => select(value + 1)}>+</button>
             </div>
           </div>
             <input type="range" aria-label={item.label} min={item.min} max={item.max} value={value} onChange={e => select(e.target.valueAsNumber)} className="mt-2 block h-6 w-full cursor-pointer touch-pan-y appearance-none rounded-full bg-[color-mix(in_srgb,currentColor_6%,transparent)] px-0.5 [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-black/10 [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-sm" /></div>

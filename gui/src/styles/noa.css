@@ -2608,7 +2608,8 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 .noa-personal-received > .noa-output-markdown {
   --font-text-md-line-height: calc(var(--font-text-md-size) + 6px);
 }
-.noa-personal-reply { max-width: min(88%, 100% - 73px); }
+.noa-personal-reply,
+[data-personal-chat] [data-widget] { max-width: min(88%, 100% - 73px); }
 .noa-personal-received {
   width: fit-content;
   max-width: 100%;

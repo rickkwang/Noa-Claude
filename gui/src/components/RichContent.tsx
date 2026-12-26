@@ -203,7 +203,7 @@ export function WidgetFrame({ code, done, title, fill = false }: { code: string;
   return <iframe ref={ref} title={title} sandbox="allow-scripts" src={fill ? "/widget.html?fill" : "/widget.html"} onLoad={() => setLoaded(true)} style={fill ? undefined : { height }} className={`block w-full border-0 ${fill ? "h-full" : done ? "" : "transition-[height] duration-200 ease-out motion-reduce:transition-none"}`} />
 }
 
-const WIDGET_BUTTON = "flex size-6 shrink-0 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"
+const WIDGET_BUTTON = "flex size-7 shrink-0 items-center justify-center rounded-md text-[var(--sidebar-text-muted)] transition-colors hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary)] active:bg-[var(--fill-active)]"
 
 // A visual the agent drew with ShowWidget; it streams in as the call's arguments arrive.
 export function Widget({ callId, title, code, done }: { callId: string; title: string; code: string; done: boolean }) {
@@ -211,13 +211,20 @@ export function Widget({ callId, title, code, done }: { callId: string; title: s
   const [expanded, setExpanded] = useState(false)
   const name = title || "Visual"
   const visual = useVisual(callId, code, done)
-  return <div className="not-prose my-2">
-    <div data-copy-exclude className="mb-2 flex items-center gap-bind text-[length:var(--font-text-md-size)] leading-5 text-[var(--sidebar-text-muted)]">
-      <span title={title} className={`me-1 min-w-0 truncate ${done ? "" : "noa-shimmer"}`}>{done ? "Made a visual" : "Making a visual"}</span>
-      {done && <><button type="button" aria-label="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size="sm" /></button><button type="button" aria-label="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size="sm" className={`transition-transform ${source ? "rotate-180" : ""}`} /></button></>}
+  return <div data-widget="" className="group/widget @container not-prose my-2 w-full">
+    <div className="overflow-hidden rounded-2xl border border-[var(--border-default)]">
+      <div data-copy-exclude className="flex items-center justify-between gap-2 px-3 pt-2.5 @[360px]:px-4">
+        <span title={title} className={`min-w-0 truncate text-caption text-[var(--sidebar-text-muted)] ${done ? "" : "noa-shimmer"}`}>{done ? name : "Making a visual"}</span>
+        {done && <div className="-me-1 flex shrink-0 items-center gap-0.5">
+          <button type="button" aria-label="Expand visual" title="Expand visual" onClick={() => setExpanded(true)} className={WIDGET_BUTTON}><Expand size="sm" /></button>
+          <button type="button" aria-label="Source" title="Source" aria-expanded={source} onClick={() => setSource(value => !value)} className={WIDGET_BUTTON}><ChevronDown size="sm" className={`transition-transform ${source ? "rotate-180" : ""}`} /></button>
+        </div>}
+      </div>
+      <div className="px-3 pb-3 pt-2 @[360px]:px-4 @[360px]:pb-4">
+        {visual ?? <WidgetFrame code={code} done={done} title={name} />}
+        {source && <pre className="noa-selectable mt-3 max-h-80 overflow-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-[length:var(--code-font-size)]">{code}</pre>}
+      </div>
     </div>
-    {source && <pre className="noa-selectable mb-2 max-h-80 overflow-auto rounded-lg bg-[var(--bg-secondary)] p-3 text-[length:var(--code-font-size)]">{code}</pre>}
-    <div className="overflow-hidden rounded-lg border border-[var(--border-default)] p-3">{visual ?? <WidgetFrame code={code} done={done} title={name} />}</div>
     {expanded && <PreviewDialog title={name} onClose={() => setExpanded(false)}>{visual ?? <WidgetFrame code={code} done title={name} />}</PreviewDialog>}
   </div>
 }
