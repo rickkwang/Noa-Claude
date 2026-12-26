@@ -541,50 +541,21 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [segments])
   const tail = segments.at(-1)
-  const waitingForReply = personalMode && busy && (!!tail || !!activePromptId)
-  // Read receipts are session-only: a message sent in this session shows Read once its bubble has landed, and folds
-  // away when the typing bubble or a reply arrives.
+  // Read receipts are session-only: a message sent in this session shows Read once its bubble has landed,
+  // stays visible while the typing bubble pulses, and folds away when the reply arrives.
   const [receipts, setReceipts] = useState(() => personalReceipts.snapshot())
-  const updateReceipt = useCallback((id: string, patch: { landed?: boolean; readAt?: number; dismissed?: boolean }) => {
+  const updateReceipt = useCallback((id: string, patch: { landed?: boolean; landedAt?: number; readAt?: number; dismissed?: boolean }) => {
     const prev = personalReceipts.get(id)
     if (
       prev
       && (patch.landed === undefined || prev.landed === patch.landed)
+      && (patch.landedAt === undefined || prev.landedAt === patch.landedAt)
       && (patch.readAt === undefined || prev.readAt === patch.readAt)
       && (patch.dismissed === undefined || prev.dismissed === patch.dismissed)
     ) return
     const next = personalReceipts.update(id, patch)
     setReceipts(previous => new Map(previous).set(id, next))
   }, [])
-  // The reply bubbles visible when the typing bubble was revealed; it shows only while that is still the latest.
-  const [typingRevealedAt, setTypingRevealedAt] = useState<string>()
-  const inFlightPersonalReplies = useMemo(() => {
-    const active = new Set<string>()
-    if (!personalMode) return active
-    const prompt = waitingForReply && activePromptId ? segments.findIndex(segment => segment.id === activePromptId) : -1
-    const pendingFrom = prompt === -1 ? segments.length - 1 : prompt + 1
-    for (const [index, segment] of segments.entries()) {
-      if (segment.role === "assistant" && (segment.streaming || waitingForReply && index >= pendingFrom)) active.add(segment.id)
-    }
-    return active
-  }, [segments, personalMode, waitingForReply, activePromptId])
-  // Hide Personal assistant segments that have nothing to render (in-flight replies before
-  // their first completed bubble, or rewind-only markers omitted in Personal chats).
-  const pendingPersonalReplies = useMemo(() => {
-    const pending = new Set<string>()
-    if (!personalMode) return pending
-    for (const segment of segments) {
-      if (segment.role !== "assistant") continue
-      const live = inFlightPersonalReplies.has(segment.id)
-      const { blocks, receipt, links } = personalReplyContent(segment, segment.interrupted, live)
-      if (!links.size && !blocks.length && (live || (!receipt && !segment.error))) pending.add(segment.id)
-    }
-    return pending
-  }, [segments, personalMode, inFlightPersonalReplies])
-  const personalActivity = useMemo(
-    () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
-    [waitingForReply, segments, inFlightPersonalReplies],
-  )
   const { lastUserIndex, lastUserSegment } = useMemo(() => {
     let index = -1
     let latest: Segment | undefined
@@ -597,6 +568,84 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     return { lastUserIndex: index, lastUserSegment: latest }
   }, [segments])
   const latestUserId = lastUserIndex >= 0 ? segments[lastUserIndex]!.id : undefined
+  const firstReplyAfterLatest = useMemo(() => {
+    if (!personalMode || lastUserIndex < 0) return undefined
+    for (let i = lastUserIndex + 1; i < segments.length; i++) {
+      const seg = segments[i]!
+      if (seg.role === "assistant" && !seg.interrupted && !seg.error && !seg.continuationOf) return seg
+    }
+    return undefined
+  }, [personalMode, lastUserIndex, segments])
+  // Keep fast-model replies held briefly behind the Read receipt and typing indicator so the
+  // handoff (Read -> typing -> first bubble) feels conversational rather than instantaneous.
+  const [replyHoldReleasedFor, setReplyHoldReleasedFor] = useState<string>()
+  const firstReplyHoldMs = useMemo(() => {
+    if (!firstReplyAfterLatest) return FIRST_REPLY_MIN_HOLD_MS
+    const textLen = firstReplyAfterLatest.blocks
+      .filter((block): block is Extract<Block, { kind: "text" }> => block.kind === "text")
+      .reduce((sum, block) => sum + block.text.trim().length, 0)
+    return Math.min(FIRST_REPLY_MAX_HOLD_MS, FIRST_REPLY_MIN_HOLD_MS + Math.round(textLen * 5))
+  }, [firstReplyAfterLatest])
+  const latestUserReceipt = latestUserId ? personalReceipts.get(latestUserId) : undefined
+  const latestReceiptLandedAt = latestUserReceipt?.landedAt
+  const firstReplyHoldRemainingMs = (() => {
+    if (
+      !personalMode
+      || !latestUserId
+      || !firstReplyAfterLatest
+      || replyHoldReleasedFor === latestUserId
+      || isReducedMotion()
+      || historyLoading
+    ) return 0
+    if (!latestUserReceipt) return 0
+    const anchor = latestUserReceipt.landedAt ?? latestUserReceipt.sentAt
+    if (anchor === undefined) return 0
+    return Math.max(0, anchor + firstReplyHoldMs - Date.now())
+  })()
+  const latestReceiptSentAt = latestUserReceipt?.sentAt
+  const holdingFirstReply = firstReplyHoldRemainingMs > 0
+  useEffect(() => {
+    if (!holdingFirstReply || !latestUserId) return
+    const anchor = latestReceiptLandedAt ?? latestReceiptSentAt
+    if (anchor === undefined) return
+    const remaining = Math.max(0, anchor + firstReplyHoldMs - Date.now())
+    const timer = window.setTimeout(() => setReplyHoldReleasedFor(latestUserId), remaining)
+    return () => window.clearTimeout(timer)
+  }, [holdingFirstReply, latestUserId, latestReceiptLandedAt, latestReceiptSentAt, firstReplyHoldMs])
+  const waitingForReply = personalMode && (busy || holdingFirstReply) && (!!tail || !!activePromptId)
+  // The reply bubbles visible when the typing bubble was revealed; it shows only while that is still the latest.
+  const [typingRevealedAt, setTypingRevealedAt] = useState<string>()
+  const inFlightPersonalReplies = useMemo(() => {
+    const active = new Set<string>()
+    if (!personalMode) return active
+    const prompt = waitingForReply && activePromptId ? segments.findIndex(segment => segment.id === activePromptId) : -1
+    const pendingFrom = prompt === -1 ? segments.length - 1 : prompt + 1
+    for (const [index, segment] of segments.entries()) {
+      if (segment.role === "assistant" && (segment.streaming || (waitingForReply && index >= pendingFrom) || (holdingFirstReply && index > lastUserIndex))) active.add(segment.id)
+    }
+    return active
+  }, [segments, personalMode, waitingForReply, activePromptId, holdingFirstReply, lastUserIndex])
+  // Hide Personal assistant segments that have nothing to render (in-flight replies before
+  // their first completed bubble, held fast-model first replies, or rewind-only markers).
+  const pendingPersonalReplies = useMemo(() => {
+    const pending = new Set<string>()
+    if (!personalMode) return pending
+    for (const [index, segment] of segments.entries()) {
+      if (segment.role !== "assistant") continue
+      if (holdingFirstReply && lastUserIndex >= 0 && index > lastUserIndex && !segment.interrupted && !segment.error) {
+        pending.add(segment.id)
+        continue
+      }
+      const live = inFlightPersonalReplies.has(segment.id)
+      const { blocks, receipt, links } = personalReplyContent(segment, segment.interrupted, live)
+      if (!links.size && !blocks.length && (live || (!receipt && !segment.error))) pending.add(segment.id)
+    }
+    return pending
+  }, [segments, personalMode, inFlightPersonalReplies, holdingFirstReply, lastUserIndex])
+  const personalActivity = useMemo(
+    () => (waitingForReply ? personalTypingActivity(segments, inFlightPersonalReplies) : undefined),
+    [waitingForReply, segments, inFlightPersonalReplies],
+  )
   const { visibleReply, visibleReplyIndex } = useMemo(() => {
     if (!personalMode) return { visibleReply: undefined, visibleReplyIndex: -1 }
     for (let i = segments.length - 1; i >= 0; i--) {
@@ -689,13 +738,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }
   const typingSettled = waitingForReply && settledReplySignatureRef.current === replySignature
   const typingRevealed = waitingForReply && !isStaggering && (typingSettled || typingRevealedAt === replySignature)
-  // Once the typing bubble has taken over for the latest user message, keep its receipt folded even if the turn stops.
-  useEffect(() => {
-    if (!personalMode || !latestUserId || !typingRevealed) return
-    const current = personalReceipts.get(latestUserId)
-    if (!current || current.dismissed) return
-    updateReceipt(latestUserId, { dismissed: true })
-  }, [personalMode, latestUserId, typingRevealed, updateReceipt])
   const lastTypingReveal = useRef<number | undefined>(undefined)
   // Each message starts a fresh wait, so a message sent while the assistant is still working is not rushed by the
   // bubble that was revealed for the one before it.
@@ -714,9 +756,19 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       reveal()
       return
     }
-    // The first bubble after a message waits out TYPING_FIRST_REVEAL_MS of visible time; one that follows another reply
-    // bubble comes TYPING_NEXT_REVEAL_MS after it. A hidden window holds the timer instead of letting it fire unseen.
-    const delay = lastTypingReveal.current === undefined ? TYPING_FIRST_REVEAL_MS : TYPING_NEXT_REVEAL_MS
+    // For a message just sent in this window, wait until the sent bubble has landed so Read gets
+    // its full dwell before the typing indicator appears below it.
+    const activeReceipt = latestUserId ? personalReceipts.get(latestUserId) : undefined
+    if (lastTypingReveal.current === undefined && activeReceipt && !activeReceipt.landed) {
+      return
+    }
+    // The first bubble after a message waits out TYPING_FIRST_REVEAL_MS of visible time after landing;
+    // one that follows another reply bubble comes TYPING_NEXT_REVEAL_MS after it.
+    const delay = lastTypingReveal.current === undefined
+      ? (activeReceipt?.landedAt !== undefined
+        ? Math.max(0, activeReceipt.landedAt + TYPING_FIRST_REVEAL_MS - Date.now())
+        : TYPING_FIRST_REVEAL_MS)
+      : TYPING_NEXT_REVEAL_MS
     let timer: number | undefined
     const arm = () => {
       window.clearTimeout(timer)
@@ -727,7 +779,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     arm()
     document.addEventListener("visibilitychange", arm)
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", arm) }
-  }, [waitingForReply, replySignature, latestUserId])
+  }, [waitingForReply, replySignature, latestUserId, latestReceiptLandedAt])
   const turnGap = personalMode ? personalTurnGap : turnGapRef.current
   const { layout, offsets } = useMemo(() => {
     const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies, -drift)
@@ -840,7 +892,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!personalMode || sentUser?.role !== "user") return
     const entry = personalReceipts.get(sentUser.id)
     if (!entry || entry.landed || flyingIds.current.has(sentUser.id) || pendingSend.current?.id === sentUser.id) return
-    updateReceipt(sentUser.id, { landed: true, readAt: entry.readAt ?? Date.now() })
+    const now = Date.now()
+    updateReceipt(sentUser.id, { landed: true, landedAt: entry.landedAt ?? now, readAt: entry.readAt ?? now })
   }, [personalMode, sentUser?.id, sentUser?.role, updateReceipt])
   const seenUserId = useRef(sentUser?.id)
   const pendingSend = useRef<{ id: string; scrollTop: number; origin: DOMRect; held: HTMLElement[]; timer: number; landed: () => void }>(undefined)
@@ -858,7 +911,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         // The receipt waits for the bubble to land, the way the reply side waits for the sent message to settle.
         const landed = () => {
           const current = personalReceipts.get(id)
-          if (!current?.landed) updateReceipt(id, { landed: true, readAt: current?.readAt ?? Date.now() })
+          const now = Date.now()
+          if (!current?.landed) updateReceipt(id, { landed: true, landedAt: current?.landedAt ?? now, readAt: current?.readAt ?? now })
         }
         if (!isReducedMotion() && composer) {
           const timer = window.setTimeout(() => {
@@ -1348,7 +1402,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         if (turn?.dataset.virtualTurnId) focusedTurn.current = turn.dataset.virtualTurnId
       }}
       data-personal-chat={personalMode || undefined}
-      data-hide-receipts={personalMode && typingRevealed ? "" : undefined}
       className="noa-agent-scroll noa-scroll-fade relative flex-1 min-h-0 overflow-y-auto overscroll-contain"
     >
       {/* The rail is shown only when the centered column leaves enough room. */}
@@ -2567,20 +2620,35 @@ function personalTypingActivity(segments: Segment[], pending: Set<string>): Pers
 
 const TOOL_GLYPH_DELAY_MS = 150
 const TOOL_GLYPH_MIN_DWELL_MS = 450
-// The typing bubble waits for the sent message to settle, so the reply side reads as a response rather than an echo:
-// the first bubble after a message waits longer than one that follows a bubble already on screen.
-const TYPING_FIRST_REVEAL_MS = 1500
-const TYPING_NEXT_REVEAL_MS = 600
+// Natural conversational pacing anchored to sent-bubble landing: ~0.85s before Read appears,
+// ~1.25s visible dwell on Read before the typing bubble appears below it (at ~2.1s, while Read
+// remains visible), and ~1.5–2.2s of typing dwell before the first reply bubble lands.
+const READ_RECEIPT_DELAY_MS = 850
+const TYPING_FIRST_REVEAL_MS = 2100
+const TYPING_NEXT_REVEAL_MS = 850
+const FIRST_REPLY_MIN_HOLD_MS = 3600
+const FIRST_REPLY_MAX_HOLD_MS = 4300
 // Longer than the send flight, so it only lands a receipt whose flight never settled.
 const FLIGHT_SETTLE_FALLBACK_MS = 1000
 
 function PersonalReadReceipt({ readAt, hidden }: { readAt: number; hidden: boolean }) {
-  // Mounted collapsed, then shown one painted frame later so the row opens instead of appearing.
+  // Mounted collapsed, then shown after a short natural beat so Read feels human rather than instant.
   const [entered, setEntered] = useState(false)
   useEffect(() => {
+    if (isReducedMotion()) {
+      setEntered(true)
+      return
+    }
     let inner = 0
-    const outer = requestAnimationFrame(() => { inner = requestAnimationFrame(() => setEntered(true)) })
-    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
+    let outer = 0
+    const timer = window.setTimeout(() => {
+      outer = requestAnimationFrame(() => { inner = requestAnimationFrame(() => setEntered(true)) })
+    }, READ_RECEIPT_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+      cancelAnimationFrame(outer)
+      cancelAnimationFrame(inner)
+    }
   }, [])
   const time = new Date(readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
   return (

@@ -315,8 +315,8 @@ function splitPersonalParagraphsUncached(text: string): string[] {
 
 // Adaptive pause between consecutive Personal assistant bubbles so fast replies feel conversational
 // without dragging out multi-paragraph answers.
-const PERSONAL_BUBBLE_STAGGER_MIN_MS = 440
-const PERSONAL_BUBBLE_STAGGER_MAX_MS = 820
+const PERSONAL_BUBBLE_STAGGER_MIN_MS = 650
+const PERSONAL_BUBBLE_STAGGER_MAX_MS = 1250
 
 export function personalBubbleStaggerMs(previousBubbleText: string): number {
   const trimmed = previousBubbleText.trim()
@@ -329,9 +329,9 @@ export function personalBubbleStaggerMs(previousBubbleText: string): number {
     || (first === 0x7e /* ~ */ && trimmed.startsWith("~~~"))
     || (len <= 48 && isEmojiOnlyMessage(trimmed))
   ) {
-    return 480
+    return 680
   }
-  const raw = Math.round(360 + len * 6.5)
+  const raw = Math.round(520 + len * 8)
   return raw < PERSONAL_BUBBLE_STAGGER_MIN_MS
     ? PERSONAL_BUBBLE_STAGGER_MIN_MS
     : raw > PERSONAL_BUBBLE_STAGGER_MAX_MS
