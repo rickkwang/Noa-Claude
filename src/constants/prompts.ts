@@ -12,7 +12,6 @@ import { getDefaultAgentPrompt } from './systemPromptCoreSections.js'
 import {
   computeEnvInfo,
   computeMainSessionEnvInfo,
-  getScratchpadInstructions,
   getUnameSR,
 } from './systemPromptEnvHelpers.js'
 import {
@@ -97,6 +96,5 @@ export async function enhanceSystemPromptWithEnvDetails(
 export {
   computeEnvInfo,
   computeMainSessionEnvInfo,
-  getScratchpadInstructions,
   getUnameSR,
 }

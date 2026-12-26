@@ -4,12 +4,9 @@ import * as React from 'react';
 import { Markdown } from '../../components/Markdown.js';
 import { Box, Text } from '../../ink.js';
 import { jsonParse } from '../../utils/slowOperations.js';
-import { type IdleNotificationMessage, isIdleNotification, isPlanApprovalRequest, isPlanApprovalResponse, type PlanApprovalRequestMessage, type PlanApprovalResponseMessage } from '../../utils/teammateMailbox.js';
+import { type IdleNotificationMessage, isIdleNotification, isPlanApprovalRequest, isPlanApprovalResponse } from '../../utils/teammateMailbox.js';
 import { getShutdownMessageSummary } from './ShutdownMessage.js';
 import { getTaskAssignmentSummary } from './TaskAssignmentMessage.js';
-type PlanApprovalRequestProps = {
-  request: PlanApprovalRequestMessage;
-};
 
 /**
  * Renders a plan approval request with a planMode-colored border,
@@ -56,10 +53,6 @@ export function PlanApprovalRequestDisplay(t0) {
   }
   return t4;
 }
-type PlanApprovalResponseProps = {
-  response: PlanApprovalResponseMessage;
-  senderName: string;
-};
 
 /**
  * Renders a plan approval response with a success (green) or error (red) border.

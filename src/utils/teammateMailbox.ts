@@ -1001,39 +1001,6 @@ export function isModeSetRequest(
 }
 
 /**
- * Checks if a message text is a structured protocol message that should be
- * routed by useInboxPoller rather than consumed as raw LLM context.
- *
- * These message types have specific handlers in useInboxPoller that route them
- * to the correct queues (workerPermissions, workerSandboxPermissions, etc.).
- * If getTeammateMailboxAttachments consumes them first, they get bundled as
- * raw text in attachments and never reach their intended handlers.
- */
-export function isStructuredProtocolMessage(messageText: string): boolean {
-  try {
-    const parsed = jsonParse(messageText)
-    if (!parsed || typeof parsed !== 'object' || !('type' in parsed)) {
-      return false
-    }
-    const type = (parsed as { type: unknown }).type
-    return (
-      type === 'permission_request' ||
-      type === 'permission_response' ||
-      type === 'sandbox_permission_request' ||
-      type === 'sandbox_permission_response' ||
-      type === 'shutdown_request' ||
-      type === 'shutdown_approved' ||
-      type === 'team_permission_update' ||
-      type === 'mode_set_request' ||
-      type === 'plan_approval_request' ||
-      type === 'plan_approval_response'
-    )
-  } catch {
-    return false
-  }
-}
-
-/**
  * Marks only messages matching a predicate as read, leaving others unread.
  * Uses the same file-locking mechanism as markMessagesAsRead.
  */

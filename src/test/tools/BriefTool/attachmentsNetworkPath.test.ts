@@ -23,7 +23,7 @@ describe('BriefTool attachment network paths', () => {
 
   test('resolve throws instead of statting a network path', async () => {
     await expect(
-      resolveAttachments(['/.resolve/1/x'], { replBridgeEnabled: false }),
+      resolveAttachments(['/.resolve/1/x']),
     ).rejects.toThrow('network path')
   })
 })

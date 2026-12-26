@@ -7,7 +7,6 @@ import type { ExitReason } from 'src/entrypoints/agentSdkTypes.js'
 import {
   getIsInteractive,
   getIsScrollDraining,
-  getLastMainRequestId,
   getSessionId,
   isSessionPersistenceDisabled,
 } from '../bootstrap/state.js'
@@ -26,10 +25,7 @@ import {
 } from '../ink/termio/dec.js'
 import {
   CLEAR_ITERM2_PROGRESS,
-  CLEAR_TAB_STATUS,
   CLEAR_TERMINAL_TITLE,
-  supportsTabStatus,
-  wrapForMultiplexer,
 } from '../ink/termio/osc.js'
 import type { AppState } from '../state/AppState.js'
 import { runCleanupFunctions } from './cleanupRegistry.js'
@@ -140,8 +136,6 @@ function cleanupTerminalModes(): void {
     if (env.terminal && SUPPORTS_OSC9_PROGRESS.includes(env.terminal)) {
       writeSync(1, CLEAR_ITERM2_PROGRESS)
     }
-    // Clear tab status (OSC 21337) so a stale dot doesn't linger
-    if (supportsTabStatus()) writeSync(1, wrapForMultiplexer(CLEAR_TAB_STATUS))
     // Clear terminal title so the tab doesn't show stale session info.
     // Respect CLAUDE_CODE_DISABLE_TERMINAL_TITLE — if the user opted out of
     // title changes, don't clear their existing title on exit either.
@@ -332,12 +326,6 @@ export const setupGracefulShutdown = memoize(() => {
 
   // Log unhandled promise rejections for container observability and analytics
   process.on('unhandledRejection', reason => {
-    const errorName =
-      reason instanceof Error
-        ? reason.name
-        : typeof reason === 'string'
-          ? 'string'
-          : 'unknown'
     const errorInfo =
       reason instanceof Error
         ? {
@@ -363,7 +351,7 @@ export function gracefulShutdownSync(
   // gracefulShutdownSync was called by checking process.exitCode.
   process.exitCode = exitCode
 
-  pendingShutdown = gracefulShutdown(exitCode, reason, options)
+  void gracefulShutdown(exitCode, reason, options)
     .catch(error => {
       logForDebugging(`Graceful shutdown failed: ${error}`, { level: 'error' })
       cleanupTerminalModes()
@@ -378,7 +366,6 @@ export function gracefulShutdownSync(
 let shutdownInProgress = false
 let failsafeTimer: ReturnType<typeof setTimeout> | undefined
 let orphanCheckInterval: ReturnType<typeof setInterval> | undefined
-let pendingShutdown: Promise<void> | undefined
 
 /** Check if graceful shutdown is in progress */
 export function isShuttingDown(): boolean {
@@ -397,7 +384,6 @@ export function resetShutdownState(): void {
     clearInterval(orphanCheckInterval)
     orphanCheckInterval = undefined
   }
-  pendingShutdown = undefined
 }
 
 export function _setOrphanCheckIntervalForTesting(
@@ -444,7 +430,7 @@ export async function gracefulShutdown(
 
   // Resolve the SessionEnd hook budget before arming the failsafe so the
   // failsafe can scale with it. Without this, a user-configured 10s hook
-  // budget is silently truncated by the 5s failsafe (gh-32712 follow-up).
+  // budget is silently truncated by the 5s failsafe.
   const hooks = options?.skipSessionEndHooks ? undefined : await import('./hooks.js')
   const sessionEndTimeoutMs = hooks?.getSessionEndHookTimeoutMs() ?? 0
 
@@ -549,12 +535,6 @@ export async function gracefulShutdown(
     profileReport()
   } catch {
     // Ignore profiling errors during shutdown
-  }
-
-  // Signal to inference that this session's cache can be evicted.
-  // Fires before analytics flush so the event makes it to the pipeline.
-  const lastRequestId = getLastMainRequestId()
-  if (lastRequestId) {
   }
 
   if (options?.finalMessage) {

@@ -1,25 +1,21 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import type { Base64ImageSource, ContentBlockParam, ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useSettings } from '../../../hooks/useSettings.js';
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js';
 import { stringWidth } from '../../../ink/stringWidth.js';
 import { useTheme } from '../../../ink.js';
 import { useKeybindings } from '../../../keybindings/useKeybinding.js';
 import { useAppState } from '../../../state/AppState.js';
-import type { Question } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js';
 import { AskUserQuestionTool } from '../../../tools/AskUserQuestionTool/AskUserQuestionTool.js';
-import { type CliHighlight, useCliHighlight } from '../../../utils/cliHighlight.js';
+import { useCliHighlight } from '../../../utils/cliHighlight.js';
 import type { PastedContent } from '../../../utils/config.js';
-import type { ImageDimensions } from '../../../utils/imageResizer.js';
 import { resizeImageBlockOrPlaceholder } from '../../../utils/imageResizer.js';
 import { cacheImagePath, storeImage } from '../../../utils/imageStore.js';
 import { logError } from '../../../utils/log.js';
 import { applyMarkdown } from '../../../utils/markdown.js';
-import { isPlanModeInterviewPhaseEnabled } from '../../../utils/planModeV2.js';
 import { getPlanFilePath } from '../../../utils/plans.js';
-import type { PermissionRequestProps } from '../PermissionRequest.js';
 import { QuestionView } from './QuestionView.js';
 import { SubmitQuestionsView } from './SubmitQuestionsView.js';
 import { useMultipleChoiceState } from './use-multiple-choice-state.js';
@@ -230,8 +226,6 @@ function AskUserQuestionPermissionRequestBody(t0) {
   let t12;
   if ($[25] !== isInPlanMode || $[26] !== metadataSource || $[27] !== onDone || $[28] !== onReject || $[29] !== questions.length || $[30] !== toolUseConfirm) {
     t12 = () => {
-      if (metadataSource) {
-      }
       onDone();
       onReject();
       toolUseConfirm.onReject();
@@ -263,8 +257,6 @@ function AskUserQuestionPermissionRequestBody(t0) {
     Start by asking them what they would like to clarify.
 
     Questions asked:\n${questionsWithAnswers}`;
-      if (metadataSource) {
-      }
       const imageBlocks = await convertImagesToBlocks(allImageAttachments);
       onDone();
       toolUseConfirm.onReject(feedback, imageBlocks && imageBlocks.length > 0 ? imageBlocks : undefined);
@@ -295,8 +287,6 @@ function AskUserQuestionPermissionRequestBody(t0) {
 Stop asking clarifying questions and proceed to finish the plan with the information you have.
 
 Questions asked and answers provided:\n${questionsWithAnswers_0}`;
-      if (metadataSource) {
-      }
       const imageBlocks_0 = await convertImagesToBlocks(allImageAttachments);
       onDone();
       toolUseConfirm.onReject(feedback_0, imageBlocks_0 && imageBlocks_0.length > 0 ? imageBlocks_0 : undefined);
@@ -316,8 +306,6 @@ Questions asked and answers provided:\n${questionsWithAnswers_0}`;
   let t15;
   if ($[48] !== allImageAttachments || $[49] !== isInPlanMode || $[50] !== metadataSource || $[51] !== onDone || $[52] !== questionStates || $[53] !== questions || $[54] !== toolUseConfirm) {
     t15 = async answersToSubmit => {
-      if (metadataSource) {
-      }
       const annotations = {};
       for (const q_3 of questions) {
         const answer_1 = answersToSubmit[q_3.question];

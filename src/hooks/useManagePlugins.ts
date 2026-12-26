@@ -15,20 +15,18 @@ import { getPluginCommands } from '../utils/plugins/loadPluginCommands.js'
 import { loadPluginHooks } from '../utils/plugins/loadPluginHooks.js'
 import { loadPluginLspServers } from '../utils/plugins/lspPluginIntegration.js'
 import { loadPluginMcpServers } from '../utils/plugins/mcpPluginIntegration.js'
-import { getFlaggedPlugins } from '../utils/plugins/pluginFlagging.js'
 import { loadAllPlugins } from '../utils/plugins/pluginLoader.js'
 
 /**
  * Hook to manage plugin state and synchronize with AppState.
  *
- * On mount: loads all plugins, runs delisting enforcement, surfaces flagged-
- * plugin notifications, populates AppState.plugins. This is the initial
+ * On mount: loads all plugins and populates AppState.plugins. This is the initial
  * Layer-3 load — subsequent refresh goes through /reload-plugins.
  *
  * On needsRefresh: shows a notification directing the user to /reload-plugins.
  * Does NOT auto-refresh. All Layer-3 swap (commands, agents, hooks, MCP)
  * goes through refreshActivePlugins() via /reload-plugins for one consistent
- * mental model. See Outline: declarative-settings-hXHBMDIf4b PR 5c.
+ * mental model.
  */
 export function useManagePlugins({
   enabled = true,
@@ -41,24 +39,12 @@ export function useManagePlugins({
 
   // Initial plugin load. Runs once on mount. NOT used for refresh — all
   // post-mount refresh goes through /reload-plugins → refreshActivePlugins().
-  // Unlike refreshActivePlugins, this also runs delisting enforcement and
-  // flagged-plugin notifications (session-start concerns), and does NOT bump
-  // mcp.pluginReconnectKey (MCP effects fire on their own mount).
+  // Unlike refreshActivePlugins, this does NOT bump mcp.pluginReconnectKey
+  // (MCP effects fire on their own mount).
   const initialPluginLoad = useCallback(async () => {
     try {
       // Load all plugins - capture errors array
       const { enabled, disabled, errors } = await loadAllPlugins()
-
-      // Notify if there are flagged plugins pending dismissal
-      const flagged = getFlaggedPlugins()
-      if (Object.keys(flagged).length > 0) {
-        addNotification({
-          key: 'plugin-delisted-flagged',
-          text: 'Plugins flagged. Check /plugins',
-          color: 'warning',
-          priority: 'high',
-        })
-      }
 
       // Load commands, agents, and hooks with individual error handling
       // Errors are added to the errors array for user visibility in Doctor UI
@@ -120,12 +106,12 @@ export function useManagePlugins({
       )
       const mcp_count = mcpServerCounts.reduce((sum, n) => sum + n, 0)
 
-      // LSP: the primary fix for issue #15521 is in refresh.ts (via
+      // LSP: the primary reinit is in refresh.ts (via
       // performBackgroundPluginInstallations → refreshActivePlugins, which
       // clears caches first). This reinit is defensive — it reads the same
       // memoized loadAllPlugins() result as the original init unless a cache
-      // invalidation happened between main.tsx:3203 and REPL mount (e.g.
-      // seed marketplace registration or policySettings hot-reload).
+      // invalidation happened between startup and REPL mount (e.g. seed
+      // marketplace registration or policySettings hot-reload).
       const lspServerCounts = await Promise.all(
         enabled.map(async p => {
           if (p.lspServers) return Object.keys(p.lspServers).length

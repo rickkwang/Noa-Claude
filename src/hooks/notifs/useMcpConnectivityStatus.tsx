@@ -3,13 +3,9 @@ import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { useEffect } from 'react';
 import { useNotifications } from 'src/context/notifications.js';
-import { getIsRemoteMode } from '../../bootstrap/state.js';
 import { Text } from '../../ink.js';
 import { hasClaudeAiMcpEverConnected } from '../../services/mcp/claudeai.js';
 import type { MCPServerConnection } from '../../services/mcp/types.js';
-type Props = {
-  mcpClients?: MCPServerConnection[];
-};
 const EMPTY_MCP_CLIENTS: MCPServerConnection[] = [];
 export function useMcpConnectivityStatus(t0) {
   const $ = _c(4);
@@ -24,9 +20,6 @@ export function useMcpConnectivityStatus(t0) {
   let t3;
   if ($[0] !== addNotification || $[1] !== mcpClients) {
     t2 = () => {
-      if (getIsRemoteMode()) {
-        return;
-      }
       const failedLocalClients = mcpClients.filter(_temp);
       const failedClaudeAiClients = mcpClients.filter(_temp2);
       const needsAuthLocalServers = mcpClients.filter(_temp3);

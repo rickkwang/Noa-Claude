@@ -1,13 +1,11 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Box, Text, useTheme } from '../../../ink.js';
 import { WebFetchTool } from '../../../tools/WebFetchTool/WebFetchTool.js';
 import { shouldShowAlwaysAllowOptions } from '../../../utils/permissions/permissionsLoader.js';
-import { type OptionWithDescription, Select } from '../../CustomSelect/select.js';
-import { type UnaryEvent, usePermissionRequestLogging } from '../hooks.js';
+import { Select } from '../../CustomSelect/select.js';
 import { PermissionDialog } from '../PermissionDialog.js';
-import type { PermissionRequestProps } from '../PermissionRequest.js';
 import { PermissionRuleExplanation } from '../PermissionRuleExplanation.js';
 function inputToPermissionRuleContent(input: {
   [k: string]: unknown;
@@ -50,18 +48,6 @@ export function WebFetchPermissionRequest(t0) {
     t1 = $[1];
   }
   const hostname = t1.hostname;
-  let t2;
-  if ($[2] === Symbol.for("react.memo_cache_sentinel")) {
-    t2 = {
-      completion_type: "tool_use_single",
-      language_name: "none"
-    };
-    $[2] = t2;
-  } else {
-    t2 = $[2];
-  }
-  const unaryEvent = t2;
-  usePermissionRequestLogging(toolUseConfirm, unaryEvent);
   let t3;
   if ($[3] === Symbol.for("react.memo_cache_sentinel")) {
     t3 = shouldShowAlwaysAllowOptions();

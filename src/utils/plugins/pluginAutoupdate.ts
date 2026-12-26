@@ -189,10 +189,10 @@ async function updatePlugin(
  * - updatePlugins() below — background autoupdate path (autoUpdate-enabled
  *   marketplaces only; third-party marketplaces default autoUpdate: false)
  * - ManageMarketplaces.tsx applyChanges() — user-initiated /plugin marketplace
- *   update. Before #29512 this path only called refreshMarketplace() (git
- *   pull on the marketplace clone), so the loader would create the new
- *   version cache dir but installed_plugins.json stayed on the old version,
- *   and the orphan GC stamped the NEW dir with .orphaned_at on next startup.
+ *   update. Calling only refreshMarketplace() (git pull on the marketplace
+ *   clone) would let the loader create the new version cache dir while
+ *   installed_plugins.json stayed on the old version, and the orphan GC would
+ *   stamp the NEW dir with .orphaned_at on next startup.
  *
  * @param marketplaceNames - lowercase marketplace names to update plugins from
  * @returns plugin IDs that were actually updated (not already up-to-date)

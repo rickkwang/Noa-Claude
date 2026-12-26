@@ -26,7 +26,6 @@
  * - Non-existent files are silently ignored
  */
 
-import { feature } from 'bun:bundle'
 import ignore from 'ignore'
 import memoize from 'lodash-es/memoize.js'
 import { Lexer } from 'marked'
@@ -56,7 +55,7 @@ import {
 } from './config.js'
 import { logForDebugging } from './debug.js'
 import { logForDiagnosticsNoPII } from './diagLogs.js'
-import { getClaudeConfigHomeDir, isBareMode, isEnvTruthy, isSafeMode } from './envUtils.js'
+import { isBareMode, isEnvTruthy, isSafeMode } from './envUtils.js'
 import { getErrnoCode } from './errors.js'
 import { normalizePathForComparison } from './file.js'
 
@@ -83,12 +82,6 @@ import {
 } from './productPaths.js'
 import { isSettingSourceEnabled } from './settings/constants.js'
 import { getInitialSettings } from './settings/settings.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemPaths = feature('TEAMMEM')
-  ? (require('../memdir/teamMemPaths.js') as typeof import('../memdir/teamMemPaths.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 let hasLoggedInitialLoad = false
 
@@ -388,7 +381,7 @@ function parseMemoryFileContent(
 
   // Truncate MEMORY.md entrypoints to the line AND byte caps
   let finalContent = strippedContent
-  if (type === 'AutoMem' || type === 'TeamMem') {
+  if (type === 'AutoMem') {
     finalContent = truncateEntrypointContent(strippedContent).content
   }
 
@@ -407,18 +400,6 @@ function parseMemoryFileContent(
   }
 }
 
-function handleMemoryFileReadError(error: unknown, filePath: string): void {
-  const code = getErrnoCode(error)
-  // ENOENT = file doesn't exist, EISDIR = is a directory — both expected
-  if (code === 'ENOENT' || code === 'EISDIR') {
-    return
-  }
-  // Log permission errors (EACCES) as they're actionable
-  if (code === 'EACCES') {
-    // Don't log the full file path to avoid PII/security issues
-  }
-}
-
 /**
  * Used by processMemoryFile → getMemoryFiles so the event loop stays
  * responsive during the directory walk (many readFile attempts, most
@@ -434,8 +415,8 @@ async function safelyReadMemoryFileAsync(
     const fs = getFsImplementation()
     const rawContent = await fs.readFile(filePath, { encoding: 'utf-8' })
     return parseMemoryFileContent(rawContent, filePath, type, includeBasePath)
-  } catch (error) {
-    handleMemoryFileReadError(error, filePath)
+  } catch {
+    // Missing or unreadable memory files are skipped.
     return { info: null, includePaths: [] }
   }
 }
@@ -543,7 +524,7 @@ const MAX_INCLUDE_DEPTH = 5
 /**
  * Checks whether a CLAUDE.md file path is excluded by the claudeMdExcludes setting.
  * Only applies to User, Project, and Local memory types.
- * Managed, AutoMem, and TeamMem types are never excluded.
+ * Managed and AutoMem types are never excluded.
  *
  * Matches both the original path and the realpath-resolved path to handle symlinks
  * (e.g., /tmp -> /private/tmp on macOS).
@@ -779,8 +760,6 @@ export async function processMdRules({
 
     return result
   } catch (error) {
-    if (error instanceof Error && error.message.includes('EACCES')) {
-    }
     return []
   }
 }
@@ -996,20 +975,6 @@ export const getMemoryFiles = memoize(
       }
     }
 
-    // Team memory entrypoint - only if feature is on and file exists
-    if (feature('TEAMMEM') && teamMemPaths!.isTeamMemoryEnabled()) {
-      const { info: teamMemEntry } = await safelyReadMemoryFileAsync(
-        teamMemPaths!.getTeamMemEntrypoint(),
-        'TeamMem',
-      )
-      if (teamMemEntry) {
-        const normalizedPath = normalizePathForComparison(teamMemEntry.path)
-        if (!processedPaths.has(normalizedPath)) {
-          processedPaths.add(normalizedPath)
-          result.push(teamMemEntry)
-        }
-      }
-    }
 
     const dedupedResult = dedupeMemoryFiles(result)
 
@@ -1035,7 +1000,7 @@ export const getMemoryFiles = memoize(
 
     // Fire InstructionsLoaded hook for each instruction file loaded
     // (fire-and-forget, audit/observability only).
-    // AutoMem/TeamMem are intentionally excluded — they're a separate
+    // AutoMem is intentionally excluded — it's a separate
     // memory system, not "instructions" in the CLAUDE.md/rules sense.
     // Gated on !forceIncludeExternal: the forceIncludeExternal=true variant
     // is only used by getExternalClaudeMdIncludes() for approval checks, not
@@ -1128,10 +1093,8 @@ export function getLargeMemoryFiles(files: MemoryFileInfo[]): MemoryFileInfo[] {
 }
 
 /**
- * When tengu_moth_copse is on, the findRelevantMemories prefetch surfaces
- * memory files via attachments, so the MEMORY.md index is no longer injected
- * into the system prompt. Callsites that care about "what's actually in
- * context" (context builder, /context viz) should filter through this.
+ * Callsites that care about "what's actually in context" (context builder,
+ * /context viz) should filter through this.
  */
 export function filterInjectedMemoryFiles(
   files: MemoryFileInfo[],
@@ -1153,20 +1116,12 @@ export const getClaudeMds = (
           ? ' (project instructions, checked into the codebase)'
           : file.type === 'Local'
             ? " (user's private project instructions, not checked in)"
-            : feature('TEAMMEM') && file.type === 'TeamMem'
-              ? ' (shared team memory, synced across the organization)'
-              : file.type === 'AutoMem'
+            : file.type === 'AutoMem'
                 ? " (user's auto-memory, persists across conversations)"
                 : " (user's private global instructions for all projects)"
 
       const content = file.content.trim()
-      if (feature('TEAMMEM') && file.type === 'TeamMem') {
-        memories.push(
-          `Contents of ${file.path}${description}:\n\n<team-memory-content source="shared">\n${content}\n</team-memory-content>`,
-        )
-      } else {
-        memories.push(`Contents of ${file.path}${description}:\n\n${content}`)
-      }
+      memories.push(`Contents of ${file.path}${description}:\n\n${content}`)
     }
   }
 

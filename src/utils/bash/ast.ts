@@ -206,19 +206,6 @@ const DANGEROUS_TYPES = new Set([
 ])
 
 /**
- * Numeric IDs for analytics (logEvent doesn't accept strings). Index into
- * DANGEROUS_TYPES. Append new entries at the end to keep IDs stable.
- * 0 = unknown/other, -1 = ERROR (parse failure), -2 = pre-check.
- */
-const DANGEROUS_TYPE_IDS = [...DANGEROUS_TYPES]
-export function nodeTypeId(nodeType: string | undefined): number {
-  if (!nodeType) return -2
-  if (nodeType === 'ERROR') return -1
-  const i = DANGEROUS_TYPE_IDS.indexOf(nodeType)
-  return i >= 0 ? i + 1 : 0
-}
-
-/**
  * Redirect operator tokens → canonical operator. tree-sitter produces these
  * as child nodes of `file_redirect`.
  */
@@ -690,8 +677,8 @@ function collectCommands(
     // The value is validated via walkVariableAssignment → walkArgument,
     // so `VAR=$(evil)` still recursively extracts/rejects based on the
     // inner command. Does NOT push to commands — a bare assignment needs
-    // no permission rule (it's inert). Common pattern: `VAR=x && cmd`
-    // where cmd references $VAR. ~35% of too-complex in top-5k ant cmds.
+    // no permission rule (it's inert). Common pattern: `VAR=x && cmd` where cmd
+    // references $VAR.
     const ev = walkVariableAssignment(node, commands, varScope)
     if ('kind' in ev) return ev
     // Populate scope so later `$VAR` references resolve.
@@ -1614,7 +1601,7 @@ function walkString(
         // the original $() text as placeholder (runtime-determined value).
         // `echo "SHA: $(git rev-parse HEAD)"` → extracts BOTH
         // `echo "SHA: $(...)"` AND `git rev-parse HEAD` — both must match
-        // permission rules. ~27% of too-complex in top-5k ant cmds.
+        // permission rules.
         const err = collectCommandSubstitution(child, innerCommands, varScope)
         if (err) return err
         result += CMDSUB_PLACEHOLDER
@@ -2297,14 +2284,14 @@ export function checkSemantics(commands: SimpleCommand[]): SemanticCheckResult {
         if (a[i] && /^\d+(?:\.\d+)?[smhd]?$/.test(a[i]!)) {
           a = a.slice(i + 1)
         } else if (a[i]) {
-          // SECURITY (PR #21503 round 3): a[i] exists but doesn't match our
-          // duration regex. GNU timeout parses via xstrtod() (libc strtod) and
-          // accepts `.5`, `+5`, `5e-1`, `inf`, `infinity`, hex floats — none
-          // of which match `/^\d+(\.\d+)?[smhd]?$/`. Empirically verified:
-          // `timeout .5 echo ok` works. Previously this branch `break`ed
-          // (fail-OPEN) so `timeout .5 eval "id"` with `Bash(timeout:*)` left
-          // name='timeout' and eval was never checked. Now fail CLOSED —
-          // consistent with the unknown-FLAG handling above (lines ~1895,1912).
+          // SECURITY: a[i] exists but doesn't match our duration regex. GNU
+          // timeout parses via xstrtod() (libc strtod) and accepts `.5`, `+5`,
+          // `5e-1`, `inf`, `infinity`, hex floats — none of which match
+          // `/^\d+(\.\d+)?[smhd]?$/`. Empirically verified: `timeout .5 echo ok`
+          // works. Previously this branch `break`ed (fail-OPEN) so `timeout .5
+          // eval "id"` with `Bash(timeout:*)` left name='timeout' and eval was
+          // never checked. Now fail CLOSED — consistent with the unknown-FLAG
+          // handling above (lines ~1895,1912).
           return {
             ok: false,
             reason: `timeout duration '${a[i]}' cannot be statically analyzed`,

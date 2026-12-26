@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { isCompactLinePrefixEnabled } from '../../utils/file.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
 import { shouldUseCompactSystemPrompt } from '../../constants/systemPromptCompact.js'
 
@@ -9,9 +8,7 @@ function getPreReadInstruction(): string {
 
 export function getEditToolDescription(model?: string): string {
   if (shouldUseCompactSystemPrompt(model)) {
-    const prefixFormat = isCompactLinePrefixEnabled()
-      ? 'line number + tab'
-      : 'spaces + line number + arrow'
+    const prefixFormat = 'line number + tab'
     return `Performs exact string replacement in a file.
 
 - You must ${FILE_READ_TOOL_NAME} the file in this conversation before editing, or the call will fail.
@@ -22,9 +19,7 @@ export function getEditToolDescription(model?: string): string {
 }
 
 function getDefaultEditDescription(): string {
-  const prefixFormat = isCompactLinePrefixEnabled()
-    ? 'line number + tab'
-    : 'spaces + line number + arrow'
+  const prefixFormat = 'line number + tab'
   const minimalUniquenessHint =
     ''
   return `Performs exact string replacements in files.

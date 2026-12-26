@@ -69,7 +69,6 @@ function createContext(
     setInProgressToolUseIDs: () => {},
     setResponseLength: () => {},
     updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
     messages: [],
   } as ToolUseContext
 }

@@ -33,7 +33,7 @@ import applyStyles, { type Styles, type TextStyles } from './styles.js'
 // See https://github.com/vadimdemedes/ink/issues/384
 if (process.env.NODE_ENV === 'development') {
   try {
-    // eslint-disable-next-line custom-rules/no-top-level-dynamic-import -- dev-only; NODE_ENV check is DCE'd in production
+    // eslint-disable-next-line custom-rules/no-top-level-dynamic-import -- dev-only; NODE_ENV check drops it in production
     void import('./devtools.js')
   } catch (error: unknown) {
     if (error.code === 'ERR_MODULE_NOT_FOUND') {

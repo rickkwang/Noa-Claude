@@ -248,10 +248,9 @@ Mention only actionable gaps found during setup, such as missing test commands o
 
 /**
  * NOA_CLAUDE_NEW_INIT (legacy: CLAUDE_CODE_NEW_INIT) selects the interview-style
- * prompt. Upstream gates it on the env var OR a GrowthBook gate; GrowthBook is
- * hard-disabled here, so the env var is the only switch — deliberately not also
- * behind a `feature()` flag, which would compile to `false` in the baseline
- * build and make the env var silently inert.
+ * prompt. The env var is the only switch — deliberately not also behind a
+ * `feature()` flag, which would compile to `false` in the baseline build and
+ * make the env var silently inert.
  */
 function useNewInitPrompt(): boolean {
   return isEnvTruthy(

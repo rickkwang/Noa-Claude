@@ -2,7 +2,6 @@
 import axios from 'axios'
 import {
   getOauthConfig,
-  OAUTH_BETA_HEADER,
   OAUTH_NETWORK_TIMEOUT_MS,
 } from 'src/constants/oauth.js'
 import type { OAuthProfileResponse } from 'src/services/oauth/types.js'

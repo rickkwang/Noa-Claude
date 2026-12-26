@@ -7,7 +7,6 @@ import { PRODUCT_MODEL_CONFIG_URL } from '../../constants/links.js';
 import { COMMON_HELP_ARGS, COMMON_INFO_ARGS } from '../../constants/xml.js';
 import { useAppState, useSetAppState } from '../../state/AppState.js';
 import type { LocalJSXCommandCall } from '../../types/command.js';
-import type { EffortLevel } from '../../utils/effort.js';
 import { getInitialEffortSetting } from '../../utils/effort.js';
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js';
 import { isBilledAsExtraUsage } from '../../utils/extraUsage.js';

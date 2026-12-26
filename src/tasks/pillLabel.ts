@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { DIAMOND_FILLED, DIAMOND_OPEN } from '../constants/figures.js'
 import { count } from '../utils/array.js'
 import type { BackgroundTaskState } from './types.js'
 
@@ -47,11 +46,4 @@ export function getPillLabel(tasks: BackgroundTaskState[]): string {
   }
 
   return `${n} background ${n === 1 ? 'task' : 'tasks'}`
-}
-
-/**
- * True when the pill should show the dimmed " · ↓ to view" call-to-action.
- */
-export function pillNeedsCta(_tasks: BackgroundTaskState[]): boolean {
-  return false
 }

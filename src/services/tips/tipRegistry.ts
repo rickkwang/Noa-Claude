@@ -7,12 +7,10 @@ import {
   getSettingsForSource,
 } from 'src/utils/settings/settings.js'
 import { shouldOfferTerminalSetup } from '../../commands/terminalSetup/terminalSetup.js'
-import { color } from '../../components/design-system/color.js'
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js'
 import { countConcurrentSessions } from '../../utils/concurrentSessions.js'
 import { getGlobalConfig } from '../../utils/config.js'
 import { env } from '../../utils/env.js'
-import { cacheKeys } from '../../utils/fileStateCache.js'
 import { getWorktreeCount } from '../../utils/git.js'
 import {
   detectRunningIDEsCached,
@@ -27,7 +25,6 @@ import { getPlatform } from '../../utils/platform.js'
 import { getPreferredCliCommandName } from '../../utils/commandName.js'
 import {
   getCurrentSessionAgentColor,
-  isCustomTitleEnabled,
 } from '../../utils/sessionStorage.js'
 import { getSessionsSinceLastShown } from './tipHistory.js'
 import { loadTipsFile } from './tipsFileLoader.js'
@@ -313,7 +310,7 @@ const externalTips: Tip[] = [
       'Name your conversations with /rename to find them easily in /resume later',
     cooldownSessions: 15,
     isRelevant: async () =>
-      isCustomTitleEnabled() && getGlobalConfig().numStartups > 10,
+      getGlobalConfig().numStartups > 10,
   },
   {
     id: 'custom-commands',
@@ -458,15 +455,6 @@ function toFiniteNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
-// policySettings is a first-wins merge of remote-managed / MDM / managed-
-// settings.json / HKCU (see getSettingsForSourceUncached in settings.ts) —
-// when remote-managed settings are present at all, they *are* the whole
-// policySettings result. This mirrors that same check to tell "policy
-// settings came from the remote/server channel" apart from "came from a
-// local managed-settings.json (or MDM/HKCU)".
-function isPolicySettingsFromRemoteManaged(): boolean {
-  return false
-}
 
 type TipNamespace = 'inline' | 'file'
 
@@ -647,24 +635,17 @@ function readSpinnerTipsOverride(): EffectiveSpinnerTipsOverride {
     )
 
     if (override.tipsFile && trusted) {
-      if (source === 'policySettings' && isPolicySettingsFromRemoteManaged()) {
-        logForDebugging(
-          'spinnerTipsOverride.tipsFile from remote managed settings is ignored; ship inline tips or install the file path via managed-settings.json',
-          { level: 'warn' },
+      const fileEntries = loadTipsFile(override.tipsFile)
+      if (fileEntries) {
+        entries.push(
+          ...normalizeCustomTipEntries(
+            fileEntries,
+            source,
+            seenIds,
+            'file',
+            label,
+          ),
         )
-      } else {
-        const fileEntries = loadTipsFile(override.tipsFile)
-        if (fileEntries) {
-          entries.push(
-            ...normalizeCustomTipEntries(
-              fileEntries,
-              source,
-              seenIds,
-              'file',
-              label,
-            ),
-          )
-        }
       }
     }
   }

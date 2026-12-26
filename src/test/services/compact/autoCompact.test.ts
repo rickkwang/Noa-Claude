@@ -128,7 +128,7 @@ describe('shouldAutoCompact background forks', () => {
     expect(await shouldAutoCompact(messages, 'test-model', 'repl_main_thread')).toBe(
       true,
     )
-    for (const source of ['agent_summary', 'away_summary', 'prompt_suggestion', 'speculation']) {
+    for (const source of ['agent_summary', 'away_summary', 'prompt_suggestion']) {
       expect(await shouldAutoCompact(messages, 'test-model', source as never)).toBe(false)
     }
   })

@@ -14,7 +14,7 @@ import type { ParsedKeystroke } from '../keybindings/types.js';
 import { normalizeFullWidthSpace } from '../utils/stringUtils.js';
 import { useVoiceEnabled } from './useVoiceEnabled.js';
 
-// Dead code elimination: conditional import for voice input hook.
+// Conditional import for voice input hook.
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Capture the module namespace, not the function: spyOn() mutates the module
 // object, so `voiceNs.useVoice(...)` resolves to the spy even if this module
@@ -58,7 +58,7 @@ const WARMUP_THRESHOLD = 2;
 // matchesKeystroke(input, Key, ...) path which assumed useInput's raw
 // `input` arg — KeyboardEvent.key holds normalized names (e.g. 'space',
 // 'f9') that getKeyName() didn't handle, so modifier combos and f-keys
-// silently failed to match after the onKeyDown migration (#23524).
+// silently failed to match after the onKeyDown migration.
 function matchesKeyboardEvent(e: KeyboardEvent, target: ParsedKeystroke): boolean {
   // KeyboardEvent stores key names; ParsedKeystroke stores ' ' for space
   // and 'enter' for return (see parser.ts case 'space'/'return').
@@ -218,9 +218,8 @@ export function useVoiceIntegration({
     }
   }, [setInputValueRaw, insertTextRef]);
 
-  // Voice state selectors. useVoiceEnabled = user intent (settings) +
-  // auth + GB kill-switch, with the auth half memoized on authVersion so
-  // render loops never hit a cold keychain spawn.
+  // Voice state selectors. useVoiceEnabled = user intent (settings) + auth, with the auth
+  // half memoized on authVersion so render loops never hit a cold keychain spawn.
   // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   const voiceEnabled = feature('VOICE_MODE') ? useVoiceEnabled() : false;
   const voiceState = feature('VOICE_MODE') ?
@@ -470,7 +469,7 @@ export function useVoiceKeybindingHandler({
     if (!voiceEnabled) return;
 
     // PromptInput is not a valid transcript target — let the hold key
-    // flow through instead of swallowing it into stale refs (#33556).
+    // flow through instead of swallowing it into stale refs.
     // Two distinct unmount/unfocus paths (both needed):
     //   - !isActive: local-jsx command hid PromptInput (shouldHidePromptInput)
     //     without registering an overlay — e.g. /plugin.
@@ -533,8 +532,7 @@ export function useVoiceKeybindingHandler({
     // Non-hold recording (focus-mode) or processing is active.
     // Modifier combos must not re-activate: stripTrailing(0,{anchor:true})
     // would overwrite voicePrefixRef with interim text and duplicate the
-    // transcript on the next interim update. Pre-#22144, a single tap
-    // hit the warmup else-branch (swallow only). Bare chars flow through
+    // transcript on the next interim update. Bare chars flow through
     // unconditionally — user may be typing during focus-recording.
     if (currentVoiceState !== 'idle') {
       if (bareChar === null) e.stopImmediatePropagation();

@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'bun:bundle';
 import * as React from 'react';
 import { EnterPlanModeTool } from 'src/tools/EnterPlanModeTool/EnterPlanModeTool.js';
 import { ExitPlanModeV2Tool } from 'src/tools/ExitPlanModeTool/ExitPlanModeV2Tool.js';
@@ -98,18 +97,8 @@ export type ToolUseConfirm<Input extends AnyObject = AnyObject> = {
   toolUseID: string;
   permissionResult: PermissionDecision;
   permissionPromptStartTimeMs: number;
-  /**
-   * Called when user interacts with the permission dialog (e.g., arrow keys, tab, typing).
-   * This prevents async auto-approval mechanisms (like the bash classifier) from
-   * dismissing the dialog while the user is actively engaging with it.
-   */
-  classifierCheckInProgress?: boolean;
-  classifierAutoApproved?: boolean;
-  classifierMatchedRule?: string;
   workerBadge?: WorkerBadgeProps;
-  onUserInteraction(): void;
   onAbort(): void;
-  onDismissCheckmark?(): void;
   onAllow(updatedInput: z.infer<Input>, permissionUpdates: PermissionUpdate[], feedback?: string, contentBlocks?: ContentBlockParam[]): void;
   onReject(feedback?: string, contentBlocks?: ContentBlockParam[]): void;
   recheckPermission(): Promise<void>;

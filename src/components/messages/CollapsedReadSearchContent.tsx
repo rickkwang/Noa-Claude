@@ -1,11 +1,9 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle';
 import { basename } from 'path';
-import React, { useMemo, useRef } from 'react';
+import React, { useRef } from 'react';
 import { useMinDisplayTime } from '../../hooks/useMinDisplayTime.js';
 import { Ansi, Box, Text } from '../../ink.js';
-import { findToolByName, type Tools } from '../../Tool.js';
-import { getReplPrimitiveTools } from '../../tools/REPLTool/primitiveTools.js';
+import { type Tools } from '../../Tool.js';
 import type { CollapsedReadSearchGroup, NormalizedAssistantMessage } from '../../types/message.js';
 import { uniq } from '../../utils/array.js';
 import { getToolUseIdsFromCollapsedGroup } from '../../utils/collapseReadSearch.js';
@@ -21,10 +19,6 @@ import { PrBadge } from '../PrBadge.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 import { AssistantToolUseMessage } from './AssistantToolUseMessage.js';
 import { UserToolResultMessage } from './UserToolResultMessage/UserToolResultMessage.js';
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemCollapsed = feature('TEAMMEM') ? require('./teamMemCollapsed.js') as typeof import('./teamMemCollapsed.js') : null;
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 // Hold each ⤿ hint for a minimum duration so fast-completing tool calls
 // (bash commands, file reads, search patterns) are actually readable instead
@@ -60,14 +54,12 @@ function VerboseToolUse({
 }): React.ReactNode {
   const bg = useSelectedMessageBg();
   const { columns } = useTerminalSize();
-  // REPL primitive tools are not part of `tools`, but their calls still render here.
-  const callTools = useMemo(() => findToolByName(tools, content.name) ? tools : [...tools, ...getReplPrimitiveTools()], [tools, content.name]);
   const progressMessages = lookups.progressMessagesByToolUseID.get(content.id) ?? [];
   const resultMsg = lookups.toolResultByToolUseID.get(content.id);
   const resultParam = resultMsg?.type === 'user' ? resultMsg.message.content.find(block => block.type === 'tool_result') : undefined;
   return <Box flexDirection="column" marginTop={1} backgroundColor={bg}>
-      <AssistantToolUseMessage param={content as never} addMargin={false} tools={callTools} commands={[]} verbose={true} inProgressToolUseIDs={inProgressToolUseIDs} progressMessagesForMessage={progressMessages} shouldAnimate={shouldAnimate} shouldShowDot={true} lookups={lookups} />
-      {resultMsg?.type === 'user' && resultParam && <UserToolResultMessage param={resultParam} message={resultMsg} lookups={lookups} progressMessagesForMessage={progressMessages} tools={callTools} verbose={true} width={columns - 5} isTranscriptMode={isTranscriptMode} />}
+      <AssistantToolUseMessage param={content as never} addMargin={false} tools={tools} commands={[]} verbose={true} inProgressToolUseIDs={inProgressToolUseIDs} progressMessagesForMessage={progressMessages} shouldAnimate={shouldAnimate} shouldShowDot={true} lookups={lookups} />
+      {resultMsg?.type === 'user' && resultParam && <UserToolResultMessage param={resultParam} message={resultMsg} lookups={lookups} progressMessagesForMessage={progressMessages} tools={tools} verbose={true} width={columns - 5} isTranscriptMode={isTranscriptMode} />}
     </Box>;
 }
 export function CollapsedReadSearchContent({
@@ -85,7 +77,6 @@ export function CollapsedReadSearchContent({
     searchCount: rawSearchCount,
     readCount: rawReadCount,
     listCount: rawListCount,
-    replCount,
     memorySearchCount,
     memoryReadCount,
     memoryWriteCount,
@@ -94,7 +85,6 @@ export function CollapsedReadSearchContent({
   const toolUseIds = getToolUseIdsFromCollapsedGroup(message);
   const anyError = toolUseIds.some(id => lookups.erroredToolUseIDs.has(id));
   const hasMemoryOps = memorySearchCount > 0 || memoryReadCount > 0 || memoryWriteCount > 0;
-  const hasTeamMemoryOps = feature('TEAMMEM') ? teamMemCollapsed!.checkHasTeamMemOps(message) : false;
 
   // Track the max seen counts so they only ever increase. The debounce timer
   // causes extra re-renders at arbitrary times; during a brief "invisible window"
@@ -122,7 +112,7 @@ export function CollapsedReadSearchContent({
   const editFileCount = message.editFileCount ?? 0;
   const agentCount = message.agentCount ?? 0;
   const otherToolCount = message.otherToolCount ?? 0;
-  const hasNonMemoryOps = searchCount > 0 || readCount > 0 || listCount > 0 || replCount > 0 || mcpCallCount > 0 || bashCount > 0 || gitOpBashCount > 0 || editFileCount > 0 || agentCount > 0 || otherToolCount > 0;
+  const hasNonMemoryOps = searchCount > 0 || readCount > 0 || listCount > 0 || mcpCallCount > 0 || bashCount > 0 || gitOpBashCount > 0 || editFileCount > 0 || agentCount > 0 || otherToolCount > 0;
   const readPaths = message.readFilePaths;
   const searchArgs = message.searchArgs;
   let incomingHint = message.latestDisplayHint;
@@ -197,7 +187,7 @@ export function CollapsedReadSearchContent({
 
   // Defensive: If all counts are 0, don't render the collapsed group
   // This shouldn't happen in normal operation, but handles edge cases
-  if (!hasMemoryOps && !hasTeamMemoryOps && !hasNonMemoryOps) {
+  if (!hasMemoryOps && !hasNonMemoryOps) {
     return null;
   }
 
@@ -304,9 +294,6 @@ export function CollapsedReadSearchContent({
   if (listCount > 0) {
     pushCountPart('list', 'listing', 'listed', listCount, 'directory', 'directories');
   }
-  if (replCount > 0) {
-    pushCountPart('repl', 'using REPL', 'used REPL', replCount, 'time', 'times');
-  }
   if (mcpCallCount > 0) {
     const serverLabel = message.mcpServerNames?.map(n => n.replace(/^claude\.ai /, '')).join(', ') || 'MCP';
     const isFirst_3 = nonMemParts.length === 0;
@@ -376,11 +363,6 @@ export function CollapsedReadSearchContent({
         <Text dimColor={!isActiveGroup}>
           {nonMemParts}
           {memParts}
-          {feature('TEAMMEM') ? teamMemCollapsed!.TeamMemCountParts({
-          message,
-          isActiveGroup,
-          hasPrecedingParts: hasPrecedingNonMem || memParts.length > 0
-        }) : null}
           {isActiveGroup && <Text key="ellipsis">…</Text>} <CtrlOToExpand />
         </Text>
       </Box>

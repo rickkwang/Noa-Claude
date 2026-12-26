@@ -11,7 +11,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import { semanticBoolean } from '../../utils/semanticBoolean.js'
 import {
   CRON_DELETE_TOOL_NAME,
-  isKairosCronEnabled,
+  isCronEnabled,
 } from '../ScheduleCronTool/prompt.js'
 import {
   buildScheduleWakeupPrompt,
@@ -73,7 +73,7 @@ export const ScheduleWakeupTool = buildTool({
     return outputSchema()
   },
   isEnabled() {
-    return isKairosCronEnabled()
+    return isCronEnabled()
   },
   toAutoClassifierInput(input) {
     if (input.stop === true)

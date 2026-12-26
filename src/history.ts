@@ -217,12 +217,6 @@ async function* makeLogEntryReader(): AsyncGenerator<LogEntry> {
   }
 }
 
-export async function* makeHistoryReader(): AsyncGenerator<HistoryEntry> {
-  for await (const entry of makeLogEntryReader()) {
-    yield await logEntryToHistoryEntry(entry)
-  }
-}
-
 export type TimestampedHistoryEntry = {
   display: string
   timestamp: number
@@ -574,8 +568,7 @@ export function addToHistory(command: HistoryEntry | string): void {
   // A prompt sent after the draft was cleared is newer than the draft.
   retireClearedDraft()
 
-  // Skip history when running in a tmux session spawned by Claude Code's Tungsten tool.
-  // This prevents verification/test sessions from polluting the user's real command history.
+  // Lets verification/test sessions opt out of the user's real command history.
   if (isEnvTruthy(process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY)) {
     return
   }

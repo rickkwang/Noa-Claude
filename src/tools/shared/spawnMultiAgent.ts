@@ -84,10 +84,9 @@ function getDefaultTeammateModel(leaderModel: string | null): string {
 
 /**
  * Resolve a teammate model value. Handles the 'inherit' alias (from agent
- * frontmatter) by substituting the leader's model. gh-31069: 'inherit' was
- * passed literally to --model, producing "It may not exist or you may not
- * have access". If leader model is null (not yet set), falls through to the
- * default.
+ * frontmatter) by substituting the leader's model. Passing 'inherit' literally
+ * to --model produces "It may not exist or you may not have access". If leader
+ * model is null (not yet set), falls through to the default.
  *
  * Exported for testing.
  */
@@ -224,8 +223,8 @@ function buildInheritedCliFlags(options?: {
     flags.push('--permission-mode acceptEdits')
   } else if (permissionMode === 'auto') {
     // Teammates inherit auto mode so the classifier auto-approves their tool
-    // calls too. The teammate's own startup (permissionSetup.ts) handles
-    // GrowthBook gate checks and setAutoModeActive(true) independently.
+    // calls too. The teammate's own startup (permissionSetup.ts) handles gate
+    // checks and setAutoModeActive(true) independently.
     flags.push('--permission-mode auto')
   }
 

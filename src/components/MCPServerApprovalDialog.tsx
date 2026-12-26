@@ -5,10 +5,6 @@ import { getSettings_DEPRECATED, updateSettingsForSource } from '../utils/settin
 import { Select } from './CustomSelect/index.js';
 import { Dialog } from './design-system/Dialog.js';
 import { MCPServerDialogCopy } from './MCPServerDialogCopy.js';
-type Props = {
-  serverName: string;
-  onDone(): void;
-};
 export function MCPServerApprovalDialog(t0) {
   const $ = _c(13);
   const {

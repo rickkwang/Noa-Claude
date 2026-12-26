@@ -123,14 +123,14 @@ export function tokenCountFromLastAPIResponse(messages: Message[]): number {
 
 /**
  * Final context window size from the last API response's last model call.
- * Used for task_budget.remaining computation across compaction boundaries —
- * the server's budget countdown is context-based, so remaining decrements by
- * the pre-compact final window, not billing spend. The server computes the
+ * Used for task_budget.remaining computation across compaction boundaries — the
+ * server's budget countdown is context-based, so remaining decrements by the
+ * pre-compact final window, not billing spend. The server computes the
  * countdown from context size.
  *
  * Falls back to top-level input_tokens + output_tokens when iterations is
  * absent (no server-side tool loops, so top-level usage IS the final window).
- * Both paths exclude cache tokens to match #304930's formula.
+ * Both paths exclude cache tokens to match the server's formula.
  */
 export function finalContextTokensFromLastResponse(
   messages: Message[],
@@ -140,9 +140,9 @@ export function finalContextTokensFromLastResponse(
     const message = messages[i]
     const usage = message ? getTokenUsage(message) : undefined
     if (usage) {
-      // Input + output without cache, not getTokenCountFromUsage: #304930
-      // defines the final window that way. Whether the server's budget
-      // countdown counts cache the same way is an open question.
+      // Input + output without cache, not getTokenCountFromUsage: the final
+      // window is defined that way. Whether the server's budget countdown
+      // counts cache the same way is an open question.
       const context = getContextUsage(usage)
       return context.input_tokens + context.output_tokens
     }

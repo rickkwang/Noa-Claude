@@ -1,17 +1,11 @@
 // @ts-nocheck
-/**
- * Shared attachment validation + resolution for SendUserMessage and
- * SendUserFile. Lives in BriefTool/ so the dynamic `./upload.js` import
- * stays relative and upload.ts (axios, crypto, auth utils) remains
- * tree-shakeable from builds that don't load it.
- */
+/** Shared attachment validation + resolution for SendUserMessage and SendUserFile. */
 
 import { stat } from 'fs/promises'
 
 import type { ValidationResult } from '../../Tool.js'
 
 import { getCwd } from '../../utils/cwd.js'
-import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getErrnoCode } from '../../utils/errors.js'
 import { IMAGE_EXTENSION_REGEX } from '../../utils/imagePaste.js'
 import { reachesNetworkPath } from '../../utils/fsOperations.js'
@@ -26,7 +20,6 @@ export type ResolvedAttachment = {
   path: string
   size: number
   isImage: boolean
-  file_uuid?: string
 }
 
 export async function validateAttachmentPaths(
@@ -91,7 +84,6 @@ export async function validateAttachmentPaths(
 
 export async function resolveAttachments(
   rawPaths: string[],
-  _uploadCtx?: { replBridgeEnabled?: boolean; signal?: AbortSignal },
 ): Promise<ResolvedAttachment[]> {
   const stated: ResolvedAttachment[] = []
   for (const rawPath of rawPaths) {

@@ -9,9 +9,9 @@
  *
  * Known mismatch: maxSizeBytes gates on total file size, not the slice.
  * Tested truncating instead of throwing for explicit-limit reads that
- * exceed the byte cap (#21841, Mar 2026).  Reverted: tool error rate
- * dropped but mean tokens rose — the throw path yields a ~100-byte error
- * tool-result while truncation yields ~25K tokens of content at the cap.
+ * exceed the byte cap. Reverted: tool error rate dropped but mean tokens rose — the throw
+ * path yields a ~100-byte error tool-result while truncation yields ~25K tokens of content at
+ * the cap.
  */
 import memoize from 'lodash-es/memoize.js'
 import { MAX_OUTPUT_SIZE } from 'src/utils/file.js'
@@ -40,11 +40,8 @@ export type FileReadingLimits = {
 
 /**
  * Default limits for Read tool when the ToolUseContext doesn't supply an
- * override. Memoized so the GrowthBook value is fixed at first call — avoids
- * the cap changing mid-session as the flag refreshes in the background.
- *
- * Precedence for maxTokens: env var > GrowthBook > DEFAULT_MAX_OUTPUT_TOKENS.
- * (Env var is a user-set override, should beat experiment infrastructure.)
+ * override. Memoized so the cap can't change mid-session. The env var beats
+ * DEFAULT_MAX_OUTPUT_TOKENS for maxTokens.
  *
  * Defensive: each field is individually validated; invalid values fall
  * through to the hardcoded defaults (no route to cap=0).

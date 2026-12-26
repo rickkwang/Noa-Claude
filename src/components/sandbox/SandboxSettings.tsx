@@ -5,8 +5,6 @@ import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithK
 import { PRODUCT_SANDBOXING_URL } from '../../constants/links.js';
 import { Box, color, Link, Text, useTheme } from '../../ink.js';
 import { useKeybindings } from '../../keybindings/useKeybinding.js';
-import type { CommandResultDisplay } from '../../types/command.js';
-import type { SandboxDependencyCheck } from '../../utils/sandbox/sandbox-adapter.js';
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js';
 import { getSettings_DEPRECATED } from '../../utils/settings/settings.js';
 import { Select } from '../CustomSelect/select.js';
@@ -15,12 +13,6 @@ import { Tab, Tabs, useTabHeaderFocus } from '../design-system/Tabs.js';
 import { SandboxConfigTab } from './SandboxConfigTab.js';
 import { SandboxDependenciesTab } from './SandboxDependenciesTab.js';
 import { SandboxOverridesTab } from './SandboxOverridesTab.js';
-type Props = {
-  onComplete: (result?: string, options?: {
-    display?: CommandResultDisplay;
-  }) => void;
-  depCheck: SandboxDependencyCheck;
-};
 type SandboxMode = 'auto-allow' | 'regular' | 'disabled';
 export function SandboxSettings(t0) {
   const $ = _c(36);

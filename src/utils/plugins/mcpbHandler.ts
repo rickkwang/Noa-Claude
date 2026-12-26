@@ -122,7 +122,7 @@ function getMetadataPath(cacheDir: string, source: string): string {
  * composite key. `/` can't appear in plugin IDs (`name@marketplace`) or
  * server names (MCP identifier constraints), so it's unambiguous. Keeps the
  * SecureStorageData schema unchanged and the single-keychain-entry size
- * budget (~2KB stdin-safe, see INC-3028) shared across all plugin secrets.
+ * budget (~2KB stdin-safe) shared across all plugin secrets.
  */
 function serverSecretsKey(pluginId: string, serverName: string): string {
   return `${pluginId}/${serverName}`

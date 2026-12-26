@@ -10,11 +10,6 @@ import * as React from 'react';
 import { Box, Text } from '../../ink.js';
 import { hookSourceDescriptionDisplayString, type IndividualHookConfig } from '../../utils/hooks/hooksSettings.js';
 import { Dialog } from '../design-system/Dialog.js';
-type Props = {
-  selectedHook: IndividualHookConfig;
-  eventSupportsMatcher: boolean;
-  onCancel: () => void;
-};
 export function ViewHookMode(t0) {
   const $ = _c(40);
   const {

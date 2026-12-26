@@ -8,7 +8,6 @@ const ENV_KEYS = [
   'CLAUDE_CODE_USE_FOUNDRY',
   'CLAUDE_CODE_USE_OPENAI',
   'CLAUDE_CODE_USE_VERTEX',
-  'USER_TYPE',
 ] as const
 
 const originalEnv = new Map<string, string | undefined>()

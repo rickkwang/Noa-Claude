@@ -20,14 +20,13 @@ export type ThinkingConfig =
   | { type: 'disabled' }
 
 /**
- * Build-time gate (feature) + runtime gate (GrowthBook). The build flag
- * controls code inclusion in external builds; the GB flag controls rollout.
+ * Build-time gate (feature).
  */
 export function isUltrathinkEnabled(): boolean {
   if (!feature('ULTRATHINK')) {
     return false
   }
-  return (true)
+  return true
 }
 
 /**
@@ -299,11 +298,11 @@ export function modelThinkingCannotBeDisabled(model: string): boolean {
   )
 }
 
-// The API rejects effort above `high` when thinking is explicitly disabled
-// (upstream gh-79798). This is a property of the disabled-thinking request
-// shape, not of any one model: upstream's clamp is guarded only on "thinking
-// resolved to {type:'disabled'} AND effort ranks above high", with no model
-// check, and it logs the downgrade rather than applying it silently.
+// The API rejects effort above `high` when thinking is explicitly disabled.
+// This is a property of the disabled-thinking request shape, not of any one
+// model: upstream's clamp is guarded only on "thinking resolved to
+// {type:'disabled'} AND effort ranks above high", with no model check, and it
+// logs the downgrade rather than applying it silently.
 //
 // An earlier version of this scoped the rule to Opus 5, which left Sonnet 5 —
 // the other model that needs an explicit {type:'disabled'} (see

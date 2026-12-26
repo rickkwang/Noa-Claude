@@ -1,8 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { diffWordsWithSpace, type StructuredPatchHunk } from 'diff';
+import { diffWordsWithSpace } from 'diff';
 import * as React from 'react';
-import { useMemo } from 'react';
 import type { ThemeName } from 'src/utils/theme.js';
 import { stringWidth } from '../../ink/stringWidth.js';
 import { Box, NoSelect, Text, useTheme, wrapText } from '../../ink.js';
@@ -71,11 +70,6 @@ interface DiffPart {
   removed?: boolean;
   value: string;
 }
-type Props = {
-  patch: StructuredPatchHunk;
-  dim: boolean;
-  width: number;
-};
 
 // Threshold for when we show a full-line diff instead of word-level diffing
 const CHANGE_THRESHOLD = 0.4;

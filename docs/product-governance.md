@@ -113,7 +113,6 @@ Tracked surfaces:
 
 - `/autofix-pr`
 - `/bughunter`
-- `/teleport`
 - `/good-claude`
 - `/mock-limits`
 - `/reset-limits`

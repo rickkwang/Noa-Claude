@@ -4,9 +4,6 @@ import { writeFile } from 'fs/promises'
 import { z } from 'zod/v4'
 import {
   canPromptUserForInput,
-  getAllowedChannels,
-  getIsInteractive,
-  hasExitedPlanModeInSession,
   setHasExitedPlanMode,
   setNeedsAutoModeExitAttachment,
   setNeedsPlanModeExitAttachment,
@@ -29,7 +26,6 @@ import { logError } from '../../utils/log.js'
 import {
   getPlan,
   getPlanFilePath,
-  persistFileSnapshotIfRemote,
 } from '../../utils/plans.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import {
@@ -168,16 +164,6 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
   isEnabled() {
     // Teammates exit plan mode through the mailbox, with no local prompt.
     if (!canPromptUserForInput() && !isTeammate()) return false
-    // In headless channel sessions, the approval dialog cannot be answered
-    // locally. Interactive TUI sessions still have the terminal available, so
-    // --channels must not hide the plan approval tool.
-    if (
-      (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
-      !getIsInteractive() &&
-      getAllowedChannels().length > 0
-    ) {
-      return false
-    }
     return true
   },
   isConcurrencySafe() {
@@ -242,20 +228,18 @@ export const ExitPlanModeV2Tool: Tool<InputSchema, Output> = buildTool({
     const isAgent = !!context.agentId
 
     const filePath = getPlanFilePath(context.agentId)
-    // CCR web UI may send an edited plan via permissionResult.updatedInput.
-    // queryHelpers.ts full-replaces finalInput, so when CCR sends {} (no edit)
-    // input.plan is undefined -> disk fallback. The internal inputSchema omits
-    // `plan` (normally injected by normalizeToolInput), hence the narrowing.
+    // A remote web UI may send an edited plan via
+    // permissionResult.updatedInput. queryHelpers.ts full-replaces finalInput,
+    // so when it sends {} (no edit) input.plan is undefined -> disk fallback.
+    // The internal inputSchema omits `plan` (normally injected by
+    // normalizeToolInput), hence the narrowing.
     const inputPlan =
       'plan' in input && typeof input.plan === 'string' ? input.plan : undefined
     const plan = inputPlan ?? getPlan(context.agentId)
 
-    // Sync disk so Read sees the edit. Re-snapshot
-    // after: the only other persistFileSnapshotIfRemote call (api.ts) runs
-    // in normalizeToolInput, pre-permission — it captured the old plan.
+    // Sync disk so Read sees the edit.
     if (inputPlan !== undefined && filePath) {
       await writeFile(filePath, inputPlan, 'utf-8').catch(e => logError(e))
-      void persistFileSnapshotIfRemote()
     }
 
     // Check if this is a teammate that requires leader approval
@@ -468,7 +452,7 @@ Request ID: ${requestId}`,
       ? `\n\nIf this plan can be broken down into multiple independent tasks, consider using the ${TEAM_CREATE_TOOL_NAME} tool to create a team and parallelize the work.`
       : ''
 
-    // Always include the plan — extractApprovedPlan() in the Ultraplan CCR
+    // Always include the plan — extractApprovedPlan() in the remote Ultraplan
     // flow parses the tool_result to retrieve the plan text for the local CLI.
     // Label edited plans so the model knows the user changed something.
     const planLabel = planWasEdited

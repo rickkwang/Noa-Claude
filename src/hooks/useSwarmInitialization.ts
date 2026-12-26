@@ -4,8 +4,6 @@
  *
  * Initializes swarm features: teammate hooks and context.
  * Handles both fresh spawns and resumed teammate sessions.
- *
- * This hook is conditionally loaded to allow dead code elimination when swarms are disabled.
  */
 
 import { useEffect } from 'react'

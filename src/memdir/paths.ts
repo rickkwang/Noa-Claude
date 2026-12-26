@@ -43,7 +43,8 @@ export function isAutoMemoryPausedForSession(): boolean {
  *   0. /pause-memory paused this session → OFF
  *   1. CLAUDE_CODE_DISABLE_AUTO_MEMORY env var (1/true → OFF, 0/false → ON)
  *   2. CLAUDE_CODE_SIMPLE (--bare) → OFF
- *   3. CCR without persistent storage → OFF (no CLAUDE_CODE_REMOTE_MEMORY_DIR)
+ *   3. Remote session without persistent storage → OFF (no
+ *   CLAUDE_CODE_REMOTE_MEMORY_DIR)
  *   4. autoMemoryEnabled in settings.json (supports project-level opt-out)
  *   5. Default: enabled
  */
@@ -97,26 +98,25 @@ export function isExtractModeActive(): boolean {
     !getIsNonInteractiveSession() ||
     getInitialSettings().autoMemoryExtractEnabled === true ||
     // A host that keeps the session open (the desktop app) opts in for it.
-    isEnvTruthy(process.env.NOA_CLAUDE_HOST_MEMORY_EXTRACT) ||
-    (false)
+    isEnvTruthy(process.env.NOA_CLAUDE_HOST_MEMORY_EXTRACT)
   )
 }
 
 /**
  * Whether turn-end memory extraction is enabled. The autoMemoryExtractEnabled
- * setting wins when set; otherwise the tengu_passport_quail gate decides
- * (in-code default on, since remote GrowthBook fetch is disabled).
+ * setting wins when set; otherwise it is on.
  */
 export function isMemoryExtractEnabled(): boolean {
   const setting = getInitialSettings().autoMemoryExtractEnabled
   if (setting !== undefined) return setting
-  return (true)
+  return true
 }
 
 /**
  * Returns the base directory for persistent memory storage.
  * Resolution order:
- *   1. CLAUDE_CODE_REMOTE_MEMORY_DIR env var (explicit override, set in CCR)
+ *   1. CLAUDE_CODE_REMOTE_MEMORY_DIR env var (explicit override, set in remote
+ *   sessions)
  *   2. ~/.noa (default config home)
  */
 export function getMemoryBaseDir(): string {

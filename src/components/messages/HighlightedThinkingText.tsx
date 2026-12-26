@@ -8,12 +8,6 @@ import { Box, Text } from '../../ink.js';
 import { formatBriefTimestamp } from '../../utils/formatBriefTimestamp.js';
 import { findThinkingTriggerPositions, getRainbowColor, isUltrathinkEnabled } from '../../utils/thinking.js';
 import { MessageActionsSelectedContext } from '../messageActions.js';
-type Props = {
-  text: string;
-  useBriefLayout?: boolean;
-  timestamp?: string;
-  showPointer?: boolean;
-};
 export function HighlightedThinkingText(t0) {
   const $ = _c(35);
   const {

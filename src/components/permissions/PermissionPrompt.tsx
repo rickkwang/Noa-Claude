@@ -1,25 +1,10 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { type ReactNode, useCallback, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Box, Text } from '../../ink.js';
-import type { KeybindingAction } from '../../keybindings/types.js';
 import { useKeybindings } from '../../keybindings/useKeybinding.js';
-import { useSetAppState } from '../../state/AppState.js';
-import { type OptionWithDescription, Select } from '../CustomSelect/select.js';
+import { Select } from '../CustomSelect/select.js';
 export type FeedbackType = 'accept' | 'reject';
-export type PermissionPromptOption<T extends string> = {
-  value: T;
-  label: ReactNode;
-  feedbackConfig?: {
-    type: FeedbackType;
-    placeholder?: string;
-  };
-  keybinding?: KeybindingAction;
-};
-export type ToolAnalyticsContext = {
-  toolName: string;
-  isMcp: boolean;
-};
 const DEFAULT_PLACEHOLDERS: Record<FeedbackType, string> = {
   accept: 'tell Noa Claude what to do next',
   reject: 'tell Noa Claude what to do differently'
@@ -45,7 +30,6 @@ export function PermissionPrompt(t0) {
     toolAnalyticsContext
   } = t0;
   const question = t1 === undefined ? "Do you want to proceed?" : t1;
-  const setAppState = useSetAppState();
   const [acceptFeedback, setAcceptFeedback] = useState("");
   const [rejectFeedback, setRejectFeedback] = useState("");
   const [acceptInputMode, setAcceptInputMode] = useState(false);
@@ -178,11 +162,6 @@ export function PermissionPrompt(t0) {
         if (trimmedFeedback) {
           feedback = trimmedFeedback;
         }
-        if (option_0.feedbackConfig.type === "accept") {
-        } else {
-          if (option_0.feedbackConfig.type === "reject") {
-          }
-        }
       }
       onSelect(value_1, feedback);
     };
@@ -225,13 +204,11 @@ export function PermissionPrompt(t0) {
   }
   useKeybindings(keybindingHandlers, t6);
   let t7;
-  if ($[31] !== onCancel || $[32] !== setAppState) {
+  if ($[31] !== onCancel) {
     t7 = () => {
-      setAppState(_temp);
       onCancel?.();
     };
     $[31] = onCancel;
-    $[32] = setAppState;
     $[33] = t7;
   } else {
     t7 = $[33];
@@ -298,13 +275,4 @@ export function PermissionPrompt(t0) {
     t13 = $[53];
   }
   return t13;
-}
-function _temp(prev) {
-  return {
-    ...prev,
-    attribution: {
-      ...prev.attribution,
-      escapeCount: prev.attribution.escapeCount + 1
-    }
-  };
 }

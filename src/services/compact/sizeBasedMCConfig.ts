@@ -5,11 +5,8 @@
  * tool-result clearing once the conversation grows past a fraction of the
  * model's effective context window.
  *
- * Why it's needed: without it a session gets no relief until the blocking
- * full compact. The cached-microcompact path that handled the size dimension is
- * Anthropic-internal (USER_TYPE === 'ant') and a no-op in external builds, so
- * size-driven clearing is missing for normal users. This fills that gap with a
- * purely client-side mechanism — no API beta, no GrowthBook, no Anthropic
+ * Why it's needed: without it a session gets no relief until the blocking full
+ * compact. This is a purely client-side mechanism — no API beta, no Anthropic
  * backend.
  */
 export type SizeBasedMCConfig = {

@@ -24,7 +24,6 @@ import type { ExternalCommandConfig } from '../../utils/shell/readOnlyCommandVal
 import {
   DOCKER_READ_ONLY_COMMANDS,
   EXTERNAL_READONLY_COMMANDS,
-  GH_READ_ONLY_COMMANDS,
   GIT_READ_ONLY_COMMANDS,
   validateFlags,
 } from '../../utils/shell/readOnlyCommandValidation.js'
@@ -791,14 +790,14 @@ export const CMDLET_ALLOWLIST: Record<string, CommandConfig> = Object.assign(
         return verb?.toLowerCase() !== 'print'
       },
     },
-    // netsh: intentionally NOT allowlisted. Three rounds of denylist gaps in PR
-    // #22060 (verb position → dash flags → slash flags → more verbs) proved
-    // the grammar is too complex to allowlist safely: 3-deep context nesting
-    // (`netsh interface ipv4 show addresses`), dual-prefix flags (-f / /f),
-    // script execution via -f and `exec`, remote RPC via -r, offline-mode
-    // commit, wlan connect/disconnect, etc. Each denylist expansion revealed
-    // another gap. `route` stays — `route print` is the only read-only form,
-    // simple single-verb-position grammar.
+    // netsh: intentionally NOT allowlisted. Three rounds of denylist gaps (verb
+    // position → dash flags → slash flags → more verbs) proved the grammar is
+    // too complex to allowlist safely: 3-deep context nesting (`netsh interface
+    // ipv4 show addresses`), dual-prefix flags (-f / /f), script execution via
+    // -f and `exec`, remote RPC via -r, offline-mode commit, wlan
+    // connect/disconnect, etc. Each denylist expansion revealed another gap.
+    // `route` stays — `route print` is the only read-only form, simple
+    // single-verb-position grammar.
     getmac: {
       safeFlags: ['/FO', '/NH', '/V'],
     },
@@ -1525,7 +1524,7 @@ function isExternalCommandSafe(command: string, args: string[]): boolean {
     case 'git':
       return isGitSafe(args)
     case 'gh':
-      return isGhSafe(args)
+      return false
     case 'docker':
       return isDockerSafe(args)
     case 'dotnet':
@@ -1701,59 +1700,6 @@ function isGitSafe(args: string[]): boolean {
   return validateFlags(flagArgs, 0, config, { commandName: 'git' })
 }
 
-function isGhSafe(args: string[]): boolean {
-  // gh commands are network-dependent; only allow for ant users
-  return false
-
-  if (args.length === 0) {
-    return true
-  }
-
-  // Try two-word subcommand first (e.g. 'pr view')
-  let config: ExternalCommandConfig | undefined
-  let subcommandTokens = 0
-
-  if (args.length >= 2) {
-    const twoWordKey = `gh ${args[0]?.toLowerCase()} ${args[1]?.toLowerCase()}`
-    config = GH_READ_ONLY_COMMANDS[twoWordKey]
-    subcommandTokens = 2
-  }
-
-  // Try single-word subcommand (e.g. 'gh version')
-  if (!config && args.length >= 1) {
-    const oneWordKey = `gh ${args[0]?.toLowerCase()}`
-    config = GH_READ_ONLY_COMMANDS[oneWordKey]
-    subcommandTokens = 1
-  }
-
-  if (!config) {
-    return false
-  }
-
-  const flagArgs = args.slice(subcommandTokens)
-
-  // SECURITY: Reject any arg containing `$` (variable reference). Bare
-  // VariableExpressionAst positionals reach here as literal text ($env:SECRET).
-  // deriveSecurityFlags does not gate bare Variable args — only subexpressions,
-  // splatting, expandable strings, etc. All gh subcommands are network-facing,
-  // so a variable arg is a data-exfiltration vector:
-  //   gh search repos $env:SECRET_API_KEY
-  //   → PowerShell expands at runtime → secret sent to GitHub API.
-  // git ls-remote has an equivalent inline guard; this generalizes it for gh.
-  // Bash equivalent: BashTool blanket `$` rejection at readOnlyValidation.ts:~1352.
-  for (const arg of flagArgs) {
-    if (arg.includes('$')) {
-      return false
-    }
-  }
-  if (
-    config.additionalCommandIsDangerousCallback &&
-    config.additionalCommandIsDangerousCallback('', flagArgs)
-  ) {
-    return false
-  }
-  return validateFlags(flagArgs, 0, config)
-}
 
 function isDockerSafe(args: string[]): boolean {
   if (args.length === 0) {

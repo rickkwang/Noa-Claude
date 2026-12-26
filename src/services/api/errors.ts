@@ -18,7 +18,6 @@ import {
   getActiveApiKeyHelperFailure,
   getAnthropicApiKeyWithSource,
   getClaudeAIOAuthTokens,
-  getOauthAccountInfo,
   isClaudeAISubscriber,
 } from 'src/utils/auth.js'
 import {
@@ -29,7 +28,6 @@ import {
 } from 'src/utils/messages.js'
 import {
   getCanonicalName,
-  getDefaultMainLoopModelSetting,
   getDefaultSonnetModel,
   isNonCustomOpusModel,
 } from 'src/utils/model/model.js'
@@ -343,9 +341,9 @@ export function getOauthOrgNotAllowedErrorMessage(): string {
 }
 
 /**
- * Check if we're in CCR (Noa Claude Remote) mode.
- * In CCR mode, auth is handled via JWTs provided by the infrastructure,
- * not via /login. Transient auth errors should suggest retrying, not logging in.
+ * Check if we're in a remote session. There, auth is handled via JWTs provided
+ * by the infrastructure, not via /login. Transient auth errors should suggest
+ * retrying, not logging in.
  */
 function isCCRMode(): boolean {
   return isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
@@ -918,7 +916,7 @@ function mapAssistantMessageFromError(
       '`tool_use` ids were found without `tool_result` blocks immediately after',
     )
   ) {
-    // Log to Statsig if we have the message context
+    // Log if we have the message context
     if (options?.messages && options?.messagesForAPI) {
       const toolUseIdMatch = error.message.match(/toolu_[a-zA-Z0-9]+/)
       const toolUseId = toolUseIdMatch ? toolUseIdMatch[0] : null
@@ -941,14 +939,8 @@ function mapAssistantMessageFromError(
       })
   }
 
-  if (
-    error instanceof APIError &&
-    error.status === 400 &&
-    error.message.includes('unexpected `tool_use_id` found in `tool_result`')
-  ) {
-  }
 
-  // Duplicate tool_use IDs (CC-1212). ensureToolResultPairing strips these
+  // Duplicate tool_use IDs. ensureToolResultPairing strips these
   // before send, so hitting this means a new corruption path slipped through.
   // Log for root-causing, and give users a recovery path instead of deadlock.
   if (
@@ -984,10 +976,6 @@ function mapAssistantMessageFromError(
     })
   }
 
-  // Check for invalid model name error for Ant users. Claude Code may be
-  // defaulting to a custom internal-only model for Ants, and there might be
-  // Ants using new or unknown org IDs that haven't been gated in.
-
   if (
     error instanceof Error &&
     error.message.includes('Your credit balance is too low')
@@ -1008,9 +996,9 @@ function mapAssistantMessageFromError(
   ) {
     const { source } = getAnthropicApiKeyWithSource()
     // getAnthropicApiKeyWithSource conflates the env var with FD-passed keys
-    // under the same source value, and in CCR mode OAuth stays active despite
-    // the env var. The three guards ensure we only blame the env var when it's
-    // actually set and actually on the wire.
+    // under the same source value, and in remote sessions OAuth stays active
+    // despite the env var. The three guards ensure we only blame the env var
+    // when it's actually set and actually on the wire.
     if (
       source === 'ANTHROPIC_API_KEY' &&
       process.env.ANTHROPIC_API_KEY &&
@@ -1053,7 +1041,7 @@ function mapAssistantMessageFromError(
     error instanceof Error &&
     error.message.toLowerCase().includes('x-api-key')
   ) {
-    // In CCR mode, auth is via JWTs - this is likely a transient network issue
+    // In remote sessions, auth is via JWTs - this is likely a transient network issue
     if (isCCRMode()) {
       return createAssistantAPIErrorMessage({
         error: 'authentication_failed',
@@ -1128,7 +1116,7 @@ function mapAssistantMessageFromError(
     error instanceof APIError &&
     (error.status === 401 || error.status === 403)
   ) {
-    // In CCR mode, auth is via JWTs - this is likely a transient network issue
+    // In remote sessions, auth is via JWTs - this is likely a transient network issue
     if (isCCRMode()) {
       return createAssistantAPIErrorMessage({
         error: 'authentication_failed',
@@ -1298,8 +1286,8 @@ function get3PModelFallbackSuggestion(model: string): string | undefined {
 }
 
 /**
- * Classifies an API error into a specific error type for analytics tracking.
- * Returns a standardized error type string suitable for Datadog tagging.
+ * Classifies an API error into a specific error type. Returns a standardized
+ * error type string.
  */
 export function classifyAPIError(error: unknown): string {
   // Aborted requests

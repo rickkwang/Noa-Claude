@@ -249,7 +249,6 @@ export function parseEffortValue(value: unknown): EffortValue | undefined {
   if (isEffortLevel(str)) {
     return str
   }
-  const numericValue = Number(str)
   return undefined
 }
 
@@ -260,11 +259,10 @@ export function getEffortValueOptionsDescription(): string {
 
 /**
  * Numeric values are model-default only and not persisted.
- * 'max' is session-scoped for external users (ants can persist it), except
- * when a provider profile or ANTHROPIC_DEFAULT_*_MODEL_SUPPORTED_CAPABILITIES
- * declares it for `model`.
- * Write sites call this before saving to settings so the Zod schema
- * (which only accepts string levels) never rejects a write.
+ * 'max' is session-scoped, except when a provider profile or
+ * ANTHROPIC_DEFAULT_*_MODEL_SUPPORTED_CAPABILITIES declares it for `model`.
+ * Write sites call this before saving to settings so the Zod schema (which only
+ * accepts string levels) never rejects a write.
  */
 export function toPersistableEffort(
   value: EffortValue | undefined,
@@ -441,7 +439,7 @@ export function getApiDefaultEffortForModel(model: string): EffortLevel {
 /**
  * Resolve the effort level to show the user. Wraps resolveAppliedEffort
  * with the API-side fallback (what the API uses when no effort param is sent).
- * Single source of truth for the status bar and /effort output (CC-1088).
+ * Single source of truth for the status bar and /effort output.
  */
 export function getDisplayedEffortLevel(
   model: string,
@@ -472,9 +470,8 @@ export function getEffortSuffix(
 
 export function convertEffortValueToLevel(value: EffortValue): EffortLevel {
   if (typeof value === 'string') {
-    // Runtime guard: value may come from remote config (GrowthBook) where
-    // TypeScript types can't help us. Coerce unknown strings to 'high'
-    // rather than passing them through unchecked.
+    // Runtime guard: value may come from outside the type system. Coerce
+    // unknown strings to 'high' rather than passing them through unchecked.
     return isEffortLevel(value) ? value : 'high'
   }
   return 'high'

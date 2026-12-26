@@ -37,7 +37,6 @@ import { loadInstalledPluginsV2 } from '../../utils/plugins/installedPluginsMana
 import { getMarketplace } from '../../utils/plugins/marketplaceManager.js';
 import { isMcpbSource, loadMcpbFile, type McpbNeedsConfigResult, type UserConfigValues } from '../../utils/plugins/mcpbHandler.js';
 import { getPluginDataDirSize, pluginDataDirPath } from '../../utils/plugins/pluginDirectories.js';
-import { getFlaggedPlugins, markFlaggedPluginsSeen, removeFlaggedPlugin } from '../../utils/plugins/pluginFlagging.js';
 import { getFavoritePluginSet, toggleFavoritePlugin } from '../../utils/plugins/pluginFavorites.js';
 import { type PersistablePluginScope, parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js';
 import { loadAllPlugins } from '../../utils/plugins/pluginLoader.js';
@@ -64,14 +63,6 @@ type Props = {
   targetMarketplace?: string;
   action?: 'enable' | 'disable' | 'uninstall';
 };
-type FlaggedPluginInfo = {
-  id: string;
-  name: string;
-  marketplace: string;
-  reason: string;
-  text: string;
-  flaggedAt: string;
-};
 type FailedPluginInfo = {
   id: string;
   name: string;
@@ -90,9 +81,6 @@ type ViewState = 'plugin-list' | 'plugin-details' | 'configuring' | {
     bytes: number;
     human: string;
   };
-} | {
-  type: 'flagged-detail';
-  plugin: FlaggedPluginInfo;
 } | {
   type: 'failed-plugin-details';
   plugin: FailedPluginInfo;
@@ -412,7 +400,6 @@ export function ManagePlugins({
   const mcpClients = useAppState(s => s.mcp.clients);
   const mcpTools = useAppState(s_0 => s_0.mcp.tools);
   const pluginErrors = useAppState(s_1 => s_1.plugins.errors);
-  const flaggedPlugins = getFlaggedPlugins();
 
   // Search state
   const [isSearchMode, setIsSearchModeRaw] = useState(false);
@@ -512,9 +499,6 @@ export function ManagePlugins({
       if (onManageComplete) {
         void onManageComplete();
       }
-    } else if (typeof viewState === 'object' && viewState.type === 'flagged-detail') {
-      setViewState('plugin-list');
-      setProcessError(null);
     } else if (typeof viewState === 'object' && viewState.type === 'mcp-detail') {
       setViewState('plugin-list');
       setProcessError(null);
@@ -651,8 +635,6 @@ export function ManagePlugins({
     const pluginScopes = getPluginEditableScopes();
     const failedPluginItems: UnifiedInstalledItem[] = [];
     for (const [pluginId_0, errors_0] of orphanErrorsBySource) {
-      // Skip plugins that are already shown in the flagged section
-      if (pluginId_0 in flaggedPlugins) continue;
       const parsed = parsePluginIdentifier(pluginId_0);
       const pluginName_0 = parsed.name || pluginId_0;
       const marketplace = parsed.marketplace || 'unknown';
@@ -689,7 +671,6 @@ export function ManagePlugins({
 
     // Define scope order for display
     const scopeOrder: Record<string, number> = {
-      flagged: -1,
       project: 0,
       local: 1,
       user: 2,
@@ -717,7 +698,7 @@ export function ManagePlugins({
         itemsByScope.set(scope_0, []);
       }
       itemsByScope.get(scope_0)!.push(item_1);
-      // Add child MCPs right after the plugin, indented (use original scope, not 'flagged').
+      // Add child MCPs right after the plugin, indented.
       // Built-in plugins map to 'user' for display since MCP ConfigScope doesn't include 'builtin'.
       for (const {
         displayName,
@@ -758,27 +739,6 @@ export function ManagePlugins({
       itemsByScope.get(scope_2)!.push(failedPlugin);
     }
 
-    // Add flagged (delisted) plugins from user settings.
-    // Reason/text are looked up from the cached security messages file.
-    for (const [pluginId_1, entry] of Object.entries(flaggedPlugins)) {
-      const parsed_0 = parsePluginIdentifier(pluginId_1);
-      const pluginName_1 = parsed_0.name || pluginId_1;
-      const marketplace_0 = parsed_0.marketplace || 'unknown';
-      if (!itemsByScope.has('flagged')) {
-        itemsByScope.set('flagged', []);
-      }
-      itemsByScope.get('flagged')!.push({
-        type: 'flagged-plugin',
-        id: pluginId_1,
-        name: pluginName_1,
-        marketplace: marketplace_0,
-        scope: 'flagged',
-        reason: 'delisted',
-        text: 'Removed from marketplace',
-        flaggedAt: entry.flaggedAt
-      });
-    }
-
     // Sort scopes and build final list
     const sortedScopes = [...itemsByScope.keys()].sort((a, b) => (scopeOrder[a] ?? 99) - (scopeOrder[b] ?? 99));
     for (const scope_3 of sortedScopes) {
@@ -791,7 +751,7 @@ export function ManagePlugins({
       let i = 0;
       while (i < items.length) {
         const item_2 = items[i]!;
-        if (item_2.type === 'plugin' || item_2.type === 'failed-plugin' || item_2.type === 'flagged-plugin') {
+        if (item_2.type === 'plugin' || item_2.type === 'failed-plugin') {
           // Collect the plugin and its child MCPs as a group
           const group: UnifiedInstalledItem[] = [item_2];
           i++;
@@ -826,7 +786,7 @@ export function ManagePlugins({
     }
 
     // Smart sections (CC list assembly parity): attention (enabled
-    // plugins with errors, failed/flagged plugins, failing MCP connectors),
+    // plugins with errors, failed plugins, failing MCP connectors),
     // then favorites, then the main scope groups. Disabled plugins/MCPs go
     // last under a collapsed "Show N disabled" header (expanded via Space).
     // CC additionally splits never-connected connectors out of attention via
@@ -849,7 +809,7 @@ export function ManagePlugins({
           nextItem_0 = unified[i_0];
         }
       }
-      const needsAttention = head.type === 'failed-plugin' || head.type === 'flagged-plugin' || head.type === 'plugin' && head.isEnabled && head.errorCount > 0 || head.type === 'mcp' && !head.indented && (head.status === 'needs-auth' || head.status === 'failed');
+      const needsAttention = head.type === 'failed-plugin' || head.type === 'plugin' && head.isEnabled && head.errorCount > 0 || head.type === 'mcp' && !head.indented && (head.status === 'needs-auth' || head.status === 'failed');
       const isFavorite = !needsAttention && (head.type === 'plugin' || head.type === 'mcp') && favoriteIds.has(head.id);
       const isDisabled = !needsAttention && !isFavorite && (head.type === 'plugin' && !head.isEnabled || head.type === 'mcp' && head.status === 'disabled');
       const section = needsAttention ? 'attention' : isFavorite ? 'favorites' : isDisabled ? 'disabled' : undefined;
@@ -867,16 +827,7 @@ export function ManagePlugins({
       }
     }
     return [...attentionItems, ...favoriteItems, ...restItems, ...disabledItems];
-  }, [pluginStates, mcpClients, pluginErrors, pendingToggles, flaggedPlugins, favoriteIds]);
-
-  // Mark flagged plugins as seen when the Installed view renders them.
-  // After 48 hours from seenAt, they auto-clear on next load.
-  const flaggedIds = useMemo(() => unifiedItems.filter(item_3 => item_3.type === 'flagged-plugin').map(item_4 => item_4.id), [unifiedItems]);
-  useEffect(() => {
-    if (flaggedIds.length > 0) {
-      void markFlaggedPluginsSeen(flaggedIds);
-    }
-  }, [flaggedIds]);
+  }, [pluginStates, mcpClients, pluginErrors, pendingToggles, favoriteIds]);
 
   // Filter items based on search query (matches name or description).
   // Search flattens sections (CC parity: no headers while filtering).
@@ -1127,7 +1078,7 @@ export function ManagePlugins({
       // enable/disable omit scope — pluginScope is the install scope from
       // installed_plugins.json (where files are cached), which can diverge
       // from the settings scope (where enablement lives). Passing it trips
-      // the cross-scope guard. Auto-detect finds the right scope. #38084
+      // the cross-scope guard. Auto-detect finds the right scope.
       switch (operation) {
         case 'enable':
           {
@@ -1271,7 +1222,6 @@ export function ManagePlugins({
       setShowDisabled(v => !v);
       return;
     }
-    if (item_7?.type === 'flagged-plugin') return;
     if (item_7?.type === 'plugin') {
       const pluginId_4 = `${item_7.plugin.name}@${item_7.marketplace}`;
       const mergedSettings_0 = getSettings_DEPRECATED();
@@ -1346,7 +1296,7 @@ export function ManagePlugins({
   }, [selectedIndex, filteredItems, pendingToggles, pluginStates, toggleMcpServer, onManageComplete, trackToggle, setShowDisabled]);
 
   // Handle favorite toggle (f key). CC favorites any list row — both
-  // plugins and MCP connectors; failed/flagged entries and the disabled
+  // plugins and MCP connectors; failed entries and the disabled
   // header are skipped.
   const followAfterFavoriteRef = useRef<string | null>(null);
   const handleFavorite = React.useCallback(() => {
@@ -1385,19 +1335,6 @@ export function ManagePlugins({
         setDetailsMenuIndex(0);
         setProcessError(null);
       }
-    } else if (item_8?.type === 'flagged-plugin') {
-      setViewState({
-        type: 'flagged-detail',
-        plugin: {
-          id: item_8.id,
-          name: item_8.name,
-          marketplace: item_8.marketplace,
-          reason: item_8.reason,
-          text: item_8.text,
-          flaggedAt: item_8.flaggedAt
-        }
-      });
-      setProcessError(null);
     } else if (item_8?.type === 'failed-plugin') {
       setViewState({
         type: 'failed-plugin-details',
@@ -1445,19 +1382,6 @@ export function ManagePlugins({
   }, {
     context: 'Plugin',
     isActive: viewState === 'plugin-list' && !isSearchMode
-  });
-
-  // Handle dismiss action in flagged-detail view
-  const handleFlaggedDismiss = React.useCallback(() => {
-    if (typeof viewState !== 'object' || viewState.type !== 'flagged-detail') return;
-    void removeFlaggedPlugin(viewState.plugin.id);
-    setViewState('plugin-list');
-  }, [viewState]);
-  useKeybindings({
-    'select:accept': handleFlaggedDismiss
-  }, {
-    context: 'Select',
-    isActive: typeof viewState === 'object' && viewState.type === 'flagged-detail'
   });
 
   // Build details menu items (needed for navigation)
@@ -1580,8 +1504,8 @@ export function ManagePlugins({
     if (selectedPlugin.plugin.manifest.repository) {
       menuItems.push({
         // Generic label — manifest.repository can be GitLab, Bitbucket,
-        // Azure DevOps, etc. (gh-31598). pluginDetailsHelpers.tsx:74 keeps
-        // 'View on GitHub' because that path has an explicit isGitHub check.
+        // Azure DevOps, etc. pluginDetailsHelpers.tsx:74 keeps 'View on GitHub'
+        // because that path has an explicit isGitHub check.
         label: 'View repository',
         action: () => void openBrowser(selectedPlugin.plugin.manifest.repository!)
       });
@@ -1901,45 +1825,6 @@ export function ManagePlugins({
       setViewState('plugin-details');
     }
     return <PluginOptionsDialog title={`Configure ${configNeeded.manifest.name}`} subtitle={`Plugin: ${selectedPlugin.plugin.name}`} configSchema={configNeeded.configSchema} initialValues={configNeeded.existingConfig} onSave={handleSave} onCancel={handleCancel} />;
-  }
-
-  // Flagged plugin detail view
-  if (typeof viewState === 'object' && viewState.type === 'flagged-detail') {
-    const fp = viewState.plugin;
-    return <Box flexDirection="column">
-        <Box>
-          <Text bold>
-            {fp.name} @ {fp.marketplace}
-          </Text>
-        </Box>
-
-        <Box marginBottom={1}>
-          <Text dimColor>Status: </Text>
-          <Text color="error">Removed</Text>
-        </Box>
-
-        <Box marginBottom={1} flexDirection="column">
-          <Text color="error">
-            Removed from marketplace · reason: {fp.reason}
-          </Text>
-          <Text>{fp.text}</Text>
-          <Text dimColor>
-            Flagged on {new Date(fp.flaggedAt).toLocaleDateString()}
-          </Text>
-        </Box>
-
-        <Box marginTop={1} flexDirection="column">
-          <Box>
-            <Text>{figures.pointer} </Text>
-            <Text color="suggestion">Dismiss</Text>
-          </Box>
-        </Box>
-
-        <Byline>
-          <ConfigurableShortcutHint action="select:accept" context="Select" fallback="Enter" description="dismiss" />
-          <ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="back" />
-        </Byline>
-      </Box>;
   }
 
   // Confirm-project-uninstall: warn about shared .noa/settings.json,
@@ -2357,8 +2242,6 @@ export function ManagePlugins({
 
       const getScopeLabel = (scope_8: string): string => {
         switch (scope_8) {
-          case 'flagged':
-            return 'Flagged';
           case 'project':
             return 'Project';
           case 'local':
@@ -2378,7 +2261,7 @@ export function ManagePlugins({
         }
       };
       const headerLabel = item_10.section === 'attention' ? 'Needs attention' : item_10.section === 'favorites' ? 'Favorites' : getScopeLabel(item_10.scope);
-      const headerWarning = item_10.section === 'attention' || item_10.scope === 'flagged';
+      const headerWarning = item_10.section === 'attention';
       return <React.Fragment key={item_10.id}>
             {showScopeHeader && <Box marginTop={visibleIndex > 0 ? 1 : 0} paddingLeft={2}>
                 <Text dimColor={!headerWarning && item_10.section !== 'favorites'} color={headerWarning ? 'warning' : undefined} bold={headerWarning || item_10.section === 'favorites'}>

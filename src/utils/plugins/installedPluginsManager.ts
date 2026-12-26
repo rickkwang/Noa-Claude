@@ -599,9 +599,9 @@ export function removeAllPluginsForMarketplace(marketplaceName: string): {
  * V2 installed_plugins.json may contain project-scoped entries from OTHER
  * projects (a single user-level file tracks all scopes). Callers asking
  * "is this plugin installed" almost always mean "installed in a way that's
- * active here" — not "installed anywhere on this machine". See #29608:
- * DiscoverPlugins.tsx was hiding plugins that were only installed in an
- * unrelated project.
+ * active here" — not "installed anywhere on this machine". Without this,
+ * DiscoverPlugins.tsx hides plugins that were only installed in an unrelated
+ * project.
  *
  * - user/managed scopes: always relevant (global)
  * - project/local scopes: only if projectPath matches the current project
@@ -650,11 +650,10 @@ export function isPluginInstalled(pluginId: string): boolean {
  * there's nothing the user can add. A project/local-scope install means the
  * user might still want to install at user scope to make it global.
  *
- * gh-29997 / gh-29240 / gh-29392: the browse UI was blocking on
- * isPluginInstalled() which returns true for project-scope installs,
- * preventing users from adding a user-scope entry for the same plugin.
- * The backend (installPluginOp → addInstalledPlugin) already supports
- * multiple scope entries per plugin — only the UI gate was wrong.
+ * Blocking on isPluginInstalled() instead, which returns true for project-scope
+ * installs, would prevent users from adding a user-scope entry for the same
+ * plugin. The backend (installPluginOp → addInstalledPlugin) already supports
+ * multiple scope entries per plugin.
  *
  * @param pluginId - Plugin ID in "plugin@marketplace" format
  */

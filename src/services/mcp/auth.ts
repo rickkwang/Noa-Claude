@@ -27,7 +27,7 @@ import {
 } from '@modelcontextprotocol/sdk/shared/auth.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
 import axios from 'axios'
-import { createHash, randomBytes, randomUUID } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { mkdir } from 'fs/promises'
 import { createServer, type Server } from 'http'
 import { join } from 'path'
@@ -47,7 +47,6 @@ import { sleep } from '../../utils/sleep.js'
 import { jsonParse, jsonStringify } from '../../utils/slowOperations.js'
 import { buildRedirectUri, findAvailablePort } from './oauthPort.js'
 import type { McpHTTPServerConfig, McpSSEServerConfig } from './types.js'
-import { getLoggingSafeMcpBaseUrl } from './utils.js'
 import { performCrossAppAccess, XaaTokenExchangeError } from './xaa.js'
 import {
   acquireIdpIdToken,
@@ -64,32 +63,7 @@ import {
  */
 const AUTH_REQUEST_TIMEOUT_MS = 30000
 
-/**
- * Failure reasons for the `tengu_mcp_oauth_refresh_failure` event. Values
- * are emitted to analytics — keep them stable (do not rename; add new ones).
- */
-type MCPRefreshFailureReason =
-  | 'metadata_discovery_failed'
-  | 'no_client_info'
-  | 'no_tokens_returned'
-  | 'invalid_grant'
-  | 'transient_retries_exhausted'
-  | 'request_failed'
 
-/**
- * Failure reasons for the `tengu_mcp_oauth_flow_error` event. Values are
- * emitted to analytics for attribution in BigQuery. Keep stable (do not
- * rename; add new ones).
- */
-type MCPOAuthFlowErrorReason =
-  | 'cancelled'
-  | 'timeout'
-  | 'provider_denied'
-  | 'state_mismatch'
-  | 'port_unavailable'
-  | 'sdk_auth_failed'
-  | 'token_exchange_failed'
-  | 'unknown'
 
 const MAX_LOCK_RETRIES = 5
 
@@ -611,7 +585,7 @@ export async function revokeServerTokens(
           ...(tokenData.discoveryState
             ? {
                 // Strip legacy bulky metadata fields here too so users with
-                // existing overflowed blobs recover on next re-auth (#30337).
+                // existing overflowed blobs recover on next re-auth.
                 discoveryState: {
                   authorizationServerUrl:
                     tokenData.discoveryState.authorizationServerUrl,
@@ -649,11 +623,6 @@ type WWWAuthenticateParams = {
   resourceMetadataUrl?: URL
 }
 
-type XaaFailureStage =
-  | 'idp_login'
-  | 'discovery'
-  | 'token_exchange'
-  | 'jwt_bearer'
 
 /**
  * XAA (Cross-App Access) auth.
@@ -728,11 +697,6 @@ async function performMCPXaaAuth(
   const idpClientSecret = getIdpClientSecret(idp.issuer)
 
   // Acquire id_token (cached or via one OIDC browser pop at the IdP).
-  // Peek the cache first so we can report idTokenCacheHit in analytics before
-  // acquireIdpIdToken potentially writes a fresh one.
-  const idTokenCacheHit = getCachedIdpIdToken(idp.issuer) !== undefined
-
-  let failureStage: XaaFailureStage = 'idp_login'
   try {
     let idToken
     try {
@@ -751,12 +715,10 @@ async function performMCPXaaAuth(
     }
 
     // Discover the IdP's token endpoint for the RFC 8693 exchange.
-    failureStage = 'discovery'
     const oidc = await discoverOidc(idp.issuer)
 
     // Run the exchange. performCrossAppAccess throws XaaTokenExchangeError
     // for the IdP leg and "jwt-bearer grant failed" for the AS leg.
-    failureStage = 'token_exchange'
     let tokens
     try {
       tokens = await performCrossAppAccess(
@@ -774,7 +736,6 @@ async function performMCPXaaAuth(
       )
     } catch (e) {
       if (abortSignal?.aborted) throw new AuthenticationCancelledError()
-      const msg = errorMessage(e)
       // If the IdP says the id_token is bad, drop it from the cache so the
       // next attempt does a fresh IdP login. XaaTokenExchangeError carries
       // shouldClearIdToken so we key off OAuth semantics (4xx / invalid body
@@ -787,16 +748,6 @@ async function performMCPXaaAuth(
             'XAA: cleared cached id_token after token-exchange failure',
           )
         }
-      } else if (
-        msg.includes('PRM discovery failed') ||
-        msg.includes('AS metadata discovery failed') ||
-        msg.includes('no authorization server supports jwt-bearer')
-      ) {
-        // performCrossAppAccess runs PRM + AS discovery before the actual
-        // exchange — don't attribute their failures to 'token_exchange'.
-        failureStage = 'discovery'
-      } else if (msg.includes('jwt-bearer')) {
-        failureStage = 'jwt_bearer'
       }
       throw e
     }
@@ -919,12 +870,10 @@ export async function performMCPOAuthFlow(
     resourceMetadataUrl,
   }
 
-  const flowAttemptId = randomUUID()
 
 
   // Track whether we reached the token-exchange phase so the catch block can
   // attribute the failure reason correctly.
-  let authorizationCodeObtained = false
 
   try {
     // Use configured callback port for pre-configured OAuth, otherwise find an available port
@@ -1184,8 +1133,6 @@ export async function performMCPOAuthFlow(
       timeoutId.unref()
     })
 
-    authorizationCodeObtained = true
-
     // Now complete the auth flow with the received code
     logMCPDebug(serverName, `Completing auth flow with authorization code`)
     const result = await sdkAuth(provider, {
@@ -1217,49 +1164,10 @@ export async function performMCPOAuthFlow(
   } catch (error) {
     logMCPDebug(serverName, `Error during auth completion: ${error}`)
 
-    // Determine failure reason for attribution telemetry. The try block covers
-    // port acquisition, the callback server, the redirect flow, and token
-    // exchange. Map known failure paths to stable reason codes.
-    let reason: MCPOAuthFlowErrorReason = 'unknown'
-    let oauthErrorCode: string | undefined
-    let httpStatus: number | undefined
-
-    if (error instanceof AuthenticationCancelledError) {
-      reason = 'cancelled'
-    } else if (authorizationCodeObtained) {
-      reason = 'token_exchange_failed'
-    } else {
-      const msg = errorMessage(error)
-      if (msg.includes('Authentication timeout')) {
-        reason = 'timeout'
-      } else if (msg.includes('OAuth state mismatch')) {
-        reason = 'state_mismatch'
-      } else if (msg.includes('OAuth error:')) {
-        reason = 'provider_denied'
-      } else if (
-        msg.includes('already in use') ||
-        msg.includes('EADDRINUSE') ||
-        msg.includes('callback server failed') ||
-        msg.includes('No available port')
-      ) {
-        reason = 'port_unavailable'
-      } else if (msg.includes('SDK auth failed')) {
-        reason = 'sdk_auth_failed'
-      }
-    }
-
     // sdkAuth uses native fetch and throws OAuthError subclasses (InvalidGrantError,
     // ServerError, InvalidClientError, etc.) via parseErrorResponse. Extract the
     // OAuth error code directly from the SDK error instance.
     if (error instanceof OAuthError) {
-      oauthErrorCode = error.errorCode
-      // SDK does not attach HTTP status as a property, but the fallback ServerError
-      // embeds it in the message as "HTTP {status}:" when the response body was
-      // unparseable. Best-effort extraction.
-      const statusMatch = error.message.match(/^HTTP (\d{3}):/)
-      if (statusMatch) {
-        httpStatus = Number(statusMatch[1])
-      }
       // If client not found, clear the stored client ID and suggest retry
       if (
         error.errorCode === 'invalid_client' &&
@@ -1480,13 +1388,13 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
-    // Cross-process token changes (another CC instance refreshed or invalidated)
-    // are picked up via the keychain cache TTL (see macOsKeychainStorage.ts).
-    // In-process writes already invalidate the cache via storage.update().
-    // We do NOT clearKeychainCache() here — tokens() is called by the MCP SDK's
-    // _commonHeaders on every request, and forcing a cache miss would trigger
-    // a blocking spawnSync(`security find-generic-password`) 30-40x/sec.
-    // See CPU profile: spawnSync was 7.2% of total CPU after PR #19436.
+    // Cross-process token changes (another instance refreshed or invalidated) are
+    // picked up via the keychain cache TTL (see macOsKeychainStorage.ts).
+    // In-process writes already invalidate the cache via storage.update(). We do
+    // NOT clearKeychainCache() here — tokens() is called by the MCP SDK's
+    // _commonHeaders on every request, and forcing a cache miss would trigger a
+    // blocking spawnSync(`security find-generic-password`) 30-40x/sec. A CPU
+    // profile put spawnSync at 7.2% of total CPU.
     const storage = getSecureStorage()
     const data = await storage.readAsync()
     const serverKey = getServerKey(this.serverName, this.serverConfig)
@@ -1677,18 +1585,18 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
    * No browser.
    *
    * Returns undefined if the id_token is gone from cache — caller treats this
-   * as needs-interactive-reauth (transport will 401, CC surfaces it).
+   * as needs-interactive-reauth (transport will 401, which is surfaced).
    *
    * On exchange failure, clears the id_token cache so the next interactive
    * auth does a fresh IdP login (the cached id_token is likely stale/revoked).
    *
    * TODO(xaa-ga): add cross-process lockfile before GA. `_refreshInProgress`
-   * only dedupes within one process — two CC instances with expiring tokens
-   * both fire the full 4-request XAA chain and race on storage.update().
-   * Unlike inc-4829 the id_token is not single-use so both access_tokens
-   * stay valid (wasted round-trips + keychain write race, not brickage),
-   * but this is the shape CLAUDE.md flags under "Token/auth caching across
-   * process boundaries". Mirror refreshAuthorization()'s lockfile pattern.
+   * only dedupes within one process — two instances with expiring tokens both
+   * fire the full 4-request XAA chain and race on storage.update(). The
+   * id_token is not single-use so both access_tokens stay valid (wasted
+   * round-trips + keychain write race, not brickage), but this is the shape
+   * CLAUDE.md flags under "Token/auth caching across process boundaries".
+   * Mirror refreshAuthorization()'s lockfile pattern.
    */
   private async xaaRefresh(): Promise<OAuthTokens | undefined> {
     const idp = getXaaIdpSettings()
@@ -1951,7 +1859,7 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
     // keychain write goes through `security -i` which has a 4096-byte stdin
     // line limit — with hex encoding that's ~2013 bytes of JSON total. Two
     // OAuth MCP servers persisting full metadata overflows it, corrupting
-    // the credential store (#30337). The SDK re-fetches missing metadata
+    // the credential store. The SDK re-fetches missing metadata
     // with one HTTP GET on the next auth — see node_modules/.../auth.js
     // `cachedState.authorizationServerMetadata ?? await discover...`.
     const updatedData: SecureStorageData = {
@@ -2182,13 +2090,6 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
   ): Promise<OAuthTokens | undefined> {
     const MAX_ATTEMPTS = 3
 
-    const mcpServerBaseUrl = getLoggingSafeMcpBaseUrl(this.serverConfig)
-    const emitRefreshEvent = (
-      outcome: 'success' | 'failure',
-      reason?: MCPRefreshFailureReason,
-    ): void => {
-    }
-
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         logMCPDebug(this.serverName, `Starting token refresh`)
@@ -2231,7 +2132,6 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         }
         if (!metadata) {
           logMCPDebug(this.serverName, `Failed to discover OAuth metadata`)
-          emitRefreshEvent('failure', 'metadata_discovery_failed')
           return undefined
         }
         // Cache for future refreshes
@@ -2240,7 +2140,6 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         const clientInfo = await this.clientInformation()
         if (!clientInfo) {
           logMCPDebug(this.serverName, `No client information available`)
-          emitRefreshEvent('failure', 'no_client_info')
           return undefined
         }
 
@@ -2261,12 +2160,10 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
         if (newTokens) {
           logMCPDebug(this.serverName, `Token refresh successful`)
           await this.saveTokens(newTokens)
-          emitRefreshEvent('success')
           return newTokens
         }
 
         logMCPDebug(this.serverName, `Token refresh returned no tokens`)
-        emitRefreshEvent('failure', 'no_tokens_returned')
         return undefined
       } catch (error) {
         // Invalid grant means the refresh token itself is invalid/revoked/expired.
@@ -2305,7 +2202,6 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
             `No valid tokens in storage, clearing stored tokens`,
           )
           await this.invalidateCredentials('tokens')
-          emitRefreshEvent('failure', 'invalid_grant')
           return undefined
         }
 
@@ -2323,10 +2219,6 @@ export class ClaudeAuthProvider implements OAuthClientProvider {
           logMCPDebug(
             this.serverName,
             `Token refresh failed: ${errorMessage(error)}`,
-          )
-          emitRefreshEvent(
-            'failure',
-            isRetryable ? 'transient_retries_exhausted' : 'request_failed',
           )
           return undefined
         }

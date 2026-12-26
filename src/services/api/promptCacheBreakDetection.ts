@@ -133,11 +133,10 @@ function isExcludedModel(model: string): boolean {
  * notifications when multiple instances of the same agent type run
  * concurrently.
  *
- * Untracked sources (speculation, session_memory, prompt_suggestion, etc.)
+ * Untracked sources (session_memory, prompt_suggestion, etc.)
  * are short-lived forked agents where cache break detection provides no
  * value — they run 1-3 turns with a fresh agentId each time, so there's
- * nothing meaningful to compare against. Their cache metrics are still
- * logged via tengu_api_success for analytics.
+ * nothing meaningful to compare against.
  */
 function getTrackingKey(
   querySource: QuerySource,
@@ -582,9 +581,8 @@ export async function checkResponseForCacheBreak(
     recordPromptCacheBreak(tokenDrop, reason)
 
 
-    // Write diff file for ant debugging via --debug. The path is included in
-    // the summary log so ants can find it (DevBar UI removed — event data
-    // flows reliably to BQ for analytics).
+    // Write a diff file for debugging via --debug. The path is included in the
+    // summary log.
     let diffPath: string | undefined
     if (changes?.buildPrevDiffableContent) {
       diffPath = await writeCacheBreakDiff(

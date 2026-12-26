@@ -13,7 +13,6 @@ import {
   THINKING_DISPLAY_UPDATES_BETA_HEADER,
   THINKING_TOKEN_COUNT_BETA_HEADER,
   STRUCTURED_OUTPUTS_BETA_HEADER,
-  SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER,
   THINKING_BINDING_CONTROLS_BETA_HEADER,
   TOOL_SEARCH_BETA_HEADER_1P,
   TOOL_SEARCH_BETA_HEADER_3P,
@@ -23,7 +22,7 @@ import { modelSupportsProgressUpdates } from './thinking.js'
 import { OAUTH_BETA_HEADER } from '../constants/oauth.js'
 import { isClaudeAISubscriber } from './auth.js'
 import { has1mContext } from './context.js'
-import { isEnvDefinedFalsy, isEnvTruthy } from './envUtils.js'
+import { isEnvTruthy } from './envUtils.js'
 import { safeParseJSON } from './json.js'
 import { getCanonicalName, parseUserSpecifiedModel } from './model/model.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
@@ -441,9 +440,7 @@ export function shouldIncludeFirstPartyOnlyBetas(): boolean {
 }
 
 /**
- * Global-scope prompt caching is firstParty only. Foundry is excluded because
- * GrowthBook never bucketed Foundry users into the rollout experiment — the
- * treatment data is firstParty-only.
+ * Global-scope prompt caching is firstParty only.
  */
 export function shouldUseGlobalCacheScope(): boolean {
   // Direct first-party only — a custom ANTHROPIC_BASE_URL (proxy/kimi/minimax)
@@ -516,21 +513,6 @@ export const getAllModelBetas = memoize((model: string): string[] => {
     }
   }
 
-  // POC: server-side connector-text summarization (anti-distillation). The
-  // API buffers assistant text between tool calls, summarizes it, and returns
-  // the summary with a signature so the original can be restored on subsequent
-  // turns — same mechanism as thinking blocks. Ant-only while we measure
-  // TTFT/TTLT/capacity; betas already flow to tengu_api_success for splitting.
-  // Backend independently requires Capability.ANTHROPIC_INTERNAL_RESEARCH.
-  //
-  // USE_CONNECTOR_TEXT_SUMMARIZATION is tri-state: =1 forces on (opt-in even
-  // if GB is off), =0 forces off (opt-out of a GB rollout you were bucketed
-  // into), unset defers to GB.
-
-  // Add context management beta for tool clearing (ant opt-in) or thinking preservation
-  const antOptedIntoToolClearing =
-    false
-
   const contextManagementOverride = get3PModelCapabilityOverride(
     model,
     'context_management',
@@ -539,7 +521,7 @@ export const getAllModelBetas = memoize((model: string): string[] => {
 
   if (
     (shouldIncludeFirstPartyOnlyBetas() &&
-      (antOptedIntoToolClearing || thinkingPreservationEnabled)) ||
+      (thinkingPreservationEnabled)) ||
     contextManagementOverride === true
   ) {
     betaHeaders.push(CONTEXT_MANAGEMENT_BETA_HEADER)

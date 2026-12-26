@@ -48,20 +48,3 @@ export const getPlatform = memoize((): Platform => {
     return 'unknown'
   }
 })
-
-export type LinuxDistroInfo = {
-  linuxDistroId?: string
-  linuxDistroVersion?: string
-  linuxKernel?: string
-}
-
-const VCS_MARKERS: Array<[string, string]> = [
-  ['.git', 'git'],
-  ['.hg', 'mercurial'],
-  ['.svn', 'svn'],
-  ['.p4config', 'perforce'],
-  ['$tf', 'tfs'],
-  ['.tfvc', 'tfs'],
-  ['.jj', 'jujutsu'],
-  ['.sl', 'sapling'],
-]

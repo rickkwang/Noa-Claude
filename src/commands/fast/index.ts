@@ -4,7 +4,6 @@ import {
   getFastModeModelDisplay,
   isFastModeEnabled,
 } from '../../utils/fastMode.js'
-import { shouldInferenceConfigCommandBeImmediate } from '../../utils/immediateCommand.js'
 
 const fast = {
   type: 'local-jsx',
@@ -19,7 +18,7 @@ const fast = {
   },
   argumentHint: '[on|off]',
   get immediate() {
-    return shouldInferenceConfigCommandBeImmediate()
+    return true
   },
   load: () => import('./fast.js'),
 } satisfies Command

@@ -47,8 +47,6 @@ export type ViewState =
 export type PluginSettingsProps = {
   onComplete: LocalJSXCommandOnDone
   args?: string
-  /** Set by the /mcp redirect; the banner it once drove now renders nothing. */
-  showMcpRedirectMessage?: boolean
   /**
    * True when the dialog was opened mid-turn (the immediate-command path).
    * Only affects wording: an auto-queued /reload-plugins runs after the

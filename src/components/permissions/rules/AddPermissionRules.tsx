@@ -1,14 +1,11 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
-import { useCallback } from 'react';
 import { Select } from '../../../components/CustomSelect/select.js';
 import { Box, Text } from '../../../ink.js';
-import type { ToolPermissionContext } from '../../../Tool.js';
-import type { PermissionBehavior, PermissionRule, PermissionRuleValue } from '../../../utils/permissions/PermissionRule.js';
 import { applyPermissionUpdate, persistPermissionUpdate } from '../../../utils/permissions/PermissionUpdate.js';
 import { permissionRuleValueToString } from '../../../utils/permissions/permissionRuleParser.js';
-import { detectUnreachableRules, type UnreachableRule } from '../../../utils/permissions/shadowedRuleDetection.js';
+import { detectUnreachableRules } from '../../../utils/permissions/shadowedRuleDetection.js';
 import { SandboxManager } from '../../../utils/sandbox/sandbox-adapter.js';
 import { type EditableSettingSource, SOURCES } from '../../../utils/settings/constants.js';
 import { getRelativeSettingsFilePathForSource } from '../../../utils/settings/settings.js';
@@ -38,14 +35,6 @@ export function optionForPermissionSaveDestination(saveDestination: EditableSett
       };
   }
 }
-type Props = {
-  onAddRules: (rules: PermissionRule[], unreachable?: UnreachableRule[]) => void;
-  onCancel: () => void;
-  ruleValues: PermissionRuleValue[];
-  ruleBehavior: PermissionBehavior;
-  initialContext: ToolPermissionContext;
-  setToolPermissionContext: (newContext: ToolPermissionContext) => void;
-};
 export function AddPermissionRules(t0) {
   const $ = _c(26);
   const {

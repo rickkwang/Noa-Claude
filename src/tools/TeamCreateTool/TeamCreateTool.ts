@@ -12,7 +12,6 @@ import {
   parseUserSpecifiedModel,
 } from '../../utils/model/model.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
-import { getResolvedTeammateMode } from '../../utils/swarm/backends/registry.js'
 import { TEAM_LEAD_NAME } from '../../utils/swarm/constants.js'
 import type { TeamFile } from '../../utils/swarm/teamHelpers.js'
 import {
@@ -178,7 +177,7 @@ export const TeamCreateTool: Tool<InputSchema, Output> = buildTool({
 
     await writeTeamFileAsync(finalTeamName, teamFile)
     // Track for session-end cleanup — teams were left on disk forever
-    // unless explicitly TeamDelete'd (gh-32730).
+    // unless explicitly TeamDelete'd.
     registerTeamForSessionCleanup(finalTeamName)
 
     // Reset and create the corresponding task list directory (Team = Project = TaskList)

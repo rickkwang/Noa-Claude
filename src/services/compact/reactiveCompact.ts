@@ -12,7 +12,6 @@
 // partialCompactConversation carry the prompt-too-long retries (boundary
 // slide, then head truncation) for the summary request itself.
 
-import { feature } from 'bun:bundle'
 import type { QuerySource } from '../../constants/querySource.js'
 import type { AssistantMessage, Message } from '../../types/message.js'
 import { getGlobalConfig } from '../../utils/config.js'

@@ -17,9 +17,7 @@ import {
   getOriginalCwd,
   getSessionId,
 } from 'src/bootstrap/state.js'
-import { notifyVscodeFileUpdated } from 'src/services/mcp/vscodeSdkMcp.js'
 import type { LogOption } from 'src/types/logs.js'
-import { inspect } from 'util'
 import { getGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
@@ -171,7 +169,6 @@ export async function fileHistoryTrackEdit(
     fileHistoryTouch(updateFileHistoryState)
     return
   }
-  const isAddingFile = backup.backupFileName === null
 
   // Phase 3: commit. Re-check tracked (another trackEdit may have raced).
   updateFileHistoryState((state: FileHistoryState) => {
@@ -213,7 +210,6 @@ export async function fileHistoryTrackEdit(
         trackedFiles: updatedTrackedFiles,
         trackSequence,
       }
-      maybeDumpStateForDebug(updatedState)
 
       // Record a snapshot update since it has changed.
       void recordFileHistorySnapshot(
@@ -348,9 +344,6 @@ export async function fileHistoryMakeSnapshot(
             : allSnapshots,
         snapshotSequence: (state.snapshotSequence ?? 0) + 1,
       }
-      maybeDumpStateForDebug(updatedState)
-
-      void notifyVscodeSnapshotFilesUpdated(state, updatedState).catch(logError)
 
       // Record the file history snapshot to session storage for resume support
       void recordFileHistorySnapshot(
@@ -407,7 +400,7 @@ export async function fileHistoryRewind(
     logForDebugging(
       `FileHistory: [Rewind] Rewinding to snapshot for ${messageId}`,
     )
-    const filesChanged = await applySnapshot(captured, targetSnapshot)
+    await applySnapshot(captured, targetSnapshot)
 
     logForDebugging(`FileHistory: [Rewind] Finished rewinding to ${messageId}`)
   } catch (error) {
@@ -1053,62 +1046,8 @@ export async function copyFileHistoryForResume(log: LogOption): Promise<void> {
       }),
     )
 
-    if (failedSnapshots > 0) {
-    }
   } catch (error) {
     logError(error)
-  }
-}
-
-/**
- * Notifies VSCode about files that have changed between snapshots.
- * Compares the previous snapshot with the new snapshot and sends file_updated
- * notifications for any files whose content has changed.
- * Fire-and-forget (void-dispatched from fileHistoryMakeSnapshot).
- */
-async function notifyVscodeSnapshotFilesUpdated(
-  oldState: FileHistoryState,
-  newState: FileHistoryState,
-): Promise<void> {
-  const oldSnapshot = oldState.snapshots.at(-1)
-  const newSnapshot = newState.snapshots.at(-1)
-
-  if (!newSnapshot) {
-    return
-  }
-
-  for (const trackingPath of newState.trackedFiles) {
-    const filePath = maybeExpandFilePath(trackingPath)
-    const oldBackup = oldSnapshot?.trackedFileBackups[trackingPath]
-    const newBackup = newSnapshot.trackedFileBackups[trackingPath]
-
-    // Skip if both backups reference the same version (no change)
-    if (
-      oldBackup?.backupFileName === newBackup?.backupFileName &&
-      oldBackup?.version === newBackup?.version
-    ) {
-      continue
-    }
-
-    // Get old content from the previous backup
-    let oldContent: string | null = null
-    if (oldBackup?.backupFileName) {
-      const backupPath = resolveBackupPath(oldBackup.backupFileName)
-      oldContent = await readFileAsyncOrNull(backupPath)
-    }
-
-    // Get new content from the new backup or current file
-    let newContent: string | null = null
-    if (newBackup?.backupFileName) {
-      const backupPath = resolveBackupPath(newBackup.backupFileName)
-      newContent = await readFileAsyncOrNull(backupPath)
-    }
-    // If newBackup?.backupFileName === null, the file was deleted; newContent stays null.
-
-    // Only notify if content actually changed
-    if (oldContent !== newContent) {
-      notifyVscodeFileUpdated(filePath, oldContent, newContent)
-    }
   }
 }
 
@@ -1118,13 +1057,5 @@ async function readFileAsyncOrNull(path: string): Promise<string | null> {
     return await readFile(path, 'utf-8')
   } catch {
     return null
-  }
-}
-
-const ENABLE_DUMP_STATE = false
-function maybeDumpStateForDebug(state: FileHistoryState): void {
-  if (ENABLE_DUMP_STATE) {
-    // biome-ignore lint/suspicious/noConsole:: intentional console output
-    console.error(inspect(state, false, 5))
   }
 }

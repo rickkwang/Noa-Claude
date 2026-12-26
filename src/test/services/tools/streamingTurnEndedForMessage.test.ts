@@ -37,7 +37,6 @@ function contextWith(tools: unknown[]) {
     setHasInterruptibleToolInProgress: () => {},
     setResponseLength: () => {},
     updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
     messages: [],
   } as unknown as ToolUseContext
 }

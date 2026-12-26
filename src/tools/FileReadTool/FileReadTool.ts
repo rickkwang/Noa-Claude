@@ -2,7 +2,6 @@
 import type { Base64ImageSource } from '@anthropic-ai/sdk/resources/index.mjs'
 import { readdir, readFile as readFileAsync } from 'fs/promises'
 import * as path from 'path'
-import { posix, win32 } from 'path'
 import { z } from 'zod/v4'
 import {
   PDF_AT_MENTION_INLINE_THRESHOLD,
@@ -22,7 +21,7 @@ import {
 import type { ToolUseContext } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { getCwd } from '../../utils/cwd.js'
-import { getClaudeConfigHomeDir, isEnvTruthy } from '../../utils/envUtils.js'
+import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError, getErrnoCode, isENOENT } from '../../utils/errors.js'
 import {
   addLineNumbers,
@@ -454,10 +453,6 @@ export const FileReadTool = buildTool({
         ? Math.max(defaults.maxTokens, ALLOW_LARGE_MAX_TOKENS)
         : defaults.maxTokens)
 
-    // Telemetry: track when callers override default read limits.
-    // Only fires on override (low volume) — event count = override frequency.
-    if (fileReadingLimits !== undefined) {
-    }
 
     const ext = path.extname(file_path).toLowerCase().slice(1)
     // Use expandPath for consistent path normalization with FileEditTool/FileWriteTool
@@ -850,7 +845,7 @@ async function callInner(
 
   // --- Text file (single async read via readFileInRange) ---
   const lineOffset = offset === 0 ? 0 : offset - 1
-  const { content, lineCount, totalLines, totalBytes, readBytes, mtimeMs } =
+  const { content, lineCount, totalLines, mtimeMs } =
     await readFileInRange(
       resolvedFilePath,
       lineOffset,

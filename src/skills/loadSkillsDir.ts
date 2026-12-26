@@ -27,7 +27,6 @@ import {
   parseEffortValue,
 } from '../utils/effort.js'
 import {
-  getClaudeConfigHomeDir,
   isBareMode,
   isEnvTruthy,
   isSafeMode,
@@ -61,12 +60,10 @@ import { isRestrictedToPluginOnly, isSourceAdminTrusted } from '../utils/setting
 import { HooksSchema, type HooksSettings } from '../utils/settings/types.js'
 import { createSignal } from '../utils/signal.js'
 import {
-  getPrimaryProjectSubdir,
   getProjectSubdirCandidates,
   getUserScopedSubdir,
   PRODUCT_PROJECT_DIR,
 } from '../utils/productPaths.js'
-import { registerMCPSkillBuilders } from './mcpSkillBuilders.js'
 
 export type LoadedFrom =
   | 'commands_DEPRECATED'
@@ -881,8 +878,7 @@ const skillsLoaded = createSignal()
 export function onDynamicSkillsLoaded(callback: () => void): () => void {
   // Wrap at subscribe time so a throwing listener is logged and skipped
   // rather than aborting skillsLoaded.emit() and breaking skill loading.
-  // Same callSafe pattern as growthbook.ts — createSignal.emit() has no
-  // per-listener try/catch.
+  // createSignal.emit() has no per-listener try/catch.
   return skillsLoaded.subscribe(() => {
     try {
       callback()
@@ -976,7 +972,6 @@ export async function addSkillDirectories(dirs: string[]): Promise<void> {
     return
   }
 
-  const previousSkillNamesForLogging = new Set(dynamicSkills.keys())
 
   // Load skills from all directories
   const loadedSkills = await Promise.all(
@@ -994,14 +989,9 @@ export async function addSkillDirectories(dirs: string[]): Promise<void> {
 
   const newSkillCount = loadedSkills.flat().length
   if (newSkillCount > 0) {
-    const addedSkills = [...dynamicSkills.keys()].filter(
-      n => !previousSkillNamesForLogging.has(n),
-    )
     logForDebugging(
       `[skills] Dynamically discovered ${newSkillCount} skills from ${dirs.length} directories`,
     )
-    if (addedSkills.length > 0) {
-    }
   }
 
   // Notify listeners that skills were loaded (so they can clear caches)
@@ -1092,14 +1082,3 @@ export function clearDynamicSkills(): void {
   conditionalSkills.clear()
   activatedConditionalSkillNames.clear()
 }
-
-// Expose createSkillCommand + parseSkillFrontmatterFields to MCP skill
-// discovery via a leaf registry module. See mcpSkillBuilders.ts for why this
-// indirection exists (a literal dynamic import from mcpSkills.ts fans a single
-// edge out into many cycle violations; a variable-specifier dynamic import
-// passes dep-cruiser but fails to resolve in Bun-bundled binaries at runtime).
-// eslint-disable-next-line custom-rules/no-top-level-side-effects -- write-once registration, idempotent
-registerMCPSkillBuilders({
-  createSkillCommand,
-  parseSkillFrontmatterFields,
-})

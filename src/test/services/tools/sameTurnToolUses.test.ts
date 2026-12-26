@@ -136,7 +136,6 @@ describe('runTools wires sibling context and concurrency end to end', () => {
       setInProgressToolUseIDs: () => {},
       setResponseLength: () => {},
       updateFileHistoryState: () => {},
-      updateAttributionState: () => {},
       messages: [],
     } as unknown as ToolUseContext
   }

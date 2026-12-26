@@ -486,9 +486,7 @@ export async function cleanupOldMessageFilesInBackground(): Promise<void> {
   await cleanupOldDebugLogs()
   await cleanupOldImageCaches()
   await cleanupOldPastes(getCutoffDate())
-  const removedWorktrees = await cleanupStaleAgentWorktrees(getCutoffDate())
-  if (removedWorktrees > 0) {
-  }
+  await cleanupStaleAgentWorktrees(getCutoffDate())
   await cleanupOldTaskFiles()
   await cleanupOldShellSnapshotDirs()
   await cleanupOldJobs()

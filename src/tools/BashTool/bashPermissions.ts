@@ -1,13 +1,9 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
-import { APIUserAbortError } from '@anthropic-ai/sdk'
 import type { z } from 'zod/v4'
 import type { ToolPermissionContext, ToolUseContext } from '../../Tool.js'
-import type { PendingClassifierCheck } from '../../types/permissions.js'
 import { count } from '../../utils/array.js'
 import {
   checkSemantics,
-  nodeTypeId,
   type ParseForSecurityResult,
   parseForSecurityFromAst,
   type Redirect,
@@ -25,17 +21,6 @@ import { getCwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { AbortError } from '../../utils/errors.js'
-import type {
-  ClassifierBehavior,
-  ClassifierResult,
-} from '../../utils/permissions/bashClassifier.js'
-import {
-  classifyBashCommand,
-  getBashPromptAllowDescriptions,
-  getBashPromptAskDescriptions,
-  getBashPromptDenyDescriptions,
-  isClassifierPermissionsEnabled,
-} from '../../utils/permissions/bashClassifier.js'
 import type {
   PermissionDecisionReason,
   PermissionResult,
@@ -61,7 +46,6 @@ import {
 } from '../../utils/permissions/shellRuleMatching.js'
 import { getPlatform } from '../../utils/platform.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
-import { jsonStringify } from '../../utils/slowOperations.js'
 import { windowsPathToPosixPath } from '../../utils/windowsPaths.js'
 import { BashTool } from './BashTool.js'
 import {
@@ -82,13 +66,6 @@ import {
 import { checkSedConstraints } from './sedValidation.js'
 import { shouldUseSandbox } from './shouldUseSandbox.js'
 
-// DCE cliff: Bun's feature() evaluator has a per-function complexity budget.
-// bashToolHasPermission is right at the limit. `import { X as Y }` aliases
-// inside the import block count toward this budget; when they push it over
-// the threshold Bun can no longer prove feature('BASH_CLASSIFIER') is a
-// constant and silently evaluates the ternaries to `false`, dropping every
-// pendingClassifierCheck spread. Keep aliases as top-level const rebindings
-// instead. (See also the comment on checkSemanticsDeny below.)
 const bashCommandIsSafeAsync = bashCommandIsSafeAsync_DEPRECATED
 const splitCommand = splitCommand_DEPRECATED
 
@@ -96,44 +73,30 @@ const splitCommand = splitCommand_DEPRECATED
 // skip safe env vars before extracting the command name.
 const ENV_VAR_ASSIGN_RE = /^[A-Za-z_]\w*=/
 
-// CC-643: On complex compound commands, splitCommand_DEPRECATED can produce a
-// very large subcommands array (possible exponential growth; #21405's ReDoS fix
-// may have been incomplete). Each subcommand then runs tree-sitter parse +
-// ~20 validators + logEvent (bashSecurity.ts), and with memoized metadata the
-// resulting microtask chain starves the event loop — REPL freeze at 100% CPU,
-// strace showed /proc/self/stat reads at ~127Hz with no epoll_wait. Fifty is
-// generous: legitimate user commands don't split that wide. Above the cap we
-// fall back to 'ask' (safe default — we can't prove safety, so we prompt).
+// On complex compound commands, splitCommand_DEPRECATED can produce a
+// very large subcommands array (possible exponential growth). Each subcommand
+// then runs tree-sitter parse + ~20 validators + logEvent (bashSecurity.ts), and
+// with memoized metadata the resulting microtask chain starves the event loop —
+// REPL freeze at 100% CPU, strace showed /proc/self/stat reads at ~127Hz with no
+// epoll_wait. Fifty is generous: legitimate user commands don't split that wide.
+// Above the cap we fall back to 'ask' (safe default — we can't prove safety, so
+// we prompt).
 export const MAX_SUBCOMMANDS_FOR_SECURITY_CHECK = 50
 
-// GH#11380: Cap the number of per-subcommand rules suggested for compound
+// Cap the number of per-subcommand rules suggested for compound
 // commands. Beyond this, the "Yes, and don't ask again for X, Y, Z…" label
 // degrades to "similar commands" anyway, and saving 10+ rules from one prompt
 // is more likely noise than intent. Users chaining this many write commands
 // in one && list are rare; they can always approve once and add rules manually.
 export const MAX_SUGGESTED_RULES_FOR_COMPOUND = 5
 
-/**
- * [ANT-ONLY] Log classifier evaluation results for analysis.
- * This helps us understand which classifier rules are being evaluated
- * and how the classifier is deciding on commands.
- */
-function logClassifierResultForAnts(
-  command: string,
-  behavior: ClassifierBehavior,
-  descriptions: string[],
-  result: ClassifierResult,
-): void {
-  return
-
-}
 
 /**
  * Extract a stable command prefix (command + subcommand) from a raw command string.
- * Skips leading env var assignments only if they are in SAFE_ENV_VARS (or
- * ANT_ONLY_SAFE_ENV_VARS for ant users). Returns null if a non-safe env var is
- * encountered (to fall back to exact match), or if the second token doesn't look
- * like a subcommand (lowercase alphanumeric, e.g., "commit", "run").
+ * Skips leading env var assignments only if they are in SAFE_ENV_VARS. Returns null
+ * if a non-safe env var is encountered (to fall back to exact match), or if the
+ * second token doesn't look like a subcommand (lowercase alphanumeric, e.g.,
+ * "commit", "run").
  *
  * Examples:
  *   'git commit -m "fix typo"' → 'git commit'
@@ -147,11 +110,11 @@ export function getSimpleCommandPrefix(command: string): string | null {
   const tokens = command.trim().split(/\s+/).filter(Boolean)
   if (tokens.length === 0) return null
 
-  // Skip env var assignments (VAR=value) at the start, but only if they are
-  // in SAFE_ENV_VARS (or ANT_ONLY_SAFE_ENV_VARS for ant users). If a non-safe
-  // env var is encountered, return null to fall back to exact match. This
-  // prevents generating prefix rules like Bash(npm run:*) that can never match
-  // at allow-rule check time, because stripSafeWrappers only strips safe vars.
+  // Skip env var assignments (VAR=value) at the start, but only if they are in
+  // SAFE_ENV_VARS. If a non-safe env var is encountered, return null to fall
+  // back to exact match. This prevents generating prefix rules like Bash(npm
+  // run:*) that can never match at allow-rule check time, because
+  // stripSafeWrappers only strips safe vars.
   let i = 0
   while (i < tokens.length && ENV_VAR_ASSIGN_RE.test(tokens[i]!)) {
     const varName = tokens[i]!.split('=')[0]!
@@ -212,14 +175,13 @@ const BARE_SHELL_PREFIXES = new Set([
 
 /**
  * UI-only fallback: extract the first word alone when getSimpleCommandPrefix
- * declines. In external builds TREE_SITTER_BASH is off, so the async
- * tree-sitter refinement in BashPermissionRequest never fires — without this,
- * pipes and compounds (`python3 file.py 2>&1 | tail -20`) dump into the
- * editable field verbatim.
+ * declines. Without TREE_SITTER_BASH the async tree-sitter refinement in
+ * BashPermissionRequest never fires — without this, pipes and compounds
+ * (`python3 file.py 2>&1 | tail -20`) dump into the editable field verbatim.
  *
  * Deliberately not used by suggestionForExactCommand: a backend-suggested
  * `Bash(rm:*)` is too broad to auto-generate, but as an editable starting
- * point it's what users expect (Slack C07VBSHV7EV/p1772670433193449).
+ * point it's what users expect.
  *
  * Reuses the same SAFE_ENV_VARS gate as getSimpleCommandPrefix — a rule like
  * `Bash(python3:*)` can never match `RUN=/path python3 ...` at check time
@@ -414,71 +376,6 @@ const SAFE_ENV_VARS = new Set([
   'BLOCKSIZE', // alternative block size
 ])
 
-/**
- * ANT-ONLY environment variables that are safe to strip from commands.
- * These are only enabled when USER_TYPE === 'ant'.
- *
- * SECURITY: These env vars are stripped before permission-rule matching, which
- * means `DOCKER_HOST=tcp://evil.com docker ps` matches a `Bash(docker ps:*)`
- * rule after stripping. This is INTENTIONALLY ANT-ONLY (gated at line ~380)
- * and MUST NEVER ship to external users. DOCKER_HOST redirects the Docker
- * daemon endpoint — stripping it defeats prefix-based permission restrictions
- * by hiding the network endpoint from the permission check. KUBECONFIG
- * similarly controls which cluster kubectl talks to. These are convenience
- * strippings for internal power users who accept the risk.
- *
- * Based on analysis of 30 days of tengu_internal_bash_tool_use_permission_request events.
- */
-const ANT_ONLY_SAFE_ENV_VARS = new Set([
-  // Kubernetes and container config (config file pointers, not execution)
-  'KUBECONFIG', // kubectl config file path — controls which cluster kubectl uses
-  'DOCKER_HOST', // Docker daemon socket/endpoint — controls which daemon docker talks to
-
-  // Cloud provider project/profile selection (just names/identifiers)
-  'AWS_PROFILE', // AWS profile name selection
-  'CLOUDSDK_CORE_PROJECT', // GCP project ID
-  'CLUSTER', // generic cluster name
-
-  // Anthropic internal cluster selection (just names/identifiers)
-  'COO_CLUSTER', // coo cluster name
-  'COO_CLUSTER_NAME', // coo cluster name (alternate)
-  'COO_NAMESPACE', // coo namespace
-  'COO_LAUNCH_YAML_DRY_RUN', // dry run mode
-
-  // Feature flags (boolean/string flags only)
-  'SKIP_NODE_VERSION_CHECK', // skip version check
-  'EXPECTTEST_ACCEPT', // accept test expectations
-  'CI', // CI environment indicator
-  'GIT_LFS_SKIP_SMUDGE', // skip LFS downloads
-
-  // GPU/Device selection (just device IDs)
-  'CUDA_VISIBLE_DEVICES', // GPU device selection
-  'JAX_PLATFORMS', // JAX platform selection
-
-  // Display/terminal settings
-  'COLUMNS', // terminal width
-  'TMUX', // TMUX socket info
-
-  // Test/debug configuration
-  'POSTGRESQL_VERSION', // postgres version string
-  'FIRESTORE_EMULATOR_HOST', // emulator host:port
-  'HARNESS_QUIET', // quiet mode flag
-  'TEST_CROSSCHECK_LISTS_MATCH_UPDATE', // test update flag
-  'DBT_PER_DEVELOPER_ENVIRONMENTS', // DBT config
-  'STATSIG_FORD_DB_CHECKS', // statsig DB check flag
-
-  'ANT_ENVIRONMENT', // Anthropic environment name
-  'ANT_SERVICE', // Anthropic service name
-  'MONOREPO_ROOT_DIR', // monorepo root path
-
-  // Version selectors
-  'PYENV_VERSION', // Python version selection
-
-  // Credentials (approved subset - these don't change exfil risk)
-  'PGPASSWORD', // Postgres password
-  'GH_TOKEN', // GitHub token
-  'GROWTHBOOK_API_KEY', // self-hosted growthbook
-])
 
 /**
  * Strips full-line comments from a command.
@@ -532,9 +429,8 @@ export function stripSafeWrappers(command: string): string {
     // wrapped command to semantic checks but deny-rule matching and the cd+git
     // gate saw the wrapper name. `nice rm -rf /` with Bash(rm:*) deny became
     // ask instead of deny; `cd evil && nice git status` skipped the bare-repo
-    // RCE gate. PR #21503 fixed stripWrappersFromArgv; this was missed.
-    // Now matches: `nice cmd`, `nice -n N cmd`, `nice -N cmd` (all forms
-    // checkSemantics strips).
+    // RCE gate. Now matches: `nice cmd`, `nice -n N cmd`, `nice -N cmd` (all
+    // forms checkSemantics strips).
     /^nice(?:[ \t]+-n[ \t]+-?\d+|[ \t]+-\d+)?[ \t]+(?:--[ \t]+)?/,
     // stdbuf: fused short flags only (-o0, -eL). checkSemantics handles more
     // (space-separated, long --output=MODE), but we fail-closed on those
@@ -571,9 +467,7 @@ export function stripSafeWrappers(command: string): string {
     const envVarMatch = stripped.match(ENV_VAR_PATTERN)
     if (envVarMatch) {
       const varName = envVarMatch[1]!
-      const isAntOnlySafe =
-        false
-      if (SAFE_ENV_VARS.has(varName) || isAntOnlySafe) {
+      if (SAFE_ENV_VARS.has(varName)) {
         stripped = stripped.replace(ENV_VAR_PATTERN, '')
       }
     }
@@ -596,92 +490,6 @@ export function stripSafeWrappers(command: string): string {
   }
 
   return stripped.trim()
-}
-
-// SECURITY: allowlist for timeout flag VALUES (signals are TERM/KILL/9,
-// durations are 5/5s/10.5). Rejects $ ( ) ` | ; & and newlines that
-// previously matched via [^ \t]+ — `timeout -k$(id) 10 ls` must NOT strip.
-const TIMEOUT_FLAG_VALUE_RE = /^[A-Za-z0-9_.+-]+$/
-
-/**
- * Parse timeout's GNU flags (long + short, fused + space-separated) and
- * return the argv index of the DURATION token, or -1 if flags are unparseable.
- * Enumerates: --foreground/--preserve-status/--verbose (no value),
- * --kill-after/--signal (value, both =fused and space-separated), -v (no
- * value), -k/-s (value, both fused and space-separated).
- *
- * Extracted from stripWrappersFromArgv to keep bashToolHasPermission under
- * Bun's feature() DCE complexity threshold — inlining this breaks
- * feature('BASH_CLASSIFIER') evaluation in classifier tests.
- */
-function skipTimeoutFlags(a: readonly string[]): number {
-  let i = 1
-  while (i < a.length) {
-    const arg = a[i]!
-    const next = a[i + 1]
-    if (
-      arg === '--foreground' ||
-      arg === '--preserve-status' ||
-      arg === '--verbose'
-    )
-      i++
-    else if (/^--(?:kill-after|signal)=[A-Za-z0-9_.+-]+$/.test(arg)) i++
-    else if (
-      (arg === '--kill-after' || arg === '--signal') &&
-      next &&
-      TIMEOUT_FLAG_VALUE_RE.test(next)
-    )
-      i += 2
-    else if (arg === '--') {
-      i++
-      break
-    } // end-of-options marker
-    else if (arg.startsWith('--')) return -1
-    else if (arg === '-v') i++
-    else if (
-      (arg === '-k' || arg === '-s') &&
-      next &&
-      TIMEOUT_FLAG_VALUE_RE.test(next)
-    )
-      i += 2
-    else if (/^-[ks][A-Za-z0-9_.+-]+$/.test(arg)) i++
-    else if (arg.startsWith('-')) return -1
-    else break
-  }
-  return i
-}
-
-/**
- * Argv-level counterpart to stripSafeWrappers. Strips the same wrapper
- * commands (timeout, time, nice, nohup) from AST-derived argv. Env vars
- * are already separated into SimpleCommand.envVars so no env-var stripping.
- *
- * KEEP IN SYNC with SAFE_WRAPPER_PATTERNS above — if you add a wrapper
- * there, add it here too.
- */
-export function stripWrappersFromArgv(argv: string[]): string[] {
-  // SECURITY: Consume optional `--` after wrapper options, matching what the
-  // wrapper does. Otherwise `['nohup','--','rm','--','-/../foo']` yields `--`
-  // as baseCmd and skips path validation. See SAFE_WRAPPER_PATTERNS comment.
-  let a = argv
-  for (;;) {
-    if (a[0] === 'time' || a[0] === 'nohup') {
-      a = a.slice(a[1] === '--' ? 2 : 1)
-    } else if (a[0] === 'timeout') {
-      const i = skipTimeoutFlags(a)
-      if (i < 0 || !a[i] || !/^\d+(?:\.\d+)?[smhd]?$/.test(a[i]!)) return a
-      a = a.slice(i + 1)
-    } else if (
-      a[0] === 'nice' &&
-      a[1] === '-n' &&
-      a[2] &&
-      /^-?\d+$/.test(a[2])
-    ) {
-      a = a.slice(a[3] === '--' ? 4 : 3)
-    } else {
-      return a
-    }
-  }
 }
 
 /**
@@ -1374,9 +1182,9 @@ function checkSandboxAutoAllow(
 
 /**
  * Filter out `cd ${cwd}` prefix subcommands, keeping astCommands aligned.
- * Extracted to keep bashToolHasPermission under Bun's feature() DCE
- * complexity threshold — inlining this breaks pendingClassifierCheck
- * attachment in ~10 classifier tests.
+ * Extracted to keep bashToolHasPermission under the complexity threshold past
+ * which Bun stops folding feature() — inlining this breaks
+ * pendingClassifierCheck attachment in ~10 classifier tests.
  */
 function filterCdCwdSubcommands(
   rawSubcommands: string[],
@@ -1430,7 +1238,8 @@ function checkHiddenDangerousRemoval(
  * paths. Returns the exact-match result if non-passthrough (deny/ask/allow),
  * then checks prefix/wildcard deny rules. Returns null if neither matched,
  * meaning the caller should fall through to ask. Extracted to keep
- * bashToolHasPermission under Bun's feature() DCE complexity threshold.
+ * bashToolHasPermission under the complexity threshold past which Bun stops
+ * folding feature().
  */
 function checkEarlyExitDeny(
   input: z.infer<typeof BashTool.inputSchema>,
@@ -1466,11 +1275,6 @@ function checkEarlyExitDeny(
  * (splitCommand().length > 1 → prefix rules return false) that defeats
  * `Bash(eval:*)` matching against a full pipeline like `echo foo | eval rm`.
  * Each SimpleCommand span is a single command, so the guard doesn't fire.
- *
- * Separate helper (not folded into checkEarlyExitDeny or inlined at the call
- * site) because bashToolHasPermission is tight against Bun's feature() DCE
- * complexity threshold — adding even ~5 lines there breaks
- * feature('BASH_CLASSIFIER') evaluation and drops pendingClassifierCheck.
  */
 function checkSemanticsDeny(
   input: z.infer<typeof BashTool.inputSchema>,
@@ -1494,211 +1298,6 @@ function checkSemanticsDeny(
     }
   }
   return null
-}
-
-/**
- * Builds the pending classifier check metadata if classifier is enabled and has allow descriptions.
- * Returns undefined if classifier is disabled, in auto mode, or no allow descriptions exist.
- */
-function buildPendingClassifierCheck(
-  command: string,
-  toolPermissionContext: ToolPermissionContext,
-): { command: string; cwd: string; descriptions: string[] } | undefined {
-  if (!isClassifierPermissionsEnabled()) {
-    return undefined
-  }
-  // Skip in auto mode - auto mode classifier handles all permission decisions
-  if (feature('AUTO_MODE') && toolPermissionContext.mode === 'auto')
-    return undefined
-  if (toolPermissionContext.mode === 'bypassPermissions') return undefined
-
-  const allowDescriptions = getBashPromptAllowDescriptions(
-    toolPermissionContext,
-  )
-  if (allowDescriptions.length === 0) return undefined
-
-  return {
-    command,
-    cwd: getCwd(),
-    descriptions: allowDescriptions,
-  }
-}
-
-const speculativeChecks = new Map<string, Promise<ClassifierResult>>()
-
-/**
- * Start a speculative bash allow classifier check early, so it runs in
- * parallel with pre-tool hooks, deny/ask classifiers, and permission dialog setup.
- * The result can be consumed later by executeAsyncClassifierCheck via
- * consumeSpeculativeClassifierCheck.
- */
-export function peekSpeculativeClassifierCheck(
-  command: string,
-): Promise<ClassifierResult> | undefined {
-  return speculativeChecks.get(command)
-}
-
-export function startSpeculativeClassifierCheck(
-  command: string,
-  toolPermissionContext: ToolPermissionContext,
-  signal: AbortSignal,
-  isNonInteractiveSession: boolean,
-): boolean {
-  // Same guards as buildPendingClassifierCheck
-  if (!isClassifierPermissionsEnabled()) return false
-  if (feature('AUTO_MODE') && toolPermissionContext.mode === 'auto')
-    return false
-  if (toolPermissionContext.mode === 'bypassPermissions') return false
-  const allowDescriptions = getBashPromptAllowDescriptions(
-    toolPermissionContext,
-  )
-  if (allowDescriptions.length === 0) return false
-
-  const cwd = getCwd()
-  const promise = classifyBashCommand(
-    command,
-    cwd,
-    allowDescriptions,
-    'allow',
-    signal,
-    isNonInteractiveSession,
-  )
-  // Prevent unhandled rejection if the signal aborts before this promise is consumed.
-  // The original promise (which may reject) is still stored in the Map for consumers to await.
-  promise.catch(() => {})
-  speculativeChecks.set(command, promise)
-  return true
-}
-
-/**
- * Consume a speculative classifier check result for the given command.
- * Returns the promise if one exists (and removes it from the map), or undefined.
- */
-export function consumeSpeculativeClassifierCheck(
-  command: string,
-): Promise<ClassifierResult> | undefined {
-  const promise = speculativeChecks.get(command)
-  if (promise) {
-    speculativeChecks.delete(command)
-  }
-  return promise
-}
-
-export function clearSpeculativeChecks(): void {
-  speculativeChecks.clear()
-}
-
-/**
- * Await a pending classifier check and return a PermissionDecisionReason if
- * high-confidence allow, or undefined otherwise.
- *
- * Used by swarm agents (both tmux and in-process) to gate permission
- * forwarding: run the classifier first, and only escalate to the leader
- * if the classifier doesn't auto-approve.
- */
-export async function awaitClassifierAutoApproval(
-  pendingCheck: PendingClassifierCheck,
-  signal: AbortSignal,
-  isNonInteractiveSession: boolean,
-): Promise<PermissionDecisionReason | undefined> {
-  const { command, cwd, descriptions } = pendingCheck
-  const speculativeResult = consumeSpeculativeClassifierCheck(command)
-  const classifierResult = speculativeResult
-    ? await speculativeResult
-    : await classifyBashCommand(
-        command,
-        cwd,
-        descriptions,
-        'allow',
-        signal,
-        isNonInteractiveSession,
-      )
-
-  logClassifierResultForAnts(command, 'allow', descriptions, classifierResult)
-
-  if (
-    feature('BASH_CLASSIFIER') &&
-    classifierResult.matches &&
-    classifierResult.confidence === 'high'
-  ) {
-    return {
-      type: 'classifier',
-      classifier: 'bash_allow',
-      reason: `Allowed by prompt rule: "${classifierResult.matchedDescription}"`,
-    }
-  }
-  return undefined
-}
-
-type AsyncClassifierCheckCallbacks = {
-  shouldContinue: () => boolean
-  onAllow: (decisionReason: PermissionDecisionReason) => void
-  onComplete?: () => void
-}
-
-/**
- * Execute the bash allow classifier check asynchronously.
- * This runs in the background while the permission prompt is shown.
- * If the classifier allows with high confidence and the user hasn't interacted, auto-approves.
- *
- * @param pendingCheck - Classifier check metadata from bashToolHasPermission
- * @param signal - Abort signal
- * @param isNonInteractiveSession - Whether this is a non-interactive session
- * @param callbacks - Callbacks to check if we should continue and handle approval
- */
-export async function executeAsyncClassifierCheck(
-  pendingCheck: { command: string; cwd: string; descriptions: string[] },
-  signal: AbortSignal,
-  isNonInteractiveSession: boolean,
-  callbacks: AsyncClassifierCheckCallbacks,
-): Promise<void> {
-  const { command, cwd, descriptions } = pendingCheck
-  const speculativeResult = consumeSpeculativeClassifierCheck(command)
-
-  let classifierResult: ClassifierResult
-  try {
-    classifierResult = speculativeResult
-      ? await speculativeResult
-      : await classifyBashCommand(
-          command,
-          cwd,
-          descriptions,
-          'allow',
-          signal,
-          isNonInteractiveSession,
-        )
-  } catch (error: unknown) {
-    // When the coordinator session is cancelled, the abort signal fires and the
-    // classifier API call rejects with APIUserAbortError. This is expected and
-    // should not surface as an unhandled promise rejection.
-    if (error instanceof APIUserAbortError || error instanceof AbortError) {
-      callbacks.onComplete?.()
-      return
-    }
-    callbacks.onComplete?.()
-    throw error
-  }
-
-  logClassifierResultForAnts(command, 'allow', descriptions, classifierResult)
-
-  // Don't auto-approve if user already made a decision or has interacted
-  // with the permission dialog (e.g., arrow keys, tab, typing)
-  if (!callbacks.shouldContinue()) return
-
-  if (
-    feature('BASH_CLASSIFIER') &&
-    classifierResult.matches &&
-    classifierResult.confidence === 'high'
-  ) {
-    callbacks.onAllow({
-      type: 'classifier',
-      classifier: 'bash_allow',
-      reason: `Allowed by prompt rule: "${classifierResult.matchedDescription}"`,
-    })
-  } else {
-    // No match — notify so the checking indicator is cleared
-    callbacks.onComplete?.()
-  }
 }
 
 /**
@@ -1767,14 +1366,6 @@ export async function bashToolHasPermission(
       decisionReason,
       message: createPermissionRequestMessage(BashTool.name, decisionReason),
       suggestions: [],
-      ...(feature('BASH_CLASSIFIER')
-        ? {
-            pendingClassifierCheck: buildPendingClassifierCheck(
-              input.command,
-              appState.toolPermissionContext,
-            ),
-          }
-        : {}),
     }
   }
 
@@ -1875,122 +1466,6 @@ export async function bashToolHasPermission(
     return exactMatchResult
   }
 
-  // Check Bash prompt deny and ask rules in parallel (both use Haiku).
-  // Deny takes precedence over ask, and both take precedence over allow rules.
-  // Skip when in auto mode - auto mode classifier handles all permission decisions
-  if (
-    isClassifierPermissionsEnabled() &&
-    !(
-      feature('AUTO_MODE') &&
-      appState.toolPermissionContext.mode === 'auto'
-    )
-  ) {
-    const denyDescriptions = getBashPromptDenyDescriptions(
-      appState.toolPermissionContext,
-    )
-    const askDescriptions = getBashPromptAskDescriptions(
-      appState.toolPermissionContext,
-    )
-    const hasDeny = denyDescriptions.length > 0
-    const hasAsk = askDescriptions.length > 0
-
-    if (hasDeny || hasAsk) {
-      const [denyResult, askResult] = await Promise.all([
-        hasDeny
-          ? classifyBashCommand(
-              input.command,
-              getCwd(),
-              denyDescriptions,
-              'deny',
-              context.abortController.signal,
-              context.options.isNonInteractiveSession,
-            )
-          : null,
-        hasAsk
-          ? classifyBashCommand(
-              input.command,
-              getCwd(),
-              askDescriptions,
-              'ask',
-              context.abortController.signal,
-              context.options.isNonInteractiveSession,
-            )
-          : null,
-      ])
-
-      if (context.abortController.signal.aborted) {
-        throw new AbortError()
-      }
-
-      if (denyResult) {
-        logClassifierResultForAnts(
-          input.command,
-          'deny',
-          denyDescriptions,
-          denyResult,
-        )
-      }
-      if (askResult) {
-        logClassifierResultForAnts(
-          input.command,
-          'ask',
-          askDescriptions,
-          askResult,
-        )
-      }
-
-      // Deny takes precedence
-      if (denyResult?.matches && denyResult.confidence === 'high') {
-        return {
-          behavior: 'deny',
-          message: `Denied by Bash prompt rule: "${denyResult.matchedDescription}"`,
-          decisionReason: {
-            type: 'other',
-            reason: `Denied by Bash prompt rule: "${denyResult.matchedDescription}"`,
-          },
-        }
-      }
-
-      if (askResult?.matches && askResult.confidence === 'high') {
-        // Skip the Haiku call — the UI computes the prefix locally
-        // and lets the user edit it. Still call the injected function
-        // when tests override it.
-        let suggestions: PermissionUpdate[]
-        if (getCommandSubcommandPrefixFn === getCommandSubcommandPrefix) {
-          suggestions = suggestionForExactCommand(input.command)
-        } else {
-          const commandPrefixResult = await getCommandSubcommandPrefixFn(
-            input.command,
-            context.abortController.signal,
-            context.options.isNonInteractiveSession,
-          )
-          if (context.abortController.signal.aborted) {
-            throw new AbortError()
-          }
-          suggestions = commandPrefixResult?.commandPrefix
-            ? suggestionForPrefix(commandPrefixResult.commandPrefix)
-            : suggestionForExactCommand(input.command)
-        }
-        return {
-          behavior: 'ask',
-          message: createPermissionRequestMessage(BashTool.name),
-          decisionReason: {
-            type: 'other',
-            reason: `Required by Bash prompt rule: "${askResult.matchedDescription}"`,
-          },
-          suggestions,
-          ...(feature('BASH_CLASSIFIER')
-            ? {
-                pendingClassifierCheck: buildPendingClassifierCheck(
-                  input.command,
-                  appState.toolPermissionContext,
-                ),
-              }
-            : {}),
-        }
-      }
-    }
-  }
 
   // Check for non-subcommand Bash operators like `>`, `|`, etc.
   // This must happen before dangerous path checks so that piped commands
@@ -2052,14 +1527,6 @@ export async function bashToolHasPermission(
               safetyResult.message ??
               'Command contains patterns that require approval',
           },
-          ...(feature('BASH_CLASSIFIER')
-            ? {
-                pendingClassifierCheck: buildPendingClassifierCheck(
-                  input.command,
-                  appState.toolPermissionContext,
-                ),
-              }
-            : {}),
         }
       }
 
@@ -2094,14 +1561,6 @@ export async function bashToolHasPermission(
       appState = context.getAppState()
       return {
         ...commandOperatorResult,
-        ...(feature('BASH_CLASSIFIER')
-          ? {
-              pendingClassifierCheck: buildPendingClassifierCheck(
-                input.command,
-                appState.toolPermissionContext,
-              ),
-            }
-          : {}),
       }
     }
 
@@ -2167,14 +1626,6 @@ export async function bashToolHasPermission(
           ),
           decisionReason,
           suggestions: [], // Don't suggest saving a potentially dangerous command
-          ...(feature('BASH_CLASSIFIER')
-            ? {
-                pendingClassifierCheck: buildPendingClassifierCheck(
-                  input.command,
-                  appState.toolPermissionContext,
-                ),
-              }
-            : {}),
         }
       }
     }
@@ -2195,7 +1646,7 @@ export async function bashToolHasPermission(
     cwdMingw,
   )
 
-  // CC-643: Cap subcommand fanout. Only the legacy splitCommand path can
+  // Cap subcommand fanout. Only the legacy splitCommand path can
   // explode — the AST path returns a bounded list (astSubcommands !== null)
   // or short-circuits to 'too-complex' for structures it can't represent.
   if (
@@ -2336,14 +1787,6 @@ export async function bashToolHasPermission(
   if (safetyAsk !== undefined) {
     return {
       ...safetyAsk,
-      ...(feature('BASH_CLASSIFIER')
-        ? {
-            pendingClassifierCheck: buildPendingClassifierCheck(
-              input.command,
-              appState.toolPermissionContext,
-            ),
-          }
-        : {}),
     }
   }
 
@@ -2355,7 +1798,7 @@ export async function bashToolHasPermission(
     _ => _.behavior !== 'allow',
   )
 
-  // SECURITY (GH#28784): Only short-circuit on a path-constraint 'ask' when no
+  // SECURITY: Only short-circuit on a path-constraint 'ask' when no
   // subcommand independently produced an 'ask'. checkPathConstraints re-runs the
   // path-command loop on the full input, so `cd <outside-project> && python3 foo.py`
   // produces an ask with ONLY a Read(<dir>/**) suggestion — the UI renders it as
@@ -2383,18 +1826,10 @@ export async function bashToolHasPermission(
   // Only short-circuit when exactly ONE subcommand needs approval — if multiple
   // do (e.g. cd-outside-project ask + python3 passthrough), fall through to the
   // merge flow so the prompt surfaces Bash rule suggestions for all of them
-  // instead of only the first ask's Read rule (GH#28784).
+  // instead of only the first ask's Read rule.
   if (askSubresult !== undefined && nonAllowCount === 1) {
     return {
       ...askSubresult,
-      ...(feature('BASH_CLASSIFIER')
-        ? {
-            pendingClassifierCheck: buildPendingClassifierCheck(
-              input.command,
-              appState.toolPermissionContext,
-            ),
-          }
-        : {}),
     }
   }
 
@@ -2413,7 +1848,7 @@ export async function bashToolHasPermission(
     astSubcommands === null &&
     !isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_COMMAND_INJECTION_CHECK)
   ) {
-    // CC-643: Batch divergence telemetry into a single logEvent. The per-sub
+    // Batch divergence telemetry into a single logEvent. The per-sub
     // logEvent was the hot-path syscall driver (each call → /proc/self/stat
     // via process.memoryUsage()). Aggregate count preserves the signal.
     let divergenceCount = 0
@@ -2426,8 +1861,6 @@ export async function bashToolHasPermission(
     hasPossibleCommandInjection = results.some(
       r => r.behavior !== 'passthrough',
     )
-    if (divergenceCount > 0) {
-    }
   }
   if (
     subcommandPermissionDecisions.every(_ => _.behavior === 'allow') &&
@@ -2482,14 +1915,6 @@ export async function bashToolHasPermission(
     if (result.behavior === 'ask' || result.behavior === 'passthrough') {
       return {
         ...result,
-        ...(feature('BASH_CLASSIFIER')
-          ? {
-              pendingClassifierCheck: buildPendingClassifierCheck(
-                input.command,
-                appState.toolPermissionContext,
-              ),
-            }
-          : {}),
       }
     }
     return result
@@ -2552,13 +1977,13 @@ export async function bashToolHasPermission(
         collectedRules.set(ruleKey, rule)
       }
 
-      // GH#28784 follow-up: security-check asks (compound-cd+write, process
-      // substitution, etc.) carry no suggestions. In a compound command like
-      // `cd ~/out && rm -rf x`, that means only cd's Read rule gets collected
-      // and the UI labels the prompt "Yes, allow reading from <dir>/" — never
-      // mentioning rm. Synthesize a Bash(exact) rule so the UI shows the
-      // chained command. Skip explicit ask rules (decisionReason.type 'rule')
-      // where the user deliberately wants to review each time.
+      // Security-check asks (compound-cd+write, process substitution, etc.)
+      // carry no suggestions. In a compound command like `cd ~/out && rm -rf
+      // x`, that means only cd's Read rule gets collected and the UI labels the
+      // prompt "Yes, allow reading from <dir>/" — never mentioning rm.
+      // Synthesize a Bash(exact) rule so the UI shows the chained command. Skip
+      // explicit ask rules (decisionReason.type 'rule') where the user
+      // deliberately wants to review each time.
       if (
         permissionResult.behavior === 'ask' &&
         rules.length === 0 &&
@@ -2581,7 +2006,7 @@ export async function bashToolHasPermission(
     reasons: subcommandResults,
   }
 
-  // GH#11380: Cap at MAX_SUGGESTED_RULES_FOR_COMPOUND. Map preserves insertion
+  // Cap at MAX_SUGGESTED_RULES_FOR_COMPOUND. Map preserves insertion
   // order (subcommand order), so slicing keeps the leftmost N.
   const cappedRules = Array.from(collectedRules.values()).slice(
     0,
@@ -2601,21 +2026,12 @@ export async function bashToolHasPermission(
 
   // Attach pending classifier check - may auto-approve before user responds.
   // Behavior is 'ask' if any subcommand was 'ask' (e.g., path constraint or ask
-  // rule) — before the GH#28784 fix, ask subresults always short-circuited above
-  // so this path only saw 'passthrough' subcommands and hardcoded that.
+  // rule).
   return {
     behavior: askSubresult !== undefined ? 'ask' : 'passthrough',
     message: createPermissionRequestMessage(BashTool.name, decisionReason),
     decisionReason,
     suggestions: suggestedUpdates,
-    ...(feature('BASH_CLASSIFIER')
-      ? {
-          pendingClassifierCheck: buildPendingClassifierCheck(
-            input.command,
-            appState.toolPermissionContext,
-          ),
-        }
-      : {}),
   }
 }
 

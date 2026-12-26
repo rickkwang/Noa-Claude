@@ -201,10 +201,6 @@ export function WelcomeV2() {
   }
   return t16;
 }
-type AppleTerminalWelcomeV2Props = {
-  theme: string;
-  welcomeMessage: string;
-};
 function AppleTerminalWelcomeV2(t0) {
   const $ = _c(44);
   const {

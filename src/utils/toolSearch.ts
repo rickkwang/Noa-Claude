@@ -26,7 +26,6 @@ import {
   countToolDefinitionTokens,
   TOOL_TOKEN_COUNT_OVERHEAD,
 } from './analyzeContext.js'
-import { count } from './array.js'
 import { getMergedBetas } from './betas.js'
 import { getContextWindowForModel } from './context.js'
 import { logForDebugging } from './debug.js'
@@ -230,17 +229,14 @@ const VERTEX_UNSUPPORTED_CANONICAL_MODELS = new Set([
 
 /**
  * Get the list of model patterns that do NOT support tool_reference.
- * Can be configured via GrowthBook for live updates without code changes.
  */
 function getUnsupportedToolReferencePatterns(): string[] {
   try {
-    // Try to get from GrowthBook for live configuration
     const patterns = (null as string[] | null)
     if (patterns && Array.isArray(patterns) && patterns.length > 0) {
       return patterns
     }
   } catch {
-    // GrowthBook not ready, use defaults
   }
   return DEFAULT_UNSUPPORTED_MODEL_PATTERNS
 }
@@ -252,8 +248,7 @@ function getUnsupportedToolReferencePatterns(): string[] {
  * UNLESS they match a pattern in the unsupported list. This ensures new
  * models work by default without code changes.
  *
- * Currently, only Claude 3.x models do NOT support tool_reference. This can be
- * updated via GrowthBook feature 'tengu_tool_search_unsupported_models'.
+ * Currently, only Claude 3.x models do NOT support tool_reference.
  *
  * @param model The model name to check
  * @returns true if the model supports tool_reference, false otherwise
@@ -331,13 +326,12 @@ export function isToolSearchEnabledOptimistic(): boolean {
   // HOWEVER: some proxies DO support tool_reference (LiteLLM passthrough,
   // Cloudflare AI Gateway, corp gateways that forward beta headers). The
   // blanket disable breaks defer_loading for those users — all MCP tools
-  // loaded into main context instead of on-demand (gh-31936 / CC-457,
-  // likely the real cause of CC-330 "v2.1.70 defer_loading regression").
-  // This gate only applies when ENABLE_TOOL_SEARCH is unset/empty (default
-  // behavior). Setting any non-empty value — 'true', 'auto', 'auto:N' —
-  // means the user is explicitly configuring tool search and asserts their
-  // setup supports it. The falsy check (rather than === undefined) aligns
-  // with getToolSearchMode(), which also treats "" as unset.
+  // loaded into main context instead of on-demand. This gate only applies when
+  // ENABLE_TOOL_SEARCH is unset/empty (default behavior). Setting any non-empty
+  // value — 'true', 'auto', 'auto:N' — means the user is explicitly configuring
+  // tool search and asserts their setup supports it. The falsy check (rather
+  // than === undefined) aligns with getToolSearchMode(), which also treats ""
+  // as unset.
   if (
     !process.env.ENABLE_TOOL_SEARCH &&
     getAPIProvider() === 'firstParty' &&
@@ -446,23 +440,11 @@ export async function isToolSearchEnabled(
   agents: AgentDefinition[],
   source?: string,
 ): Promise<boolean> {
-  const mcpToolCount = count(tools, t => t.isMcp)
-
-  // Helper to log the mode decision event
-  function logModeDecision(
-    enabled: boolean,
-    mode: ToolSearchMode,
-    reason: string,
-    extraProps?: Record<string, number>,
-  ): void {
-  }
-
   // Re-checked per request: a provider profile's env is applied after
   // startup, so the tool pool may still carry ToolSearchTool.
   // Message normalization drops tool_reference blocks on the same condition,
   // so deferring tools here would leave them impossible to load.
   if (!isToolSearchEnabledOptimistic()) {
-    logModeDecision(false, 'standard', 'endpoint_unsupported')
     return false
   }
 
@@ -472,7 +454,6 @@ export async function isToolSearchEnabled(
       `Tool search disabled for model '${model}': model does not support tool_reference blocks. ` +
         `This feature is only available on Claude 4+ models.`,
     )
-    logModeDecision(false, 'standard', 'model_unsupported')
     return false
   }
 
@@ -481,7 +462,6 @@ export async function isToolSearchEnabled(
     logForDebugging(
       `Tool search disabled: ToolSearchTool is not available (may have been disallowed via disallowedTools).`,
     )
-    logModeDecision(false, 'standard', 'mcp_search_unavailable')
     return false
   }
 
@@ -489,11 +469,10 @@ export async function isToolSearchEnabled(
 
   switch (mode) {
     case 'tst':
-      logModeDecision(true, mode, 'tst_enabled')
       return true
 
     case 'tst-auto': {
-      const { enabled, debugDescription, metrics } = await checkAutoThreshold(
+      const { enabled, debugDescription } = await checkAutoThreshold(
         tools,
         getToolPermissionContext,
         agents,
@@ -505,7 +484,6 @@ export async function isToolSearchEnabled(
           `Auto tool search enabled: ${debugDescription}` +
             (source ? ` [source: ${source}]` : ''),
         )
-        logModeDecision(true, mode, 'auto_above_threshold', metrics)
         return true
       }
 
@@ -513,12 +491,10 @@ export async function isToolSearchEnabled(
         `Auto tool search disabled: ${debugDescription}` +
           (source ? ` [source: ${source}]` : ''),
       )
-      logModeDecision(false, mode, 'auto_below_threshold', metrics)
       return false
     }
 
     case 'standard':
-      logModeDecision(false, mode, 'standard_mode')
       return false
   }
 }
@@ -737,13 +713,6 @@ export function getDeferredToolsDelta(
 
   if (added.length === 0 && readded.length === 0 && removed.length === 0)
     return null
-
-  // Diagnostic for the inc-4747 scan-finds-nothing bug. Round-1 fields
-  // (messagesLength/attachmentCount/dtdCount from #23167) showed 45.6% of
-  // events have attachments-but-no-DTD, but those numbers are confounded:
-  // subagent first-fires and compact-path scans have EXPECTED prior=0 and
-  // dominate the stat. callSite/querySource/attachmentTypesSeen split the
-  // buckets so the real main-thread cross-turn failure is isolable in BQ.
 
   return {
     addedNames: added.map(t => t.name).sort(),

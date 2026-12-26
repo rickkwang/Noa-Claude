@@ -10,21 +10,13 @@ import { getSubscriptionType, isClaudeAISubscriber } from 'src/utils/auth.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { Box, Text } from '../../ink.js';
 import { useKeybinding } from '../../keybindings/useKeybinding.js';
-import { type ExtraUsage, fetchUtilization, type RateLimit, type Utilization } from '../../services/api/usage.js';
+import { fetchUtilization, type Utilization } from '../../services/api/usage.js';
 import { formatNumber, formatResetText } from '../../utils/format.js';
 import { logError } from '../../utils/log.js';
 import { jsonStringify } from '../../utils/slowOperations.js';
 import { ConfigurableShortcutHint } from '../ConfigurableShortcutHint.js';
 import { Byline } from '../design-system/Byline.js';
 import { ProgressBar } from '../design-system/ProgressBar.js';
-type LimitBarProps = {
-  title: string;
-  limit: RateLimit;
-  maxWidth: number;
-  showTimeInReset?: boolean;
-  alwaysShowDateInReset?: boolean;
-  extraSubtext?: string;
-};
 function LimitBar(t0) {
   const $ = _c(36);
   const {
@@ -278,10 +270,6 @@ export function Usage(): React.ReactNode {
       </Text>
     </Box>;
 }
-type ExtraUsageSectionProps = {
-  extraUsage: ExtraUsage;
-  maxWidth: number;
-};
 const EXTRA_USAGE_SECTION_TITLE = 'Usage credits';
 // Same content as the former /cost command, now on the Usage tab: subscribers
 // get their plan state and classifier counts, everyone else gets total cost,

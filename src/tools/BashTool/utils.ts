@@ -1,7 +1,6 @@
 // @ts-nocheck
 import type {
   Base64ImageSource,
-  ContentBlockParam,
   ToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/index.mjs'
 import { readFile, stat } from 'fs/promises'
@@ -14,7 +13,7 @@ import { setCwd } from 'src/utils/Shell.js'
 import { shouldMaintainProjectWorkingDir } from '../../utils/envUtils.js'
 import { maybeResizeAndDownsampleImageBuffer } from '../../utils/imageResizer.js'
 import { getMaxOutputLength } from '../../utils/shell/outputLimits.js'
-import { countCharInString, plural } from '../../utils/stringUtils.js'
+import { countCharInString } from '../../utils/stringUtils.js'
 import { isOutputLineTruncated } from '../../utils/terminal.js'
 
 // Pattern to match "Shell cwd was reset to <path>" message
@@ -126,7 +125,7 @@ const MAX_IMAGE_FILE_SIZE = 20 * 1024 * 1024
  * would decode to a corrupt image that either throws here or gets rejected by
  * the API. Caps dimensions too: compressImageBuffer only checks byte size, so
  * a small-but-high-DPI PNG (e.g. matplotlib at dpi=300) sails through at full
- * resolution and poisons many-image requests (CC-304).
+ * resolution and poisons many-image requests.
  *
  * Returns the re-encoded data URI on success, or null if the source didn't
  * parse as a data URI (caller decides whether to flip isImage).

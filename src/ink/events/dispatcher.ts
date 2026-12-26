@@ -3,7 +3,6 @@ import {
   ContinuousEventPriority,
   DefaultEventPriority,
   DiscreteEventPriority,
-  IdleEventPriority,
 } from 'react-reconciler/constants.js'
 
 const NoEventPriority = 0;

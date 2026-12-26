@@ -361,76 +361,6 @@ export function findDangerousClassifierPermissions(
   return dangerous
 }
 
-/**
- * Checks if a Bash allow rule is overly broad (equivalent to YOLO mode).
- * Returns true for tool-level Bash allow rules with no content restriction,
- * which auto-allow every bash command.
- *
- * Matches: Bash, Bash(*), Bash() — all parse to { toolName: 'Bash' } with no ruleContent.
- */
-export function isOverlyBroadBashAllowRule(
-  ruleValue: PermissionRuleValue,
-): boolean {
-  return (
-    ruleValue.toolName === BASH_TOOL_NAME && ruleValue.ruleContent === undefined
-  )
-}
-
-/**
- * PowerShell equivalent of isOverlyBroadBashAllowRule.
- *
- * Matches: PowerShell, PowerShell(*), PowerShell() — all parse to
- * { toolName: 'PowerShell' } with no ruleContent.
- */
-export function isOverlyBroadPowerShellAllowRule(
-  ruleValue: PermissionRuleValue,
-): boolean {
-  return (
-    ruleValue.toolName === POWERSHELL_TOOL_NAME &&
-    ruleValue.ruleContent === undefined
-  )
-}
-
-/**
- * Finds all overly broad Bash allow rules from settings and CLI arguments.
- * An overly broad rule allows ALL bash commands (e.g., Bash or Bash(*)),
- * which is effectively equivalent to YOLO/bypass-permissions mode.
- */
-export function findOverlyBroadBashPermissions(
-  rules: PermissionRule[],
-  cliAllowedTools: string[],
-): DangerousPermissionInfo[] {
-  const overlyBroad: DangerousPermissionInfo[] = []
-
-  for (const rule of rules) {
-    if (
-      rule.ruleBehavior === 'allow' &&
-      isOverlyBroadBashAllowRule(rule.ruleValue)
-    ) {
-      overlyBroad.push({
-        ruleValue: rule.ruleValue,
-        source: rule.source,
-        ruleDisplay: `${BASH_TOOL_NAME}(*)`,
-        sourceDisplay: formatPermissionSource(rule.source),
-      })
-    }
-  }
-
-  for (const toolSpec of cliAllowedTools) {
-    const parsed = permissionRuleValueFromString(toolSpec)
-    if (isOverlyBroadBashAllowRule(parsed)) {
-      overlyBroad.push({
-        ruleValue: parsed,
-        source: 'cliArg',
-        ruleDisplay: `${BASH_TOOL_NAME}(*)`,
-        sourceDisplay: '--allowed-tools',
-      })
-    }
-  }
-
-  return overlyBroad
-}
-
 // A slash command's allowed tools are reset every turn, so stashing them would
 // let leaving auto mode restore rules of a command that has already finished.
 function isStrippableSource(source: PermissionRuleSource): boolean {
@@ -731,10 +661,10 @@ export function initialPermissionModeFromCLI({
   const disableBypassPermissionsMode =
     settings.permissions?.disableBypassPermissionsMode === 'disable'
 
-  // Sync circuit-breaker check (cached GB read). Prevents the
-  // AutoModeOptInDialog from showing in showSetupScreens() when auto can't
-  // actually be entered. autoModeFlagCli still carries intent through to
-  // verifyAutoModeGateAccess, which notifies the user why.
+  // Sync circuit-breaker check. Prevents the AutoModeOptInDialog from showing
+  // in showSetupScreens() when auto can't actually be entered. autoModeFlagCli
+  // still carries intent through to verifyAutoModeGateAccess, which notifies
+  // the user why.
   const autoModeCircuitBrokenSync = feature('AUTO_MODE')
     ? getAutoModeEnabledStateIfCached() === 'disabled'
     : false
@@ -766,7 +696,7 @@ export function initialPermissionModeFromCLI({
     const trustedDefaultMode =
       (settingsMode !== 'bypassPermissions' && settingsMode !== 'auto') ||
       isDefaultModeGrantedByTrustedSettings(settingsMode)
-    // CCR supports acceptEdits, plan, default, and auto (upstream's
+    // Remote sessions support acceptEdits, plan, default, and auto (upstream's
     // $ud) — ignore other defaultModes from settings (e.g. bypassPermissions
     // would otherwise silently grant full access in a remote environment).
     if (
@@ -1002,15 +932,12 @@ export async function initializeToolPermissionContext({
 
   const rulesFromDisk = loadAllPermissionRulesFromDisk()
 
-  // Ant-only: Detect overly broad shell allow rules for all modes.
-  // Bash(*) or PowerShell(*) are equivalent to YOLO mode for that shell.
-  // Skip in CCR/BYOC where --allowed-tools is the intended pre-approval mechanism.
-  // Variable name kept for return-field compat; contains both shells.
+  // Always empty; kept for return-field compatibility.
   let overlyBroadBashPermissions: DangerousPermissionInfo[] = []
 
-  // Ant-only: Detect dangerous shell permissions for auto mode
-  // Dangerous permissions (like Bash(*), Bash(python:*), PowerShell(iex:*)) would auto-allow
-  // before the classifier can evaluate them, defeating the purpose of safer YOLO mode
+  // Detect dangerous shell permissions for auto mode. Dangerous permissions (like Bash(*),
+  // Bash(python:*), PowerShell(iex:*)) would auto-allow before the classifier can evaluate
+  // them, defeating the purpose of safer YOLO mode
   let dangerousPermissions: DangerousPermissionInfo[] = []
   if (feature('AUTO_MODE') && permissionMode === 'auto') {
     dangerousPermissions = findDangerousClassifierPermissions(
@@ -1079,9 +1006,9 @@ export async function initializeToolPermissionContext({
 export type AutoModeGateCheckResult = {
   // Transform function (not a pre-computed context) so callers can apply it
   // inside setAppState(prev => ...) against the CURRENT context. Pre-computing
-  // the context here captured a stale snapshot: the async GrowthBook await
-  // below can be outrun by a mid-turn shift-tab, and returning
-  // { ...currentContext, ... } would overwrite the user's mode change.
+  // the context here captured a stale snapshot: the await below can be outrun
+  // by a mid-turn shift-tab, and returning { ...currentContext, ... } would
+  // overwrite the user's mode change.
   updateContext: (ctx: ToolPermissionContext) => ToolPermissionContext
   notification?: string
 }
@@ -1111,8 +1038,8 @@ export function getAutoModeUnavailableNotification(
  *
  * Returns a transform function (not a pre-computed context) that callers
  * apply inside setAppState(prev => ...) against the CURRENT context. This
- * prevents the async GrowthBook await from clobbering mid-turn mode changes
- * (e.g., user shift-tabs to acceptEdits while this check is in flight).
+ * prevents the await from clobbering mid-turn mode changes (e.g., user
+ * shift-tabs to acceptEdits while this check is in flight).
  *
  * The transform re-checks mode/prePlanMode against the fresh ctx to avoid
  * kicking the user out of a mode they've already left during the await.
@@ -1125,19 +1052,17 @@ export async function verifyAutoModeGateAccess(
   // downgrades). Optional for callers without AppState (e.g. SDK init paths).
   fastMode?: boolean,
 ): Promise<AutoModeGateCheckResult> {
-  // Auto-mode config — runs in ALL builds (circuit breaker, carousel, kick-out)
-  // Fresh read of tengu_auto_mode_config.enabled — this async check runs once
-  // after GrowthBook initialization and is the authoritative source for
-  // isAutoModeAvailable. The sync startup path uses stale cache; this
-  // corrects it. Circuit breaker (enabled==='disabled') takes effect here.
+  // Auto-mode config (circuit breaker, carousel, kick-out). This check is the
+  // authoritative source for isAutoModeAvailable. Circuit breaker
+  // (enabled==='disabled') takes effect here.
   const autoModeConfig = ({} as {
     enabled?: AutoModeEnabledState
     disableFastMode?: boolean
   })
   const enabledState = parseAutoModeEnabledState(autoModeConfig?.enabled)
   const disabledBySettings = isAutoModeDisabledBySettings()
-  // Treat settings-disable the same as GrowthBook 'disabled' for circuit-breaker
-  // semantics — blocks SDK/explicit re-entry via isAutoModeGateEnabled().
+  // Treat settings-disable the same as 'disabled' for circuit-breaker semantics —
+  // blocks SDK/explicit re-entry via isAutoModeGateEnabled().
   autoModeStateModule?.setAutoModeCircuitBroken(
     enabledState === 'disabled' || disabledBySettings,
   )
@@ -1145,11 +1070,8 @@ export async function verifyAutoModeGateAccess(
   // Carousel availability: not circuit-broken, not disabled-by-settings,
   // model supports it, disableFastMode breaker not firing, and (enabled or opted-in)
   const mainModel = getMainLoopModel()
-  // Temp circuit breaker: tengu_auto_mode_config.disableFastMode blocks auto
-  // mode when fast mode is on. Checks runtime AppState.fastMode (if provided)
-  // and, for ants, model name '-fast' substring (ant-internal fast models
-  // like capybara-v2-fast[1m] encode speed in the model ID itself).
-  // Remove once auto+fast mode interaction is validated.
+  // Circuit breaker: disableFastMode blocks auto mode when fast mode is on.
+  // Checks runtime AppState.fastMode (if provided).
   const disableFastModeBreakerFires =
     !!autoModeConfig?.disableFastMode &&
     (!!fastMode)
@@ -1172,8 +1094,8 @@ export async function verifyAutoModeGateAccess(
   const autoModeFlagCli = autoModeStateModule?.getAutoModeFlagCli() ?? false
 
   // Return a transform function that re-evaluates context-dependent conditions
-  // against the CURRENT context at setAppState time. The async GrowthBook
-  // results above (canEnterAuto, carouselAvailable, enabledState, reason) are
+  // against the CURRENT context at setAppState time. The results above
+  // (canEnterAuto, carouselAvailable, enabledState, reason) are
   // closure-captured — those don't depend on context. But mode, prePlanMode,
   // and isAutoModeAvailable checks MUST use the fresh ctx or a mid-await
   // shift-tab gets reverted (or worse, the user stays in auto despite the
@@ -1334,7 +1256,6 @@ export function getAutoModeUnavailableReason(): AutoModeUnavailableReason | null
 }
 
 /**
- * The `enabled` field in the tengu_auto_mode_config GrowthBook JSON config.
  * Controls auto mode availability in UI surfaces (CLI, IDE, Desktop).
  * - 'enabled': auto mode is available in the shift-tab carousel (or equivalent)
  * - 'disabled': auto mode is fully unavailable — circuit breaker for incident response
@@ -1343,11 +1264,9 @@ export function getAutoModeUnavailableReason(): AutoModeUnavailableReason | null
  */
 export type AutoModeEnabledState = 'enabled' | 'disabled' | 'opt-in'
 
-// Upstream ships this via the tengu_auto_mode_config GrowthBook gate. This fork
-// hard-disables GrowthBook remote fetch, so the config always resolves to its
-// in-code default — meaning THIS value is the effective rollout state. Default
-// to 'enabled' so auto mode appears in the shift+tab carousel out of the box
-// (still gated at runtime by model support, disableAutoMode settings, and the
+// There is no remote config, so THIS value is the effective state. Default to
+// 'enabled' so auto mode appears in the shift+tab carousel out of the box (still
+// gated at runtime by model support, disableAutoMode settings, and the
 // first-entry opt-in consent dialog).
 const AUTO_MODE_ENABLED_DEFAULT: AutoModeEnabledState = 'enabled'
 
@@ -1358,27 +1277,14 @@ function parseAutoModeEnabledState(value: unknown): AutoModeEnabledState {
   return AUTO_MODE_ENABLED_DEFAULT
 }
 
-/**
- * Reads the `enabled` field from tengu_auto_mode_config (cached, may be stale).
- * Defaults to 'disabled' if GrowthBook is unavailable or the field is unset.
- * Other surfaces (IDE, Desktop) should call this to decide whether to surface
- * auto mode in their mode pickers.
- */
-export function getAutoModeEnabledState(): AutoModeEnabledState {
-  const config = ({} as {
-    enabled?: AutoModeEnabledState
-  })
-  return parseAutoModeEnabledState(config?.enabled)
-}
-
 const NO_CACHED_AUTO_MODE_CONFIG = Symbol('no-cached-auto-mode-config')
 
 /**
  * Like getAutoModeEnabledState but returns undefined when no cached value
- * exists (cold start, before GrowthBook init). Used by the sync
- * circuit-breaker check in initialPermissionModeFromCLI, which must not
- * conflate "not yet fetched" with "fetched and disabled" — the former
- * defers to verifyAutoModeGateAccess, the latter blocks immediately.
+ * exists. Used by the sync circuit-breaker check in
+ * initialPermissionModeFromCLI, which must not conflate "not yet fetched" with
+ * "fetched and disabled" — the former defers to verifyAutoModeGateAccess, the
+ * latter blocks immediately.
  */
 export function getAutoModeEnabledStateIfCached():
   | AutoModeEnabledState

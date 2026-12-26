@@ -14,10 +14,6 @@ import { highlightMatch } from '../utils/highlightMatch.js';
 import { readFileInRange } from '../utils/readFileInRange.js';
 import { FuzzyPicker } from './design-system/FuzzyPicker.js';
 import { LoadingState } from './design-system/LoadingState.js';
-type Props = {
-  onDone: () => void;
-  onInsert: (text: string) => void;
-};
 const VISIBLE_RESULTS = 8;
 const PREVIEW_LINES = 20;
 
@@ -132,7 +128,7 @@ export function QuickOpenDialog(t0) {
   let t7;
   if ($[8] !== onDone || $[9] !== results.length) {
     t7 = p_1 => {
-      const opened = openFileInExternalEditor(path.resolve(getCwd(), p_1));
+      openFileInExternalEditor(path.resolve(getCwd(), p_1));
       onDone();
     };
     $[8] = onDone;

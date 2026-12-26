@@ -94,7 +94,7 @@ test('the live query refreshes model schemas and tool contexts after handoff', a
     abortController: new AbortController(), messages: [],
     readFileState: createFileStateCacheWithSizeLimit(10),
     setResponseLength: () => {}, setInProgressToolUseIDs: () => {},
-    updateFileHistoryState: () => {}, updateAttributionState: () => {},
+    updateFileHistoryState: () => {},
   }
   let modelCalls = 0
   const realQuery = queryModule.query

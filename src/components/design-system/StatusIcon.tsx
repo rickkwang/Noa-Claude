@@ -4,24 +4,6 @@ import figures from 'figures';
 import React from 'react';
 import { Text } from '../../ink.js';
 type Status = 'success' | 'error' | 'warning' | 'info' | 'pending' | 'loading';
-type Props = {
-  /**
-   * The status to display. Determines both the icon and color.
-   *
-   * - `success`: Green checkmark (✓)
-   * - `error`: Red cross (✗)
-   * - `warning`: Yellow warning symbol (⚠)
-   * - `info`: Blue info symbol (ℹ)
-   * - `pending`: Dimmed circle (○)
-   * - `loading`: Dimmed ellipsis (…)
-   */
-  status: Status;
-  /**
-   * Include a trailing space after the icon. Useful when followed by text.
-   * @default false
-   */
-  withSpace?: boolean;
-};
 const STATUS_CONFIG: Record<Status, {
   icon: string;
   color: 'success' | 'error' | 'warning' | 'suggestion' | undefined;

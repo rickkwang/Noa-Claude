@@ -9,7 +9,7 @@ import type { TextBlockParam, ThinkingBlockParam, ToolUseBlockParam } from '@ant
 
 const artifacts = resolve(process.argv.includes('--artifacts') ? process.argv[process.argv.indexOf('--artifacts') + 1]! : mkdtempSync(join(tmpdir(), 'noa-deferred-e2e-')))
 mkdirSync(artifacts, { recursive: true })
-for (const name of Object.keys(process.env)) if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_|ENABLE_TOOL_SEARCH$|USER_TYPE$|.*GROWTHBOOK.*)/.test(name)) delete process.env[name]
+for (const name of Object.keys(process.env)) if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_|ENABLE_TOOL_SEARCH$)/.test(name)) delete process.env[name]
 assert.notEqual(process.env.NODE_ENV, 'test', 'Use NODE_ENV=development for real transport')
 process.env.CLAUDE_CONFIG_DIR = join(artifacts, 'config')
 process.env.CLAUDE_CODE_PRODUCT_DIR = process.env.CLAUDE_CONFIG_DIR
@@ -70,7 +70,7 @@ const toolA = { ...FileReadTool, name: 'DeferredA', shouldDefer: true }
 const toolB = { ...FileReadTool, name: 'DeferredB', shouldDefer: true }
 let history: any[] = []
 const state: any = { tasks: {}, toolPermissionContext: getEmptyToolPermissionContext(), agentNameRegistry: new Map(), agentDefinitions: { activeAgents: [], allAgents: [], allowedAgentTypes: [] }, sessionHooks: new Map(), mcp: { tools: [], clients: [] } }
-context = { options: { commands: [], debug: false, mainLoopModel: 'claude-sonnet-4-6', tools: [FileReadTool, ToolSearchTool, toolA], verbose: false, thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: state.agentDefinitions }, abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: (f: any) => Object.assign(state, f(state)), setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {}, messages: history }
+context = { options: { commands: [], debug: false, mainLoopModel: 'claude-sonnet-4-6', tools: [FileReadTool, ToolSearchTool, toolA], verbose: false, thinkingConfig: { type: 'adaptive' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: true, agentDefinitions: state.agentDefinitions }, abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: (f: any) => Object.assign(state, f(state)), setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, messages: history }
 const deltas = () => history.filter(m => m.type === 'attachment' && m.attachment.type === 'deferred_tools_delta').map(m => m.attachment)
 const turn = async (name: string, querySource = 'repl_main_thread') => {
   stage = name

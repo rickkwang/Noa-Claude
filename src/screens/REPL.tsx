@@ -1,10 +1,9 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'bun:bundle';
-import { snapshotOutputTokensForTurn, getCurrentTurnTokenBudget, getTurnOutputTokens, getBudgetContinuationCount, getTotalInputTokens, getSessionCronTasks } from '../bootstrap/state.js';
+import { snapshotOutputTokensForTurn, getCurrentTurnTokenBudget, getTurnOutputTokens, getBudgetContinuationCount, getSessionCronTasks } from '../bootstrap/state.js';
 import { cancelLoopWakeups, hasCronTasksSync } from '../utils/cronTasks.js';
 import { createMissedLoopWakeupMessages, restoreScheduledTasksFromMessages } from '../utils/cronResume.js';
-import { isKairosCronEnabled } from '../tools/ScheduleCronTool/prompt.js';
+import { isCronEnabled } from '../tools/ScheduleCronTool/prompt.js';
 import { parseTokenBudget } from '../utils/tokenBudget.js';
 import { count } from '../utils/array.js';
 import { basename, dirname, join } from 'path';
@@ -22,7 +21,6 @@ import { getExternalEditor, openFileInExternalEditor } from '../utils/editor.js'
 import { writeFile } from 'fs/promises';
 import { Box, Text, useStdin, useTheme, useTerminalFocus, useTerminalTitle } from '../ink.js';
 import { CostThresholdDialog } from '../components/CostThresholdDialog.js';
-import { IdleReturnDialog } from '../components/IdleReturnDialog.js';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState, useCallback, useDeferredValue, useLayoutEffect, type RefObject } from 'react';
 import { useNotifications } from '../context/notifications.js';
@@ -31,12 +29,11 @@ import { startPreventSleep, stopPreventSleep } from '../services/preventSleep.js
 import { useTerminalNotification } from '../ink/useTerminalNotification.js';
 import { hasCursorUpViewportYankBug } from '../ink/terminal.js';
 import { createFileStateCacheWithSizeLimit, mergeFileStateCaches, READ_FILE_STATE_CACHE_SIZE } from '../utils/fileStateCache.js';
-import { updateLastInteractionTime, getLastInteractionTime, getOriginalCwd, getProjectRoot, getSessionId, switchSession, setCostStateForRestore, getTurnHookDurationMs, getTurnHookCount, resetTurnHookDuration, getTurnToolDurationMs, getTurnToolCount, resetTurnToolDuration, getTurnClassifierDurationMs, getTurnClassifierCount, resetTurnClassifierDuration } from '../bootstrap/state.js';
+import { updateLastInteractionTime, getLastInteractionTime, getOriginalCwd, getProjectRoot, getSessionId, switchSession, setCostStateForRestore, resetTurnHookDuration, resetTurnToolDuration, resetTurnClassifierDuration } from '../bootstrap/state.js';
 import { asSessionId, asAgentId } from '../types/ids.js';
 import { logForDebugging } from '../utils/debug.js';
 import { QueryGuard } from '../utils/QueryGuard.js';
 import { isEnvTruthy, resolveMaxTurns } from '../utils/envUtils.js';
-import { formatTokens, truncateToWidth } from '../utils/format.js';
 import { consumeEarlyInput } from '../utils/earlyInput.js';
 import { setMemberActive } from '../utils/swarm/teamHelpers.js';
 import { isSwarmWorker, generateSandboxRequestId, sendSandboxPermissionRequestViaMailbox, sendSandboxPermissionResponseViaMailbox } from '../utils/swarm/permissionSync.js';
@@ -50,9 +47,8 @@ import { useLogMessages } from '../hooks/useLogMessages.js';
 import { type Command, type CommandResultDisplay, type ResumeEntrypoint, getCommandName, isCommandEnabled } from '../commands.js';
 import type { PromptInputMode, QueuedCommand, VimMode } from '../types/textInputTypes.js';
 import { MessageSelector, selectableUserMessagesFilter, messagesAfterAreOnlySynthetic } from '../components/MessageSelector.js';
-import { useIdeLogging } from '../hooks/useIdeLogging.js';
 import { PermissionQueueCountContext, usePermissionQueues } from '../components/permissions/PermissionQueueCount.js';
-import { PermissionRequest, type ToolUseConfirm } from '../components/permissions/PermissionRequest.js';
+import { PermissionRequest } from '../components/permissions/PermissionRequest.js';
 import { ElicitationDialog } from '../components/mcp/ElicitationDialog.js';
 import { PromptDialog } from '../components/hooks/PromptDialog.js';
 import type { PromptRequest, PromptResponse } from '../types/hooks.js';
@@ -69,7 +65,7 @@ import { useCostSummary } from '../costHook.js';
 import { useFpsMetrics } from '../context/fpsMetrics.js';
 import { useAfterFirstRender } from '../hooks/useAfterFirstRender.js';
 import { useDeferredHookMessages } from '../hooks/useDeferredHookMessages.js';
-import { addToHistory, removeLastFromHistory, expandPastedTextRefs, parseReferences } from '../history.js';
+import { addToHistory, removeLastFromHistory, expandPastedTextRefs } from '../history.js';
 import { prependModeCharacterToInput } from '../components/PromptInput/inputModes.js';
 import type { StashedPrompt } from '../components/PromptInput/promptStash.js';
 import { prependToShellHistoryCache } from '../utils/suggestions/shellHistoryCompletion.js';
@@ -90,7 +86,6 @@ import { SendNowController } from '../utils/sendNow.js';
 import { backgroundTasksForToolUses, hasForegroundTasksForToolUses } from '../tasks/LocalShellTask/LocalShellTask.js';
 import { useClassifierCheckingVersion, useHasAnyClassifierChecking } from '../utils/classifierApprovalsHook.js';
 
-type AntOrgWarningNotificationHook = () => void;
 
 const AUTO_MODE_CLASSIFIER_STALL_MS = 5000;
 const REPLY_SETTLE_MS = 120;
@@ -98,25 +93,20 @@ const REPLY_SETTLE_MS = 120;
 const REPLY_STALL_MS = 3000;
 // Deltas closer together than this are shown together; each one re-renders the REPL.
 const STREAMING_TEXT_INTERVAL_MS = 32;
-// Dead code elimination: conditional imports
+// Conditional imports
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useVoiceIntegration = require('../hooks/useVoiceIntegration.js').useVoiceIntegration;
 const VoiceKeybindingHandler: typeof import('../hooks/useVoiceIntegration.js').VoiceKeybindingHandler = require('../hooks/useVoiceIntegration.js').VoiceKeybindingHandler;
-// Ant-only org warning. Conditional require so the org UUID list is
-// eliminated from external builds.
-const useAntOrgWarningNotification: AntOrgWarningNotificationHook = () => {};
 /* eslint-enable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 import useCanUseTool from '../hooks/useCanUseTool.js';
 import type { ToolPermissionContext, Tool } from '../Tool.js';
 import { applyPermissionUpdate, applyPermissionUpdates, persistPermissionUpdate } from '../utils/permissions/PermissionUpdate.js';
 import { buildPermissionUpdates } from '../components/permissions/ExitPlanModePermissionRequest/ExitPlanModePermissionRequest.js';
 import { isAutoModeGateEnabled, stripDangerousPermissionsForAutoMode, transitionPermissionMode } from '../utils/permissions/permissionSetup.js';
-import { getScratchpadDir, isScratchpadEnabled } from '../utils/permissions/filesystem.js';
 import { WEB_FETCH_TOOL_NAME } from '../tools/WebFetchTool/prompt.js';
-import { clearSpeculativeChecks } from '../tools/BashTool/bashPermissions.js';
-import { getGlobalConfig, saveGlobalConfig, getGlobalConfigWriteCount } from '../utils/config.js';
+import { getGlobalConfig, saveGlobalConfig } from '../utils/config.js';
 import { hasConsoleBillingAccess } from '../utils/billing.js';
-import { textForResubmit, handleMessageFromStream, type StreamLengthState, type StreamingToolUse, isCompactBoundaryMessage, findLastCompactBoundaryIndex, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createAssistantMessage, createTurnDurationMessage, createAgentsKilledMessage, createApiMetricsMessage, createSystemMessage, createCommandInputMessage, markTurnEndedForMessage, stripPromptXMLTags, getLastAssistantMessage } from '../utils/messages.js';
+import { textForResubmit, handleMessageFromStream, type StreamLengthState, type StreamingToolUse, isCompactBoundaryMessage, findLastCompactBoundaryIndex, getMessagesAfterCompactBoundary, getContentText, createUserMessage, createAssistantMessage, createTurnDurationMessage, createAgentsKilledMessage, createSystemMessage, markTurnEndedForMessage, stripPromptXMLTags, getLastAssistantMessage } from '../utils/messages.js';
 import { generateSessionTitle } from '../utils/sessionTitle.js';
 import { BASH_INPUT_TAG, COMMAND_MESSAGE_TAG, COMMAND_NAME_TAG, LOCAL_COMMAND_STDOUT_TAG } from '../constants/xml.js';
 import type { ThinkingConfig } from '../utils/thinking.js';
@@ -153,7 +143,7 @@ import { resolveAgentTools } from '../tools/AgentTool/agentToolUtils.js';
 import { resumeAgentBackground } from '../tools/AgentTool/resumeAgent.js';
 import { useMainLoopModel } from '../hooks/useMainLoopModel.js';
 import { useAppState, useSetAppState, useAppStateStore } from '../state/AppState.js';
-import type { ContentBlockParam, ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs';
+import type { ImageBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs';
 import type { ProcessUserInputContext } from '../utils/processUserInput/processUserInput.js';
 import type { PastedContent } from '../utils/config.js';
 import { copyPlanForFork, copyPlanForResume, getPlanSlug, setPlanSlug } from '../utils/plans.js';
@@ -166,8 +156,7 @@ import { buildPostCompactMessages, CompactionBlockedError, isCompactionUserAbort
 import type { LogOption } from '../types/logs.js';
 import type { AgentColorName } from '../tools/AgentTool/agentColorManager.js';
 import { fileHistoryMakeSnapshot, type FileHistoryState, fileHistoryRewind, fileHistoryTouch, type FileHistorySnapshot, copyFileHistoryForResume, fileHistoryEnabled, fileHistoryHasAnyChanges } from '../utils/fileHistory.js';
-import { type AttributionState, incrementPromptCount } from '../utils/commitAttribution.js';
-import { recordAttributionSnapshot, recordTranscript } from '../utils/sessionStorage.js';
+import { recordTranscript } from '../utils/sessionStorage.js';
 import { computeStandaloneAgentContext, restoreAgentFromSession, restoreSessionStateFromLog, restoreWorktreeForResume, exitRestoredWorktree } from '../utils/sessionRestore.js';
 import { updateSessionName, updateSessionActivity } from '../utils/concurrentSessions.js';
 import { isBgSession } from '../utils/background/bgJob.js';
@@ -185,7 +174,6 @@ import { isInProcessTeammateTask, type InProcessTeammateTaskState } from '../tas
 import { useInboxPoller } from '../hooks/useInboxPoller.js';
 /** How long ← waits for a turn busy between model calls before stopping it. */
 const BACKGROUND_DEFER_CAP_MS = 10_000;
-const SUGGEST_BG_PR_NOOP = (_p: string, _n: string): boolean => false;
 const useScheduledTasks = require('../hooks/useScheduledTasks.js').useScheduledTasks;
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { isAgentSwarmsEnabled } from '../utils/agentSwarmsEnabled.js';
@@ -194,14 +182,13 @@ import { type IDEExtensionInstallationStatus, closeOpenDiffs, getConnectedIdeCli
 import { useIDEIntegration } from '../hooks/useIDEIntegration.js';
 import exit from '../commands/exit/index.js';
 import { getCurrentWorktreeSession } from '../utils/worktree.js';
-import { recallEditable, enqueue, type SetAppState, getCommandQueue, getMainThreadQueueLength, removeByFilter, holdQueueAfterStop, releaseQueueHold, isQueueHeldAfterStop } from '../utils/messageQueueManager.js';
+import { recallEditable, enqueue, getCommandQueue, getMainThreadQueueLength, removeByFilter, holdQueueAfterStop, releaseQueueHold, isQueueHeldAfterStop } from '../utils/messageQueueManager.js';
 import { useCommandQueue } from '../hooks/useCommandQueue.js';
 import { consumeGoalWake, getGoalWakeDelay } from '../utils/goalRuntime.js';
 import { SessionBackgroundHint } from '../components/SessionBackgroundHint.js';
 import { startBackgroundSession } from '../tasks/LocalMainSessionTask.js';
 import { useSessionBackgrounding } from '../hooks/useSessionBackgrounding.js';
 import { diagnosticTracker } from '../services/diagnosticTracking.js';
-import { handleSpeculationAccept, type ActiveSpeculationState } from '../services/PromptSuggestion/speculation.js';
 import { IdeOnboardingDialog } from '../components/IdeOnboardingDialog.js';
 import { EffortCallout, shouldShowEffortCallout } from '../components/EffortCallout.js';
 import type { EffortLevel, EffortValue } from '../utils/effort.js';
@@ -212,7 +199,6 @@ import { getTipToShowOnSpinner, recordShownTip } from 'src/services/tips/tipSche
 import type { Theme } from 'src/utils/theme.js';
 import { checkAndDisableAutoModeIfNeeded, useKickOffCheckAndDisableAutoModeIfNeeded } from 'src/utils/permissions/bypassPermissionsKillswitch.js';
 import { formatDomainRuleHost, SandboxManager } from 'src/utils/sandbox/sandbox-adapter.js';
-import { SANDBOX_NETWORK_ACCESS_TOOL_NAME } from 'src/cli/structuredIO.js';
 import { useFileHistorySnapshotInit } from 'src/hooks/useFileHistorySnapshotInit.js';
 import { SandboxPermissionRequest } from 'src/components/permissions/SandboxPermissionRequest.js';
 import { PeerMessageHoldDialog } from 'src/components/permissions/PeerMessageHoldDialog.js';
@@ -225,8 +211,6 @@ import { AUTO_MODE_DESCRIPTION } from 'src/components/AutoModeOptInDialog.js';
 import { useLspInitializationNotification } from 'src/hooks/notifs/useLspInitializationNotification.js';
 import { useLspPluginRecommendation } from 'src/hooks/useLspPluginRecommendation.js';
 import { LspRecommendationMenu } from 'src/components/LspRecommendation/LspRecommendationMenu.js';
-import { useClaudeCodeHintRecommendation } from 'src/hooks/useClaudeCodeHintRecommendation.js';
-import { PluginHintMenu } from 'src/components/ClaudeCodeHint/PluginHintMenu.js';
 import { usePluginInstallationStatus } from 'src/hooks/notifs/usePluginInstallationStatus.js';
 import { usePluginAutoupdateNotification } from 'src/hooks/notifs/usePluginAutoupdateNotification.js';
 import { performStartupChecks } from 'src/utils/plugins/performStartupChecks.js';
@@ -257,11 +241,6 @@ import { createAttachmentMessage, getQueuedCommandAttachments } from '../utils/a
 // 100 files should be sufficient for most coding sessions while preventing
 // memory issues when working across many files in large projects
 
-function median(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0 ? Math.round((sorted[mid - 1]! + sorted[mid]!) / 2) : sorted[mid]!;
-}
 
 const EDITOR_LAUNCHER_WORDS = new Set(['start', 'cmd', 'cmd.exe']);
 
@@ -542,8 +521,6 @@ export type Props = {
   mainThreadAgentDefinition?: AgentDefinition;
   // When true, disables all slash commands
   disableSlashCommands?: boolean;
-  // Task list id: when set, enables tasks mode that watches a task list and auto-processes tasks.
-  taskListId?: string;
   // Thinking configuration to use when thinking is enabled
   thinkingConfig: ThinkingConfig;
 };
@@ -569,7 +546,6 @@ export function REPL({
   disabled = false,
   mainThreadAgentDefinition: initialMainThreadAgentDefinition,
   disableSlashCommands = false,
-  taskListId,
   thinkingConfig
 }: Props): React.ReactNode {
   const isRemoteSession = false;
@@ -597,9 +573,6 @@ export function REPL({
   const fileHistory = useAppState(s => s.fileHistory);
   const initialMessage = useAppState(s => s.initialMessage);
   const queuedCommands = useCommandQueue();
-  // feature() is a build-time constant — dead code elimination removes the hook
-  // call entirely in external builds, so this is safe despite looking conditional.
-  // These fields contain excluded strings that must not appear in external builds.
   const spinnerTip = useAppState(s => s.spinnerTip);
   const showExpandedTodos = useAppState(s => s.expandedView) === 'tasks';
   const pendingWorkerRequest = useAppState(s => s.pendingWorkerRequest);
@@ -660,7 +633,7 @@ export function REPL({
   const [localCommands, setLocalCommands] = useState(initialCommands);
 
   // Watch for skill file changes and reload all commands
-  useSkillsChange(isRemoteSession ? undefined : getProjectRoot(), setLocalCommands);
+  useSkillsChange(getProjectRoot(), setLocalCommands);
 
   // BriefTool.isEnabled() reads getUserMsgOptIn() from bootstrap state, which
   // /brief flips mid-session alongside isBriefOnly. The memo below needs a
@@ -695,11 +668,8 @@ export function REPL({
   const editorRenderingRef = useRef(false);
   const {
     addNotification,
-    removeNotification
   } = useNotifications();
 
-  // eslint-disable-next-line prefer-const
-  let trySuggestBgPRIntercept = SUGGEST_BG_PR_NOOP;
   const mcpClients = useMergedClients(initialMcpClients, mcp.clients);
 
   // IDE integration
@@ -707,10 +677,6 @@ export function REPL({
   const [ideToInstallExtension, setIDEToInstallExtension] = useState<IdeType | null>(null);
   const [ideInstallationStatus, setIDEInstallationStatus] = useState<IDEExtensionInstallationStatus | null>(null);
   const [showIdeOnboarding, setShowIdeOnboarding] = useState(false);
-  // Dead code elimination: model switch callout state (ant-only)
-  const [showModelSwitchCallout, setShowModelSwitchCallout] = useState(() => {
-    return false;
-  });
   const [showEffortCallout, setShowEffortCallout] = useState(() => shouldShowEffortCallout(mainLoopModel));
   // notifications
   useModelMigrationNotifications();
@@ -730,17 +696,12 @@ export function REPL({
   useFastModeNotification();
   useDeprecationWarningNotification(mainLoopModel);
   useUpdateAvailableNotification();
-  useAntOrgWarningNotification();
   useLspInitializationNotification();
   useTeammateLifecycleNotification();
   const {
     recommendation: lspRecommendation,
     handleResponse: handleLspResponse
   } = useLspPluginRecommendation();
-  const {
-    recommendation: hintRecommendation,
-    handleResponse: handleHintResponse
-  } = useClaudeCodeHintRecommendation();
 
   // Memoize the combined initial tools array to prevent reference changes
   const combinedInitialTools = useMemo(() => {
@@ -748,7 +709,7 @@ export function REPL({
   }, [localTools, initialTools]);
 
   useManagePlugins({
-    enabled: !isRemoteSession
+    enabled: true
   });
   const tasksV2 = useTasksV2WithCollapseEffect();
 
@@ -761,14 +722,13 @@ export function REPL({
   // This ensures that plugin installations from repository and user settings only
   // happen after explicit user consent to trust the current working directory.
   useEffect(() => {
-    if (isRemoteSession) return;
     void performStartupChecks(setAppState);
   }, [setAppState, isRemoteSession]);
 
   // Initialize swarm features: teammate hooks and context
   // Handles both fresh spawns and resumed teammate sessions
   useSwarmInitialization(setAppState, initialMessages, {
-    enabled: !isRemoteSession
+    enabled: true
   });
   const mergedTools = useMergedTools(combinedInitialTools, mcp.tools, toolPermissionContext, mainLoopModel);
 
@@ -795,7 +755,6 @@ export function REPL({
   const mergedCommands = useMergedCommands(commandsWithPlugins, mcp.commands as Command[]);
   // Filter out all commands if disableSlashCommands is true
   const commands = useMemo(() => disableSlashCommands ? [] : mergedCommands, [disableSlashCommands, mergedCommands]);
-  useIdeLogging(mcp.clients);
   // The IDE reports an empty selection on every cursor move; only one that
   // carries text may replace lines selected in the diff panel.
   const offerIdeSelection = useCallback((next: IDESelection) => {
@@ -865,7 +824,8 @@ export function REPL({
   // remote sessions (useRemoteSession / useDirectConnect) and foregrounded
   // background tasks (useSessionBackgrounding). These don't route through
   // onQuery / queryGuard, so they need their own spinner-visibility state.
-  // Initialize true if remote mode with initial prompt (CCR processing it).
+  // Initialize true if remote mode with initial prompt (the remote session is
+  // processing it).
   const [isExternalLoading, setIsExternalLoadingRaw] = React.useState(false);
 
   // Derived: any loading source active. Read-only — no setter. Local query
@@ -903,7 +863,7 @@ export function REPL({
   // elapsedTimeMs = Date.now() - 0 ≈ 56 years. This inline reset runs on the
   // first render where isQueryActive is observed true — the same render that
   // first shows the spinner — so the ref is correct by the time the spinner
-  // reads it. See INC-4549.
+  // reads it.
   const wasQueryActiveRef = React.useRef(false);
   if (isQueryActive && !wasQueryActiveRef.current) {
     resetTimingRefs();
@@ -1127,11 +1087,6 @@ export function REPL({
       hasCron: getSessionCronTasks().length > 0 || hasCronTasksSync()
     });
   }, [bgActivity, sessionStatus, waitingFor]);
-  // Stores the willowMode variant that was shown (or false if no hint shown).
-  // Captured at hint_shown time so hint_converted telemetry reports the same
-  // variant — the GrowthBook value shouldn't change mid-session, but reading
-  // it once guarantees consistency between the paired events.
-  const idleHintShownRef = useRef<string | false>(false);
   // Wrap setMessages so messagesRef is always current the instant the
   // call returns — not when React later processes the batch.  Apply the
   // updater eagerly against the ref, then hand React the computed value
@@ -1139,8 +1094,7 @@ export function REPL({
   // and the last write is correct because each call composes against the
   // already-updated ref.  This is the Zustand pattern: ref is source of
   // truth, React state is the render projection.  Without this, paths
-  // that queue functional updaters then synchronously read the ref
-  // (e.g. handleSpeculationAccept → onQuery) see stale data.
+  // that queue functional updaters then synchronously read the ref see stale data.
   const setMessages = useCallback((action: React.SetStateAction<MessageType[]>) => {
     const prev = messagesRef.current;
     const next = typeof action === 'function' ? action(messagesRef.current) : action;
@@ -1187,7 +1141,6 @@ export function REPL({
     onScrollAway,
     onRepin,
     jumpToNew,
-    shiftDivider
   } = useUnseenDivider(messages.length);
   const [cursor, setCursor] = useState<MessageActionsState | null>(null);
   const cursorNavRef = useRef<MessageActionsNav | null>(null);
@@ -1255,14 +1208,13 @@ export function REPL({
   // batches them into a single render, eliminating the extra render that
   // the previous useEffect → setState pattern caused.
   const setInputValue = useCallback((value: string) => {
-    if (trySuggestBgPRIntercept(inputValueRef.current, value)) return;
     // Sync ref immediately (like setMessages) so callers that read
     // inputValueRef before React commits — e.g. the auto-restore finally
     // block's `=== ''` guard — see the fresh value, not the stale render.
     inputValueRef.current = value;
     setInputValueRaw(value);
     setIsPromptInputActive(value.trim().length > 0);
-  }, [setIsPromptInputActive, trySuggestBgPRIntercept]);
+  }, [setIsPromptInputActive]);
 
   // Schedule a timeout to stop suppressing dialogs after the user stops typing.
   // Only manages the timeout — the immediate activation is handled by setInputValue above.
@@ -1333,8 +1285,8 @@ export function REPL({
   // Ref instead of state to avoid triggering React re-renders on every
   // streaming text_delta. The spinner reads this via its animation timer.
   const responseLengthRef = useRef(0);
-  // API performance metrics ref for ant-only spinner display (TTFT/OTPS).
-  // Accumulates metrics from all API requests in a turn for P50 aggregation.
+  // API performance metrics ref (TTFT/OTPS). Accumulates metrics from all API
+  // requests in a turn for P50 aggregation.
   const apiMetricsRef = useRef<Array<{
     ttftMs: number;
     firstTokenTime: number;
@@ -1420,21 +1372,12 @@ export function REPL({
   const [showCostDialog, setShowCostDialog] = useState(false);
   const [conversationId, setConversationId] = useState(randomUUID());
 
-  // Idle-return dialog: shown when user submits after a long idle gap
-  const [idleReturnPending, setIdleReturnPending] = useState<{
-    input: string;
-    idleMinutes: number;
-  } | null>(null);
-  const skipIdleCheckRef = useRef(false);
-  const lastQueryCompletionTimeRef = useRef(lastQueryCompletionTime);
-  lastQueryCompletionTimeRef.current = lastQueryCompletionTime;
 
   // Aggregate tool result budget: per-conversation decision tracking.
-  // When the GrowthBook flag is on, query.ts enforces the budget; when
-  // off (undefined), enforcement is skipped entirely. Stale entries after
-  // /clear, rewind, or compact are harmless (tool_use_ids are UUIDs, stale
-  // keys are never looked up). Memory is bounded by total replacement count
-  // × ~2KB preview over the REPL lifetime — negligible.
+  // When state is undefined, query.ts skips enforcement entirely. Stale entries
+  // after /clear, rewind, or compact are harmless (tool_use_ids are UUIDs,
+  // stale keys are never looked up). Memory is bounded by total replacement
+  // count × ~2KB preview over the REPL lifetime — negligible.
   //
   // Lazy init via useState initializer — useRef(expr) evaluates expr on every
   // render (React ignores it after first, but the computation still runs).
@@ -1510,10 +1453,6 @@ export function REPL({
     setCompactProgressStartedAt(null);
     setSentEffort(undefined);
     pickNewSpinnerTip();
-    // Speculative bash classifier checks are only valid for the current
-    // turn's commands — clear after each turn to avoid accumulating
-    // Promise chains for unconsumed checks (denied/aborted paths).
-    clearSpeculativeChecks();
   }, [pickNewSpinnerTip]);
 
   // Session backgrounding — hook is below, after getToolUseContext
@@ -1530,9 +1469,7 @@ export function REPL({
       setMessages(prev => [...prev, createTurnDurationMessage(totalMs, deferredBudget,
       // Count only what recordTranscript will persist — ephemeral
       // progress ticks and empty hook_success attachments are filtered by
-      // isLoggableMessage and never reach disk. Using raw prev.length
-      // would make checkResumeConsistency report false delta<0 for
-      // every turn that ran a progress-emitting tool.
+      // isLoggableMessage and never reach disk.
       count(prev, isLoggableMessage))]);
     }
   }, [hasRunningTeammates, setMessages]);
@@ -1654,7 +1591,6 @@ export function REPL({
     fileHistory: fileHistoryState
   })));
   const resume = useCallback(async (sessionId: UUID, log: LogOption, entrypoint: ResumeEntrypoint) => {
-    const resumeStart = performance.now();
     try {
       // Mirror CLI --resume/--continue behavior: drop prior session caches
       // so main-thread state (invoked skills, etc.) cannot bleed across sessions.
@@ -1663,7 +1599,7 @@ export function REPL({
       // Rehydrate invoked skills from transcript attachments for this target
       // session before deserialization/compaction can reference session state.
       restoreSkillStateFromMessages(log.messages);
-      const missedWakeup = isKairosCronEnabled() ? restoreScheduledTasksFromMessages(log.messages) : undefined;
+      const missedWakeup = isCronEnabled() ? restoreScheduledTasksFromMessages(log.messages) : undefined;
 
       // Deserialize messages to properly clean up the conversation
       // This filters unresolved tool uses and adds a synthetic assistant message if needed
@@ -1698,7 +1634,7 @@ export function REPL({
         void copyPlanForResume(log, asSessionId(sessionId));
       }
 
-      // Restore file history and attribution state from the resumed conversation
+      // Restore file history from the resumed conversation
       restoreSessionStateFromLog(log, setAppState);
       if (log.fileHistorySnapshots) {
         void copyFileHistoryForResume(log);
@@ -1830,11 +1766,11 @@ export function REPL({
   const readFileState = useRef(initialReadFileState);
   const bashTools = useRef(new Set<string>());
   const bashToolsProcessedIdx = useRef(0);
-  // Session-scoped skill discovery tracking (feeds was_discovered on
-  // tengu_skill_tool_invocation). Must persist across getToolUseContext
-  // rebuilds within a session: turn-0 discovery writes via processUserInput
-  // before onQuery builds its own context, and discovery on turn N must
-  // still attribute a SkillTool call on turn N+k. Cleared in clearConversation.
+  // Session-scoped skill discovery tracking. Must persist across
+  // getToolUseContext rebuilds within a session: turn-0 discovery writes via
+  // processUserInput before onQuery builds its own context, and discovery on
+  // turn N must still attribute a SkillTool call on turn N+k. Cleared in
+  // clearConversation.
   const discoveredSkillNamesRef = useRef(new Set<string>());
   // Session-level dedup for nested_memory CLAUDE.md attachments.
   // readFileState is a 100-entry LRU; once it evicts a CLAUDE.md path,
@@ -1877,7 +1813,7 @@ export function REPL({
   // Permission and interactive dialogs can show even when toolJSX is set,
   // as long as shouldContinueAnimation is true. This prevents deadlocks when
   // agents set background hints while waiting for user interaction.
-  function getFocusedInputDialog(): 'message-selector' | 'sandbox-permission' | 'peer-message' | 'tool-permission' | 'prompt' | 'worker-sandbox-permission' | 'elicitation' | 'cost' | 'idle-return' | 'init-onboarding' | 'ide-onboarding' | 'model-switch' | 'effort-callout' | 'lsp-recommendation' | 'plugin-hint' | undefined {
+  function getFocusedInputDialog(): 'message-selector' | 'sandbox-permission' | 'peer-message' | 'tool-permission' | 'prompt' | 'worker-sandbox-permission' | 'elicitation' | 'cost' | 'init-onboarding' | 'ide-onboarding' | 'model-switch' | 'effort-callout' | 'lsp-recommendation' | undefined {
     // Exit states always take precedence
     if (isExiting || exitFlow) return undefined;
 
@@ -1898,14 +1834,9 @@ export function REPL({
     if (allowDialogsWithAnimation && workerSandboxPermissions.queue[0]) return 'worker-sandbox-permission';
     if (allowDialogsWithAnimation && elicitation.queue[0]) return 'elicitation';
     if (allowDialogsWithAnimation && showingCostDialog) return 'cost';
-    if (allowDialogsWithAnimation && idleReturnPending) return 'idle-return';
 
     // Onboarding dialogs (special conditions)
     if (allowDialogsWithAnimation && showIdeOnboarding) return 'ide-onboarding';
-
-    // Model switch callout (ant-only, eliminated from external builds)
-
-    // Undercover auto-enable explainer (ant-only, eliminated from external builds)
 
     // Effort callout (shown once for Opus 4.6 users when effort is enabled)
     if (allowDialogsWithAnimation && showEffortCallout) return 'effort-callout';
@@ -1913,8 +1844,6 @@ export function REPL({
     // LSP plugin recommendation (lowest priority - non-blocking suggestion)
     if (allowDialogsWithAnimation && lspRecommendation) return 'lsp-recommendation';
 
-    // Plugin hint from CLI/SDK stderr (same priority band as LSP rec)
-    if (allowDialogsWithAnimation && hintRecommendation) return 'plugin-hint';
     return undefined;
   }
   const focusedInputDialog = getFocusedInputDialog();
@@ -1979,7 +1908,6 @@ export function REPL({
       handleQueuedCommandOnCancel();
     }
     queryGuard.forceEnd();
-    skipIdleCheckRef.current = false;
 
     // Preserve partially-streamed text so the user can read what was
     // generated before pressing Esc. Pushed before resetLoadingState clears
@@ -2123,7 +2051,7 @@ export function REPL({
     });
   }, [setAppState, store]);
 
-  // #34044: if user explicitly set sandbox.enabled=true but deps are missing,
+  // If user explicitly set sandbox.enabled=true but deps are missing,
   // isSandboxingEnabled() returns false silently. Surface the reason once at
   // mount so users know their security config isn't being enforced. Full
   // reason goes to debug log; notification points to /sandbox for details.
@@ -2263,16 +2191,6 @@ export function REPL({
           return {
             ...prev,
             fileHistory: updated
-          };
-        });
-      },
-      updateAttributionState(updater: (prev: AttributionState) => AttributionState) {
-        setAppState(prev => {
-          const updated = updater(prev.attribution);
-          if (updated === prev.attribution) return prev;
-          return {
-            ...prev,
-            attribution: updated
           };
         });
       },
@@ -2505,12 +2423,11 @@ export function REPL({
     }
 
     // Extract a session title from the first real user message. One-shot
-    // via ref (was tengu_birch_mist experiment: first-message-only to save
-    // Haiku calls). The ref replaces the old `messages.length <= 1` check,
-    // which was broken by SessionStart hook messages (prepended via
-    // useDeferredHookMessages) and attachment messages (appended by
-    // processTextPrompt) — both pushed length past 1 on turn one, so the
-    // title silently fell through to the "Noa Claude" default.
+    // via ref (first message only, to save Haiku calls). The ref replaces the
+    // old `messages.length <= 1` check, which was broken by SessionStart hook
+    // messages (prepended via useDeferredHookMessages) and attachment messages
+    // (appended by processTextPrompt) — both pushed length past 1 on turn one,
+    // so the title silently fell through to the "Noa Claude" default.
     if (!titleDisabled && !sessionTitle && !agentTitle && !haikuTitleAttemptedRef.current) {
       const firstUserMessage = newMessages.find(m => m.type === 'user' && !m.isMeta);
       const text = firstUserMessage?.type === 'user' ? getContentText(firstUserMessage.message.content) : null;
@@ -2603,7 +2520,6 @@ export function REPL({
     queryCheckpoint('query_context_loading_start');
     const [, defaultSystemPrompt, baseUserContext, systemContext] = await Promise.all([
     // IMPORTANT: do this after setMessages() above, to avoid UI jank
-    // Gated on AUTO_MODE so GrowthBook kill switch runs wherever auto mode is built in
     checkAndDisableAutoModeIfNeeded(toolPermissionContext, setAppState, store.getState().fastMode), getSystemPrompt(freshTools, mainLoopModelParam, Array.from(toolPermissionContext.additionalWorkingDirectories.keys()), freshMcpClients), getUserContext(), getSystemContext()]);
     const userContext = baseUserContext;
     queryCheckpoint('query_context_loading_end');
@@ -2643,8 +2559,6 @@ export function REPL({
     }
     queryCheckpoint('query_end');
 
-    // Capture ant-only API metrics before resetLoadingState clears the ref.
-    // For multi-request turns (tool use loops), compute P50 across all requests.
     resetLoadingState();
 
     // Log query profiling report if enabled
@@ -2678,8 +2592,6 @@ export function REPL({
           value: msg,
           mode: 'prompt'
         });
-        if (i === 0) {
-        }
       });
       return;
     }
@@ -2702,8 +2614,6 @@ export function REPL({
       // React's scheduler (previously cost 20-56ms per prompt; the 56ms
       // case was a GC pause caught during the await).
       const latestMessages = messagesRef.current;
-      if (input) {
-      }
 
       // Pass full conversation history to callback
       if (onBeforeQueryCallback && input) {
@@ -2720,13 +2630,12 @@ export function REPL({
       // (cancel+resubmit race where the stale finally fires as a microtask).
       if (queryGuard.end(thisGeneration)) {
         setLastQueryCompletionTime(Date.now());
-        skipIdleCheckRef.current = false;
         // Always reset loading state in finally - this ensures cleanup even
         // if onQueryImpl throws. onTurnComplete is called separately in
         // onQueryImpl only on successful completion.
         resetLoadingState();
 
-        // Capture budget info before clearing (ant-only)
+        // Capture budget info before clearing
         let budgetInfo: {
           tokens: number;
           limit: number;
@@ -2936,11 +2845,7 @@ export function REPL({
     }]));
     return () => setPeerNoteSink(undefined);
   }, [setMessages]);
-  const onSubmit = useCallback(async (input: string, helpers: PromptInputHelpers, speculationAccept?: {
-    state: ActiveSpeculationState;
-    speculationSessionTimeSavedMs: number;
-    setAppState: SetAppState;
-  }, options?: {
+  const onSubmit = useCallback(async (input: string, helpers: PromptInputHelpers, options?: {
     fromKeybinding?: boolean;
   }) => {
     resetPeerSendBudget();
@@ -2963,7 +2868,7 @@ export function REPL({
     // Handle immediate commands - these bypass the queue and execute right away
     // even while Noa Claude is processing. Commands opt-in via `immediate: true`.
     // Commands triggered via keybindings are always treated as immediate.
-    if (!speculationAccept && input.trim().startsWith('/')) {
+    if (input.trim().startsWith('/')) {
       // Expand [Pasted text #N] refs so immediate commands (e.g. /btw) receive
       // the pasted content, not the placeholder. The non-immediate path gets
       // this expansion later in handlePromptSubmit.
@@ -2976,9 +2881,6 @@ export function REPL({
       // 1. Command has `immediate: true`, OR
       // 2. Command was triggered via keybinding (fromKeybinding option)
       const matchingCommand = commands.find(cmd => isCommandEnabled(cmd) && (cmd.name === commandName || cmd.aliases?.includes(commandName) || getCommandName(cmd) === commandName));
-      if (matchingCommand?.name === 'clear' && idleHintShownRef.current) {
-        idleHintShownRef.current = false;
-      }
       const shouldTreatAsImmediate = queryGuard.isActive && (matchingCommand && isImmediateCommand(matchingCommand, commandArgs) || options?.fromKeybinding);
       if (matchingCommand && shouldTreatAsImmediate && matchingCommand.type === 'local-jsx') {
         // Only clear input if the submitted text matches what's in the prompt.
@@ -2990,9 +2892,6 @@ export function REPL({
           helpers.clearBuffer();
           setPastedContents({});
         }
-        const pastedTextRefs = parseReferences(input).filter(r => pastedContents[r.id]?.type === 'text');
-        const pastedTextCount = pastedTextRefs.length;
-        const pastedTextBytes = pastedTextRefs.reduce((sum, r) => sum + (pastedContents[r.id]?.content.length ?? 0), 0);
 
         // Execute the command directly
         const executeImmediateCommand = async (): Promise<void> => {
@@ -3077,37 +2976,14 @@ export function REPL({
       }
     }
 
-    // Idle-return: prompt returning users to start fresh when the
-    // conversation is large and the cache is cold. tengu_willow_mode
-    // controls treatment: "dialog" (blocking), "hint" (notification), "off".
-    {
-      const willowMode = ('off');
-      const idleThresholdMin = Number(process.env.CLAUDE_CODE_IDLE_THRESHOLD_MINUTES ?? 75);
-      const tokenThreshold = Number(process.env.CLAUDE_CODE_IDLE_TOKEN_THRESHOLD ?? 100_000);
-      if (willowMode !== 'off' && !getGlobalConfig().idleReturnDismissed && !skipIdleCheckRef.current && !speculationAccept && !input.trim().startsWith('/') && lastQueryCompletionTimeRef.current > 0 && getTotalInputTokens() >= tokenThreshold) {
-        const idleMs = Date.now() - lastQueryCompletionTimeRef.current;
-        const idleMinutes = idleMs / 60_000;
-        if (idleMinutes >= idleThresholdMin && willowMode === 'dialog') {
-          setIdleReturnPending({
-            input,
-            idleMinutes
-          });
-          setInputValue('');
-          helpers.setCursorOffset(0);
-          helpers.clearBuffer();
-          return;
-        }
-      }
-    }
-
     // Add to history for direct user submissions.
     // Queued command processing (executeQueuedInput) doesn't call onSubmit,
     // so notifications and already-queued user input won't be added to history here.
     // Skip history for keybinding-triggered commands (user didn't type the command).
     if (!options?.fromKeybinding) {
       addToHistory({
-        display: speculationAccept ? input : prependModeCharacterToInput(input, inputMode),
-        pastedContents: speculationAccept ? {} : pastedContents
+        display: prependModeCharacterToInput(input, inputMode),
+        pastedContents
       });
       // Add the just-submitted command to the front of the ghost-text
       // cache so it's suggested immediately (not after the 60s TTL).
@@ -3124,14 +3000,10 @@ export function REPL({
     // - When loading, the submitted input will be queued and handlePromptSubmit
     //   will clear the input field (onInputChange('')), which would clobber the
     //   restored stash. Defer restoration to after handlePromptSubmit (below).
-    //   Remote mode is exempt: it sends via WebSocket and returns early without
-    //   calling handlePromptSubmit, so there's no clobbering risk — restore eagerly.
     // In both deferred cases, the stash is restored after await handlePromptSubmit.
-    const isSlashCommand = !speculationAccept && input.trim().startsWith('/');
-    // Submit runs "now" (not queued) when not already loading, or when
-    // accepting speculation, or in remote mode (which sends via WS and
-    // returns early without calling handlePromptSubmit).
-    const submitsNow = !isLoading || speculationAccept;
+    const isSlashCommand = input.trim().startsWith('/');
+    // Submit runs "now" (not queued) when not already loading.
+    const submitsNow = !isLoading;
     const restoresStashNow = stashedPrompt !== undefined && !isSlashCommand && submitsNow;
     if (restoresStashNow) {
       setInputValue(stashedPrompt.text);
@@ -3140,7 +3012,7 @@ export function REPL({
       setStashedPrompt(undefined);
     } else if (submitsNow) {
       if (!options?.fromKeybinding) {
-        // Clear input when not loading or accepting speculation.
+        // Clear input when not loading.
         // Preserve input for keybinding-triggered commands.
         setInputValue('');
         helpers.setCursorOffset(0);
@@ -3155,9 +3027,8 @@ export function REPL({
       tipPickedThisTurnRef.current = false;
 
       // Show the placeholder in the same React batch as setInputValue('').
-      // Skip for slash/bash (they have their own echo), speculation and remote
-      // mode (both setMessages directly with no gap to bridge).
-      if (!isSlashCommand && inputMode === 'prompt' && !speculationAccept) {
+      // Skip for slash/bash (they have their own echo).
+      if (!isSlashCommand && inputMode === 'prompt') {
         setUserInputOnProcessing(input);
         // showSpinner includes userInputOnProcessing, so the spinner appears
         // on this render. Reset timing refs now (before queryGuard.reserve()
@@ -3165,31 +3036,6 @@ export function REPL({
         // isQueryActive transition above does the same reset — idempotent.
         resetTimingRefs();
       }
-
-      setAppState(prev => ({
-        ...prev,
-        attribution: incrementPromptCount(prev.attribution, snapshot => {
-          void recordAttributionSnapshot(snapshot).catch(error => {
-            logForDebugging(`Attribution: Failed to save snapshot: ${error}`);
-          });
-        })
-      }));
-    }
-
-    if (speculationAccept) {
-      const {
-        queryRequired
-      } = await handleSpeculationAccept(speculationAccept.state, speculationAccept.speculationSessionTimeSavedMs, speculationAccept.setAppState, input, {
-        setMessages,
-        readFileState,
-        cwd: getOriginalCwd()
-      });
-      if (queryRequired) {
-        const newAbortController = createAbortController();
-        setAbortController(newAbortController);
-        void onQuery([], newAbortController, true, [], mainLoopModel);
-      }
-      return;
     }
 
     // Ensure SessionStart hook context is available before the first API call.
@@ -3244,12 +3090,11 @@ export function REPL({
   // so including it here ensures the closure captures the fresh value.
   isLoading, isExternalLoading, inputMode, commands, setInputValue, setInputMode, setPastedContents, setSubmitCount, setIDESelection, setToolJSX, getToolUseContext,
   // messages is read via messagesRef.current inside the callback to
-  // keep onSubmit stable across message updates (see L2384/L2400/L2662).
-  // Without this, each setMessages call (~30× per turn) recreates
-  // onSubmit, pinning the REPL render scope (1776B) + that render's
-  // messages array in downstream closures (PromptInput, handleAutoRunIssue).
-  // Heap analysis showed ~9 REPL scopes and ~15 messages array versions
-  // accumulating after #20174/#20175, all traced to this dep.
+  // keep onSubmit stable across message updates. Without this, each setMessages
+  // call (~30× per turn) recreates onSubmit, pinning the REPL render scope
+  // (1776B) + that render's messages array in downstream closures (PromptInput,
+  // handleAutoRunIssue). Heap analysis showed ~9 REPL scopes and ~15 messages
+  // array versions accumulating, all traced to this dep.
   mainLoopModel, pastedContents, ideSelection, setUserInputOnProcessing, setAbortController, addNotification, onQuery, stashedPrompt, setStashedPrompt, setAppState, onBeforeQuery, canUseTool, setMessages, awaitPendingHooks, repinScroll]);
 
   // Callback for when user submits input while viewing a teammate's transcript
@@ -3561,10 +3406,7 @@ export function REPL({
       // Clear stale prompt suggestion from previous conversation state
       promptSuggestion: {
         text: null,
-        promptId: null,
         shownAt: 0,
-        acceptedAt: 0,
-        generationRequestId: null
       }
     }));
   }, [setMessages, setAppState, store]);
@@ -3696,8 +3538,7 @@ export function REPL({
   // empty to non-empty, not on every length change -- otherwise a render loop
   // (concurrent onQuery thrashing, etc.) spams saveGlobalConfig, which hits
   // ELOCKED under concurrent sessions and falls back to unlocked writes.
-  // That write storm is the primary trigger for ~/.noa/.config.json corruption
-  // (GH #3117).
+  // That write storm is the primary trigger for ~/.noa/.config.json corruption.
   const hasCountedQueueUseRef = useRef(false);
   useEffect(() => {
     if (queuedCommands.length < 1) {
@@ -3811,50 +3652,6 @@ export function REPL({
     return () => clearTimeout(timer);
   }, [isLoading, toolJSX, submitCount, lastQueryCompletionTime, terminal]);
 
-  // Idle-return hint: show notification when idle threshold is exceeded.
-  // Timer fires after the configured idle period; notification persists until
-  // dismissed or the user submits.
-  useEffect(() => {
-    if (lastQueryCompletionTime === 0) return;
-    if (isLoading) return;
-    const willowMode: string = ('off');
-    if (willowMode !== 'hint' && willowMode !== 'hint_v2') return;
-    if (getGlobalConfig().idleReturnDismissed) return;
-    const tokenThreshold = Number(process.env.CLAUDE_CODE_IDLE_TOKEN_THRESHOLD ?? 100_000);
-    if (getTotalInputTokens() < tokenThreshold) return;
-    const idleThresholdMs = Number(process.env.CLAUDE_CODE_IDLE_THRESHOLD_MINUTES ?? 75) * 60_000;
-    const elapsed = Date.now() - lastQueryCompletionTime;
-    const remaining = idleThresholdMs - elapsed;
-    const timer = setTimeout((lqct, addNotif, msgsRef, mode, hintRef) => {
-      if (msgsRef.current.length === 0) return;
-      const totalTokens = getTotalInputTokens();
-      const formattedTokens = formatTokens(totalTokens);
-      const idleMinutes = (Date.now() - lqct) / 60_000;
-      addNotif({
-        key: 'idle-return-hint',
-        jsx: mode === 'hint_v2' ? <>
-                <Text dimColor>new task? </Text>
-                <Text color="suggestion">/clear</Text>
-                <Text dimColor> to save </Text>
-                <Text color="suggestion">{formattedTokens} tokens</Text>
-              </> : <Text color="warning">
-                new task? /clear to save {formattedTokens} tokens
-              </Text>,
-        priority: 'medium',
-        // Persist until submit — the hint fires at T+75min idle, user may
-        // not return for hours. removeNotification in useEffect cleanup
-        // handles dismissal. 0x7FFFFFFF = setTimeout max (~24.8 days).
-        timeoutMs: 0x7fffffff
-      });
-      hintRef.current = mode;
-    }, Math.max(0, remaining), lastQueryCompletionTime, addNotification, messagesRef, willowMode, idleHintShownRef);
-    return () => {
-      clearTimeout(timer);
-      removeNotification('idle-return-hint');
-      idleHintShownRef.current = false;
-    };
-  }, [lastQueryCompletionTime, isLoading, addNotification, removeNotification]);
-
   // Submits incoming prompts from teammate messages or tasks mode as new turns
   // Returns true if submission succeeded, false if a query is already running
   const handleIncomingPrompt = useCallback((content: string, options?: {
@@ -3898,10 +3695,8 @@ export function REPL({
     onSubmitMessage: handleIncomingPrompt
   });
 
-  const assistantMode = store.getState().kairosEnabled;
   useScheduledTasks!({
     isLoading,
-    assistantMode,
     setMessages
   });
 
@@ -4529,47 +4324,6 @@ export function REPL({
               hasAcknowledgedCostThreshold: true
             }));
           }} />}
-                {focusedInputDialog === 'idle-return' && idleReturnPending && <IdleReturnDialog idleMinutes={idleReturnPending.idleMinutes} totalInputTokens={getTotalInputTokens()} onDone={async action => {
-            const pending = idleReturnPending;
-            setIdleReturnPending(null);
-            if (action === 'dismiss') {
-              setInputValue(pending.input);
-              return;
-            }
-            if (action === 'never') {
-              saveGlobalConfig(current => {
-                if (current.idleReturnDismissed) return current;
-                return {
-                  ...current,
-                  idleReturnDismissed: true
-                };
-              });
-            }
-            if (action === 'clear') {
-              const {
-                clearConversation
-              } = await import('../commands/clear/conversation.js');
-              await clearConversation({
-                setMessages,
-                readFileState: readFileState.current,
-                discoveredSkillNames: discoveredSkillNamesRef.current,
-                loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
-                getAppState: () => store.getState(),
-                setAppState,
-                setConversationId
-              });
-              haikuTitleAttemptedRef.current = false;
-              setHaikuTitle(undefined);
-              bashTools.current.clear();
-              bashToolsProcessedIdx.current = 0;
-            }
-            skipIdleCheckRef.current = true;
-            void onSubmitRef.current(pending.input, {
-              setCursorOffset: () => {},
-              clearBuffer: () => {},
-              resetHistory: () => {}
-            });
-          }} />}
                 {focusedInputDialog === 'ide-onboarding' && <IdeOnboardingDialog onDone={() => setShowIdeOnboarding(false)} installationStatus={ideInstallationStatus} />}
                 
                 
@@ -4584,8 +4338,6 @@ export function REPL({
           }} />}
 
                 {exitFlow}
-
-                {focusedInputDialog === 'plugin-hint' && hintRecommendation && <PluginHintMenu pluginName={hintRecommendation.pluginName} pluginDescription={hintRecommendation.pluginDescription} marketplaceName={hintRecommendation.marketplaceName} sourceCommand={hintRecommendation.sourceCommand} onResponse={handleHintResponse} />}
 
                 {focusedInputDialog === 'lsp-recommendation' && lspRecommendation && <LspRecommendationMenu pluginName={lspRecommendation.pluginName} pluginDescription={lspRecommendation.pluginDescription} fileExtension={lspRecommendation.fileExtension} onResponse={handleLspResponse} />}
 

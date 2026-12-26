@@ -31,17 +31,14 @@ export type ClientSideInstruction = {
  * False → prompts.ts keeps its DANGEROUS_uncachedSystemPromptSection
  * (rebuilt every turn; cache-busts on late connect).
  *
- * Default on in noa (GrowthBook is disabled here, so the upstream
- * `tengu_basalt_3kr` gate can never fire and would otherwise leave MCP
- * instructions in the uncached system-prompt section). Env override
- * `CLAUDE_CODE_MCP_INSTR_DELTA=true/false` still wins.
+ * Default on: otherwise MCP instructions would sit in the uncached
+ * system-prompt section. Env override `CLAUDE_CODE_MCP_INSTR_DELTA=true/false`
+ * still wins.
  */
 export function isMcpInstructionsDeltaEnabled(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_MCP_INSTR_DELTA)) return true
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_MCP_INSTR_DELTA)) return false
-  return (
-    (true)
-  )
+  return true
 }
 
 /**
@@ -109,9 +106,6 @@ export function getMcpInstructionsDelta(
   }
 
   if (added.length === 0 && removed.length === 0) return null
-
-  // Same diagnostic fields as tengu_deferred_tools_pool_change — same
-  // scan-fails-in-prod bug, same attachment persistence path.
 
   added.sort((a, b) => compareAsciiFirst(a.name, b.name))
   return {

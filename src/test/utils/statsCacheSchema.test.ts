@@ -23,7 +23,6 @@ function getEmptyCacheLike(): PersistedStatsCache {
     longestSession: null,
     firstSessionDate: null,
     hourCounts: {},
-    totalSpeculationTimeSavedMs: 0,
   }
 }
 
@@ -73,7 +72,6 @@ const V4_CACHE = {
   longestSession: null,
   firstSessionDate: '2026-08-01',
   hourCounts: { 9: 3 },
-  totalSpeculationTimeSavedMs: 0,
 }
 
 describe('stats cache dailyModelTokens versioning', () => {
@@ -130,7 +128,6 @@ const EMPTY_NEW_STATS = {
   modelUsage: {},
   sessionStats: [],
   hourCounts: {},
-  totalSpeculationTimeSavedMs: 0,
 }
 
 describe('mergeCacheWithNewStats and the rebuild marker', () => {

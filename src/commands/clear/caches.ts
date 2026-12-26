@@ -1,9 +1,4 @@
 // @ts-nocheck
-/**
- * Session cache clearing utilities.
- * This module is imported at startup by main.tsx, so keep imports minimal.
- */
-import { feature } from 'bun:bundle'
 import {
   clearInvokedSkills,
   setLastEmittedDate,
@@ -75,12 +70,6 @@ export function clearSessionCaches(
 
   if (!hasPreserved) clearAllPendingCallbacks()
 
-  // Dynamic import preserves dead code elimination for COMMIT_ATTRIBUTION.
-  if (feature('COMMIT_ATTRIBUTION')) {
-    void import('../../utils/attributionHooks.js').then(
-      ({ clearAttributionCaches }) => clearAttributionCaches(),
-    ).catch(err => logError(err as Error))
-  }
   clearRepositoryCaches()
   clearCommandPrefixCaches()
   // Entries retain full skill file contents.

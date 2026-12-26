@@ -9,15 +9,6 @@ import { isFullscreenEnvEnabled } from '../utils/fullscreen.js';
 import sliceAnsi from '../utils/sliceAnsi.js';
 import { expectColorDiff } from './StructuredDiff/colorDiff.js';
 import { StructuredDiffFallback } from './StructuredDiff/Fallback.js';
-type Props = {
-  patch: StructuredPatchHunk;
-  dim: boolean;
-  filePath: string; // File path for language detection
-  firstLine: string | null; // First line of file for shebang detection
-  fileContent?: string; // Full file content for syntax context (multiline strings, etc.)
-  width: number;
-  skipHighlighting?: boolean; // Skip syntax highlighting
-};
 
 // REPL.tsx renders <Messages> at two disjoint tree positions (transcript
 // early-return vs prompt-mode nested in FullscreenLayout), so ctrl+o
@@ -27,9 +18,8 @@ type Props = {
 // <ink-raw-ansi> leaves — not a fresh syntax highlight, nor N sliceAnsi
 // calls + 6N Yoga nodes.
 //
-// PR #21439 (fullscreen default-on) made gutterWidth>0 the default path,
-// reactivating the per-line <DiffLine> branch that PR #20378 had bypassed.
-// Caching the split here restores the O(1)-leaves-per-diff invariant.
+// Fullscreen has gutterWidth>0, which takes the per-line <DiffLine> branch.
+// Caching the split here keeps the O(1)-leaves-per-diff invariant.
 type CachedRender = {
   lines: string[];
   // Two RawAnsi columns replace what was N DiffLine rows. sliceAnsi work

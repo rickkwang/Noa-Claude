@@ -197,9 +197,6 @@ export const ERASE_LINE = csi(2, 'K')
 /** Erase entire screen - constant form */
 export const ERASE_SCREEN = csi(2, 'J')
 
-/** Erase scrollback buffer (CSI 3 J) */
-export const ERASE_SCROLLBACK = csi(3, 'J')
-
 /**
  * Erase n lines starting from cursor line, moving cursor up
  * This erases each line and moves up, ending at column 1

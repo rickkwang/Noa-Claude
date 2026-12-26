@@ -4,7 +4,6 @@ import { CONTEXT_1M_BETA_HEADER } from '../constants/betas.js'
 import { getGlobalConfig } from './config.js'
 import { isEnvTruthy } from './envUtils.js'
 import { getCanonicalName } from './model/model.js'
-import { getModelCapability } from './model/modelCapabilities.js'
 import { hasNative1mContext } from './model/native1m.js'
 import modelContextWindows from './model/modelContextWindows.json'
 import { getAPIProvider } from './model/providers.js'
@@ -27,13 +26,6 @@ export const COMPACT_MAX_OUTPUT_TOKENS = 20_000
 
 const MAX_OUTPUT_TOKENS_DEFAULT = 32_000
 
-// Capped default for slot-reservation optimization. BQ p99 output = 4,911
-// tokens, so 32k/64k defaults over-reserve 8-16× slot capacity. With the cap
-// enabled, <1% of requests hit the limit; those get one clean retry at 64k
-// (see query.ts max_output_tokens_escalate). Cap is applied in
-// claude.ts:getMaxOutputTokensForModel to avoid the growthbook→betas→context
-// import cycle.
-export const CAPPED_DEFAULT_MAX_TOKENS = 8_000
 export const ESCALATED_MAX_TOKENS = 64_000
 
 /**
@@ -64,11 +56,6 @@ export function getContextWindowForModel(
   model: string,
   betas?: string[],
 ): number {
-  // Allow override via environment variable (ant-only)
-  // This takes precedence over all other context window resolution, including 1M detection,
-  // so users can cap the effective context window for local decisions (auto-compact, etc.)
-  // while still using a 1M-capable endpoint.
-
   const resolved = resolveContextWindowForModel(model, betas)
 
   // A 1M window is resolved optimistically: entitlement is only knowable from
@@ -139,17 +126,6 @@ function resolveContextWindowForModel(
       return MODEL_CONTEXT_WINDOW_DEFAULT
     }
     return providerWindow
-  }
-
-  const cap = getModelCapability(model)
-  if (cap?.max_input_tokens && cap.max_input_tokens >= 100_000) {
-    if (
-      cap.max_input_tokens > MODEL_CONTEXT_WINDOW_DEFAULT &&
-      is1mContextDisabled()
-    ) {
-      return MODEL_CONTEXT_WINDOW_DEFAULT
-    }
-    return cap.max_input_tokens
   }
 
   if (betas?.includes(CONTEXT_1M_BETA_HEADER) && modelSupports1M(model)) {
@@ -294,12 +270,6 @@ export function getModelMaxOutputTokens(model: string): {
   } else {
     defaultTokens = MAX_OUTPUT_TOKENS_DEFAULT
     upperLimit = 128_000
-  }
-
-  const cap = getModelCapability(model)
-  if (cap?.max_tokens && cap.max_tokens >= 4_096) {
-    upperLimit = cap.max_tokens
-    defaultTokens = Math.min(defaultTokens, upperLimit)
   }
 
   return { default: defaultTokens, upperLimit }

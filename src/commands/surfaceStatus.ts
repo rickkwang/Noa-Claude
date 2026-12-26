@@ -157,7 +157,6 @@ const buildExcluded: CommandSurfaceEntry[] = [
 const stubs: CommandSurfaceEntry[] = [
   '/autofix-pr',
   '/bughunter',
-  '/teleport',
   '/good-claude',
   '/mock-limits',
   '/reset-limits',

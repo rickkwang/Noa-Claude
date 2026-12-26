@@ -13,12 +13,6 @@ import { Dialog } from './design-system/Dialog.js';
 interface InvalidConfigHandlerProps {
   error: ConfigParseError;
 }
-interface InvalidConfigDialogProps {
-  filePath: string;
-  errorDescription: string;
-  onExit: () => void;
-  onReset: () => void;
-}
 
 /**
  * Dialog shown when the Claude config file contains invalid JSON

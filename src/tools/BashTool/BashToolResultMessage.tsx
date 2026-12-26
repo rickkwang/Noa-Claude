@@ -7,13 +7,7 @@ import { MessageResponse } from '../../components/MessageResponse.js';
 import { OutputLine } from '../../components/shell/OutputLine.js';
 import { ShellTimeDisplay } from '../../components/shell/ShellTimeDisplay.js';
 import { Box, Text } from '../../ink.js';
-import type { Out as BashOut } from './BashTool.js';
 import { SHELL_CWD_RESET_PATTERN } from './utils.js';
-type Props = {
-  content: Omit<BashOut, 'interrupted'>;
-  verbose: boolean;
-  timeoutMs?: number;
-};
 
 /**
  * Extracts sandbox violations from stderr if present

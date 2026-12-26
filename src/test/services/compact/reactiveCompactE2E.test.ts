@@ -314,7 +314,6 @@ describe('tryReactiveCompact end-to-end', () => {
       'agent_summary',
       'away_summary',
       'prompt_suggestion',
-      'speculation',
     ] as const) {
       const result = await tryReactiveCompact({
         hasAttempted: false,

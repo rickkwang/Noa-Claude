@@ -37,7 +37,8 @@ const dev = args.includes('--dev')
 // The remaining never-buildable flags (BG_SESSIONS, BRIDGE_MODE,
 // COORDINATOR_MODE, DIRECT_CONNECT, FORK_SUBAGENT, KAIROS_GITHUB_WEBHOOKS,
 // MCP_SKILLS, REVIEW_ARTIFACT, SSH_REMOTE, TEMPLATES, UDS_INBOX,
-// WORKFLOW_SCRIPTS) have had their feature() branches deleted from source
+// WORKFLOW_SCRIPTS, BASH_CLASSIFIER, FILE_PERSISTENCE, KAIROS, KAIROS_CHANNELS,
+// TEAMMEM) have had their feature() branches deleted from source
 // entirely — they no longer gate anything and are simply absent below.
 // See FEATURES.md.
 const fullExperimentalFeatures = [
@@ -45,23 +46,17 @@ const fullExperimentalFeatures = [
   'AUTO_MODE',
   'AGENT_TRIGGERS',
   'AUTO_THEME',
-  'BASH_CLASSIFIER',
   'BUILTIN_EXPLORE_PLAN_AGENTS',
-  'COMMIT_ATTRIBUTION',
   'CONNECTOR_TEXT',
   'EXTRACT_MEMORIES',
-  'FILE_PERSISTENCE',
   'HISTORY_PICKER',
-  'KAIROS',
   'KAIROS_BRIEF',
-  'KAIROS_CHANNELS',
   'MCP_RICH_OUTPUT',
   'MESSAGE_ACTIONS',
   'MONITOR_TOOL',
   'PROMPT_CACHE_BREAK_DETECTION',
   'QUICK_SEARCH',
   'SHOT_STATS',
-  'TEAMMEM',
   'TOKEN_BUDGET',
   'TREE_SITTER_BASH',
   'ULTRATHINK',

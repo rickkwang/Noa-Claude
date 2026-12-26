@@ -1,16 +1,13 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useCallback, useMemo } from 'react';
+import React from 'react';
 import { getOriginalCwd } from '../../bootstrap/state.js';
 import { Box, Text, useTheme } from '../../ink.js';
 import { shouldShowAlwaysAllowOptions } from '../../utils/permissions/permissionsLoader.js';
 import { truncateToLines } from '../../utils/stringUtils.js';
-import { type UnaryEvent, usePermissionRequestLogging } from './hooks.js';
 import { PermissionDialog } from './PermissionDialog.js';
-import { PermissionPrompt, type PermissionPromptOption, type ToolAnalyticsContext } from './PermissionPrompt.js';
-import type { PermissionRequestProps } from './PermissionRequest.js';
+import { PermissionPrompt } from './PermissionPrompt.js';
 import { PermissionRuleExplanation } from './PermissionRuleExplanation.js';
-type FallbackOptionValue = 'yes' | 'yes-dont-ask-again' | 'no';
 export function FallbackPermissionRequest(t0) {
   const $ = _c(58);
   const {
@@ -34,18 +31,6 @@ export function FallbackPermissionRequest(t0) {
     t1 = $[3];
   }
   const userFacingName = t1;
-  let t2;
-  if ($[4] === Symbol.for("react.memo_cache_sentinel")) {
-    t2 = {
-      completion_type: "tool_use_single",
-      language_name: "none"
-    };
-    $[4] = t2;
-  } else {
-    t2 = $[4];
-  }
-  const unaryEvent = t2;
-  usePermissionRequestLogging(toolUseConfirm, unaryEvent);
   let t3;
   if ($[5] !== onDone || $[6] !== onReject || $[7] !== toolUseConfirm) {
     t3 = (value, feedback) => {

@@ -207,8 +207,6 @@ export async function spawnInProcessTeammate(
 /**
  * Kills an in-process teammate by aborting its controller.
  *
- * Note: This is the implementation called by InProcessBackend.kill().
- *
  * @param taskId - Task ID of the teammate to kill
  * @param setAppState - AppState setter
  * @returns true if killed successfully

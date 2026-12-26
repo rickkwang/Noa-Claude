@@ -27,7 +27,7 @@ function isXtermJsHost(): boolean {
 
 // Per-frame scratch: set when any node's yoga position/size differs from
 // its cached value, or a child was removed. Read by ink.tsx to decide
-// whether the full-damage sledgehammer (PR #20120) is needed this frame.
+// whether the full-damage sledgehammer is needed this frame.
 // Applies on both alt-screen and main-screen. Steady-state frames
 // (spinner tick, clock tick, text append into a fixed-height box) don't
 // shift layout → narrow damage bounds → O(changed cells) diff instead of
@@ -1103,14 +1103,13 @@ function renderNodeToOutput(
               // A clean child's yogaTop is unchanged iff this is zero (no
               // sibling above it grew/shrank/mounted). When zero, the skip
               // check cached.y−delta === screenY reduces to delta === delta
-              // (tautology) → skip without yoga reads. Restores O(dirty)
-              // that #24536 traded away: for bottom-append the dirty child
-              // is last (all clean children skip); for virtual-scroll range
-              // shift the topSpacer shrink + new-item heights self-balance
-              // to zero before reaching the clean block. Middle-growth
-              // leaves shift non-zero → clean children after the growth
-              // point fall through to yoga + the fine-grained check below,
-              // preserving the ghost-box fix.
+              // (tautology) → skip without yoga reads. Keeps this O(dirty): for
+              // bottom-append the dirty child is last (all clean children
+              // skip); for virtual-scroll range shift the topSpacer shrink +
+              // new-item heights self-balance to zero before reaching the clean
+              // block. Middle-growth leaves shift non-zero → clean children
+              // after the growth point fall through to yoga + the fine-grained
+              // check below, preserving the ghost-box fix.
               let cumHeightShift = 0
               for (const childNode of content.childNodes) {
                 const childElem = childNode as DOMElement
@@ -1314,7 +1313,7 @@ function renderNodeToOutput(
           // on top of the fresh fill. Previously opaque kept blit enabled
           // on the assumption that plain-space fill + unchanged children =
           // valid composite, but children CAN reposition (ScrollBox remeasure
-          // on re-render → /permissions body blanked on Down arrow, #25436).
+          // on re-render → /permissions body blanked on Down arrow).
           ownBackgroundColor || node.style.opaque ? undefined : prevScreen,
           boxBackgroundColor,
         )

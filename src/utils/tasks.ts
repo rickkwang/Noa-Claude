@@ -67,8 +67,6 @@ export function notifyTasksUpdated(): void {
   }
 }
 
-export const TASK_STATUSES = ['pending', 'in_progress', 'completed'] as const
-
 export const TaskStatusSchema = lazySchema(() =>
   z.enum(['pending', 'in_progress', 'completed']),
 )
@@ -318,7 +316,6 @@ export async function getTask(
     const content = await readFile(path, 'utf-8')
     const data = jsonParse(content) as { status?: string }
 
-    // TEMPORARY: Migrate old status names for existing sessions (ant-only)
     const parsed = TaskSchema().safeParse(data)
     if (!parsed.success) {
       logForDebugging(
@@ -692,17 +689,6 @@ async function claimTaskWithBusyCheck(
 }
 
 /**
- * Agent status based on task ownership
- */
-export type AgentStatus = {
-  agentId: string
-  name: string
-  agentType?: string
-  status: 'idle' | 'busy'
-  currentTasks: string[] // task IDs the agent owns
-}
-
-/**
  * Result of unassigning tasks from a teammate
  */
 export type UnassignTasksResult = {
@@ -762,5 +748,3 @@ export async function unassignTeammateTasks(
     notificationMessage,
   }
 }
-
-export const DEFAULT_TASKS_MODE_TASK_LIST_ID = 'tasklist'

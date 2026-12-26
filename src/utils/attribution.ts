@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { getClientType } from '../bootstrap/state.js'
 import {
   getRemoteSessionUrl,
@@ -8,13 +7,6 @@ import {
 } from '../constants/product.js'
 import type { AppState } from '../state/AppState.js'
 import {
-  isInternalModelRepo,
-  isInternalModelRepoCached,
-  sanitizeModelName,
-} from './commitAttribution.js'
-import { logForDebugging } from './debug.js'
-import {
-  getCanonicalName,
   getMainLoopModel,
   getPublicModelDisplayName,
   getPublicModelName,
@@ -59,7 +51,7 @@ export function getAttributionTexts(): AttributionTexts {
   const model = getMainLoopModel()
   const isKnownPublicModel = getPublicModelDisplayName(model) !== null
   const modelName =
-    isInternalModelRepoCached() || isKnownPublicModel
+    isKnownPublicModel
       ? getPublicModelName(model)
       : 'Claude Opus 5'
   const defaultAttribution = `🤖 Generated with [Noa Claude](${PRODUCT_URL})`

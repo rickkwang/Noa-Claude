@@ -7,7 +7,6 @@ const ENV_KEYS = [
   'CLAUDE_CODE_USE_FOUNDRY',
   'CLAUDE_CODE_USE_OPENAI',
   'ANTHROPIC_BASE_URL',
-  'USER_TYPE',
 ] as const
 
 const original = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]))

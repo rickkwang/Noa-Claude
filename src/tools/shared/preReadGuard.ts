@@ -4,7 +4,6 @@ import type { ToolUseContext } from '../../Tool.js'
 import { checkReadPermissionForTool } from '../../utils/permissions/filesystem.js'
 import { FileReadTool } from '../FileReadTool/FileReadTool.js'
 import { FILE_READ_TOOL_NAME } from '../FileReadTool/prompt.js'
-import { REPL_TOOL_NAME } from '../REPLTool/constants.js'
 
 /** Trailing dots and spaces are stripped the way Windows resolves them. */
 export function isNotebookPath(filePath: string): boolean {
@@ -19,11 +18,7 @@ export function isNotebookPath(filePath: string): boolean {
 function hasAReadingTool(toolName: string, context: ToolUseContext): boolean {
   const tools = context.options?.tools ?? []
   const has = (name: string) => tools.some(tool => tool.name === name)
-  return !(
-    has(toolName) &&
-    !has(FILE_READ_TOOL_NAME) &&
-    !has(REPL_TOOL_NAME)
-  )
+  return !has(toolName) || has(FILE_READ_TOOL_NAME)
 }
 
 function readIsAutoAllowed(

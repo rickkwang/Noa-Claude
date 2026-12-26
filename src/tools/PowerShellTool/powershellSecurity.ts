@@ -595,11 +595,11 @@ function checkStartProcess(
       }
     }
     // Colon syntax — two layers:
-    // (a) Structural: PR #23554 added children[] for colon-bound param args.
-    //     children[i] = [{type, text}] for the bound value. Check if any
-    //     -v*-prefixed param has a child whose text normalizes (strip
-    //     quotes/backtick/whitespace) to 'runas'. Robust against arbitrary
-    //     quoting the regex can't anticipate.
+    // (a) Structural: children[] holds colon-bound param args. children[i] =
+    //     [{type, text}] for the bound value. Check if any -v*-prefixed param
+    //     has a child whose text normalizes (strip quotes/backtick/whitespace)
+    //     to 'runas'. Robust against arbitrary quoting the regex can't
+    //     anticipate.
     // (b) Regex fallback: for parsed output without children[] or as
     //     defense-in-depth. -Verb:'RunAs', -Verb:"RunAs", -Verb:`runas all
     //     bypassed the old /...:runas$/ pattern because the quote/tick broke

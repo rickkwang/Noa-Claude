@@ -12,10 +12,6 @@ import { logError } from '../utils/log.js';
 import { CHUNK_SIZE, openForScan, readCapped, scanForContext } from '../utils/readEditContext.js';
 import { firstLineOf } from '../utils/stringUtils.js';
 import { StructuredDiffList } from './StructuredDiffList.js';
-type Props = {
-  file_path: string;
-  edits: FileEdit[];
-};
 type DiffData = {
   patch: StructuredPatchHunk[];
   firstLine: string | null;

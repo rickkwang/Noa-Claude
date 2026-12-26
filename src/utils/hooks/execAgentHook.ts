@@ -43,7 +43,7 @@ export async function execAgentHook(
   toolUseID: string | undefined,
   // Kept for signature stability with the other exec*Hook functions.
   // Was used by hook.prompt(messages) before the .transform() was removed
-  // (CC-79) — the only consumer of that was ExitPlanModeV2Tool's
+  // — the only consumer of that was ExitPlanModeV2Tool's
   // programmatic construction, which has since been removed.
   _messages: Message[],
   agentName?: string,
@@ -54,7 +54,6 @@ export async function execAgentHook(
   const transcriptPath = toolUseContext.agentId
     ? getAgentTranscriptPath(toolUseContext.agentId)
     : getTranscriptPath()
-  const hookStartTime = Date.now()
   try {
     // Replace $ARGUMENTS with the JSON input
     const processedPrompt = addArgumentsToPrompt(hook.prompt, jsonInput)

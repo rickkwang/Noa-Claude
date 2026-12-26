@@ -6,7 +6,6 @@
  * repo, and the main (non-teammate) view. Everywhere else `/diff` falls back to
  * the modal dialog — see `src/commands/diff/`.
  */
-import { getIsRemoteMode } from '../bootstrap/state.js'
 import { getCwd } from './cwd.js'
 import { isFullscreenEnvEnabled } from './fullscreen.js'
 import { findGitRoot } from './git.js'
@@ -71,7 +70,7 @@ export function isGitRepo(): boolean {
  * read it without pulling React and ink into startup.
  */
 export function diffPanelIsPreferred(): boolean {
-  return isFullscreenEnvEnabled() && !getIsRemoteMode()
+  return isFullscreenEnvEnabled()
 }
 
 type MountConditions = {

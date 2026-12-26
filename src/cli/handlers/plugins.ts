@@ -754,12 +754,6 @@ export async function pluginInstallHandler(
       `Invalid scope: ${scope}. Must be one of: ${VALID_INSTALLABLE_SCOPES.join(', ')}.`,
     )
   }
-  // _PROTO_* routes to PII-tagged plugin_name/marketplace_name BQ columns.
-  // Unredacted plugin arg was previously logged to general-access
-  // additional_metadata for all users — dropped in favor of the privileged
-  // column route. marketplace may be undefined (fires before resolution).
-  const { name, marketplace } = parsePluginIdentifier(plugin)
-
   await installPlugin(plugin, scope as 'user' | 'project' | 'local')
 }
 
@@ -782,8 +776,6 @@ export async function pluginUninstallHandler(
       `Invalid scope: ${scope}. Must be one of: ${VALID_INSTALLABLE_SCOPES.join(', ')}.`,
     )
   }
-  const { name, marketplace } = parsePluginIdentifier(plugin)
-
   await uninstallPlugin(
     plugin,
     scope as 'user' | 'project' | 'local',
@@ -819,8 +811,6 @@ export async function pluginEnableHandler(
     scope = 'user'
   }
 
-  const { name, marketplace } = parsePluginIdentifier(plugin)
-
   await enablePlugin(plugin, scope)
 }
 
@@ -843,9 +833,6 @@ export async function pluginDisableHandler(
     if (options.scope) {
       cliError('Cannot use --scope with --all')
     }
-
-    // No _PROTO_plugin_name here — --all disables all plugins.
-    // Distinguishable from the specific-plugin branch by plugin_name IS NULL.
 
     await disableAllPlugins()
     return
@@ -873,8 +860,6 @@ export async function pluginDisableHandler(
     scope = 'user'
   }
 
-  const { name, marketplace } = parsePluginIdentifier(plugin!)
-
   await disablePlugin(plugin!, scope)
 }
 
@@ -884,8 +869,6 @@ export async function pluginUpdateHandler(
   options: { scope?: string; cowork?: boolean },
 ): Promise<void> {
   if (options.cowork) setUseCoworkPlugins(true)
-  const { name, marketplace } = parsePluginIdentifier(plugin)
-
   let scope: (typeof VALID_UPDATE_SCOPES)[number] = 'user'
   if (options.scope) {
     if (

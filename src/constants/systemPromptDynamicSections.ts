@@ -17,7 +17,6 @@ import { GLOB_TOOL_NAME } from '../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import { hasEmbeddedSearchTools } from '../utils/embeddedTools.js'
-import { isUndercover } from '../utils/undercover.js'
 import type { Command } from '../types/command.js'
 import type {
   ConnectedMCPServer,
@@ -93,7 +92,7 @@ function getAgentToolSection(steer: SubagentSteer): string {
  * Session-variant guidance that would fragment the cacheScope:'global'
  * prefix if placed before SYSTEM_PROMPT_DYNAMIC_BOUNDARY. Each conditional
  * here is a runtime bit that would otherwise multiply the Blake2b prefix
- * hash variants (2^N). See PR #24490, #24171 for the same bug class.
+ * hash variants (2^N).
  *
  * Output-style identity framing intentionally stays in the static intro;
  * the full instructions travel as conversation attachments.

@@ -61,16 +61,6 @@ export class ShellError extends Error {
   }
 }
 
-export class TeleportOperationError extends Error {
-  constructor(
-    message: string,
-    public readonly formattedMessage: string,
-  ) {
-    super(message)
-    this.name = 'TeleportOperationError'
-  }
-}
-
 /**
  * Error with a message that is safe to log to telemetry.
  * Use the long name to confirm you've verified the message contains no
@@ -177,9 +167,4 @@ export function isFsInaccessible(e: unknown): e is NodeJS.ErrnoException {
   )
 }
 
-export type AxiosErrorKind =
-  | 'auth' // 401/403 — caller typically sets skipRetry
-  | 'timeout' // ECONNABORTED
-  | 'network' // ECONNREFUSED/ENOTFOUND
-  | 'http' // other axios error (may have status)
-  | 'other' // not an axios error
+ // not an axios error

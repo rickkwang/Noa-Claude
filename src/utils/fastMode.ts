@@ -3,7 +3,6 @@ import axios from 'axios'
 import { getOauthConfig, OAUTH_BETA_HEADER } from 'src/constants/oauth.js'
 import {
   getIsNonInteractiveSession,
-  getKairosActive,
   preferThirdPartyAuthentication,
 } from '../bootstrap/state.js'
 import {
@@ -74,12 +73,9 @@ export function getFastModeUnavailableReason(): string | null {
   }
 
   // Not available in the SDK unless explicitly opted in via --settings.
-  // Assistant daemon mode is exempt — it's first-party orchestration, and
-  // kairosActive is set before this check runs.
   if (
     getIsNonInteractiveSession() &&
-    preferThirdPartyAuthentication() &&
-    !getKairosActive()
+    preferThirdPartyAuthentication()
   ) {
     const flagFastMode = getSettingsForSource('flagSettings')?.fastMode
     if (!flagFastMode) {
@@ -536,9 +532,8 @@ export async function prefetchFastModeStatus(): Promise<void> {
         `Org fast mode: ${status.enabled ? 'enabled' : `disabled (${status.disabled_reason ?? 'preference'})`}`,
       )
     } catch (err) {
-      // On failure: ants default to enabled (don't block internal users).
-      // External users: fall back to the cached penguinModeOrgEnabled value;
-      // if no positive cache, disable with network_error reason.
+      // On failure: fall back to the cached penguinModeOrgEnabled value; if no
+      // positive cache, disable with network_error reason.
       const cachedEnabled = getGlobalConfig().penguinModeOrgEnabled === true
       orgStatus = cachedEnabled
         ? { status: 'enabled' }

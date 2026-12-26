@@ -80,8 +80,7 @@ export function getEditionSection(edition: PowerShellEdition | null): string {
  *
  * One upstream interpolation is deliberately absent: the "Developer tools
  * verified on this machine's PATH" block and its MSVC/vcvarsall exception sit
- * behind upstream's `tengu_brass_sled` GrowthBook gate, which defaults off.
- * Noa resolves GB gates to their in-code defaults, so it renders empty.
+ * behind a remote rollout flag that defaults off, so they would render empty.
  *
  * Split from getPrompt() so verification can render a chosen edition
  * without the async system probe.

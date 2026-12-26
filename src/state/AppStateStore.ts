@@ -3,7 +3,6 @@ import type { Notification } from 'src/context/notifications.js'
 import type { ReplTab } from 'src/utils/diffPanelState.js'
 import type { TodoList } from 'src/utils/todo/types.js'
 import type { Command } from '../commands.js'
-import type { ChannelPermissionCallbacks } from '../services/mcp/channelPermissions.js'
 import type { ElicitationRequestEvent } from '../services/mcp/elicitationHandler.js'
 import type {
   MCPServerConnection,
@@ -24,13 +23,8 @@ import type { ThreadGoal } from '../types/goal.js'
 import type { Message, UserMessage } from '../types/message.js'
 import type { LoadedPlugin, PluginError } from '../types/plugin.js'
 import type { DeepImmutable } from '../types/utils.js'
-import {
-  type AttributionState,
-  createEmptyAttributionState,
-} from '../utils/commitAttribution.js'
 import type { EffortValue } from '../utils/effort.js'
 import type { FileHistoryState } from '../utils/fileHistory.js'
-import type { REPLHookContext } from '../utils/hooks/postSamplingHooks.js'
 import type { SessionHooksState } from '../utils/hooks/sessionHooks.js'
 import type { ModelSetting } from '../utils/model/model.js'
 import type { DenialTrackingState } from '../utils/permissions/denialTracking.js'
@@ -40,46 +34,6 @@ import type { PrStatus } from '../utils/ghPrStatus.js'
 import type { SettingsJson } from '../utils/settings/types.js'
 import { shouldEnableThinkingByDefault } from '../utils/thinking.js'
 import type { Store } from './store.js'
-
-export type CompletionBoundary =
-  | { type: 'complete'; completedAt: number; outputTokens: number }
-  | { type: 'bash'; command: string; completedAt: number }
-  | { type: 'edit'; toolName: string; filePath: string; completedAt: number }
-  | {
-      type: 'denied_tool'
-      toolName: string
-      detail: string
-      completedAt: number
-    }
-
-export type SpeculationResult = {
-  messages: Message[]
-  boundary: CompletionBoundary | null
-  timeSavedMs: number
-}
-
-export type SpeculationState =
-  | { status: 'idle' }
-  | {
-      status: 'active'
-      id: string
-      abort: () => void
-      startTime: number
-      messagesRef: { current: Message[] } // Mutable ref - avoids array spreading per message
-      writtenPathsRef: { current: Set<string> } // Mutable ref - relative paths written to overlay
-      boundary: CompletionBoundary | null
-      suggestionLength: number
-      toolUseCount: number
-      isPipelined: boolean
-      contextRef: { current: REPLHookContext }
-      pipelinedSuggestion?: {
-        text: string
-        promptId: 'user_intent' | 'stated_intent'
-        generationRequestId: string | null
-      } | null
-    }
-
-export const IDLE_SPECULATION_STATE: SpeculationState = { status: 'idle' }
 
 export type FooterItem =
   | 'tasks'
@@ -111,7 +65,7 @@ export type AppState = DeepImmutable<{
   isBriefOnly: boolean
   // Focus view (/focus): fold each turn to prompt, summary row and final response
   briefTranscript: boolean
-  // Optional - only present when ENABLE_AGENT_SWARMS is true (for dead code elimination)
+  // Optional - only present when ENABLE_AGENT_SWARMS is true
   showTeammateMessagePreview?: boolean
   selectedIPAgentIndex: number
   // CoordinatorTaskPanel selection: -1 = pill, 0 = main, 1..N = agent rows.
@@ -127,26 +81,6 @@ export type AppState = DeepImmutable<{
   spinnerTip?: string
   // Agent name from --agent CLI flag or settings (for logo display)
   agent: string | undefined
-  // Assistant mode fully enabled. Single source of truth - computed once in
-  // main.tsx before option mutation. This build ships no activation path, so
-  // it is always false.
-  kairosEnabled: boolean
-  // Remote session URL for --remote mode (shown in footer indicator)
-  remoteSessionUrl: string | undefined
-  // Remote session WS state (`claude assistant` viewer). 'connected' means the
-  // live event stream is open; 'reconnecting' = transient WS drop, backoff
-  // in progress; 'disconnected' = permanent close or reconnects exhausted.
-  remoteConnectionStatus:
-    | 'connecting'
-    | 'connected'
-    | 'reconnecting'
-    | 'disconnected'
-  // `claude assistant`: count of background tasks (Agent calls, teammates,
-  // workflows) running inside the REMOTE daemon child. Event-sourced from
-  // system/task_started and system/task_notification on the WS. The local
-  // AppState.tasks is always empty in viewer mode — the tasks live in a
-  // different process.
-  remoteBackgroundTaskCount: number
 }> & {
   // Unified task state - excluded from DeepImmutable because TaskState contains function types
   tasks: { [taskId: string]: TaskState }
@@ -203,9 +137,7 @@ export type AppState = DeepImmutable<{
   }
   agentDefinitions: AgentDefinitionsResult
   fileHistory: FileHistoryState
-  attribution: AttributionState
   todos: { [agentId: string]: TodoList }
-  remoteAgentTaskSuggestions: { summary: string; task: string }[]
   notifications: {
     current: Notification | null
     queue: Notification[]
@@ -303,13 +235,8 @@ export type AppState = DeepImmutable<{
   } | null
   promptSuggestion: {
     text: string | null
-    promptId: 'user_intent' | 'stated_intent' | null
     shownAt: number
-    acceptedAt: number
-    generationRequestId: string | null
   }
-  speculation: SpeculationState
-  speculationSessionTimeSavedMs: number
   // Auth version - incremented on login/logout to trigger re-fetching of auth-dependent data
   authVersion: number
   // Initial message to process (from CLI args or plan mode exit)
@@ -336,13 +263,6 @@ export type AppState = DeepImmutable<{
   advisorModel?: string
   // undefined inherits saved settings; null explicitly uses the model default.
   effortValue?: EffortValue | null
-  // Remote-harness side: set via set_permission_mode control_request,
-  // pushed to CCR external_metadata.is_ultraplan_mode by onChangeAppState.
-  isUltraplanMode?: boolean
-  // Channel permission callbacks — permission prompts over Telegram/iMessage/etc.
-  // Races against local UI + bridge + hooks + classifier via claim() in
-  // interactiveHandler.ts. Constructed once in useManageMCPConnections.
-  channelPermissionCallbacks?: ChannelPermissionCallbacks
   // Active thread goal for long-running task tracking
   goal?: ThreadGoal
 }
@@ -378,10 +298,6 @@ export function getDefaultAppState(): AppState {
     coordinatorTaskIndex: -1,
     viewSelectionMode: 'none',
     footerSelection: null,
-    kairosEnabled: false,
-    remoteSessionUrl: undefined,
-    remoteConnectionStatus: 'connecting',
-    remoteBackgroundTaskCount: 0,
     replTab: 'convo',
     diffPanelVisible: false,
     toolPermissionContext: {
@@ -395,7 +311,6 @@ export function getDefaultAppState(): AppState {
       trackedFiles: new Set(),
       snapshotSequence: 0,
     },
-    attribution: createEmptyAttributionState(),
     mcp: {
       clients: [],
       tools: [],
@@ -415,7 +330,6 @@ export function getDefaultAppState(): AppState {
       needsRefresh: false,
     },
     todos: {},
-    remoteAgentTaskSuggestions: [],
     notifications: {
       current: null,
       queue: [],
@@ -437,13 +351,8 @@ export function getDefaultAppState(): AppState {
     pendingSandboxRequest: null,
     promptSuggestion: {
       text: null,
-      promptId: null,
       shownAt: 0,
-      acceptedAt: 0,
-      generationRequestId: null,
     },
-    speculation: IDLE_SPECULATION_STATE,
-    speculationSessionTimeSavedMs: 0,
     authVersion: 0,
     initialMessage: null,
     effortValue: undefined,

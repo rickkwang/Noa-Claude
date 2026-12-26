@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { statSync } from 'fs'
 import { lstat, readdir, readFile, realpath, stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
@@ -7,7 +6,7 @@ import { homedir } from 'os'
 import { dirname, join, resolve, sep } from 'path'
 import { getProjectRoot } from '../bootstrap/state.js'
 import { logForDebugging } from './debug.js'
-import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
+import { isEnvTruthy } from './envUtils.js'
 import { isFsInaccessible } from './errors.js'
 import { normalizePathForComparison } from './file.js'
 import type { FrontmatterData } from './frontmatterParser.js'
@@ -179,7 +178,7 @@ async function getFileIdentity(filePath: string): Promise<string | null> {
  * Normally the walk stops at the nearest `.git` above `cwd`. But if the Bash
  * tool has cd'd into a nested git repo inside the session's project (submodule,
  * vendored dep with its own `.git`), that nested root isn't the right boundary —
- * stopping there makes the parent project's `.noa/` unreachable (#31905).
+ * stopping there makes the parent project's `.noa/` unreachable.
  *
  * The boundary is widened to the session's git root only when BOTH:
  *   - the nearest `.git` from cwd belongs to a *different* canonical repo
@@ -302,7 +301,6 @@ export const loadMarkdownFilesForSubdir = memoize(
     subdir: ClaudeConfigDirectory,
     cwd: string,
   ): Promise<MarkdownFile[]> {
-    const searchStartTime = Date.now()
     const userDir = getUserScopedSubdir(subdir)
     const managedDir = join(getManagedFilePath(), PRODUCT_PROJECT_DIR, subdir)
     const projectDirs = getProjectDirsUpToHome(subdir, cwd)

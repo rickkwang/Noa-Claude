@@ -66,7 +66,6 @@ import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../SendMessageTool/constants.js'
 import {
   AGENT_TOOL_NAME,
-  LEGACY_AGENT_TOOL_NAME,
   ONE_SHOT_BUILTIN_AGENT_TYPES,
 } from './constants.js'
 import type { AgentDefinition } from './loadAgentsDir.js'
@@ -449,12 +448,8 @@ export function finalizeAgentTool(
   },
 ): AgentToolResult {
   const {
-    prompt,
-    resolvedAgentModel,
-    isBuiltInAgent,
     startTime,
     agentType,
-    isAsync,
     personalityName,
     promptFallback,
     requiresStructuredOutput,
@@ -511,10 +506,6 @@ export function finalizeAgentTool(
   const totalToolUseCount = countToolUses(agentMessages)
 
 
-  // Signal to inference that this subagent's cache chain can be evicted.
-  const lastRequestId = lastAssistantMessage.requestId
-  if (lastRequestId) {
-  }
 
   if (promptFallback) {
     content = [{ type: 'text', text: '[WARN] This agent\'s custom system prompt failed to build; it ran with a generic fallback prompt and may not have followed its specialization.' }, ...content]
@@ -648,11 +639,6 @@ export async function classifyHandoffIfNeeded({
     // Overflow is not a verdict either: the classifier never reviewed the work.
     const notReviewed =
       classifierResult.unavailable || classifierResult.transcriptTooLong
-    const handoffDecision = notReviewed
-      ? 'unavailable'
-      : classifierResult.shouldBlock
-        ? 'blocked'
-        : 'allowed'
 
     if (classifierResult.shouldBlock) {
       // When classifier is unavailable, still propagate the sub-agent's
@@ -855,7 +841,7 @@ export async function runAsyncAgentLifecycle({
     // Mark task completed FIRST so waiters unblock
     // immediately. classifyHandoffIfNeeded (API call) and getWorktreeResult
     // (git exec) are notification embellishments that can hang — they must
-    // not gate the status transition (gh-20236).
+    // not gate the status transition.
     completeAsyncAgent(agentResult, rootSetAppState)
 
     let finalMessage = extractTextContent(agentResult.content, '\n')
@@ -908,7 +894,7 @@ export async function runAsyncAgentLifecycle({
       // killAsyncAgent is a no-op if TaskStop already set status='killed' —
       // but only this catch handler has agentMessages, so the notification
       // must fire unconditionally. Transition status BEFORE worktree cleanup
-      // so waiters unblock even if git hangs (gh-20236).
+      // so waiters unblock even if git hangs.
       killAsyncAgent(taskId, rootSetAppState)
       const worktreeResult = await safeWorktreeResult()
       const lastText = extractPartialResult(agentMessages)

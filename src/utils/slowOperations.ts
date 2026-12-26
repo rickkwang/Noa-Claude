@@ -6,9 +6,6 @@ import {
   fsyncSync,
   openSync,
 } from 'fs'
-// biome-ignore lint: This file IS the cloneDeep wrapper - it must import the original
-import lodashCloneDeep from 'lodash-es/cloneDeep.js'
-import { logForDebugging } from './debug.js'
 
 // Extended WriteFileOptions to include 'flush' which is available in Node.js 20.1.0+
 // but not yet in @types/node
@@ -23,7 +20,7 @@ type WriteFileOptionsWithFlush =
  * Operations taking longer than this will be logged for debugging.
  * - Override: set CLAUDE_CODE_SLOW_OPERATION_THRESHOLD_MS to a number
  * - Dev builds: 20ms (lower threshold for development)
- * - Ants: 300ms (enabled for all internal users)
+ * - Otherwise: off
  */
 const SLOW_OPERATION_THRESHOLD_MS = (() => {
   const envValue = process.env.CLAUDE_CODE_SLOW_OPERATION_THRESHOLD_MS
@@ -117,19 +114,6 @@ export const jsonParse: typeof JSON.parse = (text, reviver) => {
 export function clone<T>(value: T, options?: StructuredSerializeOptions): T {
   using _ = slowLogging`structuredClone(${value})`
   return structuredClone(value, options)
-}
-
-/**
- * Wrapped cloneDeep with slow operation logging.
- * Use this instead of lodash cloneDeep directly to detect performance issues.
- *
- * @example
- * import { cloneDeep } from './slowOperations.js'
- * const copy = cloneDeep(originalObject)
- */
-export function cloneDeep<T>(value: T): T {
-  using _ = slowLogging`cloneDeep(${value})`
-  return lodashCloneDeep(value)
 }
 
 /**

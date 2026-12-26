@@ -11,7 +11,6 @@ beforeEach(() => {
   delete process.env.CLAUDE_CODE_USE_VERTEX
   delete process.env.CLAUDE_CODE_USE_FOUNDRY
   delete process.env.ANTHROPIC_BASE_URL
-  delete process.env.USER_TYPE
 })
 
 afterEach(() => {

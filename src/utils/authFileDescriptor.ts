@@ -12,11 +12,12 @@ import { errorMessage, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
 
 /**
- * Well-known token file locations in CCR. The Go environment-manager creates
- * /home/claude/.claude/remote/ and will (eventually) write these files too.
- * Until then, this module writes them on successful FD read so subprocesses
- * spawned inside the CCR container can find the token without inheriting
- * the FD — which they can't: pipe FDs don't cross tmux/shell boundaries.
+ * Well-known token file locations in remote sessions. The Go
+ * environment-manager creates /home/claude/.claude/remote/ and will
+ * (eventually) write these files too. Until then, this module writes them on
+ * successful FD read so subprocesses spawned inside the remote container can
+ * find the token without inheriting the FD — which they can't: pipe FDs don't
+ * cross tmux/shell boundaries.
  */
 const CCR_TOKEN_DIR = '/home/claude/.claude/remote'
 export const CCR_OAUTH_TOKEN_PATH = `${CCR_TOKEN_DIR}/.oauth_token`
@@ -25,8 +26,8 @@ export const CCR_SESSION_INGRESS_TOKEN_PATH = `${CCR_TOKEN_DIR}/.session_ingress
 
 /**
  * Best-effort write of the token to a well-known location for subprocess
- * access. CCR-gated: outside CCR there's no /home/claude/ and no reason to
- * put a token on disk that the FD was meant to keep off disk.
+ * access. Remote sessions only: elsewhere there's no /home/claude/ and no
+ * reason to put a token on disk that the FD was meant to keep off disk.
  */
 export function maybePersistTokenForSubprocesses(
   path: string,
@@ -37,9 +38,9 @@ export function maybePersistTokenForSubprocesses(
     return
   }
   try {
-    // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot startup write in CCR, caller is sync
+    // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot startup write in remote sessions, caller is sync
     mkdirSync(CCR_TOKEN_DIR, { recursive: true, mode: 0o700 })
-    // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot startup write in CCR, caller is sync
+    // eslint-disable-next-line custom-rules/no-sync-fs -- one-shot startup write in remote sessions, caller is sync
     writeFileSync(path, token, { encoding: 'utf8', mode: 0o600 })
     logForDebugging(`Persisted ${tokenName} to ${path} for subprocess access`)
   } catch (error) {
@@ -51,20 +52,20 @@ export function maybePersistTokenForSubprocesses(
 }
 
 /**
- * Fallback read from a well-known file. The path only exists in CCR (env-manager
- * creates the directory), so file-not-found is the expected outcome everywhere
- * else — treated as "no fallback", not an error.
+ * Fallback read from a well-known file. The path only exists in remote sessions
+ * (env-manager creates the directory), so file-not-found is the expected outcome
+ * everywhere else — treated as "no fallback", not an error.
  */
 export function readTokenFromWellKnownFile(
   path: string,
   tokenName: string,
 ): string | null {
-  // CCR containers run Linux. On macOS /home is an automount point, so even a
-  // failed lookup there blocks startup for ~10ms.
+  // Remote containers run Linux. On macOS /home is an automount point, so even
+  // a failed lookup there blocks startup for ~10ms.
   if (process.platform === 'darwin') return null
   try {
     const fsOps = getFsImplementation()
-    // eslint-disable-next-line custom-rules/no-sync-fs -- fallback read for CCR subprocess path, one-shot at startup, caller is sync
+    // eslint-disable-next-line custom-rules/no-sync-fs -- fallback read for remote subprocess path, one-shot at startup, caller is sync
     const token = fsOps.readFileSync(path, { encoding: 'utf8' }).trim()
     if (!token) {
       return null
@@ -72,9 +73,9 @@ export function readTokenFromWellKnownFile(
     logForDebugging(`Read ${tokenName} from well-known file ${path}`)
     return token
   } catch (error) {
-    // ENOENT is the expected outcome outside CCR — stay silent. Anything
-    // else (EACCES from perm misconfig, etc.) is worth surfacing in the
-    // debug log so subprocess auth failures aren't mysterious.
+    // ENOENT is the expected outcome outside remote sessions — stay silent.
+    // Anything else (EACCES from perm misconfig, etc.) is worth surfacing in
+    // the debug log so subprocess auth failures aren't mysterious.
     if (!isENOENT(error)) {
       logForDebugging(
         `Failed to read ${tokenName} from ${path}: ${errorMessage(error)}`,
@@ -118,8 +119,9 @@ function getCredentialFromFd({
 
   const fdEnv = process.env[envVar]
   if (!fdEnv) {
-    // No FD env var — either we're not in CCR, or we're a subprocess whose
-    // parent stripped the (useless) FD env var. Try the well-known file.
+    // No FD env var — either we're not in a remote session, or we're a
+    // subprocess whose parent stripped the (useless) FD env var. Try the
+    // well-known file.
     const fromFile = readTokenFromWellKnownFile(wellKnownPath, label)
     setCached(fromFile)
     return fromFile
@@ -170,9 +172,9 @@ function getCredentialFromFd({
 }
 
 /**
- * Get the CCR-injected OAuth token. See getCredentialFromFd for FD-vs-disk
- * rationale. Env var: CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR.
- * Well-known file: /home/claude/.claude/remote/.oauth_token.
+ * Get the injected OAuth token. See getCredentialFromFd for FD-vs-disk
+ * rationale. Env var: CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR. Well-known file:
+ * /home/claude/.claude/remote/.oauth_token.
  */
 export function getOAuthTokenFromFileDescriptor(): string | null {
   return getCredentialFromFd({
@@ -185,9 +187,9 @@ export function getOAuthTokenFromFileDescriptor(): string | null {
 }
 
 /**
- * Get the CCR-injected API key. See getCredentialFromFd for FD-vs-disk
- * rationale. Env var: CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR.
- * Well-known file: /home/claude/.claude/remote/.api_key.
+ * Get the injected API key. See getCredentialFromFd for FD-vs-disk rationale.
+ * Env var: CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR. Well-known file:
+ * /home/claude/.claude/remote/.api_key.
  */
 export function getApiKeyFromFileDescriptor(): string | null {
   return getCredentialFromFd({

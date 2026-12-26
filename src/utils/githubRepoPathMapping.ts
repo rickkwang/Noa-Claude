@@ -4,7 +4,6 @@ import { getOriginalCwd } from '../bootstrap/state.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import { logForDebugging } from './debug.js'
 import { detectCurrentRepository } from './detectRepository.js'
-import { pathExists } from './file.js'
 
 import { findGitRoot } from './git.js'
 
@@ -71,25 +70,4 @@ export async function updateGithubRepoPathMapping(): Promise<void> {
     logForDebugging(`Error updating repo path mapping: ${error}`)
     // Silently fail - this is non-blocking startup work
   }
-}
-
-/**
- * Gets known local paths for a given GitHub repository.
- * @param repo The repository in "owner/repo" format
- * @returns Array of known absolute paths, or empty array if none
- */
-export function getKnownPathsForRepo(repo: string): string[] {
-  const config = getGlobalConfig()
-  const repoKey = repo.toLowerCase()
-  return config.githubRepoPaths?.[repoKey] ?? []
-}
-
-/**
- * Filters paths to only those that exist on the filesystem.
- * @param paths Array of absolute paths to check
- * @returns Array of paths that exist
- */
-export async function filterExistingPaths(paths: string[]): Promise<string[]> {
-  const results = await Promise.all(paths.map(pathExists))
-  return paths.filter((_, i) => results[i])
 }

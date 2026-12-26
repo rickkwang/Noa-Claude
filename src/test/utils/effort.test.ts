@@ -19,7 +19,6 @@ const ENV_KEYS = [
   'CLAUDE_CODE_USE_VERTEX',
   'NOA_CLAUDE_OPENAI_AUTH',
   'NOA_CLAUDE_PROVIDER_EFFORT_LEVELS',
-  'USER_TYPE',
 ] as const
 
 const originalEnv = new Map<string, string | undefined>()

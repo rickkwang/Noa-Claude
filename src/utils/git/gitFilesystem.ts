@@ -683,25 +683,6 @@ export async function getRemoteUrlForDir(cwd: string): Promise<string | null> {
 }
 
 /**
- * Check if we're in a shallow clone by looking for <commonDir>/shallow.
- * Per git's shallow.c, mere existence of the file means shallow.
- * The shallow file lives in commonDir, not the per-worktree gitDir.
- */
-export async function isShallowClone(): Promise<boolean> {
-  const gitDir = await resolveGitDir()
-  if (!gitDir) {
-    return false
-  }
-  const commonDir = (await getCommonDir(gitDir)) ?? gitDir
-  try {
-    await stat(join(commonDir, 'shallow'))
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
  * Count worktrees by reading <commonDir>/worktrees/ directory.
  * The worktrees/ directory lives in commonDir, not the per-worktree gitDir.
  * The main worktree is not listed there, so add 1.

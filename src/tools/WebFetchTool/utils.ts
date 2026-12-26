@@ -417,7 +417,6 @@ export async function getURLMarkdownContent(
       upgradedUrl = parsedUrl.toString()
     }
 
-    const hostname = parsedUrl.hostname
 
   } catch (e) {
     logError(e)

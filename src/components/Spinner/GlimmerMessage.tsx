@@ -4,18 +4,7 @@ import * as React from 'react';
 import { stringWidth } from '../../ink/stringWidth.js';
 import { Text, useResolvedTheme } from '../../ink.js';
 import { getGraphemeSegmenter } from '../../utils/intl.js';
-import type { Theme } from '../../utils/theme.js';
-import type { SpinnerMode } from './types.js';
 import { interpolateColor, parseRGB, toRGBColor } from './utils.js';
-type Props = {
-  message: string;
-  mode: SpinnerMode;
-  messageColor: keyof Theme;
-  glimmerIndex: number;
-  flashOpacity: number;
-  shimmerColor: keyof Theme;
-  stalledIntensity?: number;
-};
 const ERROR_RED = {
   r: 171,
   g: 43,

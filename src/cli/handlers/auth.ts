@@ -91,8 +91,6 @@ async function installOAuthTokensUnlocked(tokens: OAuthTokens): Promise<void> {
     isClaudeAiAuth &&
     Boolean(tokens.refreshToken && tokens.expiresAt && storageResult.success)
 
-  if (storageResult.warning) {
-  }
 
   // Roles may fail for limited-scope tokens (e.g.
   // inference-only from setup-token). They're not required for core auth.

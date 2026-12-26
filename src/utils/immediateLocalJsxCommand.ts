@@ -60,7 +60,8 @@ export async function tryHandleImmediateLocalJsxCommand(
     addNotification,
   } = params
 
-  // Skip for remote bridge messages — slash commands from CCR clients are plain text.
+  // Skip for remote bridge messages — slash commands from remote clients are plain
+  // text.
   if (skipSlashCommands || !input.trim().startsWith('/')) {
     return false
   }

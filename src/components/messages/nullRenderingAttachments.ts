@@ -6,7 +6,7 @@ import type { Message, NormalizedMessage } from '../../types/message.js'
  * Attachment types that AttachmentMessage renders as `null` unconditionally
  * (no visible output regardless of runtime state). Messages.tsx filters these
  * out BEFORE the render cap / message count so invisible entries don't consume
- * the 200-message render budget (CC-724).
+ * the 200-message render budget.
  *
  * Sync is enforced by TypeScript: AttachmentMessage's switch `default:` branch
  * asserts `attachment.type satisfies NullRenderingAttachmentType`. Adding a new
@@ -62,7 +62,7 @@ const NULL_RENDERING_ATTACHMENT_TYPES: ReadonlySet<Attachment['type']> =
  * null with no visible output. Messages.tsx filters these out before counting
  * and before applying the 200-message render cap, so invisible hook
  * attachments (hook_success, hook_additional_context, hook_cancelled) don't
- * inflate the "N messages" count or eat into the render budget (CC-724).
+ * inflate the "N messages" count or eat into the render budget.
  */
 export function isNullRenderingAttachment(
   msg: Message | NormalizedMessage,

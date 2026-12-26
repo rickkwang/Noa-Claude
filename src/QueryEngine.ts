@@ -52,7 +52,6 @@ import type { QueuedCommand } from './types/textInputTypes.js'
 import type { OrphanedPermission } from './types/textInputTypes.js'
 import { createAbortController, createChildAbortController } from './utils/abortController.js'
 import type { AutoCompactWindowOverride } from './services/compact/autoCompact.js'
-import type { AttributionState } from './utils/commitAttribution.js'
 import { getGlobalConfig } from './utils/config.js'
 import { getCwd } from './utils/cwd.js'
 import { isBareMode, isEnvTruthy, resolveMaxTurns } from './utils/envUtils.js'
@@ -206,11 +205,10 @@ export class QueryEngine {
   private totalUsage: NonNullableUsage
   private hasHandledOrphanedPermission = false
   private readFileState: FileStateCache
-  // Turn-scoped skill discovery tracking (feeds was_discovered on
-  // tengu_skill_tool_invocation). Must persist across the two
-  // processUserInputContext rebuilds inside submitMessage, but is cleared
-  // at the start of each submitMessage to avoid unbounded growth across
-  // many turns in SDK mode.
+  // Turn-scoped skill discovery tracking. Must persist across the two
+  // processUserInputContext rebuilds inside submitMessage, but is cleared at
+  // the start of each submitMessage to avoid unbounded growth across many turns
+  // in SDK mode.
   private discoveredSkillNames = new Set<string>()
   private loadedNestedMemoryPaths = new Set<string>()
 
@@ -378,15 +376,6 @@ export class QueryEngine {
           return { ...prev, fileHistory: updated }
         })
       },
-      updateAttributionState: (
-        updater: (prev: AttributionState) => AttributionState,
-      ) => {
-        setAppState(prev => {
-          const updated = updater(prev.attribution)
-          if (updated === prev.attribution) return prev
-          return { ...prev, attribution: updated }
-        })
-      },
       setSDKStatus,
     }
 
@@ -526,15 +515,14 @@ export class QueryEngine {
       setInProgressToolUseIDs: () => {},
       setResponseLength: () => {},
       updateFileHistoryState: processUserInputContext.updateFileHistoryState,
-      updateAttributionState: processUserInputContext.updateAttributionState,
       setSDKStatus,
     }
 
     headlessProfilerCheckpoint('before_skills_plugins')
-    // Cache-only: headless/SDK/CCR startup must not block on network for
-    // ref-tracked plugins. CCR populates the cache via CLAUDE_CODE_SYNC_PLUGIN_INSTALL
-    // (headlessPluginInstall) or CLAUDE_CODE_PLUGIN_SEED_DIR before this runs;
-    // SDK callers that need fresh source can call /reload-plugins.
+    // Cache-only: headless/SDK/remote startup must not block on network for ref-tracked
+    // plugins. Remote sessions populate the cache via CLAUDE_CODE_SYNC_PLUGIN_INSTALL
+    // (headlessPluginInstall) or CLAUDE_CODE_PLUGIN_SEED_DIR before this runs; SDK
+    // callers that need fresh source can call /reload-plugins.
     const [skills, { enabled: enabledPlugins }] = await Promise.all([
       getSlashCommandToolSkills(getCwd()),
       loadAllPluginsCacheOnly(),
@@ -1094,12 +1082,12 @@ export class QueryEngine {
     }
 
     // Stop hooks yield progress/attachment messages AFTER the assistant
-    // response (via yield* handleStopHooks in query.ts). Since #23537 pushes
-    // those to `messages` inline, last(messages) can be a progress/attachment
-    // instead of the assistant — which makes textResult extraction below
-    // return '' and -p mode emit a blank line. Allowlist to assistant|user:
-    // isResultSuccessful handles both (user with all tool_result blocks is a
-    // valid successful terminal state).
+    // response (via yield* handleStopHooks in query.ts). Those are pushed to
+    // `messages` inline, so last(messages) can be a progress/attachment instead
+    // of the assistant — which makes textResult extraction below return '' and
+    // -p mode emit a blank line. Allowlist to assistant|user: isResultSuccessful
+    // handles both (user with all tool_result blocks is a valid successful
+    // terminal state).
     const result = messages.findLast(
       m => m.type === 'assistant' || m.type === 'user',
     )

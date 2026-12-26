@@ -4,7 +4,7 @@ Switch it on with `NOA_CLAUDE_PROMPT_CACHE_1H` (see Runtime Toggles in the READM
 
 Prompt-cache entries live 5 minutes by default. The API also offers a 1-hour TTL, which writes at **2x** input instead of **1.25x** — you pay more per write in exchange for surviving longer gaps between turns.
 
-Upstream gates this on a GrowthBook allowlist. GrowthBook is hard-disabled here and both of its override paths are additionally internal-only, so off Bedrock the 1-hour TTL could never fire. `NOA_CLAUDE_PROMPT_CACHE_1H` makes the lever reachable without reintroducing a remote-config dependency:
+`NOA_CLAUDE_PROMPT_CACHE_1H` turns on the 1-hour TTL:
 
 ```bash
 export NOA_CLAUDE_PROMPT_CACHE_1H=1                        # main thread + SDK

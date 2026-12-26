@@ -65,7 +65,6 @@ import {
 import {
   computeEnvInfo,
   computeMainSessionEnvInfo,
-  getScratchpadInstructions,
 } from './systemPromptEnvHelpers.js'
 import {
   getBriefSection,
@@ -221,7 +220,6 @@ export function buildDynamicSystemPromptSections(params: {
           : getMcpInstructionsSection(mcpClients),
       'MCP servers connect/disconnect between turns',
     ),
-    systemPromptSection('scratchpad', () => getScratchpadInstructions()),
     systemPromptSection(
       'context_management',
       () => CONTEXT_MANAGEMENT_SECTION,
@@ -232,7 +230,7 @@ export function buildDynamicSystemPromptSections(params: {
           // makes it a no-op with no budget active. Was DANGEROUS_uncached
           // (toggled on getCurrentTurnTokenBudget()), busting ~20K tokens per
           // budget flip. Not moved to a tail attachment: first-response and
-          // budget-continuation paths don't see attachments (#21577).
+          // budget-continuation paths don't see attachments.
           systemPromptSection(
             'token_budget',
             () =>
@@ -240,7 +238,7 @@ export function buildDynamicSystemPromptSections(params: {
           ),
         ]
       : []),
-    ...(feature('KAIROS') || feature('KAIROS_BRIEF')
+    ...(feature('KAIROS_BRIEF')
       ? [systemPromptSection('brief', () => getBriefSection())]
       : []),
     // Key carries the lean gate; /focus evicts both keys when it toggles.

@@ -37,7 +37,7 @@ import { SearchBox } from '../SearchBox.js';
 import { isSupportedTerminal, hasAccessToIDEExtensionDiffFeature } from '../../utils/ide.js';
 import { getInitialSettings, getSettingsForSource, updateSettingsForSource } from '../../utils/settings/settings.js';
 import { applyInboundSetting, isPeerAlwaysDeliverOn, setPeerAlwaysDeliver } from '../../utils/udsMessaging.js';
-import { getIsRemoteMode, getUserMsgOptIn, setUserMsgOptIn } from '../../bootstrap/state.js';
+import { getUserMsgOptIn, setUserMsgOptIn } from '../../bootstrap/state.js';
 import { isAgentViewDisabled } from '../../utils/background/gate.js';
 import { DEFAULT_OUTPUT_STYLE_NAME } from 'src/constants/outputStyles.js';
 import { isEnvTruthy } from 'src/utils/envUtils.js';
@@ -164,13 +164,12 @@ export function Config({
   const verbose = useAppState(s_0 => s_0.verbose);
   const thinkingEnabled = useAppState(s_1 => s_1.thinkingEnabled);
   const isFastMode = useAppState(s_2 => isFastModeEnabled() ? s_2.fastMode : false);
-  const promptSuggestionEnabled = useAppState(s_3 => s_3.promptSuggestionEnabled);
-  // Chat/Transcript view picker is visible to entitled users (pass the GB
-  // gate) even if they haven't opted in this session — it IS the persistent
-  // opt-in. 'chat' written here is read at next startup by main.tsx which
-  // sets userMsgOptIn if still entitled.
+  // Chat/Transcript view picker is visible to entitled users even if they
+  // haven't opted in this session — it IS the persistent opt-in. 'chat' written
+  // here is read at next startup by main.tsx which sets userMsgOptIn if still
+  // entitled.
   /* eslint-disable @typescript-eslint/no-require-imports */
-  const showDefaultViewPicker = feature('KAIROS') || feature('KAIROS_BRIEF') ? (require('../../tools/BriefTool/BriefTool.js') as typeof import('../../tools/BriefTool/BriefTool.js')).isBriefEntitled() : false;
+  const showDefaultViewPicker = feature('KAIROS_BRIEF') ? (require('../../tools/BriefTool/BriefTool.js') as typeof import('../../tools/BriefTool/BriefTool.js')).isBriefEntitled() : false;
   /* eslint-enable @typescript-eslint/no-require-imports */
   const setAppState = useSetAppState();
   const [changes, setChanges] = useState<{
@@ -241,7 +240,6 @@ export function Config({
   const shouldShowExternalIncludesToggle = hasExternalClaudeMdIncludes(memoryFiles);
   const autoUpdaterDisabledReason = getAutoUpdaterDisabledReason();
   function onChangeMainModelConfig(value: string | null): void {
-    const previousModel = mainLoopModel;
     setAppState(prev => ({
       ...prev,
       mainLoopModel: value,
@@ -329,7 +327,7 @@ export function Config({
         idleCompaction
       });
     }
-  }, ...(isAgentViewDisabled() || getIsRemoteMode() ? [] : [{
+  }, ...(isAgentViewDisabled() ? [] : [{
     id: 'leftArrowOpensAgents',
     label: '← opens agents',
     value: globalConfig.leftArrowOpensAgents ?? true,
@@ -419,7 +417,7 @@ export function Config({
       });
     }
   },
-  // Fast mode toggle (ant-only, eliminated from external builds)
+  // Fast mode toggle
   ...(isFastModeEnabled() && isFastModeAvailable() ? [{
     id: 'fastMode',
     label: `Fast mode (${getFastModeModelDisplay(mainLoopModel)})`,
@@ -460,22 +458,7 @@ export function Config({
         }));
       }
     }
-  }] : []), ...((false) ? [{
-    id: 'promptSuggestionEnabled',
-    label: 'Prompt suggestions',
-    value: promptSuggestionEnabled,
-    type: 'boolean' as const,
-    onChange(enabled_1: boolean) {
-      setAppState(prev_11 => ({
-        ...prev_11,
-        promptSuggestionEnabled: enabled_1
-      }));
-      updateSettingsForSource('userSettings', {
-        promptSuggestionEnabled: enabled_1 ? undefined : false
-      });
-    }
   }] : []),
-  // Speculation toggle (ant-only)
   ...(isFileCheckpointingAvailable ? [{
     id: 'fileCheckpointingEnabled',
     label: 'Rewind code (checkpoints)',
@@ -512,22 +495,7 @@ export function Config({
         terminalProgressBarEnabled
       });
     }
-  }, ...((false) ? [{
-    id: 'showStatusInTerminalTab',
-    label: 'Show status in terminal tab',
-    value: globalConfig.showStatusInTerminalTab ?? false,
-    type: 'boolean' as const,
-    onChange(showStatusInTerminalTab: boolean) {
-      saveGlobalConfig(current_4 => ({
-        ...current_4,
-        showStatusInTerminalTab
-      }));
-      setGlobalConfig({
-        ...getGlobalConfig(),
-        showStatusInTerminalTab
-      });
-    }
-  }] : []), {
+  },  {
     id: 'showTurnDuration',
     label: 'Show turn duration',
     value: globalConfig.showTurnDuration,

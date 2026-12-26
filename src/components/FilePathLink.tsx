@@ -3,12 +3,6 @@ import { c as _c } from "react/compiler-runtime";
 import React from 'react';
 import { pathToFileURL } from 'url';
 import Link from '../ink/components/Link.js';
-type Props = {
-  /** The absolute file path */
-  filePath: string;
-  /** Optional display text (defaults to filePath) */
-  children?: React.ReactNode;
-};
 
 /**
  * Renders a file path as an OSC 8 hyperlink.

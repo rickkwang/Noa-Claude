@@ -1,11 +1,10 @@
 // @ts-nocheck
 import type { Command } from '../../commands.js'
-import { isKeybindingCustomizationEnabled } from '../../keybindings/loadUserBindings.js'
 
 const keybindings = {
   name: 'keybindings',
   description: 'Open or create your keybindings configuration file',
-  isEnabled: () => isKeybindingCustomizationEnabled(),
+  isEnabled: () => true,
   supportsNonInteractive: false,
   type: 'local',
   load: () => import('./keybindings.js'),

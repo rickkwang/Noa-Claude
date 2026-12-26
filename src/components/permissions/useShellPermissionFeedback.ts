@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { useState } from 'react'
-import { useSetAppState } from '../../state/AppState.js'
 import type { ToolUseConfirm } from './PermissionRequest.js'
 
 /**
@@ -32,7 +31,6 @@ export function useShellPermissionFeedback({
   handleReject: (feedback?: string) => void
   handleFocus: (value: string) => void
 } {
-  const setAppState = useSetAppState()
   const [rejectFeedback, setRejectFeedback] = useState('')
   const [acceptFeedback, setAcceptFeedback] = useState('')
   const [yesInputMode, setYesInputMode] = useState(false)
@@ -44,9 +42,6 @@ export function useShellPermissionFeedback({
 
   // Handle Tab key toggling input mode for Yes/No options
   function handleInputModeToggle(option: string) {
-    // Notify that user is interacting with the dialog
-    toolUseConfirm.onUserInteraction()
-
     if (option === 'yes') {
       if (yesInputMode) {
         setYesInputMode(false)
@@ -66,19 +61,6 @@ export function useShellPermissionFeedback({
 
   function handleReject(feedback?: string) {
     const trimmedFeedback = feedback?.trim()
-    const hasFeedback = !!trimmedFeedback
-
-    // Log escape if no feedback was provided (user pressed ESC)
-    if (!hasFeedback) {
-      // Increment escape count for attribution tracking
-      setAppState(prev => ({
-        ...prev,
-        attribution: {
-          ...prev.attribution,
-          escapeCount: prev.attribution.escapeCount + 1,
-        },
-      }))
-    }
 
     if (trimmedFeedback) {
       toolUseConfirm.onReject(trimmedFeedback)
@@ -91,11 +73,6 @@ export function useShellPermissionFeedback({
   }
 
   function handleFocus(value: string) {
-    // Notify that user is interacting with the dialog (only if focus changed)
-    // This prevents triggering on the initial mount/render
-    if (value !== focusedOption) {
-      toolUseConfirm.onUserInteraction()
-    }
     // Reset input mode when navigating away, but only if no text typed
     if (value !== 'yes' && yesInputMode && !acceptFeedback.trim()) {
       setYesInputMode(false)

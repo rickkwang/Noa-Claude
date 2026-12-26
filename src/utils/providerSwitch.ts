@@ -11,7 +11,6 @@ import {
   resetAutoModeGateCheck,
 } from './permissions/bypassPermissionsKillswitch.js'
 import { resetClassifierProbeState } from './permissions/autoModeState.js'
-import { resetUserCache } from './user.js'
 import { clearToolSchemaCache } from './toolSchemaCache.js'
 
 /**
@@ -54,11 +53,6 @@ export function onProviderSwitch(context: LocalJSXCommandContext): void {
   // capability gates. Clear them so switching 1P <-> 3P cannot reuse stale
   // first-party headers or strict/eager tool fields for the same model id.
   clearProviderSwitchCaches()
-
-  // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
-  resetUserCache()
-
-  // Refresh GrowthBook after auth change to get updated feature flags
 
   // Reset killswitch gate checks and re-run with new credentials
   const appState = context.getAppState()

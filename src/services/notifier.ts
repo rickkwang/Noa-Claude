@@ -21,7 +21,7 @@ export async function sendNotification(
 
   await executeNotificationHooks(notif)
 
-  const methodUsed = await sendToChannel(channel, notif, terminal)
+  await sendToChannel(channel, notif, terminal)
 
 }
 

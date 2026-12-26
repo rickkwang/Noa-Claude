@@ -355,7 +355,7 @@ export async function countTokensViaHaikuFallback(
   // Note: We don't need Sonnet for tool_reference blocks because we strip them via
   // stripToolSearchFieldsFromMessages() before sending.
   // Use getSmallFastModel() to respect ANTHROPIC_SMALL_FAST_MODEL env var for Bedrock users
-  // with global inference profiles (see issue #10883).
+  // with global inference profiles.
   const model =
     isVertexGlobalEndpoint || isBedrockWithThinking || isVertexWithThinking
       ? getDefaultSonnetModel()
@@ -377,7 +377,7 @@ export async function countTokensViaHaikuFallback(
 
   const betas = getModelBetas(model)
   // Filter betas for Vertex - some betas (like web-search) cause 400 errors
-  // on certain Vertex endpoints. See issue #10789.
+  // on certain Vertex endpoints.
   const filteredBetas =
     getAPIProvider() === 'vertex'
       ? betas.filter(b => VERTEX_COUNT_TOKENS_ALLOWED_BETAS.has(b))

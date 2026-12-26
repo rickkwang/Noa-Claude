@@ -22,7 +22,6 @@ import { mergeAndFilterTools } from 'src/utils/toolPool.js'
 import { logForDebugging } from 'src/utils/debug.js'
 import {
   logForDiagnosticsNoPII,
-  withDiagnosticsTiming,
 } from 'src/utils/diagLogs.js'
 import { toolMatchesName, type Tool, type Tools } from 'src/Tool.js'
 import {
@@ -41,16 +40,11 @@ import {
   subscribeToCommandQueue,
   getCommandsByMaxPriority,
 } from 'src/utils/messageQueueManager.js'
-import { notifyCommandLifecycle } from 'src/utils/commandLifecycle.js'
 import {
   getSessionState,
   notifySessionStateChanged,
-  notifySessionMetadataChanged,
   setPermissionModeChangedListener,
-  type RequiresActionDetails,
-  type SessionExternalMetadata,
 } from 'src/utils/sessionState.js'
-import { externalMetadataToAppState } from 'src/state/onChangeAppState.js'
 import { getInMemoryErrors, logError, logMCPDebug } from 'src/utils/log.js'
 import {
   writeToStdout,
@@ -67,17 +61,6 @@ import type {
   McpSdkServerConfig,
   ScopedMcpServerConfig,
 } from 'src/services/mcp/types.js'
-import {
-  ChannelMessageNotificationSchema,
-  gateChannelServer,
-  wrapChannelMessage,
-  findChannelEntry,
-} from 'src/services/mcp/channelNotification.js'
-import {
-  isChannelAllowlisted,
-  isChannelsEnabled,
-} from 'src/services/mcp/channelAllowlist.js'
-import { parsePluginIdentifier } from 'src/utils/plugins/pluginIdentifier.js'
 import { validateUuid } from 'src/utils/uuid.js'
 import { fromArray } from 'src/utils/generators.js'
 import { ask } from 'src/QueryEngine.js'
@@ -90,7 +73,6 @@ import {
 import { expandPath } from 'src/utils/path.js'
 import { extractReadFilesFromMessages } from 'src/utils/queryHelpers.js'
 import { registerHookEventHandler } from 'src/utils/hooks/hookEvents.js'
-import { executeFilePersistence } from 'src/utils/filePersistence/filePersistence.js'
 import { finalizePendingAsyncHooks } from 'src/utils/hooks/AsyncHookRegistry.js'
 import {
   gracefulShutdown,
@@ -172,9 +154,6 @@ import {
 } from 'src/utils/permissions/permissionSetup.js'
 import {
   tryGenerateSuggestion,
-  logSuggestionOutcome,
-  logSuggestionSuppressed,
-  type PromptVariant,
 } from 'src/services/PromptSuggestion/promptSuggestion.js'
 import { getLastCacheSafeParams } from 'src/utils/forkedAgent.js'
 import { getAccountInformation, getOauthAccountInfo, isAnthropicAuthEnabled } from 'src/utils/auth.js'
@@ -195,15 +174,12 @@ import {
 } from 'src/bootstrap/state.js'
 import { getUserContext } from '../context.js'
 import { createSyntheticOutputTool } from 'src/tools/SyntheticOutputTool/SyntheticOutputTool.js'
-import { parseSessionIdentifier } from 'src/utils/sessionUrl.js'
+import { parseSessionIdentifier } from 'src/utils/sessionIdentifier.js'
 import { getPreferredCliCommandName } from 'src/utils/commandName.js'
 import {
-  hydrateRemoteSession,
-  hydrateFromCCRv2InternalEvents,
   resetSessionFilePointer,
   doesMessageExistInSession,
   findUnresolvedToolUse,
-  recordAttributionSnapshot,
   saveAgentSetting,
   saveAiGeneratedTitle,
   restoreSessionMetadata,
@@ -215,7 +191,6 @@ import {
 import { createConversationFork } from 'src/commands/branch/branch.js'
 import { guiConfiguration } from 'src/cli/guiConfiguration.js'
 import { SDKControlConfigurationRequestSchema, SDKControlSessionActionRequestSchema } from 'src/entrypoints/sdk/controlSchemas.js'
-import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import {
   setupSdkMcpClients,
   connectToServer,
@@ -248,7 +223,6 @@ import {
   commandBelongsToServer,
   filterToolsByServer,
 } from 'src/services/mcp/utils.js'
-import { setupVscodeSdkMcp } from 'src/services/mcp/vscodeSdkMcp.js'
 import { getAllMcpConfigs } from 'src/services/mcp/config.js'
 import {
   toInternalMessages,
@@ -308,7 +282,6 @@ import {
 import { clearProviderSwitchCaches } from 'src/utils/providerSwitch.js'
 import { waitForProviderProfileEnv } from 'src/utils/managedEnv.js'
 import { resetAutoModeGateCheck } from 'src/utils/permissions/bypassPermissionsKillswitch.js'
-import { resetUserCache } from 'src/utils/user.js'
 import { getGlobalConfig } from 'src/utils/config.js'
 import {
   getSessionId,
@@ -318,13 +291,9 @@ import {
   setMainThreadAgentType,
   switchSession,
   isSessionPersistenceDisabled,
-  getIsRemoteMode,
   getFlagSettingsInline,
   setFlagSettingsInline,
   getMainThreadAgentType,
-  getAllowedChannels,
-  setAllowedChannels,
-  type ChannelEntry,
 } from 'src/bootstrap/state.js'
 import { runWithWorkload, WORKLOAD_CRON } from 'src/utils/workloadContext.js'
 import type { UUID } from 'crypto'
@@ -396,7 +365,7 @@ import { errorMessage, toError } from '../utils/errors.js'
 import { sleep } from '../utils/sleep.js'
 import { isExtractModeActive } from '../memdir/paths.js'
 
-// Dead code elimination: conditional imports
+// Conditional imports
 /* eslint-disable @typescript-eslint/no-require-imports */
 const cronSchedulerModule = (require('../utils/cronScheduler.js') as typeof import('../utils/cronScheduler.js'))
 const cronJitterConfigModule = (require('../utils/cronJitterConfig.js') as typeof import('../utils/cronJitterConfig.js'))
@@ -565,7 +534,6 @@ export async function runHeadless(
     appendSystemPrompt: string | undefined
     userSpecifiedModel: string | undefined
     fallbackModel: string | undefined
-    teleport: string | true | null | undefined
     replayUserMessages: boolean | undefined
     includePartialMessages: boolean | undefined
     forkSession: boolean | undefined
@@ -613,9 +581,6 @@ export async function runHeadless(
   headlessProfilerStartTurn()
   headlessProfilerCheckpoint('runHeadless_entry')
 
-  // Initialize GrowthBook so feature flags take effect in headless mode.
-  // Without this, the disk cache is empty and all flags fall back to defaults.
-
   if (options.resumeSessionAt && !options.resume) {
     process.stderr.write(`Error: --resume-session-at requires --resume\n`)
     gracefulShutdownSync(1)
@@ -647,7 +612,7 @@ export async function runHeadless(
     installStreamJsonStdoutGuard()
   }
 
-  // #34044: if user explicitly set sandbox.enabled=true but deps are missing,
+  // If user explicitly set sandbox.enabled=true but deps are missing,
   // isSandboxingEnabled() returns false silently. Surface the reason so users
   // know their security config isn't being enforced.
   const sandboxUnavailableReason = SandboxManager.getSandboxUnavailableReason()
@@ -739,13 +704,11 @@ export async function runHeadless(
     agentSetting: resumedAgentSetting,
   } = await loadInitialMessages(setAppState, {
     continue: options.continue,
-    teleport: options.teleport,
     resume: options.resume,
     resumeSessionAt: options.resumeSessionAt,
     forkSession: options.forkSession,
     outputFormat: options.outputFormat,
     sessionStartHooksPromise: options.sessionStartHooksPromise,
-    restoredWorkerState: structuredIO.restoredWorkerState,
   })
 
   // SessionStart hooks can emit initialUserMessage — the first user turn for
@@ -852,15 +815,8 @@ export async function runHeadless(
   const effectivePermissionPromptToolName = options.permissionPromptToolName
 
   // Callback for when a permission prompt is shown
-  const onPermissionPrompt = (details: RequiresActionDetails) => {
-  setAppState(prev => ({
-    ...prev,
-    attribution: {
-      ...prev.attribution,
-      permissionPromptCount: prev.attribution.permissionPromptCount + 1,
-    },
-  }))
-    notifySessionStateChanged('requires_action', details)
+  const onPermissionPrompt = () => {
+    notifySessionStateChanged('requires_action')
   }
 
   const canUseTool = getCanUseToolFn(
@@ -890,14 +846,13 @@ export async function runHeadless(
   // so we can pass `run` as the onEnqueue callback (see below).
 
   // Only `json` + `verbose` needs the full array (jsonStringify(messages) below).
-  // For stream-json (SDK/CCR) and default text output, only the last message is
+  // For stream-json (SDK/remote) and default text output, only the last message is
   // read for the exit code / final result. Avoid accumulating every message in
   // memory for the entire session.
   const needsFullArray = options.outputFormat === 'json' && options.verbose
   const messages: SDKMessage[] = []
   let lastMessage: SDKMessage | undefined
   // Streamlined mode transforms messages when CLAUDE_CODE_STREAMLINED_OUTPUT=true and using stream-json
-  // Build flag gates this out of external builds; env var is the runtime opt-in for ant builds
   const transformToStreamlined =
     isEnvTruthy(process.env.CLAUDE_CODE_STREAMLINED_OUTPUT) &&
     options.outputFormat === 'stream-json'
@@ -1031,8 +986,8 @@ export async function runHeadless(
   // Drain any in-flight memory extraction before shutdown. The response is
   // already flushed above, so this adds no user-visible latency — it just
   // delays process exit so gracefulShutdownSync's 5s failsafe doesn't kill
-  // the forked agent mid-flight. Gated by isExtractModeActive so the
-  // tengu_slate_thimble flag controls non-interactive extraction end-to-end.
+  // the forked agent mid-flight. Gated by isExtractModeActive so one check
+  // controls non-interactive extraction end-to-end.
   if (isExtractModeActive()) {
     await extractMemoriesModule!.drainPendingExtraction()
   }
@@ -1145,7 +1100,6 @@ function runHeadlessStreaming(
       run_active: running,
       run_phase: runPhase,
       worker_status: getSessionState(),
-      internal_events_pending: structuredIO.internalEventsPending,
       bg_tasks: bg,
     })
   })
@@ -1179,33 +1133,20 @@ function runHeadlessStreaming(
     }
   })
 
-  // Prompt suggestion tracking (push model)
+  // Prompt suggestions (push model)
   const suggestionState: {
     abortController: AbortController | null
     inflightPromise: Promise<void> | null
-    lastEmitted: {
-      text: string
-      emittedAt: number
-      promptId: PromptVariant
-      generationRequestId: string | null
-    } | null
     pendingSuggestion: {
       type: 'prompt_suggestion'
       suggestion: string
       uuid: UUID
       session_id: string
     } | null
-    pendingLastEmittedEntry: {
-      text: string
-      promptId: PromptVariant
-      generationRequestId: string | null
-    } | null
   } = {
     abortController: null,
     inflightPromise: null,
-    lastEmitted: null,
     pendingSuggestion: null,
-    pendingLastEmittedEntry: null,
   }
 
   // Set up AWS auth status listener if enabled
@@ -1540,9 +1481,6 @@ function runHeadlessStreaming(
           ],
         },
       }))
-
-      // Set up the special internal VSCode MCP server if necessary.
-      setupVscodeSdkMcp(sdkClients)
     }
   }
 
@@ -1736,29 +1674,6 @@ function runHeadlessStreaming(
               },
             }))
           : undefined
-      // Capabilities passthrough with allowlist pre-filter. The IDE reads
-      // experimental['claude/channel'] to decide whether to show the
-      // Enable-channel prompt — only echo it if channel_enable would
-      // actually pass the allowlist. Not a security boundary (the
-      // handler re-runs the full gate); just avoids dead buttons.
-      let capabilities: { experimental?: Record<string, unknown> } | undefined
-      if (
-        (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
-        connection.type === 'connected' &&
-        connection.capabilities.experimental
-      ) {
-        const exp = { ...connection.capabilities.experimental }
-        if (
-          exp['claude/channel'] &&
-          (!isChannelsEnabled() ||
-            !isChannelAllowlisted(connection.config.pluginSource))
-        ) {
-          delete exp['claude/channel']
-        }
-        if (Object.keys(exp).length > 0) {
-          capabilities = { experimental: exp }
-        }
-      }
       return {
         name: connection.name,
         status: connection.type,
@@ -1768,7 +1683,6 @@ function runHeadlessStreaming(
         config,
         scope: connection.config.scope,
         tools: serverTools,
-        capabilities,
       }
     })
   }
@@ -1836,8 +1750,8 @@ function runHeadlessStreaming(
     // which also matched plugin agents that were in the poisoned initial
     // currentAgents but correctly excluded from freshAgentDefs after managed
     // settings applied — leaking policy-blocked agents into the init message.
-    // See gh-23085: isBridgeEnabled() at Commander-definition time poisoned
-    // the settings cache before setEligibility(true) ran.
+    // isBridgeEnabled() at Commander-definition time poisoned the settings
+    // cache before setEligibility(true) ran.
     const sdkAgents = currentAgents.filter(a => a.source === 'flagSettings')
     currentAgents = [...freshAgentDefs.allAgents, ...sdkAgents]
   }
@@ -2046,13 +1960,11 @@ function runHeadlessStreaming(
               }
             }
           }
-          const batchUuids = batch.map(c => c.uuid).filter(u => u !== undefined)
 
           // QueryEngine will emit a replay for command.uuid (the last uuid in
           // the batch) via its messagesToAck path. Emit replays here for the
-          // rest so consumers that track per-uuid delivery (clank's
-          // asyncMessages footer, CCR) see an ack for every message they sent,
-          // not just the one that survived the merge.
+          // rest so consumers that track per-uuid delivery see an ack for every
+          // message they sent, not just the one that survived the merge.
           if (options.replayUserMessages && batch.length > 1) {
             for (const c of batch) {
               if (c.uuid && c.uuid !== command.uuid) {
@@ -2083,7 +1995,6 @@ function runHeadlessStreaming(
               signal.removeEventListener('abort', onAbort)
             }
             if (signal.aborted) {
-              for (const uuid of batchUuids) notifyCommandLifecycle(uuid, 'completed')
               output.enqueue({
                 type: 'result',
                 subtype: 'success',
@@ -2117,20 +2028,8 @@ function runHeadlessStreaming(
             ...dynamicMcpState.clients,
           ]
           registerElicitationHandlers(allMcpClients)
-          // Channel handlers for servers allowlisted via --channels at
-          // construction time (or enableChannel() mid-session). Runs every
-          // turn like registerElicitationHandlers — idempotent per-client
-          // (setNotificationHandler replaces, not stacks) and no-ops for
-          // non-allowlisted servers (one feature-flag check).
-          for (const client of allMcpClients) {
-            reregisterChannelHandlerAfterReconnect(client)
-          }
 
           const allTools = buildAllTools(appState)
-
-          for (const uuid of batchUuids) {
-            notifyCommandLifecycle(uuid, 'started')
-          }
 
           // Task notifications arrive when background agents complete.
           // Emit an SDK system event for SDK consumers, then fall through
@@ -2220,38 +2119,10 @@ function runHeadlessStreaming(
 
           const input = command.value
 
-          // Abort any in-flight suggestion generation and track acceptance
+          // Abort any in-flight suggestion generation
           suggestionState.abortController?.abort()
           suggestionState.abortController = null
           suggestionState.pendingSuggestion = null
-          suggestionState.pendingLastEmittedEntry = null
-          if (suggestionState.lastEmitted) {
-            if (command.mode === 'prompt') {
-              // SDK user messages enqueue ContentBlockParam[], not a plain string
-              const inputText =
-                typeof input === 'string'
-                  ? input
-                  : (
-                      input.find(b => b.type === 'text') as
-                        | { type: 'text'; text: string }
-                        | undefined
-                    )?.text
-              if (typeof inputText === 'string') {
-                logSuggestionOutcome(
-                  suggestionState.lastEmitted.text,
-                  inputText,
-                  suggestionState.lastEmitted.emittedAt,
-                  suggestionState.lastEmitted.promptId,
-                  suggestionState.lastEmitted.generationRequestId,
-                )
-              }
-              suggestionState.lastEmitted = null
-            }
-          }
-
-          const turnStartTime = feature('FILE_PERSISTENCE')
-            ? Date.now()
-            : undefined
 
           headlessProfilerCheckpoint('before_ask')
           startQueryProfile()
@@ -2361,28 +2232,6 @@ function runHeadlessStreaming(
             }
           }) // end runWithWorkload
 
-          for (const uuid of batchUuids) {
-            notifyCommandLifecycle(uuid, 'completed')
-          }
-
-          if (feature('FILE_PERSISTENCE') && turnStartTime !== undefined) {
-            void executeFilePersistence(
-              turnStartTime,
-              abortController.signal,
-              result => {
-                output.enqueue({
-                  type: 'system' as const,
-                  subtype: 'files_persisted' as const,
-                  files: result.files,
-                  failed: result.failed,
-                  processed_at: new Date().toISOString(),
-                  uuid: randomUUID(),
-                  session_id: getSessionId(),
-                })
-              },
-            )
-          }
-
           // Generate and emit prompt suggestion for SDK consumers
           if (
             options.promptSuggestions &&
@@ -2396,14 +2245,7 @@ function runHeadlessStreaming(
             suggestionState.abortController = localAbort
 
             const cacheSafeParams = getLastCacheSafeParams()
-            if (!cacheSafeParams) {
-              logSuggestionSuppressed(
-                'sdk_no_params',
-                undefined,
-                undefined,
-                'sdk',
-              )
-            } else {
+            if (cacheSafeParams) {
               // Use a ref object so the IIFE's finally can compare against its own
               // promise without a self-reference (which upsets TypeScript's flow analysis).
               const ref: { promise: Promise<void> | null } = { promise: null }
@@ -2414,7 +2256,6 @@ function runHeadlessStreaming(
                     mutableMessages,
                     getAppState,
                     cacheSafeParams,
-                    'sdk',
                   )
                   if (!result || localAbort.signal.aborted) return
                   const suggestionMsg = {
@@ -2423,26 +2264,11 @@ function runHeadlessStreaming(
                     uuid: randomUUID(),
                     session_id: getSessionId(),
                   }
-                  const lastEmittedEntry = {
-                    text: result.suggestion,
-                    emittedAt: Date.now(),
-                    promptId: result.promptId,
-                    generationRequestId: result.generationRequestId,
-                  }
                   // Defer emission if the result is being held for background agents,
                   // so that prompt_suggestion always arrives after result.
-                  // Only set lastEmitted when the suggestion is actually delivered
-                  // to the consumer; deferred suggestions may be discarded before
-                  // delivery if a new command arrives first.
                   if (heldBackResult) {
                     suggestionState.pendingSuggestion = suggestionMsg
-                    suggestionState.pendingLastEmittedEntry = {
-                      text: lastEmittedEntry.text,
-                      promptId: lastEmittedEntry.promptId,
-                      generationRequestId: lastEmittedEntry.generationRequestId,
-                    }
                   } else {
-                    suggestionState.lastEmitted = lastEmittedEntry
                     output.enqueue(suggestionMsg)
                   }
                 } catch (error) {
@@ -2451,12 +2277,6 @@ function runHeadlessStreaming(
                     (error.name === 'AbortError' ||
                       error.name === 'APIUserAbortError')
                   ) {
-                    logSuggestionSuppressed(
-                      'aborted',
-                      undefined,
-                      undefined,
-                      'sdk',
-                    )
                     return
                   }
                   logError(toError(error))
@@ -2500,7 +2320,7 @@ function runHeadlessStreaming(
         // Exclude in_process_teammate — teammates are long-lived by design
         // (status: 'running' for their whole lifetime, cleaned up by the
         // shutdown protocol, not by transitioning to 'completed'). Waiting
-        // on them here loops forever (gh-30008). Same exclusion already
+        // on them here loops forever. Same exclusion already
         // exists at useBackgroundTaskNavigation.ts:55 for the same reason;
         // L1839 above is already narrower (type === 'local_agent') so it
         // doesn't hit this.
@@ -2530,14 +2350,6 @@ function runHeadlessStreaming(
         heldBackResult = null
         if (suggestionState.pendingSuggestion) {
           output.enqueue(suggestionState.pendingSuggestion)
-          // Now that the suggestion is actually delivered, record it for acceptance tracking
-          if (suggestionState.pendingLastEmittedEntry) {
-            suggestionState.lastEmitted = {
-              ...suggestionState.pendingLastEmittedEntry,
-              emittedAt: Date.now(),
-            }
-            suggestionState.pendingLastEmittedEntry = null
-          }
           suggestionState.pendingSuggestion = null
         }
       }
@@ -2572,9 +2384,6 @@ function runHeadlessStreaming(
       return
     } finally {
       runPhase = 'finally_flush'
-      // Flush pending internal events before going idle
-      await structuredIO.flushInternalEvents()
-      runPhase = 'finally_post_flush'
       if (!isShuttingDown()) {
         notifySessionStateChanged('idle')
         const lastAssistant = getLastAssistantMessage(mutableMessages)
@@ -2811,7 +2620,7 @@ function runHeadlessStreaming(
   if (
     feature('AGENT_TRIGGERS') &&
     cronSchedulerModule &&
-    cronGate?.isKairosCronEnabled()
+    cronGate?.isCronEnabled()
   ) {
     cronScheduler = cronSchedulerModule.createCronScheduler({
       onFire: prompt => {
@@ -2835,7 +2644,7 @@ function runHeadlessStreaming(
       },
       isLoading: () => running || inputClosed,
       getJitterConfig: cronJitterConfigModule?.getCronJitterConfig,
-      isKilled: () => !cronGate?.isKairosCronEnabled(),
+      isKilled: () => !cronGate?.isCronEnabled(),
     })
     cronScheduler.start()
   }
@@ -2870,7 +2679,6 @@ function runHeadlessStreaming(
 
   const applyProviderSwitchSideEffects = () => {
     clearProviderSwitchCaches()
-    resetUserCache()
     resetCostState()
     resetAutoModeGateCheck()
     setMainLoopModelOverride(undefined)
@@ -2973,37 +2781,13 @@ function runHeadlessStreaming(
     let initialized = false
     logForDiagnosticsNoPII('info', 'cli_message_loop_started')
     for await (const message of structuredIO.structuredInput) {
-      // Non-user events are handled inline (no queue). started→completed in
-      // the same tick carries no information, so only fire completed.
-      // control_response is reported by StructuredIO.processLine (which also
-      // sees orphans that never yield here).
-      const eventId = 'uuid' in message ? message.uuid : undefined
-      if (
-        eventId &&
-        message.type !== 'user' &&
-        message.type !== 'control_response'
-      ) {
-        notifyCommandLifecycle(eventId, 'completed')
-      }
-
       if (message.type === 'control_request') {
         if (message.request.subtype === 'interrupt') {
-          // Track escapes for attribution (ant-only feature)
-          if (feature('COMMIT_ATTRIBUTION')) {
-            setAppState(prev => ({
-              ...prev,
-              attribution: {
-                ...prev.attribution,
-                escapeCount: prev.attribution.escapeCount + 1,
-              },
-            }))
-          }
           if (abortController) {
             abortController.abort()
           }
           suggestionState.abortController?.abort()
           suggestionState.abortController = null
-          suggestionState.lastEmitted = null
           suggestionState.pendingSuggestion = null
           sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'end_session') {
@@ -3012,12 +2796,9 @@ function runHeadlessStreaming(
           )
           sessionEnded = true
           abortController?.abort()
-          for (const queued of dequeueAllMatching(isMainThread)) {
-            if (queued.uuid) notifyCommandLifecycle(queued.uuid, 'completed')
-          }
+          dequeueAllMatching(isMainThread)
           suggestionState.abortController?.abort()
           suggestionState.abortController = null
-          suggestionState.lastEmitted = null
           suggestionState.pendingSuggestion = null
           sendControlResponseSuccess(message)
           break // exits for-await → falls through to inputClosed=true drain below
@@ -3084,8 +2865,7 @@ function runHeadlessStreaming(
           }
 
           if (
-            message.request.agentProgressSummaries &&
-            (true)
+            message.request.agentProgressSummaries
           ) {
             setSdkAgentProgressSummariesEnabled(true)
           }
@@ -3107,7 +2887,6 @@ function runHeadlessStreaming(
               prev.toolPermissionContext,
               output,
             ),
-            isUltraplanMode: m.ultraplan ?? prev.isUltraplanMode,
           }))
           // handleSetPermissionMode sends the control_response; the
           // notifySessionMetadataChanged that used to follow here is
@@ -3143,7 +2922,6 @@ function runHeadlessStreaming(
             }
             setMainLoopModelOverride(model)
           }
-          notifySessionMetadataChanged({ model })
           injectModelSwitchBreadcrumbs(requestedModel, model)
 
           sendControlResponseSuccess(message)
@@ -3391,9 +3169,7 @@ function runHeadlessStreaming(
                 )
                 .catch(error => ({ status: 'error' as const, error })),
             ])
-            const outputData = getIsRemoteMode()
-              ? { ...data, memoryFiles: [] }
-              : data
+            const outputData = data
             const rateLimits = { ...getRawUtilization() }
             let rateLimitsError: string | undefined
             if (usageResult.status === 'ok') {
@@ -3678,7 +3454,7 @@ function runHeadlessStreaming(
           // operations below. SDK-injected servers (query({mcpServers:{...}}))
           // and dynamically-added servers were missing here, so
           // toggleMcpServer/reconnect returned "Server not found" even though
-          // the disconnect/reconnect would have worked (gh-31339 / CC-314).
+          // the disconnect/reconnect would have worked.
           const config =
             getMcpConfigByName(serverName) ??
             mcpClients.find(c => c.name === serverName)?.config ??
@@ -3738,7 +3514,6 @@ function runHeadlessStreaming(
             }
             if (result.client.type === 'connected') {
               registerElicitationHandlers([result.client])
-              reregisterChannelHandlerAfterReconnect(result.client)
               sendControlResponseSuccess(message)
             } else {
               const errorMessage =
@@ -3758,7 +3533,7 @@ function runHeadlessStreaming(
           elicitationRegistered.delete(serverName)
           // Gate must match the client-lookup spread below (which
           // includes sdkClients and dynamicMcpState.clients). Same fix as
-          // mcp_reconnect above (gh-31339 / CC-314).
+          // mcp_reconnect above.
           const config =
             getMcpConfigByName(serverName) ??
             mcpClients.find(c => c.name === serverName)?.config ??
@@ -3833,7 +3608,6 @@ function runHeadlessStreaming(
             }))
             if (result.client.type === 'connected') {
               registerElicitationHandlers([result.client])
-              reregisterChannelHandlerAfterReconnect(result.client)
               sendControlResponseSuccess(message)
             } else {
               const errorMessage =
@@ -3843,19 +3617,6 @@ function runHeadlessStreaming(
               sendControlResponseError(message, errorMessage)
             }
           }
-        } else if (message.request.subtype === 'channel_enable') {
-          const currentAppState = getAppState()
-          handleChannelEnable(
-            message.request_id,
-            message.request.serverName,
-            // Pool spread matches mcp_status — all three client sources.
-            [
-              ...currentAppState.mcp.clients,
-              ...sdkClients,
-              ...dynamicMcpState.clients,
-            ],
-            output,
-          )
         } else if (message.request.subtype === 'mcp_authenticate') {
           const { serverName } = message.request
           const currentAppState = getAppState()
@@ -4258,13 +4019,11 @@ function runHeadlessStreaming(
           setFlagSettingsInline(merged)
           // Route through notifyChange so fanOut() resets the settings cache
           // before listeners run. The subscriber at :392 calls
-          // applySettingsChange for us. Pre-#20625 this was a direct
-          // applySettingsChange() call that relied on its own internal reset —
-          // now that the reset is centralized in fanOut, a direct call here
-          // would read stale cached settings and silently drop the update.
-          // Bonus: going through notifyChange also tells the other subscribers
-          // (loadPluginHooks, sandbox-adapter) about the change, which the
-          // previous direct call skipped.
+          // applySettingsChange for us. The reset is centralized in fanOut, so
+          // a direct applySettingsChange() call here would read stale cached
+          // settings and silently drop the update. Bonus: going through
+          // notifyChange also tells the other subscribers (loadPluginHooks,
+          // sandbox-adapter) about the change.
           settingsChangeDetector.notifyChange('flagSettings')
           if ('viewMode' in incoming) clearFocusModePromptSection()
 
@@ -4290,12 +4049,11 @@ function runHeadlessStreaming(
           }
 
           // If the model changed, inject breadcrumbs so the model sees the
-          // mid-conversation switch, and notify metadata listeners (CCR).
+          // mid-conversation switch.
           const newModel = getMainLoopModel()
           if (newModel !== prevModel) {
             activeUserSpecifiedModel = newModel
             const modelArg = incoming.model ? String(incoming.model) : 'default'
-            notifySessionMetadataChanged({ model: newModel })
             injectModelSwitchBreadcrumbs(modelArg, newModel)
           }
 
@@ -4325,7 +4083,7 @@ function runHeadlessStreaming(
             },
             applied: {
               model,
-              // Numeric effort (ant-only) → null; SDK schema is string-level only.
+              // Numeric effort → null; SDK schema is string-level only.
               effort: typeof effort === 'string' ? effort : null,
             },
           })
@@ -4531,7 +4289,7 @@ function runHeadlessStreaming(
         // conversation context so the model sees prior turns.
         const internalMsgs = toInternalMessages([message])
         mutableMessages.push(...internalMsgs)
-        // Echo assistant messages back so CCR displays them
+        // Echo assistant messages back so remote clients display them
         if (message.type === 'assistant' && options.replayUserMessages) {
           output.enqueue(message)
         }
@@ -4572,12 +4330,6 @@ function runHeadlessStreaming(
               isReplay: true,
             } as SDKUserMessageReplay)
           }
-          // Historical dup = transcript already has this turn's output, so it
-          // ran but its lifecycle was never closed (interrupted before ack).
-          // Runtime dups don't need this — the original enqueue path closes them.
-          if (existsInSession) {
-            notifyCommandLifecycle(message.uuid, 'completed')
-          }
           // Don't enqueue duplicate messages for execution
           continue
         }
@@ -4597,18 +4349,6 @@ function runHeadlessStreaming(
         // not a human turn (no title, no prompt count).
         ...(message.isSynthetic && { isMeta: true }),
       })
-      // Increment prompt count for attribution tracking and save snapshot
-      // The snapshot persists promptCount so it survives compaction
-      if (feature('COMMIT_ATTRIBUTION') && !message.isSynthetic) {
-        setAppState(prev => ({
-          ...prev,
-          attribution: incrementPromptCount(prev.attribution, snapshot => {
-            void recordAttributionSnapshot(snapshot).catch(error => {
-              logForDebugging(`Attribution: Failed to save snapshot: ${error}`)
-            })
-          }),
-        }))
-      }
       void run()
     }
     inputClosed = true
@@ -4763,7 +4503,7 @@ export function getCanUseToolFn(
   permissionPromptToolName: string | undefined,
   structuredIO: StructuredIO,
   getMcpTools: () => Tool[],
-  onPermissionPrompt?: (details: RequiresActionDetails) => void,
+  onPermissionPrompt?: () => void,
 ): CanUseToolFn {
   if (permissionPromptToolName === 'stdio') {
     return structuredIO.createCanUseTool(onPermissionPrompt)
@@ -5221,174 +4961,6 @@ function handleSetPermissionMode(
 }
 
 /**
- * IDE-triggered channel enable. Derives the ChannelEntry from the connection's
- * pluginSource (IDE can't spoof kind/marketplace — we only take the server
- * name), appends it to session allowedChannels, and runs the full gate. On
- * gate failure, rolls back the append. On success, registers a notification
- * handler that enqueues channel messages at priority:'next' — drainCommandQueue
- * picks them up between turns.
- *
- * Intentionally does NOT register the claude/channel/permission handler that
- * useManageMCPConnections sets up for interactive mode. That handler resolves
- * a pending dialog inside handleInteractivePermission — but print.ts never
- * calls handleInteractivePermission. When SDK permission lands on 'ask', it
- * goes to the consumer's canUseTool callback over stdio; there is no CLI-side
- * dialog for a remote "yes tbxkq" to resolve. If an IDE wants channel-relayed
- * tool approval, that's IDE-side plumbing against its own pending-map. (Also
- * gated separately by tengu_harbor_permissions — not yet shipping on
- * interactive either.)
- */
-function handleChannelEnable(
-  requestId: string,
-  serverName: string,
-  connectionPool: readonly MCPServerConnection[],
-  output: Stream<StdoutMessage>,
-): void {
-  const respondError = (error: string) =>
-    output.enqueue({
-      type: 'control_response',
-      response: { subtype: 'error', request_id: requestId, error },
-    })
-
-  if (!(feature('KAIROS') || feature('KAIROS_CHANNELS'))) {
-    return respondError('channels feature not available in this build')
-  }
-
-  // Only a 'connected' client has .capabilities and .client to register the
-  // handler on. The pool spread at the call site matches mcp_status.
-  const connection = connectionPool.find(
-    c => c.name === serverName && c.type === 'connected',
-  )
-  if (!connection || connection.type !== 'connected') {
-    return respondError(`server ${serverName} is not connected`)
-  }
-
-  const pluginSource = connection.config.pluginSource
-  const parsed = pluginSource ? parsePluginIdentifier(pluginSource) : undefined
-  if (!parsed?.marketplace) {
-    // No pluginSource or @-less source — can never pass the {plugin,
-    // marketplace}-keyed allowlist. Short-circuit with the same reason the
-    // gate would produce.
-    return respondError(
-      `server ${serverName} is not plugin-sourced; channel_enable requires a marketplace plugin`,
-    )
-  }
-
-  const entry: ChannelEntry = {
-    kind: 'plugin',
-    name: parsed.name,
-    marketplace: parsed.marketplace,
-  }
-  // Idempotency: don't double-append on repeat enable.
-  const prior = getAllowedChannels()
-  const already = prior.some(
-    e =>
-      e.kind === 'plugin' &&
-      e.name === entry.name &&
-      e.marketplace === entry.marketplace,
-  )
-  if (!already) setAllowedChannels([...prior, entry])
-
-  const gate = gateChannelServer(
-    serverName,
-    connection.capabilities,
-    pluginSource,
-  )
-  if (gate.action === 'skip') {
-    // Rollback — only remove the entry we appended.
-    if (!already) setAllowedChannels(prior)
-    return respondError(gate.reason)
-  }
-
-  logMCPDebug(serverName, 'Channel notifications registered')
-
-  // Identical enqueue shape to the interactive register block in
-  // useManageMCPConnections. drainCommandQueue processes it between turns —
-  // channel messages queue at priority 'next' and are seen by the model on
-  // the turn after they arrive.
-  connection.client.setNotificationHandler(
-    ChannelMessageNotificationSchema(),
-    async notification => {
-      const { content, meta } = notification.params
-      logMCPDebug(
-        serverName,
-        `notifications/claude/channel: ${content.slice(0, 80)}`,
-      )
-      enqueue({
-        mode: 'prompt',
-        value: wrapChannelMessage(serverName, content, meta),
-        priority: 'next',
-        isMeta: true,
-        origin: { kind: 'channel', server: serverName },
-        skipSlashCommands: true,
-      })
-    },
-  )
-
-  output.enqueue({
-    type: 'control_response',
-    response: {
-      subtype: 'success',
-      request_id: requestId,
-      response: undefined,
-    },
-  })
-}
-
-/**
- * Re-register the channel notification handler after mcp_reconnect /
- * mcp_toggle creates a new client. handleChannelEnable bound the handler to
- * the OLD client object; allowedChannels survives the reconnect but the
- * handler binding does not. Without this, channel messages silently drop
- * after a reconnect while the IDE still believes the channel is live.
- *
- * Mirrors the interactive CLI's onConnectionAttempt in
- * useManageMCPConnections, which re-gates on every new connection. Paired
- * with registerElicitationHandlers at the same call sites.
- *
- * No-op if the server was never channel-enabled: gateChannelServer calls
- * findChannelEntry internally and returns skip/session for an unlisted
- * server, so reconnecting a non-channel MCP server costs one feature-flag
- * check.
- */
-function reregisterChannelHandlerAfterReconnect(
-  connection: MCPServerConnection,
-): void {
-  if (!(feature('KAIROS') || feature('KAIROS_CHANNELS'))) return
-  if (connection.type !== 'connected') return
-
-  const gate = gateChannelServer(
-    connection.name,
-    connection.capabilities,
-    connection.config.pluginSource,
-  )
-  if (gate.action !== 'register') return
-
-  logMCPDebug(
-    connection.name,
-    'Channel notifications re-registered after reconnect',
-  )
-  connection.client.setNotificationHandler(
-    ChannelMessageNotificationSchema(),
-    async notification => {
-      const { content, meta } = notification.params
-      logMCPDebug(
-        connection.name,
-        `notifications/claude/channel: ${content.slice(0, 80)}`,
-      )
-      enqueue({
-        mode: 'prompt',
-        value: wrapChannelMessage(connection.name, content, meta),
-        priority: 'next',
-        isMeta: true,
-        origin: { kind: 'channel', server: connection.name },
-        skipSlashCommands: true,
-      })
-    },
-  )
-}
-
-/**
  * Emits an error message in the correct format based on outputFormat.
  * When using stream-json, writes JSON to stdout; otherwise writes plain text to stderr.
  */
@@ -5476,13 +5048,11 @@ async function loadInitialMessages(
   setAppState: (f: (prev: AppState) => AppState) => void,
   options: {
     continue: boolean | undefined
-    teleport: string | true | null | undefined
     resume: string | boolean | undefined
     resumeSessionAt: string | undefined
     forkSession: boolean | undefined
     outputFormat: string | undefined
     sessionStartHooksPromise?: ReturnType<typeof processSessionStartHooks>
-    restoredWorkerState: Promise<SessionExternalMetadata | null>
   },
 ): Promise<LoadInitialMessagesResult> {
   const persistSession = !isSessionPersistenceDisabled()
@@ -5533,23 +5103,11 @@ async function loadInitialMessages(
     }
   }
 
-  if (options.teleport) {
-    try {
-
-      throw new Error('Cloud session teleport is not available in Noa.')
-    } catch (error) {
-      logError(error)
-      gracefulShutdownSync(1)
-      return { messages: [] }
-    }
-  }
-
-  // Handle resume in print mode (accepts session ID or URL)
-  // URLs are [ANT-ONLY]
+  // Handle resume in print mode (accepts a session ID or a JSONL path)
   if (options.resume) {
     try {
 
-      // In print mode - we require a valid session ID, JSONL file or URL
+      // In print mode - we require a valid session ID or JSONL file
       const parsedSessionId = parseSessionIdentifier(
         typeof options.resume === 'string' ? options.resume : '',
       )
@@ -5568,32 +5126,6 @@ async function loadInitialMessages(
         return { messages: [] }
       }
 
-      // Hydrate local transcript from remote before loading
-      if (isEnvTruthy(process.env.CLAUDE_CODE_USE_CCR_V2)) {
-        // Await restore alongside hydration so SSE catchup lands on
-        // restored state, not a fresh default.
-        const [, metadata] = await Promise.all([
-          hydrateFromCCRv2InternalEvents(parsedSessionId.sessionId),
-          options.restoredWorkerState,
-        ])
-        if (metadata) {
-          setAppState(externalMetadataToAppState(metadata))
-          if (typeof metadata.model === 'string') {
-            setMainLoopModelOverride(metadata.model)
-          }
-        }
-      } else if (
-        parsedSessionId.isUrl &&
-        parsedSessionId.ingressUrl &&
-        isEnvTruthy(process.env.ENABLE_SESSION_PERSISTENCE)
-      ) {
-        // v1: fetch session logs from Session Ingress
-        await hydrateRemoteSession(
-          parsedSessionId.sessionId,
-          parsedSessionId.ingressUrl,
-        )
-      }
-
       // Load the conversation with the specified session ID
       const result = await loadConversationForResume(
         parsedSessionId.sessionId,
@@ -5603,32 +5135,16 @@ async function loadInitialMessages(
         return { messages: [] }
       }
 
-      // hydrateFromCCRv2InternalEvents writes an empty transcript file for
-      // fresh sessions (writeFile(sessionFile, '') with zero events), so
-      // loadConversationForResume returns {messages: []} not null. Treat
-      // empty the same as null so SessionStart still fires.
       if (!result || result.messages.length === 0) {
-        // For URL-based or CCR v2 resume, start with empty session (it was hydrated but empty)
-        if (
-          parsedSessionId.isUrl ||
-          isEnvTruthy(process.env.CLAUDE_CODE_USE_CCR_V2)
-        ) {
-          // Execute SessionStart hooks for startup since we're starting a new session
-          return {
-            messages: await (options.sessionStartHooksPromise ??
-              processSessionStartHooks('startup')),
-          }
-        } else {
-          emitLoadError(
-            formatDiagnosticError(
-              'CONFIG_ERROR',
-              `No conversation found with session ID: ${parsedSessionId.sessionId}`,
-            ),
-            options.outputFormat,
-          )
-          gracefulShutdownSync(1)
-          return { messages: [] }
-        }
+        emitLoadError(
+          formatDiagnosticError(
+            'CONFIG_ERROR',
+            `No conversation found with session ID: ${parsedSessionId.sessionId}`,
+          ),
+          options.outputFormat,
+        )
+        gracefulShutdownSync(1)
+        return { messages: [] }
       }
 
       // Handle resumeSessionAt feature

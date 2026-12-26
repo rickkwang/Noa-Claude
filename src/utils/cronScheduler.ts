@@ -62,15 +62,6 @@ type CronSchedulerOptions = {
   /** While true, firing is deferred to the next tick. */
   isLoading: () => boolean
   /**
-   * When true, bypasses the isLoading gate in check() and auto-enables the
-   * scheduler without waiting for setScheduledTasksEnabled(). The
-   * auto-enable is the load-bearing part — assistant mode has tasks in
-   * scheduled_tasks.json at install time and shouldn't wait on a loader
-   * skill to flip the flag. The isLoading bypass is minor post-#20425
-   * (assistant mode now idles between turns like a normal REPL).
-   */
-  assistantMode?: boolean
-  /**
    * When provided, receives the full CronTask on normal fires (and onFire is
    * NOT called for that fire). Lets daemon callers see the task id/cron/etc
    * instead of just the prompt string.
@@ -97,21 +88,17 @@ type CronSchedulerOptions = {
   lockIdentity?: string
   /**
    * Returns the cron jitter config to use for this tick. Called once per
-   * check() cycle. REPL callers pass a GrowthBook-backed implementation
-   * (see cronJitterConfig.ts) for live tuning — ops can widen the jitter
-   * window mid-session during a :00 load spike without restarting clients.
-   * Agent SDK daemon callers omit this and get DEFAULT_CRON_JITTER_CONFIG,
-   * which is safe since daemons restart on config change anyway, and the
-   * growthbook.ts → config.ts → commands.ts → REPL chain stays out of
-   * sdk.mjs.
+   * check() cycle. REPL callers pass getCronJitterConfig (see
+   * cronJitterConfig.ts); daemon callers omit this and get
+   * DEFAULT_CRON_JITTER_CONFIG.
    */
   getJitterConfig?: () => CronJitterConfig
   /**
    * Killswitch: polled once per check() tick. When true, check() bails
    * before firing anything — existing crons stop dead mid-session. CLI
-   * callers inject `() => !isKairosCronEnabled()` so flipping the
-   * tengu_kairos_cron gate off stops already-running schedulers (not just
-   * new ones). Daemon callers omit this, same rationale as getJitterConfig.
+   * callers inject `() => !isCronEnabled()` so disabling cron stops
+   * already-running schedulers (not just new ones). Daemon callers omit this,
+   * same rationale as getJitterConfig.
    */
   isKilled?: () => boolean
   /**
@@ -142,7 +129,6 @@ export function createCronScheduler(
   const {
     onFire,
     isLoading,
-    assistantMode = false,
     onFireTask,
     onMissed,
     dir,
@@ -218,17 +204,15 @@ export function createCronScheduler(
 
   function check() {
     if (isKilled?.()) return
-    if (isLoading() && !assistantMode) return
+    if (isLoading()) return
     const now = Date.now()
     const seen = new Set<string>()
     // File-backed recurring tasks that fired this tick. Batched into one
     // markCronTasksFired call after the loop so N fires = one write. Session
     // tasks excluded — they die with the process, no point persisting.
     const firedFileRecurring: string[] = []
-    // Read once per tick. REPL callers pass getJitterConfig backed by
-    // GrowthBook so a config push takes effect without restart. Daemon and
-    // SDK callers omit it and get DEFAULT_CRON_JITTER_CONFIG (safe — jitter
-    // is an ops lever for REPL fleet load-shedding, not a daemon concern).
+    // Read once per tick. Daemon and SDK callers omit getJitterConfig and get
+    // DEFAULT_CRON_JITTER_CONFIG.
     const jitterCfg = getJitterConfig?.() ?? DEFAULT_CRON_JITTER_CONFIG
 
     // Shared loop body. `isSession` routes the one-shot cleanup path:
@@ -460,7 +444,7 @@ export function createCronScheduler(
       // also sets this when a task is created mid-session.
       if (
         !getScheduledTasksEnabled() &&
-        (assistantMode || hasCronTasksSync())
+        hasCronTasksSync()
       ) {
         setScheduledTasksEnabled(true)
       }

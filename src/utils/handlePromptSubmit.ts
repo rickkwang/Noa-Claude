@@ -110,8 +110,8 @@ export type HandlePromptSubmitParams = BaseExecutionParams & {
   uuid?: UUID
   /**
    * When true, input starting with `/` is treated as plain text.
-   * Used for remotely-received messages (bridge/CCR) that should not
-   * trigger local slash commands or skills.
+   * Used for remotely-received messages (bridge) that should not trigger local
+   * slash commands or skills.
    */
   skipSlashCommands?: boolean
 }
@@ -213,14 +213,6 @@ export async function handlePromptSubmit(
   // or immediate-command dispatch, so queued commands and immediate commands
   // both receive the expanded text from when it was submitted.
   const finalInput = expandPastedTextRefs(input, pastedContents)
-  const pastedTextRefs = parseReferences(input).filter(
-    r => pastedContents[r.id]?.type === 'text',
-  )
-  const pastedTextCount = pastedTextRefs.length
-  const pastedTextBytes = pastedTextRefs.reduce(
-    (sum, r) => sum + (pastedContents[r.id]?.content.length ?? 0),
-    0,
-  )
 
   const handledImmediateCommand = await tryHandleImmediateLocalJsxCommand({
     input: finalInput,

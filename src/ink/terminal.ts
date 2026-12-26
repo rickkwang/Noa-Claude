@@ -149,7 +149,7 @@ export function isXtermJs(): boolean {
 
 // Terminals known to correctly implement the Kitty keyboard protocol
 // (CSI >1u) and/or xterm modifyOtherKeys (CSI >4;2m) for ctrl+shift+<letter>
-// disambiguation. We previously enabled unconditionally (#23350), assuming
+// disambiguation. We previously enabled unconditionally, assuming
 // terminals silently ignore unknown CSI — but some terminals honor the enable
 // and emit codepoints our input parser doesn't handle (notably over SSH and
 // in xterm.js-based terminals like VS Code). tmux is allowlisted because it

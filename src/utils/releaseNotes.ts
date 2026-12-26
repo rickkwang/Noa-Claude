@@ -2,13 +2,11 @@
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { dirname, join } from 'path'
 import { coerce } from 'semver'
-import { getIsNonInteractiveSession } from '../bootstrap/state.js'
 import { getGlobalConfig, saveGlobalConfig } from './config.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { toError } from './errors.js'
 import { logError } from './log.js'
 import { gt } from './semver.js'
-import { PRODUCT_RELEASE_NOTES_URL } from '../constants/docs.js'
 
 const MAX_RELEASE_NOTES_SHOWN = 5
 
@@ -59,33 +57,6 @@ export async function migrateChangelogFromConfig(): Promise<void> {
 
   // Remove the deprecated field from config
   saveGlobalConfig(({ cachedChangelog: _, ...rest }) => rest)
-}
-
-export async function seedBundledChangelogCache(): Promise<void> {
-  // Skip in noninteractive mode
-  if (getIsNonInteractiveSession()) {
-    return
-  }
-
-  const changelogContent = getBundledChangelog()
-  if (!changelogContent || changelogContent === changelogMemoryCache) {
-    return
-  }
-
-  const cachePath = getChangelogCachePath()
-
-  await mkdir(dirname(cachePath), { recursive: true })
-
-  // Write bundled release notes to cache file
-  await writeFile(cachePath, changelogContent, { encoding: 'utf-8' })
-  changelogMemoryCache = changelogContent
-
-  // Update timestamp in config so the cached notes are considered fresh.
-  const changelogLastFetched = Date.now()
-  saveGlobalConfig(current => ({
-    ...current,
-    changelogLastFetched,
-  }))
 }
 
 /**
@@ -280,41 +251,6 @@ export function formatAllReleaseNotes(
     .sort(([a], [b]) => (gt(a, b) ? 1 : -1))
     .map(([version, notes]) => formatReleaseNotesForVersion(version, notes))
     .join('\n\n')
-}
-
-/**
- * Checks if there are release notes to show based on the last seen version.
- * Can be used by multiple components to determine whether to display release notes.
- * Also seeds the local changelog cache from the bundled release notes when needed.
- *
- * @param lastSeenVersion The last version of release notes the user has seen
- * @param currentVersion The current application version, defaults to MACRO.VERSION
- * @returns An object with hasReleaseNotes and the releaseNotes content
- */
-export async function checkForReleaseNotes(
-  lastSeenVersion: string | null | undefined,
-  currentVersion: string = MACRO.VERSION,
-): Promise<{ hasReleaseNotes: boolean; releaseNotes: string[] }> {
-  // Ensure the in-memory cache is populated for subsequent sync reads
-  const cachedChangelog = await getStoredChangelog()
-
-  // If the version has changed or we don't have cached notes, seed the cache.
-  // This stays local and does not touch the network.
-  if (lastSeenVersion !== currentVersion || !cachedChangelog) {
-    seedBundledChangelogCache().catch(error => logError(toError(error)))
-  }
-
-  const releaseNotes = getRecentReleaseNotes(
-    currentVersion,
-    lastSeenVersion,
-    cachedChangelog,
-  )
-  const hasReleaseNotes = releaseNotes.length > 0
-
-  return {
-    hasReleaseNotes,
-    releaseNotes,
-  }
 }
 
 /**

@@ -161,10 +161,10 @@ const ADVISOR_RANKS: Record<string, number> = {
 const MIN_ADVISOR_RANK = 2
 
 /**
- * Ant builds and CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL skip the rank
- * checks entirely, so unreleased models can be driven from either side of the
- * pair. It is an early `true` out of each predicate — not a synthetic rank,
- * which would still reject a low-ranked model like Haiku 4.5 as an advisor.
+ * CLAUDE_CODE_ENABLE_EXPERIMENTAL_ADVISOR_TOOL skips the rank checks entirely,
+ * so unreleased models can be driven from either side of the pair. It is an
+ * early `true` out of each predicate — not a synthetic rank, which would still
+ * reject a low-ranked model like Haiku 4.5 as an advisor.
  */
 function advisorRankChecksBypassed(): boolean {
   return isExperimentalAdvisorEnabled()

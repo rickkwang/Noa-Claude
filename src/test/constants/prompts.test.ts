@@ -5,7 +5,6 @@ import {
 } from '../../constants/prompts.js'
 import { getCLISyspromptPrefix } from '../../constants/system.js'
 import { buildMemoryLines } from '../../memdir/memdir.js'
-import { buildCombinedMemoryPrompt } from '../../memdir/teamMemPrompts.js'
 import {
   formatCompactSummary,
   getCompactPrompt,
@@ -268,18 +267,6 @@ describe('prompt behavior contracts', () => {
     const prompt = buildMemoryLines('Memory', '/tmp/noa-memory').join('\n')
 
     expect(prompt).toContain('build up this memory system over time')
-    expect(prompt).toContain('## Memory and other forms of persistence')
-    expect(prompt).not.toContain('likely to matter in future conversations')
-    expect(
-      buildMemoryLines('Memory', '/tmp/noa-memory', undefined, true).join('\n'),
-    ).toContain('Keep each memory file under 4KB')
-  })
-
-  test('combined team memory prompt uses the same save guidance', () => {
-    const prompt = buildCombinedMemoryPrompt()
-
-    expect(prompt).toContain('build up this memory system over time')
-    expect(prompt).toContain('Keep each memory file under 4KB')
     expect(prompt).toContain('## Memory and other forms of persistence')
     expect(prompt).not.toContain('likely to matter in future conversations')
   })

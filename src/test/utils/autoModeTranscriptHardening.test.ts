@@ -8,12 +8,10 @@ import {
   sanitizeTranscriptText,
 } from '../../utils/permissions/yoloClassifier.js'
 
-const originalUserType = process.env.USER_TYPE
 const originalApiKey = process.env.ANTHROPIC_API_KEY
 const originalJsonlTranscript = process.env.CLAUDE_CODE_JSONL_TRANSCRIPT
 
 beforeEach(() => {
-  process.env.USER_TYPE = 'external'
   // getCacheControl() resolves subscriber eligibility, which needs credentials.
   process.env.ANTHROPIC_API_KEY = 'test-key'
   // The indent assertions below pin the text transcript format; JSONL (the
@@ -22,8 +20,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  if (originalUserType === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = originalUserType
   if (originalApiKey === undefined) delete process.env.ANTHROPIC_API_KEY
   else process.env.ANTHROPIC_API_KEY = originalApiKey
   if (originalJsonlTranscript === undefined)

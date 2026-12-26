@@ -12,7 +12,6 @@ import { AGENT_TOOL_NAME } from '../../tools/AgentTool/constants.js'
 import { shouldUseSandbox } from '../../tools/BashTool/shouldUseSandbox.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { POWERSHELL_TOOL_NAME } from '../../tools/PowerShellTool/toolName.js'
-import { REPL_TOOL_NAME } from '../../tools/REPLTool/constants.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../../tools/SendMessageTool/constants.js'
 import type { AssistantMessage } from '../../types/message.js'
 import { extractOutputRedirections } from '../bash/commands.js'
@@ -70,10 +69,6 @@ const autoModeStateModule = feature('AUTO_MODE')
 
 import {
   addToTurnClassifierDuration,
-  getTotalCacheCreationInputTokens,
-  getTotalCacheReadInputTokens,
-  getTotalInputTokens,
-  getTotalOutputTokens,
 } from '../../bootstrap/state.js'
 import {
   clearClassifierChecking,
@@ -82,7 +77,6 @@ import {
 import {
   isClassifierQueueEnabled,
   runClassifierQueued,
-  type ClassifierQueueDequeueInfo,
 } from './classifierQueue.js'
 import { executePermissionRequestHooks } from '../hooks.js'
 import { validateHookUpdatedInput } from '../../services/tools/hookUpdatedInput.js'
@@ -94,7 +88,6 @@ import {
   buildYoloRejectionMessage,
   DONT_ASK_REJECT_MESSAGE,
 } from '../messages.js'
-import { calculateCostFromTokens } from '../modelCost.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { jsonStringify } from '../slowOperations.js'
 import {
@@ -145,7 +138,7 @@ export function createPermissionRequestMessage(
   // Handle different decision reason types
   if (decisionReason) {
     if (
-      (feature('BASH_CLASSIFIER') || feature('AUTO_MODE')) &&
+      (feature('AUTO_MODE')) &&
       decisionReason.type === 'classifier'
     ) {
       return `Classifier '${decisionReason.classifier}' requires approval for this ${toolName} command: ${decisionReason.reason}`
@@ -696,15 +689,12 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       // Before running the auto mode classifier, check if acceptEdits mode would
       // allow this action. This avoids expensive classifier API calls for safe
       // operations like file edits in the working directory.
-      // Skip for Agent and REPL — their checkPermissions returns 'allow' for
-      // acceptEdits mode, which would silently bypass the classifier. REPL
-      // code can contain VM escapes between inner tool calls; the classifier
-      // must see the glue JavaScript, not just the inner tool calls.
+      // Skip for Agent — its checkPermissions returns 'allow' for acceptEdits
+      // mode, which would silently bypass the classifier.
       if (
         result.behavior === 'ask' &&
         !selfAllowedInAuto &&
-        tool.name !== AGENT_TOOL_NAME &&
-        tool.name !== REPL_TOOL_NAME
+        tool.name !== AGENT_TOOL_NAME
       ) {
         try {
           const parsedInput = tool.inputSchema.parse(input)
@@ -777,7 +767,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
       const action = formatActionForClassifier(tool.name, input, toolUseID)
       setClassifierChecking(toolUseID)
       let classifierResult
-      let classifierDequeueInfo: ClassifierQueueDequeueInfo | undefined
       try {
         // Sibling tool uses from this turn go after the conversation, so the
         // prefix each parallel call shares stays byte-identical and cacheable.
@@ -799,9 +788,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
           ? await runClassifierQueued(
               context.agentId ?? 'main',
               runClassifier,
-              info => {
-                classifierDequeueInfo = info
-              },
             )
           : await runClassifier()
       } finally {
@@ -860,52 +846,6 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         // swallow the re-prompt — the whole point is that the user is asked.
         return result
       }
-
-      // Notify ants when classifier error dumped prompts (will be in /share)
-
-      // Log classifier decision for metrics (including overhead telemetry)
-      const yoloDecision =
-        classifierResult.unavailable || classifierResult.transcriptTooLong
-          ? 'unavailable'
-        : classifierResult.refusedBySafeguard
-          ? 'refused'
-          : classifierResult.shouldBlock
-            ? 'blocked'
-            : 'allowed'
-      // Only a real verdict counts against the denial budget. The paths below
-      // that return before recordDenial() — unavailable, transcript too long,
-      // safeguard refusal — must not be counted here either, or the reported
-      // totals drift ahead of the state the limit is actually checked against.
-      const countsAsDenial =
-        classifierResult.shouldBlock &&
-        !classifierResult.unavailable &&
-        !classifierResult.transcriptTooLong &&
-        !classifierResult.refusedBySafeguard
-
-      // Compute total classifier cost across the primary and fallback attempts.
-      const finalAttemptCostUSD =
-        classifierResult.usage && classifierResult.model
-          ? calculateCostFromTokens(
-              classifierResult.model,
-              classifierResult.usage,
-            )
-          : undefined
-      const fallbackFromCostUSD =
-        classifierResult.fallbackFromTelemetry?.usage &&
-        classifierResult.fallbackFromTelemetry.model
-          ? calculateCostFromTokens(
-              classifierResult.fallbackFromTelemetry.model,
-              classifierResult.fallbackFromTelemetry.usage,
-            )
-          : undefined
-      const classifierAttemptCosts = [
-        finalAttemptCostUSD,
-        fallbackFromCostUSD,
-      ].filter((cost): cost is number => cost !== undefined)
-      const classifierCostUSD =
-        classifierAttemptCosts.length > 0
-          ? classifierAttemptCosts.reduce((sum, cost) => sum + cost, 0)
-          : undefined
 
       if (classifierResult.durationMs !== undefined) {
         addToTurnClassifierDuration(classifierResult.durationMs)
@@ -982,8 +922,7 @@ export const hasPermissionsToUseTool: CanUseToolFn = async (
         }
 
         // Classifier unavailable (API error) — deny unconditionally (fail
-        // closed). Matches upstream, which removed the
-        // tengu_iron_gate_closed gate and hardcoded this deny-with-retry path.
+        // closed). The path is hardcoded, as upstream.
         if (classifierResult.unavailable) {
           logForDebugging(
             'Auto mode classifier unavailable, denying with retry guidance (fail closed)',

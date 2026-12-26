@@ -16,7 +16,6 @@ import {
   _runClassifierWithProbeFallbackForTesting,
 } from '../../utils/permissions/yoloClassifier.js'
 
-const originalUserType = process.env.USER_TYPE
 const originalAutoModeModel = process.env.CLAUDE_CODE_AUTO_MODE_MODEL
 const originalApiKey = process.env.ANTHROPIC_API_KEY
 const mutableEnvKeys = [
@@ -35,7 +34,6 @@ let originalMainLoopModel: ReturnType<typeof getMainLoopModelOverride>
 
 beforeEach(() => {
   originalMainLoopModel = getMainLoopModelOverride()
-  process.env.USER_TYPE = 'external'
   process.env.ANTHROPIC_API_KEY = 'test-key'
   delete process.env.CLAUDE_CODE_AUTO_MODE_MODEL
   for (const key of mutableEnvKeys) delete process.env[key]
@@ -45,8 +43,6 @@ beforeEach(() => {
 
 afterEach(() => {
   setMainLoopModelOverride(originalMainLoopModel)
-  if (originalUserType === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = originalUserType
   if (originalAutoModeModel === undefined) {
     delete process.env.CLAUDE_CODE_AUTO_MODE_MODEL
   } else {

@@ -3,28 +3,6 @@ import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { Box, Text } from '../ink.js';
 import { formatNumber } from '../utils/format.js';
-import type { Theme } from '../utils/theme.js';
-type Props = {
-  agentType: string;
-  description?: string;
-  name?: string;
-  descriptionColor?: keyof Theme;
-  taskDescription?: string;
-  toolUseCount: number;
-  tokens: number | null;
-  color?: keyof Theme;
-  // When true, `color` paints the agentType as foreground text (no background
-  // block). Used by personality-named agents — the bg-block treatment is
-  // reserved for custom subagent types.
-  agentTypeColorAsFg?: boolean;
-  isLast: boolean;
-  isResolved: boolean;
-  isError: boolean;
-  isAsync?: boolean;
-  shouldAnimate: boolean;
-  lastToolInfo?: string | null;
-  hideType?: boolean;
-};
 export function AgentProgressLine(t0) {
   const $ = _c(32);
   const {

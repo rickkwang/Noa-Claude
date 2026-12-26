@@ -42,7 +42,7 @@ import { resendTerminalImages, setTerminalImageHost, takeTerminalImageCommands, 
 import { SYNC_OUTPUT_SUPPORTED, supportsExtendedKeys, type Terminal, writeDiffToTerminal } from './terminal.js';
 import { CURSOR_HOME, cursorMove, cursorPosition, DISABLE_KITTY_KEYBOARD, DISABLE_MODIFY_OTHER_KEYS, ENABLE_KITTY_KEYBOARD, ENABLE_MODIFY_OTHER_KEYS, ERASE_SCREEN, RESET_SCROLL_REGION } from './termio/csi.js';
 import { DBP, DFE, DISABLE_MOUSE_TRACKING, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN, SHOW_CURSOR } from './termio/dec.js';
-import { CLEAR_ITERM2_PROGRESS, CLEAR_TAB_STATUS, LINK_END, setClipboard, supportsTabStatus, wrapForMultiplexer } from './termio/osc.js';
+import { LINK_END, setClipboard } from './termio/osc.js';
 import { TerminalWriteProvider } from './useTerminalNotification.js';
 
 // Alt-screen: renderer.ts sets cursor.visible = !isTTY || screen.height===0,
@@ -565,7 +565,7 @@ export default class Ink {
     // so the diff picks up selection as ordinary cell changes and
     // LogUpdate remains a pure diff engine.
     //
-    // Full-screen damage (PR #20120) is a correctness backstop for the
+    // Full-screen damage is a correctness backstop for the
     // sibling-resize bleed: when flexbox siblings resize between frames
     // (spinner appears → bottom grows → scrollbox shrinks), the
     // cached-clear + clip-and-cull + setCellAt damage union can miss
@@ -1648,8 +1648,6 @@ export default class Ink {
       // Disable bracketed paste mode
       writeSync(1, DBP);
       writeSync(1, SHOW_CURSOR);
-      // Clear tab status (OSC 21337) so a stale dot doesn't linger
-      if (supportsTabStatus()) writeSync(1, wrapForMultiplexer(CLEAR_TAB_STATUS));
     }
     /* eslint-enable custom-rules/no-sync-fs */
 

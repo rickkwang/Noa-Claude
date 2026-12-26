@@ -200,9 +200,9 @@ export function resolvePathPatternForSandbox(
  * - `./path` or `path` → relative to settings file directory
  * - `//path` → absolute (legacy permission-rule syntax, accepted for compat)
  *
- * Fix for #30067: resolvePathPatternForSandbox treats `/Users/foo/.cargo` as
- * settings-relative (permission-rule convention). Users reasonably expect
- * absolute paths in sandbox.filesystem.allowWrite to work as-is.
+ * resolvePathPatternForSandbox treats `/Users/foo/.cargo` as settings-relative
+ * (permission-rule convention). Users reasonably expect absolute paths in
+ * sandbox.filesystem.allowWrite to work as-is.
  *
  * Also expands `~` here rather than relying on sandbox-runtime, because
  * sandbox-runtime's getFsWriteConfig() does not call normalizePathForSandbox
@@ -213,7 +213,7 @@ export function resolveSandboxFilesystemPath(
   source: SettingSource,
 ): string {
   // Legacy permission-rule escape: //path → /path. Kept for compat with
-  // users who worked around #30067 by writing //Users/foo/.cargo in config.
+  // users who worked around that by writing //Users/foo/.cargo in config.
   if (pattern.startsWith('//')) return pattern.slice(1)
   return expandPath(pattern, getSettingsRootPathForSource(source))
 }
@@ -495,7 +495,7 @@ export function convertToSandboxRuntimeConfig(
 
     // Extract filesystem paths from sandbox.filesystem settings
     // sandbox.filesystem.* uses standard path semantics (/path = absolute),
-    // NOT the permission-rule convention (/path = settings-relative). #30067
+    // NOT the permission-rule convention (/path = settings-relative).
     const fs = sourceSettings?.sandbox?.filesystem
     if (fs) {
       for (const p of (inheritsGrants(source) && fs.allowWrite) || []) {
@@ -851,10 +851,10 @@ function isSandboxingEnabled(): boolean {
  * but it cannot actually run, return a human-readable reason. Otherwise
  * return undefined.
  *
- * Fix for #34044: previously isSandboxingEnabled() silently returned false
- * when dependencies were missing, giving users zero feedback that their
- * explicit security setting was being ignored. This is a security footgun —
- * users configure allowedDomains expecting enforcement, get none.
+ * isSandboxingEnabled() silently returns false when dependencies are missing,
+ * giving users zero feedback that their explicit security setting is being
+ * ignored. This is a security footgun — users configure allowedDomains
+ * expecting enforcement, get none.
  *
  * Call this once at startup (REPL/print) and surface the reason if present.
  * Does not cover the case where the user never enabled sandbox (no noise).

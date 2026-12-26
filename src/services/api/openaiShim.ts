@@ -6,7 +6,6 @@ import {
   APIUserAbortError,
 } from '@anthropic-ai/sdk'
 import { isDebugMode, logForDebugging } from '../../utils/debug.js'
-import { logError } from '../../utils/log.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
 import { getSessionId } from '../../bootstrap/state.js'
 import { getActiveProviderEffortLevels } from '../../utils/model/providerModels.js'

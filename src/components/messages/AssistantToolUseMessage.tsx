@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import type { ToolUseBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
-import React, { useMemo } from 'react';
+import React from 'react';
 import { useTerminalSize } from 'src/hooks/useTerminalSize.js';
 import type { ThemeName } from 'src/utils/theme.js';
 import type { Command } from '../../commands.js';
@@ -19,20 +18,6 @@ import { useSelectedMessageBg } from '../messageActions.js';
 import { SentryErrorBoundary } from '../SentryErrorBoundary.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 import { HookProgressMessage } from './HookProgressMessage.js';
-type Props = {
-  param: ToolUseBlockParam;
-  addMargin: boolean;
-  tools: Tools;
-  commands: Command[];
-  verbose: boolean;
-  inProgressToolUseIDs: Set<string>;
-  progressMessagesForMessage: ProgressMessage[];
-  shouldAnimate: boolean;
-  shouldShowDot: boolean;
-  inProgressToolCallCount?: number;
-  lookups: ReturnType<typeof buildMessageLookups>;
-  isTranscriptMode?: boolean;
-};
 function getProgressAgentId(progressMessages: ProgressMessage[]): string | undefined {
   for (const progressMessage of progressMessages) {
     const data = progressMessage.data as {

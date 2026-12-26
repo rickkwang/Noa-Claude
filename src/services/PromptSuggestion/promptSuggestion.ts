@@ -1,8 +1,6 @@
 // @ts-nocheck
-import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import type { AppState } from '../../state/AppState.js'
 import type { Message } from '../../types/message.js'
-import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
 import { count } from '../../utils/array.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
 import { toError } from '../../utils/errors.js'
@@ -17,18 +15,9 @@ import {
   createUserMessage,
   getLastAssistantMessage,
 } from '../../utils/messages.js'
-import { getInitialSettings } from '../../utils/settings/settings.js'
-import { isTeammate } from '../../utils/teammate.js'
 import { currentLimits } from '../claudeAiLimits.js'
-import { isSpeculationEnabled, startSpeculation } from './speculation.js'
 
 let currentAbortController: AbortController | null = null
-
-export type PromptVariant = 'user_intent' | 'stated_intent'
-
-export function getPromptVariant(): PromptVariant {
-  return 'user_intent'
-}
 
 export function shouldEnablePromptSuggestion(): boolean {
   // Env var overrides everything (for testing)
@@ -41,22 +30,7 @@ export function shouldEnablePromptSuggestion(): boolean {
   }
 
   // Keep default in sync with Config.tsx (settings toggle visibility)
-  if (!(false)) {
-    return false
-  }
-
-  // Disable in non-interactive mode (print mode, piped input, SDK)
-  if (getIsNonInteractiveSession()) {
-    return false
-  }
-
-  // Disable for swarm teammates (only leader should show suggestions)
-  if (isAgentSwarmsEnabled() && isTeammate()) {
-    return false
-  }
-
-  const enabled = getInitialSettings()?.promptSuggestionEnabled !== false
-  return enabled
+  return false
 }
 
 export function abortPromptSuggestion(): void {
@@ -92,58 +66,43 @@ export async function tryGenerateSuggestion(
   messages: Message[],
   getAppState: () => AppState,
   cacheSafeParams: CacheSafeParams,
-  source?: 'cli' | 'sdk',
 ): Promise<{
   suggestion: string
-  promptId: PromptVariant
-  generationRequestId: string | null
 } | null> {
   if (abortController.signal.aborted) {
-    logSuggestionSuppressed('aborted', undefined, undefined, source)
     return null
   }
 
   const assistantTurnCount = count(messages, m => m.type === 'assistant')
   if (assistantTurnCount < 2) {
-    logSuggestionSuppressed('early_conversation', undefined, undefined, source)
     return null
   }
 
   const lastAssistantMessage = getLastAssistantMessage(messages)
   if (lastAssistantMessage?.isApiErrorMessage) {
-    logSuggestionSuppressed('last_response_error', undefined, undefined, source)
     return null
   }
   const cacheReason = getParentCacheSuppressReason(lastAssistantMessage)
   if (cacheReason) {
-    logSuggestionSuppressed(cacheReason, undefined, undefined, source)
     return null
   }
 
   const appState = getAppState()
   const suppressReason = getSuggestionSuppressReason(appState)
   if (suppressReason) {
-    logSuggestionSuppressed(suppressReason, undefined, undefined, source)
     return null
   }
 
-  const promptId = getPromptVariant()
-  const { suggestion, generationRequestId } = await generateSuggestion(
-    abortController,
-    promptId,
-    cacheSafeParams,
-  )
+  const suggestion = await generateSuggestion(abortController, cacheSafeParams)
   if (abortController.signal.aborted) {
-    logSuggestionSuppressed('aborted', undefined, undefined, source)
     return null
   }
   if (!suggestion) {
-    logSuggestionSuppressed('empty', undefined, promptId, source)
     return null
   }
-  if (shouldFilterSuggestion(suggestion, promptId, source)) return null
+  if (shouldFilterSuggestion(suggestion)) return null
 
-  return { suggestion, promptId, generationRequestId }
+  return { suggestion }
 }
 
 export async function executePromptSuggestion(
@@ -161,7 +120,6 @@ export async function executePromptSuggestion(
       context.messages,
       context.toolUseContext.getAppState,
       cacheSafeParams,
-      'cli',
     )
     if (!result) return
 
@@ -169,28 +127,15 @@ export async function executePromptSuggestion(
       ...prev,
       promptSuggestion: {
         text: result.suggestion,
-        promptId: result.promptId,
         shownAt: 0,
-        acceptedAt: 0,
-        generationRequestId: result.generationRequestId,
       },
     }))
 
-    if (isSpeculationEnabled() && result.suggestion) {
-      void startSpeculation(
-        result.suggestion,
-        context,
-        context.toolUseContext.setAppState,
-        false,
-        cacheSafeParams,
-      )
-    }
   } catch (error) {
     if (
       error instanceof Error &&
       (error.name === 'AbortError' || error.name === 'APIUserAbortError')
     ) {
-      logSuggestionSuppressed('aborted', undefined, undefined, 'cli')
       return
     }
     logError(toError(error))
@@ -255,18 +200,10 @@ Format: 2-12 words, match the user's style. Or nothing.
 
 Reply with ONLY the suggestion, no quotes or explanation.`
 
-const SUGGESTION_PROMPTS: Record<PromptVariant, string> = {
-  user_intent: SUGGESTION_PROMPT,
-  stated_intent: SUGGESTION_PROMPT,
-}
-
 export async function generateSuggestion(
   abortController: AbortController,
-  promptId: PromptVariant,
   cacheSafeParams: CacheSafeParams,
-): Promise<{ suggestion: string | null; generationRequestId: string | null }> {
-  const prompt = SUGGESTION_PROMPTS[promptId]
-
+): Promise<string | null> {
   // Deny tools via callback, NOT by passing tools:[] - that busts cache (0% hit)
   const canUseTool = async () => ({
     behavior: 'deny' as const,
@@ -279,14 +216,14 @@ export async function generateSuggestion(
   // cache-key params. The billing cache key includes more than just
   // system/tools/model/messages/thinking — empirically, setting effortValue
   // or maxOutputTokens on the fork (even via output_config or getAppState)
-  // busts cache. PR #18143 tried effort:'low' and caused a 45x spike in cache
-  // writes (92.7% → 61% hit rate). The only safe overrides are:
+  // busts cache. Setting effort:'low' once caused a 45x spike in cache writes
+  // (92.7% → 61% hit rate). The only safe overrides are:
   //   - abortController (not sent to API)
   //   - skipTranscript (client-side only)
   //   - skipCacheWrite (controls cache_control markers, not the cache key)
   //   - canUseTool (client-side permission check)
   const result = await runForkedAgent({
-    promptMessages: [createUserMessage({ content: prompt })],
+    promptMessages: [createUserMessage({ content: SUGGESTION_PROMPT })],
     cacheSafeParams, // Don't override tools/thinking settings - busts cache
     canUseTool,
     querySource: 'prompt_suggestion',
@@ -299,25 +236,18 @@ export async function generateSuggestion(
   })
 
   // Check ALL messages - model may loop (try tool → denied → text in next message)
-  // Also extract the requestId from the first assistant message for RL dataset joins
-  const firstAssistantMsg = result.messages.find(m => m.type === 'assistant')
-  const generationRequestId =
-    firstAssistantMsg?.type === 'assistant'
-      ? (firstAssistantMsg.requestId ?? null)
-      : null
-
   for (const msg of result.messages) {
     if (msg.type !== 'assistant') continue
     const textBlock = msg.message.content.find(b => b.type === 'text')
     if (textBlock?.type === 'text') {
       const suggestion = unwrapSuggestionText(textBlock.text)
       if (suggestion) {
-        return { suggestion, generationRequestId }
+        return suggestion
       }
     }
   }
 
-  return { suggestion: null, generationRequestId }
+  return null
 }
 
 // Models sometimes wrap the suggestion in a tag or prefix it with a label.
@@ -398,11 +328,8 @@ function countWords(text: string): number {
 
 export function shouldFilterSuggestion(
   suggestion: string | null,
-  promptId: PromptVariant,
-  source?: 'cli' | 'sdk',
 ): boolean {
   if (!suggestion) {
-    logSuggestionSuppressed('empty', undefined, promptId, source)
     return true
   }
 
@@ -518,37 +445,9 @@ export function shouldFilterSuggestion(
 
   for (const [reason, check] of filters) {
     if (check()) {
-      logSuggestionSuppressed(reason, suggestion, promptId, source)
       return true
     }
   }
 
   return false
-}
-
-/**
- * Log acceptance/ignoring of a prompt suggestion. Used by the SDK push path
- * to track outcomes when the next user message arrives.
- */
-export function logSuggestionOutcome(
-  suggestion: string,
-  userInput: string,
-  emittedAt: number,
-  promptId: PromptVariant,
-  generationRequestId: string | null,
-): void {
-  const similarity =
-    Math.round((userInput.length / (suggestion.length || 1)) * 100) / 100
-  const wasAccepted = userInput === suggestion
-  const timeMs = Math.max(0, Date.now() - emittedAt)
-
-}
-
-export function logSuggestionSuppressed(
-  reason: string,
-  suggestion?: string,
-  promptId?: PromptVariant,
-  source?: 'cli' | 'sdk',
-): void {
-  const resolvedPromptId = promptId ?? getPromptVariant()
 }

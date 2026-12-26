@@ -25,10 +25,6 @@ import {
   waitForProviderProfileEnv,
 } from '../utils/managedEnv.js'
 import { configureGlobalMTLS } from '../utils/mtls.js'
-import {
-  ensureScratchpadDir,
-  isScratchpadEnabled,
-} from '../utils/permissions/filesystem.js'
 import { configureGlobalAgents } from '../utils/proxy.js'
 import { setShellIfWindows } from '../utils/windowsPaths.js'
 
@@ -119,7 +115,7 @@ export const init = memoize(async (): Promise<void> => {
     // Register LSP manager cleanup (initialization happens in main.tsx after --plugin-dir is processed)
     registerCleanup(shutdownLspServerManager)
 
-    // gh-32730: teams created by subagents (or main agent without
+    // Teams created by subagents (or main agent without
     // explicit TeamDelete) were left on disk forever. Register cleanup
     // for all teams created this session. Lazy import: swarm code is
     // behind feature gate and most sessions never create teams.
@@ -130,14 +126,6 @@ export const init = memoize(async (): Promise<void> => {
       await cleanupSessionTeams()
     })
 
-    // Initialize scratchpad directory if enabled
-    if (isScratchpadEnabled()) {
-      const scratchpadStart = Date.now()
-      await ensureScratchpadDir()
-      logForDiagnosticsNoPII('info', 'init_scratchpad_created', {
-        duration_ms: Date.now() - scratchpadStart,
-      })
-    }
 
     logForDiagnosticsNoPII('info', 'init_completed', {
       duration_ms: Date.now() - initStartTime,

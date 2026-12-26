@@ -148,6 +148,12 @@ The session-fork workflow (`/fork`) is smoke-checked. Other listed commands are 
 
 Default bindings from `src/keybindings/defaultBindings.ts`. Some bindings (e.g. `ctrl+shift+b`) are feature-gated and absent from the default build.
 
+To change them, add a `keybindings.json` to the Noa config directory (`~/.noa` by default), or ask Noa to rebind a key. Your entries override the defaults, `null` unbinds a key, and saved changes apply without a restart. `/doctor` lists invalid entries. `--safe-mode` ignores the file.
+
+```json
+{ "bindings": [{ "context": "Chat", "bindings": { "ctrl+t": "chat:stash" } }] }
+```
+
 | Shortcut | Action |
 |----------|--------|
 | `ctrl+t` | Toggle todo list |
@@ -159,7 +165,7 @@ Default bindings from `src/keybindings/defaultBindings.ts`. Some bindings (e.g. 
 | `ctrl+enter` / `ctrl+x ctrl+s` | Send queued input now: moves running shells and subagents to the background instead of cancelling the turn (`ctrl+enter` needs a terminal that reports it). In fullscreen, the hint under a queued message is clickable too |
 | `ctrl+r` | History search |
 | `escape` | Abort current operation |
-| `ctrl+c` | Cancel speculation when idle |
+| `ctrl+c` | Interrupt the running turn; press twice when idle to exit |
 | `shift+enter` | Multi-line input |
 | `shift+tab` | Cycle through chat modes (default / auto-accept / plan) |
 
@@ -288,7 +294,7 @@ Legacy `CLAUDE_CODE_*` names are still accepted for compatibility; `NOA_CLAUDE_*
 Hardcoded privacy defaults — no configuration needed:
 
 - All telemetry paths hard-disabled
-- GrowthBook remote fetch hard-disabled
+- No remote feature-flag fetch
 - Remote policy overlays hard-disabled
 - Remote managed-settings overlay hard-disabled
 - OpenAI-compatible requests send `store: false` to opt out of provider-side retention; Bedrock/Vertex/Foundry and Anthropic-compatible endpoints have no such field (the Anthropic Messages API does not define `store`)

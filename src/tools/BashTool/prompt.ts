@@ -297,8 +297,7 @@ function getSimpleSandboxSection(): string {
  * stays, because it lands in real commits and PRs.
  *
  * The undercover block is ours and is kept unconditionally: it is the last
- * defense against leaking an internal codename, and it is USER_TYPE-gated, so
- * it costs nothing when off.
+ * defense against leaking an internal codename.
  */
 function getLeanCommitAndPRInstructions(): string {
   const stripAttributionSection = shouldStripAgentAttribution()
@@ -400,8 +399,9 @@ export function getSimplePrompt(
     return getLeanPrompt(options)
   }
   const { bashFirst, hasMonitor } = options
-  // Ant-native builds alias find/grep to embedded bfs/ugrep in Claude's shell,
-  // so we don't steer away from them (and Glob/Grep tools are removed).
+  // Builds with embedded search tools alias find/grep to embedded bfs/ugrep in
+  // Claude's shell, so we don't steer away from them (and Glob/Grep tools are
+  // removed).
   const embedded = hasEmbeddedSearchTools()
 
   const toolPreferenceItems = [
@@ -469,8 +469,9 @@ export function getSimplePrompt(
     'Avoid unnecessary `sleep` commands:',
     sleepSubitems,
     'When running `find`, search from `.` (or a specific path), not `/` — scanning the full filesystem can exhaust system resources on large trees.',
-    // bfs (which backs `find` in ant builds) uses Oniguruma for -regex, which
-    // picks the FIRST matching alternative; the rule holds for both backends.
+    // bfs (which backs `find` in builds with embedded search tools) uses
+    // Oniguruma for -regex, which picks the FIRST matching alternative; the
+    // rule holds for both backends.
     "When using `find -regex` with alternation, put the longest alternative first. Example: use `'.*\\.\\(tsx\\|ts\\)'` not `'.*\\.\\(ts\\|tsx\\)'` — the second form silently skips `.tsx` files.",
   ]
 

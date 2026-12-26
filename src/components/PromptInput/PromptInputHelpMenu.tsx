@@ -3,7 +3,6 @@ import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { Box, Text } from 'src/ink.js';
 import { getPlatform } from 'src/utils/platform.js';
-import { isKeybindingCustomizationEnabled } from '../../keybindings/loadUserBindings.js';
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js';
 import { isFastModeAvailable, isFastModeEnabled } from '../../utils/fastMode.js';
 import { getNewlineInstructions } from './utils.js';
@@ -12,12 +11,6 @@ import { getNewlineInstructions } from './utils.js';
 function formatShortcut(shortcut: string): string {
   return shortcut.replace(/\+/g, ' + ');
 }
-type Props = {
-  dimColor?: boolean;
-  fixedWidth?: boolean;
-  gap?: number;
-  paddingX?: number;
-};
 export function PromptInputHelpMenu(props) {
   const $ = _c(99);
   const {
@@ -298,7 +291,7 @@ export function PromptInputHelpMenu(props) {
   }
   let t43;
   if ($[82] !== dimColor) {
-    t43 = isKeybindingCustomizationEnabled() && <Box><Text dimColor={dimColor}>/keybindings to customize</Text></Box>;
+    t43 = <Box><Text dimColor={dimColor}>/keybindings to customize</Text></Box>;
     $[82] = dimColor;
     $[83] = t43;
   } else {

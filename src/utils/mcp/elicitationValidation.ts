@@ -19,24 +19,6 @@ export type ValidationResult = {
   error?: string
 }
 
-const STRING_FORMATS = {
-  email: {
-    description: 'email address',
-    example: 'user@example.com',
-  },
-  uri: {
-    description: 'URI',
-    example: 'https://example.com',
-  },
-  date: {
-    description: 'date',
-    example: '2024-03-15',
-  },
-  'date-time': {
-    description: 'date-time',
-    example: '2024-03-15T14:30:00Z',
-  },
-}
 
 /**
  * Check if schema is a single-select enum (either legacy `enum` format or new `oneOf` format)

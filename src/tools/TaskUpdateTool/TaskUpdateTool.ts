@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js'
@@ -14,7 +13,6 @@ import {
   getTask,
   getTaskListId,
   isTodoV2Enabled,
-  listTasks,
   type TaskStatus,
   TaskStatusSchema,
   updateTask,

@@ -54,9 +54,8 @@ type TaskNotificationSdkEvent = {
   }
 }
 
-// Mirrors notifySessionStateChanged. The CCR bridge already receives this
-// via its own listener; SDK consumers (scmuxd, VS Code) need the same signal
-// to know when the main turn's generator is idle vs actively producing.
+// Mirrors notifySessionStateChanged. SDK consumers (e.g. VS Code) need the same
+// signal to know when the main turn's generator is idle vs actively producing.
 // The 'idle' transition fires AFTER heldBackResult flushes and the bg-agent
 // do-while loop exits — so SDK consumers can trust it as the authoritative
 // "turn is over" signal even when result was withheld for background agents.

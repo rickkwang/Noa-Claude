@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import type { Permutations } from 'src/types/utils.js'
 import { getSessionId } from '../bootstrap/state.js'
@@ -114,13 +113,6 @@ export function getCommandQueueSnapshot(): readonly QueuedCommand[] {
  */
 export function getCommandQueue(): QueuedCommand[] {
   return [...commandQueue]
-}
-
-/**
- * Get the current queue length without copying.
- */
-export function getCommandQueueLength(): number {
-  return commandQueue.length
 }
 
 /**
@@ -406,11 +398,6 @@ export function isQueuedCommandEditable(cmd: QueuedCommand): boolean {
  */
 export function isQueuedCommandVisible(cmd: QueuedCommand): boolean {
   if (cmd.backgroundReply) return true
-  if (
-    (feature('KAIROS') || feature('KAIROS_CHANNELS')) &&
-    cmd.origin?.kind === 'channel'
-  )
-    return true
   return isQueuedCommandEditable(cmd)
 }
 
@@ -548,9 +535,6 @@ export function recallEditable(
 // Backward-compatible aliases (deprecated — prefer new names)
 // ============================================================================
 
-/** @deprecated Use hasCommandsInQueue */
-export const hasPendingNotifications = hasCommandsInQueue
-
 /**
  * Get commands at or above a given priority level without removing them.
  * Useful for mid-chain draining where only urgent items should be processed.
@@ -571,8 +555,8 @@ export function getCommandsByMaxPriority(
  * Returns true if the command is a slash command that should be routed through
  * processSlashCommand rather than sent to the model as text.
  *
- * Commands with `skipSlashCommands` (e.g. bridge/CCR messages) are NOT treated
- * as slash commands — their text is meant for the model.
+ * Commands with `skipSlashCommands` (e.g. bridge messages) are NOT treated as
+ * slash commands — their text is meant for the model.
  */
 export function isSlashCommand(cmd: QueuedCommand): boolean {
   return (

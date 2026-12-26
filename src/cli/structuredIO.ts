@@ -38,7 +38,6 @@ import type {
 import { hasPermissionsToUseTool } from 'src/utils/permissions/permissions.js'
 import { jsonStringify } from 'src/utils/slowOperations.js'
 import { z } from 'zod/v4'
-import { notifyCommandLifecycle } from '../utils/commandLifecycle.js'
 import { normalizeControlMessageKeys } from '../utils/controlMessageCompat.js'
 import { executePermissionRequestHooks } from '../utils/hooks.js'
 import {
@@ -47,8 +46,6 @@ import {
 } from '../utils/permissions/PermissionUpdate.js'
 import {
   notifySessionStateChanged,
-  type RequiresActionDetails,
-  type SessionExternalMetadata,
 } from '../utils/sessionState.js'
 import { jsonParse } from '../utils/slowOperations.js'
 import { Stream } from '../utils/stream.js'
@@ -69,7 +66,7 @@ function serializeDecisionReason(
   }
 
   if (
-    (feature('BASH_CLASSIFIER') || feature('AUTO_MODE')) &&
+    (feature('AUTO_MODE')) &&
     reason.type === 'classifier'
   ) {
     return reason.reason
@@ -87,32 +84,6 @@ function serializeDecisionReason(
     case 'safetyCheck':
     case 'other':
       return reason.reason
-  }
-}
-
-function buildRequiresActionDetails(
-  tool: Tool,
-  input: Record<string, unknown>,
-  toolUseID: string,
-  requestId: string,
-): RequiresActionDetails {
-  // Per-tool summary methods may throw on malformed input; permission
-  // handling must not break because of a bad description.
-  let description: string
-  try {
-    description =
-      tool.getActivityDescription?.(input) ??
-      tool.getToolUseSummary?.(input) ??
-      tool.userFacingName(input)
-  } catch {
-    description = tool.name
-  }
-  return {
-    tool_name: tool.name,
-    action_description: description,
-    tool_use_id: toolUseID,
-    request_id: requestId,
-    input,
   }
 }
 
@@ -200,11 +171,6 @@ export class StructuredIO {
   readonly structuredInput: AsyncGenerator<StdinMessage | SDKMessage>
   private readonly pendingRequests = new Map<string, PendingRequest<unknown>>()
 
-  // CCR external_metadata read back on worker start; null when the
-  // transport doesn't restore. Assigned by RemoteIO.
-  restoredWorkerState: Promise<SessionExternalMetadata | null> =
-    Promise.resolve(null)
-
   private inputClosed = false
   private unexpectedResponseCallback?: (
     response: SDKControlResponse,
@@ -248,16 +214,6 @@ export class StructuredIO {
         }
       }
     }
-  }
-
-  /** Flush pending internal events. No-op for non-remote IO. Overridden by RemoteIO. */
-  flushInternalEvents(): Promise<void> {
-    return Promise.resolve()
-  }
-
-  /** Internal-event queue depth. Overridden by RemoteIO; zero otherwise. */
-  get internalEventsPending(): number {
-    return 0
   }
 
   /**
@@ -424,17 +380,6 @@ export class StructuredIO {
         return undefined
       }
       if (message.type === 'control_response') {
-        // Close lifecycle for every control_response, including duplicates
-        // and orphans — orphans don't yield to print.ts's main loop, so this
-        // is the only path that sees them. uuid is server-injected into the
-        // payload.
-        const uuid =
-          'uuid' in message && typeof message.uuid === 'string'
-            ? message.uuid
-            : undefined
-        if (uuid) {
-          notifyCommandLifecycle(uuid, 'completed')
-        }
         const request = this.pendingRequests.get(message.response.request_id)
         if (!request) {
           // Check if this tool_use was already resolved through the normal
@@ -615,7 +560,7 @@ export class StructuredIO {
   }
 
   createCanUseTool(
-    onPermissionPrompt?: (details: RequiresActionDetails) => void,
+    onPermissionPrompt?: () => void,
   ): CanUseToolFn {
     return async (
       tool: Tool,
@@ -669,9 +614,7 @@ export class StructuredIO {
 
         // Start the SDK permission prompt immediately (don't wait for hooks)
         const requestId = randomUUID()
-        onPermissionPrompt?.(
-          buildRequiresActionDetails(tool, input, toolUseID, requestId),
-        )
+        onPermissionPrompt?.()
         const sdkPromise = this.sendRequest<PermissionToolOutput>(
           {
             subtype: 'can_use_tool',
@@ -801,8 +744,8 @@ export class StructuredIO {
    * requests to the SDK host as can_use_tool control_requests.
    *
    * This piggybacks on the existing can_use_tool protocol with a synthetic
-   * tool name so that SDK hosts (VS Code, CCR, etc.) can prompt the user
-   * for network access without requiring a new protocol subtype.
+   * tool name so that SDK hosts (VS Code, remote sessions, etc.) can prompt the
+   * user for network access without requiring a new protocol subtype.
    */
   createSandboxAskCallback(): (hostPattern: {
     host: string

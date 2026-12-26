@@ -56,7 +56,6 @@ import type {
 } from '../../types/message.js'
 import {
   type CacheScope,
-  logAPIPrefix,
   splitSysPromptPrefix,
   toolToAPISchema,
 } from '../../utils/api.js'
@@ -68,7 +67,6 @@ import {
 } from '../../utils/betas.js'
 import { getOrCreateUserID } from '../../utils/config.js'
 import {
-  CAPPED_DEFAULT_MAX_TOKENS,
   getModelMaxOutputTokens,
   getSonnet1mExpTreatmentEnabled,
 } from '../../utils/context.js'
@@ -125,7 +123,6 @@ import {
   isPersonalSession,
   setAfkModeHeaderLatched,
   setFastModeHeaderLatched,
-  setLastMainRequestId,
 } from 'src/bootstrap/state.js'
 import {
   AFK_MODE_BETA_HEADER,
@@ -151,7 +148,6 @@ import {
   isValidAdvisorPairing,
   modelSupportsAdvisor,
 } from 'src/utils/advisor.js'
-import { getAgentContext } from 'src/utils/agentContext.js'
 import { isClaudeAISubscriber } from 'src/utils/auth.js'
 import {
   getToolSearchBetaHeader,
@@ -171,7 +167,6 @@ import {
 } from 'src/utils/fastMode.js'
 import { returnValue } from 'src/utils/generators.js'
 import { headlessProfilerCheckpoint } from 'src/utils/headlessProfiler.js'
-import { isMcpInstructionsDeltaEnabled } from 'src/utils/mcpInstructionsDelta.js'
 import { calculateUSDCost } from 'src/utils/modelCost.js'
 import { endQueryProfile, queryCheckpoint } from 'src/utils/queryProfiler.js'
 import {
@@ -205,10 +200,6 @@ import {
   normalizeModelStringForAPI,
   parseUserSpecifiedModel,
 } from '../../utils/model/model.js'
-import {
-  startSessionActivity,
-  stopSessionActivity,
-} from '../../utils/sessionActivity.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { getInitializationStatus } from '../lsp/manager.js'
@@ -865,8 +856,8 @@ function shouldDeferLspTool(tool: Tool): boolean {
  * Reads API_TIMEOUT_MS when set so slow backends and the streaming path
  * share the same ceiling.
  *
- * Remote sessions default to 120s to stay under CCR's container idle-kill
- * (~5min) so a hung fallback to a wedged backend surfaces a clean
+ * Remote sessions default to 120s to stay under the remote container's
+ * idle-kill (~5min) so a hung fallback to a wedged backend surfaces a clean
  * APIConnectionTimeoutError instead of stalling past SIGKILL.
  *
  * Otherwise defaults to 300s — long enough for slow backends without
@@ -902,7 +893,7 @@ export async function* executeNonStreamingRequest(
   onAttempt: (attempt: number, start: number, maxOutputTokens: number) => void,
   /**
    * Request ID of the failed streaming attempt this fallback is recovering
-   * from. Emitted in tengu_nonstreaming_fallback_error for funnel correlation.
+   * from.
    */
   originatingRequestId?: string | null,
 ): AsyncGenerator<SystemAPIErrorMessage, BetaMessage> {
@@ -1089,9 +1080,8 @@ async function* queryModelAttempt(
   options: Options,
   retriedThinkingStall: boolean,
 ): AsyncGenerator<StreamEvent | AssistantMessage | SystemAPIErrorMessage, void | true> {
-  // Check cheap conditions first — the off-switch await blocks on GrowthBook
-  // init (~10ms). For non-Opus models (haiku, sonnet) this skips the await
-  // entirely. Subscribers don't hit this path at all.
+  // Check cheap conditions first — subscribers and non-Opus models (haiku,
+  // sonnet) never reach the off-switch.
   if (
     !isClaudeAISubscriber() &&
     isNonCustomOpusModel(options.model) &&
@@ -1185,7 +1175,7 @@ async function* queryModelAttempt(
     'query',
   )
 
-  // Precompute once — isDeferredTool does 2 GrowthBook lookups per call
+  // Precompute once
   const deferredToolNames = new Set<string>()
   if (useToolSearch) {
     for (const t of tools) {
@@ -1360,9 +1350,6 @@ async function* queryModelAttempt(
     ].filter(Boolean),
   )
 
-  // Prepend system prompt block for easy API identification
-  logAPIPrefix(systemPrompt)
-
   const extraToolSchemas = [...(options.extraToolSchemas ?? [])]
   if (advisorModel) {
     // Server tools must be in the tools array by API contract. Appended after
@@ -1482,8 +1469,8 @@ async function* queryModelAttempt(
 
   // Release all stream resources to prevent native memory leaks.
   // The Response object holds native TLS/socket buffers that live outside the
-  // V8 heap (observed on the Node.js/npm path; see GH #32920), so we must
-  // explicitly cancel and release it regardless of how the generator exits.
+  // V8 heap (observed on the Node.js/npm path), so we must explicitly cancel
+  // and release it regardless of how the generator exits.
   function releaseStreamResources(): void {
     cleanupStream(stream)
     stream = undefined
@@ -1619,12 +1606,12 @@ async function* queryModelAttempt(
       // omitted entirely, so turning thinking off requires sending an explicit
       // {type: 'disabled'} rather than leaving the param unset.
       //
-      // The API then rejects effort above `high` alongside disabled thinking
-      // (gh-79798). Sending nothing would leave adaptive thinking on, but a
-      // hard 400 fails the whole request — so drop the effort to the highest
-      // level that accepts disabled thinking and keep honouring the user's
-      // "thinking off" choice. Log it: this silently overrides an effort the
-      // user chose, and upstream reports the same downgrade.
+      // The API then rejects effort above `high` alongside disabled thinking.
+      // Sending nothing would leave adaptive thinking on, but a hard 400 fails
+      // the whole request — so drop the effort to the highest level that accepts
+      // disabled thinking and keep honouring the user's "thinking off" choice.
+      // Log it: this silently overrides an effort the user chose, and upstream
+      // reports the same downgrade.
       const requestedEffort = outputConfig.effort as string | undefined
       if (effortRejectedWithDisabledThinking(requestedEffort)) {
         outputConfig.effort = MAX_EFFORT_WITH_DISABLED_THINKING
@@ -1805,8 +1792,6 @@ async function* queryModelAttempt(
   let didFallBackToNonStreaming = false
   let fallbackMessage: AssistantMessage | undefined
   let maxOutputTokens = 0
-  let research: unknown = undefined
-  let isAdvisorInProgress = false
 
   try {
     queryCheckpoint('query_client_creation_start')
@@ -1849,7 +1834,7 @@ async function* queryModelAttempt(
 
         // Generate and track client request ID so timeouts (which return no
         // server request ID) can still be correlated with server logs.
-        // First-party only — 3P providers don't log it (inc-4029 class).
+        // First-party only — 3P providers don't log it.
         clientRequestId = isDirectFirstParty() ? randomUUID() : undefined
 
         // Use raw stream instead of BetaMessageStream to avoid O(n²) partial JSON parsing
@@ -1931,7 +1916,6 @@ async function* queryModelAttempt(
     contentBlocks.length = 0
     usage = EMPTY_USAGE
     stopReason = null
-    isAdvisorInProgress = false
 
     // Streaming idle timeout watchdog: abort the stream if no chunks arrive
     // for the idle timeout. Unlike the stall detection below (which only fires
@@ -1987,7 +1971,6 @@ async function* queryModelAttempt(
     }
     resetStreamIdleTimer()
 
-    startSessionActivity('api_call')
     try {
       // stream in and accumulate state
       let isFirstChunk = true
@@ -2073,7 +2056,6 @@ async function* queryModelAttempt(
                   input: '' as unknown as { [key: string]: unknown },
                 }
                 if ((part.content_block.name as string) === 'advisor') {
-                  isAdvisorInProgress = true
                   logForDebugging(`[AdvisorTool] Advisor tool called`)
                 }
                 break
@@ -2106,7 +2088,6 @@ async function* queryModelAttempt(
                 if (
                   (part.content_block.type as string) === 'advisor_tool_result'
                 ) {
-                  isAdvisorInProgress = false
                   logForDebugging(`[AdvisorTool] Advisor tool result received`)
                 }
                 break
@@ -2330,13 +2311,6 @@ async function* queryModelAttempt(
       // If the stream was aborted by our idle timeout watchdog, fall back to
       // non-streaming retry rather than treating it as a completed stream.
       if (streamIdleAborted) {
-        // Instrumentation: proves the for-await exited after the watchdog fired
-        // (vs. hung forever). exit_delay_ms measures abort propagation latency:
-        // 0-10ms = abort worked; >>1000ms = something else woke the loop.
-        const exitDelayMs =
-          streamWatchdogFiredAt !== null
-            ? Math.round(performance.now() - streamWatchdogFiredAt)
-            : -1
         logForDiagnosticsNoPII(
           'info',
           'cli_stream_loop_exited_after_watchdog_clean',
@@ -2433,9 +2407,6 @@ async function* queryModelAttempt(
       // threw (rather than exiting cleanly), record that the loop DID exit and
       // how long after the watchdog. Distinguishes true hangs from error exits.
       if (streamIdleAborted && streamWatchdogFiredAt !== null) {
-        const exitDelayMs = Math.round(
-          performance.now() - streamWatchdogFiredAt,
-        )
         logForDiagnosticsNoPII(
           'info',
           'cli_stream_loop_exited_after_watchdog_error',
@@ -2465,8 +2436,6 @@ async function* queryModelAttempt(
           logForDebugging(
             `Streaming aborted by user: ${errorMessage(streamingError)}`,
           )
-          if (isAdvisorInProgress) {
-          }
           throw streamingError instanceof APIUserAbortError
             ? streamingError
             : new APIUserAbortError()
@@ -2488,17 +2457,16 @@ async function* queryModelAttempt(
       // error propagate to withRetry. The mid-stream fallback causes double tool
       // execution when streaming tool execution is active: the partial stream
       // starts a tool, then the non-streaming retry produces the same tool_use
-      // and runs it again. See inc-4258.
+      // and runs it again.
       const disableFallback =
-        isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK) ||
-        (false)
+        isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK)
 
       // Partial-tool-use guard (port of upstream 2.1.x's partial-finalize
       // priority, simplified for this fork's architecture). If this attempt
       // already yielded assistant messages containing tool_use blocks,
       // streaming tool execution may have dispatched them — a non-streaming
       // retry makes the model re-emit the same tool calls and runs them
-      // twice (inc-4258). Upstream finalizes the partial response in-band
+      // twice. Upstream finalizes the partial response in-band
       // (synthesize stop_reason, keep the yielded tool_use blocks); this
       // fork lacks that machinery, so the safe equivalent is to skip the
       // fallback and let the error propagate — query.ts pairs any dangling
@@ -2772,12 +2740,11 @@ async function* queryModelAttempt(
     }
   } finally {
     messageThreadRequest.discardIncomplete()
-    stopSessionActivity('api_call')
     // Must be in the finally block: if the generator is terminated early
     // via .return() (e.g. consumer breaks out of for-await-of, or query.ts
     // encounters an abort), code after the try/finally never executes.
     // Without this, the Response object's native TLS/socket buffers leak
-    // until the generator itself is GC'd (see GH #32920).
+    // until the generator itself is GC'd.
     releaseStreamResources()
 
     // Non-streaming fallback cost: the streaming path tracks cost in the
@@ -2794,20 +2761,6 @@ async function* queryModelAttempt(
         apiModel,
       )
     }
-  }
-
-  // Track the last requestId for the main conversation chain so shutdown
-  // can send a cache eviction hint to inference. Exclude backgrounded
-  // sessions (Ctrl+B) which share the repl_main_thread querySource but
-  // run inside an agent context — they are independent conversation chains
-  // whose cache should not be evicted when the foreground session clears.
-  if (
-    streamRequestId &&
-    !getAgentContext() &&
-    (options.querySource.startsWith('repl_main_thread') ||
-      options.querySource === 'sdk')
-  ) {
-    setLastMainRequestId(streamRequestId)
   }
 
   logAPISuccessAndDuration({
@@ -3136,23 +3089,17 @@ export function adjustParamsForNonStreaming<
   }
 }
 
-function isMaxTokensCapEnabled(): boolean {
-  // 3P default: false (not validated on Bedrock/Vertex)
-  return (false)
-}
 
 export function getMaxOutputTokensForModel(model: string): number {
   const maxOutputTokens = getModelMaxOutputTokens(model)
 
-  // Slot-reservation cap: drop default to 8k for all models. BQ p99 output
-  // = 4,911 tokens; 32k/64k defaults over-reserve 8-16× slot capacity.
+  // Slot-reservation cap: drop default to 8k for all models. p99 output is
+  // about 5k tokens; 32k/64k defaults over-reserve 8-16× slot capacity.
   // Requests hitting the cap get one clean retry at 64k (query.ts
   // max_output_tokens_escalate). Math.min keeps models with lower native
-  // defaults (e.g. claude-3-opus at 4k) at their native value. Applied
-  // before the env-var override so CLAUDE_CODE_MAX_OUTPUT_TOKENS still wins.
-  const defaultTokens = isMaxTokensCapEnabled()
-    ? Math.min(maxOutputTokens.default, CAPPED_DEFAULT_MAX_TOKENS)
-    : maxOutputTokens.default
+  // defaults (e.g. claude-3-opus at 4k) at their native value. Applied before
+  // the env-var override so CLAUDE_CODE_MAX_OUTPUT_TOKENS still wins.
+  const defaultTokens = maxOutputTokens.default
 
   const result = validateBoundedIntEnvVar(
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS',

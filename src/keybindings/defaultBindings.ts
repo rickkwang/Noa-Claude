@@ -43,7 +43,7 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'ctrl+l': 'app:redraw',
       'ctrl+t': 'app:toggleTodos',
       'ctrl+o': 'app:toggleTranscript',
-      ...(feature('KAIROS') || feature('KAIROS_BRIEF')
+      ...(feature('KAIROS_BRIEF')
         ? { 'ctrl+shift+b': 'app:toggleBrief' as const }
         : {}),
       'ctrl+shift+o': 'app:toggleTeammatePreview',
@@ -353,8 +353,8 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       'ctrl+x a': 'heldMessage:alwaysDeliver',
     },
   },
-  // Model picker: effort cycling (ant-only) and the session-only pick (`s`,
-  // applies the focused model to this session without persisting a default).
+  // Model picker: effort cycling and the session-only pick (`s`, applies the
+  // focused model to this session without persisting a default).
   {
     context: 'ModelPicker',
     bindings: {

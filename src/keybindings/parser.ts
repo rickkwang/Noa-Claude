@@ -145,11 +145,6 @@ export function chordToString(chord: Chord): string {
   return chord.map(keystrokeToString).join(' ')
 }
 
-/**
- * Display platform type - a subset of Platform that we care about for display.
- * WSL and unknown are treated as linux for display purposes.
- */
-type DisplayPlatform = 'macos' | 'windows' | 'linux' | 'wsl' | 'unknown'
 
 /**
  * Parse keybinding blocks (from JSON config) into a flat list of ParsedBindings.

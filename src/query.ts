@@ -12,7 +12,6 @@ import {
   calculateTokenWarningState,
   compactFreedRoom,
   countConsecutiveRapidRefills,
-  isAutoCompactEnabled,
   isBackgroundForkQuerySource,
   rapidRefillLimit,
   updateLowerAutoWindow,
@@ -107,7 +106,6 @@ import {
   getCommandsByMaxPriority,
   isSlashCommand,
 } from './utils/messageQueueManager.js'
-import { notifyCommandLifecycle } from './utils/commandLifecycle.js'
 import { headlessProfilerCheckpoint } from './utils/headlessProfiler.js'
 import {
   getDefaultMainLoopModelSetting,
@@ -147,12 +145,10 @@ import {
 import { feature } from 'bun:bundle'
 import {
   getCurrentTurnTokenBudget,
-  getSessionId,
   getTurnOutputTokens,
   incrementBudgetContinuationCount,
 } from './bootstrap/state.js'
 import { createBudgetTracker, checkTokenBudget } from './query/tokenBudget.js'
-import { count } from './utils/array.js'
 
 function* yieldMissingToolResultBlocks(
   assistantMessages: AssistantMessage[],
@@ -479,15 +475,10 @@ export async function* query(
   | ToolUseSummaryMessage,
   Terminal
 > {
-  const consumedCommandUuids: string[] = []
   try {
-    const terminal = yield* queryLoop(params, consumedCommandUuids)
+    const terminal = yield* queryLoop(params)
     const goalNotice = goalFailureNotice(terminal, params.toolUseContext)
     if (goalNotice) yield goalNotice
-    // Only reached if queryLoop returned normally; failed commands remain started.
-    for (const uuid of consumedCommandUuids) {
-      notifyCommandLifecycle(uuid, 'completed')
-    }
     return terminal
   } finally {
     const context = params.toolUseContext
@@ -549,7 +540,6 @@ function goalFailureNotice(terminal: Terminal, toolUseContext: ToolUseContext): 
 
 async function* queryLoop(
   params: QueryParams,
-  consumedCommandUuids: string[],
 ): AsyncGenerator<
   | StreamEvent
   | RequestStartEvent
@@ -624,8 +614,8 @@ async function* queryLoop(
       !message.isMeta && !message.isCompactSummary &&
       (message.origin as { kind?: string } | undefined)?.kind !== 'task-notification')
 
-  // Snapshot immutable env/statsig/session state once at entry. See QueryConfig
-  // for what's included and why feature() gates are intentionally excluded.
+  // Snapshot immutable env/session state once at entry. See QueryConfig for
+  // what's included and why feature() gates are intentionally excluded.
   const config = buildQueryConfig()
 
   // Fired once per user turn — the prompt is invariant across loop iterations,
@@ -816,18 +806,12 @@ async function* queryLoop(
     }
 
     if (compactionResult) {
-      const {
-        preCompactTokenCount,
-        postCompactTokenCount,
-        truePostCompactTokenCount,
-        compactionUsage,
-      } = compactionResult
 
 
       // task_budget: capture pre-compact final context window before
       // messagesForQuery is replaced with postCompactMessages below.
       // iterations[-1] is the authoritative final window (post server tool
-      // loops); see #304930.
+      // loops).
       if (params.taskBudget) {
         const preCompactContext =
           finalContextTokensFromLastResponse(messagesForQuery)
@@ -2103,12 +2087,6 @@ async function* queryLoop(
             createAttachmentMessage,
           )
           for (const notice of notices) yield notice
-          for (const cmd of ownedResults) {
-            if (cmd.uuid) {
-              consumedCommandUuids.push(cmd.uuid)
-              notifyCommandLifecycle(cmd.uuid, 'started')
-            }
-          }
           state = nextState(state, {
             messages: [...messagesForQuery, ...assistantMessages, ...notices],
             toolUseContext,
@@ -2506,9 +2484,6 @@ async function* queryLoop(
 
     queryCheckpoint('query_tool_execution_start')
 
-    if (streamingToolExecutor) {
-    } else {
-    }
 
     const toolUpdates = streamingToolExecutor
       ? streamingToolExecutor.getRemainingResults()
@@ -2736,22 +2711,8 @@ async function* queryLoop(
       cmd => cmd.mode === 'prompt' || cmd.mode === 'task-notification',
     )
     if (consumedCommands.length > 0) {
-      for (const cmd of consumedCommands) {
-        if (cmd.uuid) {
-          consumedCommandUuids.push(cmd.uuid)
-          notifyCommandLifecycle(cmd.uuid, 'started')
-        }
-      }
       removeFromQueue(consumedCommands)
     }
-
-    // Instrumentation: Track file change attachments after they're added
-    const fileChangeAttachmentCount = count(
-      toolResults,
-      tr =>
-        tr.type === 'attachment' && tr.attachment.type === 'edited_text_file',
-    )
-
 
     // Refresh tools between turns so newly-connected MCP servers become available
     if (updatedToolUseContext.options.refreshTools) {

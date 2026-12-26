@@ -1307,20 +1307,6 @@ type InsightResults = {
       copyable_prompt?: string
     }>
   }
-  cc_team_improvements?: {
-    improvements?: Array<{
-      title: string
-      detail: string
-      evidence?: string
-    }>
-  }
-  model_behavior_improvements?: {
-    improvements?: Array<{
-      title: string
-      detail: string
-      evidence?: string
-    }>
-  }
   fun_ending?: {
     headline?: string
     detail?: string
@@ -1938,73 +1924,6 @@ function generateHtmlReport(
     `
       : ''
 
-  // Build Team Feedback section (collapsible, ant-only)
-  const ccImprovements =
-    []
-  const modelImprovements =
-    []
-  const teamFeedbackHtml =
-    ccImprovements.length > 0 || modelImprovements.length > 0
-      ? `
-    <h2 id="section-feedback" class="feedback-header">Closing the Loop: Feedback for Other Teams</h2>
-    <p class="feedback-intro">Suggestions for the CC product and model teams based on your usage patterns. Click to expand.</p>
-    ${
-      ccImprovements.length > 0
-        ? `
-    <div class="collapsible-section">
-      <div class="collapsible-header" onclick="toggleCollapsible(this)">
-        <span class="collapsible-arrow">▶</span>
-        <h3>Product Improvements for CC Team</h3>
-      </div>
-      <div class="collapsible-content">
-        <div class="suggestions-section">
-          ${ccImprovements
-            .map(
-              imp => `
-            <div class="feedback-card team-card">
-              <div class="feedback-title">${escapeHtml(imp.title || '')}</div>
-              <div class="feedback-detail">${escapeHtml(imp.detail || '')}</div>
-              ${imp.evidence ? `<div class="feedback-evidence"><em>Evidence:</em> ${escapeHtml(imp.evidence)}</div>` : ''}
-            </div>
-          `,
-            )
-            .join('')}
-        </div>
-      </div>
-    </div>
-    `
-        : ''
-    }
-    ${
-      modelImprovements.length > 0
-        ? `
-    <div class="collapsible-section">
-      <div class="collapsible-header" onclick="toggleCollapsible(this)">
-        <span class="collapsible-arrow">▶</span>
-        <h3>Model Behavior Improvements</h3>
-      </div>
-      <div class="collapsible-content">
-        <div class="suggestions-section">
-          ${modelImprovements
-            .map(
-              imp => `
-            <div class="feedback-card model-card">
-              <div class="feedback-title">${escapeHtml(imp.title || '')}</div>
-              <div class="feedback-detail">${escapeHtml(imp.detail || '')}</div>
-              ${imp.evidence ? `<div class="feedback-evidence"><em>Evidence:</em> ${escapeHtml(imp.evidence)}</div>` : ''}
-            </div>
-          `,
-            )
-            .join('')}
-        </div>
-      </div>
-    </div>
-    `
-        : ''
-    }
-    `
-      : ''
-
   const funEnding = insights.fun_ending
   const funEndingHtml = funEnding?.headline
     ? `
@@ -2157,16 +2076,6 @@ function generateHtmlReport(
     .horizon-title { font-size: 15px; color: #1B365D; margin-bottom: 10px; font-weight: 500; }
     .horizon-possible { font-size: 14px; color: #3d3a36; margin-bottom: 12px; line-height: 1.6; }
     .horizon-tip { font-size: 13px; color: #504e49; background: #EEF2F7; padding: 10px 14px; }
-    .feedback-header { margin-top: 56px; color: #8b8680; font-size: 13px; font-weight: 400; text-transform: uppercase; letter-spacing: 0.1em; }
-    .feedback-intro { font-size: 13px; color: #b0a8a0; margin-bottom: 20px;  }
-    .feedback-section { margin-top: 20px; }
-    .feedback-section h3 { font-size: 12px; font-weight: 500; color: #6b6560; margin-bottom: 14px; text-transform: uppercase; letter-spacing: 0.08em; }
-    .feedback-card { background: #faf9f5; border: 1px solid #e8e4df; padding: 18px 22px; margin-bottom: 12px; }
-    .feedback-card.team-card { background: #faf9f5; border-color: #e8e4df; }
-    .feedback-card.model-card { background: #faf9f5; border: 1px solid #e8e4df; }
-    .feedback-title { font-size: 14px; color: #141413; margin-bottom: 8px; font-weight: 500; }
-    .feedback-detail { font-size: 13px; color: #6b6560; line-height: 1.6; }
-    .feedback-evidence { font-size: 12px; color: #8b8680; margin-top: 10px; }
     .fun-ending { background: #EEF2F7; border-top: 2px solid #1B365D; padding: 28px; margin-top: 48px; text-align: center; }
     .fun-headline { font-size: 18px; color: #1B365D; margin-bottom: 10px; font-weight: 500; }
     .fun-detail { font-size: 14px; color: #504e49; }
@@ -2437,7 +2346,6 @@ function generateHtmlReport(
 
     ${funEndingHtml}
 
-    ${teamFeedbackHtml}
   </div>
   <script>${js}</script>
 </body>

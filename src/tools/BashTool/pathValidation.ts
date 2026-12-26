@@ -2504,23 +2504,13 @@ function astRedirectsToOutputRedirections(redirects: Redirect[]): {
 // ───────────────────────────────────────────────────────────────────────────
 // Argv-level safe-wrapper stripping (timeout, nice, stdbuf, env, time, nohup)
 //
-// This is the CANONICAL stripWrappersFromArgv. bashPermissions.ts still
-// exports an older narrower copy (timeout/nice-n-N only) that is DEAD CODE
-// — no prod consumer — but CANNOT be removed: bashPermissions.ts is right
-// at Bun's feature() DCE complexity threshold, and deleting ~80 lines from
-// that module silently breaks feature('BASH_CLASSIFIER') evaluation (drops
-// every pendingClassifierCheck spread). Verified in PR #21503 round 3:
-// baseline classifier tests 30/30 pass, after deletion 22/30 fail. See
-// team memory: bun-feature-dce-cliff.md. Hit 3× in PR #21075 + twice in
-// #21503. The expanded version lives here (the only prod consumer) instead.
-//
 // KEEP IN SYNC with:
 //   - SAFE_WRAPPER_PATTERNS in bashPermissions.ts (text-based stripSafeWrappers)
 //   - the wrapper-stripping loop in checkSemantics (src/utils/bash/ast.ts ~1860)
 // If you add a wrapper in either, add it here too. Asymmetry means
 // checkSemantics exposes the wrapped command to semantic checks but path
 // validation sees the wrapper name → passthrough → wrapped paths never
-// validated (PR #21503 review comment 2907319120).
+// validated.
 // ───────────────────────────────────────────────────────────────────────────
 
 // SECURITY: allowlist for timeout flag VALUES (signals are TERM/KILL/9,
@@ -2619,26 +2609,24 @@ export function stripWrappersFromArgv(argv: string[]): string[] {
       a = a.slice(a[1] === '--' ? 2 : 1)
     } else if (a[0] === 'timeout') {
       const i = skipTimeoutFlags(a)
-      // SECURITY (PR #21503 round 3): unrecognized duration (`.5`, `+5`,
-      // `inf` — strtod formats GNU timeout accepts) → return a unchanged.
-      // Safe because checkSemantics (ast.ts) fails CLOSED on the same input
-      // and runs first in bashToolHasPermission, so we never reach here.
+      // SECURITY: unrecognized duration (`.5`, `+5`, `inf` — strtod formats GNU
+      // timeout accepts) → return a unchanged. Safe because checkSemantics
+      // (ast.ts) fails CLOSED on the same input and runs first in
+      // bashToolHasPermission, so we never reach here.
       if (i < 0 || !a[i] || !/^\d+(?:\.\d+)?[smhd]?$/.test(a[i]!)) return a
       a = a.slice(i + 1)
     } else if (a[0] === 'nice') {
-      // SECURITY (PR #21503 round 3): mirror checkSemantics — handle bare
-      // `nice cmd` and legacy `nice -N cmd`, not just `nice -n N cmd`.
-      // Previously only `-n N` was stripped: `nice rm /outside` →
-      // baseCmd='nice' → passthrough → /outside never path-validated.
+      // SECURITY: mirror checkSemantics — handle bare `nice cmd` and legacy
+      // `nice -N cmd`, not just `nice -n N cmd`. Previously only `-n N` was
+      // stripped: `nice rm /outside` → baseCmd='nice' → passthrough → /outside
+      // never path-validated.
       if (a[1] === '-n' && a[2] && /^-?\d+$/.test(a[2]))
         a = a.slice(a[3] === '--' ? 4 : 3)
       else if (a[1] && /^-\d+$/.test(a[1])) a = a.slice(a[2] === '--' ? 3 : 2)
       else a = a.slice(a[1] === '--' ? 2 : 1)
     } else if (a[0] === 'stdbuf') {
-      // SECURITY (PR #21503 round 3): PR-WIDENED. Pre-PR, `stdbuf -o0 -eL rm`
-      // was rejected by fragment check (old checkSemantics slice(2) left
-      // name='-eL'). Post-PR, checkSemantics strips both flags → name='rm'
-      // → passes. But stripWrappersFromArgv returned unchanged →
+      // SECURITY: checkSemantics strips both flags of `stdbuf -o0 -eL rm` →
+      // name='rm' → passes. If stripWrappersFromArgv returned it unchanged →
       // baseCmd='stdbuf' → not in SUPPORTED_PATH_COMMANDS → passthrough.
       const i = skipStdbufFlags(a)
       if (i < 0) return a

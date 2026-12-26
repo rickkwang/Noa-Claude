@@ -10,11 +10,11 @@ import { isEnvDefinedFalsy, isEnvTruthy } from '../utils/envUtils.js'
 // where config is plain data.
 //
 // Intentionally excludes feature() gates — those are tree-shaking boundaries
-// and must stay inline at the guarded blocks for dead-code elimination.
+// and must stay inline at the guarded blocks.
 export type QueryConfig = {
   sessionId: SessionId
 
-  // Runtime gates (env/statsig). NOT feature() gates — see above.
+  // Runtime gates (env). NOT feature() gates — see above.
   gates: {
     streamingToolExecution: boolean
     emitToolUseSummaries: boolean

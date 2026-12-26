@@ -8,18 +8,14 @@ import { formatAutoModeClassifierUsage, formatTotalCost } from '../../cost-track
 import type { Tools } from '../../Tool.js'
 import { classifyYoloAction } from '../../utils/permissions/yoloClassifier.js'
 
-const originalUserType = process.env.USER_TYPE
 const originalApiKey = process.env.ANTHROPIC_API_KEY
 
 beforeEach(() => {
-  process.env.USER_TYPE = 'external'
   process.env.ANTHROPIC_API_KEY = 'test-key'
   resetAutoModeClassifierStats()
 })
 
 afterEach(() => {
-  if (originalUserType === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = originalUserType
   if (originalApiKey === undefined) delete process.env.ANTHROPIC_API_KEY
   else process.env.ANTHROPIC_API_KEY = originalApiKey
   resetAutoModeClassifierStats()

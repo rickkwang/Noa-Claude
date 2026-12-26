@@ -46,7 +46,6 @@ import { getAgentContext } from '../../utils/agentContext.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
 import { getCwd, getCwdOverride } from '../../utils/cwd.js'
 import { AbortError } from '../../utils/errors.js'
-import { getDisplayPath } from '../../utils/file.js'
 import {
   cloneFileStateCache,
   createFileStateCacheWithSizeLimit,
@@ -399,8 +398,6 @@ export async function* runAgent({
       setAgentTranscriptSubdir(agentId, transcriptSubdir)
     }
 
-    // Log API calls path for subagents (ant-only)
-
     // Handle message forking for context sharing
     // Filter out incomplete tool calls from parent messages to avoid API errors
     const contextMessages: Message[] = forkContextMessages
@@ -420,13 +417,11 @@ export async function* runAgent({
 
     // Read-only agents (Explore, Plan) don't act on commit/PR/lint rules from
     // CLAUDE.md — the main agent has full context and interprets their output.
-    // Dropping claudeMd here saves ~5-15 Gtok/week across 34M+ Explore spawns.
     // Explicit override.userContext from callers is preserved untouched.
-    // Kill-switch defaults true; flip tengu_slim_subagent_claudemd=false to revert.
     const shouldOmitClaudeMd =
       agentDefinition.omitClaudeMd &&
       !override?.userContext &&
-      (true)
+      true
     const { claudeMd: _omittedClaudeMd, ...userContextNoClaudeMd } =
       baseUserContext
     const resolvedUserContext = shouldOmitClaudeMd
@@ -436,7 +431,6 @@ export async function* runAgent({
     // Explore/Plan are read-only search agents — the parent-session-start
     // gitStatus (up to 40KB, explicitly labeled stale) is dead weight. If they
     // need git info they run `git status` themselves and get fresh data.
-    // Saves ~1-3 Gtok/week fleet-wide.
     const { gitStatus: _omittedGitStatus, ...systemContextNoGit } =
       baseSystemContext
     const resolvedSystemContext =

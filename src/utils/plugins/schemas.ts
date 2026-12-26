@@ -980,7 +980,7 @@ export const MarketplaceSourceSchema = lazySchema(() =>
       // appending .git makes ADO look for a repo literally named {repo}.git
       // (TF401019). AWS CodeCommit also omits the suffix. If the user
       // explicitly wrote source:'git', they know it's a git repo; a typo'd
-      // URL fails at `git clone` with a clearer error anyway. (gh-31256)
+      // URL fails at `git clone` with a clearer error anyway.
       url: z.string().describe('Full git repository URL'),
       ref: z
         .string()
@@ -1141,7 +1141,7 @@ export const PluginSourceSchema = lazySchema(() =>
     z.object({
       source: z.literal('url'),
       // See note on MarketplaceSourceSchema source:'git' re: .endsWith('.git')
-      // — dropped to support Azure DevOps / CodeCommit URLs (gh-31256).
+      // — dropped to support Azure DevOps / CodeCommit URLs.
       url: z.string().describe('Full git repository URL (https:// or git@)'),
       ref: z
         .string()
@@ -1407,7 +1407,7 @@ const DEP_REF_REGEX =
  *
  * The latter two are permitted-but-ignored so future clients adding version
  * constraints don't cause old clients to fail schema validation and reject
- * the whole plugin. See CC-993 for the eventual version-range design.
+ * the whole plugin.
  */
 export const DependencyRefSchema = lazySchema(() =>
   z.union([

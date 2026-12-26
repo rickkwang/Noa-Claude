@@ -4,7 +4,7 @@ import { feature } from 'bun:bundle';
 import { plot as asciichart } from 'asciichart';
 import chalk from 'chalk';
 import figures from 'figures';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import stripAnsi from 'strip-ansi';
 import type { CommandResultDisplay } from '../commands.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
@@ -360,7 +360,7 @@ function OverviewTab({
   // Calculate range days based on selected date range
   const rangeDays = dateRange === '7d' ? 7 : dateRange === '30d' ? 30 : stats.totalDays;
 
-  // Compute shot stats data (ant-only, gated by feature flag)
+  // Compute shot stats data (SHOT_STATS builds only)
   let shotStatsData: {
     avgShots: string;
     buckets: {
@@ -497,10 +497,7 @@ function OverviewTab({
           {formatUsageBreakdown(stats.modelUsage)}
         </Text>}
 
-      {/* Speculation time saved (ant-only) */}
-      
-
-      {/* Shot stats (ant-only) */}
+      {/* Shot stats */}
       {shotStatsData && <>
           <Box marginTop={1}>
             <Text>Shot distribution</Text>
@@ -879,16 +876,6 @@ function _temp7(t0, t1) {
   const [, b] = t1;
   return getUsageTotalTokens(b) - getUsageTotalTokens(a);
 }
-type ModelEntryProps = {
-  model: string;
-  usage: {
-    inputTokens: number;
-    outputTokens: number;
-    cacheReadInputTokens: number;
-    cacheCreationInputTokens: number;
-  };
-  totalTokens: number;
-};
 function ModelEntry(t0) {
   const $ = _c(27);
   const {
@@ -1223,9 +1210,7 @@ function renderOverviewToAnsi(stats: ClaudeCodeStats): string[] {
     lines.push(chalk.gray(formatUsageBreakdown(stats.modelUsage)));
   }
 
-  // Speculation time saved (ant-only)
-
-  // Shot stats (ant-only)
+  // Shot stats
   if (feature('SHOT_STATS') && stats.shotDistribution) {
     const dist = stats.shotDistribution;
     const totalWithShots = Object.values(dist).reduce((s, n) => s + n, 0);

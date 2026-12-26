@@ -330,7 +330,5 @@ function formatLimitReachedText(
   resetMessage: string,
   _model: string,
 ): string {
-  // Enhanced messaging for Ant users
-
   return `You've hit your ${limit}${resetMessage}`
 }

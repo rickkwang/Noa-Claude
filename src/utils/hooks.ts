@@ -1065,7 +1065,7 @@ async function execCommandHook(
     // The trailing newline matches the sync path (L1000). Without it,
     // bash `read -r line` returns exit 1 (EOF before delimiter) — the
     // variable IS populated but `if read -r line; then ...` skips the
-    // branch. See gh-30509 / CC-161.
+    // branch.
     child.stdin.on('error', err => {
       logForDebugging(`Hooks: async stdin error: ${err}`)
       shellCommand.kill()
@@ -1830,7 +1830,7 @@ export async function getMatchingHooks(
 
     // Deduplicate hooks by command/prompt/url within the same source context.
     // Key is namespaced by pluginRoot/skillRoot (see hookDedupKey above) so
-    // cross-plugin template collisions don't drop hooks (gh-29724).
+    // cross-plugin template collisions don't drop hooks.
     //
     // Note: new Map(entries) keeps the LAST entry on key collision, not first.
     // For settings hooks this means the last-merged scope wins; for
@@ -4860,7 +4860,6 @@ async function executeHookCallback({
   const context = toolUseContext
     ? {
         getAppState: toolUseContext.getAppState,
-        updateAttributionState: toolUseContext.updateAttributionState,
       }
     : undefined
   const json = await hook.callback(

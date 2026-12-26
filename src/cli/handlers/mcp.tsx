@@ -21,7 +21,6 @@ import { getCurrentProjectConfig, getGlobalConfig, saveCurrentProjectConfig } fr
 import { isFsInaccessible } from '../../utils/errors.js';
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js';
 import { safeParseJSON } from '../../utils/json.js';
-import { getPlatform } from '../../utils/platform.js';
 import { cliError, cliOk } from '../exit.js';
 
 const MCP_HEALTHCHECK_TIMEOUT_MS = Math.max(
@@ -362,7 +361,6 @@ export async function mcpAddFromDesktopHandler(options: {
 }): Promise<void> {
   try {
     const scope = ensureConfigScope(options.scope);
-    const platform = getPlatform();
     const {
       readClaudeDesktopMcpServers
     } = await import('../../utils/claudeDesktop.js');

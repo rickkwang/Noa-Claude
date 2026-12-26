@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const artifacts = mkdtempSync(join(tmpdir(), 'noa-thinking-display-'))
-for (const name of Object.keys(process.env)) if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_|USER_TYPE$|.*GROWTHBOOK.*)/.test(name)) delete process.env[name]
+for (const name of Object.keys(process.env)) if (/^(NOA_|CLAUDE_|ANTHROPIC_|OPENAI_)/.test(name)) delete process.env[name]
 assert.notEqual(process.env.NODE_ENV, 'test', 'Use NODE_ENV=development for real transport')
 const config = join(artifacts, 'config')
 mkdirSync(config, { recursive: true })

@@ -14,8 +14,6 @@ import {
   type ToolProgressData,
   type ToolUseContext,
 } from '../../Tool.js'
-import type { BashToolInput } from '../../tools/BashTool/BashTool.js'
-import { startSpeculativeClassifierCheck } from '../../tools/BashTool/bashPermissions.js'
 import { BASH_TOOL_NAME } from '../../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
@@ -49,16 +47,11 @@ import {
   SIBLING_NOT_RUN_MESSAGE,
   TURN_ENDED_FOR_MESSAGE_TOOL_RESULT,
   createProgressMessage,
-  createStopHookSummaryMessage,
   createToolResultStopMessage,
   createUserMessage,
   withMemoryCorrectionHint,
 } from '../../utils/messages.js'
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js'
-import {
-  startSessionActivity,
-  stopSessionActivity,
-} from '../../utils/sessionActivity.js'
 import { Stream } from '../../utils/stream.js'
 import {
   formatError,
@@ -93,8 +86,6 @@ import {
 import { startToolHeartbeat } from './toolHeartbeat.js'
 import { isFileEditTool, runAutoFix } from '../autoFix/autoFixHook.js'
 
-/** Minimum total hook duration (ms) to show inline timing summary */
-export const HOOK_TIMING_DISPLAY_THRESHOLD_MS = 500
 /** Log a debug warning when hooks/permission-decision block for this long. Matches
  * BashTool's PROGRESS_THRESHOLD_MS — the collapsed view feels stuck past this. */
 const SLOW_PHASE_LOG_THRESHOLD_MS = 2000
@@ -332,18 +323,6 @@ function streamedCheckPermissionsAndCallTool(
     mcpServerType,
     mcpServerBaseUrl,
     progress => {
-      // Heartbeat ticks are keep-alive, not real tool activity — don't inflate
-      // the progress metric with them. Matches upstream, which gates this same
-      // analytics event on `data.type !== 'tool_heartbeat'`. The progress
-      // message itself is still enqueued below.
-      const data: unknown = progress.data
-      const isHeartbeat =
-        typeof data === 'object' &&
-        data !== null &&
-        'type' in data &&
-        data.type === 'tool_heartbeat'
-      if (!isHeartbeat) {
-      }
       stream.enqueue({
         message: createProgressMessage({
           toolUseID: progress.toolUseID,
@@ -471,26 +450,6 @@ async function checkPermissionsAndCallTool(
       },
     ]
   }
-  // Speculatively start the bash allow classifier check early so it runs in
-  // parallel with pre-tool hooks, deny/ask classifiers, and permission dialog
-  // setup. The UI indicator (setClassifierChecking) is NOT set here — it's
-  // set in interactiveHandler.ts only when the permission check returns `ask`
-  // with a pendingClassifierCheck. This avoids flashing "classifier running"
-  // for commands that auto-allow via prefix rules.
-  if (
-    tool.name === BASH_TOOL_NAME &&
-    parsedInput.data &&
-    'command' in parsedInput.data
-  ) {
-    const appState = toolUseContext.getAppState()
-    startSpeculativeClassifierCheck(
-      (parsedInput.data as BashToolInput).command,
-      appState.toolPermissionContext,
-      toolUseContext.abortController.signal,
-      toolUseContext.options.isNonInteractiveSession,
-    )
-  }
-
   const resultingMessages = []
 
   // Defense-in-depth: strip _simulatedSedEdit from model-provided Bash input.
@@ -770,7 +729,6 @@ async function checkPermissionsAndCallTool(
 
   const startTime = Date.now()
 
-  startSessionActivity('tool_exec')
   // If processedInput still points at the backfill clone, no hook/permission
   // replaced it — pass the pre-backfill callInput so call() sees the model's
   // original field values. Otherwise converge on the hook-supplied input.
@@ -1167,6 +1125,5 @@ async function checkPermissionsAndCallTool(
       ...hookMessages,
     ]
   } finally {
-    stopSessionActivity('tool_exec')
   }
 }

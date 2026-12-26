@@ -52,7 +52,6 @@ import type {
   AgentToolProgress,
   BashProgress,
   MCPProgress,
-  REPLToolProgress,
   SkillToolProgress,
   TaskOutputProgress,
   ToolProgressData,
@@ -68,7 +67,6 @@ export type {
   AgentToolProgress,
   BashProgress,
   MCPProgress,
-  REPLToolProgress,
   SkillToolProgress,
   TaskOutputProgress,
   WebSearchProgress,
@@ -85,7 +83,6 @@ import type {
 } from './types/hooks.js'
 import type { AgentId } from './types/ids.js'
 import type { DeepImmutable } from './types/utils.js'
-import type { AttributionState } from './utils/commitAttribution.js'
 import type { FileHistoryState } from './utils/fileHistory.js'
 import type { Theme, ThemeName } from './utils/theme.js'
 
@@ -250,17 +247,13 @@ export type ToolUseContext = {
   updateFileHistoryState: (
     updater: (prev: FileHistoryState) => FileHistoryState,
   ) => void
-  updateAttributionState: (
-    updater: (prev: AttributionState) => AttributionState,
-  ) => void
   setConversationId?: (id: UUID) => void
   agentId?: AgentId // Only set for subagents; use getSessionId() for session ID. Hooks use this to distinguish subagent calls.
   agentType?: string // Subagent type name. For the main thread's --agent type, hooks fall back to getMainThreadAgentType().
   /** Set for a subagent running in an isolated worktree: the directory its shell must stay in.
    *  Lives on the context so it survives a lost cwd override (see BashTool validateInput). */
   isolatedWorktreeRoot?: string
-  /** When true, canUseTool must always be called even when hooks auto-approve.
-   *  Used by speculation for overlay file path rewriting. */
+  /** When true, canUseTool must always be called even when hooks auto-approve. */
   requireCanUseTool?: boolean
   messages: Message[]
   /**
@@ -316,8 +309,8 @@ export type ToolUseContext = {
   /**
    * Parent's rendered system prompt bytes, frozen at turn start.
    * Used by fork subagents to share the parent's prompt cache — re-calling
-   * getSystemPrompt() at fork-spawn time can diverge (GrowthBook cold→warm)
-   * and bust the cache. See forkSubagent.ts.
+   * getSystemPrompt() at fork-spawn time can diverge and bust the cache. See
+   * forkSubagent.ts.
    */
   renderedSystemPrompt?: SystemPrompt
 }
@@ -502,7 +495,6 @@ export type Tool<
   /**
    * When true, enables strict mode for this tool, which causes the API to
    * more strictly adhere to tool instructions and parameter schemas.
-   * Only applied when the tengu_tool_pear is enabled.
    */
   readonly strict?: boolean
 

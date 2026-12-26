@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
-import React, { useCallback, useState } from 'react';
+import React, { useState } from 'react';
 import { Dialog } from '../../components/design-system/Dialog.js';
 import { stringWidth } from '../../ink/stringWidth.js';
 // eslint-disable-next-line custom-rules/prefer-use-keybindings -- raw text input for config dialog
@@ -44,15 +44,6 @@ export function buildFinalValues(fields: string[], collected: Record<string, str
   }
   return finalValues;
 }
-type Props = {
-  title: string;
-  subtitle: string;
-  configSchema: PluginOptionSchema;
-  /** Pre-fill fields when reconfiguring. Sensitive fields are not prepopulated. */
-  initialValues?: PluginOptionValues;
-  onSave: (config: PluginOptionValues) => void;
-  onCancel: () => void;
-};
 export function PluginOptionsDialog(t0) {
   const $ = _c(70);
   const {

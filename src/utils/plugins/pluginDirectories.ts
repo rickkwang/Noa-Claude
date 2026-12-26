@@ -55,7 +55,7 @@ export function getPluginsDirectory(): string {
   // expandTilde: when CLAUDE_CODE_PLUGIN_CACHE_DIR is set via settings.json
   // `env` (not shell), ~ is not expanded by the shell. Without this, a value
   // like "~/.noa/plugins" becomes a literal `~` directory created in the
-  // cwd of every project (gh-30794 / CC-212).
+  // cwd of every project.
   const envOverride = process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR
   if (envOverride) {
     return expandTilde(envOverride)
@@ -84,7 +84,7 @@ export function getPluginsDirectory(): string {
  * @returns Absolute paths to seed dirs in precedence order (empty if unset)
  */
 export function getPluginSeedDirs(): string[] {
-  // Same tilde-expansion rationale as getPluginsDirectory (gh-30794).
+  // Same tilde-expansion rationale as getPluginsDirectory.
   const raw = process.env.CLAUDE_CODE_PLUGIN_SEED_DIR
   if (!raw) return []
   return raw.split(delimiter).filter(Boolean).map(expandTilde)

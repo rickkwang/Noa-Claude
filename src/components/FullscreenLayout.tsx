@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
-import React, { createContext, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { createContext, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { fileURLToPath } from 'url';
 import { ModalContext } from '../context/modalContext.js';
 import { LogoEggOverlay } from './LogoV2/LogoEasterEgg.js';
@@ -34,53 +34,6 @@ export const ScrollChromeContext = createContext<{
 }>({
   setStickyPrompt: () => {}
 });
-type Props = {
-  /** Content that scrolls (messages, tool output) */
-  scrollable: ReactNode;
-  /** Content pinned to the bottom (spinner, prompt, permissions) */
-  bottom: ReactNode;
-  /** Content rendered inside the ScrollBox after messages — user can scroll
-   *  up to see context while it's showing (used by PermissionRequest). */
-  overlay?: ReactNode;
-  /** Absolute-positioned content anchored at the bottom-right of the
-   *  ScrollBox area, floating over scrollback. Rendered inside the flexGrow
-   *  region (not the bottom slot) so the overflowY:hidden cap doesn't clip
-   *  it. Fullscreen only — used for the companion speech bubble. */
-  bottomFloat?: ReactNode;
-  /** Slash-command dialog content. Rendered in an absolute-positioned
-   *  bottom-anchored pane (▔ divider, paddingX=2) that paints over the
-   *  ScrollBox AND bottom slot. Provides ModalContext so Pane/Dialog inside
-   *  skip their own frame. Fullscreen only; inline after overlay otherwise. */
-  modal?: ReactNode;
-  /** Ref passed via ModalContext so Tabs (or any scroll-owning descendant)
-   *  can attach it to their own ScrollBox for tall content. */
-  modalScrollRef?: React.RefObject<ScrollBoxHandle | null>;
-  /** Sidebar column rendered to the right of the scrollback (diff panel).
-   *  Only the scrollback and its chrome give up columns for it; the bottom
-   *  slot and modal keep the full width. Fullscreen only; ignored outside it,
-   *  where there is no fixed-height root to split. */
-  sidebar?: ReactNode;
-  /** Columns `sidebar` occupies. 0 (or no sidebar) keeps the single-column
-   *  layout untouched. */
-  sidebarWidth?: number;
-  /** Ref to the scroll box for keyboard scrolling. RefObject (not Ref) so
-   *  pillVisible's useSyncExternalStore can subscribe to scroll changes. */
-  scrollRef?: RefObject<ScrollBoxHandle | null>;
-  /** See ScrollBoxProps.holdOnShrink. */
-  holdOnShrink?: boolean;
-  /** Y-position (scrollHeight at snapshot) of the unseen-divider. Pill
-   *  shows while viewport bottom hasn't reached this. Ref so REPL doesn't
-   *  re-render on the one-shot snapshot write. */
-  dividerYRef?: RefObject<number | null>;
-  /** Force-hide the pill (e.g. viewing a sub-agent task). */
-  hidePill?: boolean;
-  /** Force-hide the sticky prompt header (e.g. viewing a teammate task). */
-  hideSticky?: boolean;
-  /** Count for the pill text. 0 → "Jump to bottom", >0 → "N new messages". */
-  newMessageCount?: number;
-  /** Called when the user clicks the "N new" pill. */
-  onPillClick?: () => void;
-};
 
 /**
  * Tracks the in-transcript "N new messages" divider position while the
@@ -256,7 +209,7 @@ export function computeUnseenDivider(messages: readonly Message[], dividerIndex:
   if (dividerIndex === null) return undefined;
   // Skip progress and null-rendering attachments when picking the divider
   // anchor — Messages.tsx filters these out of renderableMessages before the
-  // dividerBeforeIndex search, so their UUID wouldn't be found (CC-724).
+  // dividerBeforeIndex search, so their UUID wouldn't be found.
   // Hook attachments use randomUUID() so nothing shares their 24-char prefix.
   let anchorIdx = dividerIndex;
   while (anchorIdx < messages.length && (messages[anchorIdx]?.type === 'progress' || isNullRenderingAttachment(messages[anchorIdx]!))) {
@@ -277,11 +230,10 @@ export function computeUnseenDivider(messages: readonly Message[], dividerIndex:
  * Outside fullscreen mode, renders content sequentially so the existing
  * main-screen scrollback rendering works unchanged.
  *
- * Fullscreen mode defaults on for ants (NOA_CLAUDE_NO_FLICKER=0 to opt out)
- * and off for external users (NOA_CLAUDE_NO_FLICKER=1 to opt in).
- * The <AlternateScreen> wrapper
- * (alt buffer + mouse tracking + height constraint) lives at REPL's root
- * so nothing can accidentally render outside it.
+ * Fullscreen mode is off unless the setting or NOA_CLAUDE_NO_FLICKER=1 turns it
+ * on. The <AlternateScreen> wrapper (alt buffer + mouse tracking + height
+ * constraint) lives at REPL's root so nothing can accidentally render outside
+ * it.
  */
 export function FullscreenLayout(t0) {
   const $ = _c(49);
@@ -540,9 +492,9 @@ export function FullscreenLayout(t0) {
 // over the ScrollBox's last content row, only obscuring the centered pill
 // text (the rest of the row shows ScrollBox content). Scroll-smear from
 // DECSTBM shifting the pill's pixels is repaired at the Ink layer
-// (absoluteRectsPrev third-pass in render-node-to-output.ts, #23939). Shows
-// "Jump to bottom" when count is 0 (scrolled away but no new messages yet —
-// the dead zone where users previously thought chat stalled).
+// (absoluteRectsPrev third-pass in render-node-to-output.ts). Shows "Jump to
+// bottom" when count is 0 (scrolled away but no new messages yet — the dead
+// zone where users previously thought chat stalled).
 function _temp3() {
   if (!isFullscreenEnvEnabled()) {
     return;

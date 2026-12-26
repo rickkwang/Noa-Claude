@@ -254,46 +254,38 @@ export function ModelPicker(t0) {
     setHasToggledEffort(true);
   };
   let t11;
-  if (true || $[83] !== onSelectSessionOnly || $[84] !== effort || $[85] !== hasToggledEffort || $[86] !== skipSettingsWrite || $[87] !== setAppState || $[88] !== focusedValue) {
-    t11 = function handleSessionOnly() {
-      if (!onSelectSessionOnly || focusedValue === MORE_MODELS_VALUE) {
-        return;
-      }
-      // Session-only: apply a cycled effort to AppState but never persist it.
-      if (!skipSettingsWrite && hasToggledEffort) {
-        setAppState(prev_1 => ({
-          ...prev_1,
-          effortValue: effort ?? getDefaultEffortLevelForOption(focusedValue)
-        }));
-      }
-      const selectedModel = resolveOptionModel(focusedValue);
-      const selectedEffort = hasToggledEffort && selectedModel && modelSupportsEffort(selectedModel) ? effort : undefined;
-      onSelectSessionOnly(focusedValue === NO_PREFERENCE ? null : focusedValue, selectedEffort);
-    };
-    $[83] = onSelectSessionOnly;
-    $[84] = effort;
-    $[85] = hasToggledEffort;
-    $[86] = skipSettingsWrite;
-    $[87] = setAppState;
-    $[88] = focusedValue;
-    $[89] = t11;
-  } else {
-    t11 = $[89];
-  }
+  t11 = function handleSessionOnly() {
+    if (!onSelectSessionOnly || focusedValue === MORE_MODELS_VALUE) {
+      return;
+    }
+    // Session-only: apply a cycled effort to AppState but never persist it.
+    if (!skipSettingsWrite && hasToggledEffort) {
+      setAppState(prev_1 => ({
+        ...prev_1,
+        effortValue: effort ?? getDefaultEffortLevelForOption(focusedValue)
+      }));
+    }
+    const selectedModel = resolveOptionModel(focusedValue);
+    const selectedEffort = hasToggledEffort && selectedModel && modelSupportsEffort(selectedModel) ? effort : undefined;
+    onSelectSessionOnly(focusedValue === NO_PREFERENCE ? null : focusedValue, selectedEffort);
+  };
+  $[83] = onSelectSessionOnly;
+  $[84] = effort;
+  $[85] = hasToggledEffort;
+  $[86] = skipSettingsWrite;
+  $[87] = setAppState;
+  $[88] = focusedValue;
+  $[89] = t11;
   const handleSessionOnly = t11;
   let t12;
-  if (true || $[32] !== handleCycleEffort || $[90] !== handleSessionOnly) {
-    t12 = {
-      "modelPicker:decreaseEffort": () => handleCycleEffort("left"),
-      "modelPicker:increaseEffort": () => handleCycleEffort("right"),
-      "modelPicker:thisSessionOnly": () => handleSessionOnly()
-    };
-    $[32] = handleCycleEffort;
-    $[90] = handleSessionOnly;
-    $[33] = t12;
-  } else {
-    t12 = $[33];
-  }
+  t12 = {
+    "modelPicker:decreaseEffort": () => handleCycleEffort("left"),
+    "modelPicker:increaseEffort": () => handleCycleEffort("right"),
+    "modelPicker:thisSessionOnly": () => handleSessionOnly()
+  };
+  $[32] = handleCycleEffort;
+  $[90] = handleSessionOnly;
+  $[33] = t12;
   let t13;
   if ($[34] === Symbol.for("react.memo_cache_sentinel")) {
     t13 = {
@@ -305,45 +297,41 @@ export function ModelPicker(t0) {
   }
   useKeybindings(t12, t13);
   let t14;
-  if (true || $[35] !== effort || $[36] !== hasToggledEffort || $[37] !== onSelect || $[38] !== setAppState || $[39] !== skipSettingsWrite) {
-    t14 = function handleSelect(value_0) {
-      if (value_0 === MORE_MODELS_VALUE) {
-        setMoreExpanded(prev => !prev);
-        setFocusedValue(MORE_MODELS_VALUE);
-        return;
+  t14 = function handleSelect(value_0) {
+    if (value_0 === MORE_MODELS_VALUE) {
+      setMoreExpanded(prev => !prev);
+      setFocusedValue(MORE_MODELS_VALUE);
+      return;
+    }
+    if (!skipSettingsWrite && hasToggledEffort) {
+      const selectedModel = resolveOptionModel(value_0) ?? getDefaultMainLoopModel();
+      const effortLevel = effort ?? getDefaultEffortLevelForOption(value_0);
+      const persistable = toPersistableEffort(effortLevel, selectedModel);
+      if (persistable !== undefined) {
+        const result = updateSettingsForSource("userSettings", getEffortSettingsUpdate(selectedModel, persistable));
+        if (result.error) return;
       }
-      if (!skipSettingsWrite && hasToggledEffort) {
-        const selectedModel = resolveOptionModel(value_0) ?? getDefaultMainLoopModel();
-        const effortLevel = effort ?? getDefaultEffortLevelForOption(value_0);
-        const persistable = toPersistableEffort(effortLevel, selectedModel);
-        if (persistable !== undefined) {
-          const result = updateSettingsForSource("userSettings", getEffortSettingsUpdate(selectedModel, persistable));
-          if (result.error) return;
-        }
-        setAppState(prev_0 => ({
-          ...prev_0,
-          effortValue: effortLevel
-        }));
-      }
-      const selectedModel = resolveOptionModel(value_0);
-      const selectedEffort = hasToggledEffort && selectedModel && modelSupportsEffort(selectedModel) ? effort : undefined;
-      if (value_0 === NO_PREFERENCE) {
-        // When the Default row stands for a saved pick, keep that pick;
-        // clearing it would silently fall back to the built-in default.
-        onSelect(baseValue === NO_PREFERENCE ? safeInitial : null, selectedEffort);
-        return;
-      }
-      onSelect(value_0, selectedEffort);
-    };
-    $[35] = effort;
-    $[36] = hasToggledEffort;
-    $[37] = onSelect;
-    $[38] = setAppState;
-    $[39] = skipSettingsWrite;
-    $[40] = t14;
-  } else {
-    t14 = $[40];
-  }
+      setAppState(prev_0 => ({
+        ...prev_0,
+        effortValue: effortLevel
+      }));
+    }
+    const selectedModel = resolveOptionModel(value_0);
+    const selectedEffort = hasToggledEffort && selectedModel && modelSupportsEffort(selectedModel) ? effort : undefined;
+    if (value_0 === NO_PREFERENCE) {
+      // When the Default row stands for a saved pick, keep that pick;
+      // clearing it would silently fall back to the built-in default.
+      onSelect(baseValue === NO_PREFERENCE ? safeInitial : null, selectedEffort);
+      return;
+    }
+    onSelect(value_0, selectedEffort);
+  };
+  $[35] = effort;
+  $[36] = hasToggledEffort;
+  $[37] = onSelect;
+  $[38] = setAppState;
+  $[39] = skipSettingsWrite;
+  $[40] = t14;
   const handleSelect = t14;
   let t15;
   if ($[41] === Symbol.for("react.memo_cache_sentinel")) {
@@ -381,40 +369,28 @@ export function ModelPicker(t0) {
   }
   const t20 = onCancel ?? _temp4;
   let t21;
-  if (true || $[49] !== handleFocus || $[50] !== handleSelect || $[51] !== initialFocusValue || $[52] !== initialValue || $[53] !== selectOptions || $[54] !== t20 || $[55] !== visibleCount) {
-    t21 = <Box flexDirection="column"><Select key={String(moreExpanded)} defaultValue={initialValue} defaultFocusValue={focusedValue === MORE_MODELS_VALUE ? MORE_MODELS_VALUE : initialFocusValue} options={selectOptions} onChange={handleSelect} onFocus={handleFocus} onCancel={t20} visibleOptionCount={visibleCount} onViewportChange={handleViewportChange} columnSizingOptions={selectOptions} focusOnHover={true} /></Box>;
-    $[49] = handleFocus;
-    $[50] = handleSelect;
-    $[51] = initialFocusValue;
-    $[52] = initialValue;
-    $[53] = selectOptions;
-    $[54] = t20;
-    $[55] = visibleCount;
-    $[56] = t21;
-  } else {
-    t21 = $[56];
-  }
+  t21 = <Box flexDirection="column"><Select key={String(moreExpanded)} defaultValue={initialValue} defaultFocusValue={focusedValue === MORE_MODELS_VALUE ? MORE_MODELS_VALUE : initialFocusValue} options={selectOptions} onChange={handleSelect} onFocus={handleFocus} onCancel={t20} visibleOptionCount={visibleCount} onViewportChange={handleViewportChange} columnSizingOptions={selectOptions} focusOnHover={true} /></Box>;
+  $[49] = handleFocus;
+  $[50] = handleSelect;
+  $[51] = initialFocusValue;
+  $[52] = initialValue;
+  $[53] = selectOptions;
+  $[54] = t20;
+  $[55] = visibleCount;
+  $[56] = t21;
   const hiddenBelow = Math.max(0, selectOptions.length - visibleToIndex);
   const t23 = <Box flexDirection="column" marginBottom={1}>{t21}{hiddenBelow > 0 && <Box paddingLeft={3}><Text dimColor={true}>… +{hiddenBelow} models</Text></Box>}</Box>;
   let t24;
-  if (true || $[62] !== displayEffort || $[63] !== focusedDefaultEffort || $[64] !== focusedModelName || $[65] !== focusedSupportsEffort) {
-    t24 = focusedValue === MORE_MODELS_VALUE ? <Box marginBottom={1} flexDirection="column"><Text> </Text></Box> : <Box marginBottom={1} flexDirection="column">{focusedSupportsEffort ? <Text dimColor={true}><EffortLevelIndicator effort={displayEffort} />{" "}{displayEffort === "xhigh" ? "xHigh" : capitalize(displayEffort)} effort{displayEffort === focusedDefaultEffort ? " (default)" : ""}{" "}<KeyboardShortcutHint shortcut="←/→" action="adjust" /></Text> : <Text color="subtle"><EffortLevelIndicator effort={undefined} /> Effort not supported{focusedModelName ? ` for ${focusedModelName}` : ""}</Text>}{focusedSupportsEffort && displayEffort === "max" ? <Text dimColor={true}>May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.</Text> : null}{focusedSupportsEffort && getEffortEnvOverride() !== undefined ? <Text color="warning">CLAUDE_CODE_EFFORT_LEVEL={process.env.CLAUDE_CODE_EFFORT_LEVEL} overrides this session</Text> : null}</Box>;
+  t24 = focusedValue === MORE_MODELS_VALUE ? <Box marginBottom={1} flexDirection="column"><Text> </Text></Box> : <Box marginBottom={1} flexDirection="column">{focusedSupportsEffort ? <Text dimColor={true}><EffortLevelIndicator effort={displayEffort} />{" "}{displayEffort === "xhigh" ? "xHigh" : capitalize(displayEffort)} effort{displayEffort === focusedDefaultEffort ? " (default)" : ""}{" "}<KeyboardShortcutHint shortcut="←/→" action="adjust" /></Text> : <Text color="subtle"><EffortLevelIndicator effort={undefined} /> Effort not supported{focusedModelName ? ` for ${focusedModelName}` : ""}</Text>}{focusedSupportsEffort && displayEffort === "max" ? <Text dimColor={true}>May use excessive tokens resulting in long response times or overthinking. Use sparingly for the hardest tasks.</Text> : null}{focusedSupportsEffort && getEffortEnvOverride() !== undefined ? <Text color="warning">CLAUDE_CODE_EFFORT_LEVEL={process.env.CLAUDE_CODE_EFFORT_LEVEL} overrides this session</Text> : null}</Box>;
     $[62] = displayEffort;
     $[63] = focusedDefaultEffort;
     $[64] = focusedModelName;
     $[65] = focusedSupportsEffort;
     $[66] = t24;
-  } else {
-    t24 = $[66];
-  }
   let t25;
-  if (true || $[67] !== showFastModeNotice) {
-    t25 = isFastModeEnabled() ? showFastModeNotice ? <Box marginBottom={1}><Text dimColor={true}>Fast mode is <Text bold={true}>ON</Text> (/fast). Switching models can turn it off.</Text></Box> : isFastModeAvailable() && !isFastModeCooldown() ? <Box marginBottom={1}><Text dimColor={true}>Use <Text bold={true}>/fast</Text> to turn on Fast mode ({getFastModeModelDisplay(sessionModel ?? safeInitial)} only).</Text></Box> : null : null;
-    $[67] = showFastModeNotice;
-    $[68] = t25;
-  } else {
-    t25 = $[68];
-  }
+  t25 = isFastModeEnabled() ? showFastModeNotice ? <Box marginBottom={1}><Text dimColor={true}>Fast mode is <Text bold={true}>ON</Text> (/fast). Switching models can turn it off.</Text></Box> : isFastModeAvailable() && !isFastModeCooldown() ? <Box marginBottom={1}><Text dimColor={true}>Use <Text bold={true}>/fast</Text> to turn on Fast mode ({getFastModeModelDisplay(sessionModel ?? safeInitial)} only).</Text></Box> : null : null;
+  $[67] = showFastModeNotice;
+  $[68] = t25;
   let t26;
   if ($[69] !== t19 || $[70] !== t23 || $[71] !== t24 || $[72] !== t25) {
     t26 = <Box flexDirection="column">{t19}{t23}{t24}{t25}</Box>;
@@ -427,16 +403,12 @@ export function ModelPicker(t0) {
     t26 = $[73];
   }
   let t27;
-  if (true || $[74] !== exitState || $[75] !== isStandaloneCommand || $[82] !== onCancel || $[91] !== onSelectSessionOnly) {
-    t27 = isStandaloneCommand && <Text dimColor={true}>{exitState.pending ? <>Press {exitState.keyName} again to {onCancel ? 'cancel' : 'exit'}</> : <Byline>{focusedValue === MORE_MODELS_VALUE ? <KeyboardShortcutHint shortcut="Enter" action={moreExpanded ? 'collapse' : 'expand'} /> : <KeyboardShortcutHint shortcut="Enter" action="set as default" />}{onSelectSessionOnly && focusedValue !== MORE_MODELS_VALUE ? <ConfigurableShortcutHint action="modelPicker:thisSessionOnly" context="ModelPicker" fallback="s" description="use this session only" /> : null}<ConfigurableShortcutHint action="select:cancel" context="Select" fallback="Esc" description="cancel" /></Byline>}</Text>;
-    $[74] = exitState;
-    $[75] = isStandaloneCommand;
-    $[82] = onCancel;
-    $[91] = onSelectSessionOnly;
-    $[76] = t27;
-  } else {
-    t27 = $[76];
-  }
+  t27 = isStandaloneCommand && <Text dimColor={true}>{exitState.pending ? <>Press {exitState.keyName} again to {onCancel ? 'cancel' : 'exit'}</> : <Byline>{focusedValue === MORE_MODELS_VALUE ? <KeyboardShortcutHint shortcut="Enter" action={moreExpanded ? 'collapse' : 'expand'} /> : <KeyboardShortcutHint shortcut="Enter" action="set as default" />}{onSelectSessionOnly && focusedValue !== MORE_MODELS_VALUE ? <ConfigurableShortcutHint action="modelPicker:thisSessionOnly" context="ModelPicker" fallback="s" description="use this session only" /> : null}<ConfigurableShortcutHint action="select:cancel" context="Select" fallback="Esc" description="cancel" /></Byline>}</Text>;
+  $[74] = exitState;
+  $[75] = isStandaloneCommand;
+  $[82] = onCancel;
+  $[91] = onSelectSessionOnly;
+  $[76] = t27;
   let t28;
   if ($[77] !== t26 || $[78] !== t27) {
     t28 = <Box flexDirection="column">{t26}{t27}</Box>;

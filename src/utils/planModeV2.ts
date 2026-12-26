@@ -45,7 +45,7 @@ export function getPlanModeV2ExploreAgentCount(): number {
 /**
  * Check if plan mode interview phase is enabled.
  *
- * Config: ant=always_on, external=tengu_plan_mode_interview_phase gate, envVar=true
+ * Off unless CLAUDE_CODE_PLAN_MODE_INTERVIEW_PHASE turns it on.
  */
 export function isPlanModeInterviewPhaseEnabled(): boolean {
   const env = process.env.CLAUDE_CODE_PLAN_MODE_INTERVIEW_PHASE

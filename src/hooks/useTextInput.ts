@@ -23,10 +23,8 @@ import {
   updateYankLength,
   yankPop,
 } from '../utils/Cursor.js'
-import { env } from '../utils/env.js'
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js'
 import type { ImageDimensions } from '../utils/imageResizer.js'
-import { isModifierPressed, prewarmModifiers } from '../utils/modifiers.js'
 import { useDoublePress } from './useDoublePress.js'
 
 type MaybeCursor = void | Cursor
@@ -103,10 +101,6 @@ export function useTextInput({
   dim,
   getInputMode,
 }: UseTextInputProps): TextInputState {
-  // Pre-warm the modifiers module for Apple Terminal (has internal guard, safe to call multiple times)
-  if (env.terminal === 'Apple_Terminal') {
-    prewarmModifiers()
-  }
 
   const offset = externalOffset
   const setOffset = onOffsetChange
@@ -273,11 +267,6 @@ export function useTextInput({
     }
     // Meta+Enter or Shift+Enter inserts a newline
     if (key.meta || key.shift) {
-      return cursor.insert('\n')
-    }
-    // Apple Terminal doesn't support custom Shift+Enter keybindings,
-    // so we use native macOS modifier detection to check if Shift is held
-    if (env.terminal === 'Apple_Terminal' && isModifierPressed('shift')) {
       return cursor.insert('\n')
     }
     onSubmit?.(originalValue)

@@ -64,11 +64,6 @@ type PermissionExplanationProps = {
   toolDescription?: string;
   messages?: Message[];
 };
-type ExplainerState = {
-  visible: boolean;
-  enabled: boolean;
-  promise: Promise<PermissionExplanationType | null> | null;
-};
 
 /**
  * Creates an explanation promise that never rejects.

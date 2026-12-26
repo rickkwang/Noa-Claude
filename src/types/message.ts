@@ -60,7 +60,6 @@ type MessageBase = z.infer<typeof MessageSchema> & {
     tokensSaved?: number
   }
   isVisibleInTranscriptOnly?: boolean
-  isVirtual?: boolean
   isSidechain?: boolean
   sourceToolAssistantUUID?: UUID
   toolUseResult?: unknown
@@ -181,11 +180,6 @@ export type SystemAPIErrorMessage = SystemMessage & {
   maxRetries: number
 }
 
-export type SystemBridgeStatusMessage = SystemMessage & {
-  subtype: 'bridge_status'
-  connected: boolean
-}
-
 // A system message echoing a local slash-command invocation. Distinguished by
 // subtype (see isSystemLocalCommandMessage). Excluded from appendSystemMessage's
 // accepted input because it must not survive normalizeMessagesForAPI.
@@ -198,11 +192,6 @@ export type SystemTurnDurationMessage = SystemMessage & {
   subtype: 'turn_duration'
   durationMs: number
   messageCount?: number
-}
-
-export type SystemThinkingMessage = SystemMessage & {
-  subtype: 'thinking'
-  thinking: string
 }
 
 export type SystemMemorySavedMessage = SystemMessage & {

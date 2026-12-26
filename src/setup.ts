@@ -1,7 +1,6 @@
 // @ts-nocheck
 /* eslint-disable custom-rules/no-process-exit */
 
-import { feature } from 'bun:bundle'
 import chalk from 'chalk'
 import { getCwd } from 'src/utils/cwd.js'
 import { setCwd } from 'src/utils/Shell.js'
@@ -20,10 +19,7 @@ import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js'
 import { checkAndRestoreTerminalBackup } from './utils/appleTerminalBackup.js'
 import { prefetchApiKeyFromApiKeyHelperIfSafe } from './utils/auth.js'
 import { clearMemoryFileCaches } from './utils/claudemd.js'
-import { getCurrentProjectConfig, getGlobalConfig } from './utils/config.js'
 import { logForDiagnosticsNoPII } from './utils/diagLogs.js'
-import { env } from './utils/env.js'
-import { envDynamic } from './utils/envDynamic.js'
 import { isBareMode, isEnvTruthy } from './utils/envUtils.js'
 import { isRootOutsideSandbox } from './utils/permissions/permissionSetup.js'
 import { errorMessage } from './utils/errors.js'
@@ -300,12 +296,7 @@ export async function setup(
       m.setupPluginHookHotReload() // Set up hot reload for plugin hooks when settings change
     }
   })
-  // --bare: skip attribution hook install + repo classification +
-  // session-file-access analytics + team memory watcher. These are background
-  // bookkeeping for commit attribution + usage metrics — scripted calls don't
-  // commit code, and the 49ms attribution hook stat check (measured) is pure
-  // overhead. NOT an early-return: the --dangerously-skip-permissions safety
-  // gate, tengu_started beacon, and apiKeyHelper prefetch below must still run.
+  // --bare: skip repo classification — scripted calls don't commit code.
   if (!isBareMode()) {
     // Prime repository visibility cache so public repos automatically strip
     // agent attribution from commits and PRs. If classified as public, clear
@@ -324,26 +315,8 @@ export async function setup(
         }
       })
       .catch(() => {})
-    {
-      // Dynamic import to enable dead code elimination (module contains excluded strings).
-      // Defer to next tick so the git subprocess spawn runs after first render
-      // rather than during the setup() microtask window.
-      setImmediate(() => {
-        void import('./utils/attributionHooks.js').then(
-          ({ registerAttributionHooks }) => {
-            registerAttributionHooks() // Register attribution tracking hooks (ant-only feature)
-          },
-        )
-      })
-    }
   }
-  initSinks() // Attach error log + analytics sinks and drain queued events
-
-  // Session-success-rate denominator. Emit immediately after the analytics
-  // sink is attached — before any parsing, fetching, or I/O that could throw.
-  // inc-3694 (P0 CHANGELOG crash) threw at checkForReleaseNotes below; every
-  // event after this point was dead. This beacon is the earliest reliable
-  // "process started" signal for release health monitoring.
+  initSinks()
 
   void prefetchApiKeyFromApiKeyHelperIfSafe(getIsNonInteractiveSession()) // Prefetch safely - only executes if trust already confirmed
   profileCheckpoint('setup_after_prefetch')
@@ -365,20 +338,5 @@ export async function setup(
       process.exit(1)
     }
 
-  }
-
-  if (process.env.NODE_ENV === 'test') {
-    return
-  }
-
-  // Log tengu_exit event from the last session?
-  const projectConfig = getCurrentProjectConfig()
-  if (
-    projectConfig.lastCost !== undefined &&
-    projectConfig.lastDuration !== undefined
-  ) {
-    // Note: We intentionally don't clear these values after logging.
-    // They're needed for cost restoration when resuming sessions.
-    // The values will be overwritten when the next session exits.
   }
 }

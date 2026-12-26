@@ -4,7 +4,6 @@ import type {
   SettingSource,
 } from '../settings/constants.js'
 import {
-  ALLOWED_OFFICIAL_MARKETPLACE_NAMES,
   type PluginScope,
 } from './schemas.js'
 
@@ -55,21 +54,6 @@ export function parsePluginIdentifier(plugin: string): ParsedPluginIdentifier {
     return { name: parts[0] || '', marketplace: parts[1] }
   }
   return { name: plugin }
-}
-
-/**
- * Check if a marketplace name is an official (Anthropic-controlled) marketplace.
- * Used for telemetry redaction — official plugin identifiers are safe to log to
- * general-access additional_metadata; third-party identifiers go only to the
- * PII-tagged _PROTO_* BQ columns.
- */
-export function isOfficialMarketplaceName(
-  marketplace: string | undefined,
-): boolean {
-  return (
-    marketplace !== undefined &&
-    ALLOWED_OFFICIAL_MARKETPLACE_NAMES.has(marketplace.toLowerCase())
-  )
 }
 
 /**

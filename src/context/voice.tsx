@@ -18,9 +18,6 @@ const DEFAULT_STATE: VoiceState = {
 };
 type VoiceStore = Store<VoiceState>;
 export const VoiceContext = createContext<VoiceStore | null>(null);
-type Props = {
-  children: React.ReactNode;
-};
 export function VoiceProvider(t0) {
   const $ = _c(3);
   const {

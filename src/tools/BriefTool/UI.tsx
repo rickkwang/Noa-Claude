@@ -37,7 +37,7 @@ export function renderToolResultMessage(output: Output, _progressMessages: Progr
   }
 
   // Brief-only (chat) view: "Claude" label + 2-col indent, matching the "You"
-  // label UserPromptMessage applies to user input (#20889). The "N in background"
+  // label UserPromptMessage applies to user input. The "N in background"
   // spinner status lives in BriefSpinner (Spinner.tsx) — stateless label here.
   if (options?.isBriefOnly) {
     const ts = output.sentAt ? formatBriefTimestamp(output.sentAt) : '';
@@ -67,9 +67,6 @@ export function renderToolResultMessage(output: Output, _progressMessages: Progr
       </Box>
     </Box>;
 }
-type AttachmentListProps = {
-  attachments: Output['attachments'];
-};
 export function AttachmentList(t0) {
   const $ = _c(4);
   const {

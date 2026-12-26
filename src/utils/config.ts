@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { randomBytes } from 'crypto'
 import { unwatchFile, watchFile } from 'fs'
 import pickBy from 'lodash-es/pickBy.js'
@@ -35,19 +34,11 @@ import { getManagedFilePath } from './settings/managedPath.js'
 import type { ThemeSetting } from './theme.js'
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemPaths = feature('TEAMMEM')
-  ? (require('../memdir/teamMemPaths.js') as typeof import('../memdir/teamMemPaths.js'))
-  : null
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 import type { ImageDimensions } from './imageResizer.js'
 import type { ModelOption } from './model/modelOptions.js'
 import { jsonParse, jsonStringify } from './slowOperations.js'
-
-// Re-entrancy guard: prevents getConfig → logEvent → getGlobalConfig → getConfig
-// infinite recursion when the config file is corrupted. logEvent's sampling check
-// reads GrowthBook features from the global config, which calls getConfig again.
-let insideGetConfig = false
 
 // Image dimension info for coordinate mapping (only set when image was resized)
 export type PastedContent = {
@@ -60,17 +51,10 @@ export type PastedContent = {
   sourcePath?: string // Original file path for images dragged onto the terminal
 }
 
-export interface SerializedStructuredHistoryEntry {
-  display: string
-  pastedContents?: Record<number, PastedContent>
-  pastedText?: string
-}
 export interface HistoryEntry {
   display: string
   pastedContents: Record<number, PastedContent>
 }
-
-export type ReleaseChannel = 'stable' | 'latest'
 
 export type ProjectConfig = {
   allowedTools: string[]
@@ -388,9 +372,6 @@ export type GlobalConfig = {
   bridgeOauthDeadExpiresAt?: number
   bridgeOauthDeadFailCount?: number
 
-  // Idle-return dialog tracking
-  idleReturnDismissed?: boolean // "Don't ask again" picked
-
   // Opus 4.5 Pro migration tracking
   opusProMigrationComplete?: boolean
   opusProMigrationTimestamp?: number
@@ -445,18 +426,6 @@ export type GlobalConfig = {
   lspRecommendationNeverPlugins?: string[] // Plugin IDs to never suggest
   lspRecommendationIgnoredCount?: number // Track ignored recommendations (stops after 5)
 
-  // Claude Code hint protocol state (<claude-code-hint /> tags from CLIs/SDKs).
-  // Nested by hint type so future types (docs, mcp, ...) slot in without new
-  // top-level keys.
-  claudeCodeHints?: {
-    // Plugin IDs the user has already been prompted for. Show-once semantics:
-    // recorded regardless of yes/no response, never re-prompted. Capped at
-    // 100 entries to bound config growth — past that, hints stop entirely.
-    plugin?: string[]
-    // User chose "don't show plugin installation hints again" from the dialog.
-    disabled?: boolean
-  }
-
   // Permission explainer configuration
   permissionExplainerEnabled?: boolean // Enable Haiku-generated explanations for permission requests (default: false)
 
@@ -466,7 +435,7 @@ export type GlobalConfig = {
   // undefined = hardcoded Opus (backward-compat); null = leader's model; string = model alias/ID.
   teammateDefaultModel?: string | null
 
-  // PR status footer configuration (feature-flagged via GrowthBook)
+  // PR status footer configuration
   prStatusFooterEnabled?: boolean // Show PR review status in footer (default: true)
 
   // Cached org-level fast mode status from the API.
@@ -474,18 +443,15 @@ export type GlobalConfig = {
   penguinModeOrgEnabled?: boolean
 
   // Epoch ms when background refreshes last ran (fast mode, quota, passes, client data).
-  // Used with tengu_cicada_nap_ms to throttle API calls
+  // Used to throttle API calls
   startupPrefetchedAt?: number
 
   // Cached extra usage disabled reason from the last API response
   // undefined = no cache, null = extra usage enabled, string = disabled reason.
   cachedExtraUsageDisabledReason?: string | null
 
-  // Auto permissions notification tracking (ant-only)
+  // Auto permissions notification tracking
   autoPermissionsNotificationCount?: number // Number of times the auto permissions notification has been shown
-
-  // Speculation configuration (ant-only)
-  speculationEnabled?: boolean // Whether speculation is enabled (default: true)
 
 
   // Client data for server-side experiments (fetched during bootstrap).
@@ -679,7 +645,7 @@ const TEST_PROJECT_CONFIG_FOR_TESTING: ProjectConfig = {
  * in-memory cache still has. This happens when `getConfig` hits a corrupted
  * or truncated file mid-write (from another process or a non-atomic fallback)
  * and returns DEFAULT_GLOBAL_CONFIG. Writing that back would permanently
- * wipe auth. See GH #3117.
+ * wipe auth.
  */
 function wouldLoseAuthState(fresh: {
   oauthAccount?: unknown
@@ -739,7 +705,7 @@ export function saveGlobalConfig(
     // Fall back to non-locked version on error. This fallback is a race
     // window: if another process is mid-write (or the file got truncated),
     // getConfig returns defaults. Refuse to write those over a good cached
-    // config to avoid wiping auth. See GH #3117.
+    // config to avoid wiping auth.
     const currentConfig = readConfigForWrite(getGlobalClaudeFile(), createDefaultGlobalConfig)
     if (currentConfig === null) return
     if (wouldLoseAuthState(currentConfig)) {
@@ -774,18 +740,9 @@ let lastReadFileStats: { mtime: number; size: number } | null = null
 let configCacheHits = 0
 let configCacheMisses = 0
 // Session-total count of actual disk writes to the global config file.
-// Exposed for ant-only dev diagnostics (see inc-4552) so anomalous write
-// rates surface in the UI before they corrupt ~/.noa/.config.json.
 let globalConfigWriteCount = 0
 
-export function getGlobalConfigWriteCount(): number {
-  return globalConfigWriteCount
-}
-
 function reportConfigCacheStats(): void {
-  const total = configCacheHits + configCacheMisses
-  if (total > 0) {
-  }
   configCacheHits = 0
   configCacheMisses = 0
 }
@@ -826,8 +783,7 @@ function removeProjectHistory(
 }
 
 // Keys for retired features, removed from the type but possibly present in
-// old configs. voiceNoticeSeenCount and speculationEnabled are still read
-// here, so unlike upstream they are not on this list.
+// old configs.
 const RETIRED_GLOBAL_CONFIG_KEYS = [
   'opus1mMergeNoticeSeenCount',
   'opus47LaunchSeenCount',
@@ -841,6 +797,11 @@ const RETIRED_GLOBAL_CONFIG_KEYS = [
   'replBridgeEnabled',
   'installMethod',
   'tungstenPanelVisible',
+  'speculationEnabled',
+  'claudeCodeHints',
+  'idleReturnDismissed',
+  'bridgeOauthDeadExpiresAt',
+  'bridgeOauthDeadFailCount',
 ] as const
 
 /**
@@ -1038,12 +999,7 @@ function saveConfigWithLock<A extends object>(
     // Only check for global config file since lastReadFileStats tracks that specific file
     if (lastReadFileStats && file === getGlobalClaudeFile()) {
       try {
-        const currentStats = fs.statSync(file)
-        if (
-          currentStats.mtimeMs !== lastReadFileStats.mtime ||
-          currentStats.size !== lastReadFileStats.size
-        ) {
-        }
+        fs.statSync(file)
       } catch (e) {
         const code = getErrnoCode(e)
         if (code !== 'ENOENT') {
@@ -1331,28 +1287,7 @@ function getConfig<A>(
         { level: 'error' },
       )
 
-      // Guard: logEvent → shouldSampleEvent → getGlobalConfig → getConfig
-      // causes infinite recursion when the config file is corrupted, because
-      // the sampling check reads a GrowthBook feature from global config.
-      // Only log analytics on the outermost call.
-      if (!insideGetConfig) {
-        insideGetConfig = true
-        try {
-          // Log the error for monitoring
-          logError(error)
-
-          // Log analytics event for config corruption
-          let hasBackup = false
-          try {
-            fs.statSync(`${file}.backup`)
-            hasBackup = true
-          } catch {
-            // No backup
-          }
-        } finally {
-          insideGetConfig = false
-        }
-      }
+      logError(error)
 
       process.stderr.write(
         `\nClaude configuration file at ${file} is corrupted: ${error.message}\n`,
@@ -1520,7 +1455,7 @@ export function saveCurrentProjectConfig(
     })
 
     // Same race window as saveGlobalConfig's fallback -- refuse to write
-    // defaults over good cached config. See GH #3117.
+    // defaults over good cached config.
     const config = readConfigForWrite(getGlobalClaudeFile(), createDefaultGlobalConfig)
     if (config === null) return
     if (wouldLoseAuthState(config)) {
@@ -1645,11 +1580,6 @@ export function getMemoryPath(memoryType: MemoryType): string {
     case 'AutoMem':
       return getAutoMemEntrypoint()
   }
-  // TeamMem is only a valid MemoryType when feature('TEAMMEM') is true
-  if (feature('TEAMMEM')) {
-    return teamMemPaths!.getTeamMemEntrypoint()
-  }
-  return '' // unreachable in external builds where TeamMem is not in MemoryType
 }
 
 export function getManagedClaudeRulesDir(): string {

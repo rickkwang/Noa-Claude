@@ -15,10 +15,6 @@ import { readFileInRange } from '../utils/readFileInRange.js';
 import { ripGrepStream } from '../utils/ripgrep.js';
 import { FuzzyPicker } from './design-system/FuzzyPicker.js';
 import { LoadingState } from './design-system/LoadingState.js';
-type Props = {
-  onDone: () => void;
-  onInsert: (text: string) => void;
-};
 type Match = {
   file: string;
   line: number;
@@ -158,7 +154,7 @@ export function GlobalSearchDialog(t0) {
   let t7;
   if ($[7] !== matches.length || $[8] !== onDone) {
     t7 = m_3 => {
-      const opened = openFileInExternalEditor(resolvePath(getCwd(), m_3.file), m_3.line);
+      openFileInExternalEditor(resolvePath(getCwd(), m_3.file), m_3.line);
       onDone();
     };
     $[7] = matches.length;
@@ -277,7 +273,6 @@ function _temp4(query_0, controller_1, setMatches_0, setTruncated_0, setIsSearch
       return;
     }
     collected = collected + parsed.length;
-    collected;
     setMatches_0(prev => {
       const seen = new Set(prev.map(matchKey));
       const fresh = parsed.filter(p => !seen.has(matchKey(p)));

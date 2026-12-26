@@ -52,10 +52,8 @@ export function initializeWarningHandler(): void {
     return
   }
 
-  // For external users, remove default Node.js handler to suppress stderr output
-  // For internal users, only keep default warnings for development builds
-  // Check development mode directly to avoid async call in init
-  // This preserves the same logic as getCurrentInstallationType() without async
+  // Remove the default Node.js handler to suppress stderr output, except in
+  // development builds. Checked directly to avoid an async call in init.
   const isDevelopment =
     process.env.NODE_ENV === 'development' || isRunningFromBuildDirectory()
   if (!isDevelopment) {
@@ -80,15 +78,12 @@ export function initializeWarningHandler(): void {
 
       const isInternal = isInternalWarning(warning)
 
-      // Always log to Statsig for monitoring
-      // Include full details for ant users only, since they may contain code or filepaths
-
       // In debug mode, show all warnings with context
       if (isEnvTruthy(process.env.CLAUDE_DEBUG)) {
         const prefix = isInternal ? '[Internal Warning]' : '[Warning]'
         logForDebugging(`${prefix} ${warning.toString()}`, { level: 'warn' })
       }
-      // Hide all warnings from users - they are only logged to Statsig for monitoring
+      // Hide all warnings from users - they are only counted
     } catch {
       // Fail silently - we don't want the warning handler to cause issues
     }

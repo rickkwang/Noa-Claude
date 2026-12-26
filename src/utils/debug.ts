@@ -97,8 +97,8 @@ function shouldLogDebugMessage(message: string): boolean {
     return false
   }
 
-  // Non-ants only write debug logs when debug mode is active (via --debug at
-  // startup or /debug mid-session). Ants always log for /share, bug reports.
+  // Only write debug logs when debug mode is active (via --debug at startup or
+  // /debug mid-session).
   if (!isDebugMode()) {
     return false
   }
@@ -123,7 +123,7 @@ let debugWriter: BufferedWriter | null = null
 let pendingWrite: Promise<void> = Promise.resolve()
 
 // Module-level so .bind captures only its explicit args, not the
-// writeFn closure's parent scope (Jarred, #22257).
+// writeFn closure's parent scope.
 async function appendAsync(
   needMkdir: boolean,
   dir: string,
@@ -151,7 +151,7 @@ function getDebugWriter(): BufferedWriter {
         if (isDebugMode()) {
           // immediateMode: must stay sync. Async writes are lost on direct
           // process.exit() and keep the event loop alive in beforeExit
-          // handlers (infinite loop with Perfetto tracing). See #22257.
+          // handlers (infinite loop with Perfetto tracing).
           if (needMkdir) {
             try {
               getFsImplementation().mkdirSync(dir)
@@ -163,9 +163,8 @@ function getDebugWriter(): BufferedWriter {
           void updateLatestDebugLogSymlink()
           return
         }
-        // Buffered path (ants without --debug): flushes ~1/sec so chain
-        // depth stays ~1. .bind over a closure so only the bound args are
-        // retained, not this scope.
+        // Buffered path: flushes ~1/sec so chain depth stays ~1. .bind over a
+        // closure so only the bound args are retained, not this scope.
         pendingWrite = pendingWrite
           .then(appendAsync.bind(null, needMkdir, dir, path, content))
           .catch(noop)

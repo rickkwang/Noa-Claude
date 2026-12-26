@@ -1,8 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'bun:bundle';
 import * as React from 'react';
-import { canPromptUserForInput, getAllowedChannels, getQuestionPreviewFormat } from 'src/bootstrap/state.js';
+import { canPromptUserForInput, getQuestionPreviewFormat } from 'src/bootstrap/state.js';
 import { MessageResponse } from 'src/components/MessageResponse.js';
 import { BLACK_CIRCLE } from 'src/constants/figures.js';
 import { getModeColor } from 'src/utils/permissions/PermissionMode.js';
@@ -78,7 +77,6 @@ type OutputSchema = ReturnType<typeof outputSchema>;
 // `annotations` are public (configurable via `toolConfig.askUserQuestion`).
 export const _sdkInputSchema = inputSchema;
 export type Question = z.infer<ReturnType<typeof questionSchema>>;
-export type QuestionOption = z.infer<ReturnType<typeof questionOptionSchema>>;
 export type Output = z.infer<OutputSchema>;
 function AskUserQuestionResultMessage(t0) {
   const $ = _c(3);
@@ -134,14 +132,6 @@ export const AskUserQuestionTool: Tool<InputSchema, Output> = buildTool({
   },
   isEnabled() {
     if (!canPromptUserForInput()) return false;
-    // When --channels is active the user is likely on Telegram/Discord, not
-    // watching the TUI. The multiple-choice dialog would hang with nobody at
-    // the keyboard. Channel permission relay already skips
-    // requiresUserInteraction() tools (interactiveHandler.ts) so there's
-    // no alternate approval path.
-    if ((feature('KAIROS') || feature('KAIROS_CHANNELS')) && getAllowedChannels().length > 0) {
-      return false;
-    }
     return true;
   },
   isConcurrencySafe() {

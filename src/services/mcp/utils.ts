@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { createHash } from 'crypto'
-import { join } from 'path'
 import { getIsNonInteractiveSession } from '../../bootstrap/state.js'
 import type { Command } from '../../commands.js'
 import type { AgentMcpServerInfo } from '../../components/mcp/types.js'

@@ -111,16 +111,16 @@ export async function tmuxLoadBuffer(text: string): Promise<boolean> {
  * detach/reattach, immune to stale env vars. The -w flag (tmux 3.2+) tells
  * tmux to also propagate to the outer terminal via its own OSC 52 path,
  * which tmux wraps correctly for the attached client. On older tmux, -w is
- * ignored and the buffer is still loaded. -w is dropped for iTerm2 (#22432)
+ * ignored and the buffer is still loaded. -w is dropped for iTerm2
  * because tmux's own OSC 52 emission (empty selection param: ESC]52;;b64)
  * crashes iTerm2 over SSH.
  *
  * After load-buffer succeeds, we ALSO return a DCS-passthrough-wrapped
  * OSC 52 for the caller to write to stdout. Our sequence uses explicit `c`
- * (not tmux's crashy empty-param variant), so it sidesteps the #22432 path.
- * With `allow-passthrough on` + an OSC-52-capable outer terminal, selection
- * reaches the system clipboard; with either off, tmux silently drops the
- * DCS and prefix+] still works.
+ * (not tmux's crashy empty-param variant), so it sidesteps that crash. With
+ * `allow-passthrough on` + an OSC-52-capable outer terminal, selection reaches
+ * the system clipboard; with either off, tmux silently drops the DCS and prefix+]
+ * still works.
  *
  * If load-buffer fails entirely, fall through to raw OSC 52.
  *
@@ -442,46 +442,3 @@ export const CLEAR_ITERM2_PROGRESS = `${OSC_PREFIX}${OSC.ITERM2};${ITERM2.PROGRE
  * Uses BEL terminator for cleanup — safe on all terminals.
  */
 export const CLEAR_TERMINAL_TITLE = `${OSC_PREFIX}${OSC.SET_TITLE_AND_ICON};${BEL}`
-
-/** Clear all three OSC 21337 tab-status fields. Used on exit. */
-export const CLEAR_TAB_STATUS = osc(
-  OSC.TAB_STATUS,
-  'indicator=;status=;status-color=',
-)
-
-/**
- * Gate for emitting OSC 21337 (tab-status indicator). Ant-only while the
- * spec is unstable. Terminals that don't recognize it discard silently, so
- * emission is safe unconditionally — we don't gate on terminal detection
- * since support is expected across several terminals.
- *
- * Callers must wrap output with wrapForMultiplexer() so tmux/screen
- * DCS-passthrough carries the sequence to the outer terminal.
- */
-export function supportsTabStatus(): boolean {
-  return false
-}
-
-/**
- * Emit an OSC 21337 tab-status sequence. Omitted fields are left unchanged
- * by the receiving terminal; `null` sends an empty value to clear.
- * `;` and `\` in status text are escaped per the spec.
- */
-export function tabStatus(fields: TabStatusAction): string {
-  const parts: string[] = []
-  const rgb = (c: Color) =>
-    c.type === 'rgb'
-      ? `#${[c.r, c.g, c.b].map(n => n.toString(16).padStart(2, '0')).join('')}`
-      : ''
-  if ('indicator' in fields)
-    parts.push(`indicator=${fields.indicator ? rgb(fields.indicator) : ''}`)
-  if ('status' in fields)
-    parts.push(
-      `status=${fields.status?.replaceAll('\\', '\\\\').replaceAll(';', '\\;') ?? ''}`,
-    )
-  if ('statusColor' in fields)
-    parts.push(
-      `status-color=${fields.statusColor ? rgb(fields.statusColor) : ''}`,
-    )
-  return osc(OSC.TAB_STATUS, parts.join(';'))
-}

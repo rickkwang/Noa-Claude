@@ -4,8 +4,6 @@ import { isEnvTruthy } from './envUtils.js'
 /**
  * Check if --agent-teams flag is provided via CLI.
  * Checks process.argv directly to avoid import cycles with bootstrap/state.
- * Note: The flag is only shown in help for ant users, but if external users
- * pass it anyway, it will work (subject to the killswitch).
  */
 function isAgentTeamsFlagSet(): boolean {
   return process.argv.includes('--agent-teams')
@@ -16,15 +14,11 @@ function isAgentTeamsFlagSet(): boolean {
  * This is the single gate that should be checked everywhere teammates
  * are referenced (prompts, code, tools isEnabled, UI, etc.).
  *
- * Ant builds: always enabled.
- * External builds require both:
- * 1. Opt-in via CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS env var OR --agent-teams flag
- * 2. GrowthBook gate 'tengu_amber_flint' enabled (killswitch)
+ * Requires opt-in via CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS env var OR
+ * --agent-teams flag.
  */
 export function isAgentSwarmsEnabled(): boolean {
-  // Ant: always on
-
-  // External: require opt-in via env var or --agent-teams flag
+  // Require opt-in via env var or --agent-teams flag
   if (
     !isEnvTruthy(process.env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS) &&
     !isAgentTeamsFlagSet()
@@ -32,10 +26,6 @@ export function isAgentSwarmsEnabled(): boolean {
     return false
   }
 
-  // Killswitch — always respected for external users
-  if (!(true)) {
-    return false
-  }
 
   return true
 }

@@ -1,6 +1,5 @@
 // @ts-nocheck
 import * as React from 'react';
-import { getIsRemoteMode } from '../../bootstrap/state.js';
 import type { LocalJSXCommandContext } from '../../commands.js';
 import { ContextVisualization } from '../../components/ContextVisualization.js';
 import type { LocalJSXCommandOnDone } from '../../types/command.js';
@@ -50,7 +49,7 @@ export async function call(onDone: LocalJSXCommandOnDone, context: LocalJSXComma
   });
 
   // A remote/bridge session must not surface local memory-file paths.
-  const outputData = getIsRemoteMode() ? { ...data, memoryFiles: [] } : data;
+  const outputData = data;
 
   // Render to ANSI string to preserve colors and pass to onDone like local commands do
   const output = await renderToAnsiString(<ContextVisualization data={outputData} collapseDetailSections={collapseDetailSections} />, terminalWidth);

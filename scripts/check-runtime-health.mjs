@@ -169,7 +169,6 @@ function runAgent(args, options = {}) {
 }
 
 const fullscreenEnvKeys = [
-  'USER_TYPE',
   'TMUX',
   'TERM_PROGRAM',
   'NOA_CLAUDE_NO_FLICKER',
@@ -201,7 +200,7 @@ function withFullscreenEnv(overrides, callback) {
     }
     // Point to a non-existent config dir so no user settings are loaded.
     // This ensures isFullscreenEnvEnabled() falls through to the auto-detect
-    // path (tmux / USER_TYPE) rather than reading tuiMode from disk.
+    // path (tmux) rather than reading tuiMode from disk.
     if (!process.env.CLAUDE_CONFIG_DIR) {
       process.env.CLAUDE_CONFIG_DIR = '/nonexistent-claude-config-dir';
     }
@@ -371,11 +370,11 @@ function checkHistorySearchUtilities() {
 
 function checkFullscreenEnvToggleUtilities() {
   withFullscreenEnv(
-    { USER_TYPE: 'user' },
+    {},
     () => {
       assert(
         isFullscreenEnvEnabled() === false,
-        'fullscreen should default off for external users',
+        'fullscreen should default off',
       );
       assert(
         isMouseTrackingEnabled() === true,
@@ -409,7 +408,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'user', CLAUDE_CODE_NO_FLICKER: '1' },
+    { CLAUDE_CODE_NO_FLICKER: '1' },
     () => {
       assert(
         isFullscreenEnvEnabled() === true,
@@ -420,7 +419,6 @@ function checkFullscreenEnvToggleUtilities() {
 
   withFullscreenEnv(
     {
-      USER_TYPE: 'user',
       NOA_CLAUDE_NO_FLICKER: '0',
       CLAUDE_CODE_NO_FLICKER: '1',
     },
@@ -434,7 +432,6 @@ function checkFullscreenEnvToggleUtilities() {
 
   withFullscreenEnv(
     {
-      USER_TYPE: 'user',
       NOA_CLAUDE_NO_FLICKER: '',
       CLAUDE_CODE_NO_FLICKER: '1',
     },
@@ -447,7 +444,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'user', NOA_CLAUDE_DISABLE_MOUSE: '1' },
+    { NOA_CLAUDE_DISABLE_MOUSE: '1' },
     () => {
       assert(
         isMouseTrackingEnabled() === false,
@@ -461,7 +458,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'user', CLAUDE_CODE_DISABLE_MOUSE: '1' },
+    { CLAUDE_CODE_DISABLE_MOUSE: '1' },
     () => {
       assert(
         isMouseTrackingEnabled() === false,
@@ -472,7 +469,6 @@ function checkFullscreenEnvToggleUtilities() {
 
   withFullscreenEnv(
     {
-      USER_TYPE: 'user',
       NOA_CLAUDE_DISABLE_MOUSE: '',
       CLAUDE_CODE_DISABLE_MOUSE: '1',
     },
@@ -485,7 +481,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'user', NOA_CLAUDE_DISABLE_MOUSE_CLICKS: '1' },
+    { NOA_CLAUDE_DISABLE_MOUSE_CLICKS: '1' },
     () => {
       assert(
         isMouseClicksDisabled() === true,
@@ -499,7 +495,7 @@ function checkFullscreenEnvToggleUtilities() {
   );
 
   withFullscreenEnv(
-    { USER_TYPE: 'user', CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' },
+    { CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1' },
     () => {
       assert(
         isMouseClicksDisabled() === true,
@@ -510,7 +506,6 @@ function checkFullscreenEnvToggleUtilities() {
 
   withFullscreenEnv(
     {
-      USER_TYPE: 'user',
       NOA_CLAUDE_DISABLE_MOUSE_CLICKS: '',
       CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1',
     },
@@ -1170,7 +1165,7 @@ function checkResumeDiagnostics() {
 }
 
 function checkForkSubagentRuntimeGate() {
-  const envKeys = ['NOA_CLAUDE_FORK_SUBAGENT', 'CLAUDE_CODE_FORK_SUBAGENT', 'USER_TYPE'];
+  const envKeys = ['NOA_CLAUDE_FORK_SUBAGENT', 'CLAUDE_CODE_FORK_SUBAGENT'];
   const previousEnv = envKeys.map(key => process.env[key]);
   const previousInteractive = getIsInteractive();
   try {
@@ -1183,14 +1178,7 @@ function checkForkSubagentRuntimeGate() {
         `fork subagent default should follow ${mode} session mode`,
       );
 
-      process.env.USER_TYPE = 'ant';
-      assert(
-        isForkSubagentEnabled() === interactive,
-        `internal user type should not change the ${mode} fork default`,
-      );
-      delete process.env.USER_TYPE;
-
-      for (const key of envKeys.slice(0, 2)) {
+      for (const key of envKeys) {
         for (const [value, expected] of [['1', true], ['0', false], ['', interactive], ['   ', interactive]]) {
           process.env[key] = value;
           assert(
@@ -1664,7 +1652,6 @@ function checkOpusUserPaths() {
   const prevUseFoundry = process.env.CLAUDE_CODE_USE_FOUNDRY;
   const prevUseOpenAI = process.env.CLAUDE_CODE_USE_OPENAI;
   const prevBaseUrl = process.env.ANTHROPIC_BASE_URL;
-  const prevUserType = process.env.USER_TYPE;
   const prevConfigDir = process.env.CLAUDE_CONFIG_DIR;
   const prevDefaultOpusModel = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
   const prevDefaultOpusCapabilities =
@@ -1675,7 +1662,6 @@ function checkOpusUserPaths() {
   delete process.env.CLAUDE_CODE_USE_OPENAI;
   delete process.env.ANTHROPIC_BASE_URL;
   process.env.CLAUDE_CONFIG_DIR = '/nonexistent-noa-runtime-opus-paths';
-  delete process.env.USER_TYPE;
   delete process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
   delete process.env.ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES;
   resetSettingsCache();
@@ -1779,8 +1765,6 @@ function checkOpusUserPaths() {
     else process.env.CLAUDE_CODE_USE_OPENAI = prevUseOpenAI;
     if (prevBaseUrl === undefined) delete process.env.ANTHROPIC_BASE_URL;
     else process.env.ANTHROPIC_BASE_URL = prevBaseUrl;
-    if (prevUserType === undefined) delete process.env.USER_TYPE;
-    else process.env.USER_TYPE = prevUserType;
     if (prevConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = prevConfigDir;
     resetSettingsCache();
@@ -1803,12 +1787,10 @@ function checkOpus47ThirdPartyEffortDefaults() {
   const prevPinnedOpus = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL;
   const prevPinnedCapabilities =
     process.env.ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES;
-  const prevUserType = process.env.USER_TYPE;
   try {
     process.env.CLAUDE_CONFIG_DIR = configDir;
     resetSettingsCache();
     delete process.env.CLAUDE_CODE_USE_BEDROCK;
-    delete process.env.USER_TYPE;
     process.env.ANTHROPIC_BASE_URL =
       'https://proxy.example.test/anthropic';
     // Effort is gated by provider (see effort.ts:69-74 / commit 92c29ad).
@@ -1920,18 +1902,14 @@ function checkOpus47ThirdPartyEffortDefaults() {
       process.env.ANTHROPIC_DEFAULT_OPUS_MODEL_SUPPORTED_CAPABILITIES =
         prevPinnedCapabilities;
     }
-    if (prevUserType === undefined) delete process.env.USER_TYPE;
-    else process.env.USER_TYPE = prevUserType;
   }
 }
 
 async function checkQualityRegressionGuards() {
-  const prevUserType = process.env.USER_TYPE;
   const prevApiKey = process.env.ANTHROPIC_API_KEY;
   let assembledExternalPrompt = '';
   try {
     enableConfigs();
-    delete process.env.USER_TYPE;
     // getSystemPrompt → getCommands → command availability calls into auth;
     // under CI=true a missing key throws before the prompt is ever assembled.
     process.env.ANTHROPIC_API_KEY = prevApiKey || 'sk-test-runtime-check';
@@ -1939,8 +1917,6 @@ async function checkQualityRegressionGuards() {
       await getSystemPrompt([], 'claude-sonnet-4-6')
     ).join('\n');
   } finally {
-    if (prevUserType === undefined) delete process.env.USER_TYPE;
-    else process.env.USER_TYPE = prevUserType;
     if (prevApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = prevApiKey;
   }

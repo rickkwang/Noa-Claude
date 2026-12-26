@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
 import React, { useContext } from 'react';
 import { ERROR_MESSAGE_USER_ABORT } from 'src/services/compact/compact.js';
 import { isRateLimitErrorMessage } from 'src/services/rateLimitMessages.js';
@@ -18,14 +17,6 @@ import { MessageResponse } from '../MessageResponse.js';
 import { MessageActionsSelectedContext } from '../messageActions.js';
 import { RateLimitMessage } from './RateLimitMessage.js';
 const MAX_API_ERROR_CHARS = 1000;
-type Props = {
-  param: TextBlockParam;
-  addMargin: boolean;
-  shouldShowDot: boolean;
-  verbose: boolean;
-  width?: number | string;
-  onOpenRateLimitOptions?: () => void;
-};
 function InvalidApiKeyMessage() {
   const $ = _c(2);
   let t0;

@@ -10,7 +10,6 @@ import { LogSelector } from '../../components/LogSelector.js';
 import { MessageResponse } from '../../components/MessageResponse.js';
 import { ResumeSummaryGate } from '../../components/ResumeSummaryGate.js';
 import { Spinner } from '../../components/Spinner.js';
-import { Select } from '../../components/CustomSelect/select.js';
 import { useIsInsideModal } from '../../context/modalContext.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { setClipboard } from '../../ink/termio/osc.js';
@@ -24,7 +23,7 @@ import { getErrnoCode } from '../../utils/errors.js';
 import { getWorktreePaths } from '../../utils/getWorktreePaths.js';
 import { logError } from '../../utils/log.js';
 import { shouldUseResumeSummaryGate } from '../../utils/resumeSummaryGate.js';
-import { getLastSessionLog, getSessionIdFromLog, isCustomTitleEnabled, isLiteLog, loadAllProjectsMessageLogs, loadFullLog, loadSameRepoMessageLogs, RESUME_PICKER_MAX_SESSIONS, searchSessionsByCustomTitle } from '../../utils/sessionStorage.js';
+import { getLastSessionLog, getSessionIdFromLog, isLiteLog, loadAllProjectsMessageLogs, loadFullLog, loadSameRepoMessageLogs, RESUME_PICKER_MAX_SESSIONS, searchSessionsByCustomTitle } from '../../utils/sessionStorage.js';
 import { validateUuid } from '../../utils/uuid.js';
 import { getBgJobShort } from '../../utils/background/bgJob.js';
 import { findBackgroundHolder, heldByBackgroundMessage, markBackgroundHeld } from '../../utils/background/jobs.js';
@@ -447,27 +446,25 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   }
 
   // Try exact custom title match (only if feature is enabled)
-  if (isCustomTitleEnabled()) {
-    const titleMatches = await searchSessionsByCustomTitle(arg, {
-      exact: true,
-      stopAfterDistinctMatches: 2
-    });
-    if (titleMatches.length === 1) {
-      const log = titleMatches[0]!;
-      const sessionId = getSessionIdFromLog(log);
-      if (sessionId) {
-        const fullLog = isLiteLog(log) ? await loadFullLog(log) : log;
-        return resumeOrGate(sessionId, fullLog, 'slash_command_title');
-      }
+  const titleMatches = await searchSessionsByCustomTitle(arg, {
+    exact: true,
+    stopAfterDistinctMatches: 2
+  });
+  if (titleMatches.length === 1) {
+    const log = titleMatches[0]!;
+    const sessionId = getSessionIdFromLog(log);
+    if (sessionId) {
+      const fullLog = isLiteLog(log) ? await loadFullLog(log) : log;
+      return resumeOrGate(sessionId, fullLog, 'slash_command_title');
     }
+  }
 
-    if (titleMatches.length > 1) {
-      const message = resumeHelpMessage({
-        resultType: 'multipleMatches',
-        arg
-      });
-      return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
-    }
+  if (titleMatches.length > 1) {
+    const message = resumeHelpMessage({
+      resultType: 'multipleMatches',
+      arg
+    });
+    return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
   }
 
   // Direct arg paths only need to know whether any resumable same-repo

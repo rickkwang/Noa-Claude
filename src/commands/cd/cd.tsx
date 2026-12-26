@@ -3,7 +3,7 @@ import chalk from 'chalk'
 import * as React from 'react'
 import { realpath, stat } from 'fs/promises'
 import { homedir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, resolve } from 'path'
 import {
   getOriginalCwd,
   getSessionId,
@@ -37,12 +37,10 @@ import { refreshActivePlugins } from '../../utils/plugins/refresh.js'
 import {
   describeProjectDisclosures,
   hasGatedProjectGrants,
-  isProjectGrantSourceGated,
 } from '../../utils/permissions/projectGrants.js'
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js'
 import { invalidateSessionEnvCache } from '../../utils/sessionEnvironment.js'
 import { relocateSessionTranscript } from '../../utils/sessionStorage.js'
-import { parseSettingsFile } from '../../utils/settings/settings.js'
 import { settingsChangeDetector } from '../../utils/settings/changeDetector.js'
 import { resetSettingsCache } from '../../utils/settings/settingsCache.js'
 import { setCwd } from '../../utils/Shell.js'

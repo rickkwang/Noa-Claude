@@ -26,14 +26,6 @@ export type PostSamplingHook = (
 const postSamplingHooks: PostSamplingHook[] = []
 
 /**
- * Register a post-sampling hook that will be called after model sampling completes
- * This is an internal API not exposed through settings
- */
-export function registerPostSamplingHook(hook: PostSamplingHook): void {
-  postSamplingHooks.push(hook)
-}
-
-/**
  * Execute all registered post-sampling hooks
  */
 export async function executePostSamplingHooks(

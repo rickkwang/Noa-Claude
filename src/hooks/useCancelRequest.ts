@@ -29,7 +29,6 @@ import type { PromptInputMode, VimMode } from '../types/textInputTypes.js'
 import {
   clearCommandQueue,
   enqueuePendingNotification,
-  getMainThreadQueueLength,
   isQueueHeldAfterStop,
   canRecallEditable,
 } from '../utils/messageQueueManager.js'

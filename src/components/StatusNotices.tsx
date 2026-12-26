@@ -3,17 +3,13 @@ import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { use, useState } from 'react';
 import { Box, Text } from '../ink.js';
-import type { AgentDefinitionsResult } from '../tools/AgentTool/loadAgentsDir.js';
 import { plural } from '../utils/stringUtils.js';
 import { getMemoryFiles } from '../utils/claudemd.js';
 import { getGlobalConfig } from '../utils/config.js';
 import { getFullscreenNoticeTrigger, subscribeToFullscreenNoticeTrigger } from '../commands/tui/tui.js';
-import { getActiveNotices, type StatusNoticeContext } from '../utils/statusNoticeDefinitions.js';
+import { getActiveNotices } from '../utils/statusNoticeDefinitions.js';
 import { useSettingsChange } from '../hooks/useSettingsChange.js';
 import { useSyncExternalStore } from 'react';
-type Props = {
-  agentDefinitions?: AgentDefinitionsResult;
-};
 
 /**
  * StatusNotices contains the information displayed to users at startup. We have

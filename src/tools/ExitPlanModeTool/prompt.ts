@@ -1,5 +1,5 @@
 // @ts-nocheck
-// External stub for ExitPlanModeTool prompt - excludes Ant-only allowedPrompts section
+// ExitPlanModeTool prompt
 
 // Hardcoded to avoid relative import issues in stub
 const ASK_USER_QUESTION_TOOL_NAME = 'AskUserQuestion'

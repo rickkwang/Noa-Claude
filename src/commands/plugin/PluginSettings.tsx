@@ -80,9 +80,6 @@ function MarketplaceList(t0) {
 function _temp(n) {
   return `  • ${n}`;
 }
-function McpRedirectBanner() {
-  return null;
-}
 type ErrorRowAction = {
   kind: 'navigate';
   tab: TabId;
@@ -744,7 +741,6 @@ export function PluginSettings(t0: PluginSettingsProps) {
   const {
     onComplete: onCompleteProp,
     args,
-    showMcpRedirectMessage,
     midTurn,
     skillStatsInputs
   } = t0;
@@ -1022,15 +1018,6 @@ export function PluginSettings(t0: PluginSettingsProps) {
     }
     return t16;
   }
-  let t16;
-  if ($[41] !== activeTab || $[42] !== showMcpRedirectMessage) {
-    t16 = showMcpRedirectMessage && activeTab === "installed" ? <McpRedirectBanner /> : undefined;
-    $[41] = activeTab;
-    $[42] = showMcpRedirectMessage;
-    $[43] = t16;
-  } else {
-    t16 = $[43];
-  }
   let t17;
   if ($[44] !== error || $[45] !== markPluginsChanged || $[46] !== result || $[47] !== viewState.targetMarketplace || $[48] !== viewState.targetPlugin || $[49] !== viewState.type) {
     t17 = <Tab key="discover" id="discover" title="Discover">{viewState.type === "browse-marketplace" ? <BrowseMarketplace error={error} setError={setError} result={result} setResult={setResult} setViewState={setViewState} onInstallComplete={markPluginsChanged} targetMarketplace={viewState.targetMarketplace} targetPlugin={viewState.targetPlugin} /> : <DiscoverPlugins error={error} setError={setError} result={result} setResult={setResult} setViewState={setViewState} onInstallComplete={markPluginsChanged} onSearchModeChange={setChildSearchActive} targetPlugin={viewState.type === "discover-plugins" ? viewState.targetPlugin : undefined} />}</Tab>;
@@ -1093,11 +1080,10 @@ export function PluginSettings(t0: PluginSettingsProps) {
         type: "menu"
       })} /></Tab>] : [];
   let t27;
-  if ($[67] !== activeTab || $[68] !== childSearchActive || $[69] !== t16 || $[70] !== t17 || $[71] !== t21 || $[72] !== t24 || $[73] !== t26 || $[75] !== tabContentHeight || $[79] !== skillStatsInputs) {
-    t27 = <Pane color="suggestion"><Tabs title="Plugins" selectedTab={activeTab} onTabChange={handleTabChange} color="suggestion" disableNavigation={childSearchActive} banner={t16} contentHeight={tabContentHeight}>{[t17, t21, t24, t26, ...statsTab]}</Tabs></Pane>;
+  if ($[67] !== activeTab || $[68] !== childSearchActive || $[70] !== t17 || $[71] !== t21 || $[72] !== t24 || $[73] !== t26 || $[75] !== tabContentHeight || $[79] !== skillStatsInputs) {
+    t27 = <Pane color="suggestion"><Tabs title="Plugins" selectedTab={activeTab} onTabChange={handleTabChange} color="suggestion" disableNavigation={childSearchActive} contentHeight={tabContentHeight}>{[t17, t21, t24, t26, ...statsTab]}</Tabs></Pane>;
     $[67] = activeTab;
     $[68] = childSearchActive;
-    $[69] = t16;
     $[70] = t17;
     $[71] = t21;
     $[72] = t24;

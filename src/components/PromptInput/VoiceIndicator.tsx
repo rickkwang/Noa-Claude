@@ -5,9 +5,6 @@ import * as React from 'react';
 import { useSettings } from '../../hooks/useSettings.js';
 import { Box, Text, useAnimationFrame } from '../../ink.js';
 import { interpolateColor, toRGBColor } from '../Spinner/utils.js';
-type Props = {
-  voiceState: 'idle' | 'recording' | 'processing';
-};
 
 // Processing shimmer colors: dim gray to lighter gray (matches ThinkingShimmerText)
 const PROCESSING_DIM = {

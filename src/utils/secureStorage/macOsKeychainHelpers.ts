@@ -47,7 +47,7 @@ export function getMacOsKeychainStorageServiceName(
 // `add-generic-password -a "${username}" …` line and feed it to `security -i`,
 // whose own parser honours those quotes. A username containing `"` therefore
 // truncates the command mid-argument — the same silently-corrupted write that
-// SECURITY_STDIN_LINE_LIMIT documents for overlong payloads (#30337).
+// SECURITY_STDIN_LINE_LIMIT documents for overlong payloads.
 //
 // Upstream constrains the value to this alphabet with a fixed fallback; this
 // fork had dropped that. macOS short names cannot contain anything outside it,

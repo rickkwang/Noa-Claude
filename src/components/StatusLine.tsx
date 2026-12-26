@@ -1,10 +1,9 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle';
 import * as React from 'react';
 import { memo, useCallback, useEffect, useRef } from 'react';
 import { useAppState, useSetAppState } from 'src/state/AppState.js';
 import type { PermissionMode } from 'src/utils/permissions/PermissionMode.js';
-import { getIsRemoteMode, getKairosActive, getMainThreadAgentType, getOriginalCwd, getSdkBetas, getSessionId } from '../bootstrap/state.js';
+import { getMainThreadAgentType, getOriginalCwd, getSdkBetas, getSessionId } from '../bootstrap/state.js';
 import { DEFAULT_OUTPUT_STYLE_NAME } from '../constants/outputStyles.js';
 import { useNotifications } from '../context/notifications.js';
 import { getTotalAPIDuration, getTotalCost, getTotalDuration, getTotalLinesAdded, getTotalLinesRemoved } from '../cost-tracker.js';
@@ -31,9 +30,6 @@ import type { PrStatus } from '../utils/ghPrStatus.js';
 import { buildStatusLineRateLimits, getStatusLineRefreshMs, getStatusLineWakeAt, getStatusLineWakeDelayMs, getStatusLineWorkspaceGit, splitStatusLineText, toStatusLineVimMode } from '../utils/statusLine.js';
 import { isVimModeEnabled } from './PromptInput/utils.js';
 export function statusLineShouldDisplay(settings: ReadonlySettings): boolean {
-  // Assistant mode: statusline fields (model, permission mode, cwd) reflect the
-  // REPL/daemon process, not what the agent child is actually running. Hide it.
-  if (feature('KAIROS') && getKairosActive()) return false;
   return settings?.statusLine !== undefined;
 }
 function buildStatusLineCommandInput({
@@ -140,11 +136,6 @@ function buildStatusLineCommandInput({
     ...(agentType && {
       agent: {
         name: agentType
-      }
-    }),
-    ...(getIsRemoteMode() && {
-      remote: {
-        session_id: sessionId
       }
     }),
     ...(prStatus && {
@@ -434,8 +425,8 @@ function StatusLineInner({
         });
       }
       // executeStatusLineCommand (hooks.ts) returns undefined when trust is
-      // blocked — statusLineText stays undefined forever, user sees nothing,
-      // and tengu_status_line_mount above fires anyway so telemetry looks fine.
+      // blocked — statusLineText stays undefined forever and the user would see
+      // nothing.
       if (!checkHasTrustDialogAccepted()) {
         addNotification({
           key: 'statusline-trust-blocked',

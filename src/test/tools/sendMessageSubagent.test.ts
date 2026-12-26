@@ -28,7 +28,6 @@ function makeStore(task?: Record<string, any>) {
   let state: any = {
     tasks: task ? { [AGENT_ID]: task } : {},
     agentNameRegistry: new Map(),
-    speculation: { status: 'idle' },
   }
   return {
     getState: () => state,

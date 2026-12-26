@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
-import React, { useMemo } from 'react';
+import React from 'react';
 import stripAnsi from 'strip-ansi';
 import type { DiffFile } from '../../hooks/useDiffData.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
@@ -97,11 +97,6 @@ function ScrollBar({
     }, (_, i) => i >= thumbStart && i < thumbStart + thumbSize ? <Text key={i}>┃</Text> : <Text key={i} dimColor={true}>│</Text>)}
     </Box>;
 }
-type Props = {
-  files: DiffFile[];
-  selectedIndex: number;
-  onSelectIndex?: (index: number) => void;
-};
 export function DiffFileList(t0) {
   const $ = _c(39);
   const {

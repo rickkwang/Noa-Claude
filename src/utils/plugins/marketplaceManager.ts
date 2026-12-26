@@ -49,7 +49,6 @@ import {
   writeFileSync_DEPRECATED,
 } from '../slowOperations.js'
 import {
-  getAddDirEnabledPlugins,
   getAddDirExtraMarketplaces,
 } from './addDirPluginSettings.js'
 import { markPluginVersionOrphaned } from './cacheUtils.js'
@@ -551,7 +550,7 @@ export async function gitPull(
  * pointer would advance while the working dir stayed at the old commit,
  * making plugin sources in submodules unresolvable after marketplace update.
  * Non-fatal: a failed submodule update logs a warning; most marketplaces
- * don't use submodules at all. (gh-30696)
+ * don't use submodules at all.
  *
  * Skipped for sparse clones — gitClone's sparse path intentionally omits
  * --recurse-submodules to preserve partial-clone bandwidth savings, and
@@ -931,11 +930,11 @@ export async function gitClone(
     }
   }
 
-  // Fallback for empty stderr — gh-28373: user saw "Failed to clone
-  // marketplace repository:" with nothing after the colon. Git CAN fail
-  // without writing to stderr (stdout instead, or output swallowed by
-  // credential helper / signal). execa's error field has the execa-level
-  // message (command, exit code, signal); exit code is the minimum.
+  // Fallback for empty stderr — otherwise the user sees "Failed to clone
+  // marketplace repository:" with nothing after the colon. Git CAN fail without
+  // writing to stderr (stdout instead, or output swallowed by credential helper
+  // / signal). execa's error field has the execa-level message (command, exit
+  // code, signal); exit code is the minimum.
   if (!result.stderr) {
     return {
       code: result.code,
@@ -1807,7 +1806,7 @@ export async function addMarketplaceSource(
     // genuinely differ (the only case where there's a stale dir to clean).
     //
     // Defensively validate the stored path before rm: a corrupted
-    // installLocation (gh-32793, gh-32661) could point at the user's project
+    // installLocation could point at the user's project
     // dir. If it's outside the cache dir, skip cleanup — the stale dir (if
     // any) is harmless, and blocking the re-add would prevent the user from
     // fixing the corruption.
@@ -2342,11 +2341,11 @@ export async function refreshMarketplace(
     }
 
     // For remote sources (github/git/url), installLocation must be inside the
-    // marketplaces cache dir. A corrupted value (gh-32793, gh-32661 — e.g.
-    // Windows path read on WSL, literal tilde, manual edit) can point at the
-    // user's project. cacheMarketplaceFromGit would then run git ops with that
-    // cwd (git walks up to the user's .git) and fs.rm it on pull failure.
-    // Refuse instead of auto-fixing so the user knows their state is corrupted.
+    // marketplaces cache dir. A corrupted value (e.g. Windows path read on WSL,
+    // literal tilde, manual edit) can point at the user's project.
+    // cacheMarketplaceFromGit would then run git ops with that cwd (git walks up
+    // to the user's .git) and fs.rm it on pull failure. Refuse instead of
+    // auto-fixing so the user knows their state is corrupted.
     if (!isLocalMarketplaceSource(source)) {
       const cacheDir = resolve(getMarketplacesCacheDir())
       const resolvedLoc = resolve(installLocation)
@@ -2372,7 +2371,7 @@ export async function refreshMarketplace(
         const httpsUrl = `https://github.com/${source.repo}.git`
 
         if (isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
-          // CCR: always HTTPS (no SSH keys available)
+          // Remote sessions: always HTTPS (no SSH keys available)
           await cacheMarketplaceFromGit(
             httpsUrl,
             installLocation,

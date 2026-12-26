@@ -7,7 +7,6 @@ import {
 } from 'src/commands.js'
 import { COMMAND_NAME_TAG } from '../../constants/xml.js'
 import { stringWidth } from '../../ink/stringWidth.js'
-import { count } from '../../utils/array.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { truncate } from '../../utils/format.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
@@ -148,10 +147,6 @@ export function formatCommandsWithinBudget(
   }
 
   // Truncate non-bundled descriptions to fit within budget
-  const truncatedCount = count(
-    restCommands,
-    cmd => stringWidth(getCommandDescription(cmd, maxChars)) > maxDescLen,
-  )
   return commands
     .map((cmd, i) => {
       // Bundled skills always get full descriptions

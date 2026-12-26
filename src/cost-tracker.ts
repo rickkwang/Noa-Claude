@@ -261,10 +261,9 @@ export function formatPromptCacheUsage(): string {
  * Auto mode classifier accounting for this session. Empty when auto mode never
  * ran, so /cost is unchanged for everyone else.
  *
- * These are the only numbers that say what auto mode is doing: telemetry is
- * hard-disabled in this fork and the per-turn API metrics message is ant-only.
- * The escalation share is the one to watch — stage 1 allowing is the cheap
- * path, and every escalation is a second, much larger request.
+ * These are the only numbers that say what auto mode is doing, since there is
+ * no telemetry. The escalation share is the one to watch — stage 1 allowing is
+ * the cheap path, and every escalation is a second, much larger request.
  */
 export function formatAutoModeClassifierUsage(): string {
   const stats = getAutoModeClassifierStats()

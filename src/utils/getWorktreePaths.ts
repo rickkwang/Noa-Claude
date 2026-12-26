@@ -17,7 +17,6 @@ import { normalizeDriveLetter } from './pathCase.js'
  * @returns Array of absolute worktree paths
  */
 export async function getWorktreePaths(cwd: string): Promise<string[]> {
-  const startTime = Date.now()
 
   const { stdout, code } = await execFileNoThrowWithCwd(
     gitExe(),
@@ -28,7 +27,6 @@ export async function getWorktreePaths(cwd: string): Promise<string[]> {
     },
   )
 
-  const durationMs = Date.now() - startTime
 
   if (code !== 0) {
     return []

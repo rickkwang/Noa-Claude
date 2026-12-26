@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { createContext, type RefObject, useContext, useLayoutEffect, useMemo } from 'react';
+import React, { createContext, useContext, useLayoutEffect } from 'react';
 import type { Key } from '../ink.js';
 import { type ChordResolveResult, getBindingDisplayText, resolveKeyWithChordState } from './resolver.js';
 import type { KeybindingContextName, ParsedBinding, ParsedKeystroke } from './types.js';
@@ -50,20 +50,6 @@ type KeybindingContextValue = {
   hasHandler: (action: string) => boolean;
 };
 const KeybindingContext = createContext<KeybindingContextValue | null>(null);
-type ProviderProps = {
-  bindings: ParsedBinding[];
-  /** Ref for immediate access to pending chord (avoids React state delay) */
-  pendingChordRef: RefObject<ParsedKeystroke[] | null>;
-  /** State value for re-renders (UI updates) */
-  pendingChord: ParsedKeystroke[] | null;
-  setPendingChord: (pending: ParsedKeystroke[] | null) => void;
-  activeContexts: Set<KeybindingContextName>;
-  registerActiveContext: (context: KeybindingContextName) => void;
-  unregisterActiveContext: (context: KeybindingContextName) => void;
-  /** Ref to handler registry (used by ChordInterceptor) */
-  handlerRegistryRef: RefObject<Map<string, Set<HandlerRegistration>>>;
-  children: React.ReactNode;
-};
 export function KeybindingProvider(t0) {
   const $ = _c(24);
   const {

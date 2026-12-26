@@ -9,7 +9,6 @@ mkdirSync(config)
 mkdirSync(managed)
 process.env.CLAUDE_CONFIG_DIR = config
 // The source-only test override avoids writing to the machine's real policy directory.
-process.env.USER_TYPE = "ant"
 process.env.CLAUDE_CODE_MANAGED_SETTINGS_PATH = managed
 const userFile = join(config, "settings.json"), policyFile = join(managed, "managed-settings.json")
 const hooks = { PreToolUse: [{ hooks: [{ type: "command", command: "printf USER_VISIBLE_HOOK" }] }] }

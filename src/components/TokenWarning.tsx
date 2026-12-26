@@ -5,10 +5,6 @@ import { Box, Text } from '../ink.js';
 import { calculateTokenWarningState, isAutoCompactEnabled } from '../services/compact/autoCompact.js';
 import { useCompactWarningSuppression } from '../services/compact/compactWarningHook.js';
 import { getUpgradeMessage } from '../utils/model/contextWindowUpgradeCheck.js';
-type Props = {
-  tokenUsage: number;
-  model: string;
-};
 export function TokenWarning(t0) {
   const $ = _c(13);
   const {

@@ -279,20 +279,6 @@ export async function suggestPathUnderCwd(
 }
 
 /**
- * Whether to use the compact line-number prefix format (`N\t` instead of
- * `     N→`). The padded-arrow format costs 9 bytes/line overhead; at
- * 1.35B Read calls × 132 lines avg this is 2.18% of fleet uncached input.
- *
- * Ant soak validated no Edit error regression (6.29% vs 6.86% baseline).
- * Killswitch pattern: GB can disable if issues surface externally.
- */
-export function isCompactLinePrefixEnabled(): boolean {
-  // 3P default: killswitch off = compact format enabled. Client-side only —
-  // no server support needed, safe for Bedrock/Vertex/Foundry.
-  return !(false)
-}
-
-/**
  * Adds cat -n style line numbers to the content.
  */
 export function addLineNumbers({
@@ -309,21 +295,9 @@ export function addLineNumbers({
 
   const lines = content.split(/\r?\n/)
 
-  if (isCompactLinePrefixEnabled()) {
-    return lines
+  return lines
       .map((line, index) => `${index + startLine}\t${line}`)
       .join('\n')
-  }
-
-  return lines
-    .map((line, index) => {
-      const numStr = String(index + startLine)
-      if (numStr.length >= 6) {
-        return `${numStr}→${line}`
-      }
-      return `${numStr.padStart(6, ' ')}→${line}`
-    })
-    .join('\n')
 }
 
 /**

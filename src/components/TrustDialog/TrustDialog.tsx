@@ -1,7 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import React from 'react';
-import type { Command } from '../../commands.js';
 import { useExitOnCtrlCDWithKeybindings } from '../../hooks/useExitOnCtrlCDWithKeybindings.js';
 import { Box, Link, Text } from '../../ink.js';
 import { useKeybinding } from '../../keybindings/useKeybinding.js';
@@ -11,10 +10,6 @@ import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js';
 import { PRODUCT_HELP_URL } from '../../constants/docs.js';
 import { Select } from '../CustomSelect/index.js';
 import { PermissionDialog } from '../permissions/PermissionDialog.js';
-type Props = {
-  onDone(): void;
-  commands?: Command[];
-};
 export function TrustDialog(t0) {
   const $ = _c(33);
   const {

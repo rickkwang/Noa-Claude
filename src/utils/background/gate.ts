@@ -4,7 +4,6 @@
  * cut a running turn short and then fail.
  */
 import {
-  getIsRemoteMode,
   isSessionPersistenceDisabled,
 } from '../../bootstrap/state.js'
 import { getGlobalConfig } from '../config.js'
@@ -27,7 +26,6 @@ export type BackgroundBlock = 'disabled' | 'remote' | 'persistence'
 
 export function getBackgroundBlock(): BackgroundBlock | null {
   if (isAgentViewDisabled()) return 'disabled'
-  if (getIsRemoteMode()) return 'remote'
   if (isSessionPersistenceDisabled()) return 'persistence'
   return null
 }

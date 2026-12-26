@@ -5,7 +5,7 @@ import {
 } from '../../../services/PromptSuggestion/promptSuggestion.js'
 
 function filtered(suggestion: string): boolean {
-  return shouldFilterSuggestion(suggestion, 'user_intent')
+  return shouldFilterSuggestion(suggestion)
 }
 
 describe('shouldFilterSuggestion — mixed-script and short CJK suggestions survive', () => {

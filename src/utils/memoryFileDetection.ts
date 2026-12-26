@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { normalize, posix, win32 } from 'path'
 import {
   getAutoMemPath,
@@ -13,12 +12,6 @@ import {
   posixPathToWindowsPath,
   windowsPathToPosixPath,
 } from './windowsPaths.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemPaths = feature('TEAMMEM')
-  ? (require('../memdir/teamMemPaths.js') as typeof import('../memdir/teamMemPaths.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 const IS_WINDOWS = process.platform === 'win32'
 
@@ -92,8 +85,6 @@ export function isAutoMemFile(filePath: string): boolean {
   return false
 }
 
-export type MemoryScope = 'personal' | 'team'
-
 /**
  * Check if a file path is within an agent memory directory.
  */
@@ -113,9 +104,6 @@ function isAgentMemFile(filePath: string): boolean {
  */
 export function isAutoManagedMemoryFile(filePath: string): boolean {
   if (isAutoMemFile(filePath)) {
-    return true
-  }
-  if (feature('TEAMMEM') && teamMemPaths!.isTeamMemFile(filePath)) {
     return true
   }
   if (detectSessionFileType(filePath) !== null) {
@@ -143,14 +131,6 @@ export function isMemoryDirectory(dirPath: string): boolean {
     isAutoMemoryEnabled() &&
     (normalizedCmp.includes('/agent-memory/') ||
       normalizedCmp.includes('/agent-memory-local/'))
-  ) {
-    return true
-  }
-  // Team memory directories live under <autoMemPath>/team/
-  if (
-    feature('TEAMMEM') &&
-    teamMemPaths!.isTeamMemoryEnabled() &&
-    teamMemPaths!.isTeamMemPath(normalizedPath)
   ) {
     return true
   }

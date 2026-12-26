@@ -54,7 +54,6 @@ export type LogOption = {
   tag?: string // Optional tag for the session (searchable in /resume)
   backgroundJob?: string // Background session (job id) currently running this conversation
   fileHistorySnapshots?: FileHistorySnapshot[] // Optional file history snapshots
-  attributionSnapshots?: AttributionSnapshotMessage[] // Optional attribution snapshots
   contextCollapseCommits?: ContextCollapseCommitEntry[] // Ordered — commit B may reference commit A's summary
   contextCollapseSnapshot?: ContextCollapseSnapshotEntry // Last-wins — staged queue + spawn state
   gitBranch?: string // Git branch at the end of the session
@@ -227,32 +226,6 @@ export type FileHistorySnapshotMessage = {
   isSnapshotUpdate: boolean
 }
 
-/**
- * Per-file attribution state tracking Claude's character contributions.
- */
-export type FileAttributionState = {
-  contentHash: string // SHA-256 hash of file content
-  claudeContribution: number // Characters written by Claude
-  mtime: number // File modification time
-}
-
-/**
- * Attribution snapshot message stored in session transcript.
- * Tracks character-level contributions by Claude for commit attribution.
- */
-export type AttributionSnapshotMessage = {
-  type: 'attribution-snapshot'
-  messageId: UUID
-  surface: string // Client surface (cli, ide, web, api)
-  fileStates: Record<string, FileAttributionState>
-  promptCount?: number // Total prompts in session
-  promptCountAtLastCommit?: number // Prompts at last commit
-  permissionPromptCount?: number // Total permission prompts shown
-  permissionPromptCountAtLastCommit?: number // Permission prompts at last commit
-  escapeCount?: number // Total ESC presses (cancelled permission prompts)
-  escapeCountAtLastCommit?: number // ESC presses at last commit
-}
-
 export type TranscriptMessage = SerializedMessage & {
   parentUuid: UUID | null
   logicalParentUuid?: UUID | null // Preserves logical parent when parentUuid is nullified for session breaks
@@ -265,12 +238,6 @@ export type TranscriptMessage = SerializedMessage & {
   promptId?: string // Correlates with OTel prompt.id for user prompt messages
 }
 
-export type SpeculationAcceptMessage = {
-  type: 'speculation-accept'
-  timestamp: string
-  timeSavedMs: number
-}
-
 /**
  * Persisted context-collapse commit. The archived messages themselves are
  * NOT persisted — they're already in the transcript as ordinary user/
@@ -280,12 +247,6 @@ export type SpeculationAcceptMessage = {
  *
  * On restore, the store reconstructs CommittedCollapse with archived=[];
  * projectView lazily fills the archive the first time it finds the span.
- *
- * Discriminator is obfuscated to match the gate name. sessionStorage.ts
- * isn't feature-gated (it's the generic transcript plumbing used by every
- * entry type), so a descriptive string here would leak into external builds
- * via the appendEntry dispatch / loadTranscriptFile parser even though
- * nothing in an external build ever writes or reads this entry.
  */
 export type ContextCollapseCommitEntry = {
   type: 'marble-origami-commit'
@@ -342,9 +303,7 @@ export type Entry =
   | AgentSettingMessage
   | PRLinkMessage
   | FileHistorySnapshotMessage
-  | AttributionSnapshotMessage
   | QueueOperationMessage
-  | SpeculationAcceptMessage
   | ModeEntry
   | GoalStateEntry
   | WorktreeStateEntry

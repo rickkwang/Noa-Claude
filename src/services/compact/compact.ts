@@ -72,10 +72,6 @@ import { getActiveChatReasoningSignature } from '../../utils/model/providers.js'
 import { isOfficialGeminiChatEndpoint } from '../api/openaiCompatibleHelpers.js'
 import { expandPath } from '../../utils/path.js'
 import { getPlan, getPlanFilePath } from '../../utils/plans.js'
-import {
-  isSessionActivityTrackingActive,
-  sendSessionActivitySignal,
-} from '../../utils/sessionActivity.js'
 import { processSessionStartHooks } from '../../utils/sessionStart.js'
 import {
   getTranscriptPath,
@@ -611,8 +607,7 @@ export interface CompactionResult {
 
 /**
  * Diagnosis context passed from autoCompactIfNeeded into compactConversation.
- * Lets the tengu_compact event disambiguate same-chain loops (H2) from
- * cross-agent (H1/H5) and manual-vs-auto (H3) compactions without joins.
+ * Tells same-chain loops apart from cross-agent and manual-vs-auto compactions.
  */
 export type RecompactionInfo = {
   isRecompactionInChain: boolean
@@ -1606,11 +1601,6 @@ export async function partialCompactConversation(
         )
     }
 
-    // Logged here (not earlier) so it reflects the true resulting-context size
-    // and only fires on success. willRetriggerNextTurn gives the auto path
-    // parity with full compact's tengu_compact event — the signal for
-    // monitoring partial-then-full re-compaction.
-
     // 'from': prefix-preserving → boundary; 'up_to': suffix → last summary
     const anchorUuid =
       direction === 'up_to'
@@ -1736,219 +1726,196 @@ export async function streamCompactSummary({
   preCompactTokenCount: number
   cacheSafeParams: CacheSafeParams
 }): Promise<AssistantMessage> {
-  // Send keep-alive signals during compaction to prevent remote session
-  // WebSocket idle timeouts from dropping bridge connections. Compaction
-  // API calls can take 5-10+ seconds, during which no other messages
-  // flow through the transport — without keep-alives, the server may
-  // close the WebSocket for inactivity.
-  // Two signals: (1) PUT /worker heartbeat via sessionActivity, and
-  // (2) re-emit 'compacting' status so the SDK event stream stays active
-  // and the server doesn't consider the session stale.
-  const activityInterval = isSessionActivityTrackingActive()
-    ? setInterval(
-        (statusSetter?: (status: 'compacting' | null) => void) => {
-          sendSessionActivitySignal()
-          statusSetter?.('compacting')
-        },
-        30_000,
-        context.setSDKStatus,
-      )
-    : undefined
-
+  // First try a forked agent that reuses the main conversation's cached
+  // prefix (system prompt, tools, context messages); the direct streaming
+  // path below is the fallback when the fork fails or returns no text.
   try {
-    // First try a forked agent that reuses the main conversation's cached
-    // prefix (system prompt, tools, context messages); the direct streaming
-    // path below is the fallback when the fork fails or returns no text.
+    // DO NOT set maxOutputTokens here. The fork piggybacks on the main thread's
+    // prompt cache by sending identical cache-key params (system, tools, model,
+    // messages prefix, thinking config). Setting maxOutputTokens would clamp
+    // budget_tokens via Math.min(budget, maxOutputTokens-1) in claude.ts,
+    // creating a thinking config mismatch that invalidates the cache.
+    // The streaming fallback path (below) can safely set maxOutputTokensOverride
+    // since it doesn't share cache with the main thread.
+    const result = await runForkedAgent({
+      promptMessages: [summaryRequest],
+      cacheSafeParams,
+      canUseTool: createCompactCanUseTool(),
+      querySource: 'compact',
+      forkLabel: 'compact',
+      maxTurns: 1,
+      skipCacheWrite: true,
+      fallbackModel: getCompactFallbackModel(context),
+      // Pass the compact context's abortController so user Esc aborts the
+      // fork — same signal the streaming fallback uses at
+      // `signal: context.abortController.signal` below.
+      // shareSetResponseLength lets the spinner's char-based token count
+      // track the summary stream (upstream behavior; works on providers
+      // that don't stream usage deltas).
+      overrides: {
+        abortController: context.abortController,
+        shareSetResponseLength: true,
+      },
+    })
+    // Only a fork whose last reply is not an API error (e.g. an Esc abort
+    // during output-limit recovery) may pick an earlier reply as the summary.
+    const lastAssistant = getLastAssistantMessage(result.messages)
+    const assistantMsg =
+      lastAssistant && !lastAssistant.isApiErrorMessage
+        ? (pickSummaryReply(result.messages) ?? lastAssistant)
+        : lastAssistant
+    const assistantText = assistantMsg
+      ? getAssistantMessageText(assistantMsg)
+      : null
+    // Guard isApiErrorMessage: query() catches API errors (including
+    // APIUserAbortError on ESC) and yields them as synthetic assistant
+    // messages. Without this check, an aborted compact "succeeds" with
+    // "Request was aborted." as the summary — the text doesn't start with
+    // "API Error" so the caller's startsWithApiErrorPrefix guard misses it.
+    if (assistantMsg && !assistantMsg.isApiErrorMessage && isRequestOverflowText(assistantText)) {
+      return assistantMsg
+    }
+    if (assistantMsg && assistantText && !assistantMsg.isApiErrorMessage) {
+      return assistantMsg
+    }
+    logForDebugging(
+      `Compact cache sharing: no text in response, falling back. Response: ${jsonStringify(assistantMsg)}`,
+      { level: 'warn' },
+    )
+  } catch (error) {
+    logError(error)
+  }
+
+  // Direct streaming path (fallback when the cache-sharing fork fails)
+  let model = context.options.mainLoopModel
+  let fallbackModel = getCompactFallbackModel(context)
+  for (;;) {
+    let hasStartedStreaming = false
+    let response: AssistantMessage | undefined
+    context.setResponseLength?.(() => 0)
+
+    // Check if tool search is enabled using the main loop's tools list.
+    // context.options.tools includes MCP tools merged via useMergedTools.
+    const useToolSearch = await isToolSearchEnabled(
+      model,
+      context.options.tools,
+      async () => appState.toolPermissionContext,
+      context.options.agentDefinitions.activeAgents,
+      'compact',
+    )
+
+    // With tool search on, include ToolSearchTool and MCP tools: they are
+    // sent with defer_loading and don't count against context. Filter MCP
+    // tools from context.options.tools (the permission-filtered set also used
+    // by isToolSearchEnabled above and normalizeMessagesForAPI below), and
+    // dedupe by name so an MCP tool shadowing a built-in can't 400.
+    const tools: Tool[] = useToolSearch
+      ? uniqBy(
+          [
+            FileReadTool,
+            ToolSearchTool,
+            ...context.options.tools.filter(t => t.isMcp),
+          ],
+          'name',
+        )
+      : [FileReadTool]
+
     try {
-      // DO NOT set maxOutputTokens here. The fork piggybacks on the main thread's
-      // prompt cache by sending identical cache-key params (system, tools, model,
-      // messages prefix, thinking config). Setting maxOutputTokens would clamp
-      // budget_tokens via Math.min(budget, maxOutputTokens-1) in claude.ts,
-      // creating a thinking config mismatch that invalidates the cache.
-      // The streaming fallback path (below) can safely set maxOutputTokensOverride
-      // since it doesn't share cache with the main thread.
-      const result = await runForkedAgent({
-        promptMessages: [summaryRequest],
-        cacheSafeParams,
-        canUseTool: createCompactCanUseTool(),
-        querySource: 'compact',
-        forkLabel: 'compact',
-        maxTurns: 1,
-        skipCacheWrite: true,
-        fallbackModel: getCompactFallbackModel(context),
-        // Pass the compact context's abortController so user Esc aborts the
-        // fork — same signal the streaming fallback uses at
-        // `signal: context.abortController.signal` below.
-        // shareSetResponseLength lets the spinner's char-based token count
-        // track the summary stream (upstream behavior; works on providers
-        // that don't stream usage deltas).
-        overrides: {
-          abortController: context.abortController,
-          shareSetResponseLength: true,
+      // Opus 5.6 compaction summaries are longer than Opus 5.5's. At xhigh /
+      // max effort a 20K ceiling can leave the streamed summary empty or
+      // cut off without an error, so give it 64K there.
+      const compactEffort = resolveAppliedEffort(
+        model,
+        appState.effortValue,
+      )
+      const compactMaxOutputTokens =
+        getCanonicalName(model) === 'claude-opus-5-6' &&
+        (compactEffort === 'xhigh' || compactEffort === 'max')
+          ? 64_000
+          : COMPACT_MAX_OUTPUT_TOKENS
+      const streamingGen = queryModelWithStreaming({
+        // Thinking blocks are stripped here (signatures would 400 on replay) —
+        // see buildCompactSummaryMessages for the full rationale.
+        messages: buildCompactSummaryMessages(
+          messages,
+          summaryRequest,
+          context.options.tools,
+        ),
+        systemPrompt: asSystemPrompt([
+          'You are a helpful AI assistant tasked with summarizing conversations.',
+        ]),
+        thinkingConfig: { type: 'disabled' as const },
+        tools,
+        signal: context.abortController.signal,
+        options: {
+          async getToolPermissionContext() {
+            const appState = context.getAppState()
+            return appState.toolPermissionContext
+          },
+          model,
+          fallbackModel,
+          toolChoice: { type: 'none' },
+          isNonInteractiveSession: context.options.isNonInteractiveSession,
+          hasAppendSystemPrompt: !!context.options.appendSystemPrompt,
+          maxOutputTokensOverride: Math.min(
+            compactMaxOutputTokens,
+            getMaxOutputTokensForModel(model),
+          ),
+          querySource: 'compact',
+          agents: context.options.agentDefinitions.activeAgents,
+          mcpTools: [],
+          effortValue: appState.effortValue,
         },
       })
-      // Only a fork whose last reply is not an API error (e.g. an Esc abort
-      // during output-limit recovery) may pick an earlier reply as the summary.
-      const lastAssistant = getLastAssistantMessage(result.messages)
-      const assistantMsg =
-        lastAssistant && !lastAssistant.isApiErrorMessage
-          ? (pickSummaryReply(result.messages) ?? lastAssistant)
-          : lastAssistant
-      const assistantText = assistantMsg
-        ? getAssistantMessageText(assistantMsg)
-        : null
-      // Guard isApiErrorMessage: query() catches API errors (including
-      // APIUserAbortError on ESC) and yields them as synthetic assistant
-      // messages. Without this check, an aborted compact "succeeds" with
-      // "Request was aborted." as the summary — the text doesn't start with
-      // "API Error" so the caller's startsWithApiErrorPrefix guard misses it.
-      if (assistantMsg && !assistantMsg.isApiErrorMessage && isRequestOverflowText(assistantText)) {
-        return assistantMsg
+      for await (const event of streamingGen) {
+        if (
+          !hasStartedStreaming &&
+          event.type === 'stream_event' &&
+          event.event.type === 'content_block_start' &&
+          event.event.content_block.type === 'text'
+        ) {
+          hasStartedStreaming = true
+          context.setStreamMode?.('responding')
+        }
+
+        if (
+          event.type === 'stream_event' &&
+          event.event.type === 'content_block_delta' &&
+          event.event.delta.type === 'text_delta'
+        ) {
+          const charactersStreamed = event.event.delta.text.length
+          context.setResponseLength?.(length => length + charactersStreamed)
+        }
+
+        if (event.type === 'assistant') {
+          response = event
+        }
       }
-      if (assistantMsg && assistantText && !assistantMsg.isApiErrorMessage) {
-        return assistantMsg
-      }
-      logForDebugging(
-        `Compact cache sharing: no text in response, falling back. Response: ${jsonStringify(assistantMsg)}`,
-        { level: 'warn' },
-      )
     } catch (error) {
-      logError(error)
-    }
-
-    // Direct streaming path (fallback when the cache-sharing fork fails)
-    let model = context.options.mainLoopModel
-    let fallbackModel = getCompactFallbackModel(context)
-    for (;;) {
-      let hasStartedStreaming = false
-      let response: AssistantMessage | undefined
-      context.setResponseLength?.(() => 0)
-
-      // Check if tool search is enabled using the main loop's tools list.
-      // context.options.tools includes MCP tools merged via useMergedTools.
-      const useToolSearch = await isToolSearchEnabled(
-        model,
-        context.options.tools,
-        async () => appState.toolPermissionContext,
-        context.options.agentDefinitions.activeAgents,
-        'compact',
-      )
-
-      // With tool search on, include ToolSearchTool and MCP tools: they are
-      // sent with defer_loading and don't count against context. Filter MCP
-      // tools from context.options.tools (the permission-filtered set also used
-      // by isToolSearchEnabled above and normalizeMessagesForAPI below), and
-      // dedupe by name so an MCP tool shadowing a built-in can't 400.
-      const tools: Tool[] = useToolSearch
-        ? uniqBy(
-            [
-              FileReadTool,
-              ToolSearchTool,
-              ...context.options.tools.filter(t => t.isMcp),
-            ],
-            'name',
-          )
-        : [FileReadTool]
-
-      try {
-        // Opus 5.6 compaction summaries are longer than Opus 5.5's. At xhigh /
-        // max effort a 20K ceiling can leave the streamed summary empty or
-        // cut off without an error, so give it 64K there.
-        const compactEffort = resolveAppliedEffort(
-          model,
-          appState.effortValue,
+      // The model stayed overloaded through its retries: summarize on the
+      // configured fallback model instead of failing the compaction.
+      if (error instanceof FallbackTriggeredError && fallbackModel) {
+        logForDebugging(
+          `Compact: ${error.originalModel} overloaded, retrying summarization on ${error.fallbackModel}`,
+          { level: 'warn' },
         )
-        const compactMaxOutputTokens =
-          getCanonicalName(model) === 'claude-opus-5-6' &&
-          (compactEffort === 'xhigh' || compactEffort === 'max')
-            ? 64_000
-            : COMPACT_MAX_OUTPUT_TOKENS
-        const streamingGen = queryModelWithStreaming({
-          // Thinking blocks are stripped here (signatures would 400 on replay) —
-          // see buildCompactSummaryMessages for the full rationale.
-          messages: buildCompactSummaryMessages(
-            messages,
-            summaryRequest,
-            context.options.tools,
-          ),
-          systemPrompt: asSystemPrompt([
-            'You are a helpful AI assistant tasked with summarizing conversations.',
-          ]),
-          thinkingConfig: { type: 'disabled' as const },
-          tools,
-          signal: context.abortController.signal,
-          options: {
-            async getToolPermissionContext() {
-              const appState = context.getAppState()
-              return appState.toolPermissionContext
-            },
-            model,
-            fallbackModel,
-            toolChoice: { type: 'none' },
-            isNonInteractiveSession: context.options.isNonInteractiveSession,
-            hasAppendSystemPrompt: !!context.options.appendSystemPrompt,
-            maxOutputTokensOverride: Math.min(
-              compactMaxOutputTokens,
-              getMaxOutputTokensForModel(model),
-            ),
-            querySource: 'compact',
-            agents: context.options.agentDefinitions.activeAgents,
-            mcpTools: [],
-            effortValue: appState.effortValue,
-          },
-        })
-        for await (const event of streamingGen) {
-          if (
-            !hasStartedStreaming &&
-            event.type === 'stream_event' &&
-            event.event.type === 'content_block_start' &&
-            event.event.content_block.type === 'text'
-          ) {
-            hasStartedStreaming = true
-            context.setStreamMode?.('responding')
-          }
-
-          if (
-            event.type === 'stream_event' &&
-            event.event.type === 'content_block_delta' &&
-            event.event.delta.type === 'text_delta'
-          ) {
-            const charactersStreamed = event.event.delta.text.length
-            context.setResponseLength?.(length => length + charactersStreamed)
-          }
-
-          if (event.type === 'assistant') {
-            response = event
-          }
-        }
-      } catch (error) {
-        // The model stayed overloaded through its retries: summarize on the
-        // configured fallback model instead of failing the compaction.
-        if (error instanceof FallbackTriggeredError && fallbackModel) {
-          logForDebugging(
-            `Compact: ${error.originalModel} overloaded, retrying summarization on ${error.fallbackModel}`,
-            { level: 'warn' },
-          )
-          model = error.fallbackModel
-          fallbackModel = undefined
-          context.setStreamMode?.('requesting')
-          continue
-        }
-        throw error
+        model = error.fallbackModel
+        fallbackModel = undefined
+        context.setStreamMode?.('requesting')
+        continue
       }
-
-      if (response) {
-        return response
-      }
-
-      logForDebugging(
-        `Compact streaming failed. hasStartedStreaming=${hasStartedStreaming}`,
-        { level: 'error' },
-      )
-      throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
+      throw error
     }
-  } finally {
-    clearInterval(activityInterval)
+
+    if (response) {
+      return response
+    }
+
+    logForDebugging(
+      `Compact streaming failed. hasStartedStreaming=${hasStartedStreaming}`,
+      { level: 'error' },
+    )
+    throw new Error(ERROR_MESSAGE_INCOMPLETE_RESPONSE)
   }
 }
 

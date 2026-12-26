@@ -10,8 +10,6 @@ import { useKeybinding, useKeybindings } from '../../keybindings/useKeybinding.j
 import type { LoadedPlugin } from '../../types/plugin.js';
 import { count } from '../../utils/array.js';
 import { openBrowser } from '../../utils/browser.js';
-import { logForDebugging } from '../../utils/debug.js';
-import { errorMessage } from '../../utils/errors.js';
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js';
 import { isPluginGloballyInstalled, isPluginInstalled } from '../../utils/plugins/installedPluginsManager.js';
 import { createPluginId, formatFailureDetails, formatMarketplaceLoadingErrors, getMarketplaceSourceDisplay, loadMarketplacesWithGracefulDegradation } from '../../utils/plugins/marketplaceHelpers.js';
@@ -195,7 +193,7 @@ export function BrowseMarketplace({
                   pluginId,
                   // isPluginGloballyInstalled: only block when user/managed scope
                   // exists (nothing to add). Project/local-scope installs don't
-                  // block — user may want to promote to user scope (gh-29997).
+                  // block — user may want to promote to user scope.
                   isInstalled: isPluginGloballyInstalled(pluginId)
                 };
                 foundMarketplace = name_0;
@@ -206,7 +204,7 @@ export function BrowseMarketplace({
           if (foundPlugin && foundMarketplace) {
             // Block only on global (user/managed) install — project/local scope
             // means the user might still want to add a user-scope entry so the
-            // plugin is available in other projects (gh-29997, gh-29240, gh-29392).
+            // plugin is available in other projects.
             // The plugin-details view offers all three scope options; the backend
             // (installPluginOp → addInstalledPlugin) already supports multiple
             // scope entries per plugin.
@@ -266,7 +264,7 @@ export function BrowseMarketplace({
             pluginId: pluginId_1,
             // Only mark as "installed" when globally scoped (user/managed).
             // Project/local installs don't block — user can add user scope
-            // via the plugin-details view (gh-29997).
+            // via the plugin-details view.
             isInstalled: isPluginGloballyInstalled(pluginId_1)
           });
         }

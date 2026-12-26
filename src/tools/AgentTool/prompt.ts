@@ -68,7 +68,7 @@ export function shouldInjectAgentListInMessages(): boolean {
   if (isEnvTruthy(process.env.CLAUDE_CODE_AGENT_LIST_IN_MESSAGES)) return true
   if (isEnvDefinedFalsy(process.env.CLAUDE_CODE_AGENT_LIST_IN_MESSAGES))
     return false
-  return (false)
+  return false
 }
 
 export async function getPrompt(
@@ -208,8 +208,8 @@ When you do spawn one, brief it like the peer it is: state the goal and what you
 - \`isolation: "worktree"\` gives the agent its own git worktree (auto-cleaned if unchanged).${backgroundNote}${teammateNote}`
   }
 
-  // Ant-native builds alias grep to embedded ugrep and remove the dedicated
-  // Grep tool, so point at grep via Bash instead.
+  // Builds with embedded search tools alias grep to embedded ugrep and remove
+  // the dedicated Grep tool, so point at grep via Bash instead.
   const embedded = hasEmbeddedSearchTools()
   const contentSearchHint = embedded
     ? '`grep` via the Bash tool'

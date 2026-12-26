@@ -85,7 +85,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 |---|---|
 | `/autofix-pr` | Stub |
 | `/bughunter` | Stub |
-| `/teleport` | Stub |
 | `/good-claude` | Stub |
 | `/mock-limits` | Stub |
 | `/reset-limits` | Stub |
@@ -119,15 +118,12 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 ## Unlocked & Runtime-Active
 
 - `AGENT_MEMORY_SNAPSHOT`
-- `AGENT_TRIGGERS` (default-on; the `CronCreate` / `CronDelete` / `CronList` / `ScheduleWakeup` tools and `/loop`. Session-scoped scheduled prompts that fire while the session is idle; durable jobs are stored in `.noa/scheduled_tasks.json`. `CLAUDE_CODE_DISABLE_CRON=1`, `--restricted` and `--safe-mode` turn it off. Its GrowthBook gate `tengu_kairos_cron` is inert here, so the in-code default `true` applies)
-- `AUTO_MODE` (default-on; gates the auto permission mode — the shift+tab carousel stop that delegates per-action approvals to the yolo/transcript safety classifier. Ships enabled in the baseline build. Runtime availability uses a denylist of older Claude 3 / 4.0 / 4.1 / 4.5 models — other models including third-party provider endpoints pass — plus the `disableAutoMode` setting and a first-entry opt-in consent dialog. Supports `noa auto-mode defaults|config|critique|reset`, `/auto-mode-setup`, and `autoMode.classifierModel` to pin a dedicated classifier model. Its GrowthBook rollout gate `tengu_auto_mode_config` is inert here — GrowthBook is hard-disabled — so the in-code default (`enabled`) applies.)
+- `AGENT_TRIGGERS` (default-on; the `CronCreate` / `CronDelete` / `CronList` / `ScheduleWakeup` tools and `/loop`. Session-scoped scheduled prompts that fire while the session is idle; durable jobs are stored in `.noa/scheduled_tasks.json`. `CLAUDE_CODE_DISABLE_CRON=1`, `--restricted` and `--safe-mode` turn it off)
+- `AUTO_MODE` (default-on; gates the auto permission mode — the shift+tab carousel stop that delegates per-action approvals to the yolo/transcript safety classifier. Ships enabled in the baseline build. Runtime availability uses a denylist of older Claude 3 / 4.0 / 4.1 / 4.5 models — other models including third-party provider endpoints pass — plus the `disableAutoMode` setting and a first-entry opt-in consent dialog. Supports `noa auto-mode defaults|config|critique|reset`, `/auto-mode-setup`, and `autoMode.classifierModel` to pin a dedicated classifier model.)
 - `AUTO_THEME`
-- `BASH_CLASSIFIER`
-- `BUILTIN_EXPLORE_PLAN_AGENTS` (default-on; enables the built-in Explore + Plan subagents. Its GrowthBook A/B gate `tengu_amber_stoat` is inert here — GrowthBook is hard-disabled — so the default `true` applies.)
-- `COMMIT_ATTRIBUTION`
+- `BUILTIN_EXPLORE_PLAN_AGENTS` (default-on; enables the built-in Explore + Plan subagents.)
 - `CONNECTOR_TEXT`
 - `EXTRACT_MEMORIES` (default-on; after each turn of an interactive or desktop-app session a background agent saves memories the main model missed. `autoMemoryExtractEnabled: false` turns it off; other `--print` runs need `autoMemoryExtractEnabled: true` (the desktop app opts in with `NOA_CLAUDE_HOST_MEMORY_EXTRACT=1`). Auto memory itself must be on. Covered by `scripts/e2e-extract-memories.mjs`)
-- `FILE_PERSISTENCE`
 - `HISTORY_PICKER`
 - `KAIROS_BRIEF`
 - `MCP_RICH_OUTPUT`
@@ -142,20 +138,6 @@ Bridge/remote runtime modules can exist in source, but this build does not regis
 - `VOICE_MODE` (default-on; `/voice` push-to-talk with Noa's native SoX/arecord capture and a pluggable STT backend — an OpenAI-compatible Whisper API or a local offline Whisper CLI — so it needs a working recorder and STT path at runtime)
 - `VERIFICATION_AGENT` (default-on; enables the built-in `verification` subagent, system-prompt verification guidance, and 3+ task completion verification nudges in `TaskUpdate`/`TodoWrite`. `NOA_CLAUDE_VERIFICATION_AGENT=0` / `CLAUDE_CODE_VERIFICATION_AGENT=0` turns it off)
 
-## Unlocked but Inert (placeholder implementation)
-
-These flags build and are enabled in `dev-full`, but the gate behind each one
-resolves to off in this fork, so enabling them adds no working behavior.
-
-- `KAIROS` — the assistant mode it gates never starts: `kairosEnabled` is
-  hard-coded `false` in `src/main.tsx` and nothing calls `setKairosActive()`.
-  Its session-transcript segment writer is a no-op. The Brief tool is gated
-  separately by `KAIROS_BRIEF`.
-- `KAIROS_CHANNELS` — `isChannelsEnabled()` and
-  `isChannelPermissionRelayEnabled()` (`src/services/mcp/`) return `false`.
-- `TEAMMEM` — `isTeamMemoryEnabled()` (`src/memdir/teamMemPaths.ts`) returns
-  `false`, and no team-memory sync service exists in this fork.
-
 ## Not Unlockable in This Build (by flag-only unlock)
 
 These flags have no `feature()` call site left in this fork, so enabling them
@@ -167,6 +149,9 @@ changes nothing.
   this fork and `--rc` stays a no-op.
 - `CCR_AUTO_CONNECT`, `CCR_MIRROR` — no `feature()` call site exists in this
   fork, so enabling them changes nothing.
+- `BASH_CLASSIFIER`, `FILE_PERSISTENCE`, `KAIROS`, `KAIROS_CHANNELS`,
+  `TEAMMEM` — the placeholder implementations behind them were removed.
+  `KAIROS_BRIEF` is separate and still works.
 
 Build-scope exclusions:
 
@@ -181,14 +166,12 @@ Build-scope exclusions:
 - `MEMORY_SHAPE_TELEMETRY` (telemetry hard-disabled in this build)
 - `PERFETTO_TRACING` (telemetry/tracing disabled in this build)
 - `PROACTIVE` (product scope intentionally excluded)
-- `DUMP_SYSTEM_PROMPT` (ant-only `--dump-system-prompt` eval entrypoint; eliminated from external builds by design)
 - `SKIP_DETECTION_WHEN_AUTOUPDATES_DISABLED` (orphan optimization gate; no code reference remains and it is not part of any named build profile)
 
-## Runtime GrowthBook Gates That Always Resolve to Defaults
+## Runtime Gates Folded to Defaults
 
-There is no GrowthBook client or gate shim: all former GrowthBook gates have
-been folded to their in-code defaults (boolean gates without one resolve to
-`false`):
+There is no remote feature-gate client; former remote gates are folded to their
+in-code defaults:
 
 - The max_output_tokens same-request 8k→64k escalate gate in `src/query.ts` is
   folded to `false`, so it never fires. The same branch still escalates to 128k

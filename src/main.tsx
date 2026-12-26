@@ -42,41 +42,34 @@ import { readFileSync } from 'fs';
 import mapValues from 'lodash-es/mapValues.js';
 import pickBy from 'lodash-es/pickBy.js';
 import uniqBy from 'lodash-es/uniqBy.js';
-import React from 'react';
-import { getOauthConfig } from './constants/oauth.js';
-import { getRemoteSessionUrl } from './constants/product.js';
 import { getSystemContext, getUserContext } from './context.js';
 import { init } from './entrypoints/init.js';
 import { addToHistory } from './history.js';
 import type { Root } from './ink.js';
 import { launchRepl } from './replLauncher.js';
 import { fetchBootstrapData } from './services/api/bootstrap.js';
-import { type DownloadResult, downloadSessionFiles, type FilesApiConfig, parseFileSpecs } from './services/api/filesApi.js';
 import type { McpSdkServerConfig, McpServerConfig, ScopedMcpServerConfig } from './services/mcp/types.js';
 import type { ToolInputJSONSchema } from './Tool.js';
 import { createSyntheticOutputTool, isSyntheticOutputToolEnabled } from './tools/SyntheticOutputTool/SyntheticOutputTool.js';
 import { getTools } from './tools.js';
 import { getInitialAdvisorSetting, isAdvisorEnabled, isValidAdvisorModel, isValidAdvisorPairing, modelSupportsAdvisor } from './utils/advisor.js';
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js';
-import { count, uniq } from './utils/array.js';
-import { installAsciicastRecorder } from './utils/asciicast.js';
-import { getSubscriptionType, isClaudeAISubscriber, prefetchAwsCredentialsAndBedRockInfoIfSafe, prefetchGcpCredentialsIfSafe, validateForceLoginOrg } from './utils/auth.js';
-import { checkHasTrustDialogAccepted, getGlobalConfig, isAutoUpdaterDisabled, saveGlobalConfig } from './utils/config.js';
+import { uniq } from './utils/array.js';
+import { prefetchAwsCredentialsAndBedRockInfoIfSafe, prefetchGcpCredentialsIfSafe, validateForceLoginOrg } from './utils/auth.js';
+import { checkHasTrustDialogAccepted, getGlobalConfig, saveGlobalConfig } from './utils/config.js';
 import { isFocusViewOn } from './utils/focusView.js';
 import { seedEarlyInput, stopCapturingEarlyInput } from './utils/earlyInput.js';
 import { parseEffortValue } from './utils/effort.js';
 import { getFastModeStartupModel, getInitialFastModeSetting, isFastModeEnabled, prefetchFastModeStatus, resolveFastModeStatusFromCache } from './utils/fastMode.js';
 import { applyConfigEnvironmentVariables } from './utils/managedEnv.js';
-import { createSystemMessage, createUserMessage } from './utils/messages.js';
+import { createUserMessage } from './utils/messages.js';
 import { getPlatform } from './utils/platform.js';
 import { getBaseRenderOptions } from './utils/renderOptions.js';
-import { getSessionIngressAuthToken } from './utils/sessionIngressAuth.js';
 import { settingsChangeDetector } from './utils/settings/changeDetector.js';
 import { skillChangeDetector } from './utils/skills/skillChangeDetector.js';
 import { jsonParse, writeFileSync_DEPRECATED } from './utils/slowOperations.js';
 import { computeInitialTeamContext } from './utils/swarm/reconnection.js';
 import { initializeWarningHandler } from './utils/warningHandler.js';
-import { isWorktreeModeEnabled } from './utils/worktreeModeEnabled.js';
 
 // Lazy require to avoid circular dependency: teammate.ts -> AppState.tsx -> ... -> main.tsx
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -84,10 +77,10 @@ const getTeammateUtils = () => require('./utils/teammate.js') as typeof import('
 const getTeammatePromptAddendum = () => require('./utils/swarm/teammatePromptAddendum.js') as typeof import('./utils/swarm/teammatePromptAddendum.js');
 const getTeammateModeSnapshot = () => require('./utils/swarm/backends/teammateModeSnapshot.js') as typeof import('./utils/swarm/backends/teammateModeSnapshot.js');
 /* eslint-enable @typescript-eslint/no-require-imports */
-import { relative, resolve } from 'path';
+import { resolve } from 'path';
 import { isDirectFirstParty } from './utils/model/providers.js';
-import { getOriginalCwd, isPersonalSession, setAdditionalDirectoriesForClaudeMd, setIsRemoteMode, setMainLoopModelOverride, setMainThreadAgentType, setTeleportedSessionInfo } from './bootstrap/state.js';
-import { filterCommandsForRemoteMode, getCommands } from './commands.js';
+import { getOriginalCwd, isPersonalSession, setAdditionalDirectoriesForClaudeMd, setMainLoopModelOverride, setMainThreadAgentType } from './bootstrap/state.js';
+import { getCommands } from './commands.js';
 import type { StatsStore } from './context/stats.js';
 import { launchInvalidSettingsDialog, launchResumeChooser, launchSnapshotUpdateDialog } from './dialogLaunchers.js';
 import { SHOW_CURSOR } from './ink/termio/dec.js';
@@ -105,27 +98,24 @@ import { isBareMode, isEnvTruthy, isRestrictedMode, isSafeMode } from './utils/e
 import { refreshExampleCommands } from './utils/exampleCommands.js';
 import type { FpsMetrics } from './utils/fpsTracker.js';
 import { getWorktreePaths } from './utils/getWorktreePaths.js';
-import { findGitRoot, getBranch, getIsGit } from './utils/git.js';
 import { safeParseJSON } from './utils/json.js';
 import { logError } from './utils/log.js';
 import { getModelDeprecationWarning } from './utils/model/deprecation.js';
 import { getDefaultMainLoopModel, getUserSpecifiedModelSetting, normalizeModelStringForAPI, parseUserSpecifiedModel } from './utils/model/model.js';
 import { setTodoToolsOptInFromCLI } from './utils/todoTools.js';
 import { ensureModelStringsInitialized } from './utils/model/modelStrings.js';
-import { PERMISSION_MODES } from './utils/permissions/PermissionMode.js';
 import { syncProjectGrants } from './utils/permissions/projectGrantSync.js';
-import { getAutoModeEnabledStateIfCached, initializeToolPermissionContext, initialPermissionModeFromCLI, isDefaultPermissionModeAuto, parseToolListFromCLI, removeDangerousPermissions, stripDangerousPermissionsForAutoMode, verifyAutoModeGateAccess } from './utils/permissions/permissionSetup.js';
+import { getAutoModeEnabledStateIfCached, initializeToolPermissionContext, initialPermissionModeFromCLI, isDefaultPermissionModeAuto, parseToolListFromCLI, stripDangerousPermissionsForAutoMode, verifyAutoModeGateAccess } from './utils/permissions/permissionSetup.js';
 import { cleanupOrphanedPluginVersionsInBackground } from './utils/plugins/cacheUtils.js';
 import { initializeVersionedPlugins } from './utils/plugins/installedPluginsManager.js';
 import { getGlobExclusionsForPluginCache } from './utils/plugins/orphanedPluginFilter.js';
 import { countFilesRoundedRg } from './utils/ripgrep.js';
 import { processSessionStartHooks, processSetupHooks } from './utils/sessionStart.js';
-import { cacheSessionTitle, getSessionIdFromLog, loadTranscriptFromFile, saveAgentSetting, searchSessionsByCustomTitle, sessionIdExists } from './utils/sessionStorage.js';
+import { cacheSessionTitle, getSessionIdFromLog, saveAgentSetting, searchSessionsByCustomTitle, sessionIdExists } from './utils/sessionStorage.js';
 import { ensureMdmSettingsLoaded } from './utils/settings/mdm/settings.js';
-import { getInitialSettings, getManagedSettingsKeysForLogging, getSettingsForSource, getSettingsWithErrors } from './utils/settings/settings.js';
+import { getInitialSettings, getSettingsWithErrors } from './utils/settings/settings.js';
 import { resetSettingsCache } from './utils/settings/settingsCache.js';
 import type { ValidationError } from './utils/settings/validation.js';
-import { DEFAULT_TASKS_MODE_TASK_LIST_ID, TASK_STATUSES } from './utils/tasks.js';
 import { generateTempFilePath } from './utils/tempfile.js';
 import { shouldUseResumeSummaryGate } from './utils/resumeSummaryGate.js';
 import { validateUuid } from './utils/uuid.js';
@@ -141,21 +131,18 @@ import { isXaaEnabled } from 'src/services/mcp/xaaIdpLogin.js';
 import { getRelevantTips } from 'src/services/tips/tipRegistry.js';
 import { registerCleanup } from 'src/utils/cleanupRegistry.js';
 import { eagerParseCliFlag } from 'src/utils/cliArgs.js';
-import { createEmptyAttributionState } from 'src/utils/commitAttribution.js';
-import { countConcurrentSessions, registerSession, updateSessionName } from 'src/utils/concurrentSessions.js';
+import { registerSession, updateSessionName } from 'src/utils/concurrentSessions.js';
 import { getCwd } from 'src/utils/cwd.js';
 import { logForDebugging, setHasFormattedOutput } from 'src/utils/debug.js';
-import { errorMessage, getErrnoCode, isENOENT, TeleportOperationError, toError } from 'src/utils/errors.js';
+import { errorMessage, getErrnoCode, isENOENT } from 'src/utils/errors.js';
 import { getFsImplementation, safeResolvePath } from 'src/utils/fsOperations.js';
 import { gracefulShutdown, gracefulShutdownSync } from 'src/utils/gracefulShutdown.js';
 import { setAllHookEventsEnabled } from 'src/utils/hooks/hookEvents.js';
-import { refreshModelCapabilities } from 'src/utils/model/modelCapabilities.js';
 import { peekForStdinData, writeToStderr } from 'src/utils/process.js';
-import { setCwd } from 'src/utils/Shell.js';
 import { type ProcessedResume, processResumedConversation } from 'src/utils/sessionRestore.js';
 import { parseSettingSourcesFlag } from 'src/utils/settings/constants.js';
 import { plural } from 'src/utils/stringUtils.js';
-import { type ChannelEntry, getInitialMainLoopModel, getIsNonInteractiveSession, getSessionId, getUserMsgOptIn, setAllowedChannels, setAllowedSettingSources, setClientType, setCwdState, setFlagSettingsPath, setInitialMainLoopModel, setInlinePlugins, setIsInteractive, setOriginalCwd, setPermissionPromptToolConfigured, setPrintOutputFormat, setQuestionPreviewFormat, setSdkBetas, setSessionBypassPermissionsMode, setSessionPersistenceDisabled, setUserMsgOptIn, switchSession } from './bootstrap/state.js';
+import { getInitialMainLoopModel, getIsNonInteractiveSession, getUserMsgOptIn, setAllowedSettingSources, setClientType, setFlagSettingsPath, setInitialMainLoopModel, setInlinePlugins, setIsInteractive, setPermissionPromptToolConfigured, setPrintOutputFormat, setQuestionPreviewFormat, setSdkBetas, setSessionBypassPermissionsMode, setSessionPersistenceDisabled, setUserMsgOptIn } from './bootstrap/state.js';
 
 // Statically imported rather than `await import(...)`: this was the bundle's
 // only top-level await, and one of them keeps dist/main.js pinned to ESM, which
@@ -172,42 +159,21 @@ import { migrateLegacyOpusToCurrent } from './migrations/migrateLegacyOpusToCurr
 import { migrateOpusToOpus1m } from './migrations/migrateOpusToOpus1m.js';
 import { migrateSonnet45ToSonnet46 } from './migrations/migrateSonnet45ToSonnet46.js';
 /* eslint-enable @typescript-eslint/no-require-imports */
-// teleportWithProgress dynamically imported at call site
 import { initializeLspServerManager } from './services/lsp/manager.js';
 import { shouldEnablePromptSuggestion } from './services/PromptSuggestion/promptSuggestion.js';
-import { type AppState, getDefaultAppState, IDLE_SPECULATION_STATE } from './state/AppStateStore.js';
+import { type AppState, getDefaultAppState } from './state/AppStateStore.js';
 import { onChangeAppState } from './state/onChangeAppState.js';
 import { createStore } from './state/store.js';
-import { asSessionId } from './types/ids.js';
 import { filterAllowedSdkBetas } from './utils/betas.js';
-import { isInBundledMode, isRunningWithBun } from './utils/bundledMode.js';
+import { isInBundledMode } from './utils/bundledMode.js';
 import { logForDiagnosticsNoPII } from './utils/diagLogs.js';
-import { filterExistingPaths, getKnownPathsForRepo } from './utils/githubRepoPathMapping.js';
 import { clearPluginCache } from './utils/plugins/pluginLoader.js';
 import { migrateChangelogFromConfig } from './utils/releaseNotes.js';
-import { SandboxManager } from './utils/sandbox/sandbox-adapter.js';
 import { setHeadlessOmitsThinkingDisplay, shouldEnableThinkingByDefault, type ThinkingConfig } from './utils/thinking.js';
-import { initUser, resetUserCache } from './utils/user.js';
 import { getTmuxInstallInstructions, isTmuxAvailable, parsePRReference } from './utils/worktree.js';
 
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 profileCheckpoint('main_tsx_imports_loaded');
-
-/**
- * Log managed settings keys to Statsig for analytics.
- * This is called after init() completes to ensure settings are loaded
- * and environment variables are applied before model resolution.
- */
-function logManagedSettings(): void {
-  try {
-    const policySettings = getSettingsForSource('policySettings');
-    if (policySettings) {
-      const allKeys = getManagedSettingsKeysForLogging(policySettings);
-    }
-  } catch {
-    // Silently ignore errors - this is just for analytics
-  }
-}
 
 type DiagnosticErrorCode = 'CONFIG_ERROR' | 'AUTH_ERROR' | 'MCP_TIMEOUT' | 'MCP_CONNECT_ERROR' | 'SANDBOX_UNAVAILABLE' | 'RUNTIME_COMPAT_ERROR';
 
@@ -283,8 +249,8 @@ export function startDeferredPrefetches(): void {
   // measurements). Skip all of it when we're only measuring startup performance.
   if (isEnvTruthy(process.env.CLAUDE_CODE_EXIT_AFTER_FIRST_RENDER) ||
   // --bare: skip ALL prefetches. These are cache-warms for the REPL's
-  // first-turn responsiveness (initUser, getUserContext, tips, countFiles,
-  // modelCapabilities, change detectors). Scripted -p calls don't have a
+  // first-turn responsiveness (getUserContext, tips, countFiles,
+  // change detectors). Scripted -p calls don't have a
   // "user is typing" window to hide this work in — it's pure overhead on
   // the critical path.
   isBareMode()) {
@@ -292,7 +258,6 @@ export function startDeferredPrefetches(): void {
   }
 
   // Process-spawning prefetches (consumed at first API call, user is still typing)
-  void initUser();
   void getUserContext();
   prefetchSystemContextIfSafe();
   void getRelevantTips();
@@ -303,8 +268,6 @@ export function startDeferredPrefetches(): void {
     void prefetchGcpCredentialsIfSafe();
   }
   void countFilesRoundedRg(getCwd(), AbortSignal.timeout(3000), []);
-
-  void refreshModelCapabilities();
 
   // File change detectors deferred from init() to unblock first render
   void settingsChangeDetector.initialize();
@@ -515,8 +478,9 @@ export async function main() {
   if (previewFormat === 'markdown' || previewFormat === 'html') {
     setQuestionPreviewFormat(previewFormat);
   } else if (!clientType.startsWith('sdk-') &&
-  // Desktop and CCR pass previewFormat via toolConfig; when the feature is
-  // gated off they pass undefined — don't override that with markdown.
+  // Desktop and remote sessions pass previewFormat via toolConfig; when the
+  // feature is gated off they pass undefined — don't override that with
+  // markdown.
   clientType !== 'claude-desktop' && clientType !== 'local-agent' && clientType !== 'remote') {
     setQuestionPreviewFormat('markdown');
   }
@@ -646,30 +610,30 @@ async function run(): Promise<CommanderCommand> {
 
     // process.title on Windows sets the console title directly; on POSIX,
     // terminal shell integration may mirror the process name to the tab.
-    // After init() so settings.json env can also gate this (gh-4765).
+    // After init() so settings.json env can also gate this.
     if (!isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_TERMINAL_TITLE)) {
       process.title = 'claude';
     }
 
     // Attach logging sinks so subcommand handlers can use logEvent/logError.
-    // Before PR #11106 logEvent dispatched directly; after, events queue until
-    // a sink attaches. setup() attaches sinks for the default command, but
-    // subcommands (doctor, mcp, plugin, auth) never call setup() and would
-    // silently drop events on process.exit(). Both inits are idempotent.
+    // Events queue until a sink attaches. setup() attaches sinks for the
+    // default command, but subcommands (doctor, mcp, plugin, auth) never call
+    // setup() and would silently drop events on process.exit(). Both inits are
+    // idempotent.
     const {
       initSinks
     } = await import('./utils/sinks.js');
     initSinks();
     profileCheckpoint('preAction_after_sinks');
 
-    // gh-33508: --plugin-dir is a top-level program option. The default
-    // action reads it from its own options destructure, but subcommands
-    // (plugin list, plugin install, mcp *) have their own actions and
-    // never see it. Wire it up here so getInlinePlugins() works everywhere.
-    // thisCommand.opts() is typed {} here because this hook is attached
-    // before .option('--plugin-dir', ...) in the chain — extra-typings
-    // builds the type as options are added. Narrow with a runtime guard;
-    // the collect accumulator + [] default guarantee string[] in practice.
+    // --plugin-dir is a top-level program option. The default action reads it
+    // from its own options destructure, but subcommands (plugin list, plugin
+    // install, mcp *) have their own actions and never see it. Wire it up here
+    // so getInlinePlugins() works everywhere. thisCommand.opts() is typed {}
+    // here because this hook is attached before .option('--plugin-dir', ...) in
+    // the chain — extra-typings builds the type as options are added. Narrow
+    // with a runtime guard; the collect accumulator + [] default guarantee
+    // string[] in practice.
     const pluginDir = thisCommand.getOptionValue('pluginDir');
     if (Array.isArray(pluginDir) && pluginDir.length > 0 && pluginDir.every(p => typeof p === 'string')) {
       setInlinePlugins(pluginDir);
@@ -744,14 +708,6 @@ async function run(): Promise<CommanderCommand> {
       prompt = undefined;
     }
 
-    // Log event for any single-word prompt
-    if (prompt && typeof prompt === 'string' && !/\s/.test(prompt) && prompt.length > 0) {
-    }
-
-    // Pinned off: assistant-mode startup is not available in this fork, and no
-    // --feature-set re-enables it. Distinct from kairosActive, which
-    // `claude assistant` still sets when attaching to a remote session.
-    const kairosEnabled = false;
     const {
       debug = false,
       debugToStderr = false,
@@ -775,7 +731,6 @@ async function run(): Promise<CommanderCommand> {
     }
 
     // Promise for file downloads - started early, awaited before REPL renders
-    let fileDownloadPromise: Promise<DownloadResult[]> | undefined;
     const agentsJson = options.agents;
     const agentCli = options.agent;
 
@@ -787,7 +742,6 @@ async function run(): Promise<CommanderCommand> {
     let outputFormat = options.outputFormat;
     let inputFormat = options.inputFormat;
     let verbose = options.verbose ?? getGlobalConfig().verbose;
-    let print = options.print;
     const init = options.init ?? false;
     const initOnly = options.initOnly ?? false;
     const maintenance = options.maintenance ?? false;
@@ -795,15 +749,11 @@ async function run(): Promise<CommanderCommand> {
     // Extract disable slash commands flag
     const disableSlashCommands = options.disableSlashCommands || false;
 
-    // Extract tasks mode options (ant-only)
-    const tasksOption = false;
-    const taskListId = tasksOption ? typeof tasksOption === 'string' ? tasksOption : DEFAULT_TASKS_MODE_TASK_LIST_ID : undefined;
-
     // Extract worktree option
     // worktree can be true (flag without value) or a string (custom name or PR reference)
-    const worktreeOption = isWorktreeModeEnabled() ? (options as {
+    const worktreeOption = (options as {
       worktree?: boolean | string;
-    }).worktree : undefined;
+    }).worktree;
     let worktreeName = typeof worktreeOption === 'string' ? worktreeOption : undefined;
     const worktreeEnabled = worktreeOption !== undefined;
 
@@ -818,7 +768,7 @@ async function run(): Promise<CommanderCommand> {
     }
 
     // Extract tmux option (requires --worktree)
-    const tmuxEnabled = isWorktreeModeEnabled() && (options as {
+    const tmuxEnabled = (options as {
       tmux?: boolean;
     }).tmux === true;
 
@@ -887,16 +837,6 @@ async function run(): Promise<CommanderCommand> {
       setPrintOutputFormat(outputFormat ?? 'text');
     }
 
-    const teleport = (options as {
-      teleport?: string | true;
-    }).teleport ?? null;
-
-    // Extract remote option (can be true if no description provided, or a string)
-    const remoteOption = (options as {
-      remote?: string | true;
-    }).remote;
-    const remote = remoteOption === true ? '' : remoteOption ?? null;
-
     // Validate session ID if provided
     if (sessionId) {
       // Check for conflicting flags
@@ -917,35 +857,6 @@ async function run(): Promise<CommanderCommand> {
       if (sessionIdExists(validatedSessionId)) {
         process.stderr.write(chalk.red(`Error: Session ID ${validatedSessionId} is already in use.\n`));
         process.exit(1);
-      }
-    }
-
-    // Download file resources if specified via --file flag
-    const fileSpecs = (options as {
-      file?: string[];
-    }).file;
-    if (fileSpecs && fileSpecs.length > 0) {
-      // Get session ingress token (provided by EnvManager via CLAUDE_CODE_SESSION_ACCESS_TOKEN)
-      const sessionToken = getSessionIngressAuthToken();
-      if (!sessionToken) {
-        process.stderr.write(chalk.red('Error: Session token required for file downloads. CLAUDE_CODE_SESSION_ACCESS_TOKEN must be set.\n'));
-        process.exit(1);
-      }
-
-      // Resolve session ID: prefer remote session ID, fall back to internal session ID
-      const fileSessionId = process.env.CLAUDE_CODE_REMOTE_SESSION_ID || getSessionId();
-      const files = parseFileSpecs(fileSpecs);
-      if (files.length > 0) {
-        // Use ANTHROPIC_BASE_URL if set (by EnvManager), otherwise use OAuth config
-        // This ensures consistency with session ingress API in all environments
-        const config: FilesApiConfig = {
-          baseUrl: process.env.ANTHROPIC_BASE_URL || getOauthConfig().BASE_API_URL,
-          oauthToken: sessionToken,
-          sessionId: fileSessionId
-        };
-
-        // Start download without blocking startup - await before REPL renders
-        fileDownloadPromise = downloadSessionFiles(files, config);
       }
     }
 
@@ -1028,7 +939,7 @@ async function run(): Promise<CommanderCommand> {
       // is auto, OR settings defaultMode is auto but the gate denied it
       // (permissionMode resolved to default with no explicit CLI override).
       // Used by verifyAutoModeGateAccess to decide whether to notify on
-      // auto-unavailable, and by tengu_auto_mode_config opt-in carousel.
+      // auto-unavailable.
       if ((options as {
         enableAutoMode?: boolean;
       }).enableAutoMode || permissionModeCli === 'auto' || permissionMode === 'auto' || !permissionModeCli && isDefaultPermissionModeAuto()) {
@@ -1100,7 +1011,7 @@ async function run(): Promise<CommanderCommand> {
         // unchanged — they're extracted into sdkMcpConfigs downstream and
         // passed to print.ts. The Python SDK relies on this path (it doesn't
         // send sdkMcpServers in the initialize message). Dropping them here
-        // broke Coworker (inc-5122). The policy filter below already exempts
+        // broke Coworker. The policy filter below already exempts
         // type:'sdk', and the entries are inert without an SDK transport on
         // stdin, so there's no bypass risk from letting them through.
         const scopedConfigs = mapValues(allConfigs, config => ({
@@ -1149,82 +1060,13 @@ async function run(): Promise<CommanderCommand> {
     // Store additional directories for CLAUDE.md loading (controlled by env var)
     setAdditionalDirectoriesForClaudeMd(addDir);
 
-    // Channel server allowlist from --channels flag — servers whose
-    // inbound push notifications should register this session. The option
-    // is added inside a feature() block so TS doesn't know about it
-    // on the options type, hence the cast at the read site.
-    // devChannels is deferred: showSetupScreens shows a confirmation dialog
-    // and only appends to allowedChannels on accept.
-    let devChannels: ChannelEntry[] | undefined;
-    if (feature('KAIROS') || feature('KAIROS_CHANNELS')) {
-      // Parse plugin:name@marketplace / server:Y tags into typed entries.
-      // Tag decides trust model downstream: plugin-kind hits marketplace
-      // verification + GrowthBook allowlist, server-kind always fails
-      // allowlist (schema is plugin-only) unless dev flag is set.
-      // Untagged or marketplace-less plugin entries are hard errors —
-      // silently not-matching in the gate would look like channels are
-      // "on" but nothing ever fires.
-      const parseChannelEntries = (raw: string[], flag: string): ChannelEntry[] => {
-        const entries: ChannelEntry[] = [];
-        const bad: string[] = [];
-        for (const c of raw) {
-          if (c.startsWith('plugin:')) {
-            const rest = c.slice(7);
-            const at = rest.indexOf('@');
-            if (at <= 0 || at === rest.length - 1) {
-              bad.push(c);
-            } else {
-              entries.push({
-                kind: 'plugin',
-                name: rest.slice(0, at),
-                marketplace: rest.slice(at + 1)
-              });
-            }
-          } else if (c.startsWith('server:') && c.length > 7) {
-            entries.push({
-              kind: 'server',
-              name: c.slice(7)
-            });
-          } else {
-            bad.push(c);
-          }
-        }
-        if (bad.length > 0) {
-          process.stderr.write(chalk.red(`${flag} entries must be tagged: ${bad.join(', ')}\n` + `  plugin:<name>@<marketplace>  — plugin-provided channel (allowlist enforced)\n` + `  server:<name>                — manually configured MCP server\n`));
-          process.exit(1);
-        }
-        return entries;
-      };
-      const channelOpts = options as {
-        channels?: string[];
-        dangerouslyLoadDevelopmentChannels?: string[];
-      };
-      const rawChannels = channelOpts.channels;
-      const rawDev = channelOpts.dangerouslyLoadDevelopmentChannels;
-      // Always parse + set. ChannelsNotice reads getAllowedChannels() and
-      // renders the appropriate branch (disabled/noAuth/policyBlocked/
-      // listening) in the startup screen. gateChannelServer() enforces.
-      // --channels works in both interactive and print/SDK modes; dev-channels
-      // stays interactive-only (requires a confirmation dialog).
-      let channelEntries: ChannelEntry[] = [];
-      if (rawChannels && rawChannels.length > 0) {
-        channelEntries = parseChannelEntries(rawChannels, '--channels');
-        setAllowedChannels(channelEntries);
-      }
-      if (!isNonInteractiveSession) {
-        if (rawDev && rawDev.length > 0) {
-          devChannels = parseChannelEntries(rawDev, '--dangerously-load-development-channels');
-        }
-      }
-    }
-
     // SDK opt-in for SendUserMessage via --tools. All sessions require
     // explicit opt-in; listing it in --tools signals intent. Runs BEFORE
     // initializeToolPermissionContext so getToolsForDefaultPreset() sees
     // the tool as enabled when computing the base-tools disallow filter.
-    // Conditional require avoids leaking the tool-name string into
-    // external builds.
-    if ((feature('KAIROS') || feature('KAIROS_BRIEF')) && baseTools.length > 0) {
+    // Conditional require avoids leaking the tool-name string into builds
+    // without the flag.
+    if ((feature('KAIROS_BRIEF')) && baseTools.length > 0) {
       /* eslint-disable @typescript-eslint/no-require-imports */
       const {
         BRIEF_TOOL_NAME,
@@ -1244,7 +1086,7 @@ async function run(): Promise<CommanderCommand> {
 
     // This await replaces blocking existsSync/statSync calls that were already in
     // the startup path. Wall-clock time is unchanged; we just yield to the event
-    // loop during the fs I/O instead of blocking it. See #19661.
+    // loop during the fs I/O instead of blocking it.
     // Project grants depend on the workspace and trust, which setup() (worktree)
     // and the trust dialog can change; both re-sync below.
     const launchDirectory = getOriginalCwd();
@@ -1263,7 +1105,6 @@ async function run(): Promise<CommanderCommand> {
       overlyBroadBashPermissions
     } = initResult;
 
-    // Handle overly broad shell allow rules for ant users (Bash(*), PowerShell(*))
     if (feature('AUTO_MODE') && dangerousPermissions.length > 0) {
       toolPermissionContext = stripDangerousPermissionsForAutoMode(toolPermissionContext);
     }
@@ -1279,9 +1120,9 @@ async function run(): Promise<CommanderCommand> {
     // before runHeadless so single-turn -p sees connectors. Skipped under
     // enterprise/strict MCP to preserve policy boundaries.
     const claudeaiConfigPromise: Promise<Record<string, ScopedMcpServerConfig>> = isNonInteractiveSession && !strictMcpConfig && !isPersonalSession() && !doesEnterpriseMcpConfigExist() &&
-    // --bare / SIMPLE: skip claude.ai proxy servers (datadog, Gmail,
-    // Slack, BigQuery, PubMed — 6-14s each to connect). Scripted calls
-    // that need MCP pass --mcp-config explicitly.
+    // --bare / SIMPLE: skip claude.ai proxy servers (Gmail, Slack, PubMed —
+    // 6-14s each to connect). Scripted calls that need MCP pass --mcp-config
+    // explicitly.
     !isBareMode() ? fetchClaudeAIMcpConfigsIfEligible().then(configs => {
       const {
         allowed,
@@ -1389,7 +1230,6 @@ async function run(): Promise<CommanderCommand> {
         // This tool is excluded from normal filtering (see tools.ts) because it's
         // an implementation detail for structured output, not a user-controlled tool.
         tools = [...tools, syntheticOutputResult.tool];
-      } else {
       }
     }
 
@@ -1531,9 +1371,6 @@ async function run(): Promise<CommanderCommand> {
     // Store the main thread agent type in bootstrap state so hooks can access it
     setMainThreadAgentType(mainThreadAgentDefinition?.agentType);
 
-    // Log agent flag usage — only log agent name for built-in agents to avoid leaking custom agent names
-    if (mainThreadAgentDefinition) {
-    }
 
     // Persist agent setting to session transcript for resume view display and restoration
     if (mainThreadAgentDefinition?.agentType) {
@@ -1570,7 +1407,7 @@ async function run(): Promise<CommanderCommand> {
       effectiveModel = parseUserSpecifiedModel(mainThreadAgentDefinition.model);
     }
     // New sessions only: a resumed conversation keeps the model it ran on.
-    if (!effectiveModel && !options.continue && !options.resume && !options.fromPr && !teleport) {
+    if (!effectiveModel && !options.continue && !options.resume && !options.fromPr) {
       effectiveModel = getFastModeStartupModel();
     }
     setMainLoopModelOverride(effectiveModel);
@@ -1627,9 +1464,6 @@ async function run(): Promise<CommanderCommand> {
           customPrompt = customAgent.getSystemPrompt();
         }
 
-        // Log agent memory loaded event for tmux teammates
-        if (customAgent.memory) {
-        }
         if (customPrompt) {
           const customInstructions = `\n# Custom Agent Instructions\n${customPrompt}`;
           appendSystemPrompt = appendSystemPrompt ? `${appendSystemPrompt}\n\n${customInstructions}` : customInstructions;
@@ -1646,9 +1480,8 @@ async function run(): Promise<CommanderCommand> {
     // which would otherwise leak into --print sessions in the same directory.
     // Runs right after maybeActivateBrief() so all startup opt-in paths fire
     // BEFORE any isBriefEnabled() read below (proactive prompt's
-    // briefVisibility). A persisted 'chat' after a GB kill-switch falls
-    // through (entitlement fails).
-    if ((feature('KAIROS') || feature('KAIROS_BRIEF')) && !getIsNonInteractiveSession() && !getUserMsgOptIn() && getInitialSettings().defaultView === 'chat') {
+    // briefVisibility). A persisted 'chat' without entitlement falls through.
+    if ((feature('KAIROS_BRIEF')) && !getIsNonInteractiveSession() && !getUserMsgOptIn() && getInitialSettings().defaultView === 'chat') {
       /* eslint-disable @typescript-eslint/no-require-imports */
       const {
         isBriefEntitled
@@ -1670,7 +1503,6 @@ async function run(): Promise<CommanderCommand> {
       const ctx = getRenderContext(false);
       getFpsMetrics = ctx.getFpsMetrics;
       stats = ctx.stats;
-      // Install asciicast recorder before Ink mounts (ant-only, opt-in via CLAUDE_CODE_TERMINAL_RECORDING=1)
       const {
         createRoot
       } = await import('./ink.js');
@@ -1682,14 +1514,14 @@ async function run(): Promise<CommanderCommand> {
       // dominated by dialog-wait time, not code-path startup.
       logForDebugging('[STARTUP] Running showSetupScreens()...');
       const setupScreensStart = Date.now();
-      const onboardingShown = await showSetupScreens(root, permissionMode, allowDangerouslySkipPermissions, commands, devChannels);
+      const onboardingShown = await showSetupScreens(root, permissionMode, allowDangerouslySkipPermissions, commands);
       // Bedrock/Vertex: a tier whose default model this account can't reach
       // falls back to an older one for the session.
       thirdPartyFallbackLines = await import('./utils/model/thirdPartyDefaultFallback.js').then(m => m.checkThirdPartyDefaultModels()).catch(() => []);
       toolPermissionContext = syncProjectGrants(toolPermissionContext, getOriginalCwd());
       logForDebugging(`[STARTUP] showSetupScreens() completed in ${Date.now() - setupScreensStart}ms`);
 
-      // Check for pending agent memory snapshot updates (only for --agent mode, ant-only)
+      // Check for pending agent memory snapshot updates (only for --agent mode)
       if (feature('AGENT_MEMORY_SNAPSHOT') && mainThreadAgentDefinition && isCustomAgent(mainThreadAgentDefinition) && mainThreadAgentDefinition.memory && mainThreadAgentDefinition.pendingSnapshotUpdate) {
         const agentDef = mainThreadAgentDefinition;
         const choice = await launchSnapshotUpdateDialog(root, {
@@ -1710,10 +1542,6 @@ async function run(): Promise<CommanderCommand> {
       // Skip executing /login if we just completed onboarding for it
       if (onboardingShown && prompt?.trim().toLowerCase() === '/login') {
         prompt = '';
-      }
-      if (onboardingShown) {
-        // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
-        resetUserCache();
       }
 
       // Validate that the active token's org matches forceLoginOrgUUID (if set
@@ -1761,10 +1589,9 @@ async function run(): Promise<CommanderCommand> {
     // --bare / SIMPLE: skip — these are cache-warms for the REPL's
     // first-turn responsiveness (quota, passes, fastMode, bootstrap data). Fast
     // mode doesn't apply to the Agent SDK anyway (see getFastModeUnavailableReason).
-    // GrowthBook is disabled in this build, so the gate always returns its
-    // default — restarts within the window would otherwise repeat the
-    // prefetch API calls. NOA_CLAUDE_STARTUP_PREFETCH_NAP_MS overrides
-    // (0 disables the throttle entirely).
+    // The throttle keeps restarts within the window from repeating the prefetch API
+    // calls. NOA_CLAUDE_STARTUP_PREFETCH_NAP_MS overrides (0 disables the throttle
+    // entirely).
     const napEnv = process.env.NOA_CLAUDE_STARTUP_PREFETCH_NAP_MS;
     const napOverride = napEnv ? Number(napEnv) : NaN;
     const bgRefreshThrottleMs = Number.isFinite(napOverride) && napOverride >= 0
@@ -1858,7 +1685,7 @@ async function run(): Promise<CommanderCommand> {
     // Skip for initOnly/init/maintenance (handled separately), non-interactive
     // (handled via setupTrigger), and resume/continue (conversationRecovery.ts
     // fires 'resume' instead — without this guard, hooks fire TWICE on /resume
-    // and the second systemMessage clobbers the first. gh-30825)
+    // and the second systemMessage clobbers the first)
     const hooksPromise = initOnly || init || maintenance || isNonInteractiveSession || options.continue || options.resume ? null : processSessionStartHooks('startup', {
       agentType: mainThreadAgentDefinition?.agentType,
       model: resolvedInitialModel
@@ -1918,35 +1745,6 @@ async function run(): Promise<CommanderCommand> {
     registerCleanup(async () => {
       logForDiagnosticsNoPII('info', 'exited');
     });
-    if (!bareMode) {
-      void logTenguInit({
-        hasInitialPrompt: Boolean(prompt),
-        hasStdin: Boolean(inputPrompt),
-        verbose,
-        debug,
-        debugToStderr,
-        print: print ?? false,
-        outputFormat: outputFormat ?? 'text',
-        inputFormat: inputFormat ?? 'text',
-        numAllowedTools: allowedTools.length,
-        numDisallowedTools: disallowedTools.length,
-        mcpClientCount: Object.keys(allMcpConfigs).length,
-        worktreeEnabled,
-        skipWebFetchPreflight: getInitialSettings().skipWebFetchPreflight,
-        githubActionInputs: process.env.GITHUB_ACTION_INPUTS,
-        dangerouslySkipPermissionsPassed: dangerouslySkipPermissions ?? false,
-        permissionMode,
-        modeIsBypass: permissionMode === 'bypassPermissions',
-        allowDangerouslySkipPermissionsPassed: allowDangerouslySkipPermissions,
-        systemPromptFlag: systemPrompt ? options.systemPromptFile ? 'file' : 'flag' : undefined,
-        appendSystemPromptFlag: appendSystemPrompt ? options.appendSystemPromptFile ? 'file' : 'flag' : undefined,
-        thinkingConfig
-      });
-    }
-
-    if (!bareMode) {
-      logManagedSettings();
-    }
 
     // Register PID file for concurrent-session detection (~/.noa/sessions/)
     // and fire multi-clauding telemetry. Lives here (not init.ts) so only the
@@ -1958,10 +1756,6 @@ async function run(): Promise<CommanderCommand> {
         if (sessionNameArg) {
           void updateSessionName(sessionNameArg);
         }
-        void countConcurrentSessions().then(count => {
-          if (count >= 2) {
-          }
-        });
       });
     }
 
@@ -2031,12 +1825,12 @@ async function run(): Promise<CommanderCommand> {
       // Kick SessionStart hooks now so the subprocess spawn overlaps with
       // MCP connect + plugin init + print.ts import below. loadInitialMessages
       // joins this at print.ts:4397. Guarded same as loadInitialMessages —
-      // continue/resume/teleport paths don't fire startup hooks (or fire them
+      // continue/resume paths don't fire startup hooks (or fire them
       // conditionally inside the resume branch, where this promise is
       // undefined and the ?? fallback runs). Also skip when setupTrigger is
       // set — those paths run setup hooks first (print.ts:544), and session
       // start hooks must wait until setup completes.
-      const sessionStartHooksPromise = options.continue || options.resume || teleport || setupTrigger ? undefined : processSessionStartHooks('startup');
+      const sessionStartHooksPromise = options.continue || options.resume || setupTrigger ? undefined : processSessionStartHooks('startup');
       // Suppress transient unhandledRejection if this rejects before
       // loadInitialMessages awaits it. Downstream await still observes the
       // rejection — this just prevents the spurious global handler fire.
@@ -2072,21 +1866,12 @@ async function run(): Promise<CommanderCommand> {
         ...(advisorModel && {
           advisorModel
         }),
-        // kairosEnabled gated the async fire-and-forget path in
-        // executeForkedSlashCommand and AgentTool's shouldRunAsync, keeping
-        // headless in step with the REPL initialState. Assistant mode is
-        // gone, so this is now always false — same as the AppStateStore
-        // default it overlays. Kept so the gate can be re-armed in one place.
-        ...(feature('KAIROS') ? {
-          kairosEnabled
-        } : {})
       };
 
       // Init app state
       const headlessStore = createStore(headlessInitialState, onChangeAppState);
 
       // Async check of auto mode gate — corrects state and disables auto if needed.
-      // Gated on AUTO_MODE (not USER_TYPE) so GrowthBook kill switch runs for external builds too.
       if (feature('AUTO_MODE')) {
         void verifyAutoModeGateAccess(toolPermissionContext, headlessStore.getState().fastMode).then(({
           updateContext
@@ -2214,11 +1999,10 @@ async function run(): Promise<CommanderCommand> {
       profileCheckpoint('after_connectMcp');
       // Dedup: suppress plugin MCP servers that duplicate a claude.ai
       // connector (connector wins), then connect claude.ai servers.
-      // Bounded wait — #23725 made this blocking so single-turn -p sees
-      // connectors, but with 40+ slow connectors tengu_startup_perf p99
-      // climbed to 76s. If fetch+connect doesn't finish in time, proceed;
-      // the promise keeps running and updates headlessStore in the
-      // background so turn 2+ still sees connectors.
+      // Bounded wait — blocking lets single-turn -p see connectors, but 40+
+      // slow connectors can take over a minute. If fetch+connect doesn't finish
+      // in time, proceed; the promise keeps running and updates headlessStore
+      // in the background so turn 2+ still sees connectors.
       const DEFAULT_CLAUDE_AI_MCP_TIMEOUT_MS = 2_800;
       const configuredClaudeAiMcpTimeoutMs = parseInt(
         process.env.CLAUDE_CODE_CLAUDEAI_MCP_CONNECT_TIMEOUT_MS || '',
@@ -2283,7 +2067,7 @@ async function run(): Promise<CommanderCommand> {
         // handles `plugin:*` keys; this catches manual `.mcp.json` entries.
         // plugin:* must be excluded here — step 1 already suppressed
         // those (claude.ai wins); leaving them in suppresses the
-        // connector too, and neither survives (gh-39974).
+        // connector too, and neither survives.
         const nonPluginConfigs = pickBy(regularMcpConfigs, (_, n) => !n.startsWith('plugin:'));
         const {
           servers: dedupedClaudeAi
@@ -2354,7 +2138,6 @@ async function run(): Promise<CommanderCommand> {
         appendSystemPrompt,
         userSpecifiedModel: effectiveModel,
         fallbackModel: userSpecifiedFallbackModel,
-        teleport,
         replayUserMessages: effectiveReplayUserMessages,
         includePartialMessages: effectiveIncludePartialMessages,
         forkSession: options.forkSession || false,
@@ -2422,8 +2205,7 @@ async function run(): Promise<CommanderCommand> {
     };
     // All startup opt-in paths (--tools, --brief, defaultView) have fired
     // above; initialIsBriefOnly just reads the resulting state.
-    const initialIsBriefOnly = feature('KAIROS') || feature('KAIROS_BRIEF') ? getUserMsgOptIn() : false;
-    const ccrMirrorEnabled = false;
+    const initialIsBriefOnly = feature('KAIROS_BRIEF') ? getUserMsgOptIn() : false;
     const initialState: AppState = {
       settings: getInitialSettings(),
       tasks: {},
@@ -2462,10 +2244,6 @@ async function run(): Promise<CommanderCommand> {
       },
       statusLineText: undefined,
       prStatus: null,
-      kairosEnabled,
-      remoteSessionUrl: undefined,
-      remoteConnectionStatus: 'connecting',
-      remoteBackgroundTaskCount: 0,
       notifications: {
         current: null,
         queue: initialNotifications
@@ -2474,7 +2252,6 @@ async function run(): Promise<CommanderCommand> {
         queue: []
       },
       todos: {},
-      remoteAgentTaskSuggestions: [],
       replTab: 'convo',
       diffPanelVisible: false,
       fileHistory: {
@@ -2482,7 +2259,6 @@ async function run(): Promise<CommanderCommand> {
         trackedFiles: new Set(),
         snapshotSequence: 0
       },
-      attribution: createEmptyAttributionState(),
       thinkingEnabled,
       promptSuggestionEnabled: shouldEnablePromptSuggestion(),
       sessionHooks: new Map(),
@@ -2491,13 +2267,8 @@ async function run(): Promise<CommanderCommand> {
       },
       promptSuggestion: {
         text: null,
-        promptId: null,
         shownAt: 0,
-        acceptedAt: 0,
-        generationRequestId: null
       },
-      speculation: IDLE_SPECULATION_STATE,
-      speculationSessionTimeSavedMs: 0,
       workerSandboxPermissions: {
         queue: [],
         selectedIndex: 0
@@ -2536,21 +2307,6 @@ async function run(): Promise<CommanderCommand> {
       numStartups: (current.numStartups ?? 0) + 1
     }));
 
-    // Set up per-turn session environment data uploader (ant-only build).
-    // Default-enabled for all ant users when working in an Anthropic-owned
-    // repo. Captures git/filesystem state (NOT transcripts) at each turn so
-    // environments can be recreated at any user message index. Gating:
-    //   - Build-time: this import is stubbed in external builds.
-    //   - Runtime: uploader checks github.com/anthropics/* remote + gcloud auth.
-    //   - Safety: CLAUDE_CODE_DISABLE_SESSION_DATA_UPLOAD=1 bypasses (tests set this).
-    // Import is dynamic + async to avoid adding startup latency.
-    const sessionUploaderPromise = bareMode ? null : null;
-
-    // Defer session uploader resolution to the onTurnComplete callback to avoid
-    // adding a new top-level await in main.tsx (performance-critical path).
-    // The per-turn auth logic in sessionDataUploader.ts handles unauthenticated
-    // state gracefully (re-checks each turn, so auth recovery mid-session works).
-    const uploaderReady = sessionUploaderPromise ? sessionUploaderPromise.then(mod => mod.createSessionTurnUploader()).catch(() => null) : null;
     const sessionConfig = {
       debug: debug || debugToStderr,
       commands: [...commands, ...mcpCommands],
@@ -2563,13 +2319,7 @@ async function run(): Promise<CommanderCommand> {
       strictMcpConfig,
       systemPrompt,
       appendSystemPrompt,
-      taskListId,
-      thinkingConfig,
-      ...(uploaderReady && {
-        onTurnComplete: (messages: MessageType[]) => {
-          void uploaderReady.then(uploader => uploader?.(messages));
-        }
-      })
+      thinkingConfig
     };
 
     // Shared context for processResumedConversation calls
@@ -2581,10 +2331,7 @@ async function run(): Promise<CommanderCommand> {
       initialState
     };
     if (options.continue) {
-      // Continue the most recent conversation directly
-      let resumeSucceeded = false;
       try {
-        const resumeStart = performance.now();
 
         // Clear stale caches before resuming to ensure fresh file/skill discovery
         const {
@@ -2611,14 +2358,12 @@ async function run(): Promise<CommanderCommand> {
         }
         const loaded = await processResumedConversation(result, {
           forkSession: !!options.forkSession,
-          includeAttribution: true,
           transcriptPath: result.fullPath
         }, resumeContext);
         if (loaded.restoredAgentDef) {
           mainThreadAgentDefinition = loaded.restoredAgentDef;
         }
         maybeActivateBrief(options);
-        resumeSucceeded = true;
         await launchRepl(root, {
           getFpsMetrics,
           stats,
@@ -2633,13 +2378,11 @@ async function run(): Promise<CommanderCommand> {
           initialAgentColor: loaded.agentColor
         }, renderAndRun);
       } catch (error) {
-        if (!resumeSucceeded) {
-        }
         logError(error);
         process.exit(1);
       }
-    } else if (options.resume || options.fromPr || teleport || remote !== null) {
-      // Handle resume flow - from file (ant-only), session ID, or interactive selector
+    } else if (options.resume || options.fromPr) {
+      // Handle resume flow - session ID, or interactive selector
 
       // Clear stale caches before resuming to ensure fresh file/skill discovery
       const {
@@ -2683,16 +2426,11 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      if (remote !== null || teleport) {
-        return await exitWithError(root, 'Error: Cloud session teleport/remote is not available in Noa.', () => gracefulShutdown(1));
-      }
-
       // If not loaded as a file, try as session ID
       if (maybeSessionId) {
         // Resume specific session by ID
         const sessionId = maybeSessionId;
         try {
-          const resumeStart = performance.now();
           // Use matchedLog if available (for cross-worktree resume by custom title).
           // For direct UUID resume (no matchedLog), load first then gate on the result.
           if (matchedLog && shouldUseResumeSummaryGate(matchedLog)) {
@@ -2759,20 +2497,7 @@ async function run(): Promise<CommanderCommand> {
         }
       }
 
-      // Await file downloads before rendering REPL (files must be available)
-      if (fileDownloadPromise) {
-        try {
-          const results = await fileDownloadPromise;
-          const failedCount = count(results, r => !r.success);
-          if (failedCount > 0) {
-            process.stderr.write(chalk.yellow(`Warning: ${failedCount}/${results.length} file(s) failed to download.\n`));
-          }
-        } catch (error) {
-          return await exitWithError(root, `Error downloading files: ${errorMessage(error)}`);
-        }
-      }
-
-      // If we have a processed resume or teleport messages, render the REPL
+      // If we have a processed resume, render the REPL
       const resumeData = processedResume ?? (Array.isArray(messages) ? {
         messages,
         fileHistorySnapshots: undefined,
@@ -3078,7 +2803,6 @@ async function run(): Promise<CommanderCommand> {
     } = await import('./cli/handlers/plugins.js');
     await pluginUpdateHandler(plugin, options);
   });
-  // END ANT-ONLY
 
   // Setup token command
   program.command('setup-token').description('Set up a long-lived authentication token (requires Claude subscription)').action(async () => {
@@ -3183,8 +2907,7 @@ async function run(): Promise<CommanderCommand> {
     await rmHandler(id);
   });
   if (feature('AUTO_MODE')) {
-    // Skip when tengu_auto_mode_config.enabled === 'disabled' (circuit breaker).
-    // Reads from disk cache — GrowthBook isn't initialized at registration time.
+    // Skip when auto mode is disabled (circuit breaker).
     if (getAutoModeEnabledStateIfCached() !== 'disabled') {
       const autoModeCmd = program.command('auto-mode').description('Inspect auto mode classifier configuration');
       autoModeCmd.command('defaults').description('Print the default auto mode environment, allow, and deny rules as JSON').action(async () => {
@@ -3263,9 +2986,6 @@ async function run(): Promise<CommanderCommand> {
 
   // claude up — run the project's CLAUDE.md "# claude up" setup instructions.
 
-  // claude rollback (ant-only)
-  // Rolls back to previous releases
-
   // noa install
   program.command('install [target]').description('Show Noa Claude reinstall instructions.').option('--force', 'Force installation even if already installed').action(async (target: string | undefined, options: {
     force?: boolean;
@@ -3276,7 +2996,6 @@ async function run(): Promise<CommanderCommand> {
     await installHandler(target, options);
   });
 
-  // ant-only commands
   profileCheckpoint('run_before_parse');
   await program.parseAsync(process.argv);
   profileCheckpoint('run_after_parse');
@@ -3284,62 +3003,12 @@ async function run(): Promise<CommanderCommand> {
   // Record final checkpoint for total_time calculation
   profileCheckpoint('main_after_run');
 
-  // Log startup perf to Statsig (sampled) and output detailed report if enabled
+  // Output detailed report if enabled
   profileReport();
   return program;
 }
-async function logTenguInit({
-  hasInitialPrompt,
-  hasStdin,
-  verbose,
-  debug,
-  debugToStderr,
-  print,
-  outputFormat,
-  inputFormat,
-  numAllowedTools,
-  numDisallowedTools,
-  mcpClientCount,
-  worktreeEnabled,
-  skipWebFetchPreflight,
-  githubActionInputs,
-  dangerouslySkipPermissionsPassed,
-  permissionMode,
-  modeIsBypass,
-  allowDangerouslySkipPermissionsPassed,
-  systemPromptFlag,
-  appendSystemPromptFlag,
-  thinkingConfig
-}: {
-  hasInitialPrompt: boolean;
-  hasStdin: boolean;
-  verbose: boolean;
-  debug: boolean;
-  debugToStderr: boolean;
-  print: boolean;
-  outputFormat: string;
-  inputFormat: string;
-  numAllowedTools: number;
-  numDisallowedTools: number;
-  mcpClientCount: number;
-  worktreeEnabled: boolean;
-  skipWebFetchPreflight: boolean | undefined;
-  githubActionInputs: string | undefined;
-  dangerouslySkipPermissionsPassed: boolean;
-  permissionMode: string;
-  modeIsBypass: boolean;
-  allowDangerouslySkipPermissionsPassed: boolean;
-  systemPromptFlag: 'file' | 'flag' | undefined;
-  appendSystemPromptFlag: 'file' | 'flag' | undefined;
-  thinkingConfig: ThinkingConfig;
-}): Promise<void> {
-  try {
-  } catch (error) {
-    logError(error);
-  }
-}
 function maybeActivateBrief(options: unknown): void {
-  if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return;
+  if (!(feature('KAIROS_BRIEF'))) return;
   const briefFlag = (options as {
     brief?: boolean;
   }).brief;
@@ -3348,10 +3017,10 @@ function maybeActivateBrief(options: unknown): void {
   // --brief / CLAUDE_CODE_BRIEF are explicit opt-ins: check entitlement,
   // then set userMsgOptIn to activate the tool + prompt section. The env
   // var also grants entitlement (isBriefEntitled() reads it), so setting
-  // CLAUDE_CODE_BRIEF=1 alone force-enables for dev/testing — no GB gate
-  // needed. initialIsBriefOnly reads getUserMsgOptIn() directly.
-  // Conditional require: static import would leak the tool name string
-  // into external builds via BriefTool.ts → prompt.ts.
+  // CLAUDE_CODE_BRIEF=1 alone force-enables for dev/testing. initialIsBriefOnly
+  // reads getUserMsgOptIn() directly. Conditional require: static import would
+  // leak the tool name string into builds without the flag via BriefTool.ts →
+  // prompt.ts.
   /* eslint-disable @typescript-eslint/no-require-imports */
   const {
     isBriefEntitled
@@ -3361,8 +3030,6 @@ function maybeActivateBrief(options: unknown): void {
   if (entitled) {
     setUserMsgOptIn(true);
   }
-  // Fire unconditionally once intent is seen: enabled=false captures the
-  // "user tried but was gated" failure mode in Datadog.
 }
 function resetCursor() {
   const terminal = process.stderr.isTTY ? process.stderr : process.stdout.isTTY ? process.stdout : undefined;

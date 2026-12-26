@@ -89,13 +89,12 @@ export async function refreshActivePlugins(
   // an explicit "disk changed, re-read it" signal — recompute them too.
   clearPluginCacheExclusions()
 
-  // Sequence the full load before cache-only consumers. Before #23693 all
-  // three shared loadAllPlugins()'s memoize promise so Promise.all was a
-  // no-op race. After #23693 getPluginCommands/getAgentDefinitions call
-  // loadAllPluginsCacheOnly (separate memoize) — racing them means they
-  // read installed_plugins.json before loadAllPlugins() has cloned+cached
-  // the plugin, returning plugin-cache-miss. loadAllPlugins warms the
-  // cache-only memoize on completion, so the awaits below are ~free.
+  // Sequence the full load before cache-only consumers.
+  // getPluginCommands/getAgentDefinitions call loadAllPluginsCacheOnly
+  // (separate memoize) — racing them means they read installed_plugins.json
+  // before loadAllPlugins() has cloned+cached the plugin, returning
+  // plugin-cache-miss. loadAllPlugins warms the cache-only memoize on
+  // completion, so the awaits below are ~free.
   const pluginResult = await loadAllPlugins()
   // Commands and skills are separate loaders over the same plugin set; both
   // read the cache-only memoize loadAllPlugins() just warmed, so this is a
@@ -174,8 +173,8 @@ export async function refreshActivePlugins(
   // Re-initialize LSP manager so newly-loaded plugin LSP servers are picked
   // up. No-op if LSP was never initialized (headless subcommand path).
   // Unconditional so removing the last LSP plugin also clears stale config.
-  // Fixes issue #15521: LSP manager previously read a stale memoized
-  // loadAllPlugins() result from before marketplaces were reconciled.
+  // Otherwise the LSP manager keeps a stale memoized loadAllPlugins() result
+  // from before marketplaces were reconciled.
   reinitializeLspServerManager()
 
   // clearAllCaches() prunes removed-plugin hooks; this does the FULL swap

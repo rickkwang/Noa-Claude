@@ -5,9 +5,6 @@ import { PRODUCT_COSTS_URL } from '../constants/links.js';
 import { Box, Link, Text } from '../ink.js';
 import { Select } from './CustomSelect/index.js';
 import { Dialog } from './design-system/Dialog.js';
-type Props = {
-  onDone: () => void;
-};
 export function CostThresholdDialog(t0) {
   const $ = _c(7);
   const {

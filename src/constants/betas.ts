@@ -23,9 +23,6 @@ export const THINKING_DISPLAY_UPDATES_BETA_HEADER =
   'thinking-display-updates-2026-08-18'
 /** Adds `estimated_tokens` to thinking deltas, so long thinking shows progress. */
 export const THINKING_TOKEN_COUNT_BETA_HEADER = 'thinking-token-count-2026-05-13'
-export const SUMMARIZE_CONNECTOR_TEXT_BETA_HEADER = feature('CONNECTOR_TEXT')
-  ? 'summarize-connector-text-2026-03-13'
-  : ''
 export const AFK_MODE_BETA_HEADER = feature('AUTO_MODE')
   ? 'afk-mode-2026-01-31'
   : ''

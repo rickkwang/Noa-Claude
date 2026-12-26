@@ -1,7 +1,7 @@
 // @ts-nocheck
 import type { PermissionMode } from '../permissions/PermissionMode.js'
 
-import { MODEL_ALIASES, type ModelAlias } from './aliases.js'
+import { type ModelAlias } from './aliases.js'
 import {
   applyBedrockRegionPrefix,
   extractModelIdFromArn,
@@ -14,15 +14,6 @@ import {
 } from './model.js'
 import { getDiscoveredBedrockProfiles } from './modelStrings.js'
 import { getAPIProvider } from './providers.js'
-
-export const AGENT_MODEL_OPTIONS = [...MODEL_ALIASES, 'inherit'] as const
-export type AgentModelAlias = (typeof AGENT_MODEL_OPTIONS)[number]
-
-export type AgentModelOption = {
-  value: AgentModelAlias
-  label: string
-  description: string
-}
 
 /**
  * Get the configured default subagent model, otherwise inherit the parent.

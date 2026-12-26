@@ -1,19 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { type PropsWithChildren } from 'react';
-import Box, { type Props as BoxProps } from './Box.js';
-type Props = Omit<BoxProps, 'noSelect'> & {
-  /**
-   * Extend the exclusion zone from column 0 to this box's right edge,
-   * for every row this box occupies. Use for gutters rendered inside a
-   * wider indented container (e.g. a diff inside a tool message row):
-   * without this, a multi-row drag picks up the container's leading
-   * indent on rows below the prefix.
-   *
-   * @default false
-   */
-  fromLeftEdge?: boolean;
-};
+import React from 'react';
+import Box from './Box.js';
 
 /**
  * Marks its contents as non-selectable in fullscreen text selection.

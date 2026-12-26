@@ -24,7 +24,6 @@ import {
 } from '../../utils/permissions/PermissionResult.js'
 import { checkRuleBasedPermissions } from '../../utils/permissions/permissions.js'
 import { formatError } from '../../utils/toolErrors.js'
-import { isMcpTool } from '../mcp/utils.js'
 import { validateHookUpdatedInput } from './hookUpdatedInput.js'
 import type { McpServerType, MessageUpdateLazy } from './toolExecution.js'
 
@@ -45,7 +44,6 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
   mcpServerBaseUrl: string | undefined,
   durationMs?: number,
 ): AsyncGenerator<PostToolUseHooksResult<Output>> {
-  const postToolStartTime = Date.now()
   try {
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
@@ -82,7 +80,7 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
         // For JSON {decision:"block"} hooks, executeHooks yields two results:
         // {blockingError} and {message: hook_blocking_error attachment}. The
         // blockingError path below creates that same attachment, so skip it
-        // here to avoid displaying the block reason twice (#31301). The
+        // here to avoid displaying the block reason twice. The
         // exit-code-2 path only yields {blockingError}, so it's unaffected.
         if (
           result.message &&
@@ -144,7 +142,6 @@ export async function* runPostToolUseHooks<Input extends AnyObject, Output>(
           }
         }
       } catch (error) {
-        const postToolDurationMs = Date.now() - postToolStartTime
         yield {
           message: createAttachmentMessage({
             type: 'hook_error_during_execution',
@@ -176,7 +173,6 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
 ): AsyncGenerator<
   MessageUpdateLazy<AttachmentMessage | ProgressMessage<HookProgress>>
 > {
-  const postToolStartTime = Date.now()
   try {
     const appState = toolUseContext.getAppState()
     const permissionMode = appState.toolPermissionContext.mode
@@ -209,7 +205,7 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
         }
 
         // Skip hook_blocking_error in result.message — blockingError path
-        // below creates the same attachment (see #31301 / PostToolUse above).
+        // below creates the same attachment (see PostToolUse above).
         if (
           result.message &&
           !(
@@ -244,7 +240,6 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
           }
         }
       } catch (hookError) {
-        const postToolDurationMs = Date.now() - postToolStartTime
         yield {
           message: createAttachmentMessage({
             type: 'hook_error_during_execution',
@@ -265,7 +260,7 @@ export async function* runPostToolUseFailureHooks<Input extends AnyObject>(
  * Resolve a PreToolUse hook's permission result into a final PermissionDecision.
  *
  * Encapsulates the invariant that hook 'allow' does NOT bypass settings.json
- * deny/ask rules — checkRuleBasedPermissions still applies (inc-4788 analog).
+ * deny/ask rules — checkRuleBasedPermissions still applies.
  * Also handles the requiresUserInteraction/requireCanUseTool guards and the
  * 'ask' forceDecision passthrough.
  *
@@ -402,7 +397,6 @@ export async function* runPreToolUseHooks(
   // stop execution
   | { type: 'stop' }
 > {
-  const hookStartTime = Date.now()
   try {
     const appState = toolUseContext.getAppState()
 
@@ -571,7 +565,6 @@ export async function* runPreToolUseHooks(
         }
       } catch (error) {
         logError(error)
-        const durationMs = Date.now() - hookStartTime
         yield {
           type: 'message',
           message: {

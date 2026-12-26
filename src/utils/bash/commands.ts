@@ -1214,10 +1214,6 @@ function reconstructCommand(kept: ParseEntry[], originalCmd: string): string {
           ? quote([part])
           : part
 
-      // Check if this string ends with $ and next is (
-      const endsWithDollar = str.endsWith('$')
-      const nextIsParen =
-        next && typeof next === 'object' && 'op' in next && next.op === '('
 
       // Special spacing rules
       const noSpace =
@@ -1230,11 +1226,6 @@ function reconstructCommand(kept: ParseEntry[], originalCmd: string): string {
         result += ' ' + str
       } else {
         result = addToken(result, str, noSpace)
-      }
-
-      // If string ends with $ and next is (, don't add space after
-      if (endsWithDollar && nextIsParen) {
-        // Mark that we should not add space before next (
       }
       continue
     }

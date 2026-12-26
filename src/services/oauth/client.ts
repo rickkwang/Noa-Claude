@@ -159,105 +159,97 @@ export async function refreshOAuthToken(
     ).join(' '),
   }
 
-  try {
-    const response = await axios.post(getOauthConfig().TOKEN_URL, requestBody, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: OAUTH_NETWORK_TIMEOUT_MS,
-    })
+  const response = await axios.post(getOauthConfig().TOKEN_URL, requestBody, {
+    headers: { 'Content-Type': 'application/json' },
+    timeout: OAUTH_NETWORK_TIMEOUT_MS,
+  })
 
-    if (response.status !== 200) {
-      throw new Error(`Token refresh failed: ${response.statusText}`)
+  if (response.status !== 200) {
+    throw new Error(`Token refresh failed: ${response.statusText}`)
+  }
+
+  const data = response.data as OAuthTokenExchangeResponse
+  const {
+    access_token: accessToken,
+    refresh_token: newRefreshToken = refreshToken,
+    expires_in: expiresIn,
+  } = data
+
+  const expiresAt = Date.now() + expiresIn * 1000
+  const scopes = parseScopes(data.scope)
+
+
+  // Skip the extra /api/oauth/profile round-trip when we already have both
+  // the global-config profile fields AND the secure-storage subscription data.
+  // Routine refreshes satisfy both.
+  //
+  // Checking secure storage (not just config) matters for the
+  // CLAUDE_CODE_OAUTH_REFRESH_TOKEN re-login path: installOAuthTokens runs
+  // performLogout() AFTER we return, wiping secure storage. If we returned
+  // null for subscriptionType here, saveOAuthTokensIfNeeded would persist
+  // null ?? (wiped) ?? null = null, and every future refresh would see the
+  // config guard fields satisfied and skip again, permanently losing the
+  // subscription type for paying users. By passing through existing values,
+  // the re-login path writes cached ?? wiped ?? null = cached; and if secure
+  // storage was already empty we fall through to the fetch.
+  const config = getGlobalConfig()
+  const existing = getClaudeAIOAuthTokens()
+  const haveProfileAlready =
+    config.oauthAccount?.billingType !== undefined &&
+    config.oauthAccount?.accountCreatedAt !== undefined &&
+    config.oauthAccount?.subscriptionCreatedAt !== undefined &&
+    existing?.subscriptionType != null &&
+    existing?.rateLimitTier != null
+
+  const profileInfo = haveProfileAlready
+    ? null
+    : await fetchProfileInfo(accessToken)
+
+  // Update the stored properties if they have changed
+  if (profileInfo && config.oauthAccount) {
+    const updates: Partial<AccountInfo> = {}
+    if (profileInfo.displayName !== undefined) {
+      updates.displayName = profileInfo.displayName
     }
-
-    const data = response.data as OAuthTokenExchangeResponse
-    const {
-      access_token: accessToken,
-      refresh_token: newRefreshToken = refreshToken,
-      expires_in: expiresIn,
-    } = data
-
-    const expiresAt = Date.now() + expiresIn * 1000
-    const scopes = parseScopes(data.scope)
-
-
-    // Skip the extra /api/oauth/profile round-trip when we already have both
-    // the global-config profile fields AND the secure-storage subscription data.
-    // Routine refreshes satisfy both, so we cut ~7M req/day fleet-wide.
-    //
-    // Checking secure storage (not just config) matters for the
-    // CLAUDE_CODE_OAUTH_REFRESH_TOKEN re-login path: installOAuthTokens runs
-    // performLogout() AFTER we return, wiping secure storage. If we returned
-    // null for subscriptionType here, saveOAuthTokensIfNeeded would persist
-    // null ?? (wiped) ?? null = null, and every future refresh would see the
-    // config guard fields satisfied and skip again, permanently losing the
-    // subscription type for paying users. By passing through existing values,
-    // the re-login path writes cached ?? wiped ?? null = cached; and if secure
-    // storage was already empty we fall through to the fetch.
-    const config = getGlobalConfig()
-    const existing = getClaudeAIOAuthTokens()
-    const haveProfileAlready =
-      config.oauthAccount?.billingType !== undefined &&
-      config.oauthAccount?.accountCreatedAt !== undefined &&
-      config.oauthAccount?.subscriptionCreatedAt !== undefined &&
-      existing?.subscriptionType != null &&
-      existing?.rateLimitTier != null
-
-    const profileInfo = haveProfileAlready
-      ? null
-      : await fetchProfileInfo(accessToken)
-
-    // Update the stored properties if they have changed
-    if (profileInfo && config.oauthAccount) {
-      const updates: Partial<AccountInfo> = {}
-      if (profileInfo.displayName !== undefined) {
-        updates.displayName = profileInfo.displayName
-      }
-      if (typeof profileInfo.hasExtraUsageEnabled === 'boolean') {
-        updates.hasExtraUsageEnabled = profileInfo.hasExtraUsageEnabled
-      }
-      if (profileInfo.billingType !== null) {
-        updates.billingType = profileInfo.billingType
-      }
-      if (profileInfo.accountCreatedAt !== undefined) {
-        updates.accountCreatedAt = profileInfo.accountCreatedAt
-      }
-      if (profileInfo.subscriptionCreatedAt !== undefined) {
-        updates.subscriptionCreatedAt = profileInfo.subscriptionCreatedAt
-      }
-      if (Object.keys(updates).length > 0) {
-        saveGlobalConfig(current => ({
-          ...current,
-          oauthAccount: current.oauthAccount
-            ? { ...current.oauthAccount, ...updates }
-            : current.oauthAccount,
-        }))
-      }
+    if (typeof profileInfo.hasExtraUsageEnabled === 'boolean') {
+      updates.hasExtraUsageEnabled = profileInfo.hasExtraUsageEnabled
     }
-
-    return {
-      accessToken,
-      refreshToken: newRefreshToken,
-      expiresAt,
-      scopes,
-      subscriptionType:
-        profileInfo?.subscriptionType ?? existing?.subscriptionType ?? null,
-      rateLimitTier:
-        profileInfo?.rateLimitTier ?? existing?.rateLimitTier ?? null,
-      profile: profileInfo?.rawProfile,
-      tokenAccount: data.account
-        ? {
-            uuid: data.account.uuid,
-            emailAddress: data.account.email_address,
-            organizationUuid: data.organization?.uuid,
-          }
-        : undefined,
+    if (profileInfo.billingType !== null) {
+      updates.billingType = profileInfo.billingType
     }
-  } catch (error) {
-    const responseBody =
-      axios.isAxiosError(error) && error.response?.data
-        ? JSON.stringify(error.response.data)
-        : undefined
-    throw error
+    if (profileInfo.accountCreatedAt !== undefined) {
+      updates.accountCreatedAt = profileInfo.accountCreatedAt
+    }
+    if (profileInfo.subscriptionCreatedAt !== undefined) {
+      updates.subscriptionCreatedAt = profileInfo.subscriptionCreatedAt
+    }
+    if (Object.keys(updates).length > 0) {
+      saveGlobalConfig(current => ({
+        ...current,
+        oauthAccount: current.oauthAccount
+          ? { ...current.oauthAccount, ...updates }
+          : current.oauthAccount,
+      }))
+    }
+  }
+
+  return {
+    accessToken,
+    refreshToken: newRefreshToken,
+    expiresAt,
+    scopes,
+    subscriptionType:
+      profileInfo?.subscriptionType ?? existing?.subscriptionType ?? null,
+    rateLimitTier:
+      profileInfo?.rateLimitTier ?? existing?.rateLimitTier ?? null,
+    profile: profileInfo?.rawProfile,
+    tokenAccount: data.account
+      ? {
+          uuid: data.account.uuid,
+          emailAddress: data.account.email_address,
+          organizationUuid: data.organization?.uuid,
+        }
+      : undefined,
   }
 }
 
@@ -295,20 +287,16 @@ export async function fetchAndStoreUserRoles(
 export async function createAndStoreApiKey(
   accessToken: string,
 ): Promise<string | null> {
-  try {
-    const response = await axios.post(getOauthConfig().API_KEY_URL, null, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    })
+  const response = await axios.post(getOauthConfig().API_KEY_URL, null, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
 
-    const apiKey = response.data?.raw_key
-    if (apiKey) {
-      await saveApiKey(apiKey)
-      return apiKey
-    }
-    return null
-  } catch (error) {
-    throw error
+  const apiKey = response.data?.raw_key
+  if (apiKey) {
+    await saveApiKey(apiKey)
+    return apiKey
   }
+  return null
 }
 
 export function isOAuthTokenExpired(expiresAt: number | null): boolean {

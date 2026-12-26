@@ -1,6 +1,5 @@
 // @ts-nocheck
 import type { AppState } from '../../state/AppStateStore.js'
-import { getIsRemoteMode } from '../../bootstrap/state.js'
 import type { Tools, ToolUseContext } from '../../Tool.js'
 import type { AgentDefinitionsResult } from '../../tools/AgentTool/loadAgentsDir.js'
 import type { Message } from '../../types/message.js'
@@ -90,9 +89,7 @@ export async function call(
   contextUsage: ReturnType<typeof buildContextUsage>
 }> {
   const data = await collectContextData(context)
-  const outputData = getIsRemoteMode()
-    ? { ...data, memoryFiles: [] }
-    : data
+  const outputData = data
   return {
     type: 'text' as const,
     value: formatContextAsMarkdownTable(outputData),

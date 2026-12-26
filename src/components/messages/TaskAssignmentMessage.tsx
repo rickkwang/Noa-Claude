@@ -2,10 +2,7 @@
 import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { Box, Text } from '../../ink.js';
-import { isTaskAssignment, type TaskAssignmentMessage } from '../../utils/teammateMailbox.js';
-type Props = {
-  assignment: TaskAssignmentMessage;
-};
+import { isTaskAssignment } from '../../utils/teammateMailbox.js';
 
 /**
  * Renders a task assignment with a cyan border (team-related color).

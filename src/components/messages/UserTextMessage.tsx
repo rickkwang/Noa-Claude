@@ -1,7 +1,5 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { feature } from 'bun:bundle';
-import type { TextBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
 import * as React from 'react';
 import { NO_CONTENT_MESSAGE } from '../../constants/messages.js';
 import { COMMAND_MESSAGE_TAG, FORK_BOILERPLATE_TAG, LOCAL_COMMAND_CAVEAT_TAG, TASK_NOTIFICATION_TAG, TEAMMATE_MESSAGE_TAG, TICK_TAG } from '../../constants/xml.js';
@@ -21,16 +19,6 @@ import { UserPromptMessage } from './UserPromptMessage.js';
 import { UserResourceUpdateMessage } from './UserResourceUpdateMessage.js';
 import { UserTeammateMessage } from './UserTeammateMessage.js';
 import { parseForkDirective, UserForkBoilerplateMessage } from './UserForkBoilerplateMessage.js';
-type Props = {
-  addMargin: boolean;
-  param: TextBlockParam;
-  verbose: boolean;
-  planContent?: string;
-  isTranscriptMode?: boolean;
-  timestamp?: string;
-  // The session a cross-session notice is about, from the message's origin.
-  peerName?: string;
-};
 export function UserTextMessage(t0) {
   const $ = _c(50);
   const {
@@ -175,30 +163,6 @@ export function UserTextMessage(t0) {
   }
   if (param.text.includes("<cross-session-message from=\"") || param.text.startsWith("[Cross-session ")) {
     return <UserPeerMessage addMargin={addMargin} param={param} expanded={Boolean(verbose || isTranscriptMode)} peerName={peerName} />;
-  }
-  if (feature("KAIROS") || feature("KAIROS_CHANNELS")) {
-    if (param.text.includes("<channel source=\"")) {
-      let t1;
-      if ($[40] === Symbol.for("react.memo_cache_sentinel")) {
-        t1 = require("./UserChannelMessage.js");
-        $[40] = t1;
-      } else {
-        t1 = $[40];
-      }
-      const {
-        UserChannelMessage
-      } = t1 as typeof import('./UserChannelMessage.js');
-      let t2;
-      if ($[41] !== addMargin || $[42] !== param) {
-        t2 = <UserChannelMessage addMargin={addMargin} param={param} />;
-        $[41] = addMargin;
-        $[42] = param;
-        $[43] = t2;
-      } else {
-        t2 = $[43];
-      }
-      return t2;
-    }
   }
   let t1;
   if ($[44] !== addMargin || $[45] !== isTranscriptMode || $[46] !== param || $[47] !== timestamp) {

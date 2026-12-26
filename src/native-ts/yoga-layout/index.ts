@@ -2593,8 +2593,4 @@ const YOGA_INSTANCE: Yoga = {
   },
 }
 
-export function loadYoga(): Promise<Yoga> {
-  return Promise.resolve(YOGA_INSTANCE)
-}
-
 export default YOGA_INSTANCE

@@ -19,7 +19,7 @@ function isTurnStart(m: Row): boolean {
   if (a.type !== 'queued_command' || a.commandMode !== 'prompt') return false
   const origin = a.origin
   if (!a.isMeta && (origin === undefined || origin.kind === 'human' || origin.kind === 'auto-continuation')) return true
-  return origin?.kind === 'channel' || origin?.kind === 'peer'
+  return origin?.kind === 'peer'
 }
 
 function isNoResponseText(text: string): boolean {
@@ -60,7 +60,6 @@ function emptySummary(m: Row): Row {
     searchCount: 0,
     readCount: 0,
     listCount: 0,
-    replCount: 0,
     memorySearchCount: 0,
     memoryReadCount: 0,
     memoryWriteCount: 0,
@@ -152,9 +151,6 @@ function mergeSummary(into: Row, from: Row): void {
   into.memoryReadCount += from.memoryReadCount
   into.memoryWriteCount += from.memoryWriteCount
   for (const key of [
-    'teamMemorySearchCount',
-    'teamMemoryReadCount',
-    'teamMemoryWriteCount',
     'mcpCallCount',
     'bashCount',
     'gitOpBashCount',

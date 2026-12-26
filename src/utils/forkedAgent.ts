@@ -5,8 +5,7 @@
  * This utility ensures forked agents:
  * 1. Share identical cache-critical params with the parent to guarantee prompt cache hits
  * 2. Track full usage metrics across the entire query loop
- * 3. Log metrics via the tengu_fork_agent_query event when complete
- * 4. Isolate mutable state to prevent interference with the main agent loop
+ * 3. Isolate mutable state to prevent interference with the main agent loop
  */
 
 import { randomUUID } from 'crypto'
@@ -103,7 +102,7 @@ export type ForkedAgentParams = {
   maxTurns?: number
   /** Optional callback invoked for each message as it arrives (for streaming UI) */
   onMessage?: (message: Message) => void
-  /** Skip sidechain transcript recording (e.g., for ephemeral work like speculation) */
+  /** Skip sidechain transcript recording (e.g., for ephemeral work) */
   skipTranscript?: boolean
   /** Skip writing new prompt cache entries on the last message. For
    *  fire-and-forget forks where no future request will read from this prefix. */
@@ -327,8 +326,7 @@ export type SubagentContextOverrides = {
   shareAbortController?: boolean
   /** Critical system reminder to re-inject at every user turn */
   criticalSystemReminder_EXPERIMENTAL?: string
-  /** When true, canUseTool must always be called even when hooks auto-approve.
-   *  Used by speculation for overlay file path rewriting. */
+  /** When true, canUseTool must always be called even when hooks auto-approve. */
   requireCanUseTool?: boolean
   /** Override replacement state — used by resumeAgentBackground to thread
    * state reconstructed from the resumed sidechain so the same results
@@ -465,7 +463,6 @@ export function createSubagentContext(
     updateFileHistoryState: () => {},
     // Attribution is scoped and functional (prev => next) — safe to share even
     // when setAppState is stubbed. Concurrent calls compose via React's state queue.
-    updateAttributionState: parentContext.updateAttributionState,
 
     // UI callbacks - undefined for subagents (can't control parent UI)
     addNotification: undefined,
@@ -502,7 +499,6 @@ export function createSubagentContext(
  * This function:
  * 1. Uses identical cache-safe params from parent to enable prompt caching
  * 2. Accumulates usage across all query iterations
- * 3. Logs tengu_fork_agent_query with full usage when complete
  *
  * @example
  * ```typescript
@@ -536,7 +532,6 @@ export async function runForkedAgent({
   modelOverride,
   fallbackModel,
 }: ForkedAgentParams): Promise<ForkedAgentResult> {
-  const startTime = Date.now()
   const outputMessages: Message[] = []
   let totalUsage: NonNullableUsage = { ...EMPTY_USAGE }
 
@@ -671,50 +666,9 @@ export async function runForkedAgent({
     `Forked agent [${forkLabel}] finished: ${outputMessages.length} messages, types=[${outputMessages.map(m => m.type).join(', ')}], totalUsage: input=${totalUsage.input_tokens} output=${totalUsage.output_tokens} cacheRead=${totalUsage.cache_read_input_tokens} cacheCreate=${totalUsage.cache_creation_input_tokens}`,
   )
 
-  const durationMs = Date.now() - startTime
-
-  // Log the fork query metrics with full NonNullableUsage
-  logForkAgentQueryEvent({
-    forkLabel,
-    querySource,
-    durationMs,
-    messageCount: outputMessages.length,
-    totalUsage,
-    queryTracking: toolUseContext.queryTracking,
-  })
 
   return {
     messages: outputMessages,
     totalUsage,
   }
-}
-
-/**
- * Logs the tengu_fork_agent_query event with full NonNullableUsage fields.
- */
-function logForkAgentQueryEvent({
-  forkLabel,
-  querySource,
-  durationMs,
-  messageCount,
-  totalUsage,
-  queryTracking,
-}: {
-  forkLabel: string
-  querySource: QuerySource
-  durationMs: number
-  messageCount: number
-  totalUsage: NonNullableUsage
-  queryTracking?: { chainId: string; depth: number }
-}): void {
-  // Calculate cache hit rate
-  const totalInputTokens =
-    totalUsage.input_tokens +
-    totalUsage.cache_creation_input_tokens +
-    totalUsage.cache_read_input_tokens
-  const cacheHitRate =
-    totalInputTokens > 0
-      ? totalUsage.cache_read_input_tokens / totalInputTokens
-      : 0
-
 }

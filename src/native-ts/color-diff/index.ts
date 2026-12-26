@@ -183,12 +183,6 @@ export type SyntaxTheme = {
   source: string | null
 }
 
-export type NativeModule = {
-  ColorDiff: typeof ColorDiff
-  ColorFile: typeof ColorFile
-  getSyntaxTheme: (themeName: string) => SyntaxTheme
-}
-
 // ---------------------------------------------------------------------------
 // Color / ANSI escape helpers
 // ---------------------------------------------------------------------------
@@ -1100,6 +1094,3 @@ export function getSyntaxTheme(themeName: string): SyntaxTheme {
   void envTheme
   return { theme: defaultSyntaxThemeName(themeName), source: null }
 }
-
-// Lazy loader to match the upstream color-diff API
-let cachedModule: NativeModule | null = null

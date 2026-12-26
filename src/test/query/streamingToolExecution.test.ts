@@ -54,7 +54,6 @@ function createContext(tools: ToolUseContext['options']['tools']) {
     setInProgressToolUseIDs: () => {},
     setResponseLength: () => {},
     updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
     messages: [],
   } as ToolUseContext
 }
@@ -173,5 +172,74 @@ describe('query streaming tool execution', () => {
       'model-before-tool-context',
       'model-after-tool-context',
     ])
+  }, 5000)
+
+  // Closing the generator early must stop tools that are still running, on both
+  // execution paths; otherwise a command keeps writing after the turn is over.
+  test.each(['1', '0'])('closing the turn aborts a running tool (streaming=%s)', async streaming => {
+    process.env[STREAMING_ENV] = streaming
+    let toolSignal: AbortSignal | undefined
+    let markStarted: () => void
+    const started = new Promise<void>(resolve => {
+      markStarted = resolve
+    })
+    const tool = {
+      name: 'HangingTool',
+      inputSchema,
+      async call(
+        _input: unknown,
+        context: ToolUseContext,
+        _canUseTool: unknown,
+        _parent: unknown,
+        onProgress?: (progress: unknown) => void,
+      ) {
+        const signal = context.abortController.signal
+        toolSignal = signal
+        markStarted()
+        onProgress?.({ toolUseID: 'progress', data: { type: 'fixture' } })
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+        return { data: { output: 'stopped' } }
+      },
+      description: async () => 'hanging tool',
+      isConcurrencySafe: () => true,
+      isReadOnly: () => true,
+      isEnabled: () => true,
+      checkPermissions: async () => ({ behavior: 'allow' }),
+      prompt: async () => '',
+      userFacingName: () => 'HangingTool',
+      toAutoClassifierInput: () => '',
+      mapToolResultToToolResultBlockParam: (content: { output: string }, id: string) => ({
+        type: 'tool_result', tool_use_id: id, content: content.output,
+      }),
+      renderToolUseMessage: () => null,
+      maxResultSizeChars: 1000,
+    } as never
+    const toolUse = { type: 'tool_use', id: 'toolu_hanging', name: 'HangingTool', input: {} } as ToolUseBlock
+    let uuidCounter = 0
+    const context = createContext([tool])
+    const turn = query({
+      messages: [createUserMessage({ content: 'start' })],
+      systemPrompt: asSystemPrompt([]),
+      userContext: {},
+      systemContext: {},
+      canUseTool: async (_tool, input) => ({ behavior: 'allow', updatedInput: input }),
+      toolUseContext: context,
+      querySource: 'repl_main_thread',
+      deps: {
+        uuid: () => `00000000-0000-4000-8000-${String(++uuidCounter).padStart(12, '0')}`,
+        microcompact: async messages => ({ messages }),
+        autocompact: async () => ({ wasCompacted: false }),
+        callModel: async function* () {
+          yield createAssistantMessage({ content: [toolUse] })
+          if (streaming === '1') await started
+          yield createAssistantMessage({ content: 'stream tail' })
+        },
+      } as Partial<QueryDeps>,
+    })
+    for await (const _ of turn) {
+      if (toolSignal) break
+    }
+    expect(toolSignal?.aborted).toBe(true)
+    expect(context.abortController.signal.aborted).toBe(false)
   }, 5000)
 })

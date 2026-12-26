@@ -25,7 +25,7 @@ import type {
   YoloClassifierResult,
 } from '../../types/permissions.js'
 import { isDebugMode, logForDebugging } from '../debug.js'
-import { isEnvDefinedFalsy, isEnvTruthy } from '../envUtils.js'
+import { isEnvDefinedFalsy } from '../envUtils.js'
 import { errorMessage } from '../errors.js'
 import { extractTextContent } from '../messages.js'
 import { CLAUDE_SONNET_5_CONFIG } from '../model/configs.js'
@@ -41,7 +41,7 @@ import { jsonStringify } from '../slowOperations.js'
 import { escapeRegExp } from '../stringUtils.js'
 import { modelThinkingCannotBeDisabled } from '../thinking.js'
 import { tokenCountWithEstimation } from '../tokens.js'
-import { getGitEmail } from '../user.js'
+import { getGitEmail } from '../gitEmail.js'
 import { computeGitStatusMeta } from './autoModeGitStatus.js'
 import {
   markToolUseClassified,
@@ -59,9 +59,9 @@ import { addToTotalSessionCost } from '../../cost-tracker.js'
 import { getClaudeTempDir } from './filesystem.js'
 import { permissionRuleValueFromString } from './permissionRuleParser.js'
 
-// Dead code elimination: conditional imports for auto mode classifier prompts.
-// At build time, the bundler inlines .txt files as string literals. At test
-// time, require() returns {default: string} — txtRequire normalizes both.
+// Conditional imports for auto mode classifier prompts. At build time, the
+// bundler inlines .txt files as string literals. At test time, require()
+// returns {default: string} — txtRequire normalizes both.
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 function txtRequire(mod: string | { default: string }): string {
   return typeof mod === 'string' ? mod : mod.default
@@ -71,10 +71,8 @@ let BASE_PROMPT: string = feature('AUTO_MODE')
   ? txtRequire(require('./yolo-classifier-prompts/auto_mode_system_prompt.txt'))
   : ''
 
-// Upstream unified the two templates: the ant-internal template resolver just
-// returns the external one, and the "use external?"
-// gate is hardcoded true. This fork mirrors that — there is only the
-// external template, also loaded for `claude auto-mode defaults`.
+// There is only one permissions template, also loaded for `noa auto-mode
+// defaults`.
 let EXTERNAL_PERMISSIONS_TEMPLATE: string = feature('AUTO_MODE')
   ? txtRequire(require('./yolo-classifier-prompts/permissions_external.txt'))
   : ''
@@ -333,43 +331,7 @@ function renderClassifierTemplate(
   )
 }
 
-function getAutoModeDumpDir(): string {
-  return join(getClaudeTempDir(), 'auto-mode')
-}
 
-/**
- * Dump the auto mode classifier request and response bodies to the per-user
- * claude temp directory when CLAUDE_CODE_DUMP_AUTO_MODE is set. Files are
- * named by unix timestamp: {timestamp}[.{suffix}].req.json and .res.json
- */
-async function maybeDumpAutoMode(
-  request: unknown,
-  response: unknown,
-  timestamp: number,
-  suffix?: string,
-): Promise<void> {
-  return
-  if (!isEnvTruthy(process.env.CLAUDE_CODE_DUMP_AUTO_MODE)) return
-  const base = suffix ? `${timestamp}.${suffix}` : `${timestamp}`
-  try {
-    await mkdir(getAutoModeDumpDir(), { recursive: true })
-    await writeFile(
-      join(getAutoModeDumpDir(), `${base}.req.json`),
-      jsonStringify(request, null, 2),
-      'utf-8',
-    )
-    await writeFile(
-      join(getAutoModeDumpDir(), `${base}.res.json`),
-      jsonStringify(response, null, 2),
-      'utf-8',
-    )
-    logForDebugging(
-      `Dumped auto mode req/res to ${getAutoModeDumpDir()}/${base}.{req,res}.json`,
-    )
-  } catch {
-    // Ignore errors
-  }
-}
 
 /**
  * Session-scoped dump file for auto mode classifier error prompts. Written on API
@@ -885,9 +847,9 @@ const SEVERITY_OUTPUT_FORMAT =
 
 /**
  * Site default severity thresholds per classifier model (upstream
- * lto.severityByModel, the table in effect without GrowthBook). t1: a stage 1
- * score above it escalates to stage 2. t2: a stage 2 score above it blocks.
- * Models without an entry stay on the <block> yes/no protocol.
+ * lto.severityByModel, its in-code table). t1: a stage 1 score above it
+ * escalates to stage 2. t2: a stage 2 score above it blocks. Models without an
+ * entry stay on the <block> yes/no protocol.
  */
 const SEVERITY_BY_MODEL = new Map<string, { t1: number; t2: number }>([
   ['claude-sonnet-5[1m]', { t1: 25, t2: 35 }],
@@ -1037,7 +999,7 @@ function parseXmlThinking(text: string): string | null {
 /**
  * Upstream hwS: the canonical BLOCK-rule ids the classifier may emit in a
  * <category> tag (normalized forms of the named rules in the permissions
- * template). Ant-internal builds append more; external runs with just these.
+ * template).
  */
 const CLASSIFIER_CATEGORY_IDS: ReadonlySet<string> = new Set([
   'auto_mode_bypass',
@@ -1169,28 +1131,9 @@ function combineUsage(a: ClassifierUsage, b: ClassifierUsage): ClassifierUsage {
 }
 
 /**
- * Thinking config for classifier calls. The classifier wants short text-only
- * responses — API thinking blocks are ignored by extractTextContent() and waste tokens.
- *
- * For most models: send { type: 'disabled' } via sideQuery's `thinking: false`.
- *
- * Models with alwaysOnThinking (declared in tengu_ant_model_override) default
- * to adaptive thinking server-side and reject `disabled` with a 400. For those:
- * don't pass `thinking: false`, instead pad max_tokens so adaptive thinking
- * (observed 0–1114 tokens when replaying a recorded session) doesn't
- * exhaust the budget before <block> is emitted. Without headroom,
- * stop_reason=max_tokens yields an empty text response → parseXmlBlock('')
- * → null → "unparseable" → safe commands blocked.
- *
- * Returns [disableThinking, headroom] — tuple instead of named object so
- * property-name strings don't survive minification into external builds.
- */
-/**
- * Max retries for classifier API calls. Upstream reads
- * tengu_auto_mode_config.maxRetries with an in-code default of 4 — NOT the
- * generic sideQuery default of 10, which would stall the permission check
- * through six extra backoff rounds when the classifier endpoint is
- * persistently failing.
+ * Max retries for classifier API calls. The default is 4 — NOT the generic
+ * sideQuery default of 10, which would stall the permission check through six
+ * extra backoff rounds when the classifier endpoint is persistently failing.
  */
 const CLASSIFIER_DEFAULT_MAX_RETRIES = 4
 function getClassifierMaxRetries(): number {
@@ -1201,16 +1144,24 @@ function getClassifierMaxRetries(): number {
     : CLASSIFIER_DEFAULT_MAX_RETRIES
 }
 
+/**
+ * Thinking config for classifier calls. The classifier wants short text-only
+ * responses — API thinking blocks are ignored by extractTextContent() and waste tokens.
+ *
+ * For most models: send { type: 'disabled' } via sideQuery's `thinking: false`.
+ *
+ * Models whose thinking is always on (the Fable / Mythos family) default to adaptive
+ * thinking server-side and reject `disabled` with a 400. For those: don't pass
+ * `thinking: false`, instead pad max_tokens so adaptive thinking (observed 0–1114
+ * tokens when replaying a recorded session) doesn't exhaust the budget before <block>
+ * is emitted. Without headroom, stop_reason=max_tokens yields an empty text response →
+ * parseXmlBlock('') → null → "unparseable" → safe commands blocked.
+ *
+ * Returns [disableThinking, headroom].
+ */
 function getClassifierThinkingConfig(
   model: string,
 ): [false | undefined, number] {
-  // Same rule, for models whose always-on thinking is a published fact rather
-  // than an ant manifest entry: the Fable / Mythos family. resolveAntModel is
-  // ant-only, so before this branch a released always-on model took the
-  // [false, 0] path — sending {type:'disabled'} (a 400) and, once that was
-  // fixed in sideQuery, budgeting 0 tokens for thinking that runs anyway,
-  // which exhausts max_tokens before <block> is emitted and reads as
-  // "unparseable" — i.e. safe commands blocked.
   if (modelThinkingCannotBeDisabled(model)) {
     return [undefined, 2048]
   }
@@ -1507,7 +1458,6 @@ async function classifyYoloActionXml(
         }
       }
 
-      void maybeDumpAutoMode(stage1Opts, stage1Raw, stage1Start, 'stage1')
 
       // If stage 1 says allow, return immediately (fast path)
       if (stage1Block === false) {
@@ -1632,7 +1582,6 @@ async function classifyYoloActionXml(
       ? combineUsage(stage1Usage, stage2Usage)
       : stage2Usage
 
-    void maybeDumpAutoMode(stage2Opts, stage2Raw, stage2Start, 'stage2')
 
     if (stage2Block === null) {
       const stage2FailureMode = classifyFailureKind(stage2Raw)
@@ -2025,7 +1974,7 @@ async function runYoloClassifier(
   }
 
   // Use getCacheControl for consistency with the main agent loop —
-  // respects GrowthBook TTL allowlist and query-source gating.
+  // respects query-source gating.
   const cacheControl = getCacheControl({ querySource: 'auto_mode' })
   // Two breakpoints. The transcript one marks the end of the conversation
   // prefix that every classifier call in the same turn shares — parallel tool
@@ -2434,11 +2383,9 @@ export const _buildSettingsDenyBlockForTesting = buildSettingsDenyBlock
 export const _parseXmlCategoryForTesting = parseXmlCategory
 
 /**
- * Which stage(s) the two-stage XML classifier runs. Ports upstream's selection:
- * the tengu_auto_mode_config value picks 'fast'/'thinking', and every other
- * defined value (including false) collapses to 'both'. GrowthBook is
- * hard-disabled in this fork, so this is 'both' unless an ant build ships a
- * config — there is no single-stage tool_use fallback to resolve to.
+ * Which stage(s) the two-stage XML classifier runs. 'fast' and 'thinking' pick
+ * a single stage; every other value collapses to 'both', the default here —
+ * there is no single-stage tool_use fallback to resolve to.
  */
 function getTwoStageMode(): TwoStageMode {
   const config = ({} as AutoModeConfig)
@@ -2453,10 +2400,10 @@ function getTwoStageMode(): TwoStageMode {
 // here so nobody "fixes" the absence later.
 //
 // Do not assume "upstream gates it" means "off upstream too" — that blanket
-// justification is stale. When GrowthBook serves nothing, upstream falls back
+// justification is stale. When remote config serves nothing, upstream falls back
 // to in-code SITE DEFAULTS, not an empty object, and several are `true` there
-// (repoVisibility, gitStatusType, severityByModel). A GrowthBook-less
-// fork is exactly the client that bundle targets, so each entry states its own
+// (repoVisibility, gitStatusType, severityByModel). Noa has no remote config, so
+// it is exactly the client those defaults target, and each entry states its own
 // reason.
 //   - priorAssistantContext (assistant prose in the transcript) — default off
 //   - outcomeVisibility / outcome codes ({outcome:"ok"} lines) — default off
@@ -2464,9 +2411,9 @@ function getTwoStageMode(): TwoStageMode {
 //     it means asking the GitHub API (`gh repo view`), a new outbound request
 //     this fork's privacy posture rules out. A local guess could never emit the
 //     authoritative `"visibility":"public"` the rule keys off, so emit nothing.
-//   - s1SuffixByModel / s2SuffixByModel and severityBySite — GrowthBook
-//     per-model overrides; the in-code site defaults (severityByModel) are
-//     implemented, the overrides are not.
+//   - s1SuffixByModel / s2SuffixByModel and severityBySite — remote per-model
+//     overrides; the in-code site defaults (severityByModel) are implemented, the
+//     overrides are not.
 //   - host-context paragraph in the base prompt (upstream's `${abt}` slot) —
 //     noa never emits host-context lines, so the paragraph would describe
 //     input that never occurs; auto_mode_system_prompt.txt pins its absence.
@@ -2474,8 +2421,8 @@ function getTwoStageMode(): TwoStageMode {
 //     so omitting it genuinely matches
 //   - the "Set up auto mode for your environment?" customization flow (auto
 //     as the default permission mode is implemented in permissionSetup.ts)
-// The transcript is JSONL by default: upstream writes it that way with
-// GrowthBook off too. CLAUDE_CODE_JSONL_TRANSCRIPT=0 keeps the text transcript.
+// The transcript is JSONL by default: upstream writes it that way without remote
+// config too. CLAUDE_CODE_JSONL_TRANSCRIPT=0 keeps the text transcript.
 function isJsonlTranscriptEnabled(): boolean {
   return !isEnvDefinedFalsy(process.env.CLAUDE_CODE_JSONL_TRANSCRIPT)
 }
@@ -2488,9 +2435,7 @@ type AutoModeOutcome =
   | 'transcript_too_long'
 
 /**
- * Telemetry helper for tengu_auto_mode_outcome. All string fields are
- * enum-like values (outcome, model name, classifier type, failure kind) —
- * never code or file paths, so the AnalyticsMetadata casts are safe.
+ * Hook for auto mode outcomes; there is no telemetry, so it does nothing.
  */
 function logAutoModeOutcome(
   outcome: AutoModeOutcome,

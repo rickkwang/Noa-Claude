@@ -11,10 +11,8 @@
  *   - MCP ext-auth (SEP-990): https://github.com/modelcontextprotocol/ext-auth
  *   - RFC 8693 (Token Exchange), RFC 7523 (JWT Bearer), RFC 9728 (PRM)
  *
- * Reference impl: ~/code/mcp/conformance/examples/clients/typescript/everything-client.ts:375-522
- *
- * Structure: four Layer-2 ops (aligned with TS SDK PR #1593's Layer-2 shapes so
- * a future SDK swap is mechanical) + one Layer-3 orchestrator that composes them.
+ * Structure: four Layer-2 ops (aligned with the MCP TypeScript SDK's PR 1593 so a future SDK swap
+ * is mechanical) + one Layer-3 orchestrator that composes them.
  */
 
 import {

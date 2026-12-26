@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New: keyboard shortcuts can be customized in `keybindings.json` in the Noa config directory. The file was read by nothing before; changes now apply on save.
+- Fixed `h` and `H` in the Teams panel doing nothing under tmux; they now hide and show teammate panes. A window's last pane stays visible.
+- Connections that drop while idle no longer fail again on the retry: keep-alive is turned off after a connection reset.
+- Removed `--file`, `--teleport` and `--remote`, which needed a hosted service this build does not have. With `--print`, `--resume` takes a session ID or a `.jsonl` path; a URL is now an error instead of an empty session.
 - Personal: everyday work no longer stops for approval. With web pages set to Always allow, public pages, search results and plain links on large public sites open without a card. An address the agent wrote itself that could carry your private information is refused, and the agent searches for the page instead.
 - Personal: commands set to Always allow also run without a card in scheduled tasks. On macOS they can change files only in the Personal folder there. A run started by new mail and the automatic check-in still ask before commands other than read-only ones, and every scheduled run asks before changing the agent's own `SOUL.md`, `IDENTITY.md` or `USER.md`.
 - Personal: commands and file tools can no longer read SSH keys, cloud, package manager and browser credentials, or Noa's own sign-ins, or change startup items, Git configuration and the instructions of coding agents. Shell profiles, which often hold API keys, are off limits too, and sandbox exceptions made for Coding do not apply. API keys and tokens are removed from the environment of commands. Work that needs an SSH key, such as `git push` over SSH, belongs in Coding.

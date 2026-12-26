@@ -85,8 +85,8 @@ export function headlessProfilerCheckpoint(name: string): void {
 }
 
 /**
- * Log headless latency metrics for the current turn to Statsig.
- * Call this at the end of each turn (before processing next user message).
+ * Log headless latency metrics for the current turn. Call this at the end of
+ * each turn (before processing next user message).
  */
 export function logHeadlessProfilerTurn(): void {
   // Only log in headless mode

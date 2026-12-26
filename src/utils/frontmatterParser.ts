@@ -38,7 +38,7 @@ export type FrontmatterData = {
   // Values are arrays of matcher configurations with hooks
   // Validated by HooksSchema in loadSkillsDir.ts
   hooks?: HooksSettings | null
-  // Effort level for agents (e.g., 'low', 'medium', 'high', 'xhigh', 'max', or an ant-only integer)
+  // Effort level for agents (e.g., 'low', 'medium', 'high', 'xhigh', 'max')
   // Controls the thinking effort used by the agent's model
   effort?: string | null
   // Execution context for skills: 'inline' (default) or 'fork' (run as sub-agent)

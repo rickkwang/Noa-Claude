@@ -69,15 +69,13 @@ const isBackgroundTasksDisabled =
 isEnvTruthy(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS);
 
 // Auto-background agent tasks after this many ms (0 = disabled)
-// Enabled by env var OR GrowthBook gate (checked lazily since GB may not be ready at module load)
+// Enabled by env var
 function getAutoBackgroundMs(): number {
-  if (isEnvTruthy(process.env.CLAUDE_AUTO_BACKGROUND_TASKS) || (false)) {
+  if (isEnvTruthy(process.env.CLAUDE_AUTO_BACKGROUND_TASKS)) {
     return 120_000;
   }
   return 0;
 }
-
-// Multi-agent type constants are defined inline inside gated blocks to enable dead code elimination
 
 // Base input schema without multi-agent parameters
 const baseInputSchema = lazySchema(() => z.object({
@@ -114,17 +112,10 @@ const fullInputSchema = lazySchema(() => {
 // type, but call() destructures via the explicit AgentToolInput type below
 // which always includes all optional fields.
 export const inputSchema = lazySchema(() => {
-  const schema = feature('KAIROS') ? fullInputSchema() : fullInputSchema().omit({
+  const schema = fullInputSchema().omit({
     cwd: true
   });
 
-  // GrowthBook-in-lazySchema is acceptable here (unlike subagent_type, which
-  // was removed in 906da6c723): the divergence window is one-session-per-
-  // gate-flip via _CACHED_MAY_BE_STALE disk read, and worst case is either
-  // "schema shows a no-op param" (gate flips on mid-session: param ignored
-  // by forceAsync) or "schema hides a param that would've worked" (gate
-  // flips off mid-session: everything still runs async via memoized
-  // forceAsync). No Zod rejection, no crash — unlike required→optional.
   // CLAUDE_CODE_SUBAGENT_MODEL_FORCE ignores the model parameter, so hide it.
   const withoutModel = process.env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE
     ? schema.omit({ model: true })
@@ -168,8 +159,8 @@ export const outputSchema = lazySchema(() => {
 type OutputSchema = ReturnType<typeof outputSchema>;
 type Output = z.input<OutputSchema>;
 
-// Private type for teammate spawn results - excluded from exported schema for dead code elimination
-// The 'teammate_spawned' status string is only included when isAgentSwarmsEnabled() is true
+// Private type for teammate spawn results - excluded from exported schema. The
+// 'teammate_spawned' status string is only included when isAgentSwarmsEnabled() is true
 type TeammateSpawnedOutput = {
   status: 'teammate_spawned';
   prompt: string;
@@ -190,8 +181,8 @@ type TeammateSpawnedOutput = {
 // Combined output type including both public and internal types
 // Note: TeammateSpawnedOutput type is fine - TypeScript types are erased at compile time
 // Private type for remote-launched results — excluded from exported schema
-// like TeammateSpawnedOutput for dead code elimination purposes. Exported
-// for UI.tsx to do proper discriminated-union narrowing instead of ad-hoc casts.
+// like TeammateSpawnedOutput. Exported for UI.tsx to do proper discriminated-union
+// narrowing instead of ad-hoc casts.
 export type RemoteLaunchedOutput = {
   status: 'remote_launched';
   taskId: string;
@@ -337,9 +328,8 @@ export const AgentTool = buildTool({
       spawnReservationCommitted = true;
 
       // Type assertion uses TeammateSpawnedOutput (defined above) instead of any.
-      // This type is excluded from the exported outputSchema for dead code elimination.
-      // Cast through unknown because TeammateSpawnedOutput is intentionally
-      // not part of the exported Output union (for dead code elimination purposes).
+      // Cast through unknown because TeammateSpawnedOutput is intentionally not part of
+      // the exported Output union.
       const spawnResult: TeammateSpawnedOutput = {
         status: 'teammate_spawned' as const,
         prompt,
@@ -499,8 +489,6 @@ export const AgentTool = buildTool({
     // Resolve effective isolation mode (explicit param overrides agent def)
     const effectiveIsolation = isolation ?? selectedAgent.isolation;
 
-    // Remote isolation: delegate to CCR. Gated ant-only — the guard enables
-    // dead code elimination of the entire block for external builds.
     // System prompt + prompt messages: branch on fork path.
     //
     // Fork path: child inherits the PARENT's system prompt (not FORK_AGENT's)
@@ -518,7 +506,7 @@ export const AgentTool = buildTool({
         forkParentSystemPrompt = toolUseContext.renderedSystemPrompt;
       } else {
         // Fallback: recompute. May diverge from parent's cached bytes if
-        // GrowthBook state changed between parent turn-start and fork spawn.
+        // session state changed between parent turn-start and fork spawn.
         const mainThreadAgentDefinition = appState.agent ? appState.agentDefinitions.activeAgents.find(a => a.agentType === appState.agent) : undefined;
         const additionalWorkingDirectories = Array.from(appState.toolPermissionContext.additionalWorkingDirectories.keys());
         const defaultSystemPrompt = await getSystemPrompt(toolUseContext.options.tools, toolUseContext.options.mainLoopModel, additionalWorkingDirectories, toolUseContext.options.mcpClients);
@@ -540,9 +528,6 @@ export const AgentTool = buildTool({
           toolUseContext
         });
 
-        // Log agent memory loaded event for subagents
-        if (selectedAgent.memory) {
-        }
 
         // Apply environment details enhancement
         enhancedSystemPrompt = await enhanceSystemPromptWithEnvDetails([agentPrompt], resolvedAgentModel, additionalWorkingDirectories);

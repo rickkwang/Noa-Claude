@@ -112,7 +112,7 @@ function parseKey(keypress: ParsedKey): [Key, string] {
     if (!keypress.name) {
       // Unmapped Kitty functional key (Caps Lock 57358, F13–F35, KP nav,
       // bare modifiers, etc.) — keycodeToName() returned undefined. Swallow
-      // so the raw "[57358u" doesn't leak into the prompt. See #38781.
+      // so the raw "[57358u" doesn't leak into the prompt.
       input = ''
     } else {
       // 'space' → ' '; 'escape' → '' (key.escape carries it;

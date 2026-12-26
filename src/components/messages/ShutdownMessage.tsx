@@ -2,10 +2,7 @@
 import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import { Box, Text } from '../../ink.js';
-import { isShutdownApproved, isShutdownRejected, isShutdownRequest, type ShutdownRejectedMessage, type ShutdownRequestMessage } from '../../utils/teammateMailbox.js';
-type ShutdownRequestProps = {
-  request: ShutdownRequestMessage;
-};
+import { isShutdownApproved, isShutdownRejected, isShutdownRequest } from '../../utils/teammateMailbox.js';
 
 /**
  * Renders a shutdown request with a warning-colored border.
@@ -42,9 +39,6 @@ export function ShutdownRequestDisplay(t0) {
   }
   return t3;
 }
-type ShutdownRejectedProps = {
-  response: ShutdownRejectedMessage;
-};
 
 /**
  * Renders a shutdown rejected message with a subtle (grey) border.

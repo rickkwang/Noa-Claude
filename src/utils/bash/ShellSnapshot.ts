@@ -106,9 +106,9 @@ const VCS_DIRECTORIES_TO_EXCLUDE = [
 
 /**
  * Creates shell integration for `find` and `grep`, backed by bfs and ugrep
- * embedded in the bun binary (ant-native only). Unlike the rg integration,
- * this always shadows the system find/grep since bfs/ugrep are drop-in
- * replacements and we want consistent fast behavior.
+ * embedded in the bun binary. Unlike the rg integration, this always shadows
+ * the system find/grep since bfs/ugrep are drop-in replacements and we want
+ * consistent fast behavior.
  *
  * These wrappers replace the GlobTool/GrepTool dedicated tools (which are
  * removed from the tool registry when embedded search tools are available),
@@ -314,10 +314,10 @@ RIPGREP_FUNC_END
       echo "fi" >> "$SNAPSHOT_FILE"
   `
 
-  // For ant-native builds, shadow find/grep with bfs/ugrep embedded in the bun
-  // binary. Unlike rg (which only activates if system rg is absent), we always
-  // shadow find/grep since bfs/ugrep are drop-in replacements and we want
-  // consistent fast behavior in Claude's shell.
+  // When embedded search tools are available, shadow find/grep with bfs/ugrep
+  // embedded in the bun binary. Unlike rg (which only activates if system rg is
+  // absent), we always shadow find/grep since bfs/ugrep are drop-in
+  // replacements and we want consistent fast behavior in Claude's shell.
   const findGrepIntegration = createFindGrepShellIntegration()
   if (findGrepIntegration !== null) {
     content += `
@@ -504,12 +504,6 @@ export const createAndSaveSnapshot = async (
             logError(
               new Error(`Failed to create shell snapshot: ${error.message}`),
             )
-            // Convert signal name to number if present
-            const signalNumber = execError?.signal
-              ? os.constants.signals[
-                  execError.signal as keyof typeof os.constants.signals
-                ]
-              : undefined
             resolve(undefined)
           } else {
             let snapshotSize: number | undefined

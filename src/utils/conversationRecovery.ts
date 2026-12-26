@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { isKairosCronEnabled } from '../tools/ScheduleCronTool/prompt.js'
+import { isCronEnabled } from '../tools/ScheduleCronTool/prompt.js'
 import {
   createMissedLoopWakeupMessages,
   restoreScheduledTasksFromMessages,
@@ -11,7 +11,6 @@ import { getCwd } from 'src/utils/cwd.js'
 import { addInvokedSkill } from '../bootstrap/state.js'
 import { asSessionId } from '../types/ids.js'
 import type {
-  AttributionSnapshotMessage,
   ContextCollapseCommitEntry,
   ContextCollapseSnapshotEntry,
   LogOption,
@@ -50,7 +49,6 @@ import {
 import { plural } from './stringUtils.js'
 import {
   buildConversationChain,
-  checkResumeConsistency,
   getLastSessionLog,
   getSessionIdFromLog,
   isLiteLog,
@@ -61,17 +59,17 @@ import {
 } from './sessionStorage.js'
 import type { ContentReplacementRecord } from './toolResultStorage.js'
 
-// Dead code elimination: ant-only tool names are conditionally required so
-// their strings don't leak into external builds. Static imports always bundle.
+// Flag-gated tool names are conditionally required so their strings don't leak
+// into builds without the flag. Static imports always bundle.
 /* eslint-disable @typescript-eslint/no-require-imports */
 const BRIEF_TOOL_NAME: string | null =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
+  feature('KAIROS_BRIEF')
     ? (
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
       ).BRIEF_TOOL_NAME
     : null
 const LEGACY_BRIEF_TOOL_NAME: string | null =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
+  feature('KAIROS_BRIEF')
     ? (
         require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')
       ).LEGACY_BRIEF_TOOL_NAME
@@ -241,11 +239,6 @@ function migrateLegacyAttachmentTypes(message: Message): Message {
   }
 
   return message
-}
-
-export type TeleportRemoteResponse = {
-  log: Message[]
-  branch?: string
 }
 
 export type TurnInterruptionState =
@@ -457,7 +450,7 @@ function detectTurnInterruption(
       return { kind: 'none' }
     }
     if (isToolUseResultMessage(lastMessage)) {
-      // Brief mode (#20467) drops the trailing assistant text block, so a
+      // Brief mode drops the trailing assistant text block, so a
       // completed brief-mode turn legitimately ends on SendUserMessage's
       // tool_result. Without this check, resume misclassifies every
       // brief-mode session as interrupted mid-turn and injects a phantom
@@ -521,9 +514,8 @@ function classifyTrailingAttachments(
 /**
  * Is this tool_result the output of a tool that legitimately terminates a
  * turn? SendUserMessage is the canonical case: in brief mode, calling it is
- * the turn's final act — there is no follow-up assistant text (#20467
- * removed it). A transcript ending here means the turn COMPLETED, not that
- * it was killed mid-tool.
+ * the turn's final act — there is no follow-up assistant text. A transcript
+ * ending here means the turn COMPLETED, not that it was killed mid-tool.
  *
  * Walks back to find the assistant tool_use that this result belongs to and
  * checks its name. The matching tool_use is typically the immediately
@@ -644,7 +636,6 @@ export async function loadConversationForResume(
   messages: Message[]
   turnInterruptionState: TurnInterruptionState
   fileHistorySnapshots?: FileHistorySnapshot[]
-  attributionSnapshots?: AttributionSnapshotMessage[]
   contentReplacements?: ContentReplacementRecord[]
   contextCollapseCommits?: ContextCollapseCommitEntry[]
   contextCollapseSnapshot?: ContextCollapseSnapshotEntry
@@ -715,13 +706,12 @@ export async function loadConversationForResume(
       void copyFileHistoryForResume(log)
 
       messages = log.messages
-      checkResumeConsistency(messages)
     }
 
     // Restore skill state from invoked_skills attachments before deserialization.
     // This ensures skills survive multiple compaction cycles after resume.
     restoreSkillStateFromMessages(messages!)
-    const missedWakeup = isKairosCronEnabled()
+    const missedWakeup = isCronEnabled()
       ? restoreScheduledTasksFromMessages(messages!)
       : undefined
 
@@ -740,7 +730,6 @@ export async function loadConversationForResume(
       messages,
       turnInterruptionState: deserialized.turnInterruptionState,
       fileHistorySnapshots: log?.fileHistorySnapshots,
-      attributionSnapshots: log?.attributionSnapshots,
       contentReplacements: log?.contentReplacements,
       contextCollapseCommits: log?.contextCollapseCommits,
       contextCollapseSnapshot: log?.contextCollapseSnapshot,

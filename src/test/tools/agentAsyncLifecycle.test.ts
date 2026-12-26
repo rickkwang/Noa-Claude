@@ -29,8 +29,6 @@ function makeTask(agentId: string): Record<string, any> {
 function makeStore(task: Record<string, any>) {
   let state: any = {
     tasks: { [task.agentId]: task },
-    // enqueueAgentNotification → abortSpeculation reads this
-    speculation: { status: 'idle' },
   }
   return {
     getState: () => state,

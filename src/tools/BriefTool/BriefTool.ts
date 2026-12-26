@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
 import { z } from 'zod/v4'
-import { getKairosActive, getUserMsgOptIn } from '../../bootstrap/state.js'
+import { getUserMsgOptIn } from '../../bootstrap/state.js'
 import type { ValidationResult } from '../../Tool.js'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { isEnvTruthy } from '../../utils/envUtils.js'
@@ -64,31 +64,13 @@ type OutputSchema = ReturnType<typeof outputSchema>
 export type Output = z.infer<OutputSchema>
 
 /**
- * Entitlement check — is the user ALLOWED to use Brief? Combines build-time
- * flags with runtime GB gate + assistant-mode passthrough. No opt-in check
- * here — this decides whether opt-in should be HONORED, not whether the user
- * has opted in.
- *
- * Build-time OR-gated on KAIROS || KAIROS_BRIEF (same pattern as
- * PROACTIVE || KAIROS): assistant mode depends on Brief, so KAIROS alone
- * must bundle it. KAIROS_BRIEF lets Brief ship independently.
- *
- * Use this to decide whether `--brief` / `defaultView: 'chat'` / `--tools`
- * listing should be honored. Use `isBriefEnabled()` to decide whether the
- * tool is actually active in the current session.
- *
- * CLAUDE_CODE_BRIEF env var force-grants entitlement for dev/testing —
- * bypasses the GB gate so you can test without being enrolled. Still
- * requires an opt-in action to activate (--brief, defaultView, etc.), but
- * the env var alone also sets userMsgOptIn via maybeActivateBrief().
+ * Whether `--brief` / `defaultView: 'chat'` / a `--tools` listing should be
+ * honored (CLAUDE_CODE_BRIEF). Use `isBriefEnabled()` to decide whether the
+ * tool is active in the current session.
  */
 export function isBriefEntitled(): boolean {
-  // Positive ternary — see FEATURES.md. Negative early-return
-  // would not eliminate the GB gate string from external builds.
-  return feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? getKairosActive() ||
-        isEnvTruthy(process.env.CLAUDE_CODE_BRIEF) ||
-        (false)
+  return feature('KAIROS_BRIEF')
+    ? isEnvTruthy(process.env.CLAUDE_CODE_BRIEF)
     : false
 }
 
@@ -103,25 +85,16 @@ export function isBriefEntitled(): boolean {
  *   - `/config` defaultView picker (Config.tsx)
  *   - SendUserMessage in `--tools` / SDK `tools` option (main.tsx)
  *   - CLAUDE_CODE_BRIEF env var (maybeActivateBrief — dev/testing bypass)
- * Assistant mode (kairosActive) bypasses opt-in since its system prompt
- * hard-codes "you MUST use SendUserMessage" (systemPrompt.md:14).
- *
- * The GB gate is re-checked here as a kill-switch AND — flipping
- * tengu_kairos_brief off mid-session disables the tool on the next 5-min
- * refresh even for opted-in sessions. No opt-in → always false regardless
- * of GB (this is the fix for "brief defaults on for enrolled ants").
- *
- * Called from Tool.isEnabled() (lazy, post-init), never at module scope.
- * getKairosActive() and getUserMsgOptIn() are set in main.tsx before any
- * caller reaches here.
+ * Called from Tool.isEnabled(), never at module scope: getUserMsgOptIn() is
+ * set in main.tsx first.
  */
 export function isBriefEnabled(): boolean {
-  // Top-level feature() guard is load-bearing for DCE: Bun can constant-fold
-  // the ternary to `false` in external builds and then dead-code the BriefTool
-  // object. Composing isBriefEntitled() alone (which has its own guard) is
-  // semantically equivalent but defeats constant-folding across the boundary.
-  return feature('KAIROS') || feature('KAIROS_BRIEF')
-    ? (getKairosActive() || getUserMsgOptIn()) && isBriefEntitled()
+  // Top-level feature() guard is load-bearing: Bun can constant-fold the ternary
+  // to `false` when the flag is off and then dead-code the BriefTool object.
+  // Composing isBriefEntitled() alone (which has its own guard) is semantically
+  // equivalent but defeats constant-folding across the boundary.
+  return feature('KAIROS_BRIEF')
+    ? (getUserMsgOptIn()) && isBriefEntitled()
     : false
 }
 
@@ -180,9 +153,7 @@ export const BriefTool = buildTool({
     if (!attachments || attachments.length === 0) {
       return { data: { message, sentAt } }
     }
-    const resolved = await resolveAttachments(attachments, {
-      signal: context.abortController.signal,
-    })
+    const resolved = await resolveAttachments(attachments)
     return {
       data: { message, attachments: resolved, sentAt },
     }

@@ -6,7 +6,6 @@ import { MCPReconnect } from '../../components/mcp/MCPReconnect.js';
 import { useMcpToggleEnabled } from '../../services/mcp/MCPConnectionManager.js';
 import { useAppState } from '../../state/AppState.js';
 import type { LocalJSXCommandOnDone } from '../../types/command.js';
-import { PluginSettings } from '../plugin/PluginSettings.js';
 
 // Component wrapper provides MCP context to non-component command handlers.
 function MCPToggle(t0) {
@@ -76,6 +75,5 @@ export async function call(onDone: LocalJSXCommandOnDone, _context: unknown, arg
     }
   }
 
-  // Redirect base /mcp command to /plugins installed tab for ant users
   return <MCPSettings onComplete={onDone} />;
 }

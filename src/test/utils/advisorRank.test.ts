@@ -1,20 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import {
   isValidAdvisorModel,
   isValidAdvisorPairing,
   modelSupportsAdvisor,
 } from '../../utils/advisor.js'
-
-const originalUserType = process.env.USER_TYPE
-
-beforeEach(() => {
-  delete process.env.USER_TYPE
-})
-
-afterEach(() => {
-  if (originalUserType === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = originalUserType
-})
 
 /**
  * Ranks mirror upstream's `advisor_rank` column. The previous implementation

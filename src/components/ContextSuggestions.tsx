@@ -3,12 +3,8 @@ import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
 import * as React from 'react';
 import { Box, Text } from '../ink.js';
-import type { ContextSuggestion } from '../utils/contextSuggestions.js';
 import { formatTokens } from '../utils/format.js';
 import { StatusIcon } from './design-system/StatusIcon.js';
-type Props = {
-  suggestions: ContextSuggestion[];
-};
 export function ContextSuggestions(t0) {
   const $ = _c(5);
   const {

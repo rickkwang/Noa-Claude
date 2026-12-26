@@ -12,7 +12,6 @@ import { basename, sep } from 'path';
 import { UserTextMessage } from './UserTextMessage.js';
 import { DiagnosticsDisplay } from '../DiagnosticsDisplay.js';
 import { getContentText } from 'src/utils/messages.js';
-import type { Theme } from 'src/utils/theme.js';
 import { getImageSources, ImageThumbnails } from '../ImageThumbnails.js';
 import { UserImageMessage } from './UserImageMessage.js';
 import { toInkColor } from '../../utils/ink.js';
@@ -341,17 +340,11 @@ export function AttachmentMessage({
       return null;
   }
 }
-type TaskStatusAttachment = Extract<Attachment, {
-  type: 'task_status';
-}>;
 function TaskStatusMessage(t0) {
   const $ = _c(4);
   const {
     attachment
   } = t0;
-  if (false && attachment.status === "killed") {
-    return null;
-  }
   if (isAgentSwarmsEnabled() && attachment.taskType === "in_process_teammate") {
     let t1;
     if ($[0] !== attachment) {

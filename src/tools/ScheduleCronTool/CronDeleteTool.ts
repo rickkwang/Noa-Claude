@@ -13,8 +13,7 @@ import {
   buildCronDeletePrompt,
   CRON_DELETE_DESCRIPTION,
   CRON_DELETE_TOOL_NAME,
-  isDurableCronEnabled,
-  isKairosCronEnabled,
+  isCronEnabled,
 } from './prompt.js'
 import { renderDeleteResultMessage, renderDeleteToolUseMessage } from './UI.js'
 
@@ -45,7 +44,7 @@ export const CronDeleteTool = buildTool({
     return outputSchema()
   },
   isEnabled() {
-    return isKairosCronEnabled()
+    return isCronEnabled()
   },
   toAutoClassifierInput(input) {
     return input.id
@@ -54,7 +53,7 @@ export const CronDeleteTool = buildTool({
     return CRON_DELETE_DESCRIPTION
   },
   async prompt() {
-    return buildCronDeletePrompt(isDurableCronEnabled())
+    return buildCronDeletePrompt(true)
   },
   getPath() {
     return getCronFilePath()

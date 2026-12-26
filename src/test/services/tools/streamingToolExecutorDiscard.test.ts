@@ -53,7 +53,6 @@ function createContext(tools: ToolUseContext['options']['tools']) {
     },
     setResponseLength: () => {},
     updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
     messages: [],
   } as unknown as ToolUseContext
   return {

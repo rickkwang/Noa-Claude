@@ -323,7 +323,7 @@ async function resumeAgentBackgroundInner({
       throw new Error(`Cannot resume agent outside its assigned isolation root ${isolationRoot}`)
     }
     if (resumedWorktreePath && (settledMeta?.worktreePath || settledMeta?.worktreeSession)) {
-      // Bump mtime so stale-worktree cleanup doesn't delete a just-resumed worktree (#22355)
+      // Bump mtime so stale-worktree cleanup doesn't delete a just-resumed worktree
       const now = new Date()
       await fsp.utimes(resumedWorktreePath, now, now)
     }

@@ -14,7 +14,6 @@ describe('retired global config keys', () => {
     expect(removeRetiredKeys(config) as unknown).toEqual({
       numStartups: 3,
       voiceNoticeSeenCount: 2,
-      speculationEnabled: false,
     })
   })
 })

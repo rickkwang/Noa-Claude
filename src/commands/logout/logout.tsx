@@ -7,7 +7,6 @@ import { getGlobalConfig, saveGlobalConfig } from '../../utils/config.js';
 import { gracefulShutdownSync } from '../../utils/gracefulShutdown.js';
 import { getSecureStorage } from '../../utils/secureStorage/index.js';
 import { clearToolSchemaCache } from '../../utils/toolSchemaCache.js';
-import { resetUserCache } from '../../utils/user.js';
 import { withAuthTransitionLock } from '../../utils/authTransitionLock.js';
 export async function performLogout({
   clearOnboarding = false,
@@ -56,8 +55,6 @@ export async function clearAuthRelatedCaches(): Promise<void> {
   clearBetasCaches();
   clearToolSchemaCache();
 
-  // Clear user data cache BEFORE GrowthBook refresh so it picks up fresh credentials
-  resetUserCache();
 }
 export async function call(): Promise<React.ReactNode> {
   await performLogout({

@@ -230,7 +230,7 @@ export function ManageMarketplaces({
       // cache-on-miss (copyPluginToVersionedCache) creates the new version
       // dir on the next loadAllPlugins() call, but installed_plugins.json
       // stays on the old version — so cleanupOrphanedPluginVersionsInBackground
-      // stamps the NEW dir with .orphaned_at on the next startup. See #29512.
+      // stamps the NEW dir with .orphaned_at on the next startup.
       // updatePluginOp (called inside the helper) is what actually writes
       // installed_plugins.json via updateInstallationPathOnDisk.
       let updatedPluginCount = 0;
@@ -744,10 +744,6 @@ export function ManageMarketplaces({
       <ManageMarketplacesKeyHints exitState={exitState} hasPendingActions={hasPendingChanges()} />
     </Box>;
 }
-type ManageMarketplacesKeyHintsProps = {
-  exitState: Props['exitState'];
-  hasPendingActions: boolean;
-};
 function ManageMarketplacesKeyHints(t0) {
   const $ = _c(18);
   const {

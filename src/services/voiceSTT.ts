@@ -19,11 +19,6 @@ const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
 const DEFAULT_OPENAI_MODEL = 'whisper-1'
 const STT_TIMEOUT_MS = 60_000
 
-export const FINALIZE_TIMEOUTS_MS = {
-  safety: 5_000,
-  noData: 1_500,
-}
-
 export type VoiceStreamCallbacks = {
   onTranscript: (text: string, isFinal: boolean) => void
   onError: (error: string, opts?: { fatal?: boolean }) => void

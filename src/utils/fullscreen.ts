@@ -150,17 +150,17 @@ export function setFullscreenMode(mode: 'default' | 'fullscreen'): void {
 }
 
 /**
- * Runtime env-var check only. Ants default to on (NOA_CLAUDE_NO_FLICKER=0
- * to opt out); external users default to off (NOA_CLAUDE_NO_FLICKER=1 to
- * opt in). Legacy CLAUDE_CODE_NO_FLICKER is still accepted for compatibility.
+ * Runtime env-var check only. Defaults to off; NOA_CLAUDE_NO_FLICKER=1 opts in
+ * and =0 opts out. Legacy CLAUDE_CODE_NO_FLICKER is still accepted for
+ * compatibility.
  */
 export function isFullscreenEnvEnabled(): boolean {
   const mode = getFullscreenMode()
   if (mode === 'default') return false
   if (mode === 'fullscreen') return true
 
-  // auto: fall through to env / tmux / USER_TYPE detection
-  // (re-read env here since getFullscreenMode() returned 'auto' meaning it wasn't set)
+  // auto: fall through to env / tmux detection (re-read env here since
+  // getFullscreenMode() returned 'auto' meaning it wasn't set)
   const noFlickerEnv = getEnvValueWithLegacyFallback(NO_FLICKER_ENV, LEGACY_NO_FLICKER_ENV)
   if (isEnvDefinedFalsy(noFlickerEnv)) return false
   if (isEnvTruthy(noFlickerEnv)) return true

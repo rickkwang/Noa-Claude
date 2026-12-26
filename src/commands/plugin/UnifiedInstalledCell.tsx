@@ -60,16 +60,6 @@ function describeItem(item: UnifiedInstalledItem): RowDescription {
       }
       return { ...base, glyph: figures.tick, tone: 'success', statusText: 'enabled' };
     }
-    case 'flagged-plugin':
-      return {
-        name: item.name,
-        isChild: false,
-        typeLabel: 'Plugin',
-        glyph: figures.warning,
-        tone: 'warning',
-        statusText: 'removed',
-        details: [item.marketplace],
-      };
     case 'failed-plugin':
       return {
         name: item.name,

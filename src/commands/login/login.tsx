@@ -3,16 +3,13 @@ import { c as _c } from "react/compiler-runtime";
 import * as React from 'react';
 import type { LocalJSXCommandContext } from '../../commands.js';
 import { ConfigurableShortcutHint } from '../../components/ConfigurableShortcutHint.js';
-import { ConsoleOAuthFlow, type ConsoleOAuthFlowResult } from '../../components/ConsoleOAuthFlow.js';
+import { ConsoleOAuthFlow } from '../../components/ConsoleOAuthFlow.js';
 import { Dialog } from '../../components/design-system/Dialog.js';
 import { useMainLoopModel } from '../../hooks/useMainLoopModel.js';
 import { Text } from '../../ink.js';
 import type { LocalJSXCommandOnDone } from '../../types/command.js';
 import { onProviderSwitch } from '../../utils/providerSwitch.js';
 import { getLoginStartingMessage, getLoginSuccessMessage, isEnvOAuthTokenSet } from './envTokenWarning.js';
-type LoginCompletion = ConsoleOAuthFlowResult | {
-  type: 'cancel';
-};
 export async function call(onDone: LocalJSXCommandOnDone, context: LocalJSXCommandContext): Promise<React.ReactNode> {
   const startingMessage = getLoginStartingMessage();
   // Snapshot bare presence, not the full predicate: the shared OAuth installer

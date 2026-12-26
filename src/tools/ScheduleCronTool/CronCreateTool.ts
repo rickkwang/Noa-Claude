@@ -21,8 +21,7 @@ import {
   buildCronCreatePrompt,
   CRON_CREATE_TOOL_NAME,
   DEFAULT_MAX_AGE_DAYS,
-  isDurableCronEnabled,
-  isKairosCronEnabled,
+  isCronEnabled,
 } from './prompt.js'
 import { renderCreateResultMessage, renderCreateToolUseMessage } from './UI.js'
 
@@ -70,16 +69,16 @@ export const CronCreateTool = buildTool({
     return outputSchema()
   },
   isEnabled() {
-    return isKairosCronEnabled()
+    return isCronEnabled()
   },
   toAutoClassifierInput(input) {
     return `${input.cron}: ${input.prompt}`
   },
   async description() {
-    return buildCronCreateDescription(isDurableCronEnabled())
+    return buildCronCreateDescription(true)
   },
   async prompt() {
-    return buildCronCreatePrompt(isDurableCronEnabled())
+    return buildCronCreatePrompt(true)
   },
   getPath() {
     return getCronFilePath()
@@ -140,7 +139,7 @@ export const CronCreateTool = buildTool({
         message: 'Scheduling a cron prompt requires classifier review.',
       }
     }
-    if (input.durable && isDurableCronEnabled()) {
+    if (input.durable) {
       return {
         behavior: 'passthrough',
         message: 'Schedule a prompt that persists across sessions?',
@@ -149,14 +148,11 @@ export const CronCreateTool = buildTool({
     return { behavior: 'allow', updatedInput: input }
   },
   async call({ cron, prompt, recurring = true, durable = false }) {
-    // Kill switch forces session-only; schema stays stable so the model sees
-    // no validation errors when the gate flips mid-session.
-    const effectiveDurable = durable && isDurableCronEnabled()
     const id = await addCronTask(
       cron,
       prompt,
       recurring,
-      effectiveDurable,
+      durable,
       getTeammateContext()?.agentId,
     )
     // Enable the scheduler so the task fires in this session. The
@@ -173,7 +169,7 @@ export const CronCreateTool = buildTool({
           ? jitteredNextCronRunMs
           : oneShotJitteredNextCronRunMs)(cron, Date.now(), id, getCronJitterConfig()),
         recurring,
-        durable: effectiveDurable,
+        durable: durable,
       },
     }
   },

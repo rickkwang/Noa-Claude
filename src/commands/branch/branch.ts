@@ -175,7 +175,6 @@ export async function call(
       sessionId,
       title,
       originalSessionId,
-      serializedMessages,
       forkLog,
     } = await createConversationFork(customTitle)
 

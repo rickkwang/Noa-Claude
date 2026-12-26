@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { access } from 'fs/promises'
 import { tmpdir as osTmpdir } from 'os'
 import { join as nativeJoin } from 'path'
@@ -17,11 +16,6 @@ import { logForDebugging } from '../debug.js'
 import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
 import { getSessionEnvVars } from '../sessionEnvVars.js'
-import {
-  ensureSocketInitialized,
-  getClaudeTmuxEnv,
-  hasTmuxToolBeenUsed,
-} from '../tmuxSocket.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
 import type { ShellProvider } from './shellProvider.js'
 
@@ -134,27 +128,13 @@ export async function createBashShellProvider(
       const addStdinRedirect = shouldAddStdinRedirect(normalizedCommand)
       let quotedCommand = quoteShellCommand(normalizedCommand, addStdinRedirect)
 
-      // Debug logging for heredoc/multiline commands to trace trailer handling
-      // Only log when commit attribution is enabled to avoid noise
-      if (
-        feature('COMMIT_ATTRIBUTION') &&
-        (command.includes('<<') || command.includes('\n'))
-      ) {
-        logForDebugging(
-          `Shell: Command before quoting (first 500 chars):\n${command.slice(0, 500)}`,
-        )
-        logForDebugging(
-          `Shell: Quoted command (first 500 chars):\n${quotedCommand.slice(0, 500)}`,
-        )
-      }
-
       // Special handling for pipes: move stdin redirect after first command
       // This ensures the redirect applies to the first command, not to eval itself.
       // Without this, `eval 'rg foo | wc -l' \< /dev/null` becomes
       // `rg foo | wc -l < /dev/null` — wc reads /dev/null and outputs 0, and
       // rg (with no path arg) waits on the open spawn stdin pipe forever.
       // Applies to sandbox mode too: sandbox wraps the assembled commandString,
-      // not the raw command (since PR #9189).
+      // not the raw command.
       if (normalizedCommand.includes('|') && addStdinRedirect) {
         quotedCommand = rearrangePipeCommand(normalizedCommand)
       }
@@ -220,24 +200,7 @@ export async function createBashShellProvider(
     async getEnvironmentOverrides(
       command: string,
     ): Promise<Record<string, string>> {
-      // TMUX SOCKET ISOLATION (DEFERRED):
-      // We initialize Claude's tmux socket ONLY AFTER the Tmux tool has been used
-      // at least once, OR if the current command appears to use tmux.
-      // This defers the startup cost until tmux is actually needed.
-      //
-      // Once the Tmux tool is used (or a tmux command runs), all subsequent Bash
-      // commands will use Claude's isolated socket via the TMUX env var override.
-      //
-      // See tmuxSocket.ts for the full isolation architecture documentation.
-      const commandUsesTmux = command.includes('tmux')
-      const claudeTmuxEnv = getClaudeTmuxEnv()
       const env: Record<string, string> = {}
-      // CRITICAL: Override TMUX to isolate ALL tmux commands to Claude's socket.
-      // This is NOT the user's TMUX value - it points to Claude's isolated socket.
-      // When null (before socket initializes), user's TMUX is preserved.
-      if (claudeTmuxEnv) {
-        env.TMUX = claudeTmuxEnv
-      }
       // Apply session env vars set via /env BEFORE the sandbox overrides so
       // `/env TMPDIR=...` can't clobber the sandbox-writable temp dir and
       // break isolation (matches powershellProvider and upstream ordering).

@@ -7,8 +7,6 @@
  *
  * Last verified: 2025-12-22
  * Source: the server's message block schemas and config
- *
- * Future: See issue #13240 for dynamic limits fetching from server.
  */
 
 // =============================================================================

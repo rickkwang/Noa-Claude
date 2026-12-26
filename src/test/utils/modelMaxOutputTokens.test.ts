@@ -1,16 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { getModelMaxOutputTokens } from '../../utils/context.js'
-
-const originalUserType = process.env.USER_TYPE
-
-beforeEach(() => {
-  delete process.env.USER_TYPE
-})
-
-afterEach(() => {
-  if (originalUserType === undefined) delete process.env.USER_TYPE
-  else process.env.USER_TYPE = originalUserType
-})
 
 /**
  * Pinned against upstream's baked model catalog, whose per-model

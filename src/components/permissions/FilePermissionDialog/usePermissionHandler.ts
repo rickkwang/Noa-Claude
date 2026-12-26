@@ -37,7 +37,7 @@ function handleAcceptOnce(
   params: PermissionHandlerParams,
   options?: PermissionHandlerOptions,
 ): void {
-  const { messageId, toolUseConfirm, onDone, completionType, languageName } =
+  const { toolUseConfirm, onDone } =
     params
 
 
@@ -51,13 +51,10 @@ function handleAcceptSession(
   options?: PermissionHandlerOptions,
 ): void {
   const {
-    messageId,
     path,
     toolUseConfirm,
     toolPermissionContext,
     onDone,
-    completionType,
-    languageName,
     operationType,
   } = params
 
@@ -102,12 +99,9 @@ function handleReject(
   options?: PermissionHandlerOptions,
 ): void {
   const {
-    messageId,
     toolUseConfirm,
     onDone,
     onReject,
-    completionType,
-    languageName,
   } = params
 
 

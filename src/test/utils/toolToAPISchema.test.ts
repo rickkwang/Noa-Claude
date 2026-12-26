@@ -153,8 +153,8 @@ describe('toolToAPISchema input_schema normalization', () => {
 
 describe('toolToAPISchema per-session cache and the lean/verbose split', () => {
   // toolToAPISchema memoizes its result for the rest of the process (see
-  // toolSchemaCache.ts) to keep the tool block byte-stable against
-  // GrowthBook flips. tool.prompt() now also branches on `model` (lean vs
+  // toolSchemaCache.ts) to keep the tool block byte-stable.
+  // tool.prompt() also branches on `model` (lean vs
   // verbose description) — the cache key must include that split, or a
   // mid-session /model switch between a lean-tier and a verbose-tier model
   // would keep serving the first model's rendered description forever.

@@ -1,10 +1,8 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNotifications } from 'src/context/notifications.js';
-import { getIsRemoteMode } from '../../bootstrap/state.js';
 import { getSettingsWithAllErrors } from '../../utils/settings/allErrors.js';
-import type { ValidationError } from '../../utils/settings/validation.js';
 import { useSettingsChange } from '../useSettingsChange.js';
 const SETTINGS_ERRORS_NOTIFICATION_KEY = 'settings-errors';
 export function useSettingsErrors() {
@@ -32,9 +30,6 @@ export function useSettingsErrors() {
   let t2;
   if ($[1] !== addNotification || $[2] !== errors_0 || $[3] !== removeNotification) {
     t1 = () => {
-      if (getIsRemoteMode()) {
-        return;
-      }
       if (errors_0.length > 0) {
         const message = `Found ${errors_0.length} settings ${errors_0.length === 1 ? "issue" : "issues"} · /doctor for details`;
         addNotification({

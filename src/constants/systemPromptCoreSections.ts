@@ -8,7 +8,6 @@ import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import { TODO_WRITE_TOOL_NAME } from '../tools/TodoWriteTool/constants.js'
 import { hasEmbeddedSearchTools } from '../utils/embeddedTools.js'
-import { isReplModeEnabled } from '../tools/REPLTool/constants.js'
 import { SECURITY_POLICY } from './systemPromptCompact.js'
 
 function getHooksSection(): string {
@@ -114,21 +113,9 @@ export function getUsingYourToolsSection(enabledTools: Set<string>): string {
     ? `Use ${taskToolName} to plan and track work. Mark each task completed as soon as it's done; don't batch.`
     : null
 
-  // In REPL mode, Read/Write/Edit/Glob/Grep/Bash/Agent are hidden from direct
-  // use. The "prefer dedicated tools over Bash" guidance is
-  // irrelevant — REPL's own prompt covers how to call them from scripts.
-  if (isReplModeEnabled()) {
-    const items = [
-      taskToolName
-        ? `Break down and manage your work with the ${taskToolName} tool. These tools are helpful for planning your work and helping the user track your progress. Mark each task as completed as soon as you are done with the task. Do not batch up multiple tasks before marking them as completed.`
-        : null,
-    ].filter(item => item !== null)
-    if (items.length === 0) return ''
-    return [`# Using your tools`, ...prependBullets(items)].join(`\n`)
-  }
 
-  // Ant-native builds alias find/grep to embedded bfs/ugrep and remove the
-  // dedicated Glob/Grep tools, so skip guidance pointing at them.
+  // Builds with embedded search tools alias find/grep to embedded bfs/ugrep and
+  // remove the dedicated Glob/Grep tools, so skip guidance pointing at them.
   const embedded = hasEmbeddedSearchTools()
   const dedicatedTools = [
     FILE_READ_TOOL_NAME,
@@ -186,8 +173,7 @@ export const PRONOUNS_SECTION = `When you use a pronoun for someone — the user
 /**
  * Privacy guidance. Ported verbatim from upstream's `user_privacy` section,
  * emitted in both prompt modes immediately after the pronoun guidance and
- * action caution. Upstream gates it on a GrowthBook flag that is on by default
- * for every model in 2.1.353.
+ * action caution. It is on for every model.
  */
 export const USER_PRIVACY_SECTION = `You must treat information you learn about the user and their project as private. Never include the user's name, project, email address or other personal details in requests to outside services, such as in a header, URL, or payload, unless the user explicitly asks you to do so. If an external service asks automated clients for contact details, such as an email in the User-Agent, use a generic client name or ask the user.`
 
@@ -328,7 +314,7 @@ When the conversation grows long, some or all of the current context is summariz
  * why a digest alone does not prove fidelity to the reference. Don't re-style it.
  *
  * Upstream gates it on the model alone — `fable_5_mitigations` or an env
- * override — behind a growthbook flag that defaults on. This fork adds a second
+ * override — behind a rollout flag that defaults on. This fork adds a second
  * condition: the session must also be non-interactive. That is a deliberate
  * deviation, not a port gap.
  *

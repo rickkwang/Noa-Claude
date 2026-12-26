@@ -7,7 +7,6 @@ import type { RefObject } from 'react';
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { every } from 'src/utils/set.js';
-import { getIsRemoteMode } from '../bootstrap/state.js';
 import type { Command } from '../commands.js';
 import { BLACK_CIRCLE } from '../constants/figures.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
@@ -37,7 +36,6 @@ import { plural } from '../utils/stringUtils.js';
 import { isFallbackToolErrorFolded } from './FallbackToolUseErrorMessage.js';
 import { hasTeammateMessageTag } from './messages/UserTeammateMessage.js';
 import { isBashResultTruncated } from '../tools/BashTool/utils.js';
-import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js';
 import { renderableSearchText } from '../utils/transcriptSearch.js';
 import { Divider } from './design-system/Divider.js';
 import type { UnseenDivider } from './FullscreenLayout.js';
@@ -104,7 +102,7 @@ const LogoHeader = React.memo(function LogoHeader(t0) {
 });
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const BRIEF_TOOL_NAME: string | null = feature('KAIROS') || feature('KAIROS_BRIEF') ? (require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')).BRIEF_TOOL_NAME : null;
+const BRIEF_TOOL_NAME: string | null = feature('KAIROS_BRIEF') ? (require('../tools/BriefTool/prompt.js') as typeof import('../tools/BriefTool/prompt.js')).BRIEF_TOOL_NAME : null;
 
 /* eslint-enable @typescript-eslint/no-require-imports */
 import { VirtualMessageList } from './VirtualMessageList.js';
@@ -303,19 +301,19 @@ const MAX_MESSAGES_TO_SHOW_IN_TRANSCRIPT_MODE = 30;
 // of fibers, and per-frame write costs that push the process into a GC
 // death spiral (observed: 59 GB RSS, 14k mmap/munmap/sec). Content dropped
 // from this slice has already been printed to terminal scrollback — users
-// can still scroll up natively. VirtualMessageList (the default ant path)
-// bypasses this cap entirely. Headless one-shot renders (e.g. /export)
-// pass disableRenderCap to opt out — they have no scrollback and the
-// memory concern doesn't apply to renderToString.
+// can still scroll up natively. VirtualMessageList (the fullscreen path)
+// bypasses this cap entirely. Headless one-shot renders (e.g. /export) pass
+// disableRenderCap to opt out — they have no scrollback and the memory concern
+// doesn't apply to renderToString.
 //
 // The slice boundary is tracked as a UUID anchor, not a count-derived
 // index. Count-based slicing (slice(-200)) drops one message from the
 // front on every append, shifting scrollback content and forcing a full
-// terminal reset per turn (CC-941). Quantizing to 50-message steps
-// (CC-1154) helped but still shifted on compaction and collapse regrouping
+// terminal reset per turn. Quantizing to 50-message steps
+// helped but still shifted on compaction and collapse regrouping
 // since those change collapsed.length without adding messages. The UUID
 // anchor only advances when rendered count genuinely exceeds CAP+STEP —
-// immune to length churn from grouping/compaction (CC-1174).
+// immune to length churn from grouping/compaction.
 //
 // The anchor stores BOTH uuid and index. Some uuids are unstable between
 // renders: collapseHookSummaries derives the merged uuid from the first
@@ -361,7 +359,7 @@ export function computeSliceStart(collapsed: ReadonlyArray<{
 }
 const MessagesImpl = ({
   messages,
-  tools: executionTools,
+  tools,
   commands,
   verbose,
   toolJSX,
@@ -457,7 +455,6 @@ const MessagesImpl = ({
   // only passed when isFullscreenEnvEnabled() is true (REPL.tsx gates it),
   // so scrollRef's presence is the signal.
   const virtualScrollRuntimeGate = scrollRef != null && !disableVirtualScroll;
-  const tools = useMemo(() => isTranscriptMode && virtualScrollRuntimeGate ? [...executionTools, ...getReplPrimitiveTools().filter(tool => !findToolByName(executionTools, tool.name))] : executionTools, [executionTools, isTranscriptMode, virtualScrollRuntimeGate]);
   const shouldTruncate = isTranscriptMode && !showAllInTranscript && !virtualScrollRuntimeGate;
 
   // Anchor for the first rendered message in the non-virtualized cap slice.
@@ -490,7 +487,7 @@ const MessagesImpl = ({
     // (ctrl+o) keeps everything for inspection.
     const displayMessages = isTranscriptMode ? compactAwareMessages : projectCompactHistoryForMainDisplay(compactAwareMessages);
     const messagesToShowNotTruncated = reorderMessagesInUI(displayMessages.filter((msg_2): msg_2 is Exclude<NormalizedMessage, ProgressMessageType> => msg_2.type !== 'progress')
-    // CC-724: drop attachment messages that AttachmentMessage renders as
+    // Drop attachment messages that AttachmentMessage renders as
     // null (hook_success, hook_additional_context, hook_cancelled, etc.)
     // BEFORE counting/slicing so they don't inflate the "N messages"
     // count in ctrl-o or consume slots in the 200-message render cap.
@@ -628,7 +625,7 @@ const MessagesImpl = ({
   } = useTerminalNotification();
   const prevProgressState = useRef<string | null>(null);
   const clearProgressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const progressEnabled = getGlobalConfig().terminalProgressBarEnabled && !getIsRemoteMode();
+  const progressEnabled = getGlobalConfig().terminalProgressBarEnabled;
   useEffect(() => {
     const state = progressEnabled ? hasToolsInProgress ? 'indeterminate' : 'completed' : null;
     if (prevProgressState.current === state) return;

@@ -1,6 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
-import memoize from 'lodash-es/memoize.js'
 import { TICK_TAG } from '../constants/xml.js'
 import { type LogOption } from '../types/logs.js'
 
@@ -128,8 +126,6 @@ export function attachErrorLogSink(newSink: ErrorLogSink): void {
  * - Debug logs (visible via `noa --debug` or `tail -f ~/.noa/debug/latest`)
  * - In-memory error log (accessible via `getInMemoryErrors()`, useful for including
  *   in bug reports or displaying recent errors to users)
- * - Persistent error log file (only for internal 'ant' users, stored in ~/.noa/errors/)
- *
  * Usage:
  * ```ts
  * logError(new Error('Failed to connect'))

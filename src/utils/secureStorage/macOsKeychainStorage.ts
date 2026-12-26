@@ -65,7 +65,7 @@ const KEYCHAIN_EXEC_TIMEOUT_MS = 2_000
 // bytes are consumed as one command (unterminated quote → fails), the overflow
 // is interpreted as a second unknown command. Net: non-zero exit with NO data
 // written, but the *previous* keychain entry is left intact — which fallback
-// storage then reads as stale. See #30337.
+// storage then reads as stale.
 // Headroom of 64B below the limit guards against edge-case line-terminator
 // accounting differences.
 const SECURITY_STDIN_LINE_LIMIT = 4096 - 64
@@ -138,12 +138,12 @@ export const macOsKeychainStorage = {
     }
 
     // Stale-while-error: if we had a value before and the refresh failed,
-    // keep serving the stale value rather than caching null. Since #23192
-    // clears the upstream memoize on every API request (macOS path), a
-    // single transient `security` spawn failure would otherwise poison the
-    // cache and surface as "Not logged in" across all subsystems until the
-    // next user interaction. clearKeychainCache() sets data=null, so
-    // explicit invalidation (logout, delete) still reads through.
+    // keep serving the stale value rather than caching null. Since the caller's
+    // memoize is cleared on every API request (macOS path), a single transient
+    // `security` spawn failure would otherwise poison the cache and surface as
+    // "Not logged in" across all subsystems until the next user interaction.
+    // clearKeychainCache() sets data=null, so explicit invalidation (logout,
+    // delete) still reads through.
     //
     // Stale wins even over a definitive "no entry": another process deleting
     // the entry is exactly the cross-process case the 30s TTL already accepts
@@ -262,7 +262,7 @@ export const macOsKeychainStorage = {
       const hexValue = Buffer.from(jsonString, 'utf-8').toString('hex')
 
       // Prefer stdin (`security -i`) so process monitors (CrowdStrike et al.)
-      // see only "security -i", not the payload (INC-3028).
+      // see only "security -i", not the payload.
       // When the payload would overflow the stdin line buffer, fall back to
       // argv. Hex in argv is recoverable by a determined observer but defeats
       // naive plaintext-grep rules, and the alternative — silent credential

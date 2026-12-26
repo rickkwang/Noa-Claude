@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import type {
   Base64ImageSource,
   ContentBlockParam,
@@ -67,7 +66,6 @@ import {
   handleOAuth401Error,
 } from '../../utils/auth.js'
 import { registerCleanup } from '../../utils/cleanupRegistry.js'
-import { detectCodeIndexingFromMcpServerName } from '../../utils/codeIndexing.js'
 import { logForDebugging } from '../../utils/debug.js'
 import { isEnvDefinedFalsy, isEnvTruthy } from '../../utils/envUtils.js'
 import {
@@ -87,7 +85,6 @@ import {
   persistBinaryContent,
 } from '../../utils/mcpOutputStorage.js'
 import {
-  getContentSizeEstimate,
   type MCPToolResult,
   mcpContentNeedsTruncation,
   truncateMcpContentIfNeeded,
@@ -394,8 +391,7 @@ export function _getMcpToolTimeoutMsForTesting(): number {
 
 /**
  * Shared handler for sse/http/claudeai-proxy auth failures during connect:
- * emits tengu_mcp_server_needs_auth, caches the needs-auth entry, and returns
- * the needs-auth connection result.
+ * caches the needs-auth entry, and returns the needs-auth connection result.
  */
 function handleRemoteAuthFailure(
   name: string,
@@ -857,8 +853,8 @@ export const connectToServer = memoize(
         // Check if this server has stored OAuth tokens. If so, the SDK's
         // authProvider will set Authorization — don't override with the
         // session ingress token (SDK merges requestInit AFTER authProvider).
-        // CCR proxy URLs (ccr_shttp_mcp) have no stored OAuth, so they still
-        // get the ingress token. See PR #24454 discussion.
+        // Remote-session proxy URLs (ccr_shttp_mcp) have no stored OAuth, so
+        // they still get the ingress token.
         const hasOAuthTokens = !!(await authProvider.tokens())
 
         // Use the auth provider with StreamableHTTPClientTransport
@@ -1159,10 +1155,6 @@ export const connectToServer = memoize(
             cleanupFailedConnection()
             return handleRemoteAuthFailure(name, serverRef, 'claudeai-proxy')
           }
-        } else if (
-          serverRef.type === 'sse-ide' ||
-          serverRef.type === 'ws-ide'
-        ) {
         }
         cleanupFailedConnection()
         if (stderrOutput) {
@@ -1211,7 +1203,6 @@ export const connectToServer = memoize(
       })
 
       if (serverRef.type === 'sse-ide' || serverRef.type === 'ws-ide') {
-        const ideConnectionDurationMs = Date.now() - connectStartTime
         try {
           void maybeNotifyIDEConnected(client)
         } catch (error) {
@@ -1592,7 +1583,6 @@ export const connectToServer = memoize(
         await cleanup()
       }
 
-      const connectionDurationMs = Date.now() - connectStartTime
       return {
         name,
         client,
@@ -2414,13 +2404,6 @@ export function prefetchAllMcpResources(
 
       completedCount++
       if (completedCount >= pendingCount) {
-        const commandsMetadataLength = commands.reduce((sum, command) => {
-          const commandMetadataLength =
-            command.name.length +
-            (command.description ?? '').length +
-            (command.argumentHint ?? '').length
-          return sum + commandMetadataLength
-        }, 0)
 
         void resolve({
           clients,
@@ -2709,8 +2692,6 @@ export async function processMCPResult(
   if (!(await mcpContentNeedsTruncation(content))) {
     return content
   }
-
-  const sizeEstimateTokens = getContentSizeEstimate(content)
 
   // If large output files feature is disabled, fall back to old truncation behavior
   if (isEnvDefinedFalsy(process.env.ENABLE_MCP_LARGE_OUTPUT_FILES)) {
@@ -3110,11 +3091,6 @@ async function callMCPTool({
           : `${Math.floor(elapsed / 60000)}m ${Math.floor((elapsed % 60000) / 1000)}s`
 
     logMCPDebug(name, `Tool '${tool}' completed successfully in ${duration}`)
-
-    // Log code indexing tool usage
-    const codeIndexingTool = detectCodeIndexingFromMcpServerName(name)
-    if (codeIndexingTool) {
-    }
 
     const content = await processMCPResult(result, tool, name)
     return {

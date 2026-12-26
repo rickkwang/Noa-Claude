@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { randomUUID } from 'crypto'
 import { constants } from 'fs'
 import { copyFile, readFile, writeFile } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
@@ -9,7 +8,6 @@ import type { LogOption } from 'src/types/logs.js'
 import type {
   AssistantMessage,
   AttachmentMessage,
-  SystemFileSnapshotMessage,
   UserMessage,
 } from 'src/types/message.js'
 import { getPlanSlugCache, getSessionId } from '../bootstrap/state.js'
@@ -18,7 +16,6 @@ import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import { getClaudeConfigHomeDir } from './envUtils.js'
 import { getErrnoCode, isENOENT } from './errors.js'
-import { getEnvironmentKind } from './filePersistence/outputsScanner.js'
 import { getFsImplementation } from './fsOperations.js'
 import { logError } from './log.js'
 import { getInitialSettings } from './settings/settings.js'
@@ -69,7 +66,7 @@ export function clearAllPlanSlugs(): void {
 // Memoized: called from render bodies (FileReadTool/FileEditTool/FileWriteTool UI.tsx)
 // and permission checks. Inputs (initial settings + cwd) are fixed at startup, so the
 // mkdirSync result is stable for the session. Without memoization, each rendered tool
-// message triggers a mkdirSync syscall (regressed in #20005).
+// message triggers a mkdirSync syscall.
 export const getPlansDirectory = memoize(function getPlansDirectory(): string {
   const settings = getInitialSettings()
   const settingsDir = settings.plansDirectory
@@ -183,24 +180,12 @@ export async function copyPlanForResume(
       `Plan file missing during resume: ${planPath}. Attempting recovery.`,
     )
 
-    // Try file snapshot first (written incrementally during session)
-    const snapshotPlan = findFileSnapshotEntry(log.messages, 'plan')
-    let recovered: string | null = null
-    if (snapshotPlan && snapshotPlan.content.length > 0) {
-      recovered = snapshotPlan.content
+    const recovered = await recoverPlanFromMessages(log)
+    if (recovered) {
       logForDebugging(
-        `Plan recovered from file snapshot, ${recovered.length} chars`,
+        `Plan recovered from message history, ${recovered.length} chars`,
         { level: 'info' },
       )
-    } else {
-      // Fall back to searching message history
-      recovered = await recoverPlanFromMessages(log)
-      if (recovered) {
-        logForDebugging(
-          `Plan recovered from message history, ${recovered.length} chars`,
-          { level: 'info' },
-        )
-      }
     }
 
     if (recovered) {
@@ -213,7 +198,7 @@ export async function copyPlanForResume(
       }
     }
     logForDebugging(
-      'Plan file recovery failed: no file snapshot or plan content found in message history',
+      'Plan file recovery failed: no plan content found in message history',
     )
     return false
   }
@@ -369,75 +354,4 @@ async function recoverPlanFromMessages(log: LogOption): Promise<string | null> {
     }
   }
   return null
-}
-
-/**
- * Find a file entry in the most recent file-snapshot system message in the transcript.
- * Scans backwards to find the latest snapshot.
- */
-function findFileSnapshotEntry(
-  messages: LogOption['messages'],
-  key: string,
-): { key: string; path: string; content: string } | undefined {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i]
-    if (
-      msg?.type === 'system' &&
-      'subtype' in msg &&
-      msg.subtype === 'file_snapshot' &&
-      'snapshotFiles' in msg
-    ) {
-      const files = msg.snapshotFiles as Array<{
-        key: string
-        path: string
-        content: string
-      }>
-      return files.find(f => f.key === key)
-    }
-  }
-  return undefined
-}
-
-/**
- * Persist a snapshot of session files (plan, todos) to the transcript.
- * Called incrementally whenever these files change. Only active in remote
- * sessions (CCR) where local files don't persist between sessions.
- */
-export async function persistFileSnapshotIfRemote(): Promise<void> {
-  if (getEnvironmentKind() === null) {
-    return
-  }
-  try {
-    const snapshotFiles: SystemFileSnapshotMessage['snapshotFiles'] = []
-
-    // Snapshot plan file
-    const plan = getPlan()
-    if (plan) {
-      snapshotFiles.push({
-        key: 'plan',
-        path: getPlanFilePath(),
-        content: plan,
-      })
-    }
-
-    if (snapshotFiles.length === 0) {
-      return
-    }
-
-    const message: SystemFileSnapshotMessage = {
-      type: 'system',
-      subtype: 'file_snapshot',
-      content: 'File snapshot',
-      level: 'info',
-      isMeta: true,
-      timestamp: new Date().toISOString(),
-      uuid: randomUUID(),
-      snapshotFiles,
-    }
-
-    const { recordTranscript } = await import('./sessionStorage.js')
-    await recordTranscript([message])
-  } catch (error) {
-    logError(error)
-  }
 }

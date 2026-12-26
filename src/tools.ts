@@ -11,7 +11,7 @@ import { WebFetchTool } from './tools/WebFetchTool/WebFetchTool.js'
 import { TaskStopTool } from './tools/TaskStopTool/TaskStopTool.js'
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const BriefTool =
-  feature('KAIROS') || feature('KAIROS_BRIEF')
+  feature('KAIROS_BRIEF')
     ? require('./tools/BriefTool/BriefTool.js').BriefTool
     : null
 const cronTools = feature('AGENT_TRIGGERS')
@@ -80,7 +80,6 @@ import { isPowerShellToolEnabled } from './utils/shell/shellToolUtils.js'
 import { isAgentSwarmsEnabled } from './utils/agentSwarmsEnabled.js'
 import { getMainLoopModel } from './utils/model/model.js'
 import { filterTodoToolsForModel } from './utils/todoTools.js'
-import { isWorktreeModeEnabled } from './utils/worktreeModeEnabled.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
 const getPowerShellTool = () => {
   if (!isPowerShellToolEnabled()) return null
@@ -126,9 +125,9 @@ export function getAllBaseTools(): Tools {
   const candidates: unknown[] = [
     AgentTool,
     BashTool,
-    // Ant-native builds have bfs/ugrep embedded in the bun binary (same ARGV0
-    // trick as ripgrep). When available, find/grep in Claude's shell are aliased
-    // to these fast tools, so the dedicated Glob/Grep tools are unnecessary.
+    // Some builds have bfs/ugrep embedded in the bun binary (same ARGV0 trick as
+    // ripgrep). When available, find/grep in Claude's shell are aliased to these
+    // fast tools, so the dedicated Glob/Grep tools are unnecessary.
     ...(hasEmbeddedSearchTools() ? [] : [GlobTool, GrepTool]),
     ExitPlanModeV2Tool,
     FileReadTool,
@@ -147,7 +146,7 @@ export function getAllBaseTools(): Tools {
       ? [TaskCreateTool, TaskGetTool, TaskUpdateTool, TaskListTool]
       : []),
     ...(isEnvTruthy(process.env.ENABLE_LSP_TOOL) ? [LSPTool] : []),
-    ...(isWorktreeModeEnabled() ? [EnterWorktreeTool, ExitWorktreeTool] : []),
+    ...([EnterWorktreeTool, ExitWorktreeTool]),
     getSendMessageTool(),
     ListAgentsTool,
     ReportFindingsTool,

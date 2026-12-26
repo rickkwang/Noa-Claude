@@ -21,12 +21,12 @@ import { getNextPermissionMode } from '../../utils/permissions/getNextPermission
 import { getModeColor, type PermissionMode, permissionModeFromString, permissionModeSymbol } from '../../utils/permissions/PermissionMode.js';
 import { hasSkipDangerousModePermissionPrompt } from '../../utils/settings/settings.js';
 import { jsonStringify } from '../../utils/slowOperations.js';
-import { IT2_COMMAND, isInsideTmuxSync } from '../../utils/swarm/backends/detection.js';
+import { getLeaderPaneId, IT2_COMMAND, isInsideTmuxSync } from '../../utils/swarm/backends/detection.js';
 import { ensureBackendsRegistered, getBackendByType, getCachedBackend } from '../../utils/swarm/backends/registry.js';
 import type { PaneBackendType } from '../../utils/swarm/backends/types.js';
-import { getSwarmSocketName, TMUX_COMMAND } from '../../utils/swarm/constants.js';
+import { getSwarmSocketName, SWARM_SESSION_NAME, SWARM_VIEW_WINDOW_NAME, TMUX_COMMAND } from '../../utils/swarm/constants.js';
 import { addHiddenPaneId, removeHiddenPaneId, removeMemberFromTeam, setMemberMode, setMultipleMemberModes } from '../../utils/swarm/teamHelpers.js';
-import { listTasks, type Task, unassignTeammateTasks } from '../../utils/tasks.js';
+import { listTasks, unassignTeammateTasks } from '../../utils/tasks.js';
 import { getTeammateStatuses, type TeammateStatus, type TeamSummary } from '../../utils/teamDiscovery.js';
 import { createModeSetRequestMessage, sendShutdownRequestToMailbox, writeToMailbox } from '../../utils/teammateMailbox.js';
 import { Dialog } from '../design-system/Dialog.js';
@@ -181,7 +181,7 @@ export function TeamsDialog({
       const backend = getCachedBackend();
       const teammate = dialogLevel.type === 'teammateList' ? teammateStatuses[selectedIndex] : dialogLevel.type === 'teammateDetail' ? currentTeammate : null;
       if (teammate && backend?.supportsHideShow) {
-        void toggleTeammateVisibility(teammate, dialogLevel.teamName).then(() => {
+        void setTeammateHidden(teammate, dialogLevel.teamName, !teammate.isHidden).then(() => {
           // Force refresh of teammate statuses
           setRefreshKey(k => k + 1);
         });
@@ -198,7 +198,7 @@ export function TeamsDialog({
       if (backend?.supportsHideShow && teammateStatuses.length > 0) {
         // If any are visible, hide all. Otherwise, show all.
         const anyVisible = teammateStatuses.some(t => !t.isHidden);
-        void Promise.all(teammateStatuses.map(t => anyVisible ? hideTeammate(t, dialogLevel.teamName) : showTeammate(t, dialogLevel.teamName))).then(() => {
+        void setTeammatesHidden(teammateStatuses, dialogLevel.teamName, anyVisible).then(() => {
           // Force refresh of teammate statuses
           setRefreshKey(k => k + 1);
         });
@@ -236,12 +236,6 @@ export function TeamsDialog({
   }
   return null;
 }
-type TeamDetailViewProps = {
-  teamName: string;
-  teammates: TeammateStatus[];
-  selectedIndex: number;
-  onCancel: () => void;
-};
 function TeamDetailView(t0) {
   const $ = _c(13);
   const {
@@ -293,10 +287,6 @@ function TeamDetailView(t0) {
   }
   return t5;
 }
-type TeammateListItemProps = {
-  teammate: TeammateStatus;
-  isSelected: boolean;
-};
 function TeammateListItem(t0) {
   const $ = _c(21);
   const {
@@ -371,11 +361,6 @@ function TeammateListItem(t0) {
   }
   return t8;
 }
-type TeammateDetailViewProps = {
-  teammate: TeammateStatus;
-  teamName: string;
-  onCancel: () => void;
-};
 function TeammateDetailView(t0) {
   const $ = _c(39);
   const {
@@ -618,27 +603,31 @@ async function viewTeammateOutput(paneId: string, backendType: PaneBackendType |
 }
 
 /**
- * Toggle visibility of a teammate pane (hide if visible, show if hidden)
+ * Hide or show one teammate pane, recording it in the team file only once the
+ * terminal backend confirms the move.
  */
-async function toggleTeammateVisibility(teammate: TeammateStatus, teamName: string): Promise<void> {
-  if (teammate.isHidden) {
-    await showTeammate(teammate, teamName);
-  } else {
-    await hideTeammate(teammate, teamName);
+async function setTeammateHidden(teammate: TeammateStatus, teamName: string, hidden: boolean): Promise<void> {
+  if (!teammate.backendType || !!teammate.isHidden === hidden) return;
+  try {
+    // See killTeammate: this process may never have run backend detection.
+    await ensureBackendsRegistered();
+    const backend = getBackendByType(teammate.backendType);
+    const external = !isInsideTmuxSync();
+    if (hidden) {
+      if (await backend.hidePane(teammate.tmuxPaneId, external)) addHiddenPaneId(teamName, teammate.tmuxPaneId);
+      return;
+    }
+    const target = external ? `${SWARM_SESSION_NAME}:${SWARM_VIEW_WINDOW_NAME}` : getLeaderPaneId();
+    if (target && (await backend.showPane(teammate.tmuxPaneId, target, external))) removeHiddenPaneId(teamName, teammate.tmuxPaneId);
+  } catch (error) {
+    logForDebugging(`[TeamsDialog] Failed to ${hidden ? 'hide' : 'show'} pane ${teammate.tmuxPaneId}: ${error}`);
   }
 }
 
-/**
- * Hide a teammate pane using the backend abstraction.
- * Only available for ant users (gated for dead code elimination in external builds)
- */
-async function hideTeammate(teammate: TeammateStatus, teamName: string): Promise<void> {}
-
-/**
- * Show a previously hidden teammate pane using the backend abstraction.
- * Only available for ant users (gated for dead code elimination in external builds)
- */
-async function showTeammate(teammate: TeammateStatus, teamName: string): Promise<void> {}
+/** One at a time: each move re-lays out the window the next one targets. */
+async function setTeammatesHidden(teammates: TeammateStatus[], teamName: string, hidden: boolean): Promise<void> {
+  for (const teammate of teammates) await setTeammateHidden(teammate, teamName, hidden);
+}
 
 /**
  * Send a mode change message to a single teammate

@@ -136,7 +136,7 @@ describe('shouldStripAgentAttribution and getAttributionTexts', () => {
     expect(getAttributionTexts()).toEqual({ commit: '', pr: '' })
   })
 
-  test('getEnhancedPRAttribution strips attribution in public repos without relying on USER_TYPE', async () => {
+  test('getEnhancedPRAttribution strips attribution in public repos by default', async () => {
     delete process.env.NOA_STRIP_ATTRIBUTION
     delete process.env.NOA_STRIP_PUBLIC_ATTRIBUTION
     delete process.env.CLAUDE_CODE_UNDERCOVER

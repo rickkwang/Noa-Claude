@@ -10,19 +10,17 @@ import { c as _c } from "react/compiler-runtime";
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNotifications } from '../context/notifications.js';
-import type { InputEvent } from '../ink/events/input-event.js';
 // ChordInterceptor intentionally uses useInput to intercept all keystrokes before
 // other handlers process them - this is required for chord sequence support
 // eslint-disable-next-line custom-rules/prefer-use-keybindings
-import { type Key, useInput } from '../ink.js';
+import { useInput } from '../ink.js';
 import { count } from '../utils/array.js';
 import { logForDebugging } from '../utils/debug.js';
 import { plural } from '../utils/stringUtils.js';
 import { KeybindingProvider } from './KeybindingContext.js';
 import { initializeKeybindingWatcher, type KeybindingsLoadResult, loadKeybindingsSyncWithWarnings, subscribeToKeybindingChanges } from './loadUserBindings.js';
 import { resolveKeyWithChordState } from './resolver.js';
-import type { KeybindingContextName, ParsedBinding, ParsedKeystroke } from './types.js';
-import type { KeybindingWarning } from './validate.js';
+import type { KeybindingContextName, ParsedKeystroke } from './types.js';
 
 /**
  * Timeout for chord sequences in milliseconds.
@@ -208,21 +206,6 @@ export function KeybindingSetup({
     </KeybindingProvider>;
 }
 
-/**
- * Global chord interceptor that registers useInput FIRST (before children).
- *
- * This component intercepts keystrokes that are part of chord sequences and
- * stops propagation before other handlers (like PromptInput) can see them.
- *
- * Without this, the second key of a chord (e.g., 'r' in "ctrl+c r") would be
- * captured by PromptInput and added to the input field before the keybinding
- * system could recognize it as completing a chord.
- */
-type HandlerRegistration = {
-  action: string;
-  context: KeybindingContextName;
-  handler: () => void;
-};
 function ChordInterceptor(t0) {
   const $ = _c(6);
   const {

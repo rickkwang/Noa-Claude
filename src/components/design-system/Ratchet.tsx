@@ -4,10 +4,6 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { useTerminalViewport } from '../../ink/hooks/use-terminal-viewport.js';
 import { Box, type DOMElement, measureElement } from '../../ink.js';
-type Props = {
-  children: React.ReactNode;
-  lock?: 'always' | 'offscreen';
-};
 export function Ratchet(t0) {
   const $ = _c(10);
   const {

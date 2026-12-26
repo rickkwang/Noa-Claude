@@ -61,7 +61,7 @@ try {
     if (scenario==='no-progress-user-reset') state.goal={...goal,noProgressTurns:2}
     const context: ToolUseContext = {
       options: { commands: [], debug: false, mainLoopModel: compactCases.includes(scenario) ? 'claude-sonnet-4-5' : 'claude-haiku-5-5', tools: toolProgressCases.includes(scenario) ? [FileReadTool] : [], verbose: false, thinkingConfig: { type: 'disabled' }, mcpClients: [], mcpResources: {}, isNonInteractiveSession: !['transient', 'evaluator-garbage'].includes(scenario), agentDefinitions: state.agentDefinitions },
-      abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: update => { state = update(state) }, setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, updateAttributionState: () => {}, messages: [],
+      abortController: new AbortController(), readFileState: new FileStateCache(100, 100000), getAppState: () => state, setAppState: update => { state = update(state) }, setInProgressToolUseIDs: () => {}, setResponseLength: () => {}, updateFileHistoryState: () => {}, messages: [],
     } as ToolUseContext
     if(['child-paused','truncated-child-paused','abort-child-usage'].includes(scenario)){context.agentId='fixture-child' as any;context.goalAtStart=goal;context.setAppStateForTasks=context.setAppState;state.goal={...goal,status:'paused'}}
     let evaluations = 0, calls = 0, compactions = 0, permissionDenials = 0

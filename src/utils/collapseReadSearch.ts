@@ -1,13 +1,10 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import { findToolByName, type Tools } from '../Tool.js'
 import { extractBashCommentLabel } from '../tools/BashTool/commentLabel.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
 import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
 import { FILE_WRITE_TOOL_NAME } from '../tools/FileWriteTool/prompt.js'
-import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
-import { getReplPrimitiveTools } from '../tools/REPLTool/primitiveTools.js'
 import {
   type BranchAction,
   type CommitKind,
@@ -31,12 +28,6 @@ import {
   isShellCommandTargetingMemory,
 } from './memoryFileDetection.js'
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemOps = feature('TEAMMEM')
-  ? (require('./teamMemoryOps.js') as typeof import('./teamMemoryOps.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
-
 /**
  * Result of checking if a tool use is a search or read operation.
  */
@@ -45,7 +36,6 @@ export type SearchOrReadResult = {
   isSearch: boolean
   isRead: boolean
   isList: boolean
-  isREPL: boolean
   /** True if this is a Write/Edit targeting a memory file */
   isMemoryWrite: boolean
   /**
@@ -144,22 +134,6 @@ export function getToolSearchOrReadInfo(
   toolInput: unknown,
   tools: Tools,
 ): SearchOrReadResult {
-  // REPL is absorbed silently — its inner tool calls are emitted as virtual
-  // messages (isVirtual: true) via newMessages and flow through this function
-  // as regular Read/Grep/Bash messages. The REPL wrapper itself contributes
-  // no counts and doesn't break the group, so consecutive REPL calls merge.
-  if (toolName === REPL_TOOL_NAME) {
-    return {
-      isCollapsible: true,
-      isSearch: false,
-      isRead: false,
-      isList: false,
-      isREPL: true,
-      isMemoryWrite: false,
-      isAbsorbedSilently: true,
-    }
-  }
-
   // Memory file writes/edits are collapsible
   if (isMemoryWriteOrEdit(toolName, toolInput)) {
     return {
@@ -167,7 +141,6 @@ export function getToolSearchOrReadInfo(
       isSearch: false,
       isRead: false,
       isList: false,
-      isREPL: false,
       isMemoryWrite: true,
       isAbsorbedSilently: false,
     }
@@ -182,26 +155,18 @@ export function getToolSearchOrReadInfo(
       isSearch: false,
       isRead: false,
       isList: false,
-      isREPL: false,
       isMemoryWrite: false,
       isAbsorbedSilently: true,
     }
   }
 
-  // Fallback to REPL primitives: in REPL mode, Bash/Read/Grep/etc. are
-  // stripped from the execution tools list, but REPL emits them as virtual
-  // messages. Without the fallback they'd return isCollapsible: false and
-  // vanish from the summary line.
-  const tool =
-    findToolByName(tools, toolName) ??
-    findToolByName(getReplPrimitiveTools(), toolName)
+  const tool = findToolByName(tools, toolName)
   if (!tool?.isSearchOrReadCommand) {
     return {
       isCollapsible: false,
       isSearch: false,
       isRead: false,
       isList: false,
-      isREPL: false,
       isMemoryWrite: false,
       isAbsorbedSilently: false,
     }
@@ -223,7 +188,6 @@ export function getToolSearchOrReadInfo(
     isSearch: result.isSearch,
     isRead: result.isRead,
     isList,
-    isREPL: false,
     isMemoryWrite: false,
     isAbsorbedSilently: false,
     ...(tool.isMcp && { mcpServerName: tool.mcpInfo?.serverName }),
@@ -235,7 +199,7 @@ export function getToolSearchOrReadInfo(
 
 /**
  * Check if a tool_use content block is a search/read operation.
- * Returns { isSearch, isRead, isREPL } if it's a collapsible search/read, null otherwise.
+ * Returns { isSearch, isRead } if it's a collapsible search/read, null otherwise.
  */
 export function getSearchOrReadFromContent(
   content: { type: string; name?: string; input?: unknown } | undefined,
@@ -244,7 +208,6 @@ export function getSearchOrReadFromContent(
   isSearch: boolean
   isRead: boolean
   isList: boolean
-  isREPL: boolean
   isMemoryWrite: boolean
   isAbsorbedSilently: boolean
   mcpServerName?: string
@@ -252,12 +215,11 @@ export function getSearchOrReadFromContent(
 } | null {
   if (content?.type === 'tool_use' && content.name) {
     const info = getToolSearchOrReadInfo(content.name, content.input, tools)
-    if (info.isCollapsible || info.isREPL) {
+    if (info.isCollapsible) {
       return {
         isSearch: info.isSearch,
         isRead: info.isRead,
         isList: info.isList,
-        isREPL: info.isREPL,
         isMemoryWrite: info.isMemoryWrite,
         isAbsorbedSilently: info.isAbsorbedSilently,
         mcpServerName: info.mcpServerName,
@@ -292,7 +254,6 @@ function getCollapsibleToolInfo(
   isSearch: boolean
   isRead: boolean
   isList: boolean
-  isREPL: boolean
   isMemoryWrite: boolean
   isAbsorbedSilently: boolean
   mcpServerName?: string
@@ -588,10 +549,6 @@ type GroupAccumulator = {
   memorySearchCount: number
   memoryReadFilePaths: Set<string>
   memoryWriteCount: number
-  // Team memory file operation counts (tracked separately)
-  teamMemorySearchCount?: number
-  teamMemoryReadFilePaths?: Set<string>
-  teamMemoryWriteCount?: number
   // Non-memory search patterns for display beneath the collapsed summary
   nonMemSearchArgs: string[]
   /** Most recently added non-memory operation, pre-formatted for display */
@@ -637,11 +594,6 @@ function createEmptyGroup(): GroupAccumulator {
     hookCount: 0,
     hookInfos: [],
   }
-  if (feature('TEAMMEM')) {
-    group.teamMemorySearchCount = 0
-    group.teamMemoryReadFilePaths = new Set()
-    group.teamMemoryWriteCount = 0
-  }
   group.mcpCallCount = 0
   group.mcpServerNames = new Set()
   if (isFullscreenEnvEnabled()) {
@@ -675,40 +627,17 @@ function createCollapsedGroup(
   const toolMemoryReadCount = group.memoryReadFilePaths.size
   const memoryReadCount =
     toolMemoryReadCount + (group.relevantMemories?.length ?? 0)
-  // Non-memory read file paths: exclude memory and team memory paths
-  const teamMemReadPaths = feature('TEAMMEM')
-    ? group.teamMemoryReadFilePaths
-    : undefined
+  // Non-memory read file paths
   const nonMemReadFilePaths = [...group.readFilePaths].filter(
-    p =>
-      !group.memoryReadFilePaths.has(p) && !(teamMemReadPaths?.has(p) ?? false),
+    p => !group.memoryReadFilePaths.has(p),
   )
-  const teamMemSearchCount = feature('TEAMMEM')
-    ? (group.teamMemorySearchCount ?? 0)
-    : 0
-  const teamMemReadCount = feature('TEAMMEM')
-    ? (group.teamMemoryReadFilePaths?.size ?? 0)
-    : 0
-  const teamMemWriteCount = feature('TEAMMEM')
-    ? (group.teamMemoryWriteCount ?? 0)
-    : 0
   const result: CollapsedReadSearchGroup = {
     type: 'collapsed_read_search',
     ...(group.thoughtMs > 0 && { thoughtMs: group.thoughtMs }),
-    // Subtract memory + team memory counts so regular counts only reflect non-memory operations
-    searchCount: Math.max(
-      0,
-      group.searchCount - group.memorySearchCount - teamMemSearchCount,
-    ),
-    readCount: Math.max(
-      0,
-      totalReadCount - toolMemoryReadCount - teamMemReadCount,
-    ),
+    // Subtract memory counts so regular counts only reflect non-memory operations
+    searchCount: Math.max(0, group.searchCount - group.memorySearchCount),
+    readCount: Math.max(0, totalReadCount - toolMemoryReadCount),
     listCount: group.listCount,
-    // REPL operations are intentionally not collapsed (see isCollapsible: false at line 32),
-    // so replCount in collapsed groups is always 0. The replCount field is kept for
-    // sub-agent progress display in AgentTool/UI.tsx which has a separate code path.
-    replCount: 0,
     memorySearchCount: group.memorySearchCount,
     memoryReadCount,
     memoryWriteCount: group.memoryWriteCount,
@@ -719,11 +648,6 @@ function createCollapsedGroup(
     displayMessage: firstMsg,
     uuid: `collapsed-${firstMsg.uuid}` as UUID,
     timestamp: firstMsg.timestamp,
-  }
-  if (feature('TEAMMEM')) {
-    result.teamMemorySearchCount = teamMemSearchCount
-    result.teamMemoryReadCount = teamMemReadCount
-    result.teamMemoryWriteCount = teamMemWriteCount
   }
   if ((group.mcpCallCount ?? 0) > 0) {
     result.mcpCallCount = group.mcpCallCount
@@ -807,17 +731,7 @@ export function collapseReadSearchGroups(
       const toolInfo = getCollapsibleToolInfo(msg, tools)!
 
       if (toolInfo.isMemoryWrite) {
-        // Memory file write/edit — check if it's team memory
-        const count = countToolUses(msg)
-        if (
-          feature('TEAMMEM') &&
-          teamMemOps?.isTeamMemoryWriteOrEdit(toolInfo.name, toolInfo.input)
-        ) {
-          currentGroup.teamMemoryWriteCount =
-            (currentGroup.teamMemoryWriteCount ?? 0) + count
-        } else {
-          currentGroup.memoryWriteCount += count
-        }
+        currentGroup.memoryWriteCount += countToolUses(msg)
       } else if (toolInfo.isAbsorbedSilently) {
         // Snip/ToolSearch absorbed silently — no count, no summary text.
         // Hidden from the default view but still shown in verbose mode
@@ -863,13 +777,7 @@ export function collapseReadSearchGroups(
         const count = countToolUses(msg)
         currentGroup.searchCount += count
         // Check if the search targets memory files (via path or glob pattern)
-        if (
-          feature('TEAMMEM') &&
-          teamMemOps?.isTeamMemorySearch(toolInfo.input)
-        ) {
-          currentGroup.teamMemorySearchCount =
-            (currentGroup.teamMemorySearchCount ?? 0) + count
-        } else if (isMemorySearch(toolInfo.input)) {
+        if (isMemorySearch(toolInfo.input)) {
           currentGroup.memorySearchCount += count
         } else {
           // Regular (non-memory) search — collect pattern for display
@@ -884,9 +792,7 @@ export function collapseReadSearchGroups(
         const filePaths = getFilePathsFromReadMessage(msg)
         for (const filePath of filePaths) {
           currentGroup.readFilePaths.add(filePath)
-          if (feature('TEAMMEM') && teamMemOps?.isTeamMemFile(filePath)) {
-            currentGroup.teamMemoryReadFilePaths?.add(filePath)
-          } else if (isAutoManagedMemoryFile(filePath)) {
+          if (isAutoManagedMemoryFile(filePath)) {
             currentGroup.memoryReadFilePaths.add(filePath)
           } else {
             // Non-memory file read — update display hint
@@ -972,74 +878,18 @@ export function collapseReadSearchGroups(
 }
 
 /**
- * Generate a summary text for search/read/REPL counts.
+ * Generate a summary text for search/read counts.
  * @param searchCount Number of search operations
  * @param readCount Number of read operations
  * @param isActive Whether the group is still in progress (use present tense) or completed (use past tense)
- * @param replCount Number of REPL executions (optional)
- * @param memoryCounts Optional memory file operation counts
- * @returns Summary text like "Searching for 3 patterns, reading 2 files, REPL'd 5 times…"
+ * @returns Summary text like "Searching for 3 patterns, reading 2 files…"
  */
 export function getSearchReadSummaryText(
   searchCount: number,
   readCount: number,
   isActive: boolean,
-  replCount: number = 0,
-  memoryCounts?: {
-    memorySearchCount: number
-    memoryReadCount: number
-    memoryWriteCount: number
-    teamMemorySearchCount?: number
-    teamMemoryReadCount?: number
-    teamMemoryWriteCount?: number
-  },
-  listCount: number = 0,
 ): string {
   const parts: string[] = []
-
-  // Memory operations first
-  if (memoryCounts) {
-    const { memorySearchCount, memoryReadCount, memoryWriteCount } =
-      memoryCounts
-    if (memoryReadCount > 0) {
-      const verb = isActive
-        ? parts.length === 0
-          ? 'Recalling'
-          : 'recalling'
-        : parts.length === 0
-          ? 'Recalled'
-          : 'recalled'
-      parts.push(
-        `${verb} ${memoryReadCount} ${memoryReadCount === 1 ? 'memory' : 'memories'}`,
-      )
-    }
-    if (memorySearchCount > 0) {
-      const verb = isActive
-        ? parts.length === 0
-          ? 'Searching'
-          : 'searching'
-        : parts.length === 0
-          ? 'Searched'
-          : 'searched'
-      parts.push(`${verb} memories`)
-    }
-    if (memoryWriteCount > 0) {
-      const verb = isActive
-        ? parts.length === 0
-          ? 'Writing'
-          : 'writing'
-        : parts.length === 0
-          ? 'Wrote'
-          : 'wrote'
-      parts.push(
-        `${verb} ${memoryWriteCount} ${memoryWriteCount === 1 ? 'memory' : 'memories'}`,
-      )
-    }
-    // Team memory operations
-    if (feature('TEAMMEM') && teamMemOps) {
-      teamMemOps.appendTeamMemorySummaryParts(memoryCounts, isActive, parts)
-    }
-  }
 
   if (searchCount > 0) {
     const searchVerb = isActive
@@ -1063,24 +913,6 @@ export function getSearchReadSummaryText(
         ? 'Read'
         : 'read'
     parts.push(`${readVerb} ${readCount} ${readCount === 1 ? 'file' : 'files'}`)
-  }
-
-  if (listCount > 0) {
-    const listVerb = isActive
-      ? parts.length === 0
-        ? 'Listing'
-        : 'listing'
-      : parts.length === 0
-        ? 'Listed'
-        : 'listed'
-    parts.push(
-      `${listVerb} ${listCount} ${listCount === 1 ? 'directory' : 'directories'}`,
-    )
-  }
-
-  if (replCount > 0) {
-    const replVerb = isActive ? "REPL'ing" : "REPL'd"
-    parts.push(`${replVerb} ${replCount} ${replCount === 1 ? 'time' : 'times'}`)
   }
 
   const text = parts.join(', ')

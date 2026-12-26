@@ -74,7 +74,6 @@ const outputSchema = lazySchema(() =>
 )
 type OutputSchema = ReturnType<typeof outputSchema>
 
-export type FindingItem = z.infer<ReturnType<typeof FindingItemSchema>>
 export type Output = z.infer<OutputSchema>
 
 export const ReportFindingsTool = buildTool({

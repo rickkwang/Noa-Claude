@@ -138,14 +138,6 @@ function MainLine(t0) {
   }
   return t5;
 }
-type AgentLineProps = {
-  task: LocalAgentTaskState;
-  name?: string;
-  nameColor?: string;
-  isSelected?: boolean;
-  isViewed?: boolean;
-  onClick?: () => void;
-};
 function AgentLine(t0) {
   const $ = _c(35);
   const {

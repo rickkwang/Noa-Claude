@@ -1,8 +1,6 @@
 // @ts-nocheck
 import {
   addToTotalDurationState,
-  getTeleportedSessionInfo,
-  markFirstTeleportMessageLogged,
   setLastApiCompletionTimestamp,
   setLastMainThreadCacheState,
 } from 'src/bootstrap/state.js'
@@ -44,10 +42,6 @@ export function logAPIError({
   }
 
   logError(error as Error)
-  const teleportInfo = getTeleportedSessionInfo()
-  if (teleportInfo?.isTeleported && !teleportInfo.hasLoggedFirstMessage) {
-    markFirstTeleportMessageLogged()
-  }
 }
 
 export function logAPISuccessAndDuration({
@@ -75,10 +69,5 @@ export function logAPISuccessAndDuration({
         ? { completedAt: now, querySource, promptTokens: usage.input_tokens + cachedTokens }
         : null,
     )
-  }
-
-  const teleportInfo = getTeleportedSessionInfo()
-  if (teleportInfo?.isTeleported && !teleportInfo.hasLoggedFirstMessage) {
-    markFirstTeleportMessageLogged()
   }
 }

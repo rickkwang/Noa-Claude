@@ -3,11 +3,6 @@ import { c as _c } from "react/compiler-runtime";
 import React from 'react';
 import { stringWidth } from '../ink/stringWidth.js';
 import { Box, Text } from '../ink.js';
-import type { NormalizedMessage } from '../types/message.js';
-type Props = {
-  message: NormalizedMessage;
-  isTranscriptMode: boolean;
-};
 export function MessageModel(t0) {
   const $ = _c(5);
   const {

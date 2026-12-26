@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { extraUsage } from 'src/commands/usage-credits/index.js';
 import { Box, Text } from 'src/ink.js';
 import { useClaudeAiLimits } from 'src/services/claudeAiLimitsHook.js';
@@ -45,10 +45,6 @@ export function getUpsellMessage({
   }
   return '/upgrade or /usage-credits to finish what you\u2019re working on.';
 }
-type RateLimitMessageProps = {
-  text: string;
-  onOpenRateLimitOptions?: () => void;
-};
 export function RateLimitMessage(t0) {
   const $ = _c(16);
   const {

@@ -3,7 +3,6 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import { realpathSync } from 'fs'
 import { stat } from 'fs/promises'
 import * as platformPath from 'path'
-import { getIsRemoteMode } from '../../bootstrap/state.js'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
 import { errorMessage } from '../errors.js'
@@ -97,7 +96,6 @@ let testOverrides: {
  * Initialize file watching
  */
 export async function initialize(): Promise<void> {
-  if (getIsRemoteMode()) return
   if (initialized || disposed) return
   initialized = true
 
@@ -496,7 +494,7 @@ export function notifyChange(source: SettingSource): void {
  *
  * Closes the watcher and returns the close promise so preload's afterEach
  * can await it BEFORE nuking perTestSettingsDir. Without this, chokidar's
- * pending awaitWriteFinish poll fires on the deleted dir → ENOENT (#25253).
+ * pending awaitWriteFinish poll fires on the deleted dir → ENOENT.
  */
 export function resetForTesting(overrides?: {
   stabilityThreshold?: number

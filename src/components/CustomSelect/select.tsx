@@ -2,13 +2,10 @@
 import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
 import React, { type ReactNode, useEffect, useRef, useState } from 'react';
-import { useDeclaredCursor } from '../../ink/hooks/use-declared-cursor.js';
 import { stringWidth } from '../../ink/stringWidth.js';
 import { Ansi, Box, Text } from '../../ink.js';
 import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { count } from '../../utils/array.js';
-import type { PastedContent } from '../../utils/config.js';
-import type { ImageDimensions } from '../../utils/imageResizer.js';
 import { truncateToWidth } from '../../utils/truncate.js';
 import { SelectInputOption } from './select-input-option.js';
 import { SelectOption } from './select-option.js';
@@ -76,139 +73,6 @@ export type OptionWithDescription<T = string> = (BaseOption<T> & {
    */
   resetCursorOnUpdate?: boolean;
 });
-export type SelectProps<T> = {
-  /**
-   * When disabled, user input is ignored.
-   *
-   * @default false
-   */
-  readonly isDisabled?: boolean;
-
-  /**
-   * When true, prevents selection on Enter but allows scrolling.
-   *
-   * @default false
-   */
-  readonly disableSelection?: boolean;
-
-  /**
-   * When true, hides the numeric indexes next to each option.
-   *
-   * @default false
-   */
-  readonly hideIndexes?: boolean;
-
-  /**
-   * Number of visible options.
-   *
-   * @default 5
-   */
-  readonly visibleOptionCount?: number;
-
-  /**
-   * Called with the visible option range (`[from, to)`) whenever it changes.
-   */
-  readonly onViewportChange?: (visibleFromIndex: number, visibleToIndex: number) => void;
-
-  /**
-   * Highlight text in option labels.
-   */
-  readonly highlightText?: string;
-
-  /**
-   * Options.
-   */
-  readonly options: OptionWithDescription<T>[];
-
-  /**
-   * Options used to size the label column of the two-column (label + description)
-   * layout. Pass the full list so the column width stays stable while scrolling.
-   * Defaults to the visible options.
-   */
-  readonly columnSizingOptions?: OptionWithDescription<T>[];
-  /** Move focus to the row under the mouse pointer, like upstream's /model list. */
-  readonly focusOnHover?: boolean;
-
-  readonly defaultValue?: T;
-
-  /**
-   * Callback when cancel is pressed.
-   */
-  readonly onCancel?: () => void;
-
-  /**
-   * Callback when selected option changes.
-   */
-  readonly onChange?: (value: T) => void;
-
-  /**
-   * Callback when focused option changes.
-   * Note: This is for one-way notification only. Avoid combining with focusValue
-   * for bidirectional sync, as this can cause feedback loops.
-   */
-  readonly onFocus?: (value: T) => void;
-
-  /**
-   * Initial value to focus. This is used to set focus when the component mounts.
-   */
-  readonly defaultFocusValue?: T;
-
-  /**
-   * Layout of the options.
-   * - `compact` (default) tries to use one line per option
-   * - `expanded` uses multiple lines and an empty line between options
-   * - `compact-vertical` uses compact index formatting with descriptions below labels
-   */
-  readonly layout?: 'compact' | 'expanded' | 'compact-vertical';
-
-  /**
-   * When true, descriptions are rendered inline after the label instead of
-   * in a separate column. Use this for short descriptions like hints.
-   *
-   * @default false
-   */
-  readonly inlineDescriptions?: boolean;
-
-  /**
-   * Callback when user presses up from the first item.
-   * If provided, navigation will not wrap to the last item.
-   */
-  readonly onUpFromFirstItem?: () => void;
-
-  /**
-   * Callback when user presses down from the last item.
-   * If provided, navigation will not wrap to the first item.
-   */
-  readonly onDownFromLastItem?: () => void;
-
-  /**
-   * Callback when input mode should be toggled for an option.
-   * Called when Tab is pressed (to enter or exit input mode).
-   */
-  readonly onInputModeToggle?: (value: T) => void;
-
-  /**
-   * Callback to open external editor for editing input option values.
-   * When provided, ctrl+g will trigger this callback in input options
-   * with the current value and a setter function to update the internal state.
-   */
-  readonly onOpenEditor?: (currentValue: string, setValue: (value: string) => void) => void;
-
-  /**
-   * Optional callback when an image is pasted into an input option.
-   */
-  readonly onImagePaste?: (base64Image: string, mediaType?: string, filename?: string, dimensions?: ImageDimensions, sourcePath?: string) => void;
-
-  /**
-   * Pasted content to display inline in input options.
-   */
-  readonly pastedContents?: Record<number, PastedContent>;
-
-  /**
-   * Callback to remove a pasted image by its ID.
-   */
-  readonly onRemoveImage?: (id: number) => void;
-};
 export function Select(t0) {
   const $ = _c(75);
   const {
@@ -570,8 +434,7 @@ export function Select(t0) {
         })) : optionData;
         const maxLabelWidth = Math.min(Math.max(...sizingData.map(t19)), Math.floor(columns * TWO_COLUMN_LABEL_RATIO));
         let t20;
-        if (true || $[64] !== hideIndexes || $[65] !== maxIndexWidth_1 || $[66] !== maxLabelWidth) {
-          t20 = data_0 => {
+        t20 = data_0 => {
             if (data_0.option.type === "input") {
               return null;
             }
@@ -592,9 +455,6 @@ export function Select(t0) {
           $[65] = maxIndexWidth_1;
           $[66] = maxLabelWidth;
           $[67] = t20;
-        } else {
-          t20 = $[67];
-        }
         t17 = <SelectRows container={styles.container()} rows={wheel}>{optionData.map(t20)}</SelectRows>;
         break bb0;
       }

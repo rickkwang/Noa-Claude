@@ -316,15 +316,6 @@ function isProjectDirPath(absolutePath: string): boolean {
 }
 
 /**
- * Checks if the scratchpad directory feature is enabled.
- * The scratchpad is a per-session directory for Claude to write temporary files.
- * Controlled by the tengu_scratch Statsig gate.
- */
-export function isScratchpadEnabled(): boolean {
-  return false
-}
-
-/**
  * Returns the user-specific Claude temp directory name.
  * On Unix: 'claude-{uid}' to prevent multi-user permission conflicts
  * On Windows: 'claude' (tmpdir() is already per-user)
@@ -400,52 +391,6 @@ export const getBundledSkillsRoot = memoize(
  */
 export function getProjectTempDir(): string {
   return join(getClaudeTempDir(), sanitizePath(getOriginalCwd())) + sep
-}
-
-/**
- * Returns the scratchpad directory path for the current session.
- * Path format: /tmp/claude-{uid}/{sanitized-cwd}/{sessionId}/scratchpad/
- */
-export function getScratchpadDir(): string {
-  return join(getProjectTempDir(), getSessionId(), 'scratchpad')
-}
-
-/**
- * Ensures the scratchpad directory exists for the current session.
- * Creates the directory with secure permissions (0o700) if it doesn't exist.
- * Returns the path to the scratchpad directory.
- * @throws If scratchpad feature is not enabled
- */
-export async function ensureScratchpadDir(): Promise<string> {
-  if (!isScratchpadEnabled()) {
-    throw new Error('Scratchpad directory feature is not enabled')
-  }
-
-  const fs = getFsImplementation()
-  const scratchpadDir = getScratchpadDir()
-
-  // Create directory recursively with secure permissions (owner-only access)
-  // FsOperations.mkdir handles recursive: true internally and is a no-op if dir exists
-  await fs.mkdir(scratchpadDir, { mode: 0o700 })
-
-  return scratchpadDir
-}
-
-// Check if file is within the scratchpad directory
-function isScratchpadPath(absolutePath: string): boolean {
-  if (!isScratchpadEnabled()) {
-    return false
-  }
-  const scratchpadDir = getScratchpadDir()
-  // SECURITY: Normalize the path to resolve .. segments before checking
-  // This prevents path traversal bypasses like:
-  //   echo "malicious" > /tmp/claude-0/proj/session/scratchpad/../../../etc/passwd
-  // Without normalization, the path would pass the startsWith check but write to /etc/passwd
-  const normalizedPath = normalize(absolutePath)
-  return (
-    normalizedPath === scratchpadDir ||
-    normalizedPath.startsWith(scratchpadDir + sep)
-  )
 }
 
 /**
@@ -1805,17 +1750,6 @@ export function checkEditableInternalPath(
     }
   }
 
-  // Scratchpad directory for current session
-  if (isScratchpadPath(normalizedPath)) {
-    return {
-      behavior: 'allow',
-      updatedInput: input,
-      decisionReason: {
-        type: 'other',
-        reason: 'Scratchpad files for current session are allowed for writing',
-      },
-    }
-  }
 
   // Agent memory directory (for self-improving agents)
   if (isAgentMemoryPath(normalizedPath)) {
@@ -1944,17 +1878,6 @@ export function checkReadableInternalPath(
     }
   }
 
-  // Scratchpad directory for current session
-  if (isScratchpadPath(normalizedPath)) {
-    return {
-      behavior: 'allow',
-      updatedInput: input,
-      decisionReason: {
-        type: 'other',
-        reason: 'Scratchpad files for current session are allowed for reading',
-      },
-    }
-  }
 
   // Project temp directory (/tmp/claude/{sanitized-cwd}/)
   // Intentionally allows reading files from all sessions in this project, not just the current session.

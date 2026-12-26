@@ -7,8 +7,6 @@
 // Schemas are available in coreSchemas.ts for runtime validation but are not
 // part of the public API.
 
-// Re-export sandbox types for SDK consumers
-import type { NonNullableUsage } from './sdkUtilityTypes.js'
 export type {
   SandboxFilesystemConfig,
   SandboxIgnoreViolations,
@@ -63,27 +61,6 @@ export type ModelUsage = {
   costUSD: number
   contextWindow: number
   maxOutputTokens: number
-}
-
-export type SDKResultSuccess = {
-  type: 'result'
-  subtype: 'success'
-  duration_ms: number
-  duration_api_ms: number
-  is_error: false
-  num_turns: number
-  result: string
-  stop_reason: string | null
-  total_cost_usd: number
-  usage: NonNullableUsage
-  modelUsage: Record<string, ModelUsage>
-  permission_denials: Array<Record<string, unknown>>
-  structured_output?: unknown
-  fast_mode_state?: unknown
-  terminal_reason?: string
-  ttft_ms?: number
-  uuid: string
-  session_id: string
 }
 
 export const EXIT_REASONS = [

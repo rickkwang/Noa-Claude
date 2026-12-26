@@ -1,26 +1,13 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useMemo } from 'react';
+import React from 'react';
 import { useSettings } from '../../../hooks/useSettings.js';
 import { useTerminalSize } from '../../../hooks/useTerminalSize.js';
 import { stringWidth } from '../../../ink/stringWidth.js';
 import { Ansi, Box, Text, useTheme } from '../../../ink.js';
-import { type CliHighlight, useCliHighlight } from '../../../utils/cliHighlight.js';
+import { useCliHighlight } from '../../../utils/cliHighlight.js';
 import { applyMarkdown } from '../../../utils/markdown.js';
 import sliceAnsi from '../../../utils/sliceAnsi.js';
-type PreviewBoxProps = {
-  /** The preview content to display. Markdown is rendered with syntax highlighting
-   * for code blocks (```ts, ```py, etc.). Also supports plain multi-line text. */
-  content: string;
-  /** Maximum number of lines to display before truncating. @default 20 */
-  maxLines?: number;
-  /** Minimum height (in lines) for the preview box. Content will be padded if shorter. */
-  minHeight?: number;
-  /** Minimum width for the preview box. @default 40 */
-  minWidth?: number;
-  /** Maximum width available for this box (e.g., the container width). */
-  maxWidth?: number;
-};
 const BOX_CHARS = {
   topLeft: '┌',
   topRight: '┐',

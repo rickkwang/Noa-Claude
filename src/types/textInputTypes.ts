@@ -314,14 +314,14 @@ export type QueuedCommand = {
   /**
    * The input string before [Pasted text #N] placeholders were expanded.
    * Used for ultraplan keyword detection so pasted content containing the
-   * keyword does not trigger a CCR session. Falls back to `value` when
-   * unset (bridge/UDS/MCP sources have no paste expansion).
+   * keyword does not trigger a remote session. Falls back to `value` when unset
+   * (bridge/UDS/MCP sources have no paste expansion).
    */
   preExpansionValue?: string
   /**
    * When true, the input is treated as plain text even if it starts with `/`.
-   * Used for remotely-received messages (e.g. bridge/CCR) that should not
-   * trigger local slash commands or skills.
+   * Used for remotely-received messages (e.g. bridge) that should not trigger
+   * local slash commands or skills.
    */
   skipSlashCommands?: boolean
   /**
@@ -329,7 +329,7 @@ export type QueuedCommand = {
    * isBridgeSafeCommand() — 'local-jsx' and terminal-only commands return
    * a helpful error instead of executing. Set by the Remote Control bridge
    * inbound path so mobile/web clients can run skills and benign commands
-   * without re-exposing the PR #19134 bug (/model popping the local picker).
+   * without /model popping the local picker.
    */
   bridgeOrigin?: boolean
   /**
@@ -358,8 +358,7 @@ export type QueuedCommand = {
    * Agent that should receive this notification. Undefined = main thread.
    * Subagents run in-process and share the module-level command queue; the
    * drain gate in query.ts filters by this field so a subagent's background
-   * task notifications don't leak into the coordinator's context (PR #18453
-   * unified the queue but lost the isolation the dual-queue accidentally had).
+   * task notifications don't leak into the coordinator's context.
    */
   agentId?: AgentId
 }

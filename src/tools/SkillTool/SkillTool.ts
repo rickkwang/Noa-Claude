@@ -1,8 +1,6 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs'
 import uniqBy from 'lodash-es/uniqBy.js'
-import { dirname } from 'path'
 import { getProjectRoot } from 'src/bootstrap/state.js'
 import {
   findCommand,
@@ -30,21 +28,18 @@ import type { PermissionDecision } from 'src/utils/permissions/PermissionResult.
 import { getRuleByContentsForTool } from 'src/utils/permissions/permissions.js'
 import { z } from 'zod/v4'
 import {
-  addInvokedSkill,
   clearInvokedSkillsForAgent,
   getIsNonInteractiveSession,
-  getSessionId,
 } from '../../bootstrap/state.js'
 import { COMMAND_MESSAGE_TAG } from '../../constants/xml.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
-import { AbortError, errorMessage } from '../../utils/errors.js'
+import { AbortError } from '../../utils/errors.js'
 import {
   extractResultText,
   prepareForkedCommandContext,
 } from '../../utils/forkedAgent.js'
-import { parseFrontmatter } from '../../utils/frontmatterParser.js'
 import { lazySchema } from '../../utils/lazySchema.js'
-import { createUserMessage, normalizeMessages } from '../../utils/messages.js'
+import { normalizeMessages } from '../../utils/messages.js'
 import type { ModelAlias } from '../../utils/model/aliases.js'
 import { resolveSkillModelOverride } from '../../utils/model/model.js'
 import { recordSkillUsage } from '../../utils/suggestions/skillUsageTracking.js'
@@ -401,15 +396,9 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     // Remove leading slash if present (for compatibility)
     const hasLeadingSlash = trimmed.startsWith('/')
-    if (hasLeadingSlash) {
-    }
     const normalizedCommandName = hasLeadingSlash
       ? trimmed.substring(1)
       : trimmed
-
-    // Remote canonical skill handling (ant-only experimental). Intercept
-    // `_canonical_<slug>` names before local command lookup since remote
-    // skills are not in the local command registry.
 
     // Get available commands (including MCP skills)
     const commands = await getAllCommands(context)
@@ -498,11 +487,6 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
         }
       }
     }
-
-    // Remote canonical skills are ant-only experimental — auto-grant.
-    // Placed AFTER the deny loop so a user-configured Skill(_canonical_:*)
-    // deny rule is honored (same pattern as safe-properties auto-allow below).
-    // The skill content itself is canonical/curated, not user-authored.
 
     const allowRules = getRuleByContentsForTool(
       permissionContext,
@@ -596,12 +580,6 @@ export const SkillTool: Tool<InputSchema, Output, Progress> = buildTool({
 
     // Remove leading slash if present (for compatibility)
     const commandName = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed
-
-    // Remote canonical skill execution (ant-only experimental). Intercepts
-    // `_canonical_<slug>` before local command lookup — loads SKILL.md from
-    // AKI/GCS (with local cache), injects content directly as a user message.
-    // Remote skills are declarative markdown so no slash-command expansion
-    // (no !command substitution, no $ARGUMENTS interpolation) is needed.
 
     const commands = await getAllCommands(context)
     const command = findCommand(commandName, commands)

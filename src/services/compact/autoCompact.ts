@@ -607,8 +607,7 @@ export function isAutoCompactEnabled(): boolean {
 
 /**
  * Background forks that carry the parent conversation for a one-shot side
- * task (next-prompt suggestion, away/agent progress summaries, speculative
- * execution). When one overflows, the side task is simply skipped: compacting
+ * task (next-prompt suggestion, away/agent progress summaries). When one overflows, the side task is simply skipped: compacting
  * it would spend a full summary call on throwaway context, and the post-compact
  * cleanup resets process-wide state the main thread still relies on.
  */
@@ -616,7 +615,6 @@ const BACKGROUND_FORK_QUERY_SOURCES: ReadonlySet<string> = new Set([
   'agent_summary',
   'away_summary',
   'prompt_suggestion',
-  'speculation',
 ])
 
 export function isBackgroundForkQuerySource(

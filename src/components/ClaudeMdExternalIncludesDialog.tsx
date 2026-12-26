@@ -1,17 +1,11 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useCallback } from 'react';
+import React from 'react';
 import { Box, Link, Text } from '../ink.js';
 import { PRODUCT_HELP_URL } from '../constants/docs.js';
-import type { ExternalClaudeMdInclude } from '../utils/claudemd.js';
 import { saveCurrentProjectConfig } from '../utils/config.js';
 import { Select } from './CustomSelect/index.js';
 import { Dialog } from './design-system/Dialog.js';
-type Props = {
-  onDone(): void;
-  isStandaloneDialog?: boolean;
-  externalIncludes?: ExternalClaudeMdInclude[];
-};
 export function ClaudeMdExternalIncludesDialog(t0) {
   const $ = _c(18);
   const {

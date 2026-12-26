@@ -27,22 +27,13 @@ import type { SessionId } from 'src/types/ids.js'
 
 // DO NOT ADD MORE STATE HERE - BE JUDICIOUS WITH GLOBAL STATE
 
-// dev: true on entries that came via --dangerously-load-development-channels.
-// The allowlist gate checks this per-entry (not the session-wide
-// hasDevChannels bit) so passing both flags doesn't let the dev dialog's
-// acceptance leak allowlist-bypass to the --channels entries.
-export type ChannelEntry =
-  | { kind: 'plugin'; name: string; marketplace: string; dev?: boolean }
-  | { kind: 'server'; name: string; dev?: boolean }
-
 /**
  * Session-scoped auto mode classifier counters, surfaced by /cost.
  *
- * Telemetry is hard-disabled in this fork and the per-turn API metrics
- * message is ant-only, so without these the classifier is unobservable: there
+ * There is no telemetry, so without these the classifier is unobservable: there
  * is no way to see how often stage 1 escalates, how often a stage is
- * re-sampled, or how often the deadline expires. In-memory only — this is
- * "what happened in this session", not a metrics pipeline.
+ * re-sampled, or how often the deadline expires. In-memory only — this is "what
+ * happened in this session", not a metrics pipeline.
  */
 export type AutoModeClassifierStats = {
   /** Classifier invocations that actually reached the API. */
@@ -125,7 +116,6 @@ type State = {
   permissionPromptToolConfigured: boolean
   // --output-format of a non-interactive run; undefined in interactive sessions
   printOutputFormat: string | undefined
-  kairosActive: boolean
   // Personal workspace sessions get the local time with each user turn
   localTimeReminder: boolean
   // The session serves the Personal workspace, so only a personal assistant's commands are exposed
@@ -176,7 +166,7 @@ type State = {
   sessionCronTasks: SessionCronTask[]
   // Teams created this session via TeamCreate. cleanupSessionTeams()
   // removes these on gracefulShutdown so subagent-created teams don't
-  // persist on disk forever (gh-32730). TeamDelete removes entries to
+  // persist on disk forever. TeamDelete removes entries to
   // avoid double-cleanup. Lives here (not teamHelpers.ts) so
   // resetStateForTests() clears it between tests.
   sessionCreatedTeams: Set<string>
@@ -200,12 +190,6 @@ type State = {
   registeredHooks: Partial<Record<HookEvent, RegisteredHookMatcher[]>> | null
   // Cache for plan slugs: sessionId -> wordSlug
   planSlugCache: Map<string, string>
-  // Track teleported session for reliability logging
-  teleportedSessionInfo: {
-    isTeleported: boolean
-    hasLoggedFirstMessage: boolean
-    sessionId: string | null
-  } | null
   // Track invoked skills for preservation across compaction
   // Keys are composite: `${agentId ?? ''}:${skillName}` to prevent cross-agent overwrites
   invokedSkills: Map<
@@ -226,8 +210,6 @@ type State = {
   longContext1mCreditsBlocked: boolean
   // Main thread agent type (from --agent flag or settings)
   mainThreadAgentType: string | undefined
-  // Remote mode (--remote flag)
-  isRemoteMode: boolean
   // Direct connect server URL (for display in header)
   directConnectServerUrl: string | undefined
   // System prompt section cache state
@@ -236,16 +218,6 @@ type State = {
   lastEmittedDate: string | null
   // Additional directories from --add-dir flag (for CLAUDE.md loading)
   additionalDirectoriesForClaudeMd: string[]
-  // Channel server allowlist from --channels flag (servers whose channel
-  // notifications should register this session). Parsed once in main.tsx —
-  // the tag decides trust model: 'plugin' → marketplace verification +
-  // allowlist, 'server' → allowlist always fails (schema is plugin-only).
-  // Either kind needs entry.dev to bypass allowlist.
-  allowedChannels: ChannelEntry[]
-  // True if any entry in allowedChannels came from
-  // --dangerously-load-development-channels (so ChannelsNotice can name the
-  // right flag in policy-blocked messages)
-  hasDevChannels: boolean
   // Dir containing the session's `.jsonl`; null = derive from originalCwd.
   sessionProjectDir: string | null
   // Sticky-on latch for AFK_MODE_BETA_HEADER. Once auto mode is first
@@ -258,13 +230,8 @@ type State = {
   fastModeHeaderLatched: boolean | null
   // Current prompt ID (UUID) correlating a user prompt with subsequent OTel events
   promptId: string | null
-  // Last API requestId for the main conversation chain (not subagents).
-  // Updated after each successful API response for main-session queries.
-  // Read at shutdown to send cache eviction hints to inference.
-  lastMainRequestId: string | undefined
   // Timestamp (Date.now()) of the last successful API call completion.
-  // Used to compute timeSinceLastApiCallMs in tengu_api_success for
-  // correlating cache misses with idle time (cache TTL is ~5min).
+  // Correlates cache misses with idle time (cache TTL is ~5min).
   lastApiCompletionTimestamp: number | null
   // Cache facts from the last successful main-thread request. Side queries
   // (haiku title, sideQuery) use other cache prefixes, so they are excluded.
@@ -321,7 +288,6 @@ function getInitialState(): State {
     isInteractive: false,
     permissionPromptToolConfigured: false,
     printOutputFormat: undefined,
-    kairosActive: false,
     localTimeReminder: true,
     personalSession: false,
     strictToolResultPairing: false,
@@ -378,8 +344,6 @@ function getInitialState(): State {
     registeredHooks: null,
     // Cache for plan slugs
     planSlugCache: new Map(),
-    // Track teleported session for reliability logging
-    teleportedSessionInfo: null,
     // Track invoked skills for preservation across compaction
     invokedSkills: new Map(),
     // SDK-provided betas
@@ -387,8 +351,6 @@ function getInitialState(): State {
     // 1M long-context credits clamp (set reactively on 429)
     longContext1mCreditsBlocked: false,
     mainThreadAgentType: undefined,
-    isRemoteMode: false,
-    ...({}),
     directConnectServerUrl: undefined,
     // System prompt section cache state
     systemPromptSectionCache: new Map(),
@@ -397,8 +359,6 @@ function getInitialState(): State {
     // Additional directories from --add-dir flag (for CLAUDE.md loading)
     additionalDirectoriesForClaudeMd: [],
     // Channel server allowlist from --channels flag
-    allowedChannels: [],
-    hasDevChannels: false,
     // Session project dir (null = derive from originalCwd)
     sessionProjectDir: null,
     // Beta header latches (null = not yet triggered)
@@ -406,7 +366,6 @@ function getInitialState(): State {
     fastModeHeaderLatched: null,
     // Current prompt ID
     promptId: null,
-    lastMainRequestId: undefined,
     lastApiCompletionTimestamp: null,
     lastMainThreadCacheState: null,
   }
@@ -447,7 +406,7 @@ export function getParentSessionId(): SessionId | undefined {
 /**
  * Atomically switch the active session. `sessionId` and `sessionProjectDir`
  * always change together — there is no separate setter for either, so they
- * cannot drift out of sync (CC-34).
+ * cannot drift out of sync.
  *
  * @param projectDir — directory containing `<sessionId>.jsonl`. Omit (or
  *   pass `null`) for sessions in the current project — the path will derive
@@ -579,10 +538,6 @@ export function addToToolDuration(duration: number): void {
   STATE.turnToolCount++
 }
 
-export function getTurnHookDurationMs(): number {
-  return STATE.turnHookDurationMs
-}
-
 export function addToTurnHookDuration(duration: number): void {
   STATE.turnHookDurationMs += duration
   STATE.turnHookCount++
@@ -593,25 +548,9 @@ export function resetTurnHookDuration(): void {
   STATE.turnHookCount = 0
 }
 
-export function getTurnHookCount(): number {
-  return STATE.turnHookCount
-}
-
-export function getTurnToolDurationMs(): number {
-  return STATE.turnToolDurationMs
-}
-
 export function resetTurnToolDuration(): void {
   STATE.turnToolDurationMs = 0
   STATE.turnToolCount = 0
-}
-
-export function getTurnToolCount(): number {
-  return STATE.turnToolCount
-}
-
-export function getTurnClassifierDurationMs(): number {
-  return STATE.turnClassifierDurationMs
 }
 
 export function addToTurnClassifierDuration(duration: number): void {
@@ -622,10 +561,6 @@ export function addToTurnClassifierDuration(duration: number): void {
 export function resetTurnClassifierDuration(): void {
   STATE.turnClassifierDurationMs = 0
   STATE.turnClassifierCount = 0
-}
-
-export function getTurnClassifierCount(): number {
-  return STATE.turnClassifierCount
 }
 
 export function getAutoModeClassifierStats(): Readonly<AutoModeClassifierStats> {
@@ -800,14 +735,6 @@ export function setHasUnknownModelCost(): void {
 
 export function hasUnknownModelCost(): boolean {
   return STATE.hasUnknownModelCost
-}
-
-export function getLastMainRequestId(): string | undefined {
-  return STATE.lastMainRequestId
-}
-
-export function setLastMainRequestId(requestId: string): void {
-  STATE.lastMainRequestId = requestId
 }
 
 export function getLastApiCompletionTimestamp(): number | null {
@@ -1066,14 +993,6 @@ export function setSdkAgentProgressSummariesEnabled(value: boolean): void {
   STATE.sdkAgentProgressSummariesEnabled = value
 }
 
-export function getKairosActive(): boolean {
-  return STATE.kairosActive
-}
-
-export function setKairosActive(value: boolean): void {
-  STATE.kairosActive = value
-}
-
 export function getLocalTimeReminder(): boolean {
   return STATE.localTimeReminder
 }
@@ -1107,7 +1026,7 @@ export function getStrictToolResultPairing(): boolean {
 
 // Field name 'userMsgOptIn' avoids excluded-string substrings ('BriefTool',
 // 'SendUserMessage' — case-insensitive). All callers are inside feature()
-// guards so these accessors don't need their own (matches getKairosActive).
+// guards so these accessors don't need their own.
 export function getUserMsgOptIn(): boolean {
   return STATE.userMsgOptIn
 }
@@ -1447,31 +1366,6 @@ export function getSessionCreatedTeams(): Set<string> {
   return STATE.sessionCreatedTeams
 }
 
-// Teleported session tracking for reliability logging
-export function setTeleportedSessionInfo(info: {
-  sessionId: string | null
-}): void {
-  STATE.teleportedSessionInfo = {
-    isTeleported: true,
-    hasLoggedFirstMessage: false,
-    sessionId: info.sessionId,
-  }
-}
-
-export function getTeleportedSessionInfo(): {
-  isTeleported: boolean
-  hasLoggedFirstMessage: boolean
-  sessionId: string | null
-} | null {
-  return STATE.teleportedSessionInfo
-}
-
-export function markFirstTeleportMessageLogged(): void {
-  if (STATE.teleportedSessionInfo) {
-    STATE.teleportedSessionInfo.hasLoggedFirstMessage = true
-  }
-}
-
 // Invoked skills tracking for preservation across compaction
 export type InvokedSkillInfo = {
   skillName: string
@@ -1540,14 +1434,6 @@ export function setMainThreadAgentType(agentType: string | undefined): void {
   STATE.mainThreadAgentType = agentType
 }
 
-export function getIsRemoteMode(): boolean {
-  return STATE.isRemoteMode
-}
-
-export function setIsRemoteMode(value: boolean): void {
-  STATE.isRemoteMode = value
-}
-
 // System prompt section accessors
 
 export function getSystemPromptSectionCache(): Map<string, string | null> {
@@ -1583,22 +1469,6 @@ export function setAdditionalDirectoriesForClaudeMd(
   directories: string[],
 ): void {
   STATE.additionalDirectoriesForClaudeMd = directories
-}
-
-export function getAllowedChannels(): ChannelEntry[] {
-  return STATE.allowedChannels
-}
-
-export function setAllowedChannels(entries: ChannelEntry[]): void {
-  STATE.allowedChannels = entries
-}
-
-export function getHasDevChannels(): boolean {
-  return STATE.hasDevChannels
-}
-
-export function setHasDevChannels(value: boolean): void {
-  STATE.hasDevChannels = value
 }
 
 export function getAfkModeHeaderLatched(): boolean | null {

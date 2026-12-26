@@ -494,12 +494,6 @@ export async function codexBackendActive(): Promise<boolean> {
   return codex?.auth_mode === 'chatgpt' && typeof codex.tokens?.access_token === 'string'
 }
 
-/** Returns the account id selected by the official Codex login. */
-export async function getChatGPTAccountId(): Promise<string | undefined> {
-  const codex = await readCodexAuth()
-  return codex?.auth_mode === 'chatgpt' ? codex.tokens?.account_id : undefined
-}
-
 /** Forces the next getChatGPTAccessToken() to refresh after the API rejected `token`. */
 export async function expireChatGPTAccessToken(token: string): Promise<void> {
   const auth = await readAuth()

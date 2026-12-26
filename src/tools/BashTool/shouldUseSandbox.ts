@@ -24,8 +24,6 @@ function containsExcludedCommand(command: string): boolean {
   // The exclusions were made for coding; a Personal session's commands always stay in its sandbox.
   if (isPersonalSession()) return false
 
-  // Check dynamic config for disabled commands and substrings (only for ants)
-
   // Check user-configured excluded commands from settings
   const settings = getSettings_DEPRECATED()
   const userExcludedCommands = settings.sandbox?.excludedCommands ?? []

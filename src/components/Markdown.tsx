@@ -1,10 +1,10 @@
 // @ts-nocheck
-import { marked, type Token, type Tokens } from 'marked';
+import { marked, type Token } from 'marked';
 import React, { useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import { useSettings } from '../hooks/useSettings.js';
 import { Ansi, Box, Text, useTheme } from '../ink.js';
-import { type CliHighlight, useCliHighlight } from '../utils/cliHighlight.js';
+import { useCliHighlight } from '../utils/cliHighlight.js';
 import { logForDebugging } from '../utils/debug.js';
 import { subscribeRepositoryHost, getCachedRepositoryHost } from '../utils/detectRepository.js';
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js';
@@ -16,17 +16,12 @@ import {
 } from '../utils/markdown.js';
 import { stripPromptXMLTags } from '../utils/messages.js';
 import { MarkdownTable } from './MarkdownTable.js';
-type Props = {
-  children: string;
-  /** When true, render all text content as dim */
-  dimColor?: boolean;
-};
 
 // Module-level token cache — marked.lexer is the hot cost on virtual-scroll
 // remounts (~3ms per message). useMemo doesn't survive unmount→remount, so
 // scrolling back to a previously-visible message re-parses. Messages are
 // immutable in history; same content → same tokens. Keyed by hash to avoid
-// retaining full content strings (turn50→turn99 RSS regression, #24180).
+// retaining full content strings (an RSS regression over long sessions).
 const TOKEN_CACHE_MAX = 500;
 const tokenCache = new Map<string, Token[]>();
 

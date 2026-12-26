@@ -18,7 +18,6 @@ import {
 } from '../services/voiceSTT.js'
 import { logForDebugging } from '../utils/debug.js'
 import { toError } from '../utils/errors.js'
-import { getSystemLocaleLanguage } from '../utils/intl.js'
 import { logError } from '../utils/log.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import { sleep } from '../utils/sleep.js'
@@ -158,8 +157,6 @@ const RELEASE_TIMEOUT_MS = 200
 // instead — the gap to the next keypress is the OS initial repeat *delay*
 // (up to ~2s on macOS with slider at "Long"), not the repeat *rate*.
 const REPEAT_FALLBACK_MS = 600
-export const FIRST_PRESS_FALLBACK_MS = 2000
-
 // How long (ms) to keep a focus-mode session alive without any speech
 // before tearing it down to release the recognizer. Re-arms on
 // the next focus cycle (blur → refocus).
@@ -224,7 +221,6 @@ export function useVoice({
   // connectionRef mid-way through the next session.
   const sessionGenRef = useRef(0)
   // True if the early-error retry fired during this session.
-  // Tracked for the tengu_voice_recording_completed analytics event.
   const retryUsedRef = useRef(false)
   // Keep the original audio for one replay if finalization returns no data.
   const fullAudioRef = useRef<Buffer[]>([])
@@ -311,11 +307,7 @@ export function useVoice({
     // (conn 2 responding after user released key) doesn't double-fire on
     // top of the "check network" message below.
     attemptGenRef.current++
-    // Capture focusTriggered BEFORE clearing it — needed as an event dimension
-    // so BigQuery can filter out passive focus-mode auto-recordings (user focused
-    // terminal without speaking → ambient noise sets hadAudioSignal=true → false
-    // silent-drop signature). focusFlushedCharsRef fixes transcriptChars accuracy
-    // for sessions WITH speech; focusTriggered enables filtering sessions WITHOUT.
+    // Capture focusTriggered BEFORE clearing it.
     const focusTriggered = focusTriggeredRef.current
     focusTriggeredRef.current = false
     updateState('processing')
@@ -328,7 +320,6 @@ export function useVoice({
     // reproducing the silent-drop false-positive this ref exists to prevent.
     const recordingDurationMs = Date.now() - recordingStartRef.current
     const hadAudioSignal = hasAudioSignalRef.current
-    const retried = retryUsedRef.current
     const focusFlushedChars = focusFlushedCharsRef.current
     // Audio detected before readiness does not mean the recognizer received it.
     const wsConnected = everConnectedRef.current
@@ -594,7 +585,7 @@ export function useVoice({
     //   store immediately — if it sees 'idle' it clears isSpaceHoldActiveRef
     //   and space auto-repeat leaks into the text input (100% repro)
     // - handleKeyEvent's `currentState === 'idle'` re-entry check below
-    // If an await runs first, both see stale 'idle'. See PR #20873 review.
+    // If an await runs first, both see stale 'idle'.
     updateState('recording')
     recordingStartRef.current = Date.now()
     accumulatedRef.current = ''

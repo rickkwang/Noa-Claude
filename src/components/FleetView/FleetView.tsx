@@ -293,10 +293,6 @@ export function FleetView({
     // earlier ones made, not the last render's.
     const selectedJob = flat.find(j => j.short === selectedRef.current) ?? flat[0];
     const selectedIndex = selectedJob ? flat.indexOf(selectedJob) : 0;
-    const select = (short: string) => {
-      selectedRef.current = short;
-      setSelected(short);
-    };
     if (peek) {
       if (key.escape || key.ctrl && char === 'c') setPeek(undefined);
       else if (!peek.sending && key.return && peek.draft.trim()) {

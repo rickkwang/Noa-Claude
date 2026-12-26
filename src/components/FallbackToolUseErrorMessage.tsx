@@ -26,10 +26,6 @@ export function formatFallbackToolError(result: ToolResultBlockParam['content'],
 export function isFallbackToolErrorFolded(result: ToolResultBlockParam['content']): boolean {
   return countCharInString(formatFallbackToolError(result, false), "\n") >= MAX_RENDERED_LINES;
 }
-type Props = {
-  result: ToolResultBlockParam['content'];
-  verbose: boolean;
-};
 export function FallbackToolUseErrorMessage(t0) {
   const $ = _c(25);
   const {

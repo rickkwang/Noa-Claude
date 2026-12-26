@@ -1,6 +1,5 @@
 // @ts-nocheck
 import type { Command } from '../../commands.js'
-import { shouldInferenceConfigCommandBeImmediate } from '../../utils/immediateCommand.js'
 import { getMainLoopModel, renderModelName } from '../../utils/model/model.js'
 
 export default {
@@ -11,7 +10,7 @@ export default {
   },
   argumentHint: '[model]',
   get immediate() {
-    return shouldInferenceConfigCommandBeImmediate()
+    return true
   },
   load: () => import('./model.js'),
 } satisfies Command

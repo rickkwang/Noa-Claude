@@ -667,7 +667,7 @@ async function installFromGitHub(
       `Invalid GitHub repository format: ${repo}. Expected format: owner/repo`,
     )
   }
-  // Use HTTPS for CCR (no SSH keys), SSH for normal CLI
+  // Use HTTPS for remote sessions (no SSH keys), SSH for normal CLI
   const gitUrl = isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)
     ? `https://github.com/${repo}.git`
     : `git@github.com:${repo}.git`
@@ -2340,11 +2340,11 @@ async function loadPluginFromMarketplaceEntry(
         )
         pluginPath = versionedPath
       } else {
-        // Seed cache probe (CCR pre-baked images, read-only). Seed content is
-        // frozen at image build time — no freshness concern, 'whatever's there'
-        // is what the image builder put there. Primary cache is NOT probed
-        // here; ref-tracked sources fall through to clone (the re-clone IS
-        // the freshness mechanism). If the clone fails, the plugin is simply
+        // Seed cache probe (pre-baked images, read-only). Seed content is frozen
+        // at image build time — no freshness concern, 'whatever's there' is what
+        // the image builder put there. Primary cache is NOT probed here;
+        // ref-tracked sources fall through to clone (the re-clone IS the
+        // freshness mechanism). If the clone fails, the plugin is simply
         // disabled for this session — errorsOut.push below surfaces it.
         const seedPath =
           (await probeSeedCache(pluginId, version)) ??
@@ -3210,10 +3210,10 @@ export const loadAllPlugins = memoize(async (): Promise<PluginLoadResult> => {
  * CLAUDE_CODE_SYNC_PLUGIN_INSTALL=1 delegates to the full loader — that
  * mode explicitly opts into blocking install before first query, and
  * main.tsx's getClaudeCodeMcpConfigs()/getInitialSettings().agent run
- * BEFORE runHeadless() can warm this cache. First-run CCR/headless has
- * no installed_plugins.json, so cache-only would miss plugin MCP servers
- * and plugin settings (the agent key). The interactive startup win is
- * preserved since interactive mode doesn't set SYNC_PLUGIN_INSTALL.
+ * BEFORE runHeadless() can warm this cache. First-run remote/headless has no
+ * installed_plugins.json, so cache-only would miss plugin MCP servers and
+ * plugin settings (the agent key). The interactive startup win is preserved
+ * since interactive mode doesn't set SYNC_PLUGIN_INSTALL.
  *
  * Separate memoize cache from loadAllPlugins — a cache-only result must
  * never satisfy a caller that wants fresh source. The reverse IS valid:

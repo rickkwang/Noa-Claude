@@ -14,9 +14,8 @@
  * initExtractMemories() in beforeEach to get a fresh closure.
  */
 
-import { feature } from 'bun:bundle'
 import { basename, join } from 'path'
-import { getIsRemoteMode, isPersonalSession } from '../../bootstrap/state.js'
+import { isPersonalSession } from '../../bootstrap/state.js'
 import type { CanUseToolFn } from '../../hooks/useCanUseTool.js'
 import { ENTRYPOINT_NAME } from '../../memdir/memdir.js'
 import {
@@ -36,7 +35,6 @@ import { FILE_READ_TOOL_NAME } from '../../tools/FileReadTool/prompt.js'
 import { FILE_WRITE_TOOL_NAME } from '../../tools/FileWriteTool/prompt.js'
 import { GLOB_TOOL_NAME } from '../../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../../tools/GrepTool/prompt.js'
-import { REPL_TOOL_NAME } from '../../tools/REPLTool/constants.js'
 import type {
   AssistantMessage,
   Message,
@@ -65,14 +63,7 @@ import {
 import { isAutoDreamRunning } from '../autoDream/config.js'
 import {
   buildExtractAutoOnlyPrompt,
-  buildExtractCombinedPrompt,
 } from './prompts.js'
-
-/* eslint-disable @typescript-eslint/no-require-imports */
-const teamMemPaths = feature('TEAMMEM')
-  ? (require('../../memdir/teamMemPaths.js') as typeof import('../../memdir/teamMemPaths.js'))
-  : null
-/* eslint-enable @typescript-eslint/no-require-imports */
 
 // ============================================================================
 // Helpers
@@ -229,17 +220,6 @@ function denyAutoMemTool(tool: Tool, reason: string) {
  */
 export function createAutoMemCanUseTool(memoryDir: string): CanUseToolFn {
   return async (tool: Tool, input: Record<string, unknown>) => {
-    // Allow REPL — when REPL mode is enabled (ant-default), primitive tools
-    // are hidden from the tool list so the forked agent calls REPL instead.
-    // REPL's VM context re-invokes this canUseTool for each inner primitive
-    // (toolWrappers.ts createToolWrapper), so the Read/Bash/Edit/Write checks
-    // below still gate the actual file and shell operations. Giving the fork a
-    // different tool list would break prompt cache sharing (tools are part of
-    // the cache key — see CacheSafeParams in forkedAgent.ts).
-    if (tool.name === REPL_TOOL_NAME) {
-      return { behavior: 'allow' as const, updatedInput: input }
-    }
-
     // Allow Read/Grep/Glob unrestricted — all inherently read-only
     if (
       tool.name === FILE_READ_TOOL_NAME ||
@@ -365,8 +345,6 @@ export function initExtractMemories(): void {
    *  considers messages added since the previous extraction. */
   let lastMemoryMessageUuid: string | undefined
 
-  /** One-shot flag: once we log that the gate is disabled, don't repeat. */
-  let hasLoggedGateFailure = false
 
   /** True while runExtraction is executing — prevents overlapping runs. */
   let inProgress = false
@@ -436,11 +414,7 @@ export function initExtractMemories(): void {
       return
     }
 
-    const teamMemoryEnabled = feature('TEAMMEM')
-      ? teamMemPaths!.isTeamMemoryEnabled()
-      : false
 
-    const skipIndex = (false)
 
     // The allow-list bypasses the normal permission flow, so user deny/ask
     // rules are checked per call; headless, an ask can only be denied.
@@ -462,10 +436,9 @@ export function initExtractMemories(): void {
     }
     const cacheSafeParams = createCacheSafeParams(context)
 
-    // Only run extraction every N eligible turns (tengu_bramble_lintel; the
-    // default of 7 is the value upstream's remote config serves).
-    // Trailing extractions (from stashed contexts) skip this check since they
-    // process already-committed work that should not be throttled.
+    // Only run extraction every N eligible turns (7 by default). Trailing
+    // extractions (from stashed contexts) skip this check since they process
+    // already-committed work that should not be throttled.
     if (!isTrailingRun) {
       turnsSinceLastExtraction++
       const turnInterval = isPersonalSession() ? 2 : ((null) ?? 7)
@@ -489,7 +462,6 @@ export function initExtractMemories(): void {
     }
 
     inProgress = true
-    const startTime = Date.now()
     try {
       logForDebugging(
         `[extractMemories] starting — ${newMessageCount} new messages, memoryDir=${memoryDir}`,
@@ -503,16 +475,9 @@ export function initExtractMemories(): void {
       )
 
       const userPrompt =
-        feature('TEAMMEM') && teamMemoryEnabled
-          ? buildExtractCombinedPrompt(
+        buildExtractAutoOnlyPrompt(
               newMessageCount,
               existingMemories,
-              skipIndex,
-            )
-          : buildExtractAutoOnlyPrompt(
-              newMessageCount,
-              existingMemories,
-              skipIndex,
             )
 
       const result = await runForkedAgent({
@@ -542,7 +507,6 @@ export function initExtractMemories(): void {
       }
 
       const writtenPaths = extractWrittenPaths(result.messages)
-      const turnCount = count(result.messages, m => m.type === 'assistant')
 
       const totalInput =
         result.totalUsage.input_tokens +
@@ -572,9 +536,6 @@ export function initExtractMemories(): void {
       const memoryPaths = writtenPaths.filter(
         p => basename(p) !== ENTRYPOINT_NAME,
       )
-      const teamCount = feature('TEAMMEM')
-        ? count(memoryPaths, teamMemPaths!.isTeamMemPath)
-        : 0
 
       // Log extraction event with usage from the forked agent
 
@@ -583,9 +544,6 @@ export function initExtractMemories(): void {
       )
       if (memoryPaths.length > 0) {
         const msg = createMemorySavedMessage(memoryPaths)
-        if (feature('TEAMMEM')) {
-          msg.teamCount = teamCount
-        }
         appendSystemMessage?.(msg)
       }
     } catch (error) {
@@ -632,10 +590,6 @@ export function initExtractMemories(): void {
       return
     }
 
-    // Skip in remote mode
-    if (getIsRemoteMode()) {
-      return
-    }
 
     // If an extraction is already in progress, stash this context for a
     // trailing run (overwrites any previously stashed context — only the

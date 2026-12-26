@@ -73,32 +73,6 @@ const ZSH_DANGEROUS_COMMANDS = new Set([
   'zf_chgrp', // Builtin chgrp from zsh/files
 ])
 
-// Numeric identifiers for bash security checks (to avoid logging strings)
-const BASH_SECURITY_CHECK_IDS = {
-  INCOMPLETE_COMMANDS: 1,
-  JQ_SYSTEM_FUNCTION: 2,
-  JQ_FILE_ARGUMENTS: 3,
-  OBFUSCATED_FLAGS: 4,
-  SHELL_METACHARACTERS: 5,
-  DANGEROUS_VARIABLES: 6,
-  NEWLINES: 7,
-  DANGEROUS_PATTERNS_COMMAND_SUBSTITUTION: 8,
-  DANGEROUS_PATTERNS_INPUT_REDIRECTION: 9,
-  DANGEROUS_PATTERNS_OUTPUT_REDIRECTION: 10,
-  IFS_INJECTION: 11,
-  GIT_COMMIT_SUBSTITUTION: 12,
-  PROC_ENVIRON_ACCESS: 13,
-  MALFORMED_TOKEN_INJECTION: 14,
-  BACKSLASH_ESCAPED_WHITESPACE: 15,
-  BRACE_EXPANSION: 16,
-  CONTROL_CHARACTERS: 17,
-  UNICODE_WHITESPACE: 18,
-  MID_WORD_HASH: 19,
-  ZSH_DANGEROUS_COMMANDS: 20,
-  BACKSLASH_ESCAPED_OPERATORS: 21,
-  COMMENT_QUOTE_DESYNC: 22,
-  QUOTED_NEWLINE: 23,
-} as const
 
 type ValidationContext = {
   originalCommand: string
@@ -179,8 +153,8 @@ function stripSafeRedirections(content: string): string {
   // `> /dev/null` leaving `o`, so `echo hi > /dev/nullo` becomes `echo hi o`.
   // validateRedirections then sees no `>` and passes. The file write to
   // /dev/nullo is auto-allowed via the read-only path (checkReadOnlyConstraints).
-  // Main bashPermissions flow is protected (checkPathConstraints validates the
-  // original command), but speculation.ts uses checkReadOnlyConstraints alone.
+  // The main bashPermissions flow is protected (checkPathConstraints validates
+  // the original command), but callers using checkReadOnlyConstraints alone aren't.
   return content
     .replace(/\s+2\s*>&\s*1(?=\s|$)/g, '')
     .replace(/[012]?\s*>\s*\/dev\/null(?=\s|$)/g, '')
@@ -2361,7 +2335,7 @@ export async function bashCommandIsSafeAsync_DEPRECATED(
   // single logEvent instead of N separate calls. Each logEvent triggers
   // getEventMetadata() → buildProcessMetrics() → process.memoryUsage() →
   // /proc/self/stat read; with memoized metadata these resolve as microtasks
-  // and starve the event loop (CC-643). Single-command callers omit the
+  // and starve the event loop. Single-command callers omit the
   // callback and get the original per-call logEvent behavior.
   if (!tsAnalysis.dangerousPatterns.hasHeredoc) {
     const hasDivergence =
@@ -2370,7 +2344,6 @@ export async function bashCommandIsSafeAsync_DEPRECATED(
     if (hasDivergence) {
       if (onDivergence) {
         onDivergence()
-      } else {
       }
     }
   }

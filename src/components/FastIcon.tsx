@@ -7,9 +7,6 @@ import { Text } from '../ink.js';
 import { getGlobalConfig } from '../utils/config.js';
 import { resolveThemeSetting } from '../utils/systemTheme.js';
 import { color } from './design-system/color.js';
-type Props = {
-  cooldown?: boolean;
-};
 export function FastIcon(t0) {
   const $ = _c(2);
   const {

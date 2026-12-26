@@ -38,7 +38,6 @@ describe('global cache request wiring', () => {
   const ENV_VARS = [
     'ANTHROPIC_API_KEY',
     'CLAUDE_CODE_OAUTH_TOKEN',
-    'USER_TYPE',
     'ANTHROPIC_BASE_URL',
     'CLAUDE_CODE_USE_BEDROCK',
     'CLAUDE_CODE_USE_VERTEX',
@@ -69,7 +68,6 @@ describe('global cache request wiring', () => {
     // An env OAuth token has no refreshToken, so the pre-flight OAuth refresh
     // check no-ops without touching the keychain or the network.
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'test-oauth-token'
-    process.env.USER_TYPE = 'external'
     delete process.env.ANTHROPIC_BASE_URL
     delete process.env.CLAUDE_CODE_USE_BEDROCK
     delete process.env.CLAUDE_CODE_USE_VERTEX

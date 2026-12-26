@@ -56,7 +56,6 @@ import {
   isBareMode,
   isEnvTruthy,
 } from './envUtils.js'
-import { errorMessage } from './errors.js'
 import { acquireAuthTransitionLock } from './authTransitionLock.js'
 import { logError } from './log.js'
 import { memoizeWithTTLAsync } from './memoize.js'
@@ -83,12 +82,12 @@ import { clearToolSchemaCache } from './toolSchemaCache.js'
 const DEFAULT_API_KEY_HELPER_TTL = 5 * 60 * 1000
 
 /**
- * CCR and Claude Desktop spawn the CLI with OAuth and should never fall back
- * to the user's ~/.noa/settings.json API-key config (apiKeyHelper,
+ * Remote sessions and Claude Desktop spawn the CLI with OAuth and should never
+ * fall back to the user's ~/.noa/settings.json API-key config (apiKeyHelper,
  * env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN). Those settings exist for
- * the user's terminal CLI, not managed sessions. Without this guard, a user
- * who runs `claude` in their terminal with an API key sees every CCD session
- * also use that key — and fail if it's stale/wrong-org.
+ * the user's terminal CLI, not managed sessions. Without this guard, a user who
+ * runs `noa` in their terminal with an API key sees every managed session also
+ * use that key — and fail if it's stale/wrong-org.
  */
 export function isManagedOAuthContext(): boolean {
   return (
@@ -191,14 +190,14 @@ export function getAuthTokenSource() {
     return { source: 'CLAUDE_CODE_OAUTH_TOKEN' as const, hasToken: true }
   }
 
-  // Check for OAuth token from file descriptor (or its CCR disk fallback)
+  // Check for OAuth token from file descriptor (or its disk fallback)
   const oauthTokenFromFd = getOAuthTokenFromFileDescriptor()
   if (oauthTokenFromFd) {
-    // getOAuthTokenFromFileDescriptor has a disk fallback for CCR subprocesses
-    // that can't inherit the pipe FD. Distinguish by env var presence so the
-    // org-mismatch message doesn't tell the user to unset a variable that
-    // doesn't exist. Call sites fall through correctly — the new source is
-    // !== 'none' (cli/handlers/auth.ts → oauth_token) and not in the
+    // getOAuthTokenFromFileDescriptor has a disk fallback for remote-session
+    // subprocesses that can't inherit the pipe FD. Distinguish by env var
+    // presence so the org-mismatch message doesn't tell the user to unset a
+    // variable that doesn't exist. Call sites fall through correctly — the new
+    // source is !== 'none' (cli/handlers/auth.ts → oauth_token) and not in the
     // isEnvVarToken set (auth.ts:1844 → generic re-login message).
     if (process.env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR) {
       return {
@@ -1216,7 +1215,6 @@ export async function saveApiKey(apiKey: string): Promise<void> {
     } catch (e) {
       logError(e)
     }
-  } else {
   }
 
   const normalizedKey = normalizeApiKeyForConfig(apiKey)
@@ -1302,9 +1300,6 @@ export function saveOAuthTokensIfNeeded(tokens: OAuthTokens): {
 
     const updateStatus = secureStorage.update(storageData)
 
-    if (updateStatus.success) {
-    } else {
-    }
 
     getClaudeAIOAuthTokens.cache?.clear?.()
     clearBetasCaches()
@@ -1380,7 +1375,7 @@ let lastCredentialsMtimeMs = 0
 // disk (refresh or /login), but this process's memoize caches forever.
 // Without this, terminal 1's /login fixes terminal 1; terminal 2's /login
 // then revokes terminal 1 server-side, and terminal 1's memoize never
-// re-reads — infinite /login regress (CC-1096, GH#24317).
+// re-reads — infinite /login regress.
 async function invalidateOAuthCacheIfDiskChanged(): Promise<void> {
   try {
     const { mtimeMs } = await stat(
@@ -1400,10 +1395,10 @@ async function invalidateOAuthCacheIfDiskChanged(): Promise<void> {
 }
 
 // In-flight dedup: when N claude.ai proxy connectors hit 401 with the same
-// token simultaneously (common at startup — #20930), only one should clear
-// caches and re-read the keychain. Without this, each call's clearOAuthTokenCache()
-// nukes readInFlight in macOsKeychainStorage and triggers a fresh spawn —
-// sync spawns stacked to 800ms+ of blocked render frames.
+// token simultaneously (common at startup), only one should clear caches and re-read
+// the keychain. Without this, each call's clearOAuthTokenCache() nukes readInFlight
+// in macOsKeychainStorage and triggers a fresh spawn — sync spawns stacked to 800ms+
+// of blocked render frames.
 const pending401Handlers = new Map<string, Promise<boolean>>()
 
 /**

@@ -89,10 +89,7 @@ export type ClaudeCodeStats = {
   peakActivityDay: string | null
   peakActivityHour: number | null
 
-  // Speculation time saved
-  totalSpeculationTimeSavedMs: number
-
-  // Shot stats (ant-only, gated by SHOT_STATS feature flag)
+  // Shot stats (gated by SHOT_STATS feature flag)
   shotDistribution?: { [shotCount: number]: number }
   oneShotRate?: number
 }
@@ -107,7 +104,6 @@ type ProcessedStats = {
   sessionStats: SessionStats[]
   hourCounts: { [hour: number]: number }
   totalMessages: number
-  totalSpeculationTimeSavedMs: number
   shotDistribution?: { [shotCount: number]: number }
 }
 
@@ -127,22 +123,19 @@ type ProcessOptions = {
  */
 async function digestSessionFile(sessionFile: string): Promise<SessionDigest> {
   const entries = await readJSONLFile<Entry>(sessionFile)
-  let speculationMs = 0
   // A uuid can repeat when a finalized assistant entry is appended after
   // the unfinalized one; the last copy wins, at the first one's position.
   const byUuid = new Map<string, TranscriptMessage>()
   for (const entry of entries) {
     if (isTranscriptMessage(entry)) {
       byUuid.set(entry.uuid, entry)
-    } else if (entry.type === 'speculation-accept') {
-      speculationMs += entry.timeSavedMs
     }
   }
   const messages = [...byUuid.values()]
 
-  // Extract shot count from PR attribution in gh pr create calls (ant-only)
-  // This must run before the sidechain filter since subagent transcripts
-  // mark all messages as sidechain
+  // Extract shot count from PR attribution in gh pr create calls. This must run
+  // before the sidechain filter since subagent transcripts mark all messages as
+  // sidechain
   const shotCount = feature('SHOT_STATS')
     ? extractShotCountFromMessages(messages)
     : null
@@ -153,7 +146,7 @@ async function digestSessionFile(sessionFile: string): Promise<SessionDigest> {
     ? messages
     : messages.filter(m => !m.isSidechain)
   if (mainMessages.length === 0) {
-    return { speculationMs, shotCount, session: null }
+    return { shotCount, session: null }
   }
 
   const first = mainMessages[0]!.timestamp
@@ -163,7 +156,7 @@ async function digestSessionFile(sessionFile: string): Promise<SessionDigest> {
   // and toDateString() throws on an Invalid Date.
   if (isNaN(new Date(first).getTime()) || isNaN(new Date(last).getTime())) {
     logForDebugging(`Skipping session with invalid timestamp: ${sessionFile}`)
-    return { speculationMs, shotCount, session: null }
+    return { shotCount, session: null }
   }
 
   // One API response is written as one transcript entry per content block
@@ -204,7 +197,6 @@ async function digestSessionFile(sessionFile: string): Promise<SessionDigest> {
   }
 
   return {
-    speculationMs,
     shotCount,
     session: {
       first,
@@ -236,7 +228,6 @@ async function processSessionFiles(
   const sessions: SessionStats[] = []
   const hourCounts = new Map<number, number>()
   let totalMessages = 0
-  let totalSpeculationTimeSavedMs = 0
   // Forked transcripts (compact, aside_question) replay the parent's history,
   // so the same response can appear in several files — count it once overall.
   const countedResponseIds = new Set<string>()
@@ -305,7 +296,6 @@ async function processSessionFiles(
       }
 
       const sessionId = basename(sessionFile, '.jsonl')
-      totalSpeculationTimeSavedMs += digest.speculationMs
 
       // Subagent transcripts mark all messages as sidechain. We still want
       // their token usage counted, but not as separate sessions.
@@ -430,7 +420,6 @@ async function processSessionFiles(
     sessionStats: sessions,
     hourCounts: Object.fromEntries(hourCounts),
     totalMessages,
-    totalSpeculationTimeSavedMs,
     ...(feature('SHOT_STATS') && shotDistributionMap
       ? { shotDistribution: Object.fromEntries(shotDistributionMap) }
       : {}),
@@ -654,10 +643,6 @@ function cacheToStats(
         ) + 1
       : 0
 
-  const totalSpeculationTimeSavedMs =
-    cache.totalSpeculationTimeSavedMs +
-    (todayStats?.totalSpeculationTimeSavedMs || 0)
-
   const result: ClaudeCodeStats = {
     totalSessions,
     totalMessages,
@@ -672,7 +657,6 @@ function cacheToStats(
     lastSessionDate,
     peakActivityDay,
     peakActivityHour,
-    totalSpeculationTimeSavedMs,
   }
 
   if (feature('SHOT_STATS')) {
@@ -917,7 +901,6 @@ function processedStatsToClaudeCodeStats(
     lastSessionDate,
     peakActivityDay,
     peakActivityHour,
-    totalSpeculationTimeSavedMs: stats.totalSpeculationTimeSavedMs,
   }
 
   if (feature('SHOT_STATS') && stats.shotDistribution) {
@@ -1148,6 +1131,5 @@ function getEmptyStats(): ClaudeCodeStats {
     lastSessionDate: null,
     peakActivityDay: null,
     peakActivityHour: null,
-    totalSpeculationTimeSavedMs: 0,
   }
 }

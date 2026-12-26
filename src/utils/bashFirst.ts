@@ -11,7 +11,7 @@ import { isEnvTruthy } from './envUtils.js'
 
 // Upstream forces the Bash-first steer only for models whose manifest declares
 // `opus_5_5_prompt_bundle`, `opus_5_6_prompt_bundle` or
-// `fable_5_1_prompt_bundle`; its Opus 5 cohort is a GrowthBook rollout that
+// `fable_5_1_prompt_bundle`; its Opus 5 cohort is a remote rollout that
 // defaults off. Every other model, including untrusted third-party identities,
 // gets no steer unless the env override asks for it.
 function isBashFirstEnabled(model: string | undefined): boolean {

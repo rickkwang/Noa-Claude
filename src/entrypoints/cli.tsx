@@ -1,10 +1,9 @@
-import { feature } from 'bun:bundle';
 
 // Bugfix for corepack auto-pinning, which adds yarnpkg to peoples' package.jsons
 // eslint-disable-next-line custom-rules/no-top-level-side-effects
 process.env.COREPACK_ENABLE_AUTO_PIN = '0';
 
-// Set max heap size for child processes in CCR environments (containers have 16GB)
+// Set max heap size for child processes in remote sessions (containers have 16GB)
 // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level, custom-rules/safe-env-boolean-check
 if (process.env.CLAUDE_CODE_REMOTE === 'true') {
   // eslint-disable-next-line custom-rules/no-top-level-side-effects, custom-rules/no-process-env-top-level
@@ -68,23 +67,18 @@ export async function bootstrapCli(): Promise<void> {
     } = await import('../utils/config.js');
     enableConfigs();
     const {
-      isWorktreeModeEnabled
-    } = await import('../utils/worktreeModeEnabled.js');
-    if (isWorktreeModeEnabled()) {
+      execIntoTmuxWorktree
+    } = await import('../utils/worktree.js');
+    const result = await execIntoTmuxWorktree(args);
+    if (result.handled) {
+      return;
+    }
+    // If not handled (e.g., error), fall through to normal CLI
+    if (result.error) {
       const {
-        execIntoTmuxWorktree
-      } = await import('../utils/worktree.js');
-      const result = await execIntoTmuxWorktree(args);
-      if (result.handled) {
-        return;
-      }
-      // If not handled (e.g., error), fall through to normal CLI
-      if (result.error) {
-        const {
-          exitWithError
-        } = await import('../utils/process.js');
-        exitWithError(result.error);
-      }
+        exitWithError
+      } = await import('../utils/process.js');
+      exitWithError(result.error);
     }
   }
 

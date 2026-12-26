@@ -25,7 +25,6 @@ export type ResponseUsage = [string, string, number, number, number, number]
  * of the reader.
  */
 export type SessionDigest = {
-  speculationMs: number
   shotCount: number | null
   /** Null when the transcript has no usable main messages. */
   session: {

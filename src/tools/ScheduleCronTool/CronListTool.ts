@@ -10,8 +10,7 @@ import {
   buildCronListPrompt,
   CRON_LIST_DESCRIPTION,
   CRON_LIST_TOOL_NAME,
-  isDurableCronEnabled,
-  isKairosCronEnabled,
+  isCronEnabled,
 } from './prompt.js'
 import { renderListResultMessage, renderListToolUseMessage } from './UI.js'
 
@@ -47,7 +46,7 @@ export const CronListTool = buildTool({
     return outputSchema()
   },
   isEnabled() {
-    return isKairosCronEnabled()
+    return isCronEnabled()
   },
   isConcurrencySafe() {
     return true
@@ -59,7 +58,7 @@ export const CronListTool = buildTool({
     return CRON_LIST_DESCRIPTION
   },
   async prompt() {
-    return buildCronListPrompt(isDurableCronEnabled())
+    return buildCronListPrompt(true)
   },
   async call() {
     const allTasks = await listAllCronTasks()

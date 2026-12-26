@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import type { StructuredPatchHunk } from 'diff';
 import * as React from 'react';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { Box, Text } from '../ink.js';
@@ -8,15 +7,6 @@ import { count } from '../utils/array.js';
 import { CtrlOToExpand } from './CtrlOToExpand.js';
 import { MessageResponse } from './MessageResponse.js';
 import { StructuredDiffList } from './StructuredDiffList.js';
-type Props = {
-  filePath: string;
-  structuredPatch: StructuredPatchHunk[];
-  firstLine: string | null;
-  fileContent?: string;
-  style?: 'condensed';
-  verbose: boolean;
-  previewHint?: string;
-};
 
 // Thousands of diff rows flood the screen and can freeze rendering. Past this many
 // rows (a diff line wraps about every 60 columns) only the counts are shown, and

@@ -49,8 +49,6 @@ async function checkEndpoints(): Promise<PreflightCheckResult> {
     };
     const results = await Promise.all(endpoints.map(checkEndpoint));
     const failedResult = results.find(result => !result.success);
-    if (failedResult) {
-    }
     return failedResult || {
       success: true
     };
@@ -62,9 +60,6 @@ async function checkEndpoints(): Promise<PreflightCheckResult> {
       error: `Connectivity check error: ${error instanceof Error ? (error as ErrnoException).code || error.message : String(error)}`
     };
   }
-}
-interface PreflightStepProps {
-  onSuccess: () => void;
 }
 export function PreflightStep(t0) {
   const $ = _c(12);

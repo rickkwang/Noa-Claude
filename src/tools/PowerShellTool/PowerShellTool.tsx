@@ -1,11 +1,9 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle';
 import type { ToolResultBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
 import * as React from 'react';
 import type { CanUseToolFn } from 'src/hooks/useCanUseTool.js';
 import type { AppState } from 'src/state/AppState.js';
 import { z } from 'zod/v4';
-import { getKairosActive } from '../../bootstrap/state.js';
 import { TOOL_SUMMARY_MAX_LENGTH } from '../../constants/toolLimits.js';
 import type { SetToolJSXFn, Tool, ToolCallProgress, ValidationResult } from '../../Tool.js';
 import { buildTool, type ToolDef } from '../../Tool.js';
@@ -13,7 +11,7 @@ import { backgroundExistingForegroundTask, markTaskNotified, registerForeground,
 import type { AgentId } from '../../types/ids.js';
 import type { AssistantMessage } from '../../types/message.js';
 import { fileHistoryTouch } from '../../utils/fileHistory.js';
-import { extractClaudeCodeHints } from '../../utils/claudeCodeHints.js';
+import { stripCliHintTags } from '../../utils/cliHintTags.js';
 import { isEnvTruthy } from '../../utils/envUtils.js';
 import { errorMessage as getErrorMessage, ShellError } from '../../utils/errors.js';
 import { truncate } from '../../utils/format.js';
@@ -22,7 +20,6 @@ import { lazySchema } from '../../utils/lazySchema.js';
 import { logError } from '../../utils/log.js';
 import type { PermissionResult } from '../../utils/permissions/PermissionResult.js';
 import { getPlatform } from '../../utils/platform.js';
-import { maybeRecordPluginHint } from '../../utils/plugins/hintRecommendation.js';
 import { exec } from '../../utils/Shell.js';
 import type { ExecResult } from '../../utils/ShellCommand.js';
 import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js';
@@ -500,13 +497,9 @@ export const PowerShellTool = buildTool({
       // model (BashTool has no early return, so all paths flow through its
       // single extraction site).
       if (result.backgroundTaskId) {
-        const bgExtracted = extractClaudeCodeHints(result.stdout || '', input.command);
-        if (isMainThread && bgExtracted.hints.length > 0) {
-          for (const hint of bgExtracted.hints) maybeRecordPluginHint(hint);
-        }
         return {
           data: {
-            stdout: bgExtracted.stripped,
+            stdout: stripCliHintTags(result.stdout || ''),
             stderr: [result.stderr || '', stderrForShellReset].filter(Boolean).join('\n'),
             interrupted: false,
             backgroundTaskId: result.backgroundTaskId,
@@ -531,19 +524,7 @@ export const PowerShellTool = buildTool({
       // duplicate it into stdout here (BashTool's append at :939 is dead
       // code — it throws before stdoutAccumulator.toString() is read).
 
-      let stdout = stripEmptyLines(stdoutAccumulator.toString());
-
-      // Claude Code hints protocol: CLIs/SDKs gated on CLAUDECODE=1 emit a
-      // `<claude-code-hint />` tag to stderr (merged into stdout here). Scan,
-      // record for useClaudeCodeHintRecommendation to surface, then strip
-      // so the model never sees the tag — a zero-token side channel.
-      // Stripping runs unconditionally (subagent output must stay clean too);
-      // only the dialog recording is main-thread-only.
-      const extracted = extractClaudeCodeHints(stdout, input.command);
-      stdout = extracted.stripped;
-      if (isMainThread && extracted.hints.length > 0) {
-        for (const hint of extracted.hints) maybeRecordPluginHint(hint);
-      }
+      const stdout = stripCliHintTags(stripEmptyLines(stdoutAccumulator.toString()));
 
       // Large output: the file on disk has more than getMaxOutputLength()
       // bytes and stdout only carries the head. Hardlink it into the
@@ -573,9 +554,9 @@ export const PowerShellTool = buildTool({
         throw new ShellError([stdout, persistedNote].filter(Boolean).join('\n'), result.stderr || '', result.code, result.interrupted);
       }
 
-      // Cap image dimensions + size if present (CC-304 — see
-      // resizeShellImageOutput). Scope the decoded buffer so it can be
-      // reclaimed before we build the output object.
+      // Cap image dimensions + size if present (see resizeShellImageOutput).
+      // Scope the decoded buffer so it can be reclaimed before we build the
+      // output object.
       let isImage = isImageOutput(stdout);
       let compressedStdout = stdout;
       if (isImage) {
@@ -775,17 +756,6 @@ async function* runPowerShellCommand({
     });
   }
 
-  // In assistant mode, the main agent should stay responsive. Auto-background
-  // blocking commands after ASSISTANT_BLOCKING_BUDGET_MS so the agent can keep
-  // coordinating instead of waiting. The command keeps running — no state loss.
-  if (feature('KAIROS') && getKairosActive() && isMainThread && !isBackgroundTasksDisabled && run_in_background !== true) {
-    setTimeout(() => {
-      if (shellCommand.status === 'running' && backgroundShellId === undefined) {
-        assistantAutoBackgrounded = true;
-        startBackgrounding();
-      }
-    }, ASSISTANT_BLOCKING_BUDGET_MS).unref();
-  }
 
   // Handle Claude asking to run it in the background explicitly
   // When explicitly requested via run_in_background, always honor the request
@@ -811,7 +781,7 @@ async function* runPowerShellCommand({
 
   // Progress loop: wrap in try/finally so stopPolling is called on every exit
   // path — normal completion, timeout/interrupt backgrounding, and Ctrl+B
-  // (matches BashTool pattern; see PR #18887 review thread at :560)
+  // (matches BashTool pattern)
   try {
     while (true) {
       const now = Date.now();
@@ -938,7 +908,6 @@ async function* runPowerShellCommand({
     TaskOutput.stopPolling(shellCommand.taskOutput.taskId);
     // Ensure cleanup runs on every exit path (success, rejection, abort).
     // Skip when backgrounded — LocalShellTask owns cleanup for those.
-    // Matches main #21105.
     if (!backgroundShellId && shellCommand.status !== 'backgrounded') {
       if (foregroundTaskId) {
         unregisterForeground(foregroundTaskId, setAppState);

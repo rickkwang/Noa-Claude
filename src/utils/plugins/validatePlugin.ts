@@ -107,9 +107,9 @@ function checkPathTraversal(
 
 // Shown when a marketplace plugin source contains '..'. Most users hit this because
 // they expect paths to resolve relative to marketplace.json (inside .claude-plugin/),
-// but resolution actually starts at the marketplace repo root — see gh-29485.
-// Computes a tailored "use X instead of Y" suggestion from the user's actual path
-// rather than a hardcoded example (review feedback on #20895).
+// but resolution actually starts at the marketplace repo root. Computes a tailored
+// "use X instead of Y" suggestion from the user's actual path rather than a hardcoded
+// example.
 function marketplaceSourceHint(p: string): string {
   // Strip leading ../ segments: the '..' a user added to "climb out of
   // .claude-plugin/" is unnecessary since paths already start at the repo root.
@@ -373,7 +373,7 @@ export async function validateMarketplaceManifest(
           // Check object-source .path (git-subdir: subdirectory within the
           // remote repo, sparse-cloned). '..' here is a genuine traversal attempt
           // within the remote repo tree, not a marketplace-root misunderstanding —
-          // keep the security framing (no marketplaceSourceHint). See #20895 review.
+          // keep the security framing (no marketplaceSourceHint).
           if (
             source &&
             typeof source === 'object' &&

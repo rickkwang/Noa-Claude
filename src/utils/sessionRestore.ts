@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import type { UUID } from 'crypto'
 import type { BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
 import { readFile, rename, writeFile } from 'fs/promises'
@@ -24,7 +23,6 @@ import { TODO_WRITE_TOOL_NAME } from '../tools/TodoWriteTool/constants.js'
 import { asSessionId } from '../types/ids.js'
 import type { ThreadGoal } from '../types/goal.js'
 import type {
-  AttributionSnapshotMessage,
   ContextCollapseCommitEntry,
   ContextCollapseSnapshotEntry,
   Entry,
@@ -34,11 +32,6 @@ import type { Message } from '../types/message.js'
 import { renameRecordingForSession } from './asciicast.js'
 import { sanitizeLargeContextAttachments } from './attachments.js'
 import { clearMemoryFileCaches } from './claudemd.js'
-import {
-  type AttributionState,
-  attributionRestoreStateFromLog,
-  restoreAttributionStateFromSnapshots,
-} from './commitAttribution.js'
 import { getCwd } from './cwd.js'
 import { logForDebugging } from './debug.js'
 import type { FileHistorySnapshot } from './fileHistory.js'
@@ -98,7 +91,6 @@ type ResumeResult = {
   goalState?: ThreadGoal | null
   goalStateAt?: string
   fileHistorySnapshots?: FileHistorySnapshot[]
-  attributionSnapshots?: AttributionSnapshotMessage[]
   contextCollapseCommits?: ContextCollapseCommitEntry[]
   contextCollapseSnapshot?: ContextCollapseSnapshotEntry
 }
@@ -592,7 +584,7 @@ function extractGoalFromTranscript(
 }
 
 /**
- * Restore session state (file history, attribution, todos) from log on resume.
+ * Restore session state (file history, todos) from log on resume.
  * Used by both SDK (print.ts) and interactive (REPL.tsx, main.tsx) resume paths.
  */
 export function restoreSessionStateFromLog(
@@ -608,23 +600,6 @@ export function restoreSessionStateFromLog(
     } catch (error) {
       logForDebugging(
         `Skipping file history restore due to malformed snapshot data: ${String(error)}`,
-      )
-    }
-  }
-
-  // Restore attribution state (ant-only feature)
-  if (
-    feature('COMMIT_ATTRIBUTION') &&
-    result.attributionSnapshots &&
-    result.attributionSnapshots.length > 0
-  ) {
-    try {
-      attributionRestoreStateFromLog(result.attributionSnapshots, newState => {
-        setAppState(prev => ({ ...prev, attribution: newState }))
-      })
-    } catch (error) {
-      logForDebugging(
-        `Skipping attribution restore due to malformed snapshot data: ${String(error)}`,
       )
     }
   }
@@ -662,24 +637,6 @@ export function restoreSessionStateFromLog(
     )
     setAppState(prev => ({ ...prev, goal }))
   }
-}
-
-/**
- * Compute restored attribution state from log snapshots.
- * Used for computing initial state before render (e.g., main.tsx --continue).
- * Returns undefined if attribution feature is disabled or no snapshots exist.
- */
-export function computeRestoredAttributionState(
-  result: ResumeResult,
-): AttributionState | undefined {
-  if (
-    feature('COMMIT_ATTRIBUTION') &&
-    result.attributionSnapshots &&
-    result.attributionSnapshots.length > 0
-  ) {
-    return restoreAttributionStateFromSnapshots(result.attributionSnapshots)
-  }
-  return undefined
 }
 
 /**
@@ -775,7 +732,6 @@ export type ProcessedResume = {
 type ResumeLoadResult = {
   messages: Message[]
   fileHistorySnapshots?: FileHistorySnapshot[]
-  attributionSnapshots?: AttributionSnapshotMessage[]
   contentReplacements?: ContentReplacementRecord[]
   contextCollapseCommits?: ContextCollapseCommitEntry[]
   contextCollapseSnapshot?: ContextCollapseSnapshotEntry
@@ -1034,7 +990,6 @@ export async function processResumedConversation(
     forkSession: boolean
     sessionIdOverride?: string
     transcriptPath?: string
-    includeAttribution?: boolean
   },
   context: {
     mainThreadAgentDefinition: AgentDefinition | undefined
@@ -1125,9 +1080,6 @@ export async function processResumedConversation(
     )
 
   // Compute initial state before render (per CLAUDE.md guidelines)
-  const restoredAttribution = opts.includeAttribution
-    ? computeRestoredAttributionState(result)
-    : undefined
   const standaloneAgentContext = computeStandaloneAgentContext(
     result.agentName,
     result.agentColor,
@@ -1146,7 +1098,6 @@ export async function processResumedConversation(
     initialState: {
       ...context.initialState,
       ...(resumedAgentType && { agent: resumedAgentType }),
-      ...(restoredAttribution && { attribution: restoredAttribution }),
       ...(standaloneAgentContext && { standaloneAgentContext }),
       agentDefinitions: context.agentDefinitions,
     },

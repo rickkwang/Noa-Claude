@@ -91,8 +91,8 @@ export function ThemeProvider({
   }, [reloadCustomThemes]);
 
   // Watch for live terminal theme changes while 'auto' is active.
-  // Positive feature() pattern so the watcher import is dead-code-eliminated
-  // in external builds.
+  // Positive feature() pattern so the watcher import is dropped when the flag
+  // is off.
   useEffect(() => {
     if (feature('AUTO_THEME')) {
       if (activeSetting !== 'auto' || !internal_querier) return;

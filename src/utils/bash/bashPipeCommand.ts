@@ -27,7 +27,7 @@ export function rearrangePipeCommand(command: string): string {
   // Skip if command references shell variables ($VAR, ${VAR}). shell-quote's parse()
   // expands these to empty string when no env is passed, silently dropping the
   // reference. Even if we preserved the token via an env function, quote() would
-  // then escape the $ during rebuild, preventing runtime expansion. See #9732.
+  // then escape the $ during rebuild, preventing runtime expansion.
   if (/\$[A-Za-z_{]/.test(command)) {
     return quoteWithEvalStdinRedirect(command)
   }
@@ -54,7 +54,7 @@ export function rearrangePipeCommand(command: string): string {
   // Parsing+rebuilding 'cmd1 | head\ncmd2 | grep' yields 'cmd1 | head cmd2 | grep',
   // silently merging pipelines. Line-continuation (\<newline>) is already stripped
   // above; any remaining newline is a real separator. Bail to the eval fallback,
-  // which preserves the newline inside a single-quoted arg. See #32515.
+  // which preserves the newline inside a single-quoted arg.
   if (joined.includes('\n')) {
     return quoteWithEvalStdinRedirect(command)
   }

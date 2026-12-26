@@ -28,17 +28,6 @@ import { installPluginAndNotify, usePluginRecommendationBase } from './usePlugin
 // Threshold for detecting timeout vs explicit dismiss (ms)
 // Menu auto-dismisses at 30s, so anything over 28s is likely timeout
 const TIMEOUT_THRESHOLD_MS = 28_000;
-export type LspRecommendationState = {
-  pluginId: string;
-  pluginName: string;
-  pluginDescription?: string;
-  fileExtension: string;
-  shownAt: number; // Timestamp for timeout detection
-} | null;
-type UseLspPluginRecommendationResult = {
-  recommendation: LspRecommendationState;
-  handleResponse: (response: 'yes' | 'no' | 'never' | 'disable') => void;
-};
 export function useLspPluginRecommendation() {
   const $ = _c(12);
   const trackedFiles = useAppState(_temp);

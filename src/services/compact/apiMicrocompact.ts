@@ -11,14 +11,11 @@ import { SHELL_TOOL_NAMES } from 'src/utils/shell/shellToolUtils.js'
 import type { Message } from '../../types/message.js'
 import { getGlobalConfig } from '../../utils/config.js'
 import { logForDebugging } from '../../utils/debug.js'
-import { isEnvTruthy } from '../../utils/envUtils.js'
 
 // docs: https://docs.google.com/document/d/1oCT4evvWTh3P6z-kcfNQwWTCxAhkoFndSaNS9Gm40uw/edit?tab=t.0
 
-// Default values for context management strategies
-// Match client-side microcompact token values
-const DEFAULT_MAX_INPUT_TOKENS = 180_000 // Typical warning threshold
-const DEFAULT_TARGET_INPUT_TOKENS = 40_000 // Keep last 40k tokens like client-side
+ // Typical warning threshold
+ // Keep last 40k tokens like client-side
 
 const TOOLS_CLEARABLE_RESULTS = [
   ...SHELL_TOOL_NAMES,
@@ -35,33 +32,7 @@ const TOOLS_CLEARABLE_USES = [
   NOTEBOOK_EDIT_TOOL_NAME,
 ]
 
-function parsePositiveIntegerEnv(
-  value: string | undefined,
-  fallback: number,
-): number {
-  if (!value) return fallback
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
-}
 
-function getToolClearThresholds(): {
-  triggerThreshold: number
-  clearAtLeast: number
-} {
-  const triggerThreshold = parsePositiveIntegerEnv(
-    process.env.API_MAX_INPUT_TOKENS,
-    DEFAULT_MAX_INPUT_TOKENS,
-  )
-  const keepTarget = parsePositiveIntegerEnv(
-    process.env.API_TARGET_INPUT_TOKENS,
-    DEFAULT_TARGET_INPUT_TOKENS,
-  )
-
-  return {
-    triggerThreshold,
-    clearAtLeast: Math.max(1, triggerThreshold - keepTarget),
-  }
-}
 
 // Context management strategy types matching API documentation
 export type ContextEditStrategy =
@@ -149,7 +120,7 @@ function isReturningFromIdlePause(
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (!message) continue
-    if (message.isMeta || message.isVirtual || message.isVisibleInTranscriptOnly)
+    if (message.isMeta || message.isVisibleInTranscriptOnly)
       continue
     if (message.type !== 'assistant') continue
     const timestamp = Date.parse(message.timestamp)
@@ -159,13 +130,6 @@ function isReturningFromIdlePause(
   return false
 }
 
-function isAntToolClearingEnabled(): boolean {
-  return false
-  return (
-    isEnvTruthy(process.env.USE_API_CLEAR_TOOL_RESULTS) ||
-    isEnvTruthy(process.env.USE_API_CLEAR_TOOL_USES)
-  )
-}
 
 /**
  * True when server-side idle tool-result clearing will apply to this request
@@ -188,7 +152,6 @@ export function shouldInjectIdleClearedNotice(options: {
     now = Date.now(),
   } = options
   if (
-    isAntToolClearingEnabled() ||
     isSubagent ||
     !(querySource?.startsWith('repl_main_thread') || querySource === 'sdk')
   ) {
@@ -294,7 +257,7 @@ function idleWindowStart(
   for (const message of messages) {
     // Meta/virtual rows are not part of the replayable conversation and would
     // otherwise manufacture gaps.
-    if (message.isMeta || message.isVirtual || message.isVisibleInTranscriptOnly)
+    if (message.isMeta || message.isVisibleInTranscriptOnly)
       continue
     const timestamp = Date.parse(message.timestamp)
     if (!Number.isFinite(timestamp)) continue
@@ -463,21 +426,12 @@ export function getAPIContextManagement(options?: {
     })
   }
 
-  const useClearToolResults =
-    false
-  const useClearToolUses =
-    false
-  // Idle clearing is the successor to those env-gated strategies. An explicit
-  // ant opt-in wins; sending both would put two clear_tool_uses edits in one
-  // request.
-  const antToolClearing = isAntToolClearingEnabled()
 
   // Idle clearing: after a long pause the cache is cold, so old tool results
   // are worth shedding even without context pressure. Main conversation only —
   // subagents and side queries have their own short-lived transcripts.
   if (
-    !antToolClearing &&
-    messages !== undefined &&
+    (messages !== undefined) &&
     !isSubagent &&
     (querySource?.startsWith('repl_main_thread') || querySource === 'sdk')
   ) {
@@ -496,52 +450,6 @@ export function getAPIContextManagement(options?: {
         strategies.push(idleStrategy)
       }
     }
-  }
-
-  // Tool clearing strategies are ant-only
-  return strategies.length > 0 ? { edits: strategies } : undefined
-
-  // If no tool clearing strategy is enabled, return early
-  if (!useClearToolResults && !useClearToolUses) {
-    return strategies.length > 0 ? { edits: strategies } : undefined
-  }
-
-  if (useClearToolResults) {
-    const { triggerThreshold, clearAtLeast } = getToolClearThresholds()
-
-    const strategy: ContextEditStrategy = {
-      type: 'clear_tool_uses_20250919',
-      trigger: {
-        type: 'input_tokens',
-        value: triggerThreshold,
-      },
-      clear_at_least: {
-        type: 'input_tokens',
-        value: clearAtLeast,
-      },
-      clear_tool_inputs: TOOLS_CLEARABLE_RESULTS,
-    }
-
-    strategies.push(strategy)
-  }
-
-  if (useClearToolUses) {
-    const { triggerThreshold, clearAtLeast } = getToolClearThresholds()
-
-    const strategy: ContextEditStrategy = {
-      type: 'clear_tool_uses_20250919',
-      trigger: {
-        type: 'input_tokens',
-        value: triggerThreshold,
-      },
-      clear_at_least: {
-        type: 'input_tokens',
-        value: clearAtLeast,
-      },
-      exclude_tools: TOOLS_CLEARABLE_USES,
-    }
-
-    strategies.push(strategy)
   }
 
   return strategies.length > 0 ? { edits: strategies } : undefined

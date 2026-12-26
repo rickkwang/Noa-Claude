@@ -26,18 +26,6 @@ import {
 } from './validate.js'
 
 /**
- * Check if keybinding customization is enabled.
- *
- * Returns true if the tengu_keybinding_customization_release GrowthBook gate is enabled.
- *
- * This function is exported so other parts of the codebase (e.g., /doctor)
- * can check the same condition consistently.
- */
-export function isKeybindingCustomizationEnabled(): boolean {
-  return (false)
-}
-
-/**
  * Time in milliseconds to wait for file writes to stabilize.
  */
 const FILE_STABILITY_THRESHOLD_MS = 500
@@ -68,22 +56,6 @@ let disposed = false
 let cachedBindings: ParsedBinding[] | null = null
 let cachedWarnings: KeybindingWarning[] = []
 const keybindingsChanged = createSignal<[result: KeybindingsLoadResult]>()
-
-/**
- * Tracks the date (YYYY-MM-DD) when we last logged a custom keybindings load event.
- * Used to ensure we fire the event at most once per day.
- */
-let lastCustomBindingsLogDate: string | null = null
-
-/**
- * Log a telemetry event when custom keybindings are loaded, at most once per day.
- * This lets us estimate the percentage of users who customize their keybindings.
- */
-function logCustomBindingsLoadedOncePerDay(userBindingCount: number): void {
-  const today = new Date().toISOString().slice(0, 10)
-  if (lastCustomBindingsLogDate === today) return
-  lastCustomBindingsLogDate = today
-}
 
 /**
  * Type guard to check if an object is a valid KeybindingBlock.
@@ -122,13 +94,13 @@ function getDefaultParsedBindings(): ParsedBinding[] {
 /**
  * Load and parse keybindings from user config file.
  * Returns merged default + user bindings along with validation warnings.
- * Returns only default bindings when customization is disabled or safe mode is active.
+ * Returns only default bindings in safe mode.
  */
 export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
   const defaultBindings = getDefaultParsedBindings()
 
   // Safe mode disables custom keybindings; there is no managed layer.
-  if (!isKeybindingCustomizationEnabled() || isSafeMode()) {
+  if (isSafeMode()) {
     return { bindings: defaultBindings, warnings: [] }
   }
 
@@ -190,8 +162,6 @@ export async function loadKeybindings(): Promise<KeybindingsLoadResult> {
     // User bindings come after defaults, so they override
     const mergedBindings = [...defaultBindings, ...userParsed]
 
-    logCustomBindingsLoadedOncePerDay(userParsed.length)
-
     // Run validation on user config
     // First check for duplicate keys in raw JSON (JSON.parse silently drops earlier values)
     const duplicateKeyWarnings = checkDuplicateKeysInJson(content)
@@ -246,7 +216,7 @@ export function loadKeybindingsSync(): ParsedBinding[] {
 /**
  * Load keybindings synchronously with validation warnings.
  * Uses cached values if available.
- * Returns only default bindings when customization is disabled.
+ * Returns only default bindings in safe mode.
  */
 export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
   if (cachedBindings) {
@@ -255,7 +225,7 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
 
   const defaultBindings = getDefaultParsedBindings()
 
-  if (!isKeybindingCustomizationEnabled()) {
+  if (isSafeMode()) {
     cachedBindings = defaultBindings
     cachedWarnings = []
     return { bindings: cachedBindings, warnings: cachedWarnings }
@@ -312,8 +282,6 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
     )
     cachedBindings = [...defaultBindings, ...userParsed]
 
-    logCustomBindingsLoadedOncePerDay(userParsed.length)
-
     // Run validation - check for duplicate keys in raw JSON first
     const duplicateKeyWarnings = checkDuplicateKeysInJson(content)
     cachedWarnings = [
@@ -338,19 +306,10 @@ export function loadKeybindingsSyncWithWarnings(): KeybindingsLoadResult {
 /**
  * Initialize file watching for keybindings.json.
  * Call this once when the app starts.
- *
- * For external users, this is a no-op since user customization is disabled.
+ * No-op in safe mode, which ignores custom keybindings.
  */
 export async function initializeKeybindingWatcher(): Promise<void> {
-  if (initialized || disposed) return
-
-  // Skip file watching for external users
-  if (!isKeybindingCustomizationEnabled()) {
-    logForDebugging(
-      '[keybindings] Skipping file watcher - user customization disabled',
-    )
-    return
-  }
+  if (initialized || disposed || isSafeMode()) return
 
   const userPath = getKeybindingsPath()
   const watchDir = dirname(userPath)

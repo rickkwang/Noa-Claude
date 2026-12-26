@@ -2,11 +2,10 @@
 import { isBgSession } from '../../utils/background/bgJob.js';
 import { c as _c } from "react/compiler-runtime";
 import { feature } from 'bun:bundle';
-import { Box, Text, Link } from '../../ink.js';
+import { Box, Text } from '../../ink.js';
 import * as React from 'react';
-import figures from 'figures';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { VimMode, PromptInputMode } from '../../types/textInputTypes.js';
+import type { PromptInputMode } from '../../types/textInputTypes.js';
 import type { ToolPermissionContext } from '../../Tool.js';
 import { isVimModeEnabled } from './utils.js';
 import { useShortcutDisplay } from '../../keybindings/useShortcutDisplay.js';
@@ -19,8 +18,7 @@ import { shouldHideTasksFooter } from '../tasks/taskStatusUtils.js';
 import { isAgentSwarmsEnabled } from '../../utils/agentSwarmsEnabled.js';
 import { TeamStatus } from '../teams/TeamStatus.js';
 import { isInProcessEnabled } from '../../utils/swarm/backends/registry.js';
-import { useAppState, useAppStateStore, useSetAppState } from 'src/state/AppState.js';
-import { getIsRemoteMode } from '../../bootstrap/state.js';
+import { useAppState, useSetAppState } from 'src/state/AppState.js';
 import HistorySearchInput from './HistorySearchInput.js';
 import { usePrStatus } from '../../hooks/usePrStatus.js';
 import { useAgentsNeedingInput } from '../../hooks/useAgentsNeedingInput.js';
@@ -41,32 +39,6 @@ import { getPlatform } from '../../utils/platform.js';
 import { PrBadge } from '../PrBadge.js';
 
 const MAX_VOICE_HINT_SHOWS = 3;
-type Props = {
-  exitMessage: {
-    show: boolean;
-    key?: string;
-  };
-  vimMode: VimMode | undefined;
-  hideVimModeIndicator?: boolean;
-  mode: PromptInputMode;
-  toolPermissionContext: ToolPermissionContext;
-  suppressHint: boolean;
-  /** ← for agents: hidden while typing or searching, but not by a custom status line. */
-  showAgentsHint?: boolean;
-  isLoading: boolean;
-  showMemoryTypeSelector?: boolean;
-  tasksSelected: boolean;
-  teamsSelected: boolean;
-  teammateFooterIndex?: number;
-  isPasting?: boolean;
-  isPasteExpandable?: boolean;
-  isSearching: boolean;
-  historyQuery: string;
-  setHistoryQuery: (query: string) => void;
-  historyMatchTimestamp: number | undefined;
-  historyFailedMatch: boolean;
-  onOpenTasksDialog?: (taskId?: string) => void;
-};
 export function PromptInputFooterLeftSide(t0) {
   const $ = _c(30);
   const {
@@ -208,10 +180,6 @@ function ModeIndicator({
   const modeCycleShortcut = useShortcutDisplay('chat:cycleMode', 'Chat', 'shift+tab');
   const tasks = useAppState(s => s.tasks);
   const teamContext = useAppState(s_0 => s_0.teamContext);
-  // Set once in initialState (main.tsx --remote mode) and never mutated — lazy
-  // init captures the immutable value without a subscription.
-  const store = useAppStateStore();
-  const [remoteSessionUrl] = useState(() => store.getState().remoteSessionUrl);
   const viewSelectionMode = useAppState(s_1 => s_1.viewSelectionMode);
   const viewingAgentTaskId = useAppState(s_2 => s_2.viewingAgentTaskId);
   const expandedView = useAppState(s_3 => s_3.expandedView);
@@ -250,7 +218,6 @@ function ModeIndicator({
   }, []);
   const hasSelection = useHasSelection();
   const selGetState = useSelection().getState;
-  const isCoordinator = false;
   const runningTaskCount = useMemo(() => count(Object.values(tasks), isBackgroundTask), [tasks]);
   const tasksV2 = useTasksV2();
   const hasTaskItems = tasksV2 !== undefined && tasksV2.length > 0;
@@ -304,7 +271,7 @@ function ModeIndicator({
   const hasBackgroundTasks = runningTaskCount > 0 || isViewingTeammate;
 
   // Count primary items (permission mode or coordinator mode, background tasks, and teams)
-  const primaryItemCount = (isCoordinator || hasActiveMode ? 1 : 0) + (hasBackgroundTasks ? 1 : 0) + (hasTeams ? 1 : 0);
+  const primaryItemCount = (hasActiveMode ? 1 : 0) + (hasBackgroundTasks ? 1 : 0) + (hasTeams ? 1 : 0);
 
   // PR indicator is short (~10 chars) — unlike the old diff indicator the
   // >=100 threshold was tuned for. Now that auto mode is effectively the
@@ -320,11 +287,7 @@ function ModeIndicator({
   const hasInProcessTeammates = !showSpinnerTree && hasBackgroundTasks && Object.values(tasks).some(t_1 => t_1.type === 'in_process_teammate');
   const hasTeammatePills = hasInProcessTeammates || !showSpinnerTree && isViewingTeammate;
 
-  // In remote mode (`claude assistant`, --teleport) the agent runs elsewhere;
-  // the local permission mode shown here doesn't reflect the agent's state.
-  // Rendered before the tasks pill so a long pill label (e.g. ultraplan URL)
-  // doesn't push the mode indicator off-screen.
-  const modePart = currentMode && hasActiveMode && !getIsRemoteMode() ? <Text color={getModeColor(currentMode)} key="mode">
+  const modePart = (currentMode && hasActiveMode) ? <Text color={getModeColor(currentMode)} key="mode">
         {permissionModeSymbol(currentMode)}{' '}
         {permissionModeIndicator(currentMode)} on
         {shouldShowModeHint && <Text dimColor>
@@ -336,14 +299,10 @@ function ModeIndicator({
   // Build parts array - exclude BackgroundTaskStatus when we have teammate pills
   // (teammate pills get their own row)
   const parts = [
-  // Remote session indicator
-  ...(remoteSessionUrl ? [<Link url={remoteSessionUrl} key="remote">
-            <Text color="ide">{figures.circleDouble} remote</Text>
-          </Link>] : []),
   // BackgroundTaskStatus is NOT in parts — it renders as a Box sibling so
   // its click-target Box isn't nested inside the <Text wrap="truncate">
   // wrapper (reconciler throws on Box-in-Text).
-  // Tmux pill (ant-only) — appears right after tasks in nav order
+  // Tmux pill — appears right after tasks in nav order
   ...(isAgentSwarmsEnabled() && hasTeams ? [<TeamStatus key="teams" teamsSelected={teamsSelected} showHint={showHint && !hasBackgroundTasks} />] : []), ...(shouldShowPrStatus ? [<PrBadge key="pr-status" number={prStatus.number!} url={prStatus.url!} reviewState={prStatus.reviewState!} />] : [])];
 
   // Check if any in-process teammates exist (for hint text cycling)

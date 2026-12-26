@@ -500,11 +500,10 @@ export function generateCommandSuggestions(
     return createCommandSuggestionItem(cmd, matchedAlias, query)
   })
   // Skip the prepend if hiddenExact is already in fuseSuggestions — this
-  // happens when isHidden flips false→true mid-session (OAuth expiry,
-  // GrowthBook kill-switch) and the stale Fuse index still holds the
-  // command. Fuse already sorts exact-name matches first, so no reorder
-  // is needed; we just don't want a duplicate id (duplicate React keys,
-  // both rows rendering as selected).
+  // happens when isHidden flips false→true mid-session (e.g. OAuth expiry) and
+  // the stale Fuse index still holds the command. Fuse already sorts exact-name
+  // matches first, so no reorder is needed; we just don't want a duplicate id
+  // (duplicate React keys, both rows rendering as selected).
   if (hiddenExact) {
     const hiddenId = getCommandId(hiddenExact)
     if (!fuseSuggestions.some(s => s.id === hiddenId)) {

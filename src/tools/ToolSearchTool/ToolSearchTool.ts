@@ -335,12 +335,6 @@ export const ToolSearchTool = buildTool({
       return pending.length > 0 ? pending.map(s => s.name) : undefined
     }
 
-    // Helper to log search outcome
-    function logSearchOutcome(
-      matches: string[],
-      queryType: 'select' | 'keyword',
-    ): void {
-    }
 
     // Check for select: prefix — direct tool selection.
     // Supports comma-separated multi-select: `select:A,B,C`.
@@ -371,7 +365,6 @@ export const ToolSearchTool = buildTool({
         logForDebugging(
           `ToolSearchTool: select failed — none found: ${missing.join(', ')}`,
         )
-        logSearchOutcome([], 'select')
         const pendingServers = getPendingServerNames()
         return buildSearchResult(
           [],
@@ -388,7 +381,6 @@ export const ToolSearchTool = buildTool({
       } else {
         logForDebugging(`ToolSearchTool: selected ${found.join(', ')}`)
       }
-      logSearchOutcome(found, 'select')
       return buildSearchResult(found, query, deferredTools.length)
     }
 
@@ -404,7 +396,6 @@ export const ToolSearchTool = buildTool({
       `ToolSearchTool: keyword search for "${query}", found ${matches.length} matches`,
     )
 
-    logSearchOutcome(matches, 'keyword')
 
     // Include pending server info when search finds no matches
     if (matches.length === 0) {

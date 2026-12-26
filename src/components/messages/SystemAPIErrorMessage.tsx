@@ -9,10 +9,6 @@ import { useInterval } from 'usehooks-ts';
 import { CtrlOToExpand } from '../CtrlOToExpand.js';
 import { MessageResponse } from '../MessageResponse.js';
 const MAX_API_ERROR_CHARS = 1000;
-type Props = {
-  message: SystemAPIErrorMessage;
-  verbose: boolean;
-};
 export function SystemAPIErrorMessage(t0) {
   const $ = _c(33);
   const {
@@ -25,7 +21,7 @@ export function SystemAPIErrorMessage(t0) {
     retryInMs,
     maxRetries
   } = t1;
-  const hidden = true && retryAttempt < 4;
+  const hidden = retryAttempt < 4;
   const [countdownMs, setCountdownMs] = useState(0);
   const done = countdownMs >= retryInMs;
   let t2;

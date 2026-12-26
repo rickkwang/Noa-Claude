@@ -142,7 +142,7 @@ async function loadAgentFromFile(
     const isolation =
       isolationRaw === 'worktree' ? ('worktree' as const) : undefined
 
-    // Parse effort. Integer values are ant-only.
+    // Parse effort.
     const effortRaw = frontmatter.effort
     const effort =
       effortRaw !== undefined ? parseEffortValue(effortRaw) : undefined
@@ -159,7 +159,7 @@ async function loadAgentFromFile(
     // where the user explicitly wrote the frontmatter. (Note: plugins can
     // still ship hooks and MCP servers at the manifest level — that's the
     // install-time trust boundary. Per-agent declarations would let a single
-    // agent file buried in agents/ silently add them.) See PR #22558 review.
+    // agent file buried in agents/ silently add them.)
     for (const field of ['permissionMode', 'hooks', 'mcpServers'] as const) {
       if (frontmatter[field] !== undefined) {
         logForDebugging(

@@ -11,7 +11,6 @@ import figures from 'figures'
 import { errorMessage } from '../../utils/errors.js'
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js'
 import { logError } from '../../utils/log.js'
-import { parsePluginIdentifier } from '../../utils/plugins/pluginIdentifier.js'
 import type { PluginScope } from '../../utils/plugins/schemas.js'
 import { writeToStdout } from '../../utils/process.js'
 import {
@@ -37,9 +36,7 @@ type PluginCliCommand =
   | 'update'
 
 /**
- * Generic error handler for plugin CLI commands. Emits
- * tengu_plugin_command_failed before exit so dashboards can compute a
- * success rate against the corresponding success events.
+ * Generic error handler for plugin CLI commands.
  */
 function handlePluginCommandError(
   error: unknown,
@@ -82,13 +79,6 @@ export async function installPlugin(
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log(`${figures.tick} ${result.message}`)
 
-    // _PROTO_* routes to PII-tagged plugin_name/marketplace_name BQ columns.
-    // Unredacted plugin_id was previously logged to general-access
-    // additional_metadata for all users — dropped in favor of the privileged
-    // column route.
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
 
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(0)
@@ -117,9 +107,6 @@ export async function uninstallPlugin(
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log(`${figures.tick} ${result.message}`)
 
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
 
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(0)
@@ -147,9 +134,6 @@ export async function enablePlugin(
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log(`${figures.tick} ${result.message}`)
 
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
 
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(0)
@@ -177,9 +161,6 @@ export async function disablePlugin(
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log(`${figures.tick} ${result.message}`)
 
-    const { name, marketplace } = parsePluginIdentifier(
-      result.pluginId || plugin,
-    )
 
     // eslint-disable-next-line custom-rules/no-process-exit
     process.exit(0)
@@ -232,11 +213,6 @@ export async function updatePluginCli(
 
     writeToStdout(`${figures.tick} ${result.message}\n`)
 
-    if (!result.alreadyUpToDate) {
-      const { name, marketplace } = parsePluginIdentifier(
-        result.pluginId || plugin,
-      )
-    }
 
     await gracefulShutdown(0)
   } catch (error) {

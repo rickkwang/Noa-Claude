@@ -1,8 +1,8 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { useMemo, useState } from 'react';
-import type { CommandResultDisplay, LocalJSXCommandContext } from '../../commands.js';
-import { type OptionWithDescription, Select } from '../../components/CustomSelect/select.js';
+import React, { useState } from 'react';
+import type { LocalJSXCommandContext } from '../../commands.js';
+import { Select } from '../../components/CustomSelect/select.js';
 import { Dialog } from '../../components/design-system/Dialog.js';
 import { useClaudeAiLimits } from '../../services/claudeAiLimitsHook.js';
 import type { ToolUseContext } from '../../Tool.js';
@@ -11,13 +11,6 @@ import { getOauthAccountInfo, getRateLimitTier, getSubscriptionType } from '../.
 import { hasClaudeAiBillingAccess } from '../../utils/billing.js';
 import { call as extraUsageCall } from '../usage-credits/usage-credits.js';
 import { extraUsage } from '../usage-credits/index.js';
-type RateLimitOptionsMenuOptionType = 'extra-usage' | 'cancel';
-type RateLimitOptionsMenuProps = {
-  onDone: (result?: string, options?: {
-    display?: CommandResultDisplay | undefined;
-  } | undefined) => void;
-  context: ToolUseContext & LocalJSXCommandContext;
-};
 function RateLimitOptionsMenu(t0) {
   const $ = _c(25);
   const {
@@ -41,12 +34,8 @@ function RateLimitOptionsMenu(t0) {
   } else {
     t2 = $[1];
   }
-  const rateLimitTier = t2;
   const hasExtraUsageEnabled = getOauthAccountInfo()?.hasExtraUsageEnabled === true;
-  const isMax = subscriptionType === "max";
-  const isMax20x = isMax && rateLimitTier === "default_claude_max_20x";
   const isTeamOrEnterprise = subscriptionType === "team" || subscriptionType === "enterprise";
-  const buyFirst = (false);
   let t3;
   bb0: {
     let actionOptions;
@@ -95,18 +84,6 @@ function RateLimitOptionsMenu(t0) {
       t4 = $[8];
     }
     const cancelOption = t4;
-    if (buyFirst) {
-      let t5;
-      if ($[9] !== actionOptions) {
-        t5 = [...actionOptions, cancelOption];
-        $[9] = actionOptions;
-        $[10] = t5;
-      } else {
-        t5 = $[10];
-      }
-      t3 = t5;
-      break bb0;
-    }
     let t5;
     if ($[11] !== actionOptions) {
       t5 = [cancelOption, ...actionOptions];

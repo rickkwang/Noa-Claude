@@ -33,7 +33,7 @@ async function extractPrefixFromElement(
 ): Promise<string | null> {
   // nameType === 'application' means the raw name had path chars (./x, x\y,
   // x.exe) — PowerShell will run a file, not a named cmdlet. Don't suggest.
-  // Same reasoning as the permission engine's nameType gate (PR #20096).
+  // Same reasoning as the permission engine's nameType gate.
   if (cmd.nameType === 'application') {
     return null
   }

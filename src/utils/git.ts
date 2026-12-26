@@ -1,7 +1,6 @@
 // @ts-nocheck
 
 import { readFileSync, realpathSync, statSync } from 'fs'
-import { stat } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
 import { basename, dirname, join, resolve, sep } from 'path'
 import { getCwd } from './cwd.js'
@@ -14,7 +13,6 @@ import {
   getCachedHead,
   getCachedRemoteUrl,
   getWorktreeCountFromFs,
-  isShallowClone as isShallowCloneFs,
   resolveGitDir,
 } from './git/gitFilesystem.js'
 
@@ -305,11 +303,6 @@ export const getChangedFiles = async (): Promise<string[]> => {
     .filter(line => typeof line === 'string') // Remove empty entries
 }
 
-export type GitFileStatus = {
-  tracked: string[]
-  untracked: string[]
-}
-
 export const getWorktreeCount = async (): Promise<number> => {
   return getWorktreeCountFromFs()
 }
@@ -355,12 +348,6 @@ export async function getGitState(): Promise<GitRepoState | null> {
   }
 }
 
-/**
- * Check if we're in a shallow clone by looking for <gitDir>/shallow.
- */
-function isShallowClone(): Promise<boolean> {
-  return isShallowCloneFs()
-}
 
 /**
  * Checks if the current working directory appears to be a bare git repository

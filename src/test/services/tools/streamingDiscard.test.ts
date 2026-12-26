@@ -33,7 +33,6 @@ function createContext(): ToolUseContext {
     setInProgressToolUseIDs: () => {},
     setResponseLength: () => {},
     updateFileHistoryState: () => {},
-    updateAttributionState: () => {},
     messages: [],
   }
 }

@@ -1452,13 +1452,7 @@ export const COMMON_ALIASES: Record<string, string> = Object.assign(
   },
 )
 
-const DIRECTORY_CHANGE_CMDLETS = new Set([
-  'set-location',
-  'push-location',
-  'pop-location',
-])
 
-const DIRECTORY_CHANGE_ALIASES = new Set(['cd', 'sl', 'chdir', 'pushd', 'popd'])
 
 /**
  * Get all command names across all statements, pipeline segments, and nested commands.

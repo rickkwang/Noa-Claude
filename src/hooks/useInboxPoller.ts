@@ -113,7 +113,6 @@ type Props = {
   isLoading: boolean
   focusedInputDialog: string | undefined
   // Returns true if submission succeeded, false if rejected (e.g., query already running)
-  // Dead code elimination: parameter named onSubmitMessage to avoid "teammate" string in external builds
   onSubmitMessage: (formatted: string) => boolean
 }
 
@@ -292,9 +291,6 @@ export function useInboxPoller({
             workerBadge: {
               name: parsed.agent_id,
               color: 'cyan',
-            },
-            onUserInteraction() {
-              // No-op for tmux workers (no classifier auto-approval)
             },
             onAbort() {
               void sendPermissionResponseViaMailbox(

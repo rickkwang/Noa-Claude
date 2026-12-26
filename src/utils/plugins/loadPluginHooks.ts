@@ -144,7 +144,7 @@ export const loadPluginHooks = memoize(async (): Promise<void> => {
   // happened to call loadPluginHooks() again. SessionStart explicitly awaits
   // loadPluginHooks() before firing so it always re-registered; Stop has no
   // such guard, so plugin Stop hooks silently never fired after any plugin
-  // management operation (gh-29767). Doing the clear here makes the swap
+  // management operation. Doing the clear here makes the swap
   // atomic — old hooks stay valid until this point, new hooks take over.
   clearRegisteredPluginHooks()
   registerHookCallbacks(allPluginHooks)
@@ -162,17 +162,16 @@ export const loadPluginHooks = memoize(async (): Promise<void> => {
 export function clearPluginHookCache(): void {
   // Only invalidate the memoize — do NOT wipe STATE.registeredHooks here.
   // Wiping here left plugin hooks dead between clearAllCaches() and the next
-  // loadPluginHooks() call, which for Stop hooks might never happen
-  // (gh-29767). The clear now lives inside loadPluginHooks() as an atomic
-  // clear-then-register, so old hooks stay valid until the fresh load swaps
-  // them out.
+  // loadPluginHooks() call, which for Stop hooks might never happen. The clear
+  // now lives inside loadPluginHooks() as an atomic clear-then-register, so old
+  // hooks stay valid until the fresh load swaps them out.
   loadPluginHooks.cache?.clear?.()
 }
 
 /**
  * Remove hooks from plugins no longer in the enabled set, without adding
  * hooks from newly-enabled plugins. Called from clearAllCaches() so
- * uninstalled/disabled plugins stop firing hooks immediately (gh-36995),
+ * uninstalled/disabled plugins stop firing hooks immediately,
  * while newly-enabled plugins wait for /reload-plugins — consistent with
  * how commands/agents/MCP behave.
  *
@@ -222,7 +221,6 @@ export async function pruneRemovedPluginHooks(): Promise<void> {
  * these (no enabledPlugins), a snapshot keyed only on enabledPlugins
  * would never diff, the listener would skip, and the memoized result
  * would retain the pre-remote marketplace allow/blocklist.
- * See #23085 / #23152 poisoned-cache discussion (Slack C09N89L3VNJ).
  */
 // Exported for testing — the listener at setupPluginHookHotReload uses this
 // for change detection; tests verify it diffs on the fields that matter.

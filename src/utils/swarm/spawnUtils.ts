@@ -88,7 +88,7 @@ export function buildInheritedCliFlags(options?: {
  */
 const TEAMMATE_ENV_VARS = [
   // API provider selection — without these, teammates default to firstParty
-  // and send requests to the wrong endpoint (GitHub issue #23561)
+  // and send requests to the wrong endpoint
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',
   'CLAUDE_CODE_USE_FOUNDRY',
@@ -96,12 +96,12 @@ const TEAMMATE_ENV_VARS = [
   'ANTHROPIC_BASE_URL',
   // Config directory override
   'CLAUDE_CONFIG_DIR',
-  // CCR marker — teammates need this for CCR-aware code paths. Auth finds
-  // its own way via /home/claude/.claude/remote/.oauth_token regardless;
-  // the FD env var wouldn't help (pipe FDs don't cross tmux).
+  // Remote-session marker — teammates need this for remote-aware code paths.
+  // Auth finds its own way via /home/claude/.claude/remote/.oauth_token
+  // regardless; the FD env var wouldn't help (pipe FDs don't cross tmux).
   'CLAUDE_CODE_REMOTE',
   // Auto-memory gate (memdir/paths.ts) checks REMOTE && !MEMORY_DIR to
-  // disable memory on ephemeral CCR filesystems. Forwarding REMOTE alone
+  // disable memory on ephemeral remote filesystems. Forwarding REMOTE alone
   // would flip teammates to memory-off when the parent has it on.
   'CLAUDE_CODE_REMOTE_MEMORY_DIR',
   // Upstream proxy — the parent's MITM relay is reachable from teammates

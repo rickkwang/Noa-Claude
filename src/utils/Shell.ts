@@ -8,7 +8,6 @@ import { isAbsolute, resolve } from 'path'
 import { join as posixJoin } from 'path/posix'
 import {
   getOriginalCwd,
-  getSessionId,
   isPersonalSession,
   setCwdState,
 } from '../bootstrap/state.js'
@@ -334,7 +333,6 @@ export async function exec(
         GIT_EDITOR: 'true',
         CLAUDECODE: '1',
         ...envOverrides,
-        ...({}),
       },
       cwd,
       stdio: usePipeMode

@@ -271,15 +271,24 @@ export class TmuxBackend implements PaneBackend {
   async killPane(paneId: PaneId, useExternalSession = false): Promise<boolean> {
     const runTmux = useExternalSession ? runTmuxInSwarm : runTmuxInUserSession
     const result = await runTmux(['kill-pane', '-t', paneId])
+    await this.removeEmptyHiddenSession(runTmux)
     return result.code === 0
   }
 
   /**
    * Hides a pane by moving it to a detached hidden session.
    * Creates the hidden session if it doesn't exist, then uses break-pane to move the pane there.
+   * Refuses to hide a window's last pane: that would destroy the window and
+   * leave showPane nothing to join back into.
    */
   async hidePane(paneId: PaneId, useExternalSession = false): Promise<boolean> {
     const runTmux = useExternalSession ? runTmuxInSwarm : runTmuxInUserSession
+
+    const siblings = await runTmux(['list-panes', '-t', paneId, '-F', '#{pane_id}'])
+    if (siblings.stdout.trim().split('\n').filter(Boolean).length < 2) {
+      logForDebugging(`[TmuxBackend] Not hiding ${paneId}: last pane in its window`)
+      return false
+    }
 
     // Create hidden session if it doesn't exist (detached, not visible)
     await runTmux(['new-session', '-d', '-s', HIDDEN_SESSION_NAME])
@@ -340,6 +349,8 @@ export class TmuxBackend implements PaneBackend {
       `[TmuxBackend] Showed pane ${paneId} in ${targetWindowOrPane}`,
     )
 
+    await this.removeEmptyHiddenSession(runTmux)
+
     // Reapply main-vertical layout with leader at 30%
     await runTmux(['select-layout', '-t', targetWindowOrPane, 'main-vertical'])
 
@@ -361,6 +372,19 @@ export class TmuxBackend implements PaneBackend {
   }
 
   // Private helper methods
+
+  /**
+   * Once no hidden pane is left, only the hidden session's own starting window
+   * remains; don't leave it behind on the user's tmux server.
+   */
+  private async removeEmptyHiddenSession(
+    runTmux: typeof runTmuxInSwarm,
+  ): Promise<void> {
+    const windows = await runTmux(['list-windows', '-t', HIDDEN_SESSION_NAME])
+    if (windows.code === 0 && windows.stdout.trim().split('\n').length < 2) {
+      await runTmux(['kill-session', '-t', HIDDEN_SESSION_NAME])
+    }
+  }
 
   /**
    * Gets the leader's pane ID.

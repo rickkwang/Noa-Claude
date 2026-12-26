@@ -1,10 +1,8 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import { clearAdvisorConversationRefusal } from '../../utils/advisor.js'
 import type { QuerySource } from '../../constants/querySource.js'
 import { clearSystemPromptSections } from '../../constants/systemPromptSections.js'
 import { getUserContext } from '../../context.js'
-import { clearSpeculativeChecks } from '../../tools/BashTool/bashPermissions.js'
 import { clearClassifierApprovals } from '../../utils/classifierApprovals.js'
 import { resetGetMemoryFilesCache } from '../../utils/claudemd.js'
 import { clearPersonalPromptCache } from '../../utils/personalPrompt.js'
@@ -60,12 +58,6 @@ export function runPostCompactCleanup(querySource?: QuerySource): void {
   }
   clearSystemPromptSections()
   clearClassifierApprovals()
-  clearSpeculativeChecks()
   // Skill listings are restored from the post-compact history on the next turn.
-  if (feature('COMMIT_ATTRIBUTION')) {
-    void import('../../utils/attributionHooks.js').then(m =>
-      m.sweepFileContentCache(),
-    )
-  }
   clearSessionMessagesCache()
 }

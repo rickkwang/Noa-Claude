@@ -101,7 +101,6 @@ type Props = {
     commandArgumentHint?: string;
   };
   suppressSuggestions?: boolean;
-  markAccepted: () => void;
   onModeChange?: (mode: PromptInputMode) => void;
 };
 type UseTypeaheadResult = {
@@ -405,7 +404,6 @@ export function useTypeahead({
     commandArgumentHint
   },
   suppressSuggestions = false,
-  markAccepted,
   onModeChange
 }: Props): UseTypeaheadResult {
   const {
@@ -1437,7 +1435,6 @@ export function useTypeahead({
       const suggestionText = promptSuggestion.text;
       const suggestionShownAt = promptSuggestion.shownAt;
       if (suggestionText && suggestionShownAt > 0 && input === '') {
-        markAccepted();
         acceptSuggestionText(suggestionText);
         e.stopImmediatePropagation();
         return;
@@ -1456,7 +1453,6 @@ export function useTypeahead({
       const suggestionShownAt = promptSuggestion.shownAt;
       if (suggestionText && suggestionShownAt > 0 && input === '' && !isViewingTeammate) {
         e.preventDefault();
-        markAccepted();
         acceptSuggestionText(suggestionText);
         return;
       }

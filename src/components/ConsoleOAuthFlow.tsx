@@ -736,13 +736,6 @@ export function ConsoleOAuthFlow({
   const [urlCopied, setUrlCopied] = useState(false);
   const textInputColumns = useTerminalSize().columns - PASTE_HERE_MSG.length - 1;
 
-  // Log forced login method on mount
-  useEffect(() => {
-    if (forceLoginMethod === 'claudeai') {
-    } else if (forceLoginMethod === 'console') {
-    }
-  }, [forceLoginMethod]);
-
   // Retry logic
   useEffect(() => {
     if (oauthStatus.state === 'about_to_retry') {

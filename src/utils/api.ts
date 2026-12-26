@@ -4,10 +4,7 @@ import type {
   BetaTool,
   BetaToolUnion,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs'
-import { createHash } from 'crypto'
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from 'src/constants/prompts.js'
-import { getSystemContext, getUserContext } from 'src/context.js'
-import type { ScopedMcpServerConfig } from 'src/services/mcp/types.js'
 import { BashTool } from 'src/tools/BashTool/BashTool.js'
 import { FileEditTool } from 'src/tools/FileEditTool/FileEditTool.js'
 import {
@@ -15,11 +12,9 @@ import {
   stripTrailingWhitespace,
 } from 'src/tools/FileEditTool/utils.js'
 import { FileWriteTool } from 'src/tools/FileWriteTool/FileWriteTool.js'
-import { getTools } from 'src/tools.js'
 import type { AgentId } from 'src/types/ids.js'
 import type { z } from 'zod/v4'
 import { CLI_SYSPROMPT_PREFIXES } from '../constants/system.js'
-import { roughTokenCountEstimation } from '../services/tokenEstimation.js'
 import {
   toolMatchesName,
   type Tool,
@@ -47,13 +42,8 @@ import {
   wakeupCacheWindow,
 } from '../tools/ScheduleWakeupTool/prompt.js'
 import {
-  getFileReadIgnorePatterns,
-  normalizePatternsToPath,
-} from './permissions/filesystem.js'
-import {
   getPlan,
   getPlanFilePath,
-  persistFileSnapshotIfRemote,
 } from './plans.js'
 import { getPlatform } from './platform.js'
 import { jsonStringify } from './slowOperations.js'
@@ -207,24 +197,23 @@ export async function toolToAPISchema(
 ): Promise<BetaToolUnion> {
   // Session-stable base schema: name, description, input_schema, strict,
   // eager_input_streaming. These are computed once per session and cached to
-  // prevent mid-session GrowthBook flips (tengu_tool_pear, tengu_fgts) or
-  // tool.prompt() drift from churning the serialized tool array bytes.
-  // See toolSchemaCache.ts for rationale.
+  // prevent mid-session tool.prompt() drift from churning the serialized tool
+  // array bytes. See toolSchemaCache.ts for rationale.
   //
   // Cache key includes inputJSONSchema when present. StructuredOutput instances
   // share the name 'StructuredOutput' but carry different schemas per workflow
-  // call — name-only keying returned a stale schema (5.4% → 51% err rate, see
-  // PR#25424). MCP tools also set inputJSONSchema but each has a stable schema,
-  // so including it preserves their GB-flip cache stability.
+  // call — name-only keying returned a stale schema. MCP tools also set
+  // inputJSONSchema but each has a stable schema, so including it keeps their
+  // cache stable.
   //
   // tool.prompt() branches on the lean/verbose split (see
   // systemPromptCompact.ts), so a session that switches from a verbose-tier
   // model to a lean one (or back) mid-session must not reuse the other
   // model's rendered description. Suffixing by the boolean, not the raw
-  // model string, keeps the memoization's original goal — freezing bytes
-  // against GB flips / MCP reconnects — while still busting on an actual
-  // lean/verbose flip. Mirrors upstream's own ":L" cache-key suffix for the
-  // same problem on its dynamic prompt sections.
+  // model string, keeps the memoization's original goal — freezing bytes against
+  // MCP reconnects — while still busting on an actual lean/verbose flip. Mirrors
+  // upstream's own ":L" cache-key suffix for the same problem on its dynamic
+  // prompt sections.
   const lean = shouldUseCompactSystemPrompt(options.model)
   const leanSuffix = lean ? ':L' : ''
   const supportsStructuredOutputs =
@@ -263,8 +252,6 @@ export async function toolToAPISchema(
   const cacheGeneration = getToolSchemaCacheGeneration()
   let base = cache.get(cacheKey)
   if (!base) {
-    const strictToolsEnabled =
-      false
     // Use tool's JSON schema directly if provided, otherwise convert Zod schema
     let input_schema = (
       'inputJSONSchema' in tool && tool.inputJSONSchema
@@ -303,26 +290,14 @@ export async function toolToAPISchema(
       input_schema,
     }
 
-    // Only add strict if:
-    // 1. Feature flag is enabled
-    // 2. Tool has strict: true
-    // 3. Model is provided and supports it (not all models support it right now)
-    //    (if model is not provided, assume we can't use strict tools)
-    if (
-      strictToolsEnabled &&
-      tool.strict === true &&
-      supportsStructuredOutputs
-    ) {
-      base.strict = true
-    }
 
     // Enable fine-grained tool streaming via per-tool API field.
     // Without FGTS, the API buffers entire tool input parameters before sending
     // input_json_delta events, causing multi-minute hangs on large tool inputs.
-    // First party: on for direct api.anthropic.com (tengu_fgts resolves to its
-    // in-code default here; proxies such as LiteLLM reject the field, so a
-    // custom base URL stays off). Bedrock/Vertex: per model, from upstream's
-    // catalog. CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING=1|0 forces it.
+    // First party: on for direct api.anthropic.com (proxies such as LiteLLM
+    // reject the field, so a custom base URL stays off). Bedrock/Vertex: per
+    // model, from upstream's catalog.
+    // CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING=1|0 forces it.
     if (eagerInputStreaming) {
       base.eager_input_streaming = true
     }
@@ -396,14 +371,6 @@ function logStripOnce(stripped: string[]): void {
   logForDebugging(
     `[betas] Stripped from tool schemas: [${stripped.join(', ')}] (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1)`,
   )
-}
-
-/**
- * Log stats about first block for analyzing prefix matching config.
- */
-export function logAPIPrefix(systemPrompt: SystemPrompt): void {
-  const [firstSyspromptBlock] = splitSysPromptPrefix(systemPrompt)
-  const firstSystemPrompt = firstSyspromptBlock?.text
 }
 
 /**
@@ -506,7 +473,6 @@ export function splitSysPromptPrefix(
 
 
       return result
-    } else {
     }
   }
   let attributionHeader: string | undefined
@@ -592,8 +558,6 @@ export function normalizeToolInput<T extends Tool>(
       // The V2 tool reads plan from file instead of input, but hooks/SDK
       const plan = getPlan(agentId)
       const planFilePath = getPlanFilePath(agentId)
-      // Persist file snapshot for CCR sessions so the plan survives pod recycling
-      void persistFileSnapshotIfRemote()
       return plan !== null ? { ...input, plan, planFilePath } : input
     }
     case BashTool.name: {
@@ -612,9 +576,6 @@ export function normalizeToolInput<T extends Tool>(
       // Replace \\; with \; (commonly needed for find -exec commands)
       normalizedCommand = normalizedCommand.replace(/\\\\;/g, '\\;')
 
-      // Logging for commands that are only echoing a string. This is to help us understand how often  Claude talks via bash
-      if (/^echo\s+["']?[^|&;><]*["']?$/i.test(normalizedCommand.trim())) {
-      }
 
       // Check for run_in_background (may not exist in schema if CLAUDE_CODE_DISABLE_BACKGROUND_TASKS is set)
       const run_in_background =
@@ -701,10 +662,10 @@ export function normalizeToolInputForAPI<T extends Tool>(
     }
     case FileEditTool.name: {
       // Strip synthetic old_string/new_string/replace_all from OLD sessions
-      // that were resumed from transcripts written before PR #20357, where
-      // normalizeToolInput used to synthesize these. Needed so old --resume'd
-      // transcripts don't send whole-file copies to the API. New sessions
-      // don't need this (synthesis moved to emission time).
+      // that were resumed from transcripts written when normalizeToolInput
+      // still synthesized these. Needed so old --resume'd transcripts don't
+      // send whole-file copies to the API. New sessions don't need this
+      // (synthesis moved to emission time).
       if (input && typeof input === 'object' && 'edits' in input) {
         const { old_string, new_string, replace_all, ...rest } =
           input as Record<string, unknown>

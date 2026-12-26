@@ -1,4 +1,3 @@
-import { feature } from 'bun:bundle'
 import { randomUUID, type UUID } from 'crypto'
 import type { Dirent } from 'fs'
 // Sync fs primitives for transcript reads and cancellation markers — separate from fs/promises
@@ -7,14 +6,12 @@ import type { Dirent } from 'fs'
 import { closeSync, createReadStream, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from 'fs'
 import {
   appendFile as fsAppendFile,
-  open as fsOpen,
   mkdir,
   readdir,
   readFile,
   rename,
   rm,
   stat,
-  unlink,
   writeFile,
 } from 'fs/promises'
 import memoize from 'lodash-es/memoize.js'
@@ -27,18 +24,14 @@ import {
   getSessionId,
   getSessionProjectDir,
   isSessionPersistenceDisabled,
-  switchSession,
 } from '../bootstrap/state.js'
 import { builtInCommandNames } from '../commands.js'
-import { COMMAND_NAME_TAG, TICK_TAG } from '../constants/xml.js'
-import { REPL_TOOL_NAME } from '../tools/REPLTool/constants.js'
+import { COMMAND_NAME_TAG } from '../constants/xml.js'
 import {
   type AgentId,
   asAgentId,
-  asSessionId,
   type SessionId,
 } from '../types/ids.js'
-import type { AttributionSnapshotMessage } from '../types/logs.js'
 import type { ThreadGoal } from '../types/goal.js'
 import {
   type ContentReplacementEntry,
@@ -68,7 +61,6 @@ import { updateSessionName } from './concurrentSessions.js'
 import { getCwd } from './cwd.js'
 import { jsonlAppendPrefix } from './jsonlTail.js'
 import { logForDebugging } from './debug.js'
-import { logForDiagnosticsNoPII } from './diagLogs.js'
 import { getErrnoCode } from './errors.js'
 import { getClaudeConfigHomeDir, isEnvTruthy } from './envUtils.js'
 import { isFsInaccessible } from './errors.js'
@@ -76,7 +68,6 @@ import type { FileHistorySnapshot } from './fileHistory.js'
 import { getFsImplementation } from './fsOperations.js'
 import { getWorktreePaths } from './getWorktreePaths.js'
 import { getBranch } from './git.js'
-import { gracefulShutdownSync, isShuttingDown } from './gracefulShutdown.js'
 import { parseJSONL } from './json.js'
 import { logError } from './log.js'
 import { extractTag, isCompactBoundaryMessage } from './messages.js'
@@ -167,7 +158,7 @@ const SKIP_FIRST_PROMPT_PATTERN =
  * Progress messages are NOT transcript messages. They are ephemeral UI state
  * and must not be persisted to the JSONL or participate in the parentUuid
  * chain. Including them caused chain forks that orphaned real conversation
- * messages on resume (see #14373, #23537).
+ * messages on resume.
  */
 export function isTranscriptMessage(entry: Entry): entry is TranscriptMessage {
   return (
@@ -195,9 +186,9 @@ type LegacyProgressEntry = {
 }
 
 /**
- * Progress entries in transcripts written before PR #24099. They are not
- * in the Entry type union anymore but still exist on disk with uuid and
- * parentUuid fields. loadTranscriptFile bridges the chain across them.
+ * Progress entries in older transcripts. They are not in the Entry type union
+ * anymore but still exist on disk with uuid and parentUuid fields.
+ * loadTranscriptFile bridges the chain across them.
  */
 function isLegacyProgressEntry(entry: unknown): entry is LegacyProgressEntry {
   return (
@@ -224,9 +215,6 @@ const EPHEMERAL_PROGRESS_TYPES = new Set([
   // from a transcript. Classified as ephemeral to match upstream; the live REPL
   // already drops them before render, so this mainly guards transcript loading.
   'tool_heartbeat',
-  ...(feature('KAIROS')
-    ? (['sleep_progress'] as const)
-    : []),
 ])
 export function isEphemeralToolProgress(dataType: unknown): boolean {
   return typeof dataType === 'string' && EPHEMERAL_PROGRESS_TYPES.has(dataType)
@@ -246,9 +234,7 @@ export function getTranscriptPathForSession(sessionId: string): string {
   // the same way getTranscriptPath() does. Without this, hooks get a
   // transcript_path computed from originalCwd while the actual file was
   // written to sessionProjectDir (set by switchActiveSession on resume/branch)
-  // — different directories, so the hook sees MISSING (gh-30217). CC-34
-  // made sessionId + sessionProjectDir atomic precisely to prevent this
-  // kind of drift; this function just wasn't updated to read both.
+  // — different directories, so the hook sees MISSING.
   //
   // For OTHER session IDs we can only guess via originalCwd — we don't
   // track a sessionId→projectDir map. Callers wanting a specific other
@@ -387,60 +373,6 @@ export async function readAgentMetadata(
   }
 }
 
-export type RemoteAgentMetadata = {
-  taskId: string
-  remoteTaskType: string
-  /** CCR session ID — used to fetch live status from the Sessions API on resume. */
-  sessionId: string
-  title: string
-  command: string
-  spawnedAt: number
-  toolUseId?: string
-  isLongRunning?: boolean
-  isUltraplan?: boolean
-  isRemoteReview?: boolean
-  remoteTaskMetadata?: Record<string, unknown>
-}
-
-function getRemoteAgentsDir(): string {
-  // Same sessionProjectDir fallback as getAgentTranscriptPath — the project
-  // dir (containing the .jsonl), not the session dir, so sessionId is joined.
-  const projectDir = getSessionProjectDir() ?? getProjectDir(getOriginalCwd())
-  return join(projectDir, getSessionId(), 'remote-agents')
-}
-
-/**
- * Scan the remote-agents/ directory for all persisted metadata files.
- * Used by restoreRemoteAgentTasks to reconnect to still-running CCR sessions.
- */
-export async function listRemoteAgentMetadata(): Promise<
-  RemoteAgentMetadata[]
-> {
-  const dir = getRemoteAgentsDir()
-  let entries: Dirent[]
-  try {
-    entries = await readdir(dir, { withFileTypes: true })
-  } catch (e) {
-    if (isFsInaccessible(e)) return []
-    throw e
-  }
-  const results: RemoteAgentMetadata[] = []
-  for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.endsWith('.meta.json')) continue
-    try {
-      const raw = await readFile(join(dir, entry.name), 'utf-8')
-      results.push(JSON.parse(raw) as RemoteAgentMetadata)
-    } catch (e) {
-      // Skip unreadable or corrupt files — a partial write from a crashed
-      // fire-and-forget persist shouldn't take down the whole restore.
-      logForDebugging(
-        `listRemoteAgentMetadata: skipping ${entry.name}: ${String(e)}`,
-      )
-    }
-  }
-  return results
-}
-
 export function sessionIdExists(sessionId: string): boolean {
   const projectDir = getProjectDir(getOriginalCwd())
   const sessionFile = join(projectDir, `${sessionId}.jsonl`)
@@ -458,17 +390,8 @@ export function getNodeEnv(): string {
   return process.env.NODE_ENV || 'development'
 }
 
-// exported for testing
-export function getUserType(): string {
-  return 'external'
-}
-
 function getEntrypoint(): string | undefined {
   return process.env.CLAUDE_CODE_ENTRYPOINT
-}
-
-export function isCustomTitleEnabled(): boolean {
-  return true
 }
 
 // Memoized: called 12+ times per turn via hooks.ts createBaseHookInput
@@ -618,40 +541,6 @@ export function enqueueEntryForTesting(entry: Entry): Promise<void> {
   return getProject().appendEntry(entry)
 }
 
-type InternalEventWriter = (
-  eventType: string,
-  payload: Record<string, unknown>,
-  options?: { isCompaction?: boolean; agentId?: string },
-) => Promise<void>
-
-/**
- * Register a CCR v2 internal event writer for transcript persistence.
- * When set, transcript messages are written as internal worker events
- * instead of going through v1 Session Ingress.
- */
-export function setInternalEventWriter(writer: InternalEventWriter): void {
-  getProject().setInternalEventWriter(writer)
-}
-
-type InternalEventReader = () => Promise<
-  { payload: Record<string, unknown>; agent_id?: string }[] | null
->
-
-/**
- * Register a CCR v2 internal event reader for session resume.
- * When set, hydrateFromCCRv2InternalEvents() can fetch foreground and
- * subagent internal events to reconstruct conversation state on reconnection.
- */
-export function setInternalEventReader(
-  reader: InternalEventReader,
-  subagentReader: InternalEventReader,
-): void {
-  getProject().setInternalEventReader(reader)
-  getProject().setInternalSubagentEventReader(subagentReader)
-}
-
-const REMOTE_FLUSH_INTERVAL_MS = 10
-
 // Inspect oversized candidates without allocating or parsing their contents.
 function oversizedRecordHasUuid(fd: number, start: number, end: number, uuid: UUID): boolean {
   const buffer = Buffer.allocUnsafe(LITE_READ_BUF_SIZE)
@@ -723,10 +612,6 @@ class Project {
   // Entries buffered while sessionFile is null. Flushed by materializeSessionFile
   // on the first user/assistant message — prevents metadata-only session files.
   private pendingEntries: Entry[] = []
-  private remoteIngressUrl: string | null = null
-  private internalEventWriter: InternalEventWriter | null = null
-  private internalEventReader: InternalEventReader | null = null
-  private internalSubagentEventReader: InternalEventReader | null = null
   private pendingWriteCount: number = 0
   private flushResolvers: Array<() => void> = []
   // Per-file write queues. Each entry carries a resolve callback so
@@ -1363,8 +1248,8 @@ class Project {
    * True when test env / cleanupPeriodDays=0 / --no-session-persistence /
    * CLAUDE_CODE_SKIP_PROMPT_HISTORY should suppress all transcript writes.
    * Shared guard for appendEntry and materializeSessionFile so both skip
-   * consistently. The env var is set by tmuxSocket.ts so Tungsten-spawned
-   * test sessions don't pollute the user's --resume list.
+   * consistently. The env var lets test sessions stay out of the user's
+   * --resume list.
    */
   private shouldSkipPersistence(): boolean {
     const allowTestPersistence = isEnvTruthy(
@@ -1472,7 +1357,7 @@ class Project {
           // stamped sessionId=FRESH (from insertContentReplacement), and
           // loadFullLog's sessionId-keyed contentReplacements lookup misses →
           // replacement records lost → FROZEN misclassification.
-          userType: getUserType(),
+          userType: 'external',
           entrypoint: getEntrypoint(),
           cwd: getCwd(),
           sessionId,
@@ -1519,12 +1404,6 @@ class Project {
   async insertQueueOperation(queueOp: QueueOperationMessage) {
     return this.trackWrite(async () => {
       await this.appendEntry(queueOp)
-    })
-  }
-
-  async insertAttributionSnapshot(snapshot: AttributionSnapshotMessage) {
-    return this.trackWrite(async () => {
-      await this.appendEntry(snapshot)
     })
   }
 
@@ -1607,12 +1486,6 @@ class Project {
     } else if (entry.type === 'file-history-snapshot') {
       // File history snapshots can always be appended
       void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'attribution-snapshot') {
-      // Attribution snapshots can always be appended
-      void this.enqueueWrite(sessionFile, entry)
-    } else if (entry.type === 'speculation-accept') {
-      // Speculation accept entries can always be appended
-      void this.enqueueWrite(sessionFile, entry)
     } else if (entry.type === 'mode') {
       // Mode entries can always be appended
       void this.enqueueWrite(sessionFile, entry)
@@ -1655,11 +1528,6 @@ class Project {
         // drop them, leaving the persisted sidechain transcript incomplete
         // (resume-of-fork loads a 10KB file instead of the full 85KB inherited
         // context).
-        //
-        // The sidechain bypass applies ONLY to the local file write — remote
-        // persistence (session-ingress) uses a single Last-Uuid chain per
-        // sessionId, so re-POSTing a UUID it already has 409s and eventually
-        // exhausts retries → gracefulShutdownSync(1). See inc-4718.
         const isNewUuid = !messageSet.has(entry.uuid)
         if (isAgentSidechain || isNewUuid) {
           // Enqueue write — appendToFile handles ENOENT by creating directories
@@ -1672,13 +1540,7 @@ class Project {
             // written to the main session file. The next main-thread message then
             // chains its parentUuid to a UUID that only exists in the agent file,
             // and --resume's buildConversationChain terminates at the dangling ref.
-            // Same constraint for remote (inc-4718 above): sidechain persisting a
-            // UUID the main thread hasn't written yet → 409 when main writes it.
             messageSet.add(entry.uuid)
-
-            if (isTranscriptMessage(entry)) {
-              await this.persistToRemote(sessionId, entry)
-            }
           }
         }
       }
@@ -1719,79 +1581,6 @@ class Project {
       throw e
     }
   }
-
-  private async persistToRemote(sessionId: UUID, entry: TranscriptMessage) {
-    if (isShuttingDown()) {
-      return
-    }
-
-    // CCR v2 path: write as internal worker event
-    if (this.internalEventWriter) {
-      try {
-        await this.internalEventWriter(
-          'transcript',
-          entry as unknown as Record<string, unknown>,
-          {
-            ...(isCompactBoundaryMessage(entry) && { isCompaction: true }),
-            ...(entry.agentId && { agentId: entry.agentId }),
-          },
-        )
-      } catch {
-        logForDebugging('Failed to write transcript as internal event')
-      }
-      return
-    }
-
-    // Cloud session ingress persistence is disabled in Noa.
-    if (
-      !isEnvTruthy(process.env.ENABLE_SESSION_PERSISTENCE) ||
-      !this.remoteIngressUrl
-    ) {
-      return
-    }
-
-    gracefulShutdownSync(1, 'other')
-  }
-
-  setRemoteIngressUrl(url: string): void {
-    this.remoteIngressUrl = url
-    logForDebugging(`Remote persistence enabled with URL: ${url}`)
-    if (url) {
-      // If using CCR, don't delay messages by any more than 10ms.
-      this.FLUSH_INTERVAL_MS = REMOTE_FLUSH_INTERVAL_MS
-    }
-  }
-
-  setInternalEventWriter(writer: InternalEventWriter): void {
-    this.internalEventWriter = writer
-    logForDebugging(
-      'CCR v2 internal event writer registered for transcript persistence',
-    )
-    // Use fast flush interval for CCR v2
-    this.FLUSH_INTERVAL_MS = REMOTE_FLUSH_INTERVAL_MS
-  }
-
-  setInternalEventReader(reader: InternalEventReader): void {
-    this.internalEventReader = reader
-    logForDebugging(
-      'CCR v2 internal event reader registered for session resume',
-    )
-  }
-
-  setInternalSubagentEventReader(reader: InternalEventReader): void {
-    this.internalSubagentEventReader = reader
-    logForDebugging(
-      'CCR v2 subagent event reader registered for session resume',
-    )
-  }
-
-  getInternalEventReader(): InternalEventReader | null {
-    return this.internalEventReader
-  }
-
-  getInternalSubagentEventReader(): InternalEventReader | null {
-    return this.internalSubagentEventReader
-  }
 }
 
 export type TeamInfo = {
@@ -1822,7 +1611,7 @@ export async function recordTranscript(
   startingParentUuidHint?: UUID,
   allMessages?: readonly Message[],
 ): Promise<UUID | null> {
-  const cleanedMessages = cleanMessagesForLogging(messages, allMessages)
+  const cleanedMessages = cleanMessagesForLogging(messages)
   const sessionId = getSessionId() as UUID
   const messageSet = await getSessionMessages(sessionId)
   const newMessages: typeof cleanedMessages = []
@@ -1960,12 +1749,6 @@ export async function recordFileHistorySnapshot(
   )
 }
 
-export async function recordAttributionSnapshot(
-  snapshot: AttributionSnapshotMessage,
-) {
-  await getProject().insertAttributionSnapshot(snapshot)
-}
-
 export async function recordContentReplacement(
   replacements: ContentReplacementRecord[],
   agentId?: AgentId,
@@ -2010,144 +1793,6 @@ export function adoptResumedSessionFile(): void {
 
 export async function flushSessionStorage(): Promise<void> {
   await getProject().flush()
-}
-
-export async function hydrateRemoteSession(
-  sessionId: string,
-  ingressUrl: string,
-): Promise<boolean> {
-  switchSession(asSessionId(sessionId))
-
-  const project = getProject()
-
-  try {
-    const remoteLogs: unknown[] = []
-
-    // Ensure the project directory and session file exist
-    const projectDir = getProjectDir(getOriginalCwd())
-    await mkdir(projectDir, { recursive: true, mode: 0o700 })
-
-    const sessionFile = getTranscriptPathForSession(sessionId)
-
-    // Replace local logs with remote logs. writeFile truncates, so no
-    // unlink is needed; an empty remoteLogs array produces an empty file.
-    const content = remoteLogs.map(e => jsonStringify(e) + '\n').join('')
-    knownNewlineTerminatedPaths.delete(sessionFile)
-    await writeFile(sessionFile, content, { encoding: 'utf8', mode: 0o600 })
-
-    logForDebugging(`Hydrated ${remoteLogs.length} entries from remote`)
-    return remoteLogs.length > 0
-  } catch (error) {
-    logForDebugging(`Error hydrating session from remote: ${error}`)
-    logForDiagnosticsNoPII('error', 'hydrate_remote_session_fail')
-    return false
-  } finally {
-    // Set remote ingress URL after hydrating the remote session
-    // to ensure we've always synced with the remote session
-    // prior to enabling persistence
-    project.setRemoteIngressUrl(ingressUrl)
-  }
-}
-
-/**
- * Hydrate session state from CCR v2 internal events.
- * Fetches foreground and subagent events via the registered readers,
- * extracts transcript entries from payloads, and writes them to the
- * local transcript files (main + per-agent).
- * The server handles compaction filtering — it returns events starting
- * from the latest compaction boundary.
- */
-export async function hydrateFromCCRv2InternalEvents(
-  sessionId: string,
-): Promise<boolean> {
-  const startMs = Date.now()
-  switchSession(asSessionId(sessionId))
-
-  const project = getProject()
-  const reader = project.getInternalEventReader()
-  if (!reader) {
-    logForDebugging('No internal event reader registered for CCR v2 resume')
-    return false
-  }
-
-  try {
-    const events = await reader()
-    if (!events) {
-      logForDebugging('Failed to read internal events for resume')
-      logForDiagnosticsNoPII('error', 'hydrate_ccr_v2_read_fail')
-      return false
-    }
-
-    const projectDir = getProjectDir(getOriginalCwd())
-    await mkdir(projectDir, { recursive: true, mode: 0o700 })
-
-    const sessionFile = getTranscriptPathForSession(sessionId)
-    const fgContent = events.map(e => jsonStringify(e.payload) + '\n').join('')
-    knownNewlineTerminatedPaths.delete(sessionFile)
-    await writeFile(sessionFile, fgContent, { encoding: 'utf8', mode: 0o600 })
-
-    logForDebugging(
-      `Hydrated ${events.length} foreground entries from CCR v2 internal events`,
-    )
-
-    // Fetch and write subagent events
-    let subagentEventCount = 0
-    const subagentReader = project.getInternalSubagentEventReader()
-    if (subagentReader) {
-      const subagentEvents = await subagentReader()
-      if (subagentEvents && subagentEvents.length > 0) {
-        subagentEventCount = subagentEvents.length
-        // Group by agent_id
-        const byAgent = new Map<string, Record<string, unknown>[]>()
-        for (const e of subagentEvents) {
-          const agentId = e.agent_id || ''
-          if (!agentId) continue
-          let list = byAgent.get(agentId)
-          if (!list) {
-            list = []
-            byAgent.set(agentId, list)
-          }
-          list.push(e.payload)
-        }
-
-        // Write each agent's transcript to its own file
-        for (const [agentId, entries] of byAgent) {
-          const agentFile = getAgentTranscriptPath(asAgentId(agentId))
-          await mkdir(dirname(agentFile), { recursive: true, mode: 0o700 })
-          const agentContent = entries
-            .map(p => jsonStringify(p) + '\n')
-            .join('')
-          knownNewlineTerminatedPaths.delete(agentFile)
-          await writeFile(agentFile, agentContent, {
-            encoding: 'utf8',
-            mode: 0o600,
-          })
-        }
-
-        logForDebugging(
-          `Hydrated ${subagentEvents.length} subagent entries across ${byAgent.size} agents`,
-        )
-      }
-    }
-
-    logForDiagnosticsNoPII('info', 'hydrate_ccr_v2_completed', {
-      duration_ms: Date.now() - startMs,
-      event_count: events.length,
-      subagent_event_count: subagentEventCount,
-    })
-    return events.length > 0
-  } catch (error) {
-    // Re-throw epoch mismatch so the worker doesn't race against gracefulShutdown
-    if (
-      error instanceof Error &&
-      error.message === 'CCRClient: Epoch mismatch (409)'
-    ) {
-      throw error
-    }
-    logForDebugging(`Error hydrating session from CCR v2: ${error}`)
-    logForDiagnosticsNoPII('error', 'hydrate_ccr_v2_fail')
-    return false
-  }
 }
 
 function extractFirstPrompt(transcript: TranscriptMessage[]): string {
@@ -2397,8 +2042,7 @@ function applyPreservedSegmentRelinks(
  */
 function applySnipRemovals(messages: Map<UUID, TranscriptMessage>): void {
   // Structural check — snipMetadata only exists on the boundary subtype.
-  // Avoids the subtype literal, which must not leak into external builds
-  // (HISTORY_SNIP is ant-only).
+  // Avoids the subtype literal.
   type WithSnipMeta = { snipMetadata?: { removedUuids?: UUID[] }; rewindMetadata?: { removedUuids?: UUID[] }; rewindUndoMetadata?: { rewindUuids?: UUID[] } }
   // An undone rewind no longer removes anything.
   const undoneRewinds = new Set<UUID>()
@@ -2603,8 +2247,6 @@ export function buildConversationChain(
     let nextMsg = messages.get(parentUuid)
     if (!nextMsg || seen.has(nextMsg.uuid)) {
       nextMsg = findTimestampFallback(fallbackState, messages, currentMsg, seen)
-      if (nextMsg) {
-      }
     }
     currentMsg = nextMsg
   }
@@ -2798,36 +2440,6 @@ function recoverOrphanedParallelToolResults(
 }
 
 /**
- * Find the latest turn_duration checkpoint in the reconstructed chain and
- * compare its recorded messageCount against the chain's position at that
- * point. Emits tengu_resume_consistency_delta for BigQuery monitoring of
- * write→load round-trip drift — the class of bugs where snip/compact/
- * parallel-TR operations mutate in-memory but the parentUuid walk on disk
- * reconstructs a different set (adamr-20260320-165831: 397K displayed →
- * 1.65M actual on resume).
- *
- * delta > 0: resume loaded MORE than in-session (the usual failure mode)
- * delta < 0: resume loaded FEWER (chain truncation — #22453 class)
- * delta = 0: round-trip consistent
- *
- * Called from loadConversationForResume — fires once per resume, not on
- * /share or log-listing chain rebuilds.
- */
-export function checkResumeConsistency(chain: Message[]): void {
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const m = chain[i]!
-    if (m.type !== 'system' || m.subtype !== 'turn_duration') continue
-    const expected = m.messageCount
-    if (expected === undefined) return
-    // `i` is the 0-based index of the checkpoint in the reconstructed chain.
-    // The checkpoint was appended AFTER messageCount messages, so its own
-    // position should be messageCount (i.e., i === expected).
-    const actual = i
-    return
-  }
-}
-
-/**
  * Builds a filie history snapshot chain from the conversation
  */
 function buildFileHistorySnapshotChain(
@@ -2857,20 +2469,6 @@ function buildFileHistorySnapshotChain(
 }
 
 /**
- * Builds an attribution snapshot chain from the conversation.
- * Unlike file history snapshots, attribution snapshots are returned in full
- * because they use generated UUIDs (not message UUIDs) and represent
- * cumulative state that should be restored on session resume.
- */
-function buildAttributionSnapshotChain(
-  attributionSnapshots: Map<UUID, AttributionSnapshotMessage>,
-  _conversation: TranscriptMessage[],
-): AttributionSnapshotMessage[] {
-  // Return all attribution snapshots - they will be merged during restore
-  return Array.from(attributionSnapshots.values())
-}
-
-/**
  * Loads a transcript from a JSON or JSONL file and converts it to LogOption format
  * @param filePath Path to the transcript file (.json or .jsonl)
  * @returns LogOption containing the transcript messages
@@ -2886,7 +2484,6 @@ export async function loadTranscriptFromFile(
       customTitles,
       tags,
       fileHistorySnapshots,
-      attributionSnapshots,
       contextCollapseCommits,
       contextCollapseSnapshot,
       leafUuids,
@@ -2923,7 +2520,6 @@ export async function loadTranscriptFromFile(
         buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
         tag,
         filePath,
-        buildAttributionSnapshotChain(attributionSnapshots, transcript),
         undefined,
         contentReplacements.get(sessionId) ?? [],
       ),
@@ -3066,7 +2662,6 @@ function convertToLogOption(
   fileHistorySnapshots?: FileHistorySnapshot[],
   tag?: string,
   fullPath?: string,
-  attributionSnapshots?: AttributionSnapshotMessage[],
   agentSetting?: string,
   contentReplacements?: ContentReplacementRecord[],
 ): LogOption {
@@ -3098,44 +2693,15 @@ function convertToLogOption(
     customTitle,
     tag,
     fileHistorySnapshots: fileHistorySnapshots,
-    attributionSnapshots: attributionSnapshots,
     contentReplacements,
     gitBranch: lastMessage.gitBranch,
     projectPath: firstMessage.cwd,
   }
 }
 
-async function trackSessionBranchingAnalytics(
-  logs: LogOption[],
-): Promise<void> {
-  const sessionIdCounts = new Map<string, number>()
-  let maxCount = 0
-  for (const log of logs) {
-    const sessionId = getSessionIdFromLog(log)
-    if (sessionId) {
-      const newCount = (sessionIdCounts.get(sessionId) || 0) + 1
-      sessionIdCounts.set(sessionId, newCount)
-      maxCount = Math.max(newCount, maxCount)
-    }
-  }
-
-  // Early exit if no duplicates detected
-  if (maxCount <= 1) {
-    return
-  }
-
-  // Count sessions with branches and calculate stats using functional approach
-  const branchCounts = Array.from(sessionIdCounts.values()).filter(c => c > 1)
-  const sessionsWithBranches = branchCounts.length
-  const totalBranches = branchCounts.reduce((sum, count) => sum + count, 0)
-
-}
-
 export async function fetchLogs(limit?: number): Promise<LogOption[]> {
   const projectDir = getProjectDir(getOriginalCwd())
   const logs = await getSessionFilesLite(projectDir, limit, getOriginalCwd())
-
-  await trackSessionBranchingAnalytics(logs)
 
   return logs
 }
@@ -3270,13 +2836,11 @@ export async function loadBtwExchanges(
  * - CAS semantics: VS Code's `onlyIfNoCustomTitle` check scans for the
  *   `customTitle` field only, so AI can overwrite its own previous AI
  *   title but never a user title.
- * - Metrics: `tengu_session_renamed` is not fired for AI titles.
- *
  * Because the entry is never re-appended, it scrolls out of the 64KB tail
  * window once enough messages accumulate. Readers (`readLiteMetadata`,
- * `listSessionsImpl`, VS Code `fetchSessions`) fall back to scanning the
- * head buffer for `aiTitle` in that case. Both head and tail reads are
- * bounded (64KB each via `extractLastJsonStringField`), never a full scan.
+ * `listSessionsImpl`, VS Code `fetchSessions`) fall back to scanning the head
+ * buffer for `aiTitle` in that case. Both head and tail reads are bounded (64KB
+ * each via `extractLastJsonStringField`), never a full scan.
  *
  * Callers with a stale-write guard (e.g., VS Code client) should prefer
  * passing `persist: false` to the SDK control request and persisting
@@ -3656,7 +3220,6 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       modes,
       worktreeStates,
       fileHistorySnapshots,
-      attributionSnapshots,
       contentReplacements,
       contextCollapseCommits,
       contextCollapseSnapshot,
@@ -3721,10 +3284,6 @@ export async function loadFullLog(log: LogOption): Promise<LogOption> {
       leafUuid: mostRecentLeaf?.uuid ?? log.leafUuid,
       fileHistorySnapshots: buildFileHistorySnapshotChain(
         fileHistorySnapshots,
-        transcript,
-      ),
-      attributionSnapshots: buildAttributionSnapshotChain(
-        attributionSnapshots,
         transcript,
       ),
       contentReplacements: sessionId
@@ -4205,7 +3764,7 @@ function walkChainBeforeParse(buf: Buffer): Buffer {
 
 /**
  * Loads all messages, summaries, and file history snapshots from a transcript file.
- * Returns the messages, summaries, custom titles, tags, file history snapshots, and attribution snapshots.
+ * Returns the messages, summaries, custom titles, tags, and file history snapshots.
  */
 export async function loadTranscriptFile(
   filePath: string,
@@ -4230,7 +3789,6 @@ export async function loadTranscriptFile(
   modes: Map<UUID, string>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotMessage>
-  attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
   contentReplacements: Map<UUID, ContentReplacementRecord[]>
   agentContentReplacements: Map<AgentId, ContentReplacementRecord[]>
   contextCollapseCommits: ContextCollapseCommitEntry[]
@@ -4252,7 +3810,6 @@ export async function loadTranscriptFile(
   const modes = new Map<UUID, string>()
   const worktreeStates = new Map<UUID, PersistedWorktreeSession | null>()
   const fileHistorySnapshots = new Map<UUID, FileHistorySnapshotMessage>()
-  const attributionSnapshots = new Map<UUID, AttributionSnapshotMessage>()
   const contentReplacements = new Map<UUID, ContentReplacementRecord[]>()
   const agentContentReplacements = new Map<
     AgentId,
@@ -4370,12 +3927,12 @@ export async function loadTranscriptFile(
     const entries = parseJSONL<Entry>(buf)
 
     // Bridge map for legacy progress entries: progress_uuid → progress_parent_uuid.
-    // PR #24099 removed progress from isTranscriptMessage, so old transcripts with
-    // progress in the parentUuid chain would truncate at buildConversationChain
-    // when messages.get(progressUuid) returns undefined. Since transcripts are
-    // append-only (parents before children), we record each progress→parent link
-    // as we see it, chain-resolving through consecutive progress entries, then
-    // rewrite any subsequent message whose parentUuid lands in the bridge.
+    // isTranscriptMessage excludes progress, so old transcripts with progress in the
+    // parentUuid chain would truncate at buildConversationChain when
+    // messages.get(progressUuid) returns undefined. Since transcripts are
+    // append-only (parents before children), we record each progress→parent link as
+    // we see it, chain-resolving through consecutive progress entries, then rewrite
+    // any subsequent message whose parentUuid lands in the bridge.
     const progressBridge = new Map<UUID, UUID | null>()
 
     for (const entry of entries) {
@@ -4441,8 +3998,6 @@ export async function loadTranscriptFile(
         goalStateTimestamps.set(entry.sessionId, entry.timestamp)
       } else if (entry.type === 'file-history-snapshot') {
         fileHistorySnapshots.set(entry.messageId, entry)
-      } else if (entry.type === 'attribution-snapshot') {
-        attributionSnapshots.set(entry.messageId, entry)
       } else if (entry.type === 'content-replacement') {
         // Subagent decisions key by agentId (sidechain resume); main-thread
         // decisions key by sessionId (/resume).
@@ -4492,7 +4047,6 @@ export async function loadTranscriptFile(
   const terminalMessages = allMessages.filter(msg => !parentUuids.has(msg.uuid))
 
   const leafUuids = new Set<UUID>()
-  let hasCycle = false
 
   // Walk back from terminal messages to find the nearest user/assistant
   // ancestor unconditionally
@@ -4500,10 +4054,7 @@ export async function loadTranscriptFile(
     const seen = new Set<UUID>()
     let current: TranscriptMessage | undefined = terminal
     while (current) {
-      if (seen.has(current.uuid)) {
-        hasCycle = true
-        break
-      }
+      if (seen.has(current.uuid)) break
       seen.add(current.uuid)
       if (current.type === 'user' || current.type === 'assistant') {
         leafUuids.add(current.uuid)
@@ -4520,8 +4071,6 @@ export async function loadTranscriptFile(
     if (rewind) leafUuids.add(rewind.uuid)
   }
 
-  if (hasCycle) {
-  }
 
   return {
     messages,
@@ -4539,7 +4088,6 @@ export async function loadTranscriptFile(
     modes,
     worktreeStates,
     fileHistorySnapshots,
-    attributionSnapshots,
     contentReplacements,
     agentContentReplacements,
     contextCollapseCommits,
@@ -4549,7 +4097,7 @@ export async function loadTranscriptFile(
 }
 
 /**
- * Loads all messages, summaries, file history snapshots, and attribution snapshots from a specific session file.
+ * Loads all messages, summaries, and file history snapshots from a specific session file.
  */
 async function loadSessionFile(sessionId: UUID): Promise<{
   messages: Map<UUID, TranscriptMessage>
@@ -4559,7 +4107,6 @@ async function loadSessionFile(sessionId: UUID): Promise<{
   agentSettings: Map<UUID, string>
   worktreeStates: Map<UUID, PersistedWorktreeSession | null>
   fileHistorySnapshots: Map<UUID, FileHistorySnapshotMessage>
-  attributionSnapshots: Map<UUID, AttributionSnapshotMessage>
   contentReplacements: Map<UUID, ContentReplacementRecord[]>
   contextCollapseCommits: ContextCollapseCommitEntry[]
   contextCollapseSnapshot: ContextCollapseSnapshotEntry | undefined
@@ -4631,7 +4178,6 @@ export async function getLastSessionLog(
     agentSettings,
     worktreeStates,
     fileHistorySnapshots,
-    attributionSnapshots,
     contentReplacements,
     contextCollapseCommits,
     contextCollapseSnapshot,
@@ -4684,7 +4230,6 @@ export async function getLastSessionLog(
       buildFileHistorySnapshotChain(fileHistorySnapshots, transcript),
       tag,
       logFileInfo.fullPath,
-      buildAttributionSnapshotChain(attributionSnapshots, transcript),
       agentSetting,
       contentReplacements.get(sessionId) ?? [],
     ),
@@ -5030,118 +4575,8 @@ export function isLoggableMessage(m: Message): boolean {
   return true
 }
 
-function collectReplIds(messages: readonly Message[]): Set<string> {
-  const ids = new Set<string>()
-  for (const m of messages) {
-    if (m.type === 'assistant') {
-      const content = getTranscriptMessagePayload(m).content
-      if (!Array.isArray(content)) continue
-      for (const b of content) {
-        if (b.type === 'tool_use' && b.name === REPL_TOOL_NAME) {
-          ids.add(b.id)
-        }
-      }
-    }
-  }
-  return ids
-}
-
-/**
- * For external users, make REPL invisible in the persisted transcript: strip
- * REPL tool_use/tool_result pairs and promote isVirtual messages to real. On
- * --resume the model then sees a coherent native-tool-call history (assistant
- * called Bash, got result, called Read, got result) without the REPL wrapper.
- * Ant transcripts keep the wrapper so /share training data sees REPL usage.
- *
- * replIds is pre-collected from the FULL session array, not the slice being
- * transformed — recordTranscript receives incremental slices where the REPL
- * tool_use (earlier render) and its tool_result (later render, after async
- * execution) land in separate calls. A fresh per-call Set would miss the id
- * and leave an orphaned tool_result on disk.
- */
-function transformMessagesForExternalTranscript(
-  messages: Transcript,
-  replIds: Set<string>,
-): Transcript {
-  const transformed: Transcript = []
-  for (const m of messages) {
-    const payload = getTranscriptMessagePayload(m)
-    if (m.type === 'assistant') {
-      const content = payload.content
-      if (!Array.isArray(content)) {
-        transformed.push(m)
-        continue
-      }
-      const hasRepl = content.some(
-        b => b.type === 'tool_use' && b.name === REPL_TOOL_NAME,
-      )
-      const filtered = hasRepl
-        ? content.filter(
-            b => !(b.type === 'tool_use' && b.name === REPL_TOOL_NAME),
-          )
-        : content
-      if (filtered.length === 0) continue
-      if (m.isVirtual) {
-        const { isVirtual: _omit, ...rest } = m
-        transformed.push({ ...rest, message: { ...payload, content: filtered } } as typeof m)
-        continue
-      }
-      if (filtered !== content) {
-        transformed.push({ ...m, message: { ...payload, content: filtered } } as typeof m)
-        continue
-      }
-      transformed.push(m)
-      continue
-    }
-    if (m.type === 'user') {
-      const content = payload.content
-      if (!Array.isArray(content)) {
-        transformed.push(m)
-        continue
-      }
-      const hasRepl = content.some(
-        b => b.type === 'tool_result' && replIds.has(b.tool_use_id),
-      )
-      const filtered = hasRepl
-        ? content.filter(
-            b => !(b.type === 'tool_result' && replIds.has(b.tool_use_id)),
-          )
-        : content
-      if (filtered.length === 0) continue
-      if (m.isVirtual) {
-        const { isVirtual: _omit, ...rest } = m
-        transformed.push({ ...rest, message: { ...payload, content: filtered } } as typeof m)
-        continue
-      }
-      if (filtered !== content) {
-        transformed.push({ ...m, message: { ...payload, content: filtered } } as typeof m)
-        continue
-      }
-      transformed.push(m)
-      continue
-    }
-    // string-content user, system, attachment
-    if ('isVirtual' in m && m.isVirtual) {
-      const { isVirtual: _omit, ...rest } = m
-      transformed.push(rest)
-      continue
-    }
-    transformed.push(m)
-  }
-  return transformed
-}
-
-export function cleanMessagesForLogging(
-  messages: Message[],
-  allMessages: readonly Message[] = messages,
-): Transcript {
-  const filtered = messages.filter(isLoggableMessage) as Transcript
-  return getUserType() !== 'ant'
-    ? transformMessagesForExternalTranscript(
-        filtered,
-        collectReplIds(allMessages),
-      )
-    : filtered
+export function cleanMessagesForLogging(messages: Message[]): Transcript {
+  return messages.filter(isLoggableMessage) as Transcript
 }
 
 /**
@@ -5293,7 +4728,6 @@ export async function loadAllLogsFromSessionFile(
     prRepositories,
     modes,
     fileHistorySnapshots,
-    attributionSnapshots,
     contentReplacements,
     leafUuids,
   } = await loadTranscriptFile(sessionFile, { keepAllLeaves: true })
@@ -5342,10 +4776,6 @@ export async function loadAllLogsFromSessionFile(
       projectPath: projectPathOverride ?? firstMessage.cwd,
       fileHistorySnapshots: buildFileHistorySnapshotChain(
         fileHistorySnapshots,
-        chain,
-      ),
-      attributionSnapshots: buildAttributionSnapshotChain(
-        attributionSnapshots,
         chain,
       ),
       contentReplacements: contentReplacements.get(sessionId) ?? [],
@@ -5482,7 +4912,6 @@ async function readLiteMetadata(
  */
 function extractFirstPromptFromChunk(chunk: string): string {
   let start = 0
-  let hasTickMessages = false
   let firstCommandFallback = ''
   while (start < chunk.length) {
     const newlineIdx = chunk.indexOf('\n', start)
@@ -5552,11 +4981,6 @@ function extractFirstPromptFromChunk(chunk: string): string {
         if (bashInput) return `! ${bashInput}`
 
         if (SKIP_FIRST_PROMPT_PATTERN.test(result)) {
-          if (
-            feature('KAIROS') &&
-            result.startsWith(`<${TICK_TAG}>`)
-          )
-            hasTickMessages = true
           continue
         }
         if (result.length > 200) {
@@ -5571,10 +4995,6 @@ function extractFirstPromptFromChunk(chunk: string): string {
   // Session started with a slash command but had no subsequent real message —
   // use the clean command name so the session still appears in the resume picker
   if (firstCommandFallback) return firstCommandFallback
-  // Proactive sessions have only tick messages — give them a synthetic prompt
-  // so they're not filtered out by enrichLogs
-  if (feature('KAIROS') && hasTickMessages)
-    return 'Proactive session'
   return ''
 }
 

@@ -10,7 +10,6 @@ import {
 const originalEnv = {
   API_MAX_INPUT_TOKENS: process.env.API_MAX_INPUT_TOKENS,
   API_TARGET_INPUT_TOKENS: process.env.API_TARGET_INPUT_TOKENS,
-  USER_TYPE: process.env.USER_TYPE,
   USE_API_CLEAR_TOOL_RESULTS: process.env.USE_API_CLEAR_TOOL_RESULTS,
   USE_API_CLEAR_TOOL_USES: process.env.USE_API_CLEAR_TOOL_USES,
   NOA_CLAUDE_IDLE_COMPACTION: process.env.NOA_CLAUDE_IDLE_COMPACTION,
@@ -146,8 +145,7 @@ describe('idle tool clearing', () => {
     expect(strategy).toBeUndefined()
   })
 
-  test('an explicit ant tool-clearing opt-in suppresses idle clearing', () => {
-    process.env.USER_TYPE = 'ant'
+  test('an explicit tool-clearing opt-in suppresses idle clearing', () => {
     process.env.USE_API_CLEAR_TOOL_RESULTS = '1'
 
     const edits =

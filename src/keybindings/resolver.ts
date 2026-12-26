@@ -8,11 +8,6 @@ import type {
   ParsedKeystroke,
 } from './types.js'
 
-export type ResolveResult =
-  | { type: 'match'; action: string }
-  | { type: 'none' }
-  | { type: 'unbound' }
-
 export type ChordResolveResult =
   | { type: 'match'; action: string }
   | { type: 'none' }

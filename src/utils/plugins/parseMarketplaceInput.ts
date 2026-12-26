@@ -52,7 +52,7 @@ export async function parseMarketplaceInput(
     // TF401019 "repo does not exist"). Without this check, an ADO URL falls
     // through to source:'url' below, which tries to fetch it as a raw
     // marketplace.json — the HTML response parses as "expected object,
-    // received string". (gh-31256 / CC-299)
+    // received string".
     if (
       urlWithoutFragment.endsWith('.git') ||
       urlWithoutFragment.includes('/_git/')

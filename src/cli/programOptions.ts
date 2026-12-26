@@ -223,22 +223,18 @@ export function configureProgramOptions(program: CommanderCommand): void {
       'JSON object defining custom agents (e.g. \'{"reviewer": {"description": "Reviews code", "prompt": "You are a code reviewer"}}\')'
     )
     .option('--setting-sources <sources>', 'Comma-separated list of setting sources to load (user, project, local).')
-    // gh-33508: <paths...> (variadic) consumed everything until the next
-    // --flag. `claude --plugin-dir /path mcp add --transport http` swallowed
-    // `mcp` and `add` as paths, then choked on --transport as an unknown
-    // top-level option. Single-value + collect accumulator means each
-    // --plugin-dir takes exactly one arg; repeat the flag for multiple dirs.
+    // <paths...> (variadic) consumed everything until the next --flag. `noa
+    // --plugin-dir /path mcp add --transport http` swallowed `mcp` and `add` as
+    // paths, then choked on --transport as an unknown top-level option.
+    // Single-value + collect accumulator means each --plugin-dir takes exactly
+    // one arg; repeat the flag for multiple dirs.
     .option(
       '--plugin-dir <path>',
       'Load plugins from a directory for this session only (repeatable: --plugin-dir A --plugin-dir B)',
       (val: string, prev: string[]) => [...prev, val],
       [] as string[]
     )
-    .option('--disable-slash-commands', 'Disable all skills', () => true)
-    .option(
-      '--file <specs...>',
-      'File resources to download at startup. Format: file_id:relative_path (e.g., --file file_abc:doc.txt file_def:img.png)'
-    );
+    .option('--disable-slash-commands', 'Disable all skills', () => true);
 
   // Worktree flags
   program
@@ -253,22 +249,8 @@ export function configureProgramOptions(program: CommanderCommand): void {
   if (feature('AUTO_MODE')) {
     program.addOption(new Option('--enable-auto-mode', 'Opt in to auto mode').hideHelp());
   }
-  if (feature('KAIROS') || feature('KAIROS_BRIEF')) {
+  if (feature('KAIROS_BRIEF')) {
     program.addOption(new Option('--brief', 'Enable SendUserMessage tool for agent-to-user communication'));
-  }
-  if (feature('KAIROS') || feature('KAIROS_CHANNELS')) {
-    program.addOption(
-      new Option(
-        '--channels <servers...>',
-        'MCP servers whose channel notifications (inbound push) should register this session. Space-separated server names.'
-      ).hideHelp()
-    );
-    program.addOption(
-      new Option(
-        '--dangerously-load-development-channels <servers...>',
-        'Load channel servers not on the approved allowlist. For local channel development only. Shows a confirmation dialog at startup.'
-      ).hideHelp()
-    );
   }
 
   // Teammate identity options (set by leader when spawning tmux teammates)
@@ -282,9 +264,4 @@ export function configureProgramOptions(program: CommanderCommand): void {
     .addOption(new Option('--parent-session-id <id>', 'Parent session ID for analytics correlation').hideHelp())
     .addOption(new Option('--teammate-mode <mode>', 'How to spawn teammates: "tmux", "in-process", or "auto"').choices(['auto', 'tmux', 'in-process']).hideHelp())
     .addOption(new Option('--agent-type <type>', 'Custom agent type for this teammate').hideHelp());
-
-  // Keep these flags parseable even when cloud sessions are unavailable.
-  program
-    .addOption(new Option('--teleport [session]', 'Resume a teleport session, optionally specify session ID').hideHelp())
-    .addOption(new Option('--remote [description]', 'Create a remote session with the given description').hideHelp());
 }

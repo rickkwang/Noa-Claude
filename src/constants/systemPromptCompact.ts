@@ -400,8 +400,8 @@ export function shouldUseCompactSystemPrompt(model: string | undefined): boolean
  *
  * The Bash "Command output is displayed to you" bullet is not part of this
  * bundle: upstream made it unconditional for lean-prompt models (see
- * getLeanPrompt() in tools/BashTool/prompt.ts). The GrowthBook-gated Bash bullet
- * (`tengu_gorse_plover`) is not ported.
+ * getLeanPrompt() in tools/BashTool/prompt.ts). The Bash bullet behind a remote
+ * rollout flag is not ported.
  *
  * This is a different capability from `lean_prompt`, and the two are not
  * interchangeable. Upstream declares `lean_prompt` for Opus 5, Fable 5 and
@@ -646,7 +646,7 @@ export const TURN_UPDATES_SECTION = `Before you start, say in a line what you're
  * of it for Noa.
  */
 function hasMidTurnUserChannel(): boolean {
-  if (!(feature('KAIROS') || feature('KAIROS_BRIEF'))) return false
+  if (!(feature('KAIROS_BRIEF'))) return false
   return (
     require('../tools/BriefTool/BriefTool.js') as typeof import('../tools/BriefTool/BriefTool.js')
   ).isBriefEnabled()

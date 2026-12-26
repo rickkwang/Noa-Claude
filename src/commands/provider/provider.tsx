@@ -40,11 +40,6 @@ const NO_PROVIDER_VALUE = '__none__';
 // this cannot leave the running session without a route.
 const ANTHROPIC_ACCOUNT_VALUE = '__anthropic__';
 
-type ProviderOption = {
-  id: string;
-  label: string;
-  profile: ProviderProfile;
-};
 
 export const call: LocalJSXCommandCall = async (onDone, context) => {
   return <ProviderPicker onDone={onDone} context={context} />;

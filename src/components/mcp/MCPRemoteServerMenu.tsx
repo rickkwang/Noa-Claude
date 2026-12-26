@@ -231,8 +231,6 @@ export function MCPRemoteServerMenu({
     const wasEnabled = server.client.type !== 'disabled';
     try {
       await toggleMcpServer(server.name);
-      if (server.config.type === 'claudeai-proxy') {
-      }
 
       // Return to the server list so user can continue managing other servers
       onCancel();
@@ -588,15 +586,11 @@ export function MCPRemoteServerMenu({
               setIsReconnecting(true);
               try {
                 const result_1 = await reconnectMcpServer(server.name);
-                if (server.config.type === 'claudeai-proxy') {
-                }
                 const {
                   message: message_0
                 } = handleReconnectResult(result_1, server.name);
                 onComplete?.(message_0);
               } catch (err_2) {
-                if (server.config.type === 'claudeai-proxy') {
-                }
                 onComplete?.(handleReconnectError(err_2, server.name));
               } finally {
                 setIsReconnecting(false);

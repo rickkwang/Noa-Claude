@@ -9,7 +9,6 @@ import { mkdir, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js'
 import {
-  BYTES_PER_TOKEN,
   DEFAULT_MAX_RESULT_SIZE_CHARS,
   MAX_TOOL_RESULT_BYTES,
   MAX_TOOL_RESULTS_PER_MESSAGE_CHARS,
@@ -35,21 +34,15 @@ export const TOOL_RESULT_CLEARED_MESSAGE = '[Old tool result content cleared]'
 
 /**
  * Resolve the effective persistence threshold for a tool.
- * GrowthBook override wins when present; otherwise falls back to the declared
- * per-tool cap clamped by the global default.
- *
- * Defensive: GrowthBook's cache returns `cached !== undefined ? cached : default`,
- * so a flag served as `null` leaks through. We guard with optional chaining and a
- * typeof check so any non-object flag value (null, string, number) falls through
- * to the hardcoded default instead of throwing on index or returning 0.
+ * The per-tool override map is empty here, so this is the declared per-tool cap
+ * clamped by the global default.
  */
 export function getPersistenceThreshold(
   toolName: string,
   declaredMaxResultSizeChars: number,
 ): number {
   // Infinity = hard opt-out. Read self-bounds via maxTokens; persisting its
-  // output to a file the model reads back with Read is circular. Checked
-  // before the GB override so tengu_satin_quoll can't force it back on.
+  // output to a file the model reads back with Read is circular.
   if (!Number.isFinite(declaredMaxResultSizeChars)) {
     return declaredMaxResultSizeChars
   }
@@ -271,7 +264,7 @@ async function maybePersistLargeToolResult(
   // Check size first before doing any async work - most tool results are small
   const content = toolResultBlock.content
 
-  // inc-4586: Empty tool_result content at the prompt tail causes some models
+  // Empty tool_result content at the prompt tail causes some models
   // (notably capybara) to emit the \n\nHuman: stop sequence and end their turn
   // with zero output. The server renderer inserts no \n\nAssistant: marker after
   // tool results, so a bare </function_results>\n\n pattern-matches to a turn
@@ -402,11 +395,8 @@ export function cloneContentReplacementState(
 }
 
 /**
- * Resolve the per-message aggregate budget limit. GrowthBook override
- * (tengu_hawthorn_window) wins when present and a finite positive number;
- * otherwise falls back to the hardcoded constant. Defensive typeof/finite
- * check: GrowthBook's cache returns `cached !== undefined ? cached : default`,
- * so a flag served as null/string/NaN leaks through.
+ * Resolve the per-message aggregate budget limit. There is no override source
+ * here, so this is the hardcoded constant.
  */
 export function getPerMessageBudgetLimit(): number {
   const override = (null as number | null)
@@ -954,9 +944,9 @@ export function reconstructContentReplacementState(
  * off); otherwise reconstructs from sidechain records with parent's live
  * replacements filling gaps for fork-inherited mustReapply entries.
  *
- * Kept out of AgentTool.tsx — that file is at the feature() DCE complexity
- * cliff and cannot tolerate even +1 net source line without silently
- * breaking feature('AUTO_MODE') eval in tests.
+ * Kept out of AgentTool.tsx — that file is at the complexity cliff past which
+ * Bun stops folding feature(), and cannot tolerate even +1 net source line
+ * without silently breaking feature('AUTO_MODE') eval in tests.
  */
 export function reconstructForSubagentResume(
   parentState: ContentReplacementState | undefined,

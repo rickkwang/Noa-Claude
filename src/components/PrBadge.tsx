@@ -3,12 +3,6 @@ import { c as _c } from "react/compiler-runtime";
 import React from 'react';
 import { Link, Text } from '../ink.js';
 import type { PrReviewState } from '../utils/ghPrStatus.js';
-type Props = {
-  number: number;
-  url: string;
-  reviewState?: PrReviewState;
-  bold?: boolean;
-};
 export function PrBadge(t0) {
   const $ = _c(21);
   const {

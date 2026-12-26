@@ -1,5 +1,4 @@
 // @ts-nocheck
-import { feature } from 'bun:bundle'
 import type {
   Base64ImageSource,
   ContentBlockParam,
@@ -26,7 +25,6 @@ import {
   type PromptInputMode,
 } from '../../types/textInputTypes.js'
 import {
-  type AgentMentionAttachment,
   createAttachmentMessage,
   getAttachmentMessages,
 } from '../attachments.js'
@@ -43,12 +41,10 @@ import {
 } from '../imageResizer.js'
 import { storeImages } from '../imageStore.js'
 import {
-  createCommandInputMessage,
   createSystemMessage,
   createUserMessage,
 } from '../messages.js'
 import { queryCheckpoint } from '../queryProfiler.js'
-import { parseSlashCommand } from '../slashCommandParsing.js'
 import { processTextPrompt } from './processTextPrompt.js'
 export type ProcessUserInputContext = ToolUseContext & LocalJSXCommandContext
 
@@ -118,8 +114,8 @@ export async function processUserInput({
   canUseTool?: CanUseToolFn
   /**
    * When true, input starting with `/` is treated as plain text.
-   * Used for remotely-received messages (bridge/CCR) that should not
-   * trigger local slash commands or skills.
+   * Used for remotely-received messages (bridge) that should not trigger local
+   * slash commands or skills.
    */
   skipSlashCommands?: boolean
   /**
@@ -457,7 +453,7 @@ async function processUserInputBase(
   }
 
   // Slash commands
-  // Skip for remote bridge messages — input from CCR clients is plain text
+  // Skip for remote bridge messages — input from remote clients is plain text
   if (
     inputString !== null &&
     !effectiveSkipSlash &&
@@ -489,25 +485,6 @@ async function processUserInputBase(
       slashResult.messages.splice(1, 0, ...promptAttachments)
     }
     return addImageMetadataMessage(slashResult, imageMetadataTexts)
-  }
-
-  // Log agent mention queries for analysis
-  if (inputString !== null && mode === 'prompt') {
-    const trimmedInput = inputString.trim()
-
-    const agentMention = attachmentMessages.find(
-      (m): m is AttachmentMessage<AgentMentionAttachment> =>
-        m.attachment.type === 'agent_mention',
-    )
-
-    if (agentMention) {
-      const agentMentionString = `@agent-${agentMention.attachment.agentType}`
-      const isSubagentOnly = trimmedInput === agentMentionString
-      const isPrefix =
-        trimmedInput.startsWith(agentMentionString) && !isSubagentOnly
-
-      // Log whenever users use @agent-<name> syntax
-    }
   }
 
   // Regular user prompt

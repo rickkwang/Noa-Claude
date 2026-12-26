@@ -15,8 +15,6 @@ import { useKeybinding, useKeybindings } from '../../keybindings/useKeybinding.j
 import type { LoadedPlugin } from '../../types/plugin.js';
 import { count } from '../../utils/array.js';
 import { openBrowser } from '../../utils/browser.js';
-import { logForDebugging } from '../../utils/debug.js';
-import { errorMessage } from '../../utils/errors.js';
 import { clearAllCaches } from '../../utils/plugins/cacheUtils.js';
 import { isPluginGloballyInstalled } from '../../utils/plugins/installedPluginsManager.js';
 import { getFavoritePluginSet, toggleFavoritePlugin } from '../../utils/plugins/pluginFavorites.js';
@@ -151,7 +149,7 @@ export function DiscoverPlugins({
                 pluginId,
                 // Only block when globally installed (user/managed scope).
                 // Project/local-scope installs don't block — user may want to
-                // promote to user scope so it's available everywhere (gh-29997).
+                // promote to user scope so it's available everywhere.
                 isInstalled: isPluginGloballyInstalled(pluginId)
               });
             }

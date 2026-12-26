@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
-import React, { createContext, type PropsWithChildren, useContext, useInsertionEffect } from 'react';
+import React, { createContext, useContext, useInsertionEffect } from 'react';
 import instances from '../instances.js';
 import { RESET_SCROLL_REGION } from '../termio/csi.js';
 import { DISABLE_MOUSE_TRACKING, ENABLE_MOUSE_TRACKING, ENTER_ALT_SCREEN, EXIT_ALT_SCREEN } from '../termio/dec.js';
@@ -10,10 +10,6 @@ import Box from './Box.js';
 import { TerminalSizeContext } from './TerminalSizeContext.js';
 /** True inside the alternate screen, false in main-screen and off-screen renders. */
 export const AlternateScreenContext = createContext(false);
-type Props = PropsWithChildren<{
-  /** Enable SGR mouse tracking (wheel + click/drag). Default true. */
-  mouseTracking?: boolean;
-}>;
 
 /**
  * Run children in the terminal's alternate screen buffer, constrained to

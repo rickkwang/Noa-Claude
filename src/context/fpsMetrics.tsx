@@ -4,10 +4,6 @@ import React, { createContext, useContext } from 'react';
 import type { FpsMetrics } from '../utils/fpsTracker.js';
 type FpsMetricsGetter = () => FpsMetrics | undefined;
 const FpsMetricsContext = createContext<FpsMetricsGetter | undefined>(undefined);
-type Props = {
-  getFpsMetrics: FpsMetricsGetter;
-  children: React.ReactNode;
-};
 export function FpsMetricsProvider(t0) {
   const $ = _c(3);
   const {

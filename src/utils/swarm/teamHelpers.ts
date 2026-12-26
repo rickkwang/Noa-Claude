@@ -49,12 +49,6 @@ export type SpawnTeamOutput = {
   lead_agent_id: string
 }
 
-export type CleanupOutput = {
-  success: boolean
-  message: string
-  team_name?: string
-}
-
 export type TeamAllowedPath = {
   path: string // Directory path (absolute)
   toolName: string // The tool this applies to (e.g., "Edit", "Write")
@@ -554,7 +548,7 @@ async function destroyWorktree(worktreePath: string): Promise<void> {
  * Call this right after the initial writeTeamFile. TeamDelete should
  * call unregisterTeamForSessionCleanup to prevent double-cleanup.
  * Backing Set lives in bootstrap/state.ts so resetStateForTests()
- * clears it between tests (avoids the PR #17615 cross-shard leak class).
+ * clears it between tests.
  */
 export function registerTeamForSessionCleanup(teamName: string): void {
   getSessionCreatedTeams().add(teamName)

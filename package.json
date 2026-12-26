@@ -54,6 +54,7 @@
     "e2e:thinking": "NODE_ENV=development bun ./scripts/e2e-thinking-binding.ts",
     "e2e:terminal-images": "NODE_ENV=development bun ./scripts/e2e-terminal-images.ts",
     "e2e:prompt-drafts": "bun ./scripts/e2e-prompt-drafts.mjs",
+    "e2e:keybindings": "bun ./scripts/e2e-keybindings.mjs",
     "e2e:side-question": "bun ./scripts/e2e-side-question.mjs",
     "e2e:compact": "bun ./scripts/e2e-compact-accounting.mjs",
     "e2e:thinking-display": "NODE_ENV=development bun ./scripts/e2e-thinking-display.ts",

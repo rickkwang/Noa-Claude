@@ -2,7 +2,6 @@
 import type Anthropic from '@anthropic-ai/sdk'
 import type { BetaToolUnion } from '@anthropic-ai/sdk/resources/beta/messages.js'
 import {
-  getLastApiCompletionTimestamp,
   isPersonalSession,
   setLastApiCompletionTimestamp,
 } from '../bootstrap/state.js'
@@ -71,7 +70,7 @@ export type SideQueryOptions = {
   thinking?: number | false
   /** Stop sequences — generation stops when any of these strings is emitted */
   stop_sequences?: string[]
-  /** Attributes this call in tengu_api_success for COGS joining against reporting.sampling_calls. */
+  /** Names the caller of this request. */
   querySource: QuerySource
 }
 
@@ -212,7 +211,6 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
   }
 
   const normalizedModel = normalizeModelStringForAPI(model)
-  const start = Date.now()
   const request = {
     model: normalizedModel,
     max_tokens,
@@ -242,10 +240,7 @@ export async function sideQuery(opts: SideQueryOptions): Promise<BetaMessage> {
     }
   }
 
-  const requestId =
-    (response as { _request_id?: string | null })._request_id ?? undefined
   const now = Date.now()
-  const lastCompletion = getLastApiCompletionTimestamp()
   setLastApiCompletionTimestamp(now)
 
   return response

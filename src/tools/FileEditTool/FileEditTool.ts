@@ -1,9 +1,8 @@
 // @ts-nocheck
-import { dirname, isAbsolute, sep } from 'path'
+import { dirname, isAbsolute } from 'path'
 import { diagnosticTracker } from '../../services/diagnosticTracking.js'
 import { clearDeliveredDiagnosticsForFile } from '../../services/lsp/LSPDiagnosticRegistry.js'
 import { getLspServerManager } from '../../services/lsp/manager.js'
-import { notifyVscodeFileUpdated } from '../../services/mcp/vscodeSdkMcp.js'
 import { checkFileWriteSecrets } from '../../utils/secretGuard.js'
 import {
   activateConditionalSkillsForPaths,
@@ -39,7 +38,6 @@ import {
   reachesNetworkPath,
 } from '../../utils/fsOperations.js'
 import {
-  fetchSingleFileGitDiff,
   type ToolUseDiff,
 } from '../../utils/gitDiff.js'
 import { logError } from '../../utils/log.js'
@@ -577,8 +575,6 @@ export const FileEditTool = buildTool({
       })
     }
 
-    // Notify VSCode about the file change for diff view
-    notifyVscodeFileUpdated(absoluteFilePath, originalFileContents, updatedFile)
 
     // 6. Update read timestamp, to invalidate stale writes
     readFileState.set(absoluteFilePath, {
@@ -588,22 +584,11 @@ export const FileEditTool = buildTool({
       limit: undefined,
     })
 
-    // 7. Log events
-    if (absoluteFilePath.endsWith(`${sep}CLAUDE.md`)) {
-    }
     countLinesChanged(patch)
 
 
 
     let gitDiff: ToolUseDiff | undefined
-    if (
-      isEnvTruthy(process.env.CLAUDE_CODE_REMOTE) &&
-      (false)
-    ) {
-      const startTime = Date.now()
-      const diff = await fetchSingleFileGitDiff(absoluteFilePath)
-      if (diff) gitDiff = diff
-    }
 
     // 8. Yield result
     const data = {

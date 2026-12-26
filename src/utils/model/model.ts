@@ -1,8 +1,4 @@
 // @ts-nocheck
-/**
- * Wrap any codename string literal in process.env.USER_TYPE === 'ant' so Bun's
- * dead code elimination removes it from external builds.
- */
 import {
   getMainLoopModelOverride,
   isPersonalSession,
@@ -37,7 +33,6 @@ import { isModelAllowed } from './modelAllowlist.js'
 import { type ModelAlias, isModelAlias } from './aliases.js'
 import { is1mSuffixInert, stripIneffective1mSuffix } from './native1m.js'
 import { getPinnedProviderId } from '../providerProfile.js'
-import { capitalize } from '../stringUtils.js'
 
 export type ModelShortName = string
 export type ModelName = string
@@ -405,8 +400,6 @@ export function getDefaultMainLoopModelSetting(): ModelName | ModelAlias {
   // Default clears it, which restores the built-in default.
   const savedPick = getSavedModelPick()
   if (savedPick) return savedPick
-
-  // Ants default to defaultModel from flag config, or Opus 1M if not configured
 
   if (isClaudeAISubscriber()) {
     if (isOpusDefaultSubscriber()) {

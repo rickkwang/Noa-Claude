@@ -7,25 +7,11 @@ import { c as _c } from "react/compiler-runtime";
  * and simply lets the user drill into each matcher to see its hooks.
  */
 import * as React from 'react';
-import type { HookEvent } from 'src/entrypoints/agentSdkTypes.js';
 import { Box, Text } from '../../ink.js';
-import { type HookSource, hookSourceInlineDisplayString, type IndividualHookConfig } from '../../utils/hooks/hooksSettings.js';
+import { hookSourceInlineDisplayString } from '../../utils/hooks/hooksSettings.js';
 import { plural } from '../../utils/stringUtils.js';
 import { Select } from '../CustomSelect/select.js';
 import { Dialog } from '../design-system/Dialog.js';
-type MatcherWithSource = {
-  matcher: string;
-  sources: HookSource[];
-  hookCount: number;
-};
-type Props = {
-  selectedEvent: HookEvent;
-  matchersForSelectedEvent: string[];
-  hooksByEventAndMatcher: Record<HookEvent, Record<string, IndividualHookConfig[]>>;
-  eventDescription: string;
-  onSelect: (matcher: string) => void;
-  onCancel: () => void;
-};
 export function SelectMatcherMode(t0) {
   const $ = _c(25);
   const {

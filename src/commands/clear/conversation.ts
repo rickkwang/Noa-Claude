@@ -1,14 +1,7 @@
 // @ts-nocheck
-/**
- * Conversation clearing utility.
- * This module has heavier dependencies and should be lazy-loaded when possible.
- */
-import { feature } from 'bun:bundle'
 import { randomUUID, type UUID } from 'crypto'
 import {
-  getLastMainRequestId,
   getOriginalCwd,
-  getSessionId,
   regenerateSessionId,
 } from '../../bootstrap/state.js'
 import type { AppState } from '../../state/AppState.js'
@@ -20,7 +13,6 @@ import {
 import { isLocalShellTask } from '../../tasks/LocalShellTask/guards.js'
 import { asAgentId } from '../../types/ids.js'
 import type { Message } from '../../types/message.js'
-import { createEmptyAttributionState } from '../../utils/commitAttribution.js'
 import type { FileStateCache } from '../../utils/fileStateCache.js'
 import {
   executeSessionEndHooks,
@@ -70,11 +62,6 @@ export async function clearConversation({
     signal: AbortSignal.timeout(sessionEndTimeoutMs),
     timeoutMs: sessionEndTimeoutMs,
   })
-
-  // Signal to inference that this conversation's cache can be evicted.
-  const lastRequestId = getLastMainRequestId()
-  if (lastRequestId) {
-  }
 
   // Compute preserved tasks up front so their per-agent state survives the
   // cache wipe below. A task is preserved unless it explicitly has
@@ -159,7 +146,6 @@ export async function clearConversation({
         // recorded in the new session's transcript, so resume would disagree
         // with the live state. Users who want to keep it re-run /goal.
         goal: undefined,
-        attribution: createEmptyAttributionState(),
         // Clear standalone agent context (name/color set by /rename, /color)
         // so the new session doesn't display the old session's identity badge
         standaloneAgentContext: undefined,

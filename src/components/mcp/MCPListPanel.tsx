@@ -1,8 +1,7 @@
 // @ts-nocheck
 import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
-import React, { useCallback, useState } from 'react';
-import type { CommandResultDisplay } from '../../commands.js';
+import React, { useState } from 'react';
 import { PRODUCT_MCP_URL } from '../../constants/links.js';
 import { Box, color, Link, Text, useTheme } from '../../ink.js';
 import { useKeybindings } from '../../keybindings/useKeybinding.js';
@@ -15,24 +14,7 @@ import { Byline } from '../design-system/Byline.js';
 import { Dialog } from '../design-system/Dialog.js';
 import { KeyboardShortcutHint } from '../design-system/KeyboardShortcutHint.js';
 import { McpParsingWarnings } from './McpParsingWarnings.js';
-import type { AgentMcpServerInfo, ServerInfo } from './types.js';
-type Props = {
-  servers: ServerInfo[];
-  agentServers?: AgentMcpServerInfo[];
-  onSelectServer: (server: ServerInfo) => void;
-  onSelectAgentServer?: (agentServer: AgentMcpServerInfo) => void;
-  onComplete: (result?: string, options?: {
-    display?: CommandResultDisplay;
-  }) => void;
-  defaultTab?: string;
-};
-type SelectableItem = {
-  type: 'server';
-  server: ServerInfo;
-} | {
-  type: 'agent-server';
-  agentServer: AgentMcpServerInfo;
-};
+import type { ServerInfo } from './types.js';
 
 // Define scope order for display (constant, outside component)
 // 'dynamic' (built-in) is rendered separately at the end

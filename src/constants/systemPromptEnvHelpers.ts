@@ -5,11 +5,6 @@ import { prependBullets } from './systemPromptCoreSections.js'
 import { getCwd } from '../utils/cwd.js'
 import { env } from '../utils/env.js'
 import { getIsGit } from '../utils/git.js'
-import {
-  getScratchpadDir,
-  isScratchpadEnabled,
-} from '../utils/permissions/filesystem.js'
-import { isUndercover } from '../utils/undercover.js'
 import { getCurrentWorktreeSession } from '../utils/worktree.js'
 import {
   getCanonicalName,
@@ -166,16 +161,4 @@ export function getUnameSR(): string {
     return `${osVersion()} ${osRelease()}`
   }
   return `${osType()} ${osRelease()}`
-}
-
-export function getScratchpadInstructions(): string | null {
-  if (!isScratchpadEnabled()) {
-    return null
-  }
-
-  const scratchpadDir = getScratchpadDir()
-
-  return `# Scratchpad Directory
-
-\`${scratchpadDir}\` — always use it for temporary files (intermediate results, scripts, outputs that don't belong in the project) instead of \`/tmp\` or other system temp directories; it is session-specific, isolated from the project, and can generally be used without permission prompts. Only use \`/tmp\` if the user explicitly asks. It is for temporary work product, not a default place to create planning, analysis, decision, or notes documents unless the user explicitly asks for them.`
 }

@@ -2,7 +2,6 @@
 import type { ToolUseContext } from '../Tool.js'
 import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import { isBuiltInAgent } from '../tools/AgentTool/loadAgentsDir.js'
-import { isEnvTruthy } from './envUtils.js'
 import { asSystemPrompt, type SystemPrompt } from './systemPromptType.js'
 
 export { asSystemPrompt, type SystemPrompt } from './systemPromptType.js'
@@ -44,9 +43,6 @@ export function buildEffectiveSystemPrompt({
       : mainThreadAgentDefinition.getSystemPrompt()
     : undefined
 
-  // Log agent memory loaded event for main loop agents
-  if (mainThreadAgentDefinition?.memory) {
-  }
 
   return asSystemPrompt([
     ...(agentSystemPrompt

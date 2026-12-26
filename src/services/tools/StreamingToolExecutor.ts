@@ -406,7 +406,7 @@ export class StreamingToolExecutor {
       // (PermissionContext.ts cancelAndAbort) — that abort must bubble up to
       // the query controller so the query loop's post-tool abort check ends
       // the turn. Without bubble-up, ExitPlanMode "clear context + auto"
-      // sends REJECT_MESSAGE to the model instead of aborting (#21056 regression).
+      // sends REJECT_MESSAGE to the model instead of aborting.
       const toolAbortController = createChildAbortController(
         this.discardAbortController,
       )

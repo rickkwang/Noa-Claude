@@ -2,7 +2,6 @@
 import { c as _c } from "react/compiler-runtime";
 import chalk from 'chalk';
 import figures from 'figures';
-import Fuse from 'fuse.js';
 import path from 'path';
 import React from 'react';
 import { getOriginalCwd, getSessionId } from '../bootstrap/state.js';
@@ -19,7 +18,7 @@ import { getWorktreePaths } from '../utils/getWorktreePaths.js';
 import { getBranch } from '../utils/git.js';
 import { getLogDisplayTitle } from '../utils/log.js';
 import { normalizeDriveLetter } from '../utils/pathCase.js';
-import { getFirstMeaningfulUserMessageTextContent, getSessionIdFromLog, isCustomTitleEnabled, saveCustomTitle } from '../utils/sessionStorage.js';
+import { getFirstMeaningfulUserMessageTextContent, getSessionIdFromLog, saveCustomTitle } from '../utils/sessionStorage.js';
 import { ConfigurableShortcutHint } from './ConfigurableShortcutHint.js';
 import { Select } from './CustomSelect/select.js';
 import { Byline } from './design-system/Byline.js';
@@ -30,23 +29,7 @@ import { SessionPreview } from './SessionPreview.js';
 import { Spinner } from './Spinner.js';
 import { TagTabs } from './TagTabs.js';
 import TextInput from './TextInput.js';
-import { type TreeNode, TreeSelect } from './ui/TreeSelect.js';
-type AgenticSearchState = {
-  status: 'idle';
-} | {
-  status: 'searching';
-} | {
-  status: 'results';
-  results: LogOption[];
-  query: string;
-} | {
-  status: 'error';
-  message: string;
-};
-type LogTreeNode = TreeNode<{
-  log: LogOption;
-  indexInFiltered: number;
-}>;
+import { TreeSelect } from './ui/TreeSelect.js';
 function normalizeAndTruncateToWidth(text: string, maxWidth: number): string {
   const normalized = text.replace(/\s+/g, ' ').trim();
   return truncateToWidth(normalized, maxWidth);
@@ -154,13 +137,12 @@ export function LogSelector(t0) {
   const isTerminalFocused = useTerminalFocus();
   let t3;
   if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
-    t3 = isCustomTitleEnabled();
+    t3 = true;
     $[0] = t3;
   } else {
     t3 = $[0];
   }
   const isResumeWithRenameEnabled = t3;
-  const isDeepSearchEnabled = false;
   const theme = useResolvedTheme();
   let t5;
   if ($[3] !== theme.warning) {
@@ -171,7 +153,6 @@ export function LogSelector(t0) {
     t5 = $[4];
   }
   const highlightColor = t5;
-  const isAgenticSearchEnabled = false;
   const [currentBranch, setCurrentBranch] = React.useState(null);
   const [branchFilterEnabled, setBranchFilterEnabled] = React.useState(false);
   const [showAllWorktrees, setShowAllWorktrees] = React.useState(false);
@@ -294,9 +275,6 @@ export function LogSelector(t0) {
     t18 = $[18];
   }
   React.useEffect(t17, t18);
-  const searchableTextByLog = new Map(logs.map(_temp));
-  let t19;
-  t19 = null;
   let t20;
   if ($[19] !== logs) {
     t20 = getUniqueTags(logs);
@@ -417,37 +395,13 @@ export function LogSelector(t0) {
     t22 = t23;
   }
   const titleFilteredLogs = t22;
-  let t23;
-  let t24;
-  if ($[42] !== debouncedDeepSearchQuery || $[43] !== deferredSearchQuery) {
-    t23 = () => {
-      if (false && deferredSearchQuery && deferredSearchQuery !== debouncedDeepSearchQuery) {
-        setIsSearching(true);
-      }
-    };
-    t24 = [deferredSearchQuery, debouncedDeepSearchQuery, false];
-    $[42] = debouncedDeepSearchQuery;
-    $[43] = deferredSearchQuery;
-    $[44] = t23;
-    $[45] = t24;
-  } else {
-    t23 = $[44];
-    t24 = $[45];
-  }
-  React.useEffect(t23, t24);
   let t25;
   let t26;
   if ($[46] !== debouncedDeepSearchQuery) {
     t25 = () => {
-      if (true || !debouncedDeepSearchQuery || true) {
-        setDeepSearchResults(null);
-        setIsSearching(false);
-        return;
-      }
-      const timeoutId_0 = setTimeout(_temp5, 0, null, debouncedDeepSearchQuery, setDeepSearchResults, setIsSearching);
-      return () => {
-        clearTimeout(timeoutId_0);
-      };
+      setDeepSearchResults(null);
+      setIsSearching(false);
+      return;
     };
     t26 = [debouncedDeepSearchQuery, null, false];
     $[46] = debouncedDeepSearchQuery;
@@ -759,36 +713,7 @@ export function LogSelector(t0) {
   let t35;
   if ($[94] !== logs || $[95] !== onAgenticSearch || $[96] !== searchQuery) {
     t35 = async () => {
-      if (!searchQuery.trim() || !onAgenticSearch || true) {
-        return;
-      }
-      agenticSearchAbortRef.current?.abort();
-      const abortController = new AbortController();
-      agenticSearchAbortRef.current = abortController;
-      setAgenticSearchState({
-        status: "searching"
-      });
-      ;
-      try {
-        const results_0 = await onAgenticSearch(searchQuery, logs, abortController.signal);
-        if (abortController.signal.aborted) {
-          return;
-        }
-        setAgenticSearchState({
-          status: "results",
-          results: results_0,
-          query: searchQuery
-        });
-      } catch (t36) {
-        const error = t36;
-        if (abortController.signal.aborted) {
-          return;
-        }
-        setAgenticSearchState({
-          status: "error",
-          message: error instanceof Error ? error.message : "Search failed"
-        });
-      }
+      return;
     };
     $[94] = logs;
     $[95] = onAgenticSearch;
@@ -1010,12 +935,6 @@ export function LogSelector(t0) {
         if (viewMode === "search") {
           if (input.toLowerCase() === "n" && key.ctrl) {
             exitSearchMode();
-          } else {
-            if (key.return || key.downArrow) {
-              if (searchQuery.trim() && onAgenticSearch && false && agenticSearchState.status !== "results") {
-                setIsAgenticSearchOptionFocused(true);
-              }
-            }
           }
         } else {
           if (isAgenticSearchOptionFocused) {
@@ -1041,7 +960,6 @@ export function LogSelector(t0) {
             setSelectedTagIndex(prev => {
               const current = prev < tagTabs.length ? prev : 0;
               const newIndex = (current + tagTabs.length + offset) % tagTabs.length;
-              const newTab = tagTabs[newIndex];
               return newIndex;
             });
             return;
@@ -1339,7 +1257,7 @@ export function LogSelector(t0) {
   }
   let t71;
   if ($[222] !== agenticSearchState.status || $[223] !== currentBranch || $[224] !== exitState.keyName || $[225] !== exitState.pending || $[226] !== getExpandCollapseHint || $[227] !== hasMultipleWorktrees || $[228] !== isAgenticSearchOptionFocused || $[229] !== isSearching || $[230] !== onToggleAllProjects || $[231] !== showAllProjects || $[232] !== showAllWorktrees || $[233] !== viewMode) {
-    t71 = <Box paddingLeft={2}>{exitState.pending ? <Text dimColor={true}>Press {exitState.keyName} again to exit</Text> : viewMode === "rename" ? <Text dimColor={true}><Byline><KeyboardShortcutHint shortcut="Enter" action="save" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : agenticSearchState.status === "searching" ? <Text dimColor={true}><Byline><Text>Searching with Claude…</Text><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : isAgenticSearchOptionFocused ? <Text dimColor={true}><Byline><KeyboardShortcutHint shortcut="Enter" action="search" /><KeyboardShortcutHint shortcut={"\u2193"} action="skip" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : viewMode === "search" ? <Text dimColor={true}><Byline><Text>{isSearching && false ? "Searching\u2026" : "Type to Search"}</Text><KeyboardShortcutHint shortcut="Enter" action="select" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="clear" /></Byline></Text> : <Text dimColor={true}><Byline>{onToggleAllProjects && <KeyboardShortcutHint shortcut="Ctrl+A" action={`show ${showAllProjects ? "current dir" : "all projects"}`} />}{currentBranch && <KeyboardShortcutHint shortcut="Ctrl+B" action="toggle branch" />}{hasMultipleWorktrees && <KeyboardShortcutHint shortcut="Ctrl+W" action={`show ${showAllWorktrees ? "current worktree" : "all worktrees"}`} />}<KeyboardShortcutHint shortcut="Ctrl+V" action="preview" /><KeyboardShortcutHint shortcut="Ctrl+R" action="rename" /><Text>Type to search</Text><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" />{getExpandCollapseHint() && <Text>{getExpandCollapseHint()}</Text>}</Byline></Text>}</Box>;
+    t71 = <Box paddingLeft={2}>{exitState.pending ? <Text dimColor={true}>Press {exitState.keyName} again to exit</Text> : viewMode === "rename" ? <Text dimColor={true}><Byline><KeyboardShortcutHint shortcut="Enter" action="save" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : agenticSearchState.status === "searching" ? <Text dimColor={true}><Byline><Text>Searching with Claude…</Text><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : isAgenticSearchOptionFocused ? <Text dimColor={true}><Byline><KeyboardShortcutHint shortcut="Enter" action="search" /><KeyboardShortcutHint shortcut={"\u2193"} action="skip" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" /></Byline></Text> : viewMode === "search" ? <Text dimColor={true}><Byline><Text>{"Type to Search"}</Text><KeyboardShortcutHint shortcut="Enter" action="select" /><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="clear" /></Byline></Text> : <Text dimColor={true}><Byline>{onToggleAllProjects && <KeyboardShortcutHint shortcut="Ctrl+A" action={`show ${showAllProjects ? "current dir" : "all projects"}`} />}{currentBranch && <KeyboardShortcutHint shortcut="Ctrl+B" action="toggle branch" />}{hasMultipleWorktrees && <KeyboardShortcutHint shortcut="Ctrl+W" action={`show ${showAllWorktrees ? "current worktree" : "all worktrees"}`} />}<KeyboardShortcutHint shortcut="Ctrl+V" action="preview" /><KeyboardShortcutHint shortcut="Ctrl+R" action="rename" /><Text>Type to search</Text><ConfigurableShortcutHint action="confirm:no" context="Confirmation" fallback="Esc" description="cancel" />{getExpandCollapseHint() && <Text>{getExpandCollapseHint()}</Text>}</Byline></Text>}</Box>;
     $[222] = agenticSearchState.status;
     $[223] = currentBranch;
     $[224] = exitState.keyName;
