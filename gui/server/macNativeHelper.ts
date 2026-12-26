@@ -83,6 +83,7 @@ export async function ensureMacHelperBinary(): Promise<string> {
 export type MacHelperCommand =
   | "calendar-list"
   | "calendar-create"
+  | "calendar-find"
   | "calendar-update"
   | "calendar-delete"
   | "reminders-list"

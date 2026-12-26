@@ -373,7 +373,7 @@ describe("personalConnectors & personalMac", () => {
     const dir = ensurePersonalWorkspace()
     const prompt = buildPersonalSystemPrompt(dir, "deepseek-chat")
     expect(prompt).toContain("You are powered by the model deepseek-chat;")
-    expect(prompt).toContain("summarize the conversation for compaction")
+    expect(prompt).toContain("lists as not yet saved to `memory/`")
     expect(prompt).toContain("memory/")
   })
 

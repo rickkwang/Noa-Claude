@@ -375,7 +375,7 @@ export interface PersonalActivity {
 const ACTIVITY_KEEP = 500
 const ACTIVITY_TRIM_INTERVAL = 50
 let activityWritesSinceTrim = 0
-const DETAIL_KEYS = ["name", "title", "command", "file_path", "to", "subject", "url", "site", "host", "username", "project", "thread", "destination", "list", "path", "action"]
+const DETAIL_KEYS = ["event", "name", "title", "command", "file_path", "to", "subject", "url", "site", "host", "username", "project", "thread", "destination", "list", "path", "action"]
 
 function activityPath(): string {
   return join(personalDir(), "activity.jsonl")

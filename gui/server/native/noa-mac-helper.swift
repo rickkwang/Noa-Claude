@@ -126,6 +126,41 @@ func requestContactsAccess(_ store: CNContactStore) {
 
 // MARK: - Calendar Commands
 
+func isRecurring(_ event: EKEvent) -> Bool {
+    return event.hasRecurrenceRules || event.isDetached
+}
+
+// Every occurrence of a recurring event shares one identifier, and looking it up alone returns the first one.
+// The occurrence start picks the right one; a start that matches nothing fails instead of falling back.
+func resolveEvent(_ store: EKEventStore, _ args: [String: Any]) -> EKEvent {
+    let uid = (args["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let calendarFilter = (args["calendar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let occurrence = dateFromEpoch(args["occurrenceEpoch"])
+    let found = findEvent(store, uid: uid, calendarFilter: calendarFilter)
+
+    guard let occurrence else {
+        guard let found else { fail("Calendar event not found.") }
+        if isRecurring(found) {
+            fail("This is a recurring event. Pass occurrenceStart: the start of the occurrence to change, as returned by mac_calendar_list_events.")
+        }
+        return found
+    }
+    func matches(_ event: EKEvent) -> Bool {
+        return abs(event.startDate.timeIntervalSince(occurrence)) < 1
+    }
+    if let found, !isRecurring(found), matches(found) { return found }
+    let predicate = store.predicateForEvents(
+        withStart: occurrence.addingTimeInterval(-1), end: occurrence.addingTimeInterval(86_400), calendars: nil)
+    let candidates = store.events(matching: predicate).filter {
+        ($0.eventIdentifier == uid || $0.calendarItemExternalIdentifier == uid)
+            && (calendarFilter.isEmpty || $0.calendar?.title == calendarFilter) && matches($0)
+    }
+    guard let event = candidates.first else {
+        fail("No occurrence of this event starts at \(isoString(occurrence)). List the calendar again and use the start it returns.")
+    }
+    return event
+}
+
 func findEvent(_ store: EKEventStore, uid: String, calendarFilter: String) -> EKEvent? {
     if let direct = store.event(withIdentifier: uid) {
         if calendarFilter.isEmpty || direct.calendar?.title == calendarFilter {
@@ -176,6 +211,9 @@ func handleCalendarList(_ args: [String: Any]) {
             "start": isoString(ev.startDate),
             "end": isoString(ev.endDate),
         ]
+        if isRecurring(ev) {
+            row["recurring"] = true
+        }
         if let loc = ev.location, !loc.isEmpty {
             row["location"] = loc
         }
@@ -240,17 +278,31 @@ func handleCalendarCreate(_ args: [String: Any]) {
     ])
 }
 
-func handleCalendarUpdate(_ args: [String: Any]) {
+func handleCalendarFind(_ args: [String: Any]) {
     let uid = (args["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !uid.isEmpty else { fail("uid is required.") }
-    let calendarFilter = (args["calendar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
     let store = EKEventStore()
     requestCalendarAccess(store)
 
-    guard let event = findEvent(store, uid: uid, calendarFilter: calendarFilter) else {
-        fail("Calendar event not found.")
-    }
+    let event = resolveEvent(store, args)
+    succeed([
+        "calendar": event.calendar?.title ?? "",
+        "title": event.title ?? "",
+        "start": isoString(event.startDate),
+        "startEpoch": event.startDate.timeIntervalSince1970,
+        "recurring": isRecurring(event),
+    ])
+}
+
+func handleCalendarUpdate(_ args: [String: Any]) {
+    let uid = (args["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !uid.isEmpty else { fail("uid is required.") }
+
+    let store = EKEventStore()
+    requestCalendarAccess(store)
+
+    let event = resolveEvent(store, args)
 
     if let newTitle = args["title"] as? String {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -281,14 +333,11 @@ func handleCalendarUpdate(_ args: [String: Any]) {
 func handleCalendarDelete(_ args: [String: Any]) {
     let uid = (args["uid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     guard !uid.isEmpty else { fail("uid is required.") }
-    let calendarFilter = (args["calendar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
     let store = EKEventStore()
     requestCalendarAccess(store)
 
-    guard let event = findEvent(store, uid: uid, calendarFilter: calendarFilter) else {
-        fail("Calendar event not found.")
-    }
+    let event = resolveEvent(store, args)
     let calName = event.calendar?.title ?? ""
 
     do {
@@ -554,6 +603,8 @@ case "calendar-list":
     handleCalendarList(payload)
 case "calendar-create":
     handleCalendarCreate(payload)
+case "calendar-find":
+    handleCalendarFind(payload)
 case "calendar-update":
     handleCalendarUpdate(payload)
 case "calendar-delete":

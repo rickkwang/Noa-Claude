@@ -29,7 +29,7 @@ interface ToolDef {
 const TOOL_DEFS: Record<string, ToolDef> = {
   mac_calendar_list_events: {
     name: "mac_calendar_list_events",
-    description: "List events from Apple Calendar within a relative day window around today.",
+    description: "List events from Apple Calendar within a relative day window around today. Occurrences of a recurring event are listed separately, marked `recurring: true`, and share one uid.",
     inputSchema: {
       type: "object",
       properties: {
@@ -57,11 +57,12 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_calendar_update_event: {
     name: "mac_calendar_update_event",
-    description: "Update an existing event in Apple Calendar by uid (from mac_calendar_list_events).",
+    description: "Update an existing event in Apple Calendar by uid (from mac_calendar_list_events). For a recurring event this changes only the occurrence that starts at occurrenceStart, never the rest of the series.",
     inputSchema: {
       type: "object",
       properties: {
         uid: { type: "string", description: "Event uid returned by mac_calendar_list_events" },
+        occurrenceStart: { type: "string", description: "The event's current start, exactly as mac_calendar_list_events returned it. Required when the event is marked recurring" },
         calendar: { type: "string", description: "Optional calendar name hint" },
         title: { type: "string", description: "New event title (optional)" },
         startIso: { type: "string", description: "New start date/time in ISO-8601 format (optional)" },
@@ -74,11 +75,12 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_calendar_delete_event: {
     name: "mac_calendar_delete_event",
-    description: "Delete an event in Apple Calendar by uid (from mac_calendar_list_events).",
+    description: "Delete an event in Apple Calendar by uid (from mac_calendar_list_events). For a recurring event this deletes only the occurrence that starts at occurrenceStart; a whole series can only be deleted by the user in Calendar.",
     inputSchema: {
       type: "object",
       properties: {
         uid: { type: "string", description: "Event uid returned by mac_calendar_list_events" },
+        occurrenceStart: { type: "string", description: "The event's current start, exactly as mac_calendar_list_events returned it. Required when the event is marked recurring" },
         calendar: { type: "string", description: "Optional calendar name hint" },
       },
       required: ["uid"],
@@ -278,7 +280,7 @@ const TOOL_DEFS: Record<string, ToolDef> = {
   },
   mac_messages_send: {
     name: "mac_messages_send",
-    description: "Send an iMessage or SMS via Apple Messages. Always confirm the recipient and exact message text with the user before sending.",
+    description: "Send an iMessage or SMS via Apple Messages. Confirm with the user first when the recipient or the message text is unclear.",
     inputSchema: {
       type: "object",
       properties: {
@@ -393,7 +395,7 @@ export function buildMacPrompt(cfg: MacConnectorConfig, platform = process.platf
     ["Apple Reminders", platform === "darwin", ["mac_reminders_list"], [["mac_reminders_create", "create/update/complete"]]],
     ["Apple Notes", platform === "darwin", ["mac_notes_search"], [["mac_notes_create", "create/append"]]],
     ["Apple Mail", platform === "darwin", ["mac_mail_list"], [["mac_mail_draft", "draft/reply only — never auto-send"]]],
-    ["Apple Messages (iMessage/SMS)", platform === "darwin", ["mac_messages_list_chats"], [["mac_messages_send", "send — always confirm recipient and exact message first"]]],
+    ["Apple Messages (iMessage/SMS)", platform === "darwin", ["mac_messages_list_chats"], [["mac_messages_send", "send; confirm in chat first when the recipient or message is unclear"]]],
     ["Apple Contacts", platform === "darwin", ["mac_contacts_search"], []],
     ["Obsidian Vault", true, ["obsidian_search"], [["obsidian_write", "write"]]],
   ]
@@ -540,6 +542,7 @@ interface HelperCalendarEvent {
   title: string
   start: string
   end: string
+  recurring?: boolean
   location?: string
   notes?: string
 }
@@ -566,6 +569,7 @@ async function calendarListEvents(args: Record<string, unknown>) {
     title: ev.title,
     start: ev.start,
     end: ev.end,
+    ...(ev.recurring ? { recurring: true } : {}),
     ...(ev.location ? { location: ev.location } : {}),
     ...(ev.notes ? { notes: truncate(ev.notes, 500) } : {}),
   }))
@@ -595,7 +599,27 @@ async function calendarCreateEvent(args: Record<string, unknown>) {
   return { ok: true, ...(data.uid ? { uid: data.uid } : {}), calendar: data.calendar, title, startIso, endIso }
 }
 
-async function calendarUpdateEvent(args: Record<string, unknown>) {
+interface CalendarTarget {
+  calendar: string
+  title: string
+  start: string
+  startEpoch: number
+  recurring: boolean
+}
+
+// Resolved before approval, so the card names the event and the change lands on the one the user saw.
+async function findCalendarTarget(args: Record<string, unknown>): Promise<CalendarTarget> {
+  const uid = typeof args.uid === "string" ? args.uid.trim() : ""
+  if (!uid) throw new Error("uid is required.")
+  const occurrenceStart = typeof args.occurrenceStart === "string" ? args.occurrenceStart.trim() : ""
+  return runMacHelper<CalendarTarget>("calendar-find", {
+    uid,
+    calendar: typeof args.calendar === "string" ? args.calendar.trim() : "",
+    ...(occurrenceStart ? { occurrenceEpoch: parseIsoToEpochSec(occurrenceStart) } : {}),
+  })
+}
+
+async function calendarUpdateEvent(args: Record<string, unknown>, occurrenceEpoch: number) {
   const uid = typeof args.uid === "string" ? args.uid.trim() : ""
   if (!uid) throw new Error("uid is required.")
   const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
@@ -612,6 +636,7 @@ async function calendarUpdateEvent(args: Record<string, unknown>) {
 
   const data = await runMacHelper<{ calendar: string }>("calendar-update", {
     uid,
+    occurrenceEpoch,
     calendar,
     ...(title !== undefined ? { title } : {}),
     ...(startEpoch !== undefined ? { startEpoch } : {}),
@@ -622,12 +647,12 @@ async function calendarUpdateEvent(args: Record<string, unknown>) {
   return { ok: true, uid, calendar: data.calendar }
 }
 
-async function calendarDeleteEvent(args: Record<string, unknown>) {
+async function calendarDeleteEvent(args: Record<string, unknown>, occurrenceEpoch: number) {
   const uid = typeof args.uid === "string" ? args.uid.trim() : ""
   if (!uid) throw new Error("uid is required.")
   const calendar = typeof args.calendar === "string" ? args.calendar.trim() : ""
 
-  const data = await runMacHelper<{ calendar: string }>("calendar-delete", { uid, calendar })
+  const data = await runMacHelper<{ calendar: string }>("calendar-delete", { uid, calendar, occurrenceEpoch })
   return { ok: true, uid, calendar: data.calendar, deleted: true }
 }
 
@@ -1979,8 +2004,13 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
   const target = name === "obsidian_write"
     ? resolveVaultNotePath(resolveObsidianVault(vaultPath), String(args.path ?? ""), true)
     : undefined
+  const event = name === "mac_calendar_update_event" || name === "mac_calendar_delete_event" ? await findCalendarTarget(args) : undefined
+  const { uid: _uid, occurrenceStart: _occurrenceStart, ...eventArgs } = args
+  const shown = event
+    ? { ...eventArgs, event: `${event.title}, ${event.start.slice(0, 16).replace("T", " ")}${event.recurring ? " (only this occurrence)" : ""}`, calendar: event.calendar }
+    : { ...args, ...(target && { destination: target }) }
   const allowRemember = !preapproved
-  const { remember } = await approve(approvalTitle, { ...args, ...(target && { destination: target }) }, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), ...(overwrites && { rememberLabel: "Always allow replacing notes" }), log: true, preapproved, askInBackground: kind === "write" })
+  const { remember } = await approve(approvalTitle, shown, { readOnly: kind === "read", remember: allowRemember, ...(sendTo && { rememberLabel: "Always allow this recipient" }), ...(overwrites && { rememberLabel: "Always allow replacing notes" }), log: true, preapproved, askInBackground: kind === "write" })
   const latest = readMacConnectors()
   if (!enabledMacTools(latest).some(tool => tool.name === name)) throw new Error("This connector operation has been disabled.")
   vaultPath = latest.obsidian.vaultPath
@@ -1991,8 +2021,8 @@ async function callMacTool(name: string, args: Record<string, unknown>, approve:
   switch (name) {
     case "mac_calendar_list_events": result = await calendarListEvents(args); break
     case "mac_calendar_create_event": result = await calendarCreateEvent(args); break
-    case "mac_calendar_update_event": result = await calendarUpdateEvent(args); break
-    case "mac_calendar_delete_event": result = await calendarDeleteEvent(args); break
+    case "mac_calendar_update_event": result = await calendarUpdateEvent(args, event!.startEpoch); break
+    case "mac_calendar_delete_event": result = await calendarDeleteEvent(args, event!.startEpoch); break
     case "mac_reminders_list": result = await remindersList(args); break
     case "mac_reminders_create": result = await remindersCreate(args); break
     case "mac_reminders_complete": result = await remindersComplete(args); break
