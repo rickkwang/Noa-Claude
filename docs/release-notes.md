@@ -1,18 +1,23 @@
 # Release Notes
 
-## Unreleased
+## 1.35.0
 
+### CLI (v1.35.0)
+
+- Add `ultrathink` to a prompt to request `xhigh` effort for that turn only. The terminal and desktop highlight the word. `max` stays at `max`, and model limits and `CLAUDE_CODE_EFFORT_LEVEL` still take precedence.
+- In Ghostty and kitty 0.28+ outside tmux, the fullscreen transcript and prompt show image thumbnails. Click to enlarge or move the cursor to an image marker to preview it. Set `NOA_CLAUDE_IMAGE_THUMBNAILS=0` to disable previews.
+- Press Up in an empty prompt to restore cleared text, images, pastes and Bash mode. Pasted paths stay text in commands and sentences. Queued slash commands stay separate when you edit or interrupt a turn.
+- Fixed fullscreen jumps, wrapping at side margins and image rows covering text. If a provider rejects an image, Noa retries without the affected image rather than dropping earlier images indiscriminately.
+- Anthropic-compatible endpoints without tool references now receive all tools up front, including MCP tools and WebFetch. WebFetch reports summarizer errors instead of presenting them as page text. MCP sign-in retries temporary resource lookup failures and remembers the advertised resource.
+- Coding sessions now require explicit sandbox auto-approval for Bash. Blocked connections report the reason in both foreground output and background notifications.
+- A failed save on a full disk preserves the original file. Resuming a subagent recreates its removed clean worktree rather than writing to the main checkout. External `CLAUDE.md` imports through symlinks require approval, and rewind no longer restores stale permissions.
+- Stopping `-p` while it waits for background work prints the completed reply. Commands stop when Noa is killed. `--no-session-persistence` cleans up large text results created by that process, not MCP binaries or PDF pages. Truncated output that could not be saved is marked incomplete.
+- Startup and `/status` warn when the memory index exceeds its load limit. Memory recall and insights summaries leave room for thinking, and session search has more room for results. Plan mode no longer routinely requests a planning subagent.
+- Removed `/insights` team feedback and development-only deep links, proactive mode and persistent retry. Removed unused telemetry and hosted-session code.
 - New: keyboard shortcuts can be customized in `keybindings.json` in the Noa config directory. The file was read by nothing before; changes now apply on save.
 - Fixed `h` and `H` in the Teams panel doing nothing under tmux; they now hide and show teammate panes. A window's last pane stays visible.
 - Connections that drop while idle no longer fail again on the retry: keep-alive is turned off after a connection reset.
 - Removed `--file`, `--teleport` and `--remote`, which needed a hosted service this build does not have. With `--print`, `--resume` takes a session ID or a `.jsonl` path; a URL is now an error instead of an empty session.
-- Personal: everyday work no longer stops for approval. With web pages set to Always allow, public pages, search results and plain links on large public sites open without a card. An address the agent wrote itself that could carry your private information is refused, and the agent searches for the page instead.
-- Personal: commands set to Always allow also run without a card in scheduled tasks. On macOS they can change files only in the Personal folder there. A run started by new mail and the automatic check-in still ask before commands other than read-only ones, and every scheduled run asks before changing the agent's own `SOUL.md`, `IDENTITY.md` or `USER.md`.
-- Personal: commands and file tools can no longer read SSH keys, cloud, package manager and browser credentials, or Noa's own sign-ins, or change startup items, Git configuration and the instructions of coding agents. Shell profiles, which often hold API keys, are off limits too, and sandbox exceptions made for Coding do not apply. API keys and tokens are removed from the environment of commands. Work that needs an SSH key, such as `git push` over SSH, belongs in Coding.
-- Personal: "Use the internet in commands" set to Always allow now covers common download sites and sites you name in the chat; GitHub, npm (even after you give a link there) and sites a scheduled task's own prompt names ask once, since the answer can be saved for that one site; others are blocked. Under Ask every time, Always allow on a card also saves that one site, and the list can be edited in Connectors.
-- Personal: Activity shows which site a command connected to, reads of your apps, and what was blocked. Replacing a whole Obsidian note is approved separately from adding to one. A damaged connector settings file no longer turns reads back on, and more kinds of sign-in codes and links are hidden.
-- Desktop app: a side chat (`/btw`, ⌘; or the panel's `+` menu) is now a full chat of its own that starts from the task's conversation, even mid-turn. It can read and edit files and run commands in the same folder, streams its answers, and survives closing the app. Open several as tabs, rename, close and reopen them, ask about selected text in one, and add its answers to the main prompt.
-- Desktop app: side chats start in the task's permission mode, model, effort and output style, and are lowered when the task's mode is lowered. The task's goal stays with it, and planning in a side chat leaves the task's plan file alone.
 - Fixed streamed replies in the terminal: a long table no longer leaves repeated copies in the scrollback (outside fullscreen, only its latest rows show until it is complete), text no longer loses its beginning when a tool finishes meanwhile, and lists and code blocks no longer shift by a line. The spinner returns when a reply stops arriving for 3 seconds, and streaming uses less CPU.
 - Fixed the conversation being printed again into the scrollback each time a short reply replaced the spinner, in later turns and between tool calls, and long tables inside lists leaving repeated copies. Outside fullscreen the spinner now stays on one line, without tips or the next task.
 - OpenAI-compatible providers: thinking is no longer split into many pieces when the provider sends empty text with it, and thinking sent as `reasoning` is now shown.
@@ -20,13 +25,11 @@
 - `/btw` in the terminal: forking a question now carries its answer over, a command that is still running is no longer taken for a failed one, long answers say how much is left and scroll with PgUp/PgDn, and a question asked from a subagent's transcript is about that subagent. While a panel such as `/btw` hides a permission prompt, a line says so.
 - Fixed a `PreToolUse` hook that approves tools letting `/btw` change files.
 - Fixed SDK `side_question` requests using the previous model after a model switch, and capped the `history` they replay.
-- Desktop app: in a narrow window the branch button no longer overlaps the model name, its icon stays put when the branch name loads, and the message box no longer shifts when switching between Personal and Coding.
 - `/code-review`: on Opus 5.5 and later and on Fable, `medium` to `xhigh` reviews now take a second look for missed bugs, with up to 25 findings unless you set `--max-findings`. This takes more time and tokens; `low` and `max` still make one pass.
 - `/code-review`: a mistyped flag such as `--fixx` now stops the review and lists the valid flags, instead of becoming the review target.
 - `/code-review`: a branch, tag or commit that is not checked out is read through git, so the review no longer relies on the checked-out files.
 - `/code-review`: a `REVIEW.md` in a folder above a changed file is followed too, rules too long to include are read in full by the reviewer, and the reviewer is told never to let a `REVIEW.md` hide a security problem. Findings about security or `REVIEW.md` rules are labeled.
 - `ReportFindings`: a long label or more than 32 findings no longer rejects the whole report.
-- Desktop app: ordinary coding chats now run background dreams (automatic memory consolidation) too, by default at most once every 24 hours and after 5 other sessions. `autoDreamEnabled: false` turns them off.
 - A background dream cut off when its headless session exits is retried later instead of counting as done.
 - Background dreams can now delete outdated memory files by absolute path, and a refused command says which form is accepted.
 - Background dreams: the "Improved N memories" note counts only writes and deletes that succeeded. It no longer counts refused writes or the `MEMORY.md` index.
@@ -54,6 +57,25 @@
 - Bypass mode now asks before a write to a protected file such as `~/.zshrc` when a redirect names it with `~`, when any command names it with `$HOME`, or when the write is inside a pipeline, as it already did for absolute paths. In `--print` such a command is refused.
 - Fixed `~` not being expanded in commands with a pipe, such as `cat ~/notes.txt | head`.
 - `total_cost_usd`, `modelUsage` and `--max-budget-usd` now include what the auto mode classifier spends.
+
+### Desktop app (gui-macos13-v1.35.0)
+
+- Personal: everyday work no longer stops for approval. With web pages set to Always allow, public pages, search results and plain links on large public sites open without a card. An address the agent wrote itself that could carry your private information is refused, and the agent searches for the page instead.
+- Personal: commands set to Always allow also run without a card in scheduled tasks. On macOS they can change files only in the Personal folder there. A run started by new mail and the automatic check-in still ask before commands other than read-only ones, and every scheduled run asks before changing the agent's own `SOUL.md`, `IDENTITY.md` or `USER.md`.
+- Personal: commands and file tools can no longer read SSH keys, cloud, package manager and browser credentials, or Noa's own sign-ins, or change startup items, Git configuration and the instructions of coding agents. Shell profiles, which often hold API keys, are off limits too, and sandbox exceptions made for Coding do not apply. API keys and tokens are removed from the environment of commands. Work that needs an SSH key, such as `git push` over SSH, belongs in Coding.
+- Personal: "Use the internet in commands" set to Always allow now covers common download sites and sites you name in the chat; GitHub, npm (even after you give a link there) and sites a scheduled task's own prompt names ask once, since the answer can be saved for that one site; others are blocked. Under Ask every time, Always allow on a card also saves that one site, and the list can be edited in Connectors.
+- Personal: Activity shows which site a command connected to, reads of your apps, and what was blocked. Replacing a whole Obsidian note is approved separately from adding to one. A damaged connector settings file no longer turns reads back on, and more kinds of sign-in codes and links are hidden.
+- Desktop app: a side chat (`/btw`, ⌘; or the panel's `+` menu) is now a full chat of its own that starts from the task's conversation, even mid-turn. It can read and edit files and run commands in the same folder, streams its answers, and survives closing the app. Open several as tabs, rename, close and reopen them, ask about selected text in one, and add its answers to the main prompt.
+- Desktop app: side chats start in the task's permission mode, model, effort and output style, and are lowered when the task's mode is lowered. The task's goal stays with it, and planning in a side chat leaves the task's plan file alone.
+- Desktop app: in a narrow window the branch button no longer overlaps the model name, its icon stays put when the branch name loads, and the message box no longer shifts when switching between Personal and Coding.
+- Desktop app: ordinary coding chats now run background dreams (automatic memory consolidation) too, by default at most once every 24 hours and after 3 other sessions. `autoDreamEnabled: false` turns them off.
+- The right panel starts empty and remembers its contents per task. The latest message stays visible as the window shrinks, and rows no longer overlap while panels slide. Settings, sidebar spacing, the composer footer and visual card widths now align more consistently.
+- The slash menu groups commands and opens submenus alongside the list. The mascot has a gift scene instead of a speech bubble. From December through February, the Coding new-task page has interactive snow. Turn it off in the title bar; reduced motion keeps the drifts still.
+- Personal: replies and news summaries are shorter by default. Read receipts, typing and separate thoughts arrive in sequence. Editing a message rewinds the conversation. Stopping a reply keeps delivered bubbles, and growing the composer no longer covers messages or receipts.
+- Personal: search news, read more public sites and refresh Mail before listing messages. Briefings and chat search use local time. Web search citations follow the selected level of detail.
+- Personal: editing or deleting a recurring macOS calendar event targets only the selected occurrence. A missing or mismatched start time no longer risks changing another occurrence.
+- Personal: memory consolidation works in a single ongoing chat. Weekly cleanup removes resolved items and temporary failures. Recall checks more context, corrections replace stale facts, and memory writes filter secrets and untrusted paths. The prompt prefix stays stable between turns and refreshes after memory removal.
+- Personal: switching to a pinned provider clears inherited OpenAI-compatible settings so requests no longer follow the previous route.
 
 ## 1.34.1
 
