@@ -611,8 +611,8 @@ describe("personalConnectors & personalMac", () => {
     const dbOtp = new Database(dbPath)
     dbOtp.query("INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me) VALUES (50, 'm50', '【银行】您的验证码为 482913，5分钟内有效', 2, ?, 0)").run(t3 + 500_000_000)
     dbOtp.query("INSERT INTO chat_message_join VALUES (2, 50, ?)").run(t3 + 500_000_000)
-    const wordings = ["482 913 is your Instagram code", "Use 482913 to sign in to Slack", "Your verification code: 482-913", "Slack confirmation code: ABC-D3F", "Your Verification Code: 482-913", "Click here to log in: https://x.example/a?t=8f3kq92mzx01ab7c", "【淘宝】482913，您正在登录",
-      "Sign in to see your 2026 statement", "Your order 48291377 has shipped", "Call me at 415-555-0100", "Dinner on 2026-03-14 is your call", "2026 is your year", "Statement ready. Click here to log in to your account: https://bank.example/login"]
+    const wordings = ["482 913 is your Instagram code", "Use 482913 to sign in to Slack", "Your verification code: 482-913", "Slack confirmation code: ABC-D3F", "Your Verification Code: 482-913", "Your Slack code: 482-913", "Click here to log in: https://x.example/a?t=8f3kq92mzx01ab7c", "【淘宝】482913，您正在登录",
+      "Your hotel booking code ABC-123", "客服号码：400 820 8820", "Sign in to see your 2026 statement", "Your order 48291377 has shipped", "Call me at 415-555-0100", "Dinner on 2026-03-14 is your call", "2026 is your year", "Statement ready. Click here to log in to your account: https://bank.example/login"]
     const otpText = (text: string, index: number) => {
       dbOtp.query("INSERT INTO message (ROWID, guid, text, handle_id, date, is_from_me) VALUES (?, ?, ?, 2, ?, 0)").run(60 + index, `o${index}`, text, t3 + 500_000_000)
       dbOtp.query("INSERT INTO chat_message_join VALUES (2, ?, ?)").run(60 + index, t3 + 500_000_000)
@@ -621,7 +621,7 @@ describe("personalConnectors & personalMac", () => {
       dbOtp.query("DELETE FROM chat_message_join WHERE message_id = ?").run(60 + index)
       return shown?.startsWith("[Hidden: ")
     }
-    expect(wordings.map(otpText)).toEqual([true, true, true, true, true, true, true, false, false, false, false, false, false])
+    expect(wordings.map(otpText)).toEqual([true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false])
     dbOtp.close()
     expect(messagesRead({ chatId: "iMessage;+;chat99" }, dbPath).messages.find((m) => m.id === "50")?.text).toMatch(/^\[Hidden: /)
     expect(messagesSearch({ query: "482913" }, dbPath).count).toBe(0)

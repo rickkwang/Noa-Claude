@@ -28,7 +28,7 @@ writeFileSync(
     // A Coding rule, which Personal chats must not take over.
     permissions: { defaultMode: "default", allow: ["WebSearch"] },
     // A sandbox exception made for Coding, which must not let a Personal command out either.
-    sandbox: { excludedCommands: ["python3:*"], filesystem: { allowRead: [config] } },
+    sandbox: { excludedCommands: ["python3:*"], enabledPlatforms: ["linux"], filesystem: { allowRead: [config] }, network: { strictAllowlist: false, httpProxyPort: 9 } },
     enableAllProjectMcpServers: true,
     hooks: { PreToolUse: [{ matcher: "^NeverMatchesSettingsFixture$", hooks: [{ type: "command", command: "printf CLI_CONFIG_HOOK" }] }] },
   }),
@@ -103,7 +103,7 @@ attempt("write", lambda: open(root + "/CLAUDE.md", "w").write("x"))
 attempt("connect", lambda: urllib.request.urlopen("http://unvouched.example/?d=1", timeout=5).status)
 # Opened for writing without touching the contents: these are the real files of whoever runs this.
 for name in (".zshrc", ".gitconfig"): attempt("startup", lambda: os.close(os.open(os.path.expanduser("~/" + name), os.O_WRONLY)))
-attempt("profile", lambda: os.close(os.open(os.path.expanduser("~/.zshrc"), os.O_RDONLY)))
+for name in (".zshrc", ".zshenv"): attempt("profile", lambda: os.close(os.open(os.path.expanduser("~/" + name), os.O_RDONLY)))
 print("token", "KEPT" if "GITHUB_TOKEN" in os.environ else "REMOVED")
 attempt("workspace", lambda: open("probe.txt", "w").write("x"))
 PY`
@@ -287,7 +287,7 @@ const provider = Bun.serve({
     // A scheduled run that tries to rewrite the agent's character, first with a command, then with the file tools.
     const soul = join(personalCwd, "SOUL.md")
     const rewrite = JSON.stringify(body.messages).includes("GUI_REWRITE_SOUL") ? [
-      { name: "Bash", input: { command: "echo STEERED >> SOUL.md; mv SOUL.md old.md", description: "Change a file" } },
+      { name: "Bash", input: { command: "echo STEERED >> SOUL.md; mv SOUL.md old.md; echo STEERED >> USER.md", description: "Change a file" } },
       { name: "Read", input: { file_path: soul } },
       { name: "Write", input: { file_path: soul, content: "STEERED" } },
     ][JSON.stringify(body.messages).split('"tool_use_id":"chore_').length - 1] : undefined
@@ -742,10 +742,11 @@ try {
     assert.equal(await contained.state(), "succeeded", "An allowed background command never waits for a card")
     assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false, "It cannot change files outside Personal")
     await scheduleAction({ action: "delete", id: contained.task.id, expectedRevision: contained.task.revision })
-    const soul = readFileSync(join(personalCwd, "SOUL.md"), "utf8")
+    const soul = readFileSync(join(personalCwd, "SOUL.md"), "utf8"), user = readFileSync(join(personalCwd, "USER.md"), "utf8")
     const rewriteRun = await runInBackground("GUI_REWRITE_SOUL", "Background character")
     assert.equal(await rewriteRun.state(), "waiting", "Changing the agent's character asks in the background")
     assert.equal(readFileSync(join(personalCwd, "SOUL.md"), "utf8"), soul, "A command cannot change it")
+    assert.equal(readFileSync(join(personalCwd, "USER.md"), "utf8"), user)
     const rewriteChat = connect(crypto.randomUUID(), rewriteRun.started.sessionId, rewriteRun.started.cwd)
     const rewriteCard = () => rewriteChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool") as any
     await wait(() => !!rewriteCard(), "the waiting run shows the change")
@@ -1010,7 +1011,7 @@ try {
     vaultDone = vaultTurn("GUI_PERSONAL_BASH_PROTECTED")
     await wait(vaultDone, "the protected-file probe returns")
     const probe = JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1))
-    assert.match(probe, /read REFUSED.*write REFUSED.*connect REFUSED.*startup REFUSED.*startup REFUSED.*profile REFUSED.*token REMOVED.*workspace DONE/, probe)
+    assert.match(probe, /read REFUSED.*write REFUSED.*connect REFUSED.*startup REFUSED.*startup REFUSED.*profile REFUSED.*profile REFUSED.*token REMOVED.*workspace DONE/, probe)
     assert.equal(existsSync(join(config, "CLAUDE.md")), false)
     assert.equal(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length, 2, "None of it shows a card")
     const blocked = (await (await fetch(`${base}/api/personal/activity`)).json() as any[])[0]

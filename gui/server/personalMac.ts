@@ -430,7 +430,8 @@ const LINK_WORDS = /magic link|sign-in link|login link|登录链接|reset your p
 const CODE_PHRASES = [
   /\b(?:use|enter)\s+\d{3}[ -]?\d{1,5}\s+to\s+(?:sign|log)\s?in\b/i,
   /\b(?:[a-z]{1,3}-)?\d{3}[ -]?\d{1,5}\s+is\s+your\b[^.\n]{0,40}\b(?:code|pin|password|passcode)\b/i,
-  /(?:[Cc]ode|CODE|码)(?:\s+is)?\s*[:：为是]?\s*(?:\d{3}[ -]\d{3}|[A-Z0-9]{3}-[A-Z0-9]{3})(?![\w-])/,
+  /(?:(?:[Yy]our|[Vv]erification|[Cc]onfirmation|[Ss]ecurity|[Ll]og-?in|[Ss]ign-?in|[Aa]ccess|VERIFICATION|CONFIRMATION|SECURITY) (?:[Cc]ode|CODE)|[验校确认安动][证验认全态]码)(?:\s+is)?\s*[:：为是]?\s*(?:\d{3}[ -]\d{3}|[A-Z0-9]{3}-[A-Z0-9]{3})(?![\w-]| \d)/,
+  /\byour (?:\w+ )?code(?: is)?\s*:?\s*\d{3}[ -]\d{3}(?![\w-]| \d)/i,
   /】\s*\d{4,8}\s*[，,（(][^。]{0,20}(?:登录|验证|注册)/,
 ]
 // A sign-in mail is short and its link carries a long token. Statements and newsletters only invite the reader to log in.

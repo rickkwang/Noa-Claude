@@ -422,10 +422,19 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
           const [, code, url] = text.split("\\n")[0].split(" ");
           const from = await askFetch("https://93.184.216.34/short");
           console.log(JSON.stringify({ type: "assistant", message: { id: "r0", role: "assistant", content: [{ type: "tool_use", id: "wf-r", name: "WebFetch", input: { url: "https://93.184.216.34/short" } }] }, parent_tool_use_id: null }));
-          console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "wf-r", content: "" }] }, tool_use_result: { code: Number(code), result: "REDIRECT DETECTED\\n\\nRedirect URL: " + url }, parent_tool_use_id: null }));
-          const r = await askFetch(url);
+          console.log(JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "wf-r", content: "" }] }, tool_use_result: { code: Number(code), result: "REDIRECT DETECTED\\n\\nRedirect URL: " + url.replace(/^web:/, "https:") }, parent_tool_use_id: null }));
+          const r = await askFetch(url.replace(/^web:/, "https:"));
           console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: [from, r].map((x) => x?.behavior).join(",") }));
           console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "NETCANCEL") {
+          void ask("SandboxNetworkAccess", { host: "github.com" });
+          const first = "wf-" + seq, second = ask("SandboxNetworkAccess", { host: "github.com" });
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          console.log(JSON.stringify({ type: "control_cancel_request", request_id: first }));
+          console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: (await second)?.behavior }));
+          console.log(JSON.stringify({ type: "system", subtype: "session_state_changed", state: "idle" }));
+        } else if (text === "STEER") {
+          console.log(JSON.stringify({ type: "assistant", message: { id: "st", role: "assistant", content: [{ type: "text", text: "Working" }] }, parent_tool_use_id: null }));
         } else if (text === "SIBLING") {
           // After reading mail, the run opens a search result and then another address on the same site.
           const links = [{ title: "A", url: "https://93.184.216.34/post" }];
@@ -676,11 +685,17 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
       ["blocked", "host: evil.example"], ["auto", "host: user.example"], ["blocked", "host: evil.example"], ["auto", "host: pypi.org"],
     ])
     // A host that also takes uploads asks, and one answer covers the turn's other connections to it.
-    const upload = await chat("NET github!com github!com")
+    const upload = await chat("NET github!com github!com\nsummarize https://github.com/a/b")
     expect(upload.cards.length).toBe(1)
     agentMessage(upload.chat, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: upload.cards[0].message.request_id, response: { behavior: "allow", updatedInput: {} } } }))
     await waitFor(() => upload.events.some((e) => e.message?.type === "result"))
     expect([approvalCards(upload.events).length, upload.events.find((e) => e.message?.type === "result").message.result]).toEqual([1, "allow,allow"])
+    // When one connection's card is withdrawn, another one waiting on it asks for itself.
+    const withdrawn = await chat("NETCANCEL")
+    await waitFor(() => approvalCards(withdrawn.events).length === 2)
+    agentMessage(withdrawn.chat, JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: approvalCards(withdrawn.events)[1].message.request_id, response: { behavior: "allow", updatedInput: {} } } }))
+    await waitFor(() => withdrawn.events.some((e) => e.message?.type === "result"))
+    expect(withdrawn.events.find((e) => e.message?.type === "result").message.result).toBe("allow")
     // A search result opens, but does not vouch for other addresses on its site.
     expect((await promptRun("SIBLING")).result).toBe("allow,deny")
     // A new chat learns its id after its first message, and keeps the sites that message named.
@@ -691,12 +706,14 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     agentMessage(late, JSON.stringify({ type: "user", message: { role: "user", content: `INIT ${lateId}\nuse late.example` }, parent_tool_use_id: null }))
     await waitFor(() => lateEvents.some((e) => e.message?.type === "result"))
     expect(personalChatSources(lateId)).toEqual(["late.example"])
-    // A site and its www address are one, an address may end like a file name, and a file name is not a site.
-    expect(plainAnswer(await chat("NET www!user.example bun!sh docs!rs notes!md\nuse user.example, https://bun.sh/install and docs.rs for notes.md"))).toEqual([0, "allow,allow,allow,deny"])
-    // The address a site redirects to opens; a page that only claims a redirect does not get one.
-    const target = "https://93.184.216.34/watch?v=1"
-    const redirect = async (code: number, to: string) => (await promptRun(`REDIRECT ${code} ${to}`)).result
-    expect([await redirect(302, target), await redirect(200, target), await redirect(302, "http://127.0.0.1/admin")]).toEqual(["allow,allow", "allow,deny", "allow,deny"])
+    // A site and its www address are one. A name that may be a file counts only as a full address, and a link vouches for
+    // its own site, not for one in its parameters.
+    expect(plainAnswer(await chat("NET www!user.example bun!sh main!rs notes!md inner!example\nuse user.example and https://bun.sh/install?u=inner.example for main.rs and notes.md"))).toEqual([0, "allow,allow,deny,deny,deny"])
+    // The address the user's link redirects to opens. One the model wrote does not vouch for its target, nor does a page
+    // that only claims a redirect.
+    const target = "web://93.184.216.34/watch?v=1", short = "https://93.184.216.34/short"
+    const redirect = async (code: number, to: string, given = short) => (await chat(`REDIRECT ${code} ${to}\n${given}`)).result
+    expect([await redirect(302, target), await redirect(302, target, ""), await redirect(200, target), await redirect(302, "web://127.0.0.1/admin")]).toEqual(["allow,allow", "allow,deny", "allow,deny", "allow,deny"])
     // A Briefings option is the model's text, so picking it names no site.
     const sendAndWait = async (options: Partial<Parameters<typeof sendToSession>[0]>, content: string) => {
       const sessionId = options.sessionId ?? crypto.randomUUID()
@@ -728,6 +745,17 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
     expect([taskSites, nextTask.cards.length, nextTask.results()]).toEqual([["https://93.184.216.34"], 0, ["allow"]])
     const taskCommand = await sendAndWait({ scheduledRun: () => {}, scheduledPrompt: `${"Check the service. ".repeat(40)}Run curl https://status.example/api` }, "NET status!example")
     expect(taskCommand.cards[0].message.request.permission_suggestions[0].label).toBe("Always allow status.example")
+    // An address the user sends into a running task counts.
+    const steeredEvents: any[] = [], steeredId = crypto.randomUUID()
+    await sendToSession({ cwd, sessionId: steeredId, isNew: true, synthetic: true, scheduledRun: () => {} }, "STEER", root)
+    const steered: any = { readyState: 1, data: { cwd, runtimeId: crypto.randomUUID(), resume: steeredId }, send: (raw: string) => steeredEvents.push(JSON.parse(raw)), close: () => {} }
+    attachAgent(steered, root)
+    await waitFor(() => steeredEvents.some((e) => e.message?.type === "assistant"))
+    agentMessage(steered, JSON.stringify({ type: "user", message: { role: "user", content: `FETCH ${listUrl}` }, parent_tool_use_id: null }))
+    await waitFor(() => steeredEvents.some((e) => e.kind === "queue" && e.messages.length === 1))
+    agentMessage(steered, JSON.stringify({ type: "queue_steer", id: steeredEvents.findLast((e) => e.kind === "queue").messages[0].id }))
+    await waitFor(() => steeredEvents.some((e) => e.message?.type === "result"))
+    expect(steeredEvents.find((e) => e.message?.type === "result").message.result).toBe("allow")
     if (process.platform === "darwin") {
       // An allowed command runs unasked in a scheduled run, but asks in a check-in, which reads mail.
       const task = await sendAndWait({ scheduledRun: () => {} }, "BASH")
@@ -744,6 +772,10 @@ test("Personal web-read approvals coalesce same-origin cards, support per-chat w
       agentMessage(mailRun.chat, JSON.stringify({ type: "user", message: { role: "user", content: "SANDBOX" }, parent_tool_use_id: null }))
       await waitFor(() => mailRun.results().length > 1)
       expect(mailRun.results()).toEqual(["0:default", "1:default"])
+      // Its transcript keeps that after the app restarts.
+      const mailId = crypto.randomUUID(), mailFile = transcriptPath(cwd, mailId)
+      await writeFile(mailFile, JSON.stringify({ type: "user", isMeta: true, message: { role: "user", content: '<trigger-mail nonce="ab" untrusted="true">\n- From a\n</trigger-mail nonce="ab">' }, uuid: crypto.randomUUID(), parentUuid: null, sessionId: mailId, cwd, timestamp: new Date().toISOString() }) + "\n")
+      expect((await sendAndWait({ sessionId: mailId, isNew: false }, "SANDBOX")).results().at(-1)).toBe("1:default")
     }
     // Under Ask every time, Always allow covers that one site.
     setToolAccess("network", "ask")

@@ -269,7 +269,7 @@ const CREDENTIAL_STORES = [
   ".git-credentials", ".vault-token", ".config/gh", ".config/hub", ".config/gcloud", ".config/git/credentials", ".config/containers/auth.json",
   ".config/pip/pip.conf", ".pip/pip.conf", ".config/pypoetry/auth.toml", ".cargo/credentials", ".cargo/credentials.toml", ".gem/credentials",
   // Shell profiles often export API keys. Commands start from a snapshot that Noa takes outside the sandbox.
-  ".zshrc", ".zprofile", ".profile", ".bash_profile", ".bashrc", ".config/fish", ".config/zsh",
+  ".zshenv", ".zshrc", ".zprofile", ".zlogin", ".profile", ".bash_profile", ".bash_login", ".bashrc", ".config/fish", ".config/zsh",
   ".terraform.d/credentials.tfrc.json", ".codex/auth.json", ".claude/.credentials.json", ".claude.json",
 ]
 const MAC_CREDENTIAL_STORES = [
@@ -283,9 +283,9 @@ const NOA_CREDENTIALS = [".credentials.json", "chatgpt-auth.json", "provider-pro
 // Files that run code or instruct an agent later, outside this chat's limits. They stay readable.
 // The sandbox guards some of these by itself, but only in the working folder.
 const STARTUP_FILES = [
-  ".zshenv", ".zlogin", ".zlogout", ".bash_login", ".bash_logout", ".gitconfig", ".config/git", ".claude", ".codex", ".agents", "Library/LaunchAgents",
+  ".zlogout", ".bash_logout", ".gitconfig", ".config/git", ".claude", ".codex", ".agents", "Library/LaunchAgents",
 ]
-const NOA_INSTRUCTIONS = ["CLAUDE.md", ".mcp.json", "mcp.json", "skills", "plugins", "agents", "commands", "hooks", "rules", "session-env", "gui-projects.json", "gui-coordinators.json", "shell-snapshots"]
+const NOA_INSTRUCTIONS = ["CLAUDE.md", ".mcp.json", "mcp.json", "skills", "plugins", "agents", "commands", "hooks", "rules", "output-styles", "workflows", "routines", "session-env", "gui-projects.json", "gui-coordinators.json", "shell-snapshots"]
 
 // The sandbox matches real locations, so a linked file is covered under both names.
 function withRealPaths(paths: string[]): string[] {
@@ -298,7 +298,7 @@ function withRealPaths(paths: string[]): string[] {
 // run unasked. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
 // Nobody watches a scheduled run, so its commands write only in the Personal folder, and what defines the agent's own
-// character changes only through a card: text from a page must not steer every later chat.
+// character and its view of the user changes only through a card: text from a page must not steer every later chat.
 export function personalCliSettings({ scheduled = false } = {}): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
   const includeGitInstructions = false
@@ -324,7 +324,7 @@ export function personalCliSettings({ scheduled = false } = {}): Record<string, 
     ...NOA_CREDENTIALS.map((name) => join(configHome(), name)),
   ])
   const startup = withRealPaths([...STARTUP_FILES.map((name) => join(home, name)), ...NOA_INSTRUCTIONS.map((name) => join(configHome(), name))])
-  const character = scheduled ? withRealPaths([personalIdentityPath(), personalSoulPath()]) : []
+  const character = scheduled ? withRealPaths([personalIdentityPath(), personalSoulPath(), personalUserPath()]) : []
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
@@ -336,7 +336,7 @@ export function personalCliSettings({ scheduled = false } = {}): Record<string, 
       ...loopback,
     ] },
     ...(process.platform === "darwin" && {
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home], denyWrite: character } },
+      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home], denyWrite: character } },
     }),
   }
 }

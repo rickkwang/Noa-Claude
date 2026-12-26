@@ -319,7 +319,8 @@ export function convertToSandboxRuntimeConfig(
   } else if (isStrictSandboxAllowlist()) {
     for (const source of STRICT_ALLOWLIST_SOURCES) {
       const sourceSettings = getSettingsForSource(source)
-      for (const domain of sourceSettings?.sandbox?.network?.allowedDomains ||
+      for (const domain of (inheritsGrants(source) &&
+        sourceSettings?.sandbox?.network?.allowedDomains) ||
         []) {
         allowedDomains.push(domain)
       }
@@ -514,7 +515,7 @@ export function convertToSandboxRuntimeConfig(
     }
 
     const sourceTls = sourceSettings?.sandbox?.network?.tlsTerminate
-    if (sourceTls) {
+    if (sourceTls && inheritsGrants(source)) {
       resolvedTlsTerminate = {
         ...resolvedTlsTerminate,
         ...sourceTls,
@@ -546,16 +547,19 @@ export function convertToSandboxRuntimeConfig(
 
     const sourceCreds = sourceSettings?.sandbox?.credentials
     if (sourceCreds) {
-      for (const file of sourceCreds.files || []) {
+      // Only a deny entry carries over; the others hand a command a stand-in for the credential.
+      const applies = (entry: { mode?: string }) =>
+        inheritsGrants(source) || entry.mode === 'deny'
+      for (const file of (sourceCreds.files || []).filter(applies)) {
         credentialFiles.push({
           ...file,
           path: resolveSandboxFilesystemPath(file.path, source),
         })
       }
-      for (const envVar of sourceCreds.envVars || []) {
+      for (const envVar of (sourceCreds.envVars || []).filter(applies)) {
         credentialEnvVars.push(envVar)
       }
-      for (const pair of sourceCreds.awsPairs || []) {
+      for (const pair of (inheritsGrants(source) && sourceCreds.awsPairs) || []) {
         credentialAwsPairs.push(pair)
       }
     }
@@ -569,7 +573,12 @@ export function convertToSandboxRuntimeConfig(
     argv0,
   }
 
-  const mergedCredentials = settings.sandbox?.credentials
+  const mergedCredentials = inheritsGrants('userSettings')
+    ? settings.sandbox?.credentials
+    : {
+        ...granted?.credentials,
+        preset: settings.sandbox?.credentials?.preset,
+      }
   const presetCredentialFiles: NonNullable<SandboxCredentialsConfig['files']> =
     mergedCredentials?.preset === 'standard'
       ? STANDARD_CREDENTIAL_DENY_PATHS.map(p => ({
@@ -616,7 +625,7 @@ export function convertToSandboxRuntimeConfig(
       }
     : undefined
   const finalTlsTerminate =
-    resolvedTlsTerminate ?? settings.sandbox?.network?.tlsTerminate
+    resolvedTlsTerminate ?? granted?.network?.tlsTerminate
 
   return {
     network: {
@@ -627,8 +636,8 @@ export function convertToSandboxRuntimeConfig(
       allowLocalBinding: granted?.network?.allowLocalBinding,
       allowLocalPorts: granted?.network?.allowLocalPorts,
       allowMachLookup: granted?.network?.allowMachLookup,
-      httpProxyPort: settings.sandbox?.network?.httpProxyPort,
-      socksProxyPort: settings.sandbox?.network?.socksProxyPort,
+      httpProxyPort: granted?.network?.httpProxyPort,
+      socksProxyPort: granted?.network?.socksProxyPort,
       ...(finalTlsTerminate !== undefined && {
         tlsTerminate: finalTlsTerminate,
       }),
@@ -792,6 +801,8 @@ const isSupportedPlatform = memoize((): boolean => {
  * setting enabledPlatforms: ["macos"] to disable sandbox (and auto-allow) on other platforms.
  */
 function isPlatformInEnabledList(): boolean {
+  // A Personal session's host decides whether its commands are sandboxed.
+  if (isPersonalSession()) return true
   try {
     const settings = getInitialSettings()
     const enabledPlatforms = (

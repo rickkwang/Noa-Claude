@@ -24,7 +24,7 @@ import {
   setPersonalSessionModel,
   type PersonalActivity,
 } from "./personal"
-import { formatRecentBriefings, RUN_CONTEXT_TAGS } from "./personalAgent"
+import { CHECK_IN_NOTE, formatRecentBriefings, RUN_CONTEXT_TAGS } from "./personalAgent"
 import { allowBrowserSite, allowNetworkHost, readNetworkHosts, personalMcpRevision, personalMcpRevisionForDigest, personalToolAction, readPersonalMcpMap, readBrowserSites, readToolAccess, readWebAccess, setToolAccess } from "./personalConnectors"
 import { isCommandHost, isPublicUrl, isSearchPage, isWellKnownSite, mayCarryPrivateData, normalizeHost, siteOf, sitesNamedIn, takesUploads } from "./publicUrl"
 import {
@@ -144,9 +144,10 @@ interface AgentRun {
   userSites?: Set<string>
   // The links and sites the user gave, saved with the chat once its id is known.
   userSources?: Set<string>
-  // Addresses a page the agent was allowed to fetch redirected to. The site chose them, not the model.
+  // Where an address from the user or a search redirected. The model wrote no part of these; a redirect from an address it
+  // wrote may repeat what it put there.
   redirectUrls?: Set<string>
-  webFetchIds?: Set<string>
+  webFetchUrls?: Map<string, string>
   // Sites in a scheduled task's own prompt, which ask the user instead of being refused.
   scheduledPromptSites?: Set<string>
   // This CLI's commands write only in the Personal folder, as a scheduled run's do.
@@ -157,7 +158,7 @@ interface AgentRun {
   loggedThisTurn?: { turn?: number; keys: Set<string> }
   // The conversation holds private content (mail, files, command output), so an address the model writes may carry it out.
   privateContext?: boolean
-  // Default-allowed web reads still being checked, so a cancelled one neither proceeds nor shows a card.
+  // Default-allowed web reads and command connections still being checked, so a cancelled one neither proceeds nor shows a card.
   webChecks?: Set<{ mcpRequestId?: string; cancelled?: boolean }>
   waiting: Map<string, { kind: WaitKind; text?: string }>
   approvals?: Map<string, HostApproval>
@@ -491,12 +492,14 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
   if (!run.personal || (message.type !== "assistant" && message.type !== "user") || !Array.isArray(message.message.content)) return
   for (const block of message.message.content as any[]) {
     if (block.type === "tool_use" && WEB_SOURCE_TOOLS.has(block.name)) (run.webSourceToolIds ??= new Set()).add(block.id)
-    else if (block.type === "tool_use" && block.name === "WebFetch") (run.webFetchIds ??= new Set()).add(block.id)
-    else if (block.type === "tool_result" && run.webFetchIds?.delete(block.tool_use_id)) {
+    else if (block.type === "tool_use" && block.name === "WebFetch") (run.webFetchUrls ??= new Map()).set(block.id, normalizeWebUrl(String(block.input?.url ?? "")) ?? "")
+    else if (block.type === "tool_result" && run.webFetchUrls?.has(block.tool_use_id)) {
+      const from = run.webFetchUrls.get(block.tool_use_id)!
+      run.webFetchUrls.delete(block.tool_use_id)
       // Only a redirect answer has a 3xx code, and the tool, not the page, writes its text.
       const output = (block.tool_use_result ?? (message as { tool_use_result?: unknown }).tool_use_result) as { code?: number; result?: string } | undefined
       const target = output?.code && output.code >= 300 && output.code < 400 ? normalizeWebUrl(/^Redirect URL: (\S+)$/m.exec(output.result ?? "")?.[1] ?? "") : undefined
-      if (target) (run.redirectUrls ??= new Set()).add(target)
+      if (target && (run.webSourceUrls?.has(from) || run.redirectUrls?.has(from))) (run.redirectUrls ??= new Set()).add(target)
     }
     else if (block.type === "tool_result" && run.webSourceToolIds?.delete(block.tool_use_id)) {
       // WebSearch's structured output, or the JSON a feed tool returns as text.
@@ -506,6 +509,7 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
   }
 }
 
+const CANCELLED = "The turn stopped before the user answered."
 const NOT_APPROVED = "The operation was not approved."
 const WEB_REFUSED = "This address was not opened: it is not a public page, or it is one you wrote yourself that could carry the user's private information. Find the page with WebSearch and open a link from the results. If only this address will do, tell the user in your reply; they can send you the address."
 
@@ -550,7 +554,7 @@ async function approveConnection(run: AgentRun, rawHost: string, requestId: stri
   if (access === "deny") throw new Error("The user turned this off in Profile → Connectors → Agent actions.")
   if (run.exited || run.turn?.interrupted) throw new Error("This turn has ended.")
   const saved = readNetworkHosts().some((item) => siteOf(item) === siteOf(host))
-  if (saved || (access === "allow" && (isCommandHost(host) || run.userSites?.has(siteOf(host))))) return recordActivity(run, title, "auto", { host }, true)
+  if (saved || (access === "allow" && !takesUploads(host) && (isCommandHost(host) || run.userSites?.has(siteOf(host))))) return recordActivity(run, title, "auto", { host }, true)
   if (access === "allow" && !takesUploads(host) && !(run.scheduledRun && run.scheduledPromptSites?.has(siteOf(host)))) {
     recordActivity(run, title, "blocked", { host }, true)
     throw new Error("This site is not one commands may connect to.")
@@ -558,15 +562,23 @@ async function approveConnection(run: AgentRun, rawHost: string, requestId: stri
   // One command can open many connections to a host, so an answer holds for the rest of the turn.
   if (!run.hostAnswers || run.hostAnswers.turn !== run.turn?.index) run.hostAnswers = { turn: run.turn?.index, byHost: new Map() }
   const { byHost } = run.hostAnswers
-  let answer = byHost.get(host)
-  if (!answer) {
-    answer = approveHostAction(run, title, { host }, requestId, { remember: true, rememberLabel: `Always allow ${host}` })
+  const check = { mcpRequestId: requestId, cancelled: false }
+  const checks = run.webChecks ??= new Set()
+  checks.add(check)
+  try {
+    // Waiting on another connection's card that was withdrawn is not a refusal of this one, which then asks itself.
+    for (let shared = byHost.get(host); shared; shared = byHost.get(host)) {
+      try { return await shared } catch (error) {
+        if ((error as Error).message !== CANCELLED || check.cancelled || run.exited || run.turn?.interrupted) throw error
+      }
+    }
+    const answer = approveHostAction(run, title, { host }, requestId, { remember: true, rememberLabel: `Always allow ${host}` })
       .then(({ remember }) => { if (remember) allowNetworkHost(host) })
+      // A request withdrawn or left unanswered is not an answer.
+      .catch((error) => { if ((error as Error).message !== NOT_APPROVED) byHost.delete(host); throw error })
     byHost.set(host, answer)
-    // A request withdrawn or left unanswered is not an answer.
-    answer.catch((error) => { if ((error as Error).message !== NOT_APPROVED) byHost.delete(host) })
-  }
-  await answer
+    await answer
+  } finally { checks.delete(check) }
 }
 
 async function approveHostAction(run: AgentRun, title: string, input: Record<string, unknown>, mcpRequestId?: string, options: ApproveOptions = {}): Promise<{ remember: boolean }> {
@@ -661,7 +673,7 @@ function askHostAction(run: AgentRun, title: string, input: Record<string, unkno
           }
           resolve({ remember })
         }
-        else reject(new Error(ended === "cancelled" ? "The turn stopped before the user answered." : ended === "expired" ? "The user did not answer within 15 minutes." : NOT_APPROVED))
+        else reject(new Error(ended === "cancelled" ? CANCELLED : ended === "expired" ? "The user did not answer within 15 minutes." : NOT_APPROVED))
       },
     })
     setRunWaiting(run, id, { kind: "permission", text: title })
@@ -1168,6 +1180,14 @@ function runtimeSignatureChanged(run: AgentRun, sessionId: string): boolean {
 }
 export interface RunInfo { cwd: string; sessionId?: string; failed: boolean; waitingKinds: WaitKind[] }
 const runInfo = (run: AgentRun): RunInfo => ({ cwd: run.cwd, sessionId: run.sessionId, failed: run.turnSucceeded === false, waitingKinds: [...new Set([...run.waiting.values()].map((wait) => wait.kind))] })
+// Whether new mail or the automatic check-in started this chat, which its transcript still tells after a restart.
+function startedFromOutside(cwd: string, sessionId: string): boolean {
+  try {
+    const text = readFileSync(transcriptPath(cwd, sessionId), "utf8")
+    return text.includes("<trigger-mail nonce=") || text.includes(CHECK_IN_NOTE)
+  } catch { return false }
+}
+
 // Starts a CLI for a task; `previous` is the exited run it replaces, whose mode and queue carry over.
 function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentRun {
   const args = [
@@ -1208,7 +1228,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   // Untrusted-input scheduled runs (e.g., incoming mail) and read-only automatic check-ins use `default`
   // so workspace edits (SOUL.md / USER.md / memory/*) still require approval instead of auto-accepting.
   const startMode = personalWorkspace
-    ? (opts.untrustedTrigger || opts.automaticCheckIn || previous?.mode === "default" ? "default" : "acceptEdits")
+    ? (opts.untrustedTrigger || opts.automaticCheckIn || previous?.mode === "default" || (opts.resume && startedFromOutside(opts.cwd, opts.resume)) ? "default" : "acceptEdits")
     : lastMode && SPAWN_PERMISSION_MODES.has(lastMode) ? lastMode : opts.mode
   if (startMode) args.push("--permission-mode", startMode)
   // A Personal chat starts on its per-session override if set, otherwise the Personal default model.
@@ -1558,7 +1578,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       if (access === "deny") return void answer({ behavior: "deny", message: "The user turned this off in Profile → Connectors → Agent actions. Don't look for another way to do it; tell the user." })
       // Files the CLI guards (shell profiles, settings, Personal connector access) ask every time, whatever was saved.
       // A scheduled run still asks before allowed file changes. Its allowed commands run, since the sandbox keeps their
-      // writes in the Personal folder; without a sandbox, or when the run reads outside mail, they ask unless read-only.
+      // writes in the Personal folder; without a sandbox, or in a run started by new mail or a check-in, they ask unless read-only.
       // Web search only sends a query to the search provider, so it runs unless the user turned it off.
       const isSearch = tool_name === "WebSearch"
       const preapproved = (access === "allow" || isSearch) && !safety_check
@@ -2024,7 +2044,7 @@ function steerQueued(run: AgentRun, id: string) {
   const index = run.queue.findIndex((item) => item.id === id)
   const item = index === -1 ? undefined : run.queue[index]
   if (!item || !run.busy || !run.turn || run.turn.finalizing) return
-  if (run.personal && !item.synthetic && !item.modelWritten && !run.scheduledRun) addUserSources(run, contentText(item.content))
+  if (run.personal && !item.synthetic && !item.modelWritten) addUserSources(run, contentText(item.content))
   if (!write(run, { type: "user", message: { role: "user", content: item.content }, parent_tool_use_id: null, uuid: item.id, ...(item.synthetic && { isSynthetic: true }) })) {
     emit(run, queueEnvelope(run))
     return

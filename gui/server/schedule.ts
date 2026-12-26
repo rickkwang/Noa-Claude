@@ -10,7 +10,7 @@ import { acquireSettingsLock } from "../../src/utils/settings/settingsLock"
 import { configHome, lastReply, renameSession } from "./sessions"
 import { SPAWN_PERMISSION_MODES, listAgentRuns, registerSessionToolProvider, runHooks, scheduledProgressAt, sendToSession, type ApproveAction, type ScheduledRunEvent } from "./agents"
 import { isInQuietHours, isPersonalCwd, personalDir, recentPersonalUpdates, listPersonalUpdates, personalBriefingAnswers, personalBriefingIsResolved, personalBriefingView } from "./personal"
-import { flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, isScheduledBriefing, scheduledBriefingReceipt, queueStatusNotice } from "./personalAgent"
+import { CHECK_IN_NOTE, flushPersonalUpdates, formatRecentBriefings, personalUpdateHooks, isScheduledBriefing, scheduledBriefingReceipt, queueStatusNotice } from "./personalAgent"
 import { allowScheduleAction, canReadMacInBackground, readScheduleActions } from "./personalConnectors"
 import { checkInSnapshot, unreadInboxForTriggers } from "./personalMac"
 import type { ScheduleRun } from "../src/api"
@@ -339,7 +339,7 @@ function runPrompt(task: ScheduleTask, manual: boolean, mail?: MailSummary[]): s
   const parts = [task.prompt]
   if (!manual) parts.push(UNATTENDED_RUN)
   if (!manual && task.id === PROACTIVE_TASK_ID) {
-    parts.push("For this automatic check-in, use only connectors with read access set to Always allow. If a connector requires approval or is unavailable, skip it and continue with other sources.")
+    parts.push(`${CHECK_IN_NOTE} If a connector requires approval or is unavailable, skip it and continue with other sources.`)
     const recent = recentPersonalUpdates()
     if (recent.length > 0) parts.push(formatRecentBriefings(recent))
   }

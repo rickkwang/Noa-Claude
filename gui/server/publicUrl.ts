@@ -85,7 +85,8 @@ const COMMAND_HOSTS = new Set([
   "pypi.org", "files.pythonhosted.org", "formulae.brew.sh", "api.open-meteo.com", "wttr.in",
 ])
 
-// Common download hosts that also take uploads from any account, including one an attacker names, so the user decides once.
+// Common download hosts that also take uploads from any account, including one an attacker names, so the user decides once,
+// even after giving a link there to read.
 const UPLOAD_HOSTS = new Set(["github.com", "api.github.com", "registry.npmjs.org"])
 
 export function normalizeHost(host: string): string {
@@ -110,13 +111,14 @@ export function takesUploads(host: string): boolean {
 }
 
 // Sites the user names in a short message, such as "check example.com". Long messages are often pasted mail, whose
-// links the user did not vouch for, and file names such as notes.md are not sites.
+// links the user did not vouch for. A name that could be a file, such as install.sh, counts only as a full address.
 const NAMED_SITE = /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w@-])/gi
-const FILE_NAME = /\.(?:md|py|zip|mov|ts|js|json|txt|pdf|csv|html?)$/i
+const FILE_NAME = /\.(?:md|py|sh|rs|pl|ps|cc|so|app|zip|mov|ts|js|json|txt|pdf|csv|html?)$/i
 export function sitesNamedIn(text: string, maxLength = 400): string[] {
   if (text.length > maxLength) return []
-  const linked = [...text.matchAll(/https?:\/\/[^\s"'<>\\)\]]+/gi)].flatMap((match) => URL.parse(match[0])?.hostname || [])
-  const named = [...text.matchAll(NAMED_SITE)].map((match) => match[0]).filter((host) => !FILE_NAME.test(host))
+  const links = /https?:\/\/[^\s"'<>\\)\]]+/gi
+  const linked = [...text.matchAll(links)].flatMap((match) => URL.parse(match[0])?.hostname || [])
+  const named = [...text.replace(links, " ").matchAll(NAMED_SITE)].map((match) => match[0]).filter((host) => !FILE_NAME.test(host))
   return [...new Set([...linked, ...named].map(siteOf))]
 }
 
