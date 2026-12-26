@@ -60,7 +60,7 @@ import { getGlobalConfig, type PastedContent, saveGlobalConfig } from '../../uti
 import { logForDebugging } from '../../utils/debug.js';
 import { parseDirectMemberMessage, sendDirectMemberMessage } from '../../utils/directMemberMessage.js';
 import type { EffortLevel } from '../../utils/effort.js';
-import { getInitialEffortSetting } from '../../utils/effort.js';
+import { getDisplayedEffortLevel, getInitialEffortSetting, getUltrathinkEffort } from '../../utils/effort.js';
 import { env } from '../../utils/env.js';
 import { errorMessage } from '../../utils/errors.js';
 import { isBilledAsExtraUsage } from '../../utils/extraUsage.js';
@@ -680,14 +680,14 @@ function PromptInput({
     if (thinkTriggers.length && isUltrathinkEnabled()) {
       addNotification({
         key: 'ultrathink-active',
-        text: 'Effort set to high for this turn',
+        text: `Effort set to ${getDisplayedEffortLevel(mainLoopModel, getUltrathinkEffort(mainLoopModel, effortValue))} for this turn`,
         priority: 'immediate',
         timeoutMs: 5000
       });
     } else {
       removeNotification('ultrathink-active');
     }
-  }, [addNotification, removeNotification, thinkTriggers.length]);
+  }, [addNotification, removeNotification, thinkTriggers.length, mainLoopModel, effortValue]);
 
   // Track input length for stash hint
   const prevInputLengthRef = useRef(input.length);

@@ -1,6 +1,7 @@
 import { Children, Fragment, cloneElement, isValidElement, createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnimationEvent, type ReactNode } from "react"
 import { type Token, type Tokens } from "marked"
 import { MAX_INLINE_LINE, containsDef, parseBlocks, parseInline, parseStreaming, type MarkdownPrefix } from "./markdownGrammar"
+import { rainbowNodes } from "./Ultrathink"
 import { Diagram, MarkdownTable, MathText, PreviewDialog, WidgetFrame } from "./RichContent"
 import { codeLanguageName, resolveHighlightLanguage } from "../lib/codeLanguages"
 import { Lightbox, type LightboxItem } from "./Lightbox"
@@ -326,6 +327,7 @@ function BlockViewImpl({ block, hasDefs, streaming, streamKey, preserveUserText 
   const children = (tokens: Token[] = []) => tokens.map((child, i) => <BlockView key={i} block={child} hasDefs={hasDefs} streaming={streaming} streamKey={streamKey ? `${streamKey}:${i}` : undefined} preserveUserText={preserveUserText} />)
   const inline = (tokens: Token[] = []) => {
     const nodes = inlineTokens(tokens)
+    if (preserveUserText) return rainbowNodes(nodes)
     return streaming ? streamInline(nodes, streamKey ?? "inline", { node: 0 }) : nodes
   }
   const props = streaming && streamKey ? streamBlock(streamKey) : {}
@@ -349,7 +351,7 @@ function BlockViewImpl({ block, hasDefs, streaming, streamKey, preserveUserText 
       return <Tag>{inline(block.tokens)}</Tag>
     }
     case "paragraph": return <p>{inline(block.tokens)}</p>
-    case "text": return block.tokens ? inline(block.tokens) : block.text
+    case "text": return block.tokens ? inline(block.tokens) : preserveUserText ? rainbowNodes(block.text) : block.text
     case "blockquote": return <blockquote {...props}>{children(block.tokens)}</blockquote>
     case "hr": return <hr {...props} />
     case "list": {

@@ -171,6 +171,7 @@ import {
   isThinkingMessage,
   getMessagesAfterCompactBoundary,
 } from './messages.js'
+import { getUltrathinkEffort } from './effort.js'
 import { isHumanTurn } from './messagePredicates.js'
 import { isEnvDefinedFalsy, isEnvTruthy, getClaudeConfigHomeDir } from './envUtils.js'
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -686,7 +687,7 @@ export type Attachment =
     }
   | {
       type: 'ultrathink_effort'
-      level: 'high'
+      level: 'xhigh' | 'max'
     }
   | {
       type: 'deferred_tools_delta'
@@ -1228,7 +1229,7 @@ export async function getAttachments(
       Promise.resolve(getDateChangeAttachments(messages)),
     ),
     maybe('ultrathink_effort', () =>
-      Promise.resolve(getUltrathinkEffortAttachment(input)),
+      Promise.resolve(getUltrathinkEffortAttachment(input, toolUseContext)),
     ),
     // The time rides on the user turn, not the system prompt, so the cached prefix stays stable.
     maybe('local_time', () =>
@@ -1778,11 +1779,18 @@ export function getDateChangeAttachments(
   return [{ type: 'date_change', newDate: currentDate }]
 }
 
-function getUltrathinkEffortAttachment(input: string | null): Attachment[] {
+function getUltrathinkEffortAttachment(
+  input: string | null,
+  toolUseContext: ToolUseContext,
+): Attachment[] {
   if (!isUltrathinkEnabled() || !input || !hasUltrathinkKeyword(input)) {
     return []
   }
-  return [{ type: 'ultrathink_effort', level: 'high' }]
+  const level = getUltrathinkEffort(
+    toolUseContext.options.mainLoopModel,
+    toolUseContext.getAppState().effortValue,
+  )
+  return [{ type: 'ultrathink_effort', level }]
 }
 
 // Shared by the input attachments, the query loop, and compact.ts (post-compaction re-announce).

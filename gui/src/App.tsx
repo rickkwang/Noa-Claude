@@ -2427,7 +2427,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                     onPaused={setQueuePaused}
                   />
                 )}
-                {state.notice && <p role="status" className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">{state.notice}</p>}
+                {/* The new-task composer keeps its place: the notice stands in the space above it, out of the flow. */}
+                {state.notice && <p role="status" className={`m-0 px-1 text-caption text-[var(--sidebar-text-muted)]${isNewTask ? " absolute bottom-full pb-2" : ""}`}>{state.notice}</p>}
                 {looseError && state.connection !== "closed" && (
                   <p role="alert" className="m-0 break-words px-1 text-caption text-[#C24444]">
                     {looseError}

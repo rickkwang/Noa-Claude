@@ -65,6 +65,8 @@ import {
   createToolUseSummaryMessage,
   stripSignatureBlocks,
 } from './utils/messages.js'
+import { getUltrathinkEffort } from './utils/effort.js'
+import { isHumanTurn } from './utils/messagePredicates.js'
 import { generateToolUseSummary } from './services/toolUseSummary/toolUseSummaryGenerator.js'
 import { prependUserContext, appendSystemContext } from './utils/api.js'
 import {
@@ -608,6 +610,10 @@ async function* queryLoop(
   let usedToolsForGoal = false
   let microcompactTokensFreed = 0
   let microcompactUsage: ReturnType<typeof getTokenUsage>
+  // Whether this turn's own prompt said `ultrathink`; it holds for every request of the turn.
+  const isUltrathinkTurn = params.messages
+    .slice(params.messages.findLastIndex(message => !!message && (message.type === 'assistant' || isHumanTurn(message))) + 1)
+    .some(message => message.type === 'attachment' && message.attachment.type === 'ultrathink_effort')
   const hasNewUserPrompt = params.messages
     .slice(params.messages.findLastIndex(message => message.type === 'assistant') + 1)
     .some(message => message.type === 'user' && !message.toolUseResult &&
@@ -1175,7 +1181,9 @@ async function* queryLoop(
                 c => c.type === 'pending',
               ),
               queryTracking,
-              effortValue: appState.effortValue,
+              effortValue: isUltrathinkTurn
+                ? getUltrathinkEffort(currentModel, appState.effortValue)
+                : appState.effortValue,
               advisorModel: appState.advisorModel,
               skipCacheWrite,
               agentId: toolUseContext.agentId,

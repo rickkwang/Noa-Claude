@@ -7,6 +7,7 @@ import { startEffortPixelGrid } from "./effortPixelGrid"
 import type { ContextUsage, ImageAttachment, RateLimitInfo, UserContent, ModelInfo, PermissionMode, ProviderInfo, SlashCommand } from "../agent/protocol"
 import { RateLimitNotice } from "./RateLimitNotice"
 import { ComposerCaret } from "./ComposerCaret"
+import { hasUltrathink, ultrathinkNotice, UltrathinkText } from "./Ultrathink"
 import { ComposerMascots } from "./ComposerMascots"
 import type { Greeting } from "../lib/mascotGreeting"
 import { FileAttachmentCard } from "./FileAttachmentCard"
@@ -796,6 +797,14 @@ export const Composer = memo(function Composer({
   // `field-sizing: content` grows the textarea up to the CSS max-height; this only notes when a draft passes one line.
   // Re-measure when the pane resizes too.
   const [multiline, setMultiline] = useState(false)
+  const ultrathink = hasUltrathink(text)
+  // A message steered into the running turn leaves that turn's effort alone.
+  const effortNotice = ultrathink && !(busy && followUpMode === "steer") ? ultrathinkNotice(effort, effortLevels) : ""
+  const shownEffortNotice = useRef("")
+  useEffect(() => {
+    if (effortNotice !== shownEffortNotice.current) onNotice?.(effortNotice)
+    shownEffortNotice.current = effortNotice
+  }, [effortNotice])
   const editorTypography = "text-[length:var(--transcript-text-size,var(--text-body))] leading-[1.45] noa-composer-editor-text"
   const syncHeightRef = useRef<() => void>(() => {})
   syncHeightRef.current = () => {
@@ -1450,8 +1459,9 @@ export const Composer = memo(function Composer({
               aria-label="Task instruction"
               disabled={!!readOnly && disabled}
               rows={1}
-              className={`noa-scroll-fade field-sizing-content w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
+              className={`noa-scroll-fade field-sizing-content w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"} ${ultrathink ? "[-webkit-text-fill-color:transparent]" : ""}`}
             />
+            {ultrathink && <UltrathinkText textareaRef={textareaRef} value={text} className={`pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography}`} />}
             <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
             {text === "/" && menuOpen && !browserOpen && !submenu && !composing && (
               <span

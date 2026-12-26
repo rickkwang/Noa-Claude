@@ -86,6 +86,25 @@
   background: color-mix(in srgb, var(--bg-primary, #2D2D2B) 93%, var(--text-primary, #F9F9F7) 7%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
+/* The word that raises the effort: a rainbow mixed into the text's own ink, crossed twice by a band of light as it is typed. */
+.noa-ultrathink {
+  background-image:
+    linear-gradient(120deg, transparent 37.5%, color-mix(in srgb, currentcolor 35%, transparent) 50%, transparent 62.5%),
+    linear-gradient(90deg, color-mix(in srgb, #EC4647 75%, currentcolor), color-mix(in srgb, #E76624 75%, currentcolor), color-mix(in srgb, #BF8004 75%, currentcolor), color-mix(in srgb, #0AAC23 75%, currentcolor), color-mix(in srgb, #338CED 75%, currentcolor), color-mix(in srgb, #8873E9 75%, currentcolor), color-mix(in srgb, #E24D8B 75%, currentcolor));
+  background-position: 83.333% 0;
+  background-repeat: no-repeat;
+  background-size: 400% 100%, 100% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.noa-ultrathink-sweep { animation: noa-ultrathink-sweep 3s linear 2; }
+.noa-ultrathink::selection { -webkit-text-fill-color: currentcolor; }
+@keyframes noa-ultrathink-sweep {
+  0%, 15% { background-position: 83.333% 0; animation-timing-function: cubic-bezier(.714, .121, .211, .888); }
+  85%, 100% { background-position: 16.667% 0; }
+}
+@media (prefers-reduced-motion: reduce) { .noa-ultrathink-sweep { animation: none; } }
+@media (forced-colors: active) { .noa-ultrathink { background-image: none; -webkit-text-fill-color: CanvasText; animation: none; } }
 /* Animated composer caret: slides along a line, jumps between lines, holds solid while moving. */
 .noa-caret {
   position: absolute;
@@ -204,7 +223,7 @@
 /* No `:has` on an ancestor of the textarea: React rewrites its text node on every key, which would re-match the rule. */
 :root[data-appearance-preset] .noa-agent-composer[data-new-task][data-new-task="coding"] {
   /* A new Coding task opens with a two-line card: the draft on top, the actions on their own row below. */
-  & :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint) { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
+  & :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint, .noa-composer-overlay) { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
   & :is(.noa-composer-add, .noa-primary-action) { top: auto; bottom: 8px; translate: none; }
 }
 :root[data-theme="dark"]:not([data-appearance-preset="system7"]) .noa-agent-composer,
@@ -1963,7 +1982,7 @@ kbd.noa-review-menu-hint { font-family: inherit; }
 .noa-scroll-fade { --edge-fade-distance: 40px; }
 /* Personal chats fade text out before it reaches the floating avatar and its name pill. */
 .noa-scroll-fade[data-personal-chat] { --edge-fade-distance: 72px; }
-.noa-agent-input textarea.noa-scroll-fade { --edge-fade-distance: 20px; }
+.noa-agent-input :is(textarea, .noa-composer-overlay).noa-scroll-fade { --edge-fade-distance: 20px; }
 @supports (animation-timeline: scroll()) {
   /* Keep the overlay scrollbar out of the fade. */
   .noa-scroll-fade { mask: linear-gradient(to bottom, transparent, #000 var(--top-fade)), linear-gradient(#000, #000) right / var(--noa-scrollbar-strip) 100% no-repeat; animation: noa-edge-fade linear both; animation-timeline: scroll(self y); animation-range: 0px var(--edge-fade-distance, 40px); }
@@ -3342,7 +3361,7 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
 }
 /* Keep the text ink aligned to the flanking buttons as transcript size changes.
    An equal and opposite inset preserves the total vertical padding. */
-:root:not([data-appearance-preset="system7"]) :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint) {
+:root:not([data-appearance-preset="system7"]) :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint, .noa-composer-overlay) {
   --noa-composer-optical-offset: calc((var(--coding-prose-size, 15px) - 15px) * .4);
   padding-block: calc(9.5px - var(--noa-composer-optical-offset)) calc(8.5px + var(--noa-composer-optical-offset));
 }

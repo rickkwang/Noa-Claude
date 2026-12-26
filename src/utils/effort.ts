@@ -416,6 +416,14 @@ export function resolveAppliedEffort(
   return undefined
 }
 
+/** The effort for a turn whose prompt says `ultrathink`: xhigh, or max when that is already set. */
+export function getUltrathinkEffort(
+  model: string,
+  appStateEffortValue: EffortValue | null | undefined,
+): EffortLevel {
+  return resolveAppliedEffort(model, appStateEffortValue) === 'max' ? 'max' : 'xhigh'
+}
+
 /**
  * The level shown when no effort param is resolved: `high`, except Opus 5.5,
  * Sonnet 5.5 and Haiku 5.5, which are `medium` (for Sonnet 5.5 the API itself would run `high`, which is why
