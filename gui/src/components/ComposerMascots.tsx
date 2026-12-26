@@ -2,6 +2,8 @@ import { memo, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, 
 import type { AppSettings } from "../types"
 import type { Greeting } from "../lib/mascotGreeting"
 import { dragClawd, PIXEL_SCALE } from "../lib/clawdDrag"
+import { brushSnowOff, SnowCap } from "./Snowfall"
+import { isWinter } from "../lib/snowfall"
 import { ClawdScene, loadClawdScene, type ClawdSceneName } from "./ClawdScene"
 import { hasSeenLetter, isHoliday, LETTER_SEQUENCES, markDelivered, pendingDelivery, prefersStillMotion, QUICK_SPEED, type Delivery } from "../lib/holidayLetter"
 import { fetchStats } from "../api"
@@ -101,6 +103,10 @@ class MascotPlayer {
       }, Math.max(4500, totalMs))
     }
     this.show(0)
+  }
+
+  get isPlaying(): boolean {
+    return this.current !== null
   }
 
   stopLooping(): void {
@@ -392,6 +398,8 @@ function MascotItem({ spec, greeting, userName }: { spec: MascotSpec; greeting?:
     const player = playerRef.current
     const pool = poolRef.current
     if (isAway || (letter.active && !letter.holding) || performance.now() - draggedAt.current < 300) return
+    // The click that clears his head does nothing else.
+    if (e.detail <= 1 && !letter.holding && brushSnowOff()) return
     if (letter.holding || (spec.id === "clawd" && ready && e.detail > 1)) {
       // The first click of the pair already changed the holiday scene; put it back.
       if (!letter.holding && holiday) setKept(keptBeforeClickRef.current)
@@ -466,6 +474,13 @@ function MascotItem({ spec, greeting, userName }: { spec: MascotSpec; greeting?:
           visibility: letter.carrying || (shownScene && !besideScene) ? "hidden" : undefined,
         }}
       />
+      {spec.id === "clawd" && ready && isWinter(new Date()) && (
+        <SnowCap
+          cell={PIXEL_SCALE}
+          sprite={stageRef}
+          isStill={() => !scene && (!shownScene || besideScene) && !isAway && !asleep && !letter.active && !playerRef.current?.isPlaying}
+        />
+      )}
       {letter.carrying && (
         <span className={`pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 ${letter.spriteClass}`}>
           <LetterSprite sequence={letter.sequence} loop={letter.loop} speed={letter.speed} onDone={letter.onSequenceDone} />

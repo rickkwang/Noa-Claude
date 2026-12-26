@@ -44,6 +44,8 @@ import { Composer, type CommandChoice } from "./components/Composer"
 import { commandCardFor, type CardCommand } from "./agent/commandCards"
 import { OUTPUT_STYLES } from "./lib/outputStyles"
 import { EmptyState } from "./components/EmptyState"
+import { Snowfall, SnowToggle } from "./components/Snowfall"
+import { isWinter } from "./lib/snowfall"
 import { FileDropOverlay } from "./components/FileDropOverlay"
 import { MessageList, PersonalThreads } from "./components/MessageList"
 import { BriefingsPage } from "./components/PersonalUpdatesFeed"
@@ -1393,6 +1395,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
   // A resumed session is never a new task; keep the conversation layout until history arrives.
   const resumingEmpty = !!session.resume && !hasTurns
   const isNewTask = !hasTurns && !resumingEmpty
+  const snowy = isNewTask && appMode === "coding" && !splitActive && isWinter(new Date())
   // Settled once sessions have loaded, so the mascot does not greet from an empty history.
   const sessionsLoaded = loadedProjects.size > 0
   const greeting = useMemo(() => {
@@ -2141,6 +2144,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
           <div className="flex items-center gap-bind">
+            {snowy && <SnowToggle />}
             {appMode === "personal" && (
               <button
                 type="button"
@@ -2308,6 +2312,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
             data-overview-docked={overviewDockInset ? true : undefined}
             style={{ paddingRight: overviewDockInset, "--noa-overview-dock": `${overviewDockInset}px`, "--composer-overlay": `${footerHeight}px` } as React.CSSProperties}
           >
+            {snowy && <Snowfall />}
             {draggingFiles && <FileDropOverlay />}
             {hasTurns ? (
               <HoldWhileResizing held={moving || customizeOpen || settingsOpen}>

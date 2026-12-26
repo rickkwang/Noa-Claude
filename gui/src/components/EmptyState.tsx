@@ -1,3 +1,4 @@
+import { isWinter } from "../lib/snowfall"
 import { briefingText, needsBriefingInput, partitionBriefings } from "../lib/briefings"
 import { useState } from "react"
 import type { PersonalUpdate, ProjectInfo } from "../api"
@@ -73,7 +74,8 @@ function codingHeading(key: number, name?: string, now = new Date()): string {
       : hour < 11 ? ["First commit of the day?"]
       : hour >= 22 ? ["Just one more commit?"]
       : []
-    const options = [...CODING_HEADINGS, ...timely].filter((line) => line !== shownHeading?.line)
+    const wintry = isWinter(now) ? ["Snowed in, {name}?", "Cocoa first, then code?", "Let it snow, let it ship"] : []
+    const options = [...CODING_HEADINGS, ...timely, ...wintry].filter((line) => line !== shownHeading?.line)
     shownHeading = { key, line: options[Math.floor(Math.random() * options.length)]! }
   }
   const { line } = shownHeading
