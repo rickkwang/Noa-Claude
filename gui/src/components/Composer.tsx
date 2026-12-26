@@ -1,5 +1,5 @@
 import { findModel } from "../lib/models"
-import { SlashCommandMenu } from "./SlashCommandMenu"
+import { SlashCommandMenu, type SlashMenuEntry } from "./SlashCommandMenu"
 import { composerCommands, findComposerCommand, filterComposerCommands, slashAtCaret, type ComposerCommand, type GuiCommandAction } from "../agent/commands"
 import { loadImageDraft, saveImageDraft } from "../agent/imageDrafts"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
@@ -351,6 +351,9 @@ export const Composer = memo(function Composer({
   const composerRef = useRef<HTMLDivElement>(null)
   const [menuIndex, setMenuIndex] = useState(0)
   const [menuDismissed, setMenuDismissed] = useState(false)
+  const [openSubmenuKey, setOpenSubmenuKey] = useState<string>()
+  const [submenuKeyboard, setSubmenuKeyboard] = useState(false)
+  const [submenuIndex, setSubmenuIndex] = useState(0)
   const [browserSearch, setBrowserSearch] = useState("")
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const textareaMetricsRef = useRef<HTMLSpanElement>(null)
@@ -577,6 +580,146 @@ export const Composer = memo(function Composer({
     return filterComposerCommands(choices, slashQuery ?? "")
   }, [menuOpen, slashQuery, submenu, models, currentModel?.value, disabled, busy, effort, effortLevels, mode, connection, autoUnsupported, allCommands, browserFilter])
   const menuTitle = submenu ? PICKER_TITLES[submenu] : browserFilter
+  const compactRootSlash = !!slash && !browserOpen && !submenu && (slashQuery ?? "") === ""
+  const rootSlashEntries = useMemo<SlashMenuEntry[] | undefined>(() => {
+    if (!menuOpen || !compactRootSlash) return undefined
+    const entries: SlashMenuEntry[] = []
+    const skills = allCommands.filter((c) => c.group === "Skills")
+    if (skills.length > 0) {
+      entries.push({ kind: "header", key: "header:skills", label: "Skills" })
+      for (const skill of skills.slice(0, 3)) {
+        entries.push({ kind: "command", key: `skill:${skill.name}`, command: skill })
+      }
+      if (skills.length > 3) {
+        entries.push({
+          kind: "submenu",
+          key: "submenu:all-skills",
+          label: "All skills",
+          muted: true,
+          items: skills,
+        })
+      }
+      entries.push({ kind: "separator", key: "sep:after-skills" })
+    }
+    const quickControls: SlashMenuEntry[] = []
+    if (models.length > 0) {
+      quickControls.push({
+        kind: "submenu",
+        key: "submenu:model",
+        label: "Model",
+        hint: currentModel?.displayName ?? savedModelLabel ?? undefined,
+        disabled: disabled || busy,
+        items: models.map((m) => ({
+          name: m.displayName,
+          value: m.value,
+          aliases: [m.value],
+          description: m.description,
+          argumentHint: "",
+          action: "model",
+          group: "Models",
+          active: m.value === currentModel?.value,
+          disabled: disabled || busy,
+        })),
+      })
+    }
+    if (!personalMode && permissionModes.length > 0) {
+      quickControls.push({
+        kind: "submenu",
+        key: "submenu:permissions",
+        label: "Permission mode",
+        hint: currentMode?.label,
+        disabled,
+        items: permissionModes.map((option) => ({
+          name: option.label,
+          value: option.value,
+          description: modeUnavailable(option.value) ? "Not available for the selected model" : option.description,
+          argumentHint: "",
+          action: "permissions",
+          group: "Permissions",
+          active: option.value === mode,
+          disabled: disabled || modeUnavailable(option.value),
+        })),
+      })
+    }
+    if (effortLevels.length > 0) {
+      quickControls.push({
+        kind: "submenu",
+        key: "submenu:effort",
+        label: "Effort",
+        hint: effort || "Default",
+        disabled,
+        items: [
+          {
+            name: "Default",
+            value: "default",
+            description: "Use the model default",
+            argumentHint: "",
+            action: "effort",
+            group: "Reasoning effort",
+            active: !effort,
+            disabled,
+          },
+          ...effortLevels.map((level) => ({
+            name: level,
+            value: level,
+            description: "",
+            argumentHint: "",
+            action: "effort" as const,
+            group: "Reasoning effort",
+            active: level === effort,
+            disabled,
+          })),
+        ],
+      })
+    }
+    const pluginCommand = !personalMode ? allCommands.find((c) => c.action === "plugin") : undefined
+    if (pluginCommand) {
+      quickControls.push({
+        kind: "command",
+        key: "cmd:plugin",
+        label: "Plugins",
+        command: pluginCommand,
+      })
+    }
+    if (quickControls.length > 0) {
+      entries.push(...quickControls)
+    }
+    const regularCommands = allCommands.filter((c) => c.group !== "Skills")
+    if (regularCommands.length > 0) {
+      if (entries.length > 0 && entries[entries.length - 1]?.kind !== "separator") {
+        entries.push({ kind: "separator", key: "sep:before-all-commands" })
+      }
+      entries.push({
+        kind: "submenu",
+        key: "submenu:all-commands",
+        label: "All commands",
+        muted: true,
+        items: regularCommands,
+      })
+    }
+    return entries.length > 0 ? entries : undefined
+  }, [menuOpen, compactRootSlash, allCommands, models, currentModel?.value, currentModel?.displayName, savedModelLabel, disabled, busy, personalMode, permissionModes, currentMode?.label, mode, connection, autoUnsupported, effortLevels, effort])
+  const selectableRootEntries = useMemo(
+    () => rootSlashEntries?.filter((entry): entry is Extract<SlashMenuEntry, { kind: "command" | "submenu" }> => entry.kind === "command" || entry.kind === "submenu") ?? [],
+    [rootSlashEntries],
+  )
+  const activeSubmenuEntry = useMemo(
+    () => rootSlashEntries?.find((entry): entry is Extract<SlashMenuEntry, { kind: "submenu" }> => entry.kind === "submenu" && entry.key === openSubmenuKey),
+    [rootSlashEntries, openSubmenuKey],
+  )
+  const openSlashSubmenu = (key: string | undefined, enterKeyboard = false) => {
+    setOpenSubmenuKey(key)
+    setSubmenuKeyboard(enterKeyboard && !!key)
+    if (!key) {
+      setSubmenuIndex(0)
+      return
+    }
+    const entry = rootSlashEntries?.find((candidate): candidate is Extract<SlashMenuEntry, { kind: "submenu" }> => candidate.kind === "submenu" && candidate.key === key)
+    if (!entry) return
+    const activeIdx = entry.items.findIndex((item) => item.active && !item.disabled)
+    const firstEnabled = entry.items.findIndex((item) => !item.disabled)
+    setSubmenuIndex(activeIdx >= 0 ? activeIdx : firstEnabled >= 0 ? firstEnabled : 0)
+  }
   const mention = inputFocused ? mentionAtCaret(text, caret) : undefined
   const mentionOpen = !!mention && !mentionDismissed && !menuOpen && !disabled
   const mentionPresence = usePresence(mentionOpen)
@@ -601,12 +744,26 @@ export const Composer = memo(function Composer({
     return () => { cancelled = true; clearTimeout(timer); controller.abort() }
   }, [mention?.query, cwd])
 
-  useEffect(() => { setMenuIndex(0); setMenuDismissed(false) }, [slashQuery, submenu, browserFilter, menuItems.length])
   useEffect(() => {
-    if (!menuOpen) return
+    setMenuIndex(0)
+    setMenuDismissed(false)
+    setOpenSubmenuKey(undefined)
+    setSubmenuKeyboard(false)
+    setSubmenuIndex(0)
+  }, [slashQuery, submenu, browserFilter, menuItems.length])
+  useEffect(() => {
+    if (!menuOpen) {
+      setOpenSubmenuKey(undefined)
+      setSubmenuKeyboard(false)
+      return
+    }
     const onOutside = (event: MouseEvent) => {
-      if (!composerRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node | null
+      if (target instanceof Element && target.closest(".noa-slash-submenu")) return
+      if (!composerRef.current?.contains(target)) {
         setMenuDismissed(true)
+        setOpenSubmenuKey(undefined)
+        setSubmenuKeyboard(false)
         setBrowserOpen(false)
         setBrowserAction(undefined)
         setBrowserSearch("")
@@ -621,6 +778,11 @@ export const Composer = memo(function Composer({
     const onEscape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape") return
       event.preventDefault()
+      if (openSubmenuKey) {
+        setOpenSubmenuKey(undefined)
+        setSubmenuKeyboard(false)
+        return
+      }
       setMenuDismissed(true)
       setBrowserOpen(false)
       setBrowserAction(undefined)
@@ -629,7 +791,7 @@ export const Composer = memo(function Composer({
     }
     window.addEventListener("keydown", onEscape, true)
     return () => window.removeEventListener("keydown", onEscape, true)
-  }, [menuOpen])
+  }, [menuOpen, openSubmenuKey])
 
   // `field-sizing: content` grows the textarea up to the CSS max-height; this only notes when a draft passes one line.
   // Re-measure when the pane resizes too.
@@ -904,6 +1066,72 @@ export const Composer = memo(function Composer({
     }
 
     if (menuOpen) {
+      if (rootSlashEntries && selectableRootEntries.length > 0) {
+        if (submenuKeyboard && activeSubmenuEntry) {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault()
+            const step = e.key === "ArrowDown" ? 1 : -1
+            const subItems = activeSubmenuEntry.items
+            if (subItems.length) {
+              setSubmenuIndex((i) => {
+                let next = i
+                for (let attempts = 0; attempts < subItems.length; attempts++) {
+                  next = (next + step + subItems.length) % subItems.length
+                  if (!subItems[next]?.disabled) return next
+                }
+                return i
+              })
+            }
+            return
+          }
+          if (e.key === "ArrowLeft") {
+            e.preventDefault()
+            setOpenSubmenuKey(undefined)
+            setSubmenuKeyboard(false)
+            return
+          }
+          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+            const subItem = activeSubmenuEntry.items[submenuIndex]
+            if (subItem && !subItem.disabled) {
+              e.preventDefault()
+              pickCommand(subItem, e.key === "Tab")
+              return
+            }
+          }
+        }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault()
+          const step = e.key === "ArrowDown" ? 1 : -1
+          setOpenSubmenuKey(undefined)
+          setSubmenuKeyboard(false)
+          setMenuIndex((i) => {
+            let next = i
+            for (let attempts = 0; attempts < selectableRootEntries.length; attempts++) {
+              next = (next + step + selectableRootEntries.length) % selectableRootEntries.length
+              const candidate = selectableRootEntries[next]
+              const isDisabled = candidate?.kind === "submenu" ? candidate.disabled : candidate?.command.disabled
+              if (!isDisabled) return next
+            }
+            return i
+          })
+          return
+        }
+        const entry = selectableRootEntries[menuIndex]
+        if (e.key === "ArrowRight" && entry?.kind === "submenu" && !entry.disabled) {
+          e.preventDefault()
+          openSlashSubmenu(entry.key, true)
+          return
+        }
+        if ((e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) && entry) {
+          e.preventDefault()
+          if (entry.kind === "submenu") {
+            if (!entry.disabled) openSlashSubmenu(entry.key, true)
+          } else {
+            pickCommand(entry.command, e.key === "Tab")
+          }
+          return
+        }
+      }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault()
         const step = e.key === "ArrowDown" ? 1 : -1
@@ -1022,14 +1250,23 @@ export const Composer = memo(function Composer({
       {slashMenuPresence.mounted && (
         <SlashCommandMenu
           items={menuItems}
+          entries={rootSlashEntries}
           compact={!!slash && !browserOpen && !submenu}
           index={menuIndex}
+          openSubmenuKey={openSubmenuKey}
+          submenuIndex={submenuIndex}
           title={menuTitle}
           query={slashQuery}
           disabled={disabled}
           closing={slashMenuPresence.closing}
           onIndex={setMenuIndex}
-          onSelect={pickCommand}
+          onSelect={(command) => {
+            setOpenSubmenuKey(undefined)
+            setSubmenuKeyboard(false)
+            pickCommand(command)
+          }}
+          onOpenSubmenu={openSlashSubmenu}
+          onSubmenuIndex={setSubmenuIndex}
           onQuery={(value) => {
             if (argumentCommand) {
               replaceSlash(`/${argumentCommand.name} ${value}`, false)
@@ -1195,8 +1432,11 @@ export const Composer = memo(function Composer({
               onKeyDown={onKeyDown}
               onFocus={() => setInputFocused(true)}
               onBlur={(event) => {
+                if (event.relatedTarget instanceof Element && event.relatedTarget.closest(".noa-slash-submenu")) return
                 if (event.relatedTarget instanceof Node && composerRef.current?.contains(event.relatedTarget)) return
                 setInputFocused(false)
+                setOpenSubmenuKey(undefined)
+                setSubmenuKeyboard(false)
                 setBrowserOpen(false)
                 setBrowserAction(undefined)
                 setBrowserSearch("")
@@ -1213,6 +1453,15 @@ export const Composer = memo(function Composer({
               className={`noa-scroll-fade field-sizing-content w-full min-h-[40px] max-h-[min(25dvh,var(--composer-editor-max-height,25dvh))] resize-none border-none bg-transparent pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography} outline-none placeholder:text-[var(--text-tertiary)] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap ${systemCaret ? "" : "caret-transparent"}`}
             />
             <span ref={textareaMetricsRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap ${editorTypography}`}>Mm汉</span>
+            {text === "/" && menuOpen && !browserOpen && !submenu && !composing && (
+              <span
+                aria-hidden="true"
+                className={`noa-slash-filter-hint pointer-events-none absolute inset-0 overflow-hidden whitespace-nowrap pl-[var(--noa-composer-text-inset)] pr-[var(--noa-composer-text-inset)] pt-[11px] pb-[7px] ${editorTypography}`}
+              >
+                <span className="invisible">/</span>
+                <span className="ml-[3px] text-[var(--text-tertiary)]">Type to filter</span>
+              </span>
+            )}
             {!systemCaret && <ComposerCaret textareaRef={textareaRef} metricsRef={textareaMetricsRef} value={text} disabled={!!readOnly && disabled} />}
           </div>
           <button

@@ -18,7 +18,7 @@
   --noa-highlight-radius-lg: calc(var(--text-body) * 10 / 14);
   --noa-highlight-fill: var(--turn-card-hover, var(--fill-hover, rgba(0, 0, 0, 0.05)));
   --menu-radius: 20px;
-  /* Every menu holds 8px rows 4px in from its edge, so the two corners share a centre. */
+  /* Every menu holds 8px rows 6px in from its edge, so the two corners share a concentric 14px arc. */
   --menu-popover-radius: calc(var(--menu-item-radius) + var(--spacing-inset-menu));
   --noa-popover-edge: var(--border-default);
   --noa-popover-highlight: color-mix(in srgb, var(--text-primary) 10%, transparent);
@@ -32,7 +32,7 @@
   --noa-menu-icon-size: 20px;
   --noa-menu-line-height: calc(var(--text-body) + 6px);
   --menu-item-radius: var(--noa-highlight-radius);
-  --menu-item-padding: 4px 8px;
+  --menu-item-padding: 6px 10px;
   --menu-shadow: 0 0 0 .5px var(--border-default), 0 20px 25px -5px rgba(0, 0, 0, .1), 0 8px 10px -6px rgba(0, 0, 0, .1);
 }
 [data-theme="dark"] { --text-danger: #E02E2A; --ring-danger: #DC3C3D; --noa-highlight-fill: var(--turn-card-hover, var(--fill-hover, rgba(255, 255, 255, 0.075))); }
@@ -204,7 +204,7 @@
 /* No `:has` on an ancestor of the textarea: React rewrites its text node on every key, which would re-match the rule. */
 :root[data-appearance-preset] .noa-agent-composer[data-new-task][data-new-task="coding"] {
   /* A new Coding task opens with a two-line card: the draft on top, the actions on their own row below. */
-  & textarea.noa-composer-editor-text { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
+  & :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint) { min-height: calc(82 * var(--noa-composer-unit, 1px) + 1lh); padding: 8px 14px 44px; }
   & :is(.noa-composer-add, .noa-primary-action) { top: auto; bottom: 8px; translate: none; }
 }
 :root[data-theme="dark"]:not([data-appearance-preset="system7"]) .noa-agent-composer,
@@ -437,7 +437,7 @@ body[data-pane-dragging="row"] * { cursor: row-resize !important; user-select: n
   --spacing-stack: 16px;
   --spacing-group: 24px;
   --spacing-section: 32px;
-  --spacing-inset-menu: 4px;
+  --spacing-inset-menu: 6px;
   --spacing-inset-compact: 12px;
   --spacing-inset-card: 16px;
   --spacing-inset-dialog: 20px;
@@ -2234,8 +2234,36 @@ html[data-translucent-sidebar="enabled"] .noa-file-drop-fill { opacity: 0.85; }
 :root:not([data-appearance-preset="system7"]) .noa-slash-menu > .noa-slash-list {
   max-height: min(384px, 55vh);
 }
-:root:not([data-appearance-preset="system7"]) .noa-slash-menu .noa-slash-option {
+:root:not([data-appearance-preset="system7"]) .noa-slash-menu .noa-slash-option,
+:root:not([data-appearance-preset="system7"]) .noa-slash-submenu .noa-slash-option {
   border-radius: var(--menu-item-radius);
+  -electron-corner-smoothing: system-ui;
+}
+.noa-slash-section-header {
+  padding: 4px 10px;
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: var(--noa-menu-line-height);
+  font-weight: 500;
+  color: var(--sidebar-text-muted);
+  user-select: none;
+}
+.noa-slash-separator {
+  height: 1px;
+  margin: 4px 10px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+.noa-slash-submenu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(32rem, calc(100vw - 16px));
+  max-height: min(384px, calc(100vh - 16px));
+  overflow: hidden;
+  user-select: none;
 }
 .noa-slash-option.is-selected {
   background: color-mix(in srgb, var(--text-primary) 7.5%, transparent);
@@ -3314,7 +3342,7 @@ button.noa-briefing-card-end:focus-visible { outline: 2px solid var(--accent-col
 }
 /* Keep the text ink aligned to the flanking buttons as transcript size changes.
    An equal and opposite inset preserves the total vertical padding. */
-:root:not([data-appearance-preset="system7"]) textarea.noa-composer-editor-text {
+:root:not([data-appearance-preset="system7"]) :is(textarea.noa-composer-editor-text, .noa-slash-filter-hint) {
   --noa-composer-optical-offset: calc((var(--coding-prose-size, 15px) - 15px) * .4);
   padding-block: calc(9.5px - var(--noa-composer-optical-offset)) calc(8.5px + var(--noa-composer-optical-offset));
 }
@@ -5159,11 +5187,11 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 
 /* A typed slash is quick selection; the fuller command browser keeps its illustrations and descriptions. */
 :root:not([data-appearance-preset="system7"]) .noa-slash-menu[data-compact-commands] {
-  width: min(272px, 100%);
+  width: min(260px, 100%);
 
-  & > .noa-slash-list { scrollbar-width: none; scrollbar-gutter: auto; padding-inline: var(--spacing-inset-menu); }
-  & .noa-slash-option { min-height: 28px; }
-  & .noa-slash-option > svg { display: none; }
+  & > .noa-slash-list { scrollbar-width: none; scrollbar-gutter: auto; padding: var(--spacing-inset-menu); }
+  & .noa-slash-option { min-height: 32px; }
+  & .noa-slash-option > svg:first-child { display: none; }
   & .noa-slash-command-label { flex: 1; min-width: 0; max-width: none; }
   & .noa-slash-command-description {
     position: absolute;
@@ -5173,20 +5201,24 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
     clip-path: inset(50%);
   }
 }
+:root:not([data-appearance-preset="system7"]) .noa-slash-submenu {
+  & > .noa-slash-list { scrollbar-width: none; scrollbar-gutter: auto; padding: var(--spacing-inset-menu); }
+  & .noa-slash-option { min-height: 32px; }
+}
 
 /* The same outer treatment for menus, previews and dialogs; their content layouts stay independent. */
 :root[data-theme="dark"] {
-  --noa-popover-edge: color-mix(in srgb, var(--border-default) 50%, transparent);
+  --noa-popover-edge: color-mix(in srgb, var(--text-primary) 10%, transparent);
   --noa-popover-highlight: color-mix(in srgb, var(--text-primary) 15%, transparent);
-  --noa-popover-shadow: 0 0 0 1px var(--noa-popover-edge), 0 8px 24px #00000052, 0 2px 6px #0003;
+  --noa-popover-shadow: inset 0 0 0 1px var(--noa-popover-edge), 0 8px 24px #00000052, 0 2px 6px #0003;
 }
 :root:not([data-appearance-preset="system7"]) :is(
-  .noa-floating-panel:not([role="status"]), .noa-approval-menu, .noa-session-card, .noa-message-rail-card,
+  .noa-floating-panel:not([role="status"]), .noa-slash-submenu, .noa-approval-menu, .noa-session-card, .noa-message-rail-card,
   .noa-confirm-dialog, .noa-search-dialog, .noa-project-dialog__panel, .noa-library-preview, .noa-content-preview,
   .noa-overview, .noa-quote-popover
 ) {
   border-radius: var(--menu-popover-radius);
-  corner-shape: round;
+  -electron-corner-smoothing: system-ui;
   background-color: var(--bg-card);
   box-shadow: var(--noa-popover-shadow);
 }
@@ -5222,6 +5254,7 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 /* Share the highlight paint without changing what each menu marks as active. */
 :root:not([data-appearance-preset="system7"]) :is(
   .noa-slash-option.is-selected,
+  .noa-slash-option[data-submenu-open="true"],
   :is(.noa-customize-menu, .noa-permission-options) > [role="menuitem"]:not(:disabled):is(:hover, :focus-visible),
   .noa-floating-panel :is(.noa-model-picker-back, .noa-model-picker-option):not(:disabled):hover,
   .noa-approval-menu .noa-approval-item:not(:disabled, .is-danger):is([aria-pressed="true"], :hover, :focus-visible),
@@ -5238,7 +5271,8 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 :root:not([data-appearance-preset="system7"]) :is(
   .noa-approval-item, .noa-popup-menu .noa-context-menu-entry > button,
   .noa-context-menu [role="menuitem"], .noa-model-picker-option-label,
-  .noa-slash-menu .noa-slash-option, .noa-review-menu-content > .noa-panel-button,
+  .noa-slash-menu .noa-slash-option, .noa-slash-submenu .noa-slash-option,
+  .noa-review-menu-content > .noa-panel-button,
   .noa-customize-menu > [role="menuitem"]
 ) {
   font-family: var(--font-ui);
@@ -5248,10 +5282,11 @@ body[data-pane-dragging="corner"] * { cursor: move !important; user-select: none
 }
 :root:not([data-appearance-preset="system7"]) .noa-customize-menu > [role="menuitem"] {
   height: auto;
-  min-height: 28px;
+  min-height: 32px;
 }
 :root:not([data-appearance-preset="system7"]) :is(
-  .noa-approval-item, .noa-popup-menu .noa-context-menu-entry > button, .noa-slash-menu .noa-slash-option,
+  .noa-approval-item, .noa-popup-menu .noa-context-menu-entry > button,
+  .noa-slash-menu .noa-slash-option, .noa-slash-submenu .noa-slash-option,
   .noa-customize-menu > [role="menuitem"]
 ) {
   gap: var(--spacing-related);
