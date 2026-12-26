@@ -259,7 +259,7 @@ import {
   resolveAppliedEffort,
 } from 'src/utils/effort.js'
 import { modelSupportsAdaptiveThinking, setSessionThinkingDisplay } from 'src/utils/thinking.js'
-import { modelSupportsAutoMode } from 'src/utils/betas.js'
+import { modelEnforcesThinkingPrefixBinding, modelSupportsAutoMode } from 'src/utils/betas.js'
 import { isKimiCodeEndpoint, kimiCodeModelNotice } from 'src/utils/model/providerModels.js'
 import { ensureModelStringsInitialized } from 'src/utils/model/modelStrings.js'
 import {
@@ -1040,11 +1040,15 @@ function runHeadlessStreaming(
     const model = getMainLoopModel()
     return {
       customSystemPrompt: options.personalWorkspace
-        ? buildPersonalSystemPrompt(options.personalWorkspace, model, () =>
-            getMessagesAfterCompactBoundary(mutableMessages).some(
-              message => message.type === "assistant",
-            ),
-          )
+        ? buildPersonalSystemPrompt(options.personalWorkspace, model, memoryRemoved => {
+            const messages = getMessagesAfterCompactBoundary(mutableMessages)
+            if (!memoryRemoved) return messages.some(message => message.type === "assistant")
+            return modelEnforcesThinkingPrefixBinding(model) && messages.some(message =>
+              message.type === "assistant" && message.message.content.some(block =>
+                block.type === "thinking" || block.type === "redacted_thinking",
+              ),
+            )
+          })
         : options.systemPrompt,
       appendSystemPrompt: options.appendSystemPrompt,
     }

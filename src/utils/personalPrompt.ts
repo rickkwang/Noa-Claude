@@ -13,9 +13,7 @@ type PersonalPromptFiles = {
   memoryIndex: string
 }
 
-// Reuse the exact prefix while its source files are unchanged. Active sessions
-// freeze the prefix until compaction clears it so mid-session memory writes do
-// not bust prompt caches (or signed-thinking prefix bindings) on any model.
+// Forget and reset invalidate frozen prefixes unless signed thinking binds them.
 const promptFilesCache = new Map<string, { revision: string; files: PersonalPromptFiles }>()
 const promptPaths = ["IDENTITY.md", "SOUL.md", "USER.md", "memory/MEMORY.md", "memory"]
 
@@ -109,16 +107,24 @@ function readMemoryIndexSnippet(path: string): string {
   }
 }
 
-function readPersonalPromptFiles(dir: string, preservePrefix: () => boolean): PersonalPromptFiles {
+function readPersonalPromptFiles(dir: string, preservePrefix: (memoryRemoved: boolean) => boolean): PersonalPromptFiles {
   const cached = promptFilesCache.get(dir)
-  if (cached && (preservePrefix() || cached.revision === personalPromptRevision(dir))) return cached.files
+  const revision = personalPromptRevision(dir)
+  if (cached?.revision === revision) return cached.files
+  const memoryIndex = readMemoryIndexSnippet(join(dir, "memory", "MEMORY.md"))
+  if (cached) {
+    const previous = cached.files.memoryIndex
+    const memoryRemoved = previous !== "" && (!memoryIndex ||
+      Array.from(previous.matchAll(/\]\(([^)\n]+\.md)\)/g)).some(([link]) => !memoryIndex.includes(link)))
+    if (preservePrefix(memoryRemoved)) return cached.files
+  }
   const files: PersonalPromptFiles = {
     identity: readPromptSnippet(join(dir, "IDENTITY.md")),
     soul: readPromptSnippet(join(dir, "SOUL.md")),
     user: readPromptSnippet(join(dir, "USER.md")),
-    memoryIndex: readMemoryIndexSnippet(join(dir, "memory", "MEMORY.md")),
+    memoryIndex,
   }
-  promptFilesCache.set(dir, { revision: personalPromptRevision(dir), files })
+  promptFilesCache.set(dir, { revision, files })
   return files
 }
 
@@ -147,7 +153,7 @@ export function formatLocalTimeContext(now = new Date()): string {
   return `${weekday}, ${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")} (${tz}, ${utcOffset})`
 }
 
-export function buildPersonalSystemPrompt(dir: string, model: string, preservePrefix: () => boolean = () => false): string {
+export function buildPersonalSystemPrompt(dir: string, model: string, preservePrefix: (memoryRemoved: boolean) => boolean = () => false): string {
   const marketingName = getMarketingNameForModel(model)
   const sections = [
     [
