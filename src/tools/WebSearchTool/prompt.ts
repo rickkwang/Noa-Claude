@@ -28,14 +28,10 @@ export function getWebSearchPrompt(
 - \`recency\` (\`day\`/\`week\`/\`month\`) and \`topic\` (\`news\`/\`general\`) scope time-sensitive or news searches; omit exact calendar dates from \`query\` when \`recency\` is set.
 ${citationLine}`
   }
-  return `
-- Allows Claude to search the web and use the results to inform responses
-- Provides up-to-date information for current events and recent data
-- Returns search result information formatted as search result blocks, including links as markdown hyperlinks
-- Use this tool for accessing information beyond Claude's knowledge cutoff
-- Searches are performed automatically within a single API call
-
-Citation guidance:
+  const citationGuidance = isPersonalSession()
+    ? `Citation guidance:
+  - Keep links minimal in chat: share only the 1–3 markdown hyperlinks that matter most (inline or at the end) instead of dumping a long Sources list, unless the user asks for full sources`
+    : `Citation guidance:
   - When web results materially support your answer, cite the relevant URLs as markdown hyperlinks
   - Include a "Sources:" section when links help the user verify the answer or continue the task
   - If the answer is short and naturally includes inline links, a separate Sources section is optional
@@ -45,7 +41,16 @@ Citation guidance:
 
     Sources:
     - [Source Title 1](https://example.com/1)
-    - [Source Title 2](https://example.com/2)
+    - [Source Title 2](https://example.com/2)`
+
+  return `
+- Allows Claude to search the web and use the results to inform responses
+- Provides up-to-date information for current events and recent data
+- Returns search result information formatted as search result blocks, including links as markdown hyperlinks
+- Use this tool for accessing information beyond Claude's knowledge cutoff
+- Searches are performed automatically within a single API call
+
+${citationGuidance}
 
 Usage notes:
   - Domain filtering is supported to include or block specific websites
