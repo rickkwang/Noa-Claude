@@ -751,6 +751,8 @@ export const BashTool = buildTool({
     let result: ExecResult;
     let persistedOutputPath: string | undefined;
     let lostOutputNote: string | undefined;
+    // Empty unless the sandbox refused one of the command's connections.
+    let networkDenials = '';
     let persistedOutputSize: number | undefined;
     const commandStartTime = Date.now();
     const isMainThread = !toolUseContext.agentId;
@@ -817,6 +819,8 @@ export const BashTool = buildTool({
 
       // Annotate output with sandbox violations if any (stderr is in stdout)
       const outputWithSbFailures = SandboxManager.annotateStderrWithSandboxFailures(input.command, result.stdout || '');
+      const denials = SandboxManager.takeNetworkDenials(input.command);
+      if (denials.length) networkDenials = `<sandbox_violations>\n${denials.join('\n')}\n</sandbox_violations>`;
 
       // Persist large output before either throw below, so a failed command
       // still hands the model a path to the full log (see persistLargeOutput).
@@ -839,7 +843,7 @@ export const BashTool = buildTool({
         // Dropping it left the model with a bare "Exit code 143"/"126".
         // The persisted-output pointer goes last: formatError keeps head+tail
         // when it truncates, so a trailing line survives.
-        throw new ShellError('', [result.stderr, outputWithSbFailures, persisted.note].filter(Boolean).join('\n'), result.code, result.interrupted);
+        throw new ShellError('', [result.stderr, outputWithSbFailures, networkDenials, persisted.note].filter(Boolean).join('\n'), result.code, result.interrupted);
       }
       wasInterrupted = result.interrupted;
     } finally {
@@ -852,7 +856,7 @@ export const BashTool = buildTool({
 
     // Synthetic diagnostics from ShellCommand (size-cap kill on a command that
     // still exited 0, pre-spawn notices) plus the cwd-reset notice.
-    const finalStderr = [result.stderr, stderrForShellReset, lostOutputNote].filter(Boolean).join('\n');
+    const finalStderr = [result.stderr, stderrForShellReset, lostOutputNote, networkDenials].filter(Boolean).join('\n');
 
     const strippedStdout = stripCliHintTags(stripEmptyLines(stdout));
     let isImage = isImageOutput(strippedStdout);

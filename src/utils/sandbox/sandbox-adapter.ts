@@ -4,6 +4,7 @@
  * settings system, tool integration, and additional features.
  */
 
+import { createHash } from 'crypto'
 import type {
   FsReadRestrictionConfig,
   FsWriteRestrictionConfig,
@@ -1077,6 +1078,33 @@ function assertReadDenyTargetsAreNotHardLinked(
   }
 }
 
+// What the runtime files a command's violations under. It compares only the
+// first 100 characters, so the text itself would mix up long commands.
+function violationKey(commandText: string): string {
+  return createHash('sha256').update(commandText).digest('hex')
+}
+
+const reportedDenials = new WeakSet<object>()
+
+/**
+ * The connections the sandbox refused this command, each with its reason, that
+ * no earlier call returned. Most programs print only a bare 403.
+ */
+function takeNetworkDenials(commandText: string): string[] {
+  const store = callBaseSandboxMethod<{
+    getViolationsForCommand?: (key: string) => { line: string }[]
+  }>('getSandboxViolationStore', {})
+  const denials = (
+    store.getViolationsForCommand?.(violationKey(commandText)) ?? []
+  ).filter(
+    item =>
+      item.line.startsWith('deny network-outbound') &&
+      !reportedDenials.has(item),
+  )
+  for (const item of denials) reportedDenials.add(item)
+  return [...new Set(denials.map(item => item.line))]
+}
+
 /**
  * Wrap command with sandbox, optionally specifying the shell to use
  */
@@ -1085,6 +1113,7 @@ async function wrapWithSandbox(
   binShell?: string,
   customConfig?: Partial<SandboxRuntimeConfig>,
   abortSignal?: AbortSignal,
+  commandText?: string,
 ): Promise<string> {
   // If sandboxing is enabled, ensure initialization is complete
   if (isSandboxingEnabled()) {
@@ -1109,6 +1138,9 @@ async function wrapWithSandbox(
     binShell,
     customConfig,
     abortSignal,
+    commandText === undefined
+      ? undefined
+      : { commandId: violationKey(commandText), commandText },
   )
 }
 
@@ -1315,7 +1347,9 @@ export interface ISandboxManager {
     binShell?: string,
     customConfig?: Partial<SandboxRuntimeConfig>,
     abortSignal?: AbortSignal,
+    commandText?: string,
   ): Promise<string>
+  takeNetworkDenials(commandText: string): string[]
   cleanupAfterCommand(): void
   getSandboxViolationStore(): SandboxViolationStore
   annotateStderrWithSandboxFailures(command: string, stderr: string): string
@@ -1511,6 +1545,7 @@ export const SandboxManager: ISandboxManager = {
   setSandboxSettings,
   getExcludedCommands,
   wrapWithSandbox,
+  takeNetworkDenials,
   refreshConfig,
   reset,
   checkDependencies,

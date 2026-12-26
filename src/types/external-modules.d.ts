@@ -20,7 +20,7 @@ declare module '@anthropic-ai/sandbox-runtime' {
   export type IgnoreViolationsConfig = Record<string, string[]>
   export type SandboxAskCallback = (
     hostPattern: NetworkHostPattern,
-  ) => boolean | Promise<boolean>
+  ) => Promise<boolean | { allow: false; reason: string }>
   export type SandboxDependencyCheck = {
     warnings: string[]
     errors?: string[]

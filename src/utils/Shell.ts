@@ -264,6 +264,7 @@ export async function exec(
       sandboxBinShell,
       undefined,
       abortSignal,
+      command,
     )
     // Create sandbox temp directory for sandboxed processes with secure permissions
     try {

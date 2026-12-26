@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { stat } from 'fs/promises';
+import { SandboxManager } from '../../utils/sandbox/sandbox-adapter.js';
 import { NOTE_TAG, OUTPUT_FILE_TAG, STATUS_TAG, SUMMARY_TAG, TASK_ID_TAG, TASK_NOTIFICATION_TAG, TOOL_USE_ID_TAG } from '../../constants/xml.js';
 import type { AppState } from '../../state/AppState.js';
 import type { LocalShellSpawnInput, SetAppState, Task, TaskContext, TaskHandle } from '../../Task.js';
@@ -119,11 +120,13 @@ function enqueueShellNotification(taskId: string, description: string, status: '
   // If the task was already marked as notified (e.g., by TaskStopTool), skip
   // enqueueing to avoid sending redundant messages to the model.
   let shouldEnqueue = false;
-  updateTaskState(taskId, setAppState, task => {
+  let command = '';
+  updateTaskState<LocalShellTaskState>(taskId, setAppState, task => {
     if (task.notified) {
       return task;
     }
     shouldEnqueue = true;
+    command = task.command;
     return {
       ...task,
       notified: true
@@ -153,13 +156,18 @@ function enqueueShellNotification(taskId: string, description: string, status: '
         ? `Monitor "${description}" script failed${exitCode !== undefined ? ` (exit ${exitCode})` : ''}`
         : `Monitor "${description}" stopped`;
   }
+  const notes = [
+    ...(stopCause ? [BACKGROUND_STOP_CAUSES[stopCause].note] : []),
+    // The output file shows only a bare 403 for these.
+    ...SandboxManager.takeNetworkDenials(command),
+  ].join('\n');
   const outputPath = getTaskOutputPath(taskId);
   const toolUseIdLine = toolUseId ? `\n<${TOOL_USE_ID_TAG}>${toolUseId}</${TOOL_USE_ID_TAG}>` : '';
   const message = `<${TASK_NOTIFICATION_TAG}>
 <${TASK_ID_TAG}>${taskId}</${TASK_ID_TAG}>${toolUseIdLine}
 <${OUTPUT_FILE_TAG}>${outputPath}</${OUTPUT_FILE_TAG}>
 <${STATUS_TAG}>${status}</${STATUS_TAG}>
-<${SUMMARY_TAG}>${escapeXml(summary)}</${SUMMARY_TAG}>${stopCause ? `\n<${NOTE_TAG}>${escapeXml(BACKGROUND_STOP_CAUSES[stopCause].note)}</${NOTE_TAG}>` : ''}
+<${SUMMARY_TAG}>${escapeXml(summary)}</${SUMMARY_TAG}>${notes ? `\n<${NOTE_TAG}>${escapeXml(notes)}</${NOTE_TAG}>` : ''}
 </${TASK_NOTIFICATION_TAG}>`;
   // 'next', not 'later': delivered between tool calls, so a model still
   // working in the same turn hears about the task without waiting for the

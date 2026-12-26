@@ -750,8 +750,8 @@ export class StructuredIO {
   createSandboxAskCallback(): (hostPattern: {
     host: string
     port?: number
-  }) => Promise<boolean> {
-    return async (hostPattern): Promise<boolean> => {
+  }) => Promise<boolean | { allow: false; reason: string }> {
+    return async hostPattern => {
       try {
         const result = await this.sendRequest<PermissionToolOutput>(
           {
@@ -763,7 +763,11 @@ export class StructuredIO {
           },
           permissionToolOutputSchema(),
         )
-        return result.behavior === 'allow'
+        // The command sees the host's reason in place of a bare 403.
+        return (
+          result.behavior === 'allow' ||
+          (result.message ? { allow: false, reason: result.message } : false)
+        )
       } catch {
         // If the request fails (stream closed, abort, etc.), deny the connection
         return false

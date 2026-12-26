@@ -263,6 +263,7 @@ const provider = Bun.serve({
       ? { type: "tool_use", id: `pbash_${calls}`, name: "Bash", input: bashMarker === "OSASCRIPT"
           ? { command: "osascript -e 'return 1'", description: "Script a Mac app" }
           : bashMarker === "PROTECTED" ? { command: protectedProbe, description: "Probe protected files" }
+          : bashMarker === "BGNET" ? { command: "curl -s -m 5 https://background.example/", description: "Connect in the background", run_in_background: true }
           : bashMarker === "READ" ? { command: "date", description: "Show the date" }
           : bashMarker === "BACKGROUND"
             // Inside the home folder but outside Personal, which only a watched chat may change.
@@ -860,7 +861,7 @@ try {
   const cardsBefore = cardCount()
   done = await browserTurn("GUI_BROWSER_OPEN_PUBLIC")
   await wait(done, "the refused public page returns to the agent")
-  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("Find the page with WebSearch")), "The agent hears how to find the page")
+  assert.ok(personalRequests.some((body) => JSON.stringify(body.messages).includes("Find the page with search_news")), "The agent hears how to find the page")
   assert.equal(opened.length, 2)
   const openRun = await runInBackground("GUI_BROWSER_OPEN_PUBLIC", "Background open")
   assert.equal(await openRun.state(), "succeeded", "A public page opens by default")
@@ -1012,10 +1013,14 @@ try {
     await wait(vaultDone, "the protected-file probe returns")
     const probe = JSON.stringify(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "user").at(-1))
     assert.match(probe, /read REFUSED.*write REFUSED.*connect REFUSED.*startup REFUSED.*startup REFUSED.*profile REFUSED.*profile REFUSED.*token REMOVED.*workspace DONE/, probe)
+    assert.match(probe, /does not let commands connect to unvouched\.example/, "The command's output says why the connection failed")
     assert.equal(existsSync(join(config, "CLAUDE.md")), false)
     assert.equal(vaultChat.events.filter(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool").length, 2, "None of it shows a card")
     const blocked = (await (await fetch(`${base}/api/personal/activity`)).json() as any[])[0]
     assert.deepEqual([blocked.outcome, blocked.detail], ["blocked", "host: unvouched.example"])
+    vaultDone = vaultTurn("GUI_PERSONAL_BASH_BGNET")
+    await wait(() => personalRequests.some((body) => /task-notification.*does not let commands connect to background\.example/.test(JSON.stringify(body.messages))), "the agent hears why a background command could not connect")
+    await wait(vaultDone, "the background connection turn ends")
     await connectors({ action: "set-tool-action", name: "network", access: "ask" })
     console.log("PASS an always-allowed script cannot read credentials, change Noa's instructions or reach an unvouched site, and never asks")
   }
