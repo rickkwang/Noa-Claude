@@ -9,6 +9,8 @@ const STIFFNESS = 160
 const EASE_IN_OUT = "cubic-bezier(.65, 0, .35, 1)"
 const MAKE_ROOM: KeyframeAnimationOptions = { duration: 170, easing: "cubic-bezier(.73, .42, .54, 1)" }
 
+// Replies move the rows above and the new bubble on one curve, so neither runs into the other.
+const RECEIVE_ROOM: KeyframeAnimationOptions = { duration: 240, easing: "cubic-bezier(.22, 1, .36, 1)" }
 const RECEIVE_DURATION_MS = 320
 const RECEIVE_OVERSHOOT_PX = 2
 const RECEIVE_OFFSET_Y = 10
@@ -132,9 +134,12 @@ export function animatePersonalSend(
   if (refusal) {
     if (refusal !== "reducedMotion" && refusal !== "noGeometry") {
       const fade = bubble.animate(
-        [{ opacity: 0, translate: "0px 6px" }, { translate: "0px 0px" }],
+        [{ opacity: 0 }, { opacity: 1 }],
         { duration: 180, easing: "ease-out", fill: "both" },
       )
+      // In step with the rows above, so a long message does not appear over the ones still sliding away.
+      const shift = Math.max(6, ...rows.map((row) => row.offset))
+      bubble.animate([{ translate: `0px ${shift}px` }, { translate: "0px 0px" }], MAKE_ROOM)
       void fade.finished.catch(() => {}).finally(() => fade.cancel())
       return fade.finished.then(() => {}, () => {})
     }
@@ -192,7 +197,7 @@ function morphFromTyping(bubble: HTMLElement, rect: DOMRect, origin: DOMRect, sh
     ...[...bubble.children].map((child) => child.animate([{ opacity: 0 }, { opacity: 1 }], { duration: Math.round(MORPH_DURATION_MS * 0.75), easing: "ease-out", fill: "both" })),
   ]
   // The rows above slide by the scroll shift; the bubble starts where the typing bubble was painted and travels with them.
-  if (Math.abs(dy) >= 1) animations.push(bubble.animate([{ translate: `0px ${dy}px` }, { translate: "0px 0px" }], { ...(shift ? MAKE_ROOM : options), fill: "both" }))
+  if (Math.abs(dy) >= 1) animations.push(bubble.animate([{ translate: `0px ${dy}px` }, { translate: "0px 0px" }], { ...(shift ? RECEIVE_ROOM : options), fill: "both" }))
   void animations[0]!.finished.catch(() => {}).finally(() => {
     for (const animation of animations) animation.cancel()
     bubble.style.removeProperty("will-change")
@@ -212,12 +217,19 @@ export function animatePersonalReceive(
   options: { origin?: DOMRect; sources?: HTMLElement[] } = {},
 ): void {
   for (const { element, offset } of rows) {
-    if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], MAKE_ROOM)
+    if (offset) element.animate([{ translate: `0px ${offset}px` }, { translate: "0px 0px" }], RECEIVE_ROOM)
+  }
+  const shift = rows.find((row) => row.offset)?.offset ?? 0
+  for (const source of options.sources ?? []) {
+    const fade = source.animate(
+      [{ opacity: 0, translate: `0px ${shift > 0 ? shift : 4}px` }, { opacity: 1, translate: "0px 0px" }],
+      { ...RECEIVE_ROOM, fill: "both" },
+    )
+    void fade.finished.catch(() => {}).finally(() => fade.cancel())
   }
   if (!bubbles.length) return
   const firstRect = bubbles[0]!.getBoundingClientRect()
   const { origin } = options
-  const shift = rows.find((row) => row.offset)?.offset ?? 0
   const firstBubble = bubbles[0]!
   const canMorphFirst = !firstBubble.hasAttribute("data-emoji-only")
   const morph = canMorphFirst && !!origin && landsOnTyping(firstRect, origin, shift)
@@ -242,10 +254,14 @@ export function animatePersonalReceive(
     bubble.style.transformOrigin = "0% 100%"
     const pop = bubble.animate(
       [
-        { translate: `0px ${offsetY}px`, transform: `scale(${scale.toFixed(3)})` },
-        { translate: "0px 0px", transform: "scale(1)" },
+        { transform: `scale(${scale.toFixed(3)})` },
+        { transform: "scale(1)" },
       ],
       { duration: RECEIVE_DURATION_MS, easing, fill: "both" },
+    )
+    const rise = bubble.animate(
+      [{ translate: `0px ${shift > 0 ? shift : offsetY}px` }, { translate: "0px 0px" }],
+      shift > 0 ? { ...RECEIVE_ROOM, fill: "both" } : { duration: RECEIVE_DURATION_MS, easing, fill: "both" },
     )
     const fade = bubble.animate(
       [{ opacity: 0 }, { opacity: 1 }],
@@ -253,15 +269,9 @@ export function animatePersonalReceive(
     )
     void pop.finished.catch(() => {}).finally(() => {
       pop.cancel()
+      rise.cancel()
       fade.cancel()
       bubble.style.removeProperty("transform-origin")
     })
   })
-  for (const source of options.sources ?? []) {
-    const fade = source.animate(
-      [{ opacity: 0, translate: "0px 4px" }, { opacity: 1, translate: "0px 0px" }],
-      { duration: 180, easing: "ease-out", fill: "both" },
-    )
-    void fade.finished.catch(() => {}).finally(() => fade.cancel())
-  }
 }

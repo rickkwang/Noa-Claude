@@ -185,9 +185,10 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [])
 
-  // The scroll position on screen before this commit, read first so effects below that pin the list cannot change it.
+  // The scroll position on screen before this commit. Read while rendering: once the commit removes the typing row, the
+  // shorter list has already clamped it.
   const scrollBeforeCommit = useRef(0)
-  useLayoutEffect(() => { if (personalMode) scrollBeforeCommit.current = scrollRef.current?.scrollTop ?? 0 })
+  if (personalMode) scrollBeforeCommit.current = scrollRef.current?.scrollTop ?? 0
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current
@@ -321,6 +322,23 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     }
   }, [])
 
+  const measureNewRows = useCallback((el: HTMLElement) => {
+    let measuredMore = false
+    for (const row of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
+      const id = row.dataset.virtualTurnId
+      if (!id || heightsRef.current.has(id)) continue
+      const h = Math.round(row.offsetHeight)
+      if (h > 0) {
+        heightsRef.current.set(id, h)
+        measuredMore = true
+      }
+    }
+    if (!measuredMore) return
+    // Rows mounted above the viewport replace their estimates; keep what is on screen where it was painted.
+    if (!pinnedRef.current && !historyAnchor.current?.applied) pendingAnchor.current = firstVisibleRow(el)
+    setMeasured((value) => value + 1)
+  }, [])
+
   useLayoutEffect(() => {
     const el = scrollRef.current
     const anchor = pendingAnchor.current
@@ -343,21 +361,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         setDrift(driftRef.current)
       } else el.scrollTop += moved
     }
-    let measuredMore = false
-    for (const row of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
-      const id = row.dataset.virtualTurnId
-      if (!id || heightsRef.current.has(id)) continue
-      const h = Math.round(row.offsetHeight)
-      if (h > 0) {
-        heightsRef.current.set(id, h)
-        measuredMore = true
-      }
-    }
-    if (measuredMore) {
-      // Rows mounted above the viewport replace their estimates; keep what is on screen where it was painted.
-      if (!pinnedRef.current && !historyAnchor.current?.applied) pendingAnchor.current = firstVisibleRow(el)
-      setMeasured((value) => value + 1)
-    }
+    measureNewRows(el)
     const nextTop = el.scrollTop
     const nextHeight = el.clientHeight
     setViewport((prev) => pinnedRef.current
@@ -375,6 +379,26 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       if (scrollPositions.size > 30) scrollPositions.delete(scrollPositions.keys().next().value!)
     }
   }, [scrollKey])
+
+  // The composer's height arrives just after mounting; only its later changes move the list.
+  useEffect(() => {
+    if (!personalMode) return
+    const timer = window.setTimeout(() => contentRef.current?.setAttribute("data-overlay-motion", ""), 800)
+    return () => window.clearTimeout(timer)
+  }, [personalMode])
+  // The list eases down when the composer shrinks, but makes way at once when it grows (a draft's new line, an approval
+  // card), so the newest message is never left behind it.
+  useLayoutEffect(() => {
+    const el = scrollRef.current, content = contentRef.current
+    if (!personalMode || !el || !content) return
+    for (const animation of content.getAnimations()) {
+      if (!(animation instanceof CSSTransition) || animation.transitionProperty !== "padding-bottom") continue
+      const [from, to] = (animation.effect as KeyframeEffect).getKeyframes()
+      if (Number.parseFloat(String(to?.paddingBottom)) <= Number.parseFloat(String(from?.paddingBottom))) continue
+      animation.finish()
+      if (pinnedRef.current) el.scrollTop = layoutBottom(content, el) - el.clientHeight
+    }
+  })
 
   const quoteOpen = selection !== undefined
   useEffect(() => {
@@ -504,7 +528,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     settleDrift()
     pinnedRef.current = true
     historyAnchor.current = undefined
-    el.scrollTop = el.scrollHeight
+    el.scrollTop = contentRef.current ? layoutBottom(contentRef.current, el) - el.clientHeight : el.scrollHeight
     setViewport({ top: el.scrollTop, height: el.clientHeight })
     setShowJump(false)
     if (personalMode && onCompactView && !busy && !historyLoading && turns.length > PERSONAL_SOFT_TURNS) onCompactView()
@@ -632,7 +656,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!personalMode) return pending
     for (const [index, segment] of segments.entries()) {
       if (segment.role !== "assistant") continue
-      if (holdingFirstReply && lastUserIndex >= 0 && index > lastUserIndex && !segment.interrupted && !segment.error) {
+      // Late text from the reply before this message is already on screen; only the new reply is held.
+      if (holdingFirstReply && lastUserIndex >= 0 && index > lastUserIndex && !segment.continuationOf && !segment.interrupted && !segment.error) {
         pending.add(segment.id)
         continue
       }
@@ -738,18 +763,18 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }
   const typingSettled = waitingForReply && settledReplySignatureRef.current === replySignature
   const typingRevealed = waitingForReply && !isStaggering && (typingSettled || typingRevealedAt === replySignature)
-  const lastTypingReveal = useRef<number | undefined>(undefined)
+  const typingWasRevealed = useRef(false)
   // Each message starts a fresh wait, so a message sent while the assistant is still working is not rushed by the
   // bubble that was revealed for the one before it.
-  useEffect(() => { lastTypingReveal.current = undefined }, [latestUserId])
+  useEffect(() => { typingWasRevealed.current = false }, [latestUserId])
   useEffect(() => {
     if (!waitingForReply) {
       settledReplySignatureRef.current = undefined
-      lastTypingReveal.current = undefined
+      typingWasRevealed.current = false
       return setTypingRevealedAt(undefined)
     }
     const reveal = () => {
-      lastTypingReveal.current = performance.now()
+      typingWasRevealed.current = true
       setTypingRevealedAt(replySignature)
     }
     if (settledReplySignatureRef.current === replySignature || isReducedMotion()) {
@@ -759,27 +784,42 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     // For a message just sent in this window, wait until the sent bubble has landed so Read gets
     // its full dwell before the typing indicator appears below it.
     const activeReceipt = latestUserId ? personalReceipts.get(latestUserId) : undefined
-    if (lastTypingReveal.current === undefined && activeReceipt && !activeReceipt.landed) {
+    if (!typingWasRevealed.current && activeReceipt && !activeReceipt.landed) {
       return
     }
     // The first bubble after a message waits out TYPING_FIRST_REVEAL_MS of visible time after landing;
     // one that follows another reply bubble comes TYPING_NEXT_REVEAL_MS after it.
-    const delay = lastTypingReveal.current === undefined
-      ? (activeReceipt?.landedAt !== undefined
+    const delay = typingWasRevealed.current
+      ? TYPING_NEXT_REVEAL_MS
+      : activeReceipt?.landedAt !== undefined
         ? Math.max(0, activeReceipt.landedAt + TYPING_FIRST_REVEAL_MS - Date.now())
-        : TYPING_FIRST_REVEAL_MS)
-      : TYPING_NEXT_REVEAL_MS
+        : TYPING_FIRST_REVEAL_MS
     let timer: number | undefined
     const arm = () => {
       window.clearTimeout(timer)
       if (document.visibilityState !== "visible") return
-      const last = lastTypingReveal.current
-      timer = window.setTimeout(reveal, last === undefined ? delay : Math.max(0, delay - (performance.now() - last)))
+      timer = window.setTimeout(reveal, delay)
     }
     arm()
     document.addEventListener("visibilitychange", arm)
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", arm) }
   }, [waitingForReply, replySignature, latestUserId, latestReceiptLandedAt])
+  // When the wait ends without a new bubble, the typing row closes the way it opened instead of dropping the list at once.
+  const typingShownFor = useRef<string | undefined>(undefined)
+  const [, setTypingLeft] = useState(0)
+  const typingLeaving = personalMode && !typingRevealed && typingShownFor.current === replySignature && !isReducedMotion()
+  useLayoutEffect(() => {
+    if (typingRevealed) typingShownFor.current = replySignature
+    else if (!typingLeaving) typingShownFor.current = undefined
+  })
+  useEffect(() => {
+    if (!typingLeaving) return
+    const timer = window.setTimeout(() => {
+      typingShownFor.current = undefined
+      setTypingLeft((value) => value + 1)
+    }, TYPING_LEAVE_MS)
+    return () => window.clearTimeout(timer)
+  }, [typingLeaving])
   const turnGap = personalMode ? personalTurnGap : turnGapRef.current
   const { layout, offsets } = useMemo(() => {
     const rows = layoutTurns(segments, heightsRef.current, turnGap, pendingPersonalReplies, -drift)
@@ -789,6 +829,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
   }, [segments, measured, turnGap, pendingPersonalReplies, drift])
   offsetsRef.current = offsets
   const layoutHeight = layout.length ? layout[layout.length - 1]!.top + layout[layout.length - 1]!.height : 0
+  // A reply published by a timer mounts its row without a change to the turns, the viewport or a measurement; measure
+  // it here so its estimated height is never painted.
+  useLayoutEffect(() => {
+    if (scrollRef.current) measureNewRows(scrollRef.current)
+  }, [layout])
   const layoutHeightRef = useRef(layoutHeight)
   layoutHeightRef.current = layoutHeight
   const layoutOffset = layoutRef.current?.offsetTop ?? 32
@@ -831,8 +876,9 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
       }
       // Keep the tail pinned immediately while coalescing virtual-list height commits in rAF (never flushSync mid-stream).
       if (pinnedRef.current && !isWindowResizing()) {
-        const scroller = scrollRef.current
-        if (scroller) scroller.scrollTop = scroller.scrollHeight
+        // scrollHeight also counts rows an animation has shifted down, which would send the list chasing them.
+        const scroller = scrollRef.current, content = contentRef.current
+        if (scroller && content) scroller.scrollTop = layoutBottom(content, scroller) - scroller.clientHeight
       }
     })
     measureObserver.current.observe(element)
@@ -923,6 +969,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
             el.querySelector<HTMLElement>(`[data-virtual-turn-id="${cssEscape(id)}"] [data-user-message-bubble]`)?.style.removeProperty("visibility")
             landed()
           }, 500)
+          // Bubbles of the previous reply still waiting their turn are published by this commit, above the sent one. They
+          // fade in once it has flown past them. The receive effect below has not counted them yet.
+          const replyRow = visibleReply && el.querySelector(`[data-virtual-turn-id="${cssEscape(visibleReply.id)}"]`)
+          if (replyRow && visibleReply.id === seenReply.current.id && wasPendingReplies.current.has(visibleReply.id)) {
+            for (const late of [...replyRow.querySelectorAll<HTMLElement>(".noa-personal-received")].slice(seenReply.current.count)) {
+              late.animate([{ opacity: 0 }, { opacity: 1 }], { delay: 110, duration: 160, easing: "ease-out", fill: "backwards" })
+            }
+          }
           pendingSend.current = { id, scrollTop: scrollBeforeCommit.current, origin: composer.getBoundingClientRect(), held: [], timer, landed }
         } else {
           landed()
@@ -935,9 +989,11 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const row = rows.find((item) => item.dataset.virtualTurnId === pending.id)
     const bubble = row?.querySelector<HTMLElement>("[data-user-message-bubble]")
     const others = rows.filter((item) => item !== row)
-    const shift = el.scrollTop - pending.scrollTop
-    for (const item of pending.held) item.style.removeProperty("translate")
     const measuredHeight = heightsRef.current.get(pending.id)
+    // Sent from more than a screen up, nothing painted before is still in view: make room for the message alone.
+    const travelled = el.scrollTop - pending.scrollTop
+    const shift = travelled > el.clientHeight ? (measuredHeight ?? 0) + PERSONAL_SPEAKER_GAP : travelled
+    for (const item of pending.held) item.style.removeProperty("translate")
     const laidOutHeight = layout.find((item) => item.segment.id === pending.id)?.height
     if (!bubble || measuredHeight === undefined || laidOutHeight !== measuredHeight) {
       if (bubble) bubble.style.visibility = "hidden"
@@ -976,7 +1032,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     const rect = bubble.getBoundingClientRect()
     workingOrigin.current = { left: rect.left, top: rect.top + el.scrollTop, width: rect.width, height: rect.height, layoutHeight: layoutHeightRef.current }
   }, [])
-  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; prevHeight?: number; origin?: DOMRect; continuation?: boolean; held: HTMLElement[]; timer: number }>(undefined)
+  const pendingReceive = useRef<{ id: string; fromIndex: number; scrollTop: number; origin?: DOMRect; held: HTMLElement[]; timer: number }>(undefined)
   const animatedRefsTurnIds = useRef(new Set<string>())
   useEffect(() => () => {
     if (pendingReceive.current) window.clearTimeout(pendingReceive.current.timer)
@@ -994,10 +1050,17 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (!workingEl) workingOrigin.current = undefined
     else if (!workingOrigin.current || workingOrigin.current.layoutHeight !== layoutHeight) recordWorkingOrigin()
     const sameReply = visibleReply?.id === seenReply.current.id
+    // Reference chips join a reply that is already on screen when its turn ends; they make room like a bubble does.
+    const hasNewReferences = !!visibleReply && sameReply && !isStaggering && wasPendingReplies.current.has(visibleReply.id)
+      && !animatedRefsTurnIds.current.has(visibleReply.id)
+      && !!el.querySelector(`[data-virtual-turn-id="${cssEscape(visibleReply.id)}"] [data-bubble-references]`)
+    // So does the error that ends a turn, in the typing bubble's place when the reply has nothing else to show.
+    const errorKey = visibleReply?.error && !isStaggering ? `${visibleReply.id}:error` : undefined
+    const hasNewError = !!errorKey && wasPendingReplies.current.has(visibleReply!.id) && !animatedRefsTurnIds.current.has(errorKey)
     const hasNewBubbles = !!visibleReply && (
       !sameReply
-        ? visibleReplyCount > 0
-        : visibleReplyCount > seenReply.current.count
+        ? visibleReplyCount > 0 || hasNewError
+        : visibleReplyCount > seenReply.current.count || ((hasNewReferences || hasNewError) && !pendingReceive.current)
     )
     if (visibleReply && hasNewBubbles) {
       const fromIndex = sameReply ? seenReply.current.count : 0
@@ -1013,7 +1076,6 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           window.clearTimeout(pendingReceive.current.timer)
         }
         const id = visibleReply.id
-        const prevHeight = fromIndex > 0 ? heightsRef.current.get(id) : undefined
         const timer = window.setTimeout(() => {
           const current = pendingReceive.current
           if (current?.id !== id) return
@@ -1024,9 +1086,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
           id,
           fromIndex,
           scrollTop: scrollBeforeCommit.current,
-          prevHeight,
           origin: continuation ? undefined : origin,
-          continuation,
           held: [],
           timer,
         }
@@ -1051,15 +1111,13 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         referenceNodes = [...row.querySelectorAll<HTMLElement>("[data-bubble-references]")]
         sources.push(...referenceNodes)
       }
+      if (errorKey && !animatedRefsTurnIds.current.has(errorKey)) sources.push(...row.querySelectorAll<HTMLElement>("[data-personal-error]"))
     }
     const measuredHeight = heightsRef.current.get(pending.id)
     const laidOutHeight = layout.find((item) => item.segment.id === pending.id)?.height
-    const waitingForMeasure = !pending.continuation && (
-      measuredHeight === undefined
+    const waitingForMeasure = measuredHeight === undefined
       || laidOutHeight !== measuredHeight
-      || (pending.prevHeight !== undefined && measuredHeight === pending.prevHeight)
-    )
-    // A late bubble has no typing origin to measure. Animate it before its first paint.
+      || measuredHeight !== Math.round(row?.offsetHeight ?? 0)
     if (!row || waitingForMeasure) {
       for (const item of pending.held) item.style.removeProperty("visibility")
       const toHold = [...bubbles, ...sources]
@@ -1070,13 +1128,14 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     pendingReceive.current = undefined
     window.clearTimeout(pending.timer)
     for (const item of pending.held) item.style.removeProperty("visibility")
-    if (!bubbles.length) return
+    if (!bubbles.length && !sources.length) return
     if (referenceNodes.length) animatedRefsTurnIds.current.add(pending.id)
+    if (errorKey) animatedRefsTurnIds.current.add(errorKey)
     const shift = el.scrollTop - pending.scrollTop
     for (const animation of row.querySelector(".noa-turn-item")?.getAnimations() ?? []) animation.finish()
     // When a later bubble appends inside the same turn, slide earlier bubbles in that turn together with the rows above.
     const shifted: { element: HTMLElement; offset: number }[] = []
-    if (!pending.continuation && shift) {
+    if (shift) {
       for (const item of el.querySelectorAll<HTMLElement>("[data-virtual-turn-id]")) {
         if (item !== row) shifted.push({ element: item, offset: shift })
       }
@@ -1432,7 +1491,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
         </div>
 
         {awaitingModel && !awaitingInGroup && <Working />}
-        {typingRevealed && <div className="noa-personal-typing-row" {...(typingSettled ? { "data-settled": "" } : undefined)} {...(visibleReplyAtTail ? { "data-in-reply": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
+        {(typingRevealed || typingLeaving) && <div className="noa-personal-typing-row" {...(typingLeaving ? { "data-leaving": "", "aria-hidden": true } : typingSettled ? { "data-settled": "" } : undefined)} {...(visibleReplyAtTail ? { "data-in-reply": "" } : undefined)} onAnimationEnd={recordWorkingOrigin}><Working personalMode activity={personalActivity} settled={typingSettled} /></div>}
 
         {!busy && result?.isError && !result.interrupted && onRetry && !SIGN_IN_ERROR.test(lastTurn?.role === "assistant" ? lastTurn.error ?? "" : "") && (personalMode || !(lastTurn?.role === "assistant" && lastTurn.error)) && (
           <div className="-mt-2 flex min-w-0 flex-wrap items-center gap-related text-chat-sm text-[var(--sidebar-text-muted,#898781)]">
@@ -1582,9 +1641,10 @@ function layoutBottom(content: HTMLElement, scroller: HTMLElement): number {
 }
 
 
+const PERSONAL_SPEAKER_GAP = 16
 // Personal chats keep messages from one side close together and leave more room where the speaker changes.
 function personalTurnGap(previous: Segment, next: Segment): number {
-  return previous.role === next.role ? 4 : 16
+  return previous.role === next.role ? 4 : PERSONAL_SPEAKER_GAP
 }
 
 function layoutTurns(segments: Segment[], heights: Map<string, number>, gap: number | ((previous: Segment, next: Segment) => number), pendingReplies: ReadonlySet<string>, origin: number): TurnLayoutRow[] {
@@ -1757,12 +1817,12 @@ function personalReplyContent(segment: AssistantSegmentData, interrupted?: boole
     } catch { /* Incomplete tool output has no usable thread reference. */ }
   }
   // Show every completed non-empty text block as its own bubble, both live and after reload.
+  // A stop or failure hides only the text it cut off; bubbles already delivered stay.
   const lastCall = segment.blocks.findLastIndex(block => block.kind === "tool" && block.name !== "Hook" && block.name !== "ShowWidget")
   const complete = !interrupted && !segment.incomplete && !segment.error
   const blocks = segment.blocks.filter((block) => {
     if (block.kind === "tool") return block.name === "ShowWidget" && block.status === "done" && typeof block.input.widget_code === "string" && !!block.input.widget_code
-    if (block.kind !== "text" || block.done === false || !block.text.trim()) return false
-    return live || complete
+    return block.kind === "text" && block.done !== false && !block.cutOff && !!block.text.trim()
   })
   const tool = segment.blocks[lastCall]
   const toolStatus = !live && complete && !segment.hasContinuation && !blocks.some(block => block.kind === "text") && tool?.kind === "tool" ? tool.status : undefined
@@ -1927,7 +1987,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
         live={live || revealing}
         firstGroup={!items.length}
         lastGroup={settledFinal && !references.length && !groupSource && !receipt && !segment.error}
-        references={settledFinal ? references : undefined}
+        references={settledFinal && !live ? references : undefined}
         source={groupSource}
         onRemember={onRemember}
       />,
@@ -1955,7 +2015,7 @@ const PersonalReply = memo(function PersonalReply({ segment, live = false, inter
     <div className="flex min-w-0 flex-col items-start gap-bind">
       {items}
       {showReceipt && <div role="status" className="noa-personal-received noa-response-text"><Markdown text={receipt!} /></div>}
-      {!revealing && segment.error && <AssistantError text={segment.error} />}
+      {!revealing && segment.error && <div data-personal-error=""><AssistantError text={segment.error} /></div>}
     </div>
   )
 })
@@ -2628,6 +2688,8 @@ const TYPING_FIRST_REVEAL_MS = 2100
 const TYPING_NEXT_REVEAL_MS = 850
 const FIRST_REPLY_MIN_HOLD_MS = 3600
 const FIRST_REPLY_MAX_HOLD_MS = 4300
+// Matches noa-typing-row-close.
+const TYPING_LEAVE_MS = 180
 // Longer than the send flight, so it only lands a receipt whose flight never settled.
 const FLIGHT_SETTLE_FALLBACK_MS = 1000
 

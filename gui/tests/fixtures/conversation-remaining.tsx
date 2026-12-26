@@ -870,6 +870,8 @@ window.runPersonalDeliveryChecks = async () => {
   const completed = { ...state, turns: state.turns }
   agent({ type: "assistant", message: { id: "answer-two", content: [{ type: "text", text: "Second answer." }] } }, 50)
   await paint()
+  // The first new reply to a message just sent is held behind the typing bubble for up to 4.3 seconds.
+  await wait(() => visible().includes("Second answer."), 6000)
   const liveOrder = snapshot() === ["First prompt", ...first, "Second prompt", "Late continuation.", "Second answer."].join("|")
 
   // Start the second model message before the first delivers extra text. It must keep its own stream.
@@ -879,10 +881,13 @@ window.runPersonalDeliveryChecks = async () => {
   textBlock("answer-two", 0, "Second answer.", 50)
   agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: first.join("\n\n---\n\n") }, { type: "text", text: "Late continuation." }] } }, 60)
   await paint("overlap")
+  await wait(() => visible().includes("Second answer."), 6000)
   const lateAtBottom = snapshot() === ["First prompt", ...first, "Second prompt", "Second answer.", "Late continuation."].join("|")
     && !hasExtraLabel()
   const newerStreamIntact = state.turns.at(-1)?.id === "answer-two" && state.turns.at(-1)?.role === "assistant"
     && state.turns.some(turn => turn.role === "assistant" && turn.id === "answer-two" && turn.streaming)
+  // Bubbles already there when a transcript mounts do not animate; let that window pass before adding one.
+  await new Promise(resolve => setTimeout(resolve, 850))
   stream({ type: "message_stop" }, 61)
   agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: "After both answers." }] } }, 68)
   await paint("overlap")

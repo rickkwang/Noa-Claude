@@ -2920,6 +2920,13 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   margin-top: var(--typing-row-gap);
   animation: noa-typing-row-open 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
 }
+/* Leaving closes the row by exactly what opening it added, so removing it moves nothing. */
+.noa-personal-typing-row[data-leaving] {
+  animation: noa-typing-row-close 180ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.noa-personal-typing-row[data-leaving] .noa-personal-typing {
+  animation: noa-typing-leave 120ms ease-out both;
+}
 .noa-personal-typing-row[data-in-reply] {
   --typing-row-gap: 0px;
 }
@@ -2966,6 +2973,11 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
   from { height: 0; margin-top: -8px; }
   to { height: 36px; margin-top: var(--typing-row-gap, 8px); }
 }
+@keyframes noa-typing-row-close {
+  from { height: 36px; margin-top: var(--typing-row-gap, 8px); }
+  to { height: 0; margin-top: -8px; }
+}
+@keyframes noa-typing-leave { to { opacity: 0; } }
 @keyframes noa-typing-glyph-in {
   from { opacity: 0; transform: scale(0.84); }
   to { opacity: 1; transform: scale(1); }
@@ -2991,6 +3003,12 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 [data-reduce-motion="true"] .noa-personal-typing-label,
 [data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }
 [data-personal-chat] .noa-conversation-column { row-gap: var(--spacing-related); }
+/* A composer that empties on send shrinks under the list; the list settles with it instead of dropping by its height. */
+[data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: padding-bottom 180ms cubic-bezier(0.65, 0, 0.35, 1); }
+@media (prefers-reduced-motion: reduce) {
+  [data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: none; }
+}
+[data-reduce-motion="true"] [data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: none; }
 .noa-briefing-frame { --briefing-avatar-space: 0px; }
 .noa-briefing-frame:has(> [data-agent-avatar]:not(.invisible)) { --briefing-avatar-space: 46px; }
 .noa-briefing-scroll { padding-block-start: calc(var(--briefing-top-inset, 20px) + var(--briefing-avatar-space)); overflow-anchor: none; }

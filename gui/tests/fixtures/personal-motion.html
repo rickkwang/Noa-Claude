@@ -1,0 +1,155 @@
+<!doctype html>
+<meta charset="utf-8">
+<body style="margin:0"><div id="root" style="display:flex;height:760px"></div>
+<script type="module">
+import "../../src/styles/noa.css"
+import { createElement as h, StrictMode } from "react"
+import { createRoot } from "react-dom/client"
+import { initialState, reducer } from "../../src/agent/reducer"
+import { MessageList } from "../../src/components/MessageList"
+import { personalReceipts } from "../../src/lib/personalReceipts"
+
+const name = location.search.slice(1)
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const root = createRoot(document.getElementById("root"))
+let state = initialState, composerHeight = 80
+const act = (action) => {
+  state = reducer(state, action)
+  paint()
+}
+const resizeComposer = (height) => { composerHeight = height; paint() }
+const paint = () => {
+  root.render(h(StrictMode, null, h("div", { "data-personal-conversation": "", className: "relative flex min-h-0 flex-1 flex-col", style: { "--composer-overlay": `${composerHeight + 24}px` } },
+    h(MessageList, { sessionId: "s", turns: state.turns, busy: state.busy, activePromptId: state.activePromptId, result: state.result, readingWidth: 720, personalMode: true }),
+    h("div", { className: "noa-conversation-footer" }, h("div", { className: "noa-agent-input", style: { width: 720, height: composerHeight, margin: "0 auto" } })))))
+}
+const agent = (message) => act({ type: "agent", message: { parent_tool_use_id: null, ...message }, at: Date.now() })
+const event = (value) => agent({ type: "stream_event", event: value })
+const start = (id) => event({ type: "message_start", message: { id } })
+const block = (id, index, content) => {
+  event({ type: "content_block_start", index, content_block: content.type === "text" ? { type: "text", text: "" } : content })
+  agent({ type: "assistant", message: { id, content: [content] } })
+  event({ type: "content_block_stop", index })
+}
+const text = (id, index, value) => block(id, index, { type: "text", text: value })
+const done = (result) => {
+  event({ type: "message_stop" })
+  agent({ type: "result", subtype: "success", result, duration_ms: 10, total_cost_usd: 0 })
+}
+const send = (id, value) => {
+  personalReceipts.markSent(id)
+  act({ type: "user-sent", id, text: value, sentAt: Date.now() })
+}
+
+const past = Date.now() - 86_400_000
+act({ type: "history", items: Array.from({ length: 20 }, (_, i) => [
+  { kind: "user", id: `h${i}`, text: `Earlier message ${i}`, sentAt: past + i * 1000 },
+  { kind: "agent", at: past + i * 1000 + 500, message: { type: "assistant", uuid: `r${i}`, parent_tool_use_id: null, message: { id: `r${i}`, content: [{ type: "text", text: "An earlier reply that fills a good part of the line." }] } } },
+]).flat() })
+await pause(1100)
+const scroller = document.querySelector(".noa-agent-scroll")
+
+// Every frame, after it has been laid out and painted.
+const worst = { jump: 0, overlap: 0, blank: 0, vanished: 0, strayed: 0, popped: 0, dipped: 0, covered: 0, leaked: 0, frames: 0 }
+const mounted = new Map(), shown = new Set(), flight = []
+let watched, restingTop
+let previous = new Map(), previousAt = 0, sampling = true
+const channel = new MessageChannel()
+channel.port1.onmessage = () => {
+  const now = performance.now(), bounds = scroller.getBoundingClientRect(), current = new Map()
+  for (const bubble of scroller.querySelectorAll(".noa-personal-received, [data-user-message-bubble]")) {
+    const row = bubble.closest("[data-virtual-turn-id]")
+    const key = `${row.dataset.virtualTurnId}:${[...row.querySelectorAll(".noa-personal-received")].indexOf(bubble)}`
+    const rect = bubble.getBoundingClientRect(), style = getComputedStyle(bubble)
+    const visible = style.visibility !== "hidden" && Number(style.opacity) > 0.05
+    current.set(key, { top: rect.top - bounds.top, bottom: rect.bottom - bounds.top, visible, received: bubble.matches(".noa-personal-received") })
+    if (!mounted.has(key)) mounted.set(key, now)
+    if (visible && !shown.has(key)) {
+      shown.add(key)
+      // A new reply bubble comes in by some motion of its own, never at full strength in one frame.
+      if (worst.frames && /^[ab]:/.test(key) && Number(style.opacity) > 0.9 && ![bubble, ...bubble.children].some((item) => item.getAnimations().length)) worst.popped++
+      if (!/^[hr]\d/.test(key)) worst.blank = Math.max(worst.blank, Math.round(now - mounted.get(key)))
+    }
+  }
+  if (name === "scrolled-send") {
+    const sent = current.get("sent:-1")
+    if (sent) flight.push(sent.top)
+  } else if (!watched && name !== "burst-interrupted") for (const [key, item] of current) {
+    const before = previous.get(key)
+    // A frame the machine dropped covers more ground without looking like a jump.
+    if (before?.visible && item.visible && now - previousAt < 25 && !key.startsWith("sent")) worst.jump = Math.max(worst.jump, Math.round(Math.abs(item.top - before.top)))
+  }
+  for (const [key, item] of previous) if (name !== "scrolled-send" && item.visible && item.top > 100 && item.bottom < 640 && !current.get(key)?.visible) worst.vanished++
+  const received = [...current.values()].filter((item) => item.visible && item.received).sort((a, b) => a.top - b.top)
+  for (let i = 1; i < received.length; i++) worst.overlap = Math.max(worst.overlap, Math.round(received[i - 1].bottom - received[i].top))
+  if (watched) {
+    const top = current.get(watched)?.top
+    restingTop ??= top
+    if (name === "tall-send") worst.dipped = Math.max(worst.dipped, Math.round(top - restingTop))
+    else worst.covered = Math.max(worst.covered, Math.round(current.get(watched).bottom - document.querySelector(".noa-agent-input").getBoundingClientRect().top))
+  }
+  previous = current
+  previousAt = now
+  worst.frames++
+}
+const sample = () => { if (sampling) { channel.port2.postMessage(0); requestAnimationFrame(sample) } }
+
+// A finished bubble stays when the turn ends early; the text still being written does not appear.
+const cutShort = async (end) => {
+  send("sent", "Look it up"); start("a"); await pause(4600)
+  sample(); text("a", 0, "One moment."); await pause(1200)
+  event({ type: "content_block_start", index: 1, content_block: { type: "text", text: "" } })
+  event({ type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Half a sent" } }); await pause(300)
+  end(); await pause(900)
+  if (scroller.textContent.includes("Half a sent")) worst.leaked++
+}
+const scenarios = {
+  stopped: () => cutShort(() => { act({ type: "interrupt-requested" }); agent({ type: "result", subtype: "error_during_execution", is_error: true, result: "", duration_ms: 10 }) }),
+  failed: () => cutShort(() => agent({ type: "result", subtype: "error_during_execution", is_error: true, result: "", duration_ms: 10 })),
+  // The reply is ready while it is still held behind the typing bubble, then arrives as three bubbles.
+  "held-burst": async () => {
+    send("sent", "Any time free this week?"); start("a"); await pause(1200)
+    sample(); text("a", 0, "Wednesday afternoon.\n\n---\n\nFriday morning works too.\n\n---\n\nShall I move it?"); done("Shall I move it?")
+    await pause(5600)
+  },
+  "scrolled-send": async () => {
+    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true })); scroller.scrollTop = 0; await pause(500)
+    sample(); send("sent", "Sent from far up"); await pause(900)
+    worst.strayed = Math.round(Math.max(flight.at(-1) - Math.min(...flight), Math.max(...flight) - flight[0]))
+  },
+  // Sending empties a tall draft just before the message appears; the list must not drop first and climb back.
+  "tall-send": async () => {
+    resizeComposer(180); await pause(400)
+    watched = "r19:0"; sample(); await pause(100)
+    resizeComposer(80); await pause(40); send("sent", "One\nTwo\nThree\nFour\nFive\nSix"); await pause(900)
+  },
+  // An approval card makes the composer taller; the newest message moves out of its way in the same frame.
+  "composer-grows": async () => {
+    watched = "r19:0"; sample(); await pause(100); resizeComposer(280); await pause(400)
+  },
+  // A message sent while bubbles of the last reply are still waiting their turn.
+  "burst-interrupted": async () => {
+    send("sent", "Any time free this week?"); start("a"); await pause(4600)
+    sample(); text("a", 0, "Wednesday afternoon.\n\n---\n\nFriday morning works too.\n\n---\n\nShall I move it?"); await pause(300)
+    send("sent2", "Make it Thursday"); await pause(1000)
+  },
+  // Text the first reply publishes after the second message stays while the second reply is held.
+  steer: async () => {
+    send("sent", "Plan my week"); start("a"); await pause(4600)
+    text("a", 0, "Let me think."); await pause(700)
+    send("sent2", "Include the weekend"); await pause(700)
+    sample(); text("a", 1, "Weekdays are planned."); event({ type: "message_stop" }); await pause(500)
+    start("b"); await pause(300); text("b", 0, "The weekend is in."); done("The weekend is in."); await pause(3600)
+  },
+  // A second bubble after a tool call, then a pause long enough for the typing bubble before the turn ends.
+  "after-tool": async () => {
+    send("sent", "Look it up"); start("a"); await pause(4600)
+    sample(); text("a", 0, "One moment."); block("a", 1, { type: "tool_use", id: "t", name: "Bash", input: {} }); await pause(1600)
+    agent({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: "ok" }] } })
+    start("b"); text("b", 0, "Found it."); await pause(1500); done("Found it."); await pause(500)
+  },
+}
+await scenarios[name]()
+sampling = false
+await fetch(`/result?${name}`, { method: "POST", body: JSON.stringify(worst) })
+</script>

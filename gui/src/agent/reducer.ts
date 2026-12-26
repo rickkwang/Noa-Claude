@@ -62,7 +62,8 @@ export type Block =
   | NoticeBlock
   | SubagentBlock
   // startedAt marks text produced in this session; history and replays carry none.
-  | { kind: "text"; text: string; done?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number; deliveryOrder?: number }
+  // cutOff marks text a stop or failure ended mid-stream.
+  | { kind: "text"; text: string; done?: boolean; cutOff?: boolean; streamIndex?: number; startedAt?: number; sentAt?: number; deliveryOrder?: number }
   | { kind: "thinking"; text: string; done: boolean; startedAt?: number; streamIndex?: number }
   | ToolBlock
 
@@ -527,7 +528,7 @@ export function reducer(state: AgentState, action: Action): AgentState {
     case "turn-duration":
       return {
         ...state,
-        turns: stampTurn(action.error || action.interrupted ? settlePending(state.turns, "stopped") : state.turns, action.durationMs, action.interrupted, action.error),
+        turns: stampTurn(action.error || action.interrupted ? settlePending(markCutOff(state.turns), "stopped") : state.turns, action.durationMs, action.interrupted, action.error),
       }
     case "turn-diff": {
       // A bridge update carries turnIndex and replaces that turn in place; the
@@ -760,7 +761,7 @@ function applyAgentMessage(state: AgentState, m: AgentMessage, at?: number, deli
 
     case "result": {
       const error = m.is_error && !state.stopping ? m.errors?.join("\n") || m.result || `Agent failed (${m.subtype})` : undefined
-      const turns = stampTurn(settlePending(completeResult(state.turns, m.result, at, deliveryOrder, state.activePromptId), "stopped"), m.duration_ms, state.stopping, error)
+      const turns = stampTurn(settlePending(completeResult(state.stopping || error ? markCutOff(state.turns) : state.turns, m.result, at, deliveryOrder, state.activePromptId), "stopped"), m.duration_ms, state.stopping, error)
       return {
         ...state,
         busy: false,
@@ -1102,6 +1103,16 @@ function settlePending(turns: Turn[], status: "unknown" | "stopped", stampEndedA
     if (next === turns) next = turns.slice()
     next[i] = { ...turn, streaming: false, pendingAssistant: undefined, stoppedStreamIndex: undefined, blocks }
   }
+  return next
+}
+
+// Closing a stream marks its text done, so text still being written has to be told apart first.
+function markCutOff(turns: Turn[]): Turn[] {
+  const index = streamingIndex(turns)
+  const turn = turns[index]
+  if (turn?.role !== "assistant" || !turn.blocks.some(block => block.kind === "text" && !block.done)) return turns
+  const next = turns.slice()
+  next[index] = { ...turn, blocks: turn.blocks.map(block => block.kind === "text" && !block.done ? { ...block, cutOff: true } : block) }
   return next
 }
 
