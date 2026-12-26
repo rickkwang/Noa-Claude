@@ -297,7 +297,8 @@ function withRealPaths(paths: string[]): string[] {
 // CLI settings for a Personal chat. Every command and page fetch goes through Personal approvals, even ones the CLI would
 // run unasked. On macOS commands run in the sandbox with no way out of it: they may write anywhere in the home folder
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
-// Nobody watches a scheduled run, so its commands write only in the Personal folder.
+// Nobody watches a scheduled run, so its commands write only in the Personal folder, and what defines the agent's own
+// character changes only through a card: text from a page must not steer every later chat.
 export function personalCliSettings({ scheduled = false } = {}): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
   const includeGitInstructions = false
@@ -323,18 +324,19 @@ export function personalCliSettings({ scheduled = false } = {}): Record<string, 
     ...NOA_CREDENTIALS.map((name) => join(configHome(), name)),
   ])
   const startup = withRealPaths([...STARTUP_FILES.map((name) => join(home, name)), ...NOA_INSTRUCTIONS.map((name) => join(configHome(), name))])
+  const character = scheduled ? withRealPaths([personalIdentityPath(), personalSoulPath()]) : []
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
     includeGitInstructions,
     disableAllHooks: true,
-    permissions: { ask: ["Bash", "WebFetch"], deny: [
+    permissions: { ask: ["Bash", "WebFetch", ...character.map((path) => `Edit(/${path})`)], deny: [
       ...[...paths, ...credentials.map((path) => `/${path}`)].flatMap((path) => [`Read(${path})`, `Edit(${path})`]),
       ...startup.map((path) => `Edit(/${path})`),
       ...loopback,
     ] },
     ...(process.platform === "darwin" && {
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home] } },
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home], denyWrite: character } },
     }),
   }
 }

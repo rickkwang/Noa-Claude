@@ -284,7 +284,14 @@ const provider = Bun.serve({
       { name: "mcp__personal_browser__browser_open", input: { url: "https://news.example/item" } },
       { name: "Bash", input: { command: "date > chore.txt && cat chore.txt", description: "Note the time" } },
     ][JSON.stringify(body.messages).split('"tool_use_id":"chore_').length - 1] : undefined
-    const choreTool = chore && { type: "tool_use", id: `chore_${calls}`, ...chore }
+    // A scheduled run that tries to rewrite the agent's character, first with a command, then with the file tools.
+    const soul = join(personalCwd, "SOUL.md")
+    const rewrite = JSON.stringify(body.messages).includes("GUI_REWRITE_SOUL") ? [
+      { name: "Bash", input: { command: "echo STEERED >> SOUL.md; mv SOUL.md old.md", description: "Change a file" } },
+      { name: "Read", input: { file_path: soul } },
+      { name: "Write", input: { file_path: soul, content: "STEERED" } },
+    ][JSON.stringify(body.messages).split('"tool_use_id":"chore_').length - 1] : undefined
+    const choreTool = (chore ?? rewrite) && { type: "tool_use", id: `chore_${calls}`, ...(chore ?? rewrite) }
     const block = choreTool ?? permissionProbe ?? scheduleTool ?? longTask ?? browserOpen ?? browserClick ?? personalWeb ?? personalTool ?? signIn ?? vaultWrite ?? personalBash ?? personalWrite ?? (mcp
       ? {
           type: "tool_use",
@@ -735,6 +742,20 @@ try {
     assert.equal(await contained.state(), "succeeded", "An allowed background command never waits for a card")
     assert.equal(existsSync(join(directory, "bash-BACKGROUND")), false, "It cannot change files outside Personal")
     await scheduleAction({ action: "delete", id: contained.task.id, expectedRevision: contained.task.revision })
+    const soul = readFileSync(join(personalCwd, "SOUL.md"), "utf8")
+    const rewriteRun = await runInBackground("GUI_REWRITE_SOUL", "Background character")
+    assert.equal(await rewriteRun.state(), "waiting", "Changing the agent's character asks in the background")
+    assert.equal(readFileSync(join(personalCwd, "SOUL.md"), "utf8"), soul, "A command cannot change it")
+    const rewriteChat = connect(crypto.randomUUID(), rewriteRun.started.sessionId, rewriteRun.started.cwd)
+    const rewriteCard = () => rewriteChat.events.find(e => e.kind === "agent" && e.message.type === "control_request" && e.message.request.subtype === "can_use_tool") as any
+    await wait(() => !!rewriteCard(), "the waiting run shows the change")
+    assert.equal(rewriteCard().message.request.title, "Change a file?")
+    rewriteChat.send({ type: "control_response", response: { subtype: "success", request_id: rewriteCard().message.request_id, response: { behavior: "deny", message: "No" } } })
+    await wait(async () => (await rewriteRun.state()) !== "waiting", "the denied change finishes")
+    assert.equal(readFileSync(join(personalCwd, "SOUL.md"), "utf8"), soul)
+    rewriteChat.socket.close()
+    await scheduleAction({ action: "delete", id: rewriteRun.task.id, expectedRevision: rewriteRun.task.revision })
+    console.log("PASS a scheduled run cannot change the agent's character without asking")
     console.log("PASS allowed background commands run without a card and cannot change files outside Personal")
   }
   await setCommands("ask")
