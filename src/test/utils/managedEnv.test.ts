@@ -162,3 +162,57 @@ describe('settings env under --bare', () => {
     }
   })
 })
+
+describe('settings env with pinned provider', () => {
+  test('strips OpenAI-compatible provider vars when a pinned provider is active', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'noa-pinned-openai-env-'))
+    try {
+      writeFileSync(
+        join(configDir, 'settings.json'),
+        JSON.stringify({
+          env: {
+            CLAUDE_CODE_USE_OPENAI: '1',
+            OPENAI_BASE_URL: 'https://api.openai.com/v1',
+            OPENAI_API_KEY: 'fixture' + '-openai-key',
+            OPENAI_MODEL: 'gpt-6.3-astra',
+            NOA_CLAUDE_OPENAI_AUTH: 'chatgpt',
+            NOA_TEST_SETTINGS_MARKER: 'kept',
+          },
+        }),
+      )
+
+      run(`
+        process.env.CLAUDE_CONFIG_DIR = ${JSON.stringify(configDir)}
+        delete process.env.CLAUDE_CODE_SIMPLE
+        delete process.env.CLAUDE_CODE_USE_OPENAI
+        delete process.env.OPENAI_BASE_URL
+        delete process.env.OPENAI_API_KEY
+        delete process.env.OPENAI_MODEL
+        delete process.env.NOA_CLAUDE_OPENAI_AUTH
+        ${SCRUB}
+        process.env.NOA_CLAUDE_PROVIDER_PROFILE = '__anthropic__'
+
+        const { applyConfigEnvironmentVariables } =
+          await import('./src/utils/managedEnv.ts')
+        applyConfigEnvironmentVariables()
+
+        for (const key of [
+          'CLAUDE_CODE_USE_OPENAI',
+          'OPENAI_BASE_URL',
+          'OPENAI_API_KEY',
+          'OPENAI_MODEL',
+          'NOA_CLAUDE_OPENAI_AUTH',
+        ]) {
+          if (process.env[key] !== undefined) {
+            throw new Error('settings.env ' + key + ' leaked into pinned provider session')
+          }
+        }
+        if (process.env.NOA_TEST_SETTINGS_MARKER !== 'kept') {
+          throw new Error('non-provider settings.env var was stripped')
+        }
+      `)
+    } finally {
+      rmSync(configDir, { recursive: true, force: true })
+    }
+  })
+})

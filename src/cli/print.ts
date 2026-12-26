@@ -2703,6 +2703,7 @@ function runHeadlessStreaming(
     message: Parameters<typeof sendControlResponseSuccess>[0],
     extra: Record<string, unknown> = {},
   ) => {
+    await waitForProviderProfileEnv()
     modelInfos = buildModelInfos()
     const accountInfo = getAccountInformation()
     const model = getMainLoopModel()
