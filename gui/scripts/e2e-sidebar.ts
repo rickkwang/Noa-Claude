@@ -149,7 +149,7 @@ app.whenReady().then(async()=>{
      const navInk=theme==='dark'?'rgba(255, 255, 255, 0.93)':'rgba(0, 0, 0, 0.9)';
      const labelInk=theme==='dark'?'rgba(249, 249, 247, 0.93)':'rgba(45, 45, 43, 0.9)';
      if(measured.centers.length<(mode==='coding'?6:3)||measured.centers.some(x=>Math.abs(x-(native.x+7))>.1)||measured.band<39.9||
-        measured.navigation.some(({w,h,label,icon})=>Math.abs(w-20)>.1||Math.abs(h-28)>.1||label!==labelInk||icon!==navInk)||
+        measured.navigation.some(({w,h,label,icon})=>Math.abs(w-20)>.1||Math.abs(h-32)>.1||label!==labelInk||icon!==navInk)||
         measured.iconGaps.some(gap=>Math.abs(gap-8)>.15)||
         (mode==='coding'&&!measured.taskOffsets.length)||measured.taskOffsets.some(x=>Math.abs(x)>.15)||
         measured.textStarts.length<4||measured.textStarts.some(x=>Math.abs(x-(native.x+7-7*zoom))>.12)){

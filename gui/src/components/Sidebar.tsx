@@ -174,7 +174,7 @@ function SidebarDestination({ label, active, icon, onOpen, prefetch, customize }
       onPointerEnter={prefetch}
       onFocus={prefetch}
       onClick={onOpen}
-      className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${active ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-7 shrink-0 items-center gap-related rounded-[var(--noa-highlight-radius)] px-2 text-body`}
+      className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${active ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-0.5 flex h-8 shrink-0 items-center gap-related rounded-[var(--noa-highlight-radius)] px-2 text-body`}
     >
       {icon}
       <span data-sidebar-destination-label className="min-w-0 truncate font-ui">{label}</span>
@@ -615,7 +615,7 @@ function SidebarView({
         aria-label="Search"
         aria-haspopup="dialog"
         aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-        className="noa-sidebar-search noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-7 shrink-0 items-center gap-related rounded-lg px-2 text-body"
+        className="noa-sidebar-search noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-0.5 flex h-8 shrink-0 items-center gap-related rounded-lg px-2 text-body"
       >
         <SidebarSearch className="-mx-px shrink-0" />
         <span className="truncate">Search</span>
@@ -628,7 +628,7 @@ function SidebarView({
           data-sidebar-nav-row
           aria-current={briefingsOpen ? "page" : undefined}
           onClick={onOpenBriefings}
-          className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-1 flex h-7 shrink-0 items-center gap-related rounded-[var(--noa-highlight-radius)] px-2 text-body`}
+          className={`noa-sidebar-tree-item noa-sidebar-tree-row noa-agent-sidebar-row ${briefingsOpen ? "is-active" : "noa-sidebar-hover-surface-subtle"} mx-2 mb-0.5 flex h-8 shrink-0 items-center gap-related rounded-[var(--noa-highlight-radius)] px-2 text-body`}
         >
           <SidebarBriefings className="-mx-px shrink-0" />
           <span className="truncate">Briefings</span>
@@ -647,7 +647,7 @@ function SidebarView({
         type="button"
         onClick={() => onNewSession(appMode === "personal" ? personalProject?.path : undefined)}
         data-sidebar-nav-row
-        className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-1 flex h-7 shrink-0 items-center gap-related rounded-lg px-2 text-body"
+        className="noa-sidebar-tree-item noa-sidebar-tree-row noa-sidebar-hover-surface-subtle mx-2 mb-0.5 flex h-8 shrink-0 items-center gap-related rounded-lg px-2 text-body"
       >
         <SidebarCompose className="-mx-px shrink-0" />
         <span className="truncate">{appMode === "personal" ? "New chat" : "New task"}</span>
@@ -665,7 +665,7 @@ function SidebarView({
       )}
 
       <div className="noa-sidebar-scroll noa-sidebar-scroll-fade group/tree flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-        <div className="pb-2 pt-3">
+        <div className="pb-2 pt-3.5">
           {pinnedSessions.length > 0 && (
             <section aria-label="Pinned" data-sidebar-text-list className="mb-4">
               <div data-sidebar-section-heading className="h-7 flex items-center pl-3 pr-2">
@@ -1061,7 +1061,7 @@ function SidebarView({
           onFocus={() => { prefetchSchedules(); prefetchPersonalConnectors(); prefetchQuietHours() }}
           onClick={onSettings}
           data-sidebar-settings-row
-          className="noa-sidebar-tree-item noa-sidebar-hover-surface-subtle flex h-7 min-w-0 flex-1 items-center gap-related rounded-lg px-2 text-body text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary,#2D2D2B)]"
+          className="noa-sidebar-tree-item noa-sidebar-hover-surface-subtle flex h-8 min-w-0 flex-1 items-center gap-related rounded-lg px-2 text-body text-[var(--sidebar-text-muted)] hover:text-[var(--text-primary,#2D2D2B)]"
         >
           <Settings size="sm" className="shrink-0" />
           <span className="min-w-0 flex-1 truncate text-left">Settings</span>
@@ -1120,7 +1120,7 @@ function DragOverlay({ drag }: { drag: DragState }) {
     <div
       aria-hidden="true"
       data-sidebar-project-drag={drag.kind === "project" ? "" : undefined}
-      className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-7 max-w-80 items-center gap-related overflow-hidden rounded-lg font-ui text-body"
+      className="noa-drag-overlay pointer-events-none fixed z-[100] flex h-8 max-w-80 items-center gap-related overflow-hidden rounded-lg font-ui text-body"
       style={{ left: drag.left, top: drag.top, paddingInlineStart: drag.projectInset ?? 8, paddingRight: 12 }}
     >
       {drag.kind === "project" && (drag.projectOpen ? <FolderOpen className="-mx-px shrink-0" /> : <Folder className="-mx-px shrink-0" />)}
@@ -1185,7 +1185,7 @@ function ProjectRow({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
-        className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-7 items-center gap-related pl-2 pr-1 mx-2 rounded-[var(--noa-highlight-radius)] cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
+        className={`noa-sidebar-tree-row noa-agent-sidebar-row group flex h-8 items-center gap-related pl-2 pr-1 mx-2 rounded-[var(--noa-highlight-radius)] cursor-pointer select-none ${menu ? "is-active" : ""} ${dragging ? "noa-session-row-dragging" : ""}`}
       >
         {open ? (
           <FolderOpen className="-mx-px shrink-0" />
@@ -1417,7 +1417,7 @@ function SessionRow({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
-        className={`noa-sidebar-tree-row relative flex h-7 items-center justify-between pr-2 mx-2 rounded-lg cursor-pointer select-none group ${
+        className={`noa-sidebar-tree-row relative flex h-8 items-center justify-between pr-2 mx-2 rounded-lg cursor-pointer select-none group ${
           active ? "noa-agent-sidebar-row is-active" : "noa-agent-sidebar-row"
         } ${dragging ? "noa-session-row-dragging" : ""}`}
         data-sidebar-depth={nested ? 2 : indent ? 1 : 0}

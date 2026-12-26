@@ -304,7 +304,7 @@
 }
 /* Row states are translucent ink washes (the hover and pressed tiers) so they ride on the sidebar material, and they
    switch instantly: a background fade overlaps itself as the pointer sweeps down the list and reads as flicker. */
-.noa-agent-sidebar-row { min-height: 28px; }
+.noa-agent-sidebar-row { min-height: 32px; }
 /* A project's tasks start under its name; a task's forks step in by one more icon width. */
 .noa-sidebar-surface [data-sidebar-depth="0"] { padding-inline-start: 8px; }
 .noa-sidebar-surface [data-sidebar-depth="1"] { padding-inline-start: var(--noa-sidebar-task-inset); }
