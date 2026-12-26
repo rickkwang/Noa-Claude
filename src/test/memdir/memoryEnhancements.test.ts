@@ -12,16 +12,22 @@ import {
   isAutoDreamRunning,
   setAutoDreamRunning,
 } from '../../services/autoDream/config.js'
+import { selectDreamSessions } from '../../services/autoDream/autoDream.js'
 import { buildConsolidationPrompt } from '../../services/autoDream/consolidationPrompt.js'
 import {
   executeExtractMemories,
   initExtractMemories,
 } from '../../services/extractMemories/extractMemories.js'
+import { buildExtractAutoOnlyPrompt } from '../../services/extractMemories/prompts.js'
+import { getCompactPrompt } from '../../services/compact/prompt.js'
 import {
   awaitMemoryPrefetchBounded,
   hasEnoughContextForMemoryRecall,
+  RELEVANT_MEMORIES_CONFIG,
   type MemoryPrefetch,
 } from '../../utils/attachments.js'
+import { buildPersonalSystemPrompt } from '../../utils/personalPrompt.js'
+import { setPersonalSession } from '../../bootstrap/state.js'
 
 describe('autoDream default configuration', () => {
   test('isAutoDreamEnabled defaults to true when not explicitly configured', () => {
@@ -196,5 +202,53 @@ describe('autoDream running state coordination', () => {
       setAutoDreamRunning(false)
     }
     expect(isAutoDreamRunning()).toBe(false)
+  })
+})
+
+describe('personal memory upgrade guarantees', () => {
+  test('selectDreamSessions allows a single long-lived Personal chat once touched, while preserving coding gate', () => {
+    expect(selectDreamSessions(['s1'], 's1', 3, false)).toEqual({
+      pass: false,
+      sessionIds: [],
+    })
+    expect(selectDreamSessions(['s1'], 's1', 3, true)).toEqual({
+      pass: true,
+      sessionIds: ['s1'],
+    })
+    expect(selectDreamSessions(['s1', 's2', 's3', 's4'], 's1', 3, false)).toEqual({
+      pass: true,
+      sessionIds: ['s2', 's3', 's4'],
+    })
+  })
+
+  test('Personal system prompt, extraction prompt, and compaction prompt enforce filtering, correction overwrite, and closed-items tracking', () => {
+    const personalSys = buildPersonalSystemPrompt('/tmp/nonexistent-personal-ws', 'claude-sonnet-4-6')
+    expect(personalSys).toContain('Do NOT save small talk')
+    expect(personalSys).toContain('Corrections must replace, not coexist')
+    expect(personalSys).toContain('User instructions override your filtering judgment')
+    expect(personalSys).toContain('Verify before recalling')
+    expect(personalSys).toContain('Past approval recorded in memory is not current approval')
+
+    setPersonalSession(true)
+    try {
+      const extractPrompt = buildExtractAutoOnlyPrompt(4, '')
+      expect(extractPrompt).toContain('Do NOT save:')
+      expect(extractPrompt).toContain('overwrite/remove the old entry in place')
+
+      const dreamPrompt = buildConsolidationPrompt('/tmp/mem', '/tmp/transcripts', '')
+      expect(dreamPrompt).toContain("Delete, don't archive")
+      expect(dreamPrompt).toContain('Demote verbose entries')
+      expect(dreamPrompt).toContain('**Deleted**')
+
+      const compactPrompt = getCompactPrompt()
+      expect(compactPrompt).toContain('Closed & Resolved Items')
+      expect(compactPrompt).toContain('rationale (why)')
+    } finally {
+      setPersonalSession(false)
+    }
+
+    expect(RELEVANT_MEMORIES_CONFIG.PERSONAL_MAX_SESSION_BYTES).toBeGreaterThan(
+      RELEVANT_MEMORIES_CONFIG.MAX_SESSION_BYTES,
+    )
   })
 })

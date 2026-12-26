@@ -243,12 +243,13 @@ export const RELEVANT_MEMORIES_CONFIG = {
   // Per-turn cap (5 × 4KB = 20KB) bounds a single injection, but over a
   // long session the selector keeps surfacing distinct files — ~26K tokens/
   // session observed in prod.  Cap the cumulative bytes: once hit, stop
-  // prefetching entirely.  Budget is ~3 full injections; after that the
-  // most-relevant memories are already in context.  Scanning messages
-  // (rather than tracking in toolUseContext) means compact naturally
-  // resets the counter — old attachments are gone from context, so
-  // re-surfacing is valid.
+  // prefetching entirely.  Budget is ~3 full injections for coding sessions,
+  // and higher for long-lived Personal sessions that span many topics before
+  // compaction. Scanning messages (rather than tracking in toolUseContext)
+  // means compact naturally resets the counter — old attachments are gone
+  // from context, so re-surfacing is valid.
   MAX_SESSION_BYTES: 60 * 1024,
+  PERSONAL_MAX_SESSION_BYTES: 240 * 1024,
   // Upper bound on waiting for memory recall before the first API call so
   // tool-free direct answers can still use recalled memories without
   // unbounded TTFT impact. Personal sessions have far more tool-free turns
@@ -2790,7 +2791,10 @@ export function startRelevantMemoryPrefetch(
   }
 
   const surfaced = collectSurfacedMemories(messages)
-  if (surfaced.totalBytes >= RELEVANT_MEMORIES_CONFIG.MAX_SESSION_BYTES) {
+  const maxSessionBytes = isPersonalSession()
+    ? RELEVANT_MEMORIES_CONFIG.PERSONAL_MAX_SESSION_BYTES
+    : RELEVANT_MEMORIES_CONFIG.MAX_SESSION_BYTES
+  if (surfaced.totalBytes >= maxSessionBytes) {
     return undefined
   }
 
