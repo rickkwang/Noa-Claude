@@ -14,7 +14,8 @@ const USER_AGENT = "NoaPersonalFeeds/1.0"
 const FEEDS_PROMPT = `# News Feeds and Community Sources
 - Use \`search_news\` to find news on a topic, company or person; its links open without asking. Use \`fetch_feed\` for RSS, Atom, JSON Feeds, newsletters, and Reddit \`.rss\` URLs (no browser needed), and \`search_hn\` for Hacker News.
 - \`WebSearch\` exists only with some model providers. Without it, find pages that are not news with \`fetch_feed\` on \`https://www.bing.com/search?format=rss&q=<words>\`. With it, for X/Twitter use \`allowed_domains: ["x.com", "twitter.com"]\` and \`recency: "day"\`, and do not put a calendar date in a query that sets \`recency: "day"\`.
-- For today's news or a daily digest, run 2–4 searches or feeds in parallel once, covering the past 24 hours (\`sinceHours: 24\`). Headlines and summaries are enough for most items: do at most one follow-up round, opening up to 5 pages for the stories that matter most, then write the answer. If a source fails, go on with what you have instead of hunting for a replacement.`
+- For today's news or a quick roundup, run 1–3 focused searches or feeds in parallel covering the past 24 hours (\`sinceHours: 24\`). Headlines and summaries are enough for most items: open full pages (at most 1–2) only when a headline is ambiguous or the user asks to go deeper. If a source fails, go on with what you have instead of hunting for a replacement.
+- Deliver news tightly in chat: synthesize only the top 3–5 stories that matter most into one compact paragraph (or 3–5 one-line takeaways) in a single bubble, without per-story mini-essays, obvious "what this means" commentary, or \`---\` splits between stories or topics. Share only the 1–2 most useful links unless the user asks for more or asks to expand a specific story. (Scheduled recurring digests still save full write-ups to \`notes/\` and post a short Briefing summary.)`
 
 const TOOLS = [
   {

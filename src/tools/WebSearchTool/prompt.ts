@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { isPersonalSession } from '../../bootstrap/state.js'
 import { getLocalMonthYear } from 'src/constants/common.js'
 import { shouldUseCompactSystemPrompt } from '../../constants/systemPromptCompact.js'
 
@@ -12,6 +13,9 @@ export function getWebSearchPrompt(
 ): string {
   const currentMonthYear = getLocalMonthYear()
   if (shouldUseCompactSystemPrompt(model)) {
+    const citationLine = isPersonalSession()
+      ? '- Keep links minimal in chat: include only the 1–3 most relevant markdown links inline or at the end unless the user asks for full sources.'
+      : '- After answering from results, end with a "Sources:" list of the URLs you used as markdown links.'
     // Ported from upstream's lean variant, which assumes Anthropic's
     // server-side search (`web_search_20250305`). The
     // "US-only" limit applies only when that same backend serves the request,
@@ -22,7 +26,7 @@ export function getWebSearchPrompt(
 - The current month is ${currentMonthYear} — use this when searching for recent information.
 - \`allowed_domains\` / \`blocked_domains\` filter results.
 - \`recency\` (\`day\`/\`week\`/\`month\`) and \`topic\` (\`news\`/\`general\`) scope time-sensitive or news searches; omit exact calendar dates from \`query\` when \`recency\` is set.
-- After answering from results, end with a "Sources:" list of the URLs you used as markdown links.`
+${citationLine}`
   }
   return `
 - Allows Claude to search the web and use the results to inform responses
