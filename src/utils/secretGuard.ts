@@ -12,7 +12,8 @@
  */
 
 import { basename } from 'path'
-import { scanForSecrets } from './secretScanner.js'
+import { isAutoMemPath } from '../memdir/paths.js'
+import { scanForPersonalSecrets, scanForSecrets } from './secretScanner.js'
 
 export type SecretGuardMode = 'default' | 'all' | 'off'
 
@@ -21,10 +22,14 @@ const PROTECTED_DOC_NAMES = new Set([
   'claude.local.md',
   'agents.md',
   'noa.md',
+  'memory.md',
 ])
 
 const PROTECTED_DIR_PATTERN =
-  /(?:^|\/)(?:\.noa|\.claude)\/(?:(?:projects\/[^/]+\/)?(?:memory|team-memory)|rules)(?:\/|$)/i
+  /(?:^|\/)(?:\.noa|\.claude)\/(?:(?:projects\/[^/]+\/|personal\/)?(?:memory|team-memory)|personal\/notes|rules)(?:\/|$)/i
+
+const PROTECTED_PERSONAL_DOC_PATTERN =
+  /(?:^|\/)(?:\.noa|\.claude)\/personal\/(?:user|soul|identity)\.md$/i
 
 export function getSecretGuardMode(): SecretGuardMode {
   const raw = process.env.NOA_SECRET_GUARD?.trim().toLowerCase()
@@ -52,7 +57,17 @@ export function isProtectedAgentDocPath(filePath: string): boolean {
   if (PROTECTED_DOC_NAMES.has(base)) {
     return true
   }
-  return PROTECTED_DIR_PATTERN.test(normalized)
+  if (
+    PROTECTED_DIR_PATTERN.test(normalized) ||
+    PROTECTED_PERSONAL_DOC_PATTERN.test(normalized)
+  ) {
+    return true
+  }
+  try {
+    return isAutoMemPath(filePath)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -70,11 +85,14 @@ export function checkFileWriteSecrets(
   if (isEnvFilePath(filePath)) {
     return null
   }
-  if (mode === 'default' && !isProtectedAgentDocPath(filePath)) {
+  const isProtected = isProtectedAgentDocPath(filePath)
+  if (mode === 'default' && !isProtected) {
     return null
   }
 
-  const matches = scanForSecrets(content)
+  const matches = isProtected
+    ? [...scanForSecrets(content), ...scanForPersonalSecrets(content)]
+    : scanForSecrets(content)
   if (matches.length === 0) {
     return null
   }

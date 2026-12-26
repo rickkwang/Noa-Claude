@@ -265,6 +265,102 @@ export function scanForSecrets(content: string): SecretMatch[] {
   return matches
 }
 
+function passesLuhnCheck(digits: string): boolean {
+  let sum = 0
+  let doubleNext = false
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = digits.charCodeAt(i) - 48
+    if (digit < 0 || digit > 9) return false
+    if (doubleNext) {
+      digit *= 2
+      if (digit > 9) digit -= 9
+    }
+    sum += digit
+    doubleNext = !doubleNext
+  }
+  return sum % 10 === 0
+}
+
+// High-confidence personal credential patterns (used only on protected agent
+// memory/profile docs so regular source code is never false-positived).
+const PERSONAL_PASSWORD_RE =
+  /(?:^|[\s*•\-(\[])(?:password|passwd|passcode|pin\s*code|登录密码|密码|口令)\s*[:=：]\s*["'`]?([^\s"'`,;)\]]{4,})/gi
+const PLACEHOLDER_PASSWORD_VALUES = new Set([
+  '[redacted]',
+  'redacted',
+  'none',
+  'null',
+  'n/a',
+  'unset',
+  'empty',
+  'unknown',
+  'placeholder',
+  'changeme',
+  'example',
+  '***',
+  '****',
+  '...',
+])
+const PERSONAL_OTP_RE =
+  /(?:otp|one[- ]time[- ]?(?:code|passcode|password)|verification\s*code|2fa\s*code|验证码|校验码)\s*(?:is|[:=：为是])?\s*(?:is\s+)?\b(\d{4,8})\b/i
+const PAYMENT_CARD_CANDIDATE_RE = /(?<![\d-])((?:\d[ -]?){13,19})(?![\d-])/g
+
+/**
+ * Scan protected agent memory/profile documents for personal credentials
+ * (plaintext passwords, one-time verification codes, Luhn-valid payment cards).
+ */
+export function scanForPersonalSecrets(content: string): SecretMatch[] {
+  const matches: SecretMatch[] = []
+  const seen = new Set<string>()
+  const add = (ruleId: string, label: string) => {
+    if (seen.has(ruleId)) return
+    seen.add(ruleId)
+    matches.push({ ruleId, label })
+  }
+
+  PERSONAL_PASSWORD_RE.lastIndex = 0
+  let pwdMatch: RegExpExecArray | null
+  while ((pwdMatch = PERSONAL_PASSWORD_RE.exec(content)) !== null) {
+    if (!pwdMatch[1]) continue
+    const val = pwdMatch[1].trim().toLowerCase()
+    const unbracketed = val.replace(/^\[+|\]+$/g, '')
+    const isTemplate =
+      (val.startsWith('<') && val.endsWith('>')) ||
+      (val.startsWith('${') && val.endsWith('}')) ||
+      /^\*+$/.test(val)
+    if (
+      !isTemplate &&
+      !PLACEHOLDER_PASSWORD_VALUES.has(val) &&
+      !PLACEHOLDER_PASSWORD_VALUES.has(unbracketed)
+    ) {
+      add('plaintext-password', 'Plaintext Password')
+      break
+    }
+  }
+
+  if (PERSONAL_OTP_RE.test(content)) {
+    add('one-time-code', 'One-Time Verification Code')
+  }
+
+  PAYMENT_CARD_CANDIDATE_RE.lastIndex = 0
+  let cardMatch: RegExpExecArray | null
+  while ((cardMatch = PAYMENT_CARD_CANDIDATE_RE.exec(content)) !== null) {
+    const raw = cardMatch[1]!
+    // Reject ISO-like dates or heavily hyphenated non-card strings; accept
+    // contiguous digits or standard 4-digit/card-style groupings.
+    const digits = raw.replace(/[ -]/g, '')
+    if (digits.length >= 13 && digits.length <= 19 && passesLuhnCheck(digits)) {
+      // Avoid all-zero or single-repeated-digit sequences.
+      if (!/^(\d)\1+$/.test(digits)) {
+        add('payment-card-number', 'Payment Card Number')
+        break
+      }
+    }
+  }
+
+  return matches
+}
+
 let redactRules: RegExp[] | null = null
 
 /**

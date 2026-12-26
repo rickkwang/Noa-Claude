@@ -409,7 +409,7 @@ export type ApproveAction = (title: string, input: Record<string, unknown>, opti
 
 // These tools return real addresses in structured fields; only those fields count, because their text also
 // carries the model's own query and summaries. WebFetch is left out: its result is written to the model's prompt.
-const WEB_SOURCE_TOOLS = new Set(["WebSearch", "mcp__personal_feeds__fetch_feed", "mcp__personal_feeds__search_hn"])
+const WEB_SOURCE_TOOLS = new Set(["WebSearch", "mcp__personal_feeds__fetch_feed", "mcp__personal_feeds__search_hn", "mcp__personal_feeds__search_news"])
 
 function normalizeWebUrl(raw: string): string | undefined {
   const url = URL.parse(raw.replace(/[.,;:!?]+$/, ""))
@@ -510,8 +510,8 @@ function trackWebSources(run: AgentRun, message: AgentMessage) {
 }
 
 const CANCELLED = "The turn stopped before the user answered."
-const NOT_APPROVED = "The operation was not approved."
-const WEB_REFUSED = "This address was not opened: it is not a public page, or it is one you wrote yourself that could carry the user's private information. Find the page with WebSearch and open a link from the results. If only this address will do, tell the user in your reply; they can send you the address."
+const NOT_APPROVED = "The user declined this on Noa's approval card. It is not a macOS permission problem. Do not retry it or look for another way; go on without it, or tell the user what it was needed for."
+const WEB_REFUSED = "This address was not opened: it is not a public page, or it is one you wrote yourself that could carry the user's private information. Do not try variations of it. Find the page with search_news (or WebSearch, if you have it) and open a link from the results; for a page that is not news, fetch_feed also reads https://www.bing.com/search?format=rss&q=<words> and its results open. If only this address will do, tell the user in your reply; they can send you the address."
 
 function webPreapproved(run: AgentRun, options: ApproveOptions): boolean {
   const origin = options.webReadOrigin!
@@ -557,7 +557,7 @@ async function approveConnection(run: AgentRun, rawHost: string, requestId: stri
   if (saved || (access === "allow" && !takesUploads(host) && (isCommandHost(host) || run.userSites?.has(siteOf(host))))) return recordActivity(run, title, "auto", { host }, true)
   if (access === "allow" && !takesUploads(host) && !(run.scheduledRun && run.scheduledPromptSites?.has(siteOf(host)))) {
     recordActivity(run, title, "blocked", { host }, true)
-    throw new Error("This site is not one commands may connect to.")
+    throw new Error(`Noa does not let commands connect to ${host}. Retrying, mirrors and direct connections are blocked too. Use search_news, fetch_feed or WebFetch to read the web instead.`)
   }
   // One command can open many connections to a host, so an answer holds for the rest of the turn.
   if (!run.hostAnswers || run.hostAnswers.turn !== run.turn?.index) run.hostAnswers = { turn: run.turn?.index, byHost: new Map() }
@@ -1238,7 +1238,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const effort = sideChatOf && !personalWorkspace ? (previous ?? parent)?.effort : undefined
   if (effort) args.push("--effort", effort)
   const outputStyle = parent ? parent.outputStyle : opts.outputStyle
-  const settings = { ...(!personalWorkspace && outputStyle && { outputStyle }), ...(personalWorkspace && personalCliSettings({ scheduled: !!opts.scheduledRun })) }
+  const restrictPersonalMemory = Boolean(personalWorkspace && startMode === "default")
+  const settings = { ...(!personalWorkspace && outputStyle && { outputStyle }), ...(personalWorkspace && personalCliSettings({ scheduled: !!opts.scheduledRun, restrictMemory: restrictPersonalMemory })) }
   if (Object.keys(settings).length) args.push("--settings", JSON.stringify(settings))
   if (personalWorkspace) {
     // Personal schedules live in the GUI store via noa_schedule, never in the CLI's session-local timers.
@@ -1263,7 +1264,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).
       ...(!personalWorkspace && { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" }),
       // Turn-end memory extraction and background dreams, as in interactive sessions.
-      NOA_CLAUDE_HOST_MEMORY_EXTRACT: "1",
+      // Disabled on untrusted-trigger / read-only check-in runs so outside text cannot poison memory/*.
+      ...(!restrictPersonalMemory && { NOA_CLAUDE_HOST_MEMORY_EXTRACT: "1" }),
       // The chat renders ShowWidget visuals, which the TUI cannot.
       NOA_CLAUDE_SHOW_WIDGET: "1",
       // The coding chat shows notices meant for the person, such as the

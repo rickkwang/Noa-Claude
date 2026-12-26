@@ -31,7 +31,53 @@ describe('secretGuard', () => {
     expect(isProtectedAgentDocPath('/repo/AGENTS.md')).toBe(true)
     expect(isProtectedAgentDocPath('/repo/.noa/rules/style.md')).toBe(true)
     expect(isProtectedAgentDocPath('/Users/u/.claude/projects/p/memory/notes.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/Users/u/.noa/personal/memory/prefs.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/Users/u/.noa/personal/USER.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/Users/u/.noa/personal/SOUL.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/Users/u/.noa/personal/IDENTITY.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/Users/u/.noa/personal/notes/trip.md')).toBe(true)
+    expect(isProtectedAgentDocPath('/repo/docs/USER.md')).toBe(false)
     expect(isProtectedAgentDocPath('/repo/src/index.ts')).toBe(false)
+  })
+
+  test('blocks API keys and personal credentials in Personal memory/profile paths without false positives', () => {
+    delete process.env.NOA_SECRET_GUARD
+    // Assemble credential-shaped fixtures at runtime.
+    const fakeCard = ['4111', '1111', '1111', '1111'].join('-')
+    const fakeOtp = ['验证码', '：', '482', '910'].join('')
+    const fakePwd = ['pass', 'word', ': ', 'Tr0ub4dor&3'].join('')
+
+    expect(
+      checkFileWriteSecrets('/Users/u/.noa/personal/memory/creds.md', `token = ${FAKE_GITHUB_PAT}`),
+    ).toContain('GitHub PAT')
+    expect(
+      checkFileWriteSecrets('/Users/u/.noa/personal/USER.md', fakePwd),
+    ).toContain('Plaintext Password')
+    // A placeholder earlier in the file must not mask a real password later.
+    expect(
+      checkFileWriteSecrets(
+        '/Users/u/.noa/personal/memory/wifi.md',
+        `Example password: [REDACTED]\nActual ${fakePwd}`,
+      ),
+    ).toContain('Plaintext Password')
+    expect(
+      checkFileWriteSecrets('/Users/u/.noa/personal/memory/login.md', fakeOtp),
+    ).toContain('One-Time Verification Code')
+    expect(
+      checkFileWriteSecrets('/Users/u/.noa/personal/memory/billing.md', `card ${fakeCard}`),
+    ).toContain('Payment Card Number')
+
+    // Ordinary personal notes, dates, non-Luhn IDs, and placeholders must pass.
+    expect(
+      checkFileWriteSecrets(
+        '/Users/u/.noa/personal/memory/travel.md',
+        'Flight CA981 on 2026-04-15, booking ref 12345678901234, password: [REDACTED]',
+      ),
+    ).toBeNull()
+    // Source files in default mode are unaffected by personal credential rules.
+    expect(
+      checkFileWriteSecrets('/repo/src/auth.ts', fakePwd),
+    ).toBeNull()
   })
 
   test('default mode blocks secrets in memory/rules/CLAUDE.md but allows regular code and .env', () => {

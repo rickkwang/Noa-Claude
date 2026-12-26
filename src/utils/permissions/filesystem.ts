@@ -1445,6 +1445,27 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
     }
   }
 
+  // 1.25. Explicit ask rules take precedence over internal editable-path
+  // carve-outs (e.g. untrusted-trigger Personal runs gating memory/* writes).
+  for (const pathToCheck of pathsToCheck) {
+    const askRule = matchingRuleForInput(
+      pathToCheck,
+      toolPermissionContext,
+      'edit',
+      'ask',
+    )
+    if (askRule) {
+      return {
+        behavior: 'ask',
+        message: `Claude requested permissions to edit ${path}, which requires confirmation.`,
+        decisionReason: {
+          type: 'rule',
+          rule: askRule,
+        },
+      }
+    }
+  }
+
   // 1.5. Allow writes to internal editable paths (plan files, scratchpad)
   // This MUST come before isDangerousFilePathToAutoEdit check since .noa is a dangerous directory
   const absolutePathForEdit = expandPath(path)

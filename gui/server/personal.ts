@@ -299,7 +299,7 @@ function withRealPaths(paths: string[]): string[] {
 // as before, but not read or change the protected paths, script other apps, or reach the bridge on this machine.
 // Nobody watches a scheduled run, so its commands write only in the Personal folder, and what defines the agent's own
 // character and its view of the user changes only through a card: text from a page must not steer every later chat.
-export function personalCliSettings({ scheduled = false } = {}): Record<string, unknown> {
+export function personalCliSettings({ scheduled = false, restrictMemory = false } = {}): Record<string, unknown> {
   // The workspace is not a repository, so the commit and pull request instructions would be dead weight.
   const includeGitInstructions = false
   const home = homedir()
@@ -325,18 +325,25 @@ export function personalCliSettings({ scheduled = false } = {}): Record<string, 
   ])
   const startup = withRealPaths([...STARTUP_FILES.map((name) => join(home, name)), ...NOA_INSTRUCTIONS.map((name) => join(configHome(), name))])
   const character = scheduled ? withRealPaths([personalIdentityPath(), personalSoulPath(), personalUserPath()]) : []
+  const restrictedMemory = restrictMemory ? withRealPaths([personalMemoryDir()]) : []
   // Commands do not reach the bridge or anything else served on this machine.
   const loopback = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]"].map((host) => `WebFetch(domain:${host})`)
   return {
     includeGitInstructions,
     disableAllHooks: true,
-    permissions: { ask: ["Bash", "WebFetch", ...character.map((path) => `Edit(/${path})`)], deny: [
+    ...(restrictMemory && { autoMemoryExtractEnabled: false, autoDreamEnabled: false }),
+    permissions: { ask: [
+      "Bash",
+      "WebFetch",
+      ...character.map((path) => `Edit(/${path})`),
+      ...restrictedMemory.map((path) => `Edit(/${path}/**)`),
+    ], deny: [
       ...[...paths, ...credentials.map((path) => `/${path}`)].flatMap((path) => [`Read(${path})`, `Edit(${path})`]),
       ...startup.map((path) => `Edit(/${path})`),
       ...loopback,
     ] },
     ...(process.platform === "darwin" && {
-      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home], denyWrite: character } },
+      sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false, filesystem: { disabled: false, allowWrite: scheduled ? [] : [home], denyWrite: [...character, ...restrictedMemory] } },
     }),
   }
 }
