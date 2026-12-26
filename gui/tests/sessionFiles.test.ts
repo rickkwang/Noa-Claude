@@ -9,7 +9,7 @@ const previousProduct = process.env.CLAUDE_CODE_PRODUCT_DIR
 process.env.CLAUDE_CONFIG_DIR = join(root, "config")
 // It wins over CLAUDE_CONFIG_DIR, so a run started from inside Noa would write these fixtures to the real user directory.
 delete process.env.CLAUDE_CODE_PRODUCT_DIR
-const { appendTurnDiff, countUserTurns, listSessions, readTurnDiffs, renameSession, transcriptPath } = await import("../server/sessions")
+const { appendTurnDiff, countUserTurns, listSessions, loadHistory, readTurnDiffs, renameSession, transcriptPath } = await import("../server/sessions")
 const { writeFileAtomic } = await import("../server/safeWrite")
 afterAll(() => {
   if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR
@@ -164,4 +164,12 @@ test("rewinding a failed turn clears its error until the rewind is undone", () =
   expect(state()).toEqual({ lastPromptId: "p1", lastReplyId: undefined, error: undefined })
   appendFileSync(file, line({ type: "system", uuid: "r2", rewindUndoMetadata: { rewindUuids: ["r1"] } }))
   expect(state()).toEqual({ lastPromptId: "p2", lastReplyId: undefined, error: "boom" })
+})
+
+test("loadHistory omits rewound first-turn messages immediately after rewind", async () => {
+  const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+  const file = transcript(id, user("p1", "柯基犬") + `${JSON.stringify({ type: "assistant", uuid: "a1", parentUuid: "p1", cwd: root, timestamp: "2026-01-01T00:00:01.000Z", message: { id: "m1", role: "assistant", content: [{ type: "text", text: "柯基回复" }] } })}\n`)
+  appendFileSync(file, `${JSON.stringify({ type: "system", uuid: "r1", parentUuid: null, cwd: root, timestamp: "2026-01-01T00:00:02.000Z", rewindMetadata: { removedUuids: ["p1", "a1"] } })}\n`)
+  const items = await loadHistory(root, id)
+  expect(items).toEqual([expect.objectContaining({ kind: "rewind", filesRestored: false })])
 })

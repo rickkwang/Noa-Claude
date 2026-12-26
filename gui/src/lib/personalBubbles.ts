@@ -133,9 +133,12 @@ export function isEmojiOnlyMessage(text: string): boolean {
   return result
 }
 
-const TABLE_LINE_RE = /^\|.+\|/m
 const THEMATIC_BREAK_LINE_RE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/
 const LINK_DEF_LINE_RE = /^ {0,3}\[[^\]]+\]:[ \t]*(?:<[^>\n]*>|[^\s<>]+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/
+const HEADING_LINE_RE = /^ {0,3}#{1,6}[ \t]+\S/
+const BOLD_TITLE_LINE_RE = /^\*{2}[^*\n]+\*{2}$|^__[^_\n]+__$/
+const SENTENCE_END_RE = /[。！？!?.…）)」』"'\])]$/
+const MAX_PERSONAL_BUBBLES = 4
 
 function isThematicBreakChunk(chunk: string): boolean {
   const lines = chunk.split("\n")
@@ -147,12 +150,29 @@ function isLinkDefinitionChunk(chunk: string): boolean {
   return lines.length > 0 && lines.every((line) => LINK_DEF_LINE_RE.test(line))
 }
 
+function visibleCharCount(text: string): number {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^ {0,3}#{1,6}[ \t]+/gm, "")
+    .replace(/[*_~`>\s]/g, "")
+    .length
+}
+
+function isForwardLeadIn(chunk: string): boolean {
+  const trimmed = chunk.trim()
+  if (!trimmed || trimmed.includes("\n")) return false
+  if (HEADING_LINE_RE.test(trimmed)) return true
+  if (BOLD_TITLE_LINE_RE.test(trimmed) && visibleCharCount(trimmed) <= 40) return true
+  if (/[:：]$/.test(trimmed) && trimmed.length <= 80) return true
+  return false
+}
+
 const PARAGRAPH_CACHE_LIMIT = 128
 const paragraphCache = new Map<string, string[]>()
 
-// Splits a conversational Personal reply into natural short bubbles on blank lines while keeping
-// fenced code blocks, tables, and list groups intact. Standalone thematic breaks become bubble
-// boundaries rather than empty bubbles, and are only preserved inside a merged final bubble.
+// Splits a Personal reply into separate bubbles only on explicit thematic breaks (`---`),
+// keeping ordinary blank-line paragraphs, headings, lists, and code blocks together inside
+// a single bubble. Guards against orphan headings, colon lead-ins, and tiny middle fragments.
 export function splitPersonalParagraphs(text: string): string[] {
   const cached = paragraphCache.get(text)
   if (cached) return cached
@@ -172,7 +192,8 @@ function splitPersonalParagraphsUncached(text: string): string[] {
   const lines = normalized.split("\n")
   const chunks: string[] = []
   let current: string[] = []
-  let inFence = false
+  let fenceChar: "`" | "~" | null = null
+  let fenceLen = 0
 
   const flush = () => {
     const joined = current.join("\n").trim()
@@ -181,56 +202,115 @@ function splitPersonalParagraphsUncached(text: string): string[] {
   }
 
   for (const line of lines) {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/)
+    if (fenceMatch) {
+      const marker = fenceMatch[1]!
+      const rest = fenceMatch[2]!
+      if (!fenceChar) {
+        fenceChar = marker[0] as "`" | "~"
+        fenceLen = marker.length
+      } else if (marker[0] === fenceChar && marker.length >= fenceLen && rest.trim() === "") {
+        fenceChar = null
+        fenceLen = 0
+      }
       current.push(line)
       continue
     }
-    if (!inFence && line.trim() === "") {
+    if (!fenceChar && line.trim() === "") {
       flush()
+      continue
+    }
+    // A thematic break at the start of a new chunk (after a blank line or start of text)
+    // is a bubble boundary even if the next line follows immediately without a blank line;
+    // Setext headings (`Title\n---`) have `current.length > 0` and stay intact.
+    if (!fenceChar && current.length === 0 && THEMATIC_BREAK_LINE_RE.test(line)) {
+      chunks.push(line.trim())
       continue
     }
     current.push(line)
   }
   flush()
 
-  // Keep a short lead-in line ending with ":" or "：" attached to a following list/code/table chunk,
-  // absorb standalone thematic breaks into bubble boundaries, and keep link definitions attached.
-  const merged: { text: string; precededByBreak: boolean }[] = []
-  let pendingBreak = false
+  // Group chunks into bubbles delimited only by standalone thematic breaks (`---`, `***`, `___`).
+  // Keep link definitions attached to the preceding bubble so reference links stay valid.
+  const sections: string[] = []
+  let sectionChunks: string[] = []
+  const flushSection = () => {
+    if (!sectionChunks.length) return
+    sections.push(sectionChunks.join("\n\n"))
+    sectionChunks = []
+  }
+
   for (const chunk of chunks) {
     if (isThematicBreakChunk(chunk)) {
-      pendingBreak = true
+      flushSection()
       continue
     }
-    const prev = merged[merged.length - 1]
     if (isLinkDefinitionChunk(chunk)) {
-      if (prev) prev.text = `${prev.text}\n\n${chunk}`
+      if (sectionChunks.length) {
+        sectionChunks.push(chunk)
+      } else if (sections.length) {
+        sections[sections.length - 1] = `${sections[sections.length - 1]}\n\n${chunk}`
+      }
       continue
     }
-    const isStructured = /^([-*+]|\d+\.|```|~~~|\|)/.test(chunk)
-    if (prev && !pendingBreak && isStructured && /[:：]$/.test(prev.text) && prev.text.length <= 80) {
-      prev.text = `${prev.text}\n\n${chunk}`
-    } else if (prev && !pendingBreak && TABLE_LINE_RE.test(prev.text) && TABLE_LINE_RE.test(chunk)) {
-      prev.text = `${prev.text}\n${chunk}`
-    } else {
-      merged.push({ text: chunk, precededByBreak: pendingBreak && merged.length > 0 })
+    sectionChunks.push(chunk)
+  }
+  flushSection()
+
+  if (sections.length <= 1) return sections
+
+  // Attach standalone headings, bold titles, or short colon lead-ins forward into the next bubble.
+  const attached: string[] = []
+  for (let i = 0; i < sections.length; i++) {
+    const curr = sections[i]!
+    if (i < sections.length - 1 && isForwardLeadIn(curr)) {
+      sections[i + 1] = `${curr}\n\n${sections[i + 1]}`
+      continue
     }
-    pendingBreak = false
+    attached.push(curr)
   }
 
-  if (merged.length === 0) return []
-
-  // Cap at 4 bubbles so multi-paragraph replies stay crisp without fragmenting into a wall of pills.
-  if (merged.length > 4) {
-    const tail = merged.slice(3)
-    const combinedTail = tail.reduce(
-      (acc, item, index) => (index === 0 ? item.text : `${acc}${item.precededByBreak ? "\n\n---\n\n" : "\n\n"}${item.text}`),
-      "",
-    )
-    return [merged[0]!.text, merged[1]!.text, merged[2]!.text, combinedTail]
+  // Absorb tiny non-emoji middle fragments sandwiched between longer bubbles so a reply never
+  // emits a stray 2-character bubble between two long paragraphs.
+  let idx = 1
+  while (idx < attached.length - 1) {
+    const curr = attached[idx]!
+    const prev = attached[idx - 1]!
+    const next = attached[idx + 1]!
+    const currLen = visibleCharCount(curr)
+    if (
+      !curr.includes("\n")
+      && !isEmojiOnlyMessage(curr)
+      && currLen <= 6
+      && Math.max(visibleCharCount(prev), visibleCharCount(next)) >= 20
+    ) {
+      if (!SENTENCE_END_RE.test(curr.trim()) || /[:：]$/.test(curr.trim())) {
+        attached[idx + 1] = `${curr}\n\n${next}`
+      } else {
+        attached[idx - 1] = `${prev}\n\n${curr}`
+      }
+      attached.splice(idx, 1)
+      continue
+    }
+    idx++
   }
-  return merged.map((item) => item.text)
+
+  // Cap at 4 bubbles by merging the shortest adjacent pair instead of dumping everything into the tail.
+  while (attached.length > MAX_PERSONAL_BUBBLES) {
+    let bestIndex = 0
+    let bestScore = Number.POSITIVE_INFINITY
+    for (let i = 0; i < attached.length - 1; i++) {
+      const score = visibleCharCount(attached[i]!) + visibleCharCount(attached[i + 1]!)
+      if (score < bestScore) {
+        bestScore = score
+        bestIndex = i
+      }
+    }
+    attached.splice(bestIndex, 2, `${attached[bestIndex]}\n\n---\n\n${attached[bestIndex + 1]}`)
+  }
+
+  return attached
 }
 
 // Adaptive pause between consecutive Personal assistant bubbles so fast replies feel conversational

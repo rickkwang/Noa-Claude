@@ -71,7 +71,8 @@ interface MessageListProps {
   rewindBlocked?: string
   onUndoRewind?: () => Promise<void>
   onEdit?: (text: string, images?: ImageBlock[]) => void
-  onInlineEdit?: (text: string) => void
+  onInlineEdit?: (id: string, text: string) => void | Promise<boolean | void>
+  inlineEditBlocked?: string
   onQuote?: (text: string) => void
   // Asks about a selection in a side chat.
   onAskAside?: (text: string) => void
@@ -112,10 +113,11 @@ const SIGN_IN_ERROR = /\brun \/login\b/i
 const scrollPositions = new Map<string, { top: number; pinned: boolean; heights: Map<string, number> }>()
 let lastShowRail = false
 
-export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onInlineEdit, onRewind, rewindBlocked, onUndoRewind, onQuote, onAskAside, onAddToPrompt, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
+export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd, onOpenFile, busy, activePromptId, result, readingWidth, liveDiff, onTurnDiff, onTurnDiffAction, diffActionPending, onRetry, onEdit, onInlineEdit, inlineEditBlocked, onRewind, rewindBlocked, onUndoRewind, onQuote, onAskAside, onAddToPrompt, onRemember, tasks, onStopTask, onOpenTask, sessionId, historyBefore, historyLoading, onLoadEarlier, onCompactView, transcriptView = "normal", personalMode = false, caption }: MessageListProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [inlineEditId, setInlineEditId] = useState<string>()
   useEffect(() => { setInlineEditId(undefined) }, [sessionId])
+  useEffect(() => { if (inlineEditBlocked) setInlineEditId(undefined) }, [inlineEditBlocked])
   const contentRef = useRef<HTMLDivElement>(null)
   const layoutRef = useRef<HTMLDivElement>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
@@ -1210,8 +1212,8 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
     if (segment.role === "user") {
       const { text: prose, paths } = splitReferences(segment.text)
       const { quote: leadingQuote, body: displayProse } = personalMode ? splitLeadingQuote(prose) : { quote: undefined, body: prose }
-      const canInlineEdit = personalMode && Boolean(onInlineEdit) && index === lastUserIndex && !segment.images?.length && !paths.length
-      const isEditingInline = canInlineEdit && inlineEditId === segment.id
+      const canInlineEdit = personalMode && Boolean(onInlineEdit) && index === lastUserIndex && !segment.images?.length && !paths.length && !segment.local
+      const isEditingInline = canInlineEdit && !inlineEditBlocked && inlineEditId === segment.id
       const receipt = personalMode && index === lastUserIndex ? receipts.get(segment.id) : undefined
       const replyShown = segments.slice(index + 1).some(next => isPromptReply(next) && !pendingPersonalReplies.has(next.id))
       return (
@@ -1228,7 +1230,7 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
               text={isEditingInline ? prose : displayProse}
               fold={!personalMode}
               editing={isEditingInline}
-              onSaveInlineEdit={canInlineEdit ? (nextText) => { setInlineEditId(undefined); onInlineEdit?.(nextText) } : undefined}
+              onSaveInlineEdit={canInlineEdit ? (nextText) => { setInlineEditId(undefined); void onInlineEdit?.(segment.id, nextText) } : undefined}
               onCancelInlineEdit={isEditingInline ? () => setInlineEditId(undefined) : undefined}
             />
           )}
@@ -1245,11 +1247,12 @@ export function MessageList({ turns, dockMotion, threadTitles, onOpenThread, cwd
                 index === lastUserIndex
                   ? canInlineEdit
                     ? () => setInlineEditId(segment.id)
-                    : onEdit
+                    : !personalMode && onEdit
                       ? () => onEdit(segment.text, segment.images)
                       : undefined
                   : undefined
               }
+              editBlocked={canInlineEdit ? inlineEditBlocked : undefined}
               onRemember={!personalMode && onRemember && !busy ? () => onRemember(prose) : undefined}
             />
           )}
@@ -2664,7 +2667,7 @@ function formatSentAt(sentAt: number, now = new Date()): string {
   return date.toLocaleString(undefined, { ...time, month: "short", day: "numeric" })
 }
 
-function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBlocked, complete = true, sentAt, onRemember, onAddToPrompt }: {
+function MessageActions({ text, kind = "assistant", onEdit, editBlocked, onRewind, rewindBlocked, complete = true, sentAt, onRemember, onAddToPrompt }: {
   text: string
   onRemember?: () => void
   onAddToPrompt?: () => void
@@ -2672,6 +2675,7 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
   onRewind?: () => void
   rewindBlocked?: string
   onEdit?: () => void
+  editBlocked?: string
   complete?: boolean
   sentAt?: number
 }) {
@@ -2732,10 +2736,11 @@ function MessageActions({ text, kind = "assistant", onEdit, onRewind, rewindBloc
       {onEdit && (
         <button
           type="button"
+          disabled={Boolean(editBlocked)}
           onClick={onEdit}
-          className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] noa-press"
+          className="flex size-6 items-center justify-center rounded-md text-[var(--text-secondary,#5D5D5D)] hover:bg-[var(--fill-hover)] hover:text-[var(--text-primary,#2D2D2B)] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent noa-press"
           aria-label="Edit message"
-          title="Edit message"
+          title={editBlocked ?? "Edit message"}
         >
           <Edit2 size={iconSize} />
         </button>

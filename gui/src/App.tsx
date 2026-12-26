@@ -1042,6 +1042,33 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       : state.queue.length ? "Send or clear queued messages to rewind"
         : state.tasks.some(task => task.status === "running") ? "Stop background tasks to rewind"
           : rewinding ? "Rewinding…" : undefined
+  const personalEditBlocked = state.connection !== "ready" ? "Edit is available once Noa is connected"
+    : state.busy ? "Stop the current reply to edit"
+      : state.queue.length ? "Send or clear queued messages to edit"
+        : state.tasks.some(task => task.status === "running") ? "Stop running tasks to edit"
+          : rewinding ? "Updating message…" : undefined
+  async function inlineEditPersonalMessage(id: string, nextText: string) {
+    if (rewinding || personalEditBlocked) return false
+    setRewinding(true)
+    try {
+      await sessionAction({ subtype: "session_action", action: "rewind", user_message_id: id, mode: "conversation" })
+      setRefreshTick(n => n + 1)
+      refreshContext()
+    } catch (error) {
+      notify((error as Error).message || "Could not edit message.")
+      return false
+    } finally {
+      setRewinding(false)
+    }
+    setStartupAligned(true)
+    if (!await sendMessage(nextText)) {
+      editMessage(nextText, undefined, undefined, true)
+      notify("Original message was removed, but sending the edited text failed. Your draft is in the input box.")
+      return false
+    }
+    markActiveSessionBusy()
+    return true
+  }
   function finishRewind(mode: "both" | "conversation" | "files", text: string, images?: ImageBlock[]) {
     if (mode !== "files") { editMessage(text, images, undefined, true); rewoundDraft.current = text }
     setRefreshTick(n => n + 1)
@@ -2316,7 +2343,8 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   diffActionPending={pendingDiffAction}
                   onRetry={retryLast}
                   onEdit={editMessage}
-                  onInlineEdit={appMode === "personal" ? (text) => void sendComposer(text) : undefined}
+                  onInlineEdit={appMode === "personal" && !state.external ? inlineEditPersonalMessage : undefined}
+                  inlineEditBlocked={appMode === "personal" ? personalEditBlocked : undefined}
                   onRewind={state.external || appMode === "personal" ? undefined : startRewind}
                   rewindBlocked={rewindBlocked}
                   onUndoRewind={state.external || appMode === "personal" ? undefined : undoRewind}

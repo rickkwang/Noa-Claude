@@ -198,23 +198,47 @@ describe("personal agent settings", () => {
     expect(shouldRefuseSendFlight({ ...base, origin: { width: 420, height: 40, top: 150 } })).toBe("cutByTheField")
   })
 
-  test("splits conversational paragraphs into bubbles while keeping code fences intact", () => {
-    expect(splitPersonalParagraphs("第一句。\n\n第二句。\n\n第三句。")).toEqual(["第一句。", "第二句。", "第三句。"])
-    expect(splitPersonalParagraphs("看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```")).toEqual(["看代码：\n\n```ts\nconst a = 1\n\nconst b = 2\n```"])
-    const story = "那给你讲一个真实发生过的事吧。\n\n" + "这是一个很长的睡前故事段落，".repeat(20) + "\n\n睡吧，晚安。"
+  test("splits replies only on explicit thematic breaks while preventing mid-thought splits and orphan short bubbles", () => {
+    expect(splitPersonalParagraphs("第一句。\n\n第二句。\n\n第三句。")).toEqual(["第一句。\n\n第二句。\n\n第三句。"])
+    expect(splitPersonalParagraphs("看代码：\n\n```ts\nconst a = 1\n\n---\n\nconst b = 2\n```")).toEqual([
+      "看代码：\n\n```ts\nconst a = 1\n\n---\n\nconst b = 2\n```",
+    ])
+    const story = "那给你讲一个真实发生过的事吧。\n\n---\n\n" + "这是一个很长的睡前故事段落，".repeat(20) + "\n\n---\n\n睡吧，晚安。"
     expect(splitPersonalParagraphs(story).length).toBe(3)
     expect(splitPersonalParagraphs("好，我选**统计力学 / 概率论**。下面先讲寓言。\n\n---\n\n**掷币村**\n\n第一段。\n\n第二段。\n\n---\n\n结语。")).toEqual([
       "好，我选**统计力学 / 概率论**。下面先讲寓言。",
-      "**掷币村**",
-      "第一段。",
-      "第二段。\n\n---\n\n结语。",
+      "**掷币村**\n\n第一段。\n\n第二段。",
+      "结语。",
+    ])
+    expect(splitPersonalParagraphs("这是一段非常长的第一部分内容，用来说明背景和上下文细节。\n\n---\n\n另外\n\n---\n\n这是一段非常长的第二部分内容，用来展开接下来的具体安排。")).toEqual([
+      "这是一段非常长的第一部分内容，用来说明背景和上下文细节。",
+      "另外\n\n这是一段非常长的第二部分内容，用来展开接下来的具体安排。",
+    ])
+    expect(splitPersonalParagraphs("## 方案对比\n\n---\n\n方案 A 更快，方案 B 更稳。")).toEqual([
+      "## 方案对比\n\n方案 A 更快，方案 B 更稳。",
+    ])
+    expect(splitPersonalParagraphs("下面说几点：\n\n---\n\n1. 先确认日程\n\n2. 再发邮件")).toEqual([
+      "下面说几点：\n\n1. 先确认日程\n\n2. 再发邮件",
+    ])
+    expect(splitPersonalParagraphs("第一部分讲完了。\n\n---\n第二部分开始了。")).toEqual([
+      "第一部分讲完了。",
+      "第二部分开始了。",
+    ])
+    expect(splitPersonalParagraphs("看代码：\n\n```markdown\n~~~\n---\n```\n\n结束。")).toEqual([
+      "看代码：\n\n```markdown\n~~~\n---\n```\n\n结束。",
     ])
     expect(splitPersonalParagraphs("---")).toEqual([])
     expect(splitPersonalParagraphs("***\n\n正文\n\n___")).toEqual(["正文"])
-    expect(splitPersonalParagraphs("Title\n---\n\nBody")).toEqual(["Title\n---", "Body"])
-    expect(splitPersonalParagraphs("See [guide][1].\n\n[1]: https://example.com")).toEqual(["See [guide][1].\n\n[1]: https://example.com"])
+    expect(splitPersonalParagraphs("Title\n---\n\nBody")).toEqual(["Title\n---\n\nBody"])
+    expect(splitPersonalParagraphs("See [guide][1].\n\n---\n\n[1]: https://example.com")).toEqual(["See [guide][1].\n\n[1]: https://example.com"])
     expect(splitPersonalParagraphs("[Note]: This is a note about ergodicity.")).toEqual(["[Note]: This is a note about ergodicity."])
-    expect(splitPersonalParagraphs("[Step 1]: Do this first\n\n[Step 2]: Do this next")).toEqual(["[Step 1]: Do this first", "[Step 2]: Do this next"])
+    expect(splitPersonalParagraphs("[Step 1]: Do this first\n\n[Step 2]: Do this next")).toEqual(["[Step 1]: Do this first\n\n[Step 2]: Do this next"])
+    expect(splitPersonalParagraphs("第一部分先说结论。\n\n---\n\n第二部分补充一句。\n\n---\n\n" + "正文一".repeat(20) + "\n\n---\n\n" + "正文二".repeat(20) + "\n\n---\n\n" + "正文三".repeat(20))).toEqual([
+      "第一部分先说结论。\n\n---\n\n第二部分补充一句。",
+      "正文一".repeat(20),
+      "正文二".repeat(20),
+      "正文三".repeat(20),
+    ])
   })
 
   test("extracts leading blockquote into quoteLine slot", () => {

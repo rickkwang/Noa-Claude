@@ -2040,7 +2040,10 @@ function applyPreservedSegmentRelinks(
  *
  * Mutates the Map in place.
  */
-function applySnipRemovals(messages: Map<UUID, TranscriptMessage>): void {
+function applySnipRemovals(
+  messages: Map<UUID, TranscriptMessage>,
+  options?: { rewindOnly?: boolean },
+): void {
   // Structural check — snipMetadata only exists on the boundary subtype.
   // Avoids the subtype literal.
   type WithSnipMeta = { snipMetadata?: { removedUuids?: UUID[] }; rewindMetadata?: { removedUuids?: UUID[] }; rewindUndoMetadata?: { rewindUuids?: UUID[] } }
@@ -2052,7 +2055,9 @@ function applySnipRemovals(messages: Map<UUID, TranscriptMessage>): void {
   const toDelete = new Set<UUID>()
   for (const entry of messages.values()) {
     if (undoneRewinds.has(entry.uuid)) continue
-    const removedUuids = (entry as WithSnipMeta).snipMetadata?.removedUuids ?? (entry as WithSnipMeta).rewindMetadata?.removedUuids
+    const removedUuids = options?.rewindOnly
+      ? (entry as WithSnipMeta).rewindMetadata?.removedUuids
+      : ((entry as WithSnipMeta).snipMetadata?.removedUuids ?? (entry as WithSnipMeta).rewindMetadata?.removedUuids)
     if (!removedUuids) continue
     for (const uuid of removedUuids) toDelete.add(uuid)
   }
@@ -3770,8 +3775,8 @@ export async function loadTranscriptFile(
   filePath: string,
   // asRecorded loads every message with the parent links it was written with,
   // to show a whole conversation rather than resume it: nothing before a
-  // compact boundary is skipped or pruned, and neither preserved-segment
-  // relinks nor snip removals apply.
+  // compact boundary is skipped or pruned, and preserved-segment relinks and
+  // snip removals do not apply (active user rewind removals still apply).
   opts?: { keepAllLeaves?: boolean; asRecorded?: boolean },
 ): Promise<{
   messages: Map<UUID, TranscriptMessage>
@@ -4020,7 +4025,9 @@ export async function loadTranscriptFile(
     // File doesn't exist or can't be read
   }
 
-  if (!opts?.asRecorded) {
+  if (opts?.asRecorded) {
+    applySnipRemovals(messages, { rewindOnly: true })
+  } else {
     applyPreservedSegmentRelinks(messages)
     applySnipRemovals(messages)
   }

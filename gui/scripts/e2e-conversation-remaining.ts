@@ -66,7 +66,7 @@ mkdirSync(personalProject, { recursive: true })
 const deliveryAt = (ms: number) => new Date(1735689600000 + ms).toISOString()
 writeFileSync(join(personalProject, `${deliveryId}.jsonl`), [
   { type: "user", uuid: "delivery-u1", parentUuid: null, timestamp: deliveryAt(5), message: { content: "First prompt" } },
-  { type: "assistant", uuid: "delivery-a1", parentUuid: "delivery-u1", timestamp: deliveryAt(10), message: { id: "delivery-a", content: [{ type: "text", text: "First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\nFourth paragraph." }] } },
+  { type: "assistant", uuid: "delivery-a1", parentUuid: "delivery-u1", timestamp: deliveryAt(10), message: { id: "delivery-a", content: [{ type: "text", text: "First paragraph.\n\n---\n\nSecond paragraph.\n\n---\n\nThird paragraph.\n\n---\n\nFourth paragraph." }] } },
   { type: "user", uuid: "delivery-u2", parentUuid: "delivery-late", timestamp: deliveryAt(50), message: { content: "Second prompt" } },
   { type: "assistant", uuid: "delivery-a2", parentUuid: "delivery-u2", timestamp: deliveryAt(50), message: { id: "delivery-b", content: [{ type: "text", text: "Second answer." }] } },
   { type: "assistant", uuid: "delivery-late", parentUuid: "delivery-a1", timestamp: deliveryAt(50), message: { id: "delivery-a", content: [{ type: "text", text: "Late continuation." }] } },

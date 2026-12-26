@@ -837,7 +837,7 @@ window.runPersonalDeliveryChecks = async () => {
   user("personal-one", "First prompt", 5)
   stream({ type: "message_start", message: { id: "answer-one" } }, 6)
   await paint()
-  textBlock("answer-one", 0, first.join("\n\n"), 10)
+  textBlock("answer-one", 0, first.join("\n\n---\n\n"), 10)
   await paint()
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches
   const staggeredFirstBubble = reducedMotion
@@ -877,7 +877,7 @@ window.runPersonalDeliveryChecks = async () => {
     ? { ...turn, blocks: turn.blocks.filter(block => block.kind !== "text" || block.text !== "Late continuation.") } : turn) }
   stream({ type: "message_start", message: { id: "answer-two" } }, 45)
   textBlock("answer-two", 0, "Second answer.", 50)
-  agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: first.join("\n\n") }, { type: "text", text: "Late continuation." }] } }, 60)
+  agent({ type: "assistant", message: { id: "answer-one", content: [{ type: "text", text: first.join("\n\n---\n\n") }, { type: "text", text: "Late continuation." }] } }, 60)
   await paint("overlap")
   const lateAtBottom = snapshot() === ["First prompt", ...first, "Second prompt", "Second answer.", "Late continuation."].join("|")
     && !hasExtraLabel()
