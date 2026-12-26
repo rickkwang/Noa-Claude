@@ -94,6 +94,10 @@ type AntOrgWarningNotificationHook = () => void;
 
 const AUTO_MODE_CLASSIFIER_STALL_MS = 5000;
 const REPLY_SETTLE_MS = 120;
+// Streamed text with no new content for this long shows the spinner below it.
+const REPLY_STALL_MS = 3000;
+// Deltas closer together than this are shown together; each one re-renders the REPL.
+const STREAMING_TEXT_INTERVAL_MS = 32;
 // Dead code elimination: conditional imports
 /* eslint-disable custom-rules/no-process-env-top-level, @typescript-eslint/no-require-imports */
 const useVoiceIntegration: typeof import('../hooks/useVoiceIntegration.js').useVoiceIntegration = require('../hooks/useVoiceIntegration.js').useVoiceIntegration;
@@ -1359,20 +1363,46 @@ export function REPL({
     }
   }, []);
 
-  // Streaming text display: set state directly per delta (Ink's 16ms render
-  // throttle batches rapid updates). Cleared on message arrival (messages.ts)
+  // Streaming text display: the ref holds every delta, the state follows at most
+  // once per STREAMING_TEXT_INTERVAL_MS. Cleared on message arrival (messages.ts)
   // so displayedMessages switches from deferredMessages to messages atomically.
   const [streamingText, setStreamingText] = useState<string | null>(null);
-  // Read by the background handoff, which is registered once.
-  const streamingTextRef = useRef(streamingText);
-  streamingTextRef.current = streamingText;
+  const streamingTextRef = useRef<string | null>(null);
+  const streamingTextFlushRef = useRef<{
+    timer: ReturnType<typeof setTimeout> | null;
+    at: number;
+  }>({
+    timer: null,
+    at: 0
+  });
+  const flushStreamingText = useCallback(() => {
+    const flush = streamingTextFlushRef.current;
+    if (flush.timer !== null) clearTimeout(flush.timer);
+    flush.timer = null;
+    flush.at = performance.now();
+    setStreamingText(streamingTextRef.current);
+  }, []);
+  const clearStreamingText = useCallback(() => {
+    streamingTextRef.current = null;
+    flushStreamingText();
+  }, [flushStreamingText]);
+  useEffect(() => () => {
+    const timer = streamingTextFlushRef.current.timer;
+    if (timer !== null) clearTimeout(timer);
+  }, []);
   const reducedMotion = useAppState(s => s.settings.prefersReducedMotion) ?? false;
   const showStreamingText = !reducedMotion && !hasCursorUpViewportYankBug();
   const streamLengthStateRef = useRef<StreamLengthState>({});
   const onStreamingText = useCallback((f: (current: string | null) => string | null) => {
+    const next = f(streamingTextRef.current);
+    if (next === null) return clearStreamingText();
     if (!showStreamingText) return;
-    setStreamingText(f);
-  }, [showStreamingText]);
+    streamingTextRef.current = next;
+    const flush = streamingTextFlushRef.current;
+    if (flush.timer !== null) return;
+    const wait = flush.at + STREAMING_TEXT_INTERVAL_MS - performance.now();
+    if (wait <= 0) flushStreamingText();else flush.timer = setTimeout(flushStreamingText, wait);
+  }, [showStreamingText, clearStreamingText, flushStreamingText]);
 
   // Guard on showStreamingText so toggling reducedMotion mid-stream
   // immediately hides the streaming preview.
@@ -1472,7 +1502,7 @@ export function REPL({
     setUserInputOnProcessing(undefined);
     responseLengthRef.current = 0;
     apiMetricsRef.current = [];
-    setStreamingText(null);
+    clearStreamingText();
     setStreamingToolUses([]);
     setSpinnerMessage(null);
     setSpinnerColor(null);
@@ -1553,8 +1583,20 @@ export function REPL({
   // usually finishes a few ms later, so the spinner stays away for a moment,
   // then returns without a tip, on the row the `done` line takes.
   const replyTextVisible = !!visibleStreamingText && !isBriefOnly;
+  // Text that stopped growing (a stalled stream, or a retry after an error) is
+  // no longer feedback by itself. The spinner then stays until the reply ends:
+  // on the main screen, removing its rows prints the whole history again.
+  const [replyTextStalled, setReplyTextStalled] = useState(false);
+  if (!replyTextVisible && replyTextStalled) setReplyTextStalled(false);
+  useEffect(() => {
+    if (!replyTextVisible || replyTextStalled) return;
+    const timer = setTimeout(setReplyTextStalled, REPLY_STALL_MS, true);
+    return () => clearTimeout(timer);
+  }, [replyTextVisible, replyTextStalled, visibleStreamingText]);
   const [replyTextSettling, setReplyTextSettling] = useState(false);
-  if (replyTextVisible && !replyTextSettling) setReplyTextSettling(true);
+  const replyHidesSpinner = replyTextVisible && !replyTextStalled;
+  if (replyHidesSpinner && !replyTextSettling) setReplyTextSettling(true);
+  if (replyTextStalled && replyTextSettling) setReplyTextSettling(false);
   useEffect(() => {
     if (replyTextVisible || !replyTextSettling) return;
     const timer = setTimeout(setReplyTextSettling, REPLY_SETTLE_MS, false);
@@ -1573,7 +1615,7 @@ export function REPL({
   !pendingWorkerRequest && (
   // Hide spinner when streaming text is visible (the text IS the feedback),
   // but keep it when isBriefOnly suppresses the streaming text display
-  !replyTextVisible && !(replyTextSettling && isLoading));
+  !replyHidesSpinner && !(replyTextSettling && isLoading));
   const spinnerStatusOnly = useMemo(() => {
     if (streamingToolUses.length > 0) return false;
     // A turn_duration row closes the previous turn: its reply says nothing about
@@ -1943,7 +1985,7 @@ export function REPL({
     // generated before pressing Esc. Pushed before resetLoadingState clears
     // streamingText, and before query.ts yields the async interrupt marker,
     // giving final order [user, partial-assistant, [Request interrupted by user]].
-    const interruptedText = streamingText ? stripPromptXMLTags(streamingText, true) : null;
+    const interruptedText = streamingTextRef.current ? stripPromptXMLTags(streamingTextRef.current, true) : null;
     if (interruptedText) {
       setMessages(prev => [...prev, createAssistantMessage({
         content: interruptedText
@@ -2652,7 +2694,7 @@ export function REPL({
       snapshotOutputTokensForTurn(parsedBudget ?? getCurrentTurnTokenBudget());
       apiMetricsRef.current = [];
       setStreamingToolUses([]);
-      setStreamingText(null);
+      clearStreamingText();
 
       // messagesRef is updated synchronously by the setMessages wrapper
       // above, so it already includes newMessages from the append at the

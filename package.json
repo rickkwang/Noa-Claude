@@ -67,6 +67,7 @@
     "e2e:queue-rewind": "bun ./scripts/e2e-queue-rewind.mjs",
     "e2e:mcp-oauth": "bun ./scripts/e2e-mcp-oauth-resource.ts",
     "e2e:turn-stop": "node ./scripts/e2e-turn-stop.mjs",
+    "e2e:streaming-text": "bun ./scripts/e2e-streaming-text.mjs",
     "e2e:turn-duration": "bun scripts/e2e-turn-duration.mjs",
     "e2e:permission-rules": "node ./scripts/e2e-permission-rules.mjs",
     "e2e:model-defaults": "node ./scripts/e2e-model-defaults.mjs"

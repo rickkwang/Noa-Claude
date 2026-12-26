@@ -804,6 +804,80 @@ describe('openaiShim reasoning_content translation', () => {
     expect(starts[1]).toMatchObject({ index: 1, content_block: { type: 'text' } })
   })
 
+  test('empty content beside reasoning or tool deltas does not split blocks', async () => {
+    const { client } = streamingCaptureClient([
+      { choices: [{ delta: { content: '', reasoning_content: 'a' } }] },
+      { choices: [{ delta: { content: '', reasoning_content: 'b' } }] },
+      { choices: [{ delta: { content: '', tool_calls: [{ index: 0, id: 'c1', function: { name: 'Read', arguments: '' } }] } }] },
+      { choices: [{ delta: { content: '', tool_calls: [{ index: 0, function: { arguments: '{}' } }] } }] },
+      { choices: [{ delta: { content: '' }, finish_reason: 'tool_calls' }] },
+    ])
+    const events = await collectStream(
+      (await client.messages.create({
+        model: 'm',
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: true,
+      })) as AsyncIterable<Record<string, unknown>>,
+    )
+    expect(
+      events
+        .filter(e => e.type === 'content_block_start')
+        .map(e => (e.content_block as { type: string }).type),
+    ).toEqual(['thinking', 'tool_use'])
+  })
+
+  test('a reply with no output still closes one empty text block', async () => {
+    const { client } = streamingCaptureClient([
+      { choices: [{ delta: { role: 'assistant', content: '' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+    const events = await collectStream(
+      (await client.messages.create({
+        model: 'm',
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: true,
+      })) as AsyncIterable<Record<string, unknown>>,
+    )
+    expect(events.map(e => e.type)).toEqual([
+      'message_start', 'content_block_start', 'content_block_stop', 'message_delta', 'message_stop',
+    ])
+  })
+
+  test('a `reasoning` stream is shown but never replayed', async () => {
+    const { client, captured } = streamingCaptureClient([
+      { choices: [{ delta: { content: '', reasoning: 'why' } }] },
+      { choices: [{ delta: { content: 'answer' } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+    ])
+    const events = await collectStream(
+      (await client.messages.create({
+        model: 'm',
+        messages: [{ role: 'user', content: 'hi' }],
+        stream: true,
+      })) as AsyncIterable<Record<string, unknown>>,
+    )
+    const deltas = events.map(e => e.delta as { type?: string; thinking?: string; signature?: string } | undefined)
+    expect(deltas.find(d => d?.type === 'thinking_delta')?.thinking).toBe('why')
+    const signature = deltas.find(d => d?.type === 'signature_delta')?.signature
+
+    await client.messages.create({
+      model: 'm',
+      messages: [
+        { role: 'user', content: 'hi' },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'why', signature },
+            { type: 'tool_use', id: 'c1', name: 'Read', input: {} },
+          ],
+        },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'x' }] },
+      ],
+      stream: true,
+    })
+    expect(JSON.stringify(captured.at(-1)!.body)).not.toContain('why')
+  })
+
   test('replays marked reasoning as reasoning_content on the tool-call turn', async () => {
     // DeepSeek documents a 400 for a tool-call turn sent back without its reasoning.
     const { client, captured } = captureClient()

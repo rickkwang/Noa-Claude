@@ -3187,7 +3187,14 @@ export function handleMessageFromStream(
     // Clear streaming text NOW so the render can switch displayedMessages
     // from deferredMessages to messages in the same batch, making the
     // transition from streaming text → final message atomic (no gap, no duplication).
-    onStreamingText?.(() => null)
+    // Output of a tool that runs while the same reply still streams leaves it alone.
+    const fromTool =
+      message.type === 'progress' ||
+      message.type === 'attachment' ||
+      (message.type === 'user' &&
+        Array.isArray(message.message.content) &&
+        message.message.content.some(block => block.type === 'tool_result'))
+    if (!fromTool) onStreamingText?.(() => null)
     onMessage(message)
     return
   }

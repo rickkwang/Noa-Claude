@@ -1,11 +1,13 @@
 // @ts-nocheck
 import { marked, type Token, type Tokens } from 'marked';
-import React, { useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useContext, useMemo, useRef, useSyncExternalStore } from 'react';
+import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import { useSettings } from '../hooks/useSettings.js';
 import { Ansi, Box, Text, useTheme } from '../ink.js';
 import { type CliHighlight, useCliHighlight } from '../utils/cliHighlight.js';
 import { logForDebugging } from '../utils/debug.js';
 import { subscribeRepositoryHost, getCachedRepositoryHost } from '../utils/detectRepository.js';
+import { isFullscreenEnvEnabled } from '../utils/fullscreen.js';
 import { hashContent } from '../utils/hash.js';
 import {
   configureMarked,
@@ -217,9 +219,33 @@ const LIST_ITEM_START_RE = /\n(?=(?:[-*+]|\d{1,9}[.)]) )/g;
 const FENCE_RE = /^ {0,3}(?:`{3,}|~{3,})/gm;
 type FrozenChunk = {
   text: string;
-  /** Blank line before the next piece (true at a real block boundary). */
-  gapAfter: boolean;
+  /** Blank lines before the next piece. */
+  gapAfter: number;
 };
+
+// Rows a growing table leaves free on the main screen for the prompt, spinner
+// and footer below it.
+const TABLE_RESERVED_ROWS = 14;
+const MIN_TABLE_ROWS = 5;
+
+// Blank lines <Markdown> leaves after these blocks, counted as renderBlocks does.
+function trailingBlankLines(tokens: Token[], theme): number {
+  let blankLines = 0;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const token = tokens[i]!;
+    if (token.type === 'space') {
+      blankLines += 1;
+      continue;
+    }
+    if (token.type === 'list') return blankLines;
+    if (token.type === 'table') return blankLines + 1;
+    const raw = formatToken(token, theme);
+    const trailing = raw.length - raw.replace(/\n+$/, '').length;
+    if (raw.trim()) return blankLines + Math.max(0, trailing - 1);
+    blankLines += trailing;
+  }
+  return blankLines;
+}
 
 /**
  * Renders markdown during streaming by splitting at the last top-level block
@@ -242,6 +268,8 @@ export function StreamingMarkdown({
   'use no memo';
 
   configureMarked();
+  const [theme] = useTheme();
+  const rows = useContext(TerminalSizeContext)?.rows ?? 24;
 
   // Strip before boundary tracking so it matches <Markdown>'s stripping.
   // When a closing tag arrives, stripped(N+1) is not a prefix of stripped(N),
@@ -250,7 +278,9 @@ export function StreamingMarkdown({
   const stateRef = useRef({
     chunks: [] as FrozenChunk[],
     frozen: '',
-    stablePrefix: ''
+    stablePrefix: '',
+    // Blank lines between stablePrefix and the growing block.
+    stableGap: 0
   });
   const state = stateRef.current;
 
@@ -278,10 +308,12 @@ export function StreamingMarkdown({
   }
   if (advance > 0) {
     state.stablePrefix = rest.substring(0, boundary + advance);
+    state.stableGap = trailingBlankLines(tokens.slice(0, lastContentIdx), theme);
   }
+  const growingTable = tokens[lastContentIdx]?.type === 'table';
 
   let cut = -1;
-  let gapAfter = true;
+  let gapAfter = state.stableGap;
   if (state.stablePrefix.length > FREEZE_LIMIT) {
     cut = state.stablePrefix.length;
   } else if (rest.length - state.stablePrefix.length > FREEZE_LIMIT) {
@@ -296,7 +328,7 @@ export function StreamingMarkdown({
       const fences = rest.substring(0, candidate).match(FENCE_RE);
       if (!fences || fences.length % 2 === 0) {
         cut = candidate;
-        gapAfter = false;
+        gapAfter = 0;
       }
     }
   }
@@ -310,15 +342,25 @@ export function StreamingMarkdown({
   const stablePrefix = state.stablePrefix;
   const unstableSuffix = rest.substring(stablePrefix.length);
   const last = state.chunks[state.chunks.length - 1];
-  const gapBeforeRest = last?.gapAfter ? 1 : 0;
+  const gapBeforeRest = last?.gapAfter ?? 0;
+  const gapBeforeSuffix = stablePrefix ? state.stableGap : gapBeforeRest;
+  // A new row can widen the columns and so repaint every row above it. Rows
+  // already in the main screen's scrollback cannot be repainted, only printed
+  // again, so there a growing table shows just its latest rows.
+  const tableRows = growingTable && !isFullscreenEnvEnabled() ? Math.max(MIN_TABLE_ROWS, rows - TABLE_RESERVED_ROWS) : undefined;
+  const suffix = <Markdown>{unstableSuffix}</Markdown>;
 
   // stablePrefix is memoized inside <Markdown> via useMemo([children, ...])
   // so it never re-parses as the unstable suffix grows
   return <Box flexDirection="column">
-      {state.chunks.map((c, i) => <Box key={i} marginTop={i > 0 && state.chunks[i - 1]!.gapAfter ? 1 : 0}>
+      {state.chunks.map((c, i) => <Box key={i} marginTop={i > 0 ? state.chunks[i - 1]!.gapAfter : 0}>
           <Markdown>{c.text}</Markdown>
         </Box>)}
       {stablePrefix && <Box marginTop={gapBeforeRest}><Markdown>{stablePrefix}</Markdown></Box>}
-      {unstableSuffix && <Box marginTop={stablePrefix ? 1 : gapBeforeRest}><Markdown>{unstableSuffix}</Markdown></Box>}
+      {unstableSuffix && <Box flexDirection="column" marginTop={growingTable && (stablePrefix || last) ? Math.max(gapBeforeSuffix, 1) : gapBeforeSuffix}>
+          {tableRows === undefined ? suffix : <Box flexDirection="column" justifyContent="flex-end" maxHeight={tableRows} overflow="hidden">
+              <Box flexDirection="column" flexShrink={0}>{suffix}</Box>
+            </Box>}
+        </Box>}
     </Box>;
 }

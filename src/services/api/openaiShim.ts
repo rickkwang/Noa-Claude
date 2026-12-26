@@ -64,8 +64,10 @@ type OpenAIStreamChunk = {
     delta: {
       role?: string
       content?: string | null
-      // DeepSeek-R1 / GLM / OpenRouter reasoning streams.
+      // DeepSeek-R1 / GLM reasoning streams.
       reasoning_content?: string | null
+      // The same, as OpenRouter, Groq and newer vLLM name it.
+      reasoning?: string | null
       tool_calls?: Array<{
         index: number
         id?: string
@@ -592,8 +594,11 @@ async function* openaiStreamToAnthropic(
         // Map provider reasoning streams to Anthropic thinking blocks so
         // reasoning-heavy models (DeepSeek, GLM, OpenRouter/Groq) don't
         // render a blank UI or a silently empty reply. The marker signature
-        // lets convertMessages replay it as `reasoning_content`.
-        if (delta.reasoning_content) {
+        // lets convertMessages replay it as `reasoning_content`; text from a
+        // `reasoning` field is shown only, since such hosts may reject that name.
+        const reasoning = delta.reasoning_content ||
+          (typeof delta.reasoning === 'string' ? delta.reasoning : '')
+        if (reasoning) {
           if (openBlock !== 'thinking') {
             if (openBlock) {
               yield { type: 'content_block_stop', index: contentBlockIndex }
@@ -607,18 +612,20 @@ async function* openaiStreamToAnthropic(
             yield {
               type: 'content_block_delta',
               index: contentBlockIndex,
-              delta: { type: 'signature_delta', signature: reasoningSignature },
+              delta: { type: 'signature_delta', signature: delta.reasoning_content ? reasoningSignature : `${reasoningSignature}#display` },
             }
             openBlock = 'thinking'
           }
           yield {
             type: 'content_block_delta',
             index: contentBlockIndex,
-            delta: { type: 'thinking_delta', thinking: delta.reasoning_content },
+            delta: { type: 'thinking_delta', thinking: reasoning },
           }
         }
 
-        if (delta.content != null) {
+        // Some providers send `content: ""` with every reasoning or tool delta;
+        // it must not close the open block.
+        if (delta.content) {
           if (openBlock !== 'text') {
             if (openBlock) {
               yield { type: 'content_block_stop', index: contentBlockIndex }
@@ -746,6 +753,12 @@ async function* openaiStreamToAnthropic(
           }
           for (const [, tc] of activeToolCalls) {
             yield { type: 'content_block_stop', index: tc.index }
+          }
+          if (contentBlockIndex === 0) {
+            // A reply with no output at all still needs a block: the caller
+            // retries without streaming when that block turns out empty.
+            yield { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }
+            yield { type: 'content_block_stop', index: contentBlockIndex++ }
           }
           const stopReason =
             choice.finish_reason === 'tool_calls' || completeGeminiCall
@@ -1184,6 +1197,7 @@ class OpenAIShimMessages {
           role?: string
           content?: string | null
           reasoning_content?: string | null
+          reasoning?: string | null
           tool_calls?: Array<{
             id?: string
             extra_content?: GoogleExtraContent
@@ -1204,6 +1218,12 @@ class OpenAIShimMessages {
         type: 'thinking',
         thinking: choice.message.reasoning_content,
         signature: this.reasoningSignature,
+      })
+    } else if (typeof choice?.message?.reasoning === 'string' && choice.message.reasoning) {
+      content.push({
+        type: 'thinking',
+        thinking: choice.message.reasoning,
+        signature: `${this.reasoningSignature}#display`,
       })
     }
 
