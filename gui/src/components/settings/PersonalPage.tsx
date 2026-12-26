@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { PROACTIVE_TASK_ID, fetchQuietHours, fetchSchedules, scheduleAction, updateQuietHours, type QuietHoursState } from "../../api"
+import { MEMORY_GC_TASK_ID, PROACTIVE_TASK_ID, fetchQuietHours, fetchSchedules, scheduleAction, updateQuietHours, type QuietHoursState } from "../../api"
 import type { AppSettings } from "../../types"
 import { useIsDark } from "../../hooks/useIsDark"
 import { Check } from "../../lib/icons"
@@ -10,6 +10,7 @@ import { Row, Section, Toggle, dangerButton } from "./controls"
 
 // Keep the last fetched server state across Settings opens so reopening paints immediately while refreshing.
 let cachedProactive: boolean | undefined
+let cachedMemoryGc: boolean | undefined
 let cachedQuietHours: QuietHoursState | undefined
 
 export function PersonalPage({
@@ -29,23 +30,36 @@ export function PersonalPage({
   // Unset until the scheduled tasks load; on when the built-in check-in exists and is enabled.
   const [proactive, setProactive] = useState<boolean | undefined>(() => cachedProactive)
   const [proactiveError, setProactiveError] = useState<string>()
+  const [memoryGc, setMemoryGc] = useState<boolean | undefined>(() => cachedMemoryGc)
+  const [memoryGcError, setMemoryGcError] = useState<string>()
   const [quietHours, setQuietHours] = useState<QuietHoursState | undefined>(() => cachedQuietHours)
   const [quietNote, setQuietNote] = useState<string>()
   // Guard against an older initial GET overwriting a newer user toggle/save.
   const proactiveSeq = useRef(0)
+  const memoryGcSeq = useRef(0)
   const quietSeq = useRef(0)
   useEffect(() => {
     let cancelled = false
     const pSeq = ++proactiveSeq.current
+    const mSeq = ++memoryGcSeq.current
     const qSeq = ++quietSeq.current
     fetchSchedules().then(
       (tasks) => {
-        if (proactiveSeq.current !== pSeq) return
-        const enabled = !!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled
-        cachedProactive = enabled
-        if (!cancelled) setProactive(enabled)
+        if (proactiveSeq.current === pSeq) {
+          const enabled = !!tasks.find((t) => t.id === PROACTIVE_TASK_ID)?.enabled
+          cachedProactive = enabled
+          if (!cancelled) setProactive(enabled)
+        }
+        if (memoryGcSeq.current === mSeq) {
+          const gcEnabled = !!tasks.find((t) => t.id === MEMORY_GC_TASK_ID)?.enabled
+          cachedMemoryGc = gcEnabled
+          if (!cancelled) setMemoryGc(gcEnabled)
+        }
       },
-      () => { if (!cancelled && proactiveSeq.current === pSeq) setProactive(false) },
+      () => {
+        if (!cancelled && proactiveSeq.current === pSeq) setProactive(false)
+        if (!cancelled && memoryGcSeq.current === mSeq) setMemoryGc(false)
+      },
     )
     fetchQuietHours().then(
       (state) => {
@@ -68,6 +82,19 @@ export function PersonalPage({
         setProactive(next)
       },
       (error: Error) => { if (proactiveSeq.current === seq) setProactiveError(error.message) },
+    )
+  }
+  const toggleMemoryGc = (enabled: boolean) => {
+    const seq = ++memoryGcSeq.current
+    setMemoryGcError(undefined)
+    scheduleAction({ action: "memoryGc", enabled }).then(
+      (tasks) => {
+        if (memoryGcSeq.current !== seq) return
+        const next = !!tasks.find((t) => t.id === MEMORY_GC_TASK_ID)?.enabled
+        cachedMemoryGc = next
+        setMemoryGc(next)
+      },
+      (error: Error) => { if (memoryGcSeq.current === seq) setMemoryGcError(error.message) },
     )
   }
 
@@ -191,6 +218,12 @@ export function PersonalPage({
           description={proactiveError ?? "While Noa is open, checks flag important updates in Briefings. What they read, including memory, chats, mail and messages, goes to your Personal model. Manage in Schedule."}
         >
           {proactive !== undefined && <Toggle label="Proactive check-ins" checked={proactive} onChange={toggleProactive} />}
+        </Row>
+        <Row
+          label="Weekly memory cleanup"
+          description={memoryGcError ?? "Every Sunday, prunes expired or resolved memories, fixes contradictions, and posts a brief change summary in Briefings. Manage in Schedule."}
+        >
+          {memoryGc !== undefined && <Toggle label="Weekly memory cleanup" checked={memoryGc} onChange={toggleMemoryGc} />}
         </Row>
         <Row
           label="Quiet hours"

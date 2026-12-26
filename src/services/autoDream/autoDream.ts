@@ -270,6 +270,24 @@ export function createDreamCanUseTool(memoryRoot: string, toolUseContext) {
   }
 }
 
+export function selectDreamSessions(
+  touchedSessionIds: readonly string[],
+  currentSessionId: string,
+  minSessions: number,
+  personal: boolean,
+): { pass: boolean; sessionIds: string[] } {
+  const otherSessions = touchedSessionIds.filter(id => id !== currentSessionId)
+  if (otherSessions.length >= minSessions) {
+    return { pass: true, sessionIds: otherSessions }
+  }
+  // Personal chats are often a single long-lived main session, so excluding
+  // the current session would starve GC indefinitely once minHours passes.
+  if (personal && touchedSessionIds.includes(currentSessionId)) {
+    return { pass: true, sessionIds: [currentSessionId, ...otherSessions] }
+  }
+  return { pass: false, sessionIds: otherSessions }
+}
+
 const DEFAULT_MIN_HOURS = 24
 const DEFAULT_MIN_SESSIONS = 3
 
@@ -394,15 +412,20 @@ export function initAutoDream(): void {
       )
       return
     }
-    // Exclude the current session (its mtime is always recent).
     const currentSession = getSessionId()
-    sessionIds = sessionIds.filter(id => id !== currentSession)
-    if (sessionIds.length < minSessions) {
+    const gate = selectDreamSessions(
+      sessionIds,
+      currentSession,
+      minSessions,
+      isPersonalSession(),
+    )
+    if (!gate.pass) {
       logForDebugging(
-        `[autoDream] skip — ${sessionIds.length} sessions since last consolidation, need ${minSessions}`,
+        `[autoDream] skip — ${gate.sessionIds.length} sessions since last consolidation, need ${minSessions}`,
       )
       return
     }
+    sessionIds = gate.sessionIds
 
     // --- Permission gate ---
     // A deny/ask rule on Edit/Write (whole tool, or the memory directory by

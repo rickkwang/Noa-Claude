@@ -379,6 +379,7 @@ export type ScheduleRequest =
   | { action: "delete" | "duplicate"; id: string; expectedRevision: string }
   // Turns the built-in Proactive check-in on or off, creating it the first time.
   | { action: "proactive"; enabled: boolean }
+  | { action: "memoryGc"; enabled: boolean }
 
 export interface PersonalActivity {
   at: number
@@ -392,6 +393,7 @@ const personalActivityResource = cachedResource(() => apiFetch<PersonalActivity[
 export const getCachedPersonalActivity = personalActivityResource.get
 export const fetchPersonalActivity = personalActivityResource.fetch
 export const PROACTIVE_TASK_ID = "personal-proactive-check-in"
+export const MEMORY_GC_TASK_ID = "personal-weekly-memory-gc"
 const schedulesResource = cachedResource(() => apiFetch<ScheduledTask[]>("/api/schedule", undefined, "Could not load scheduled tasks"))
 export const getCachedSchedules = schedulesResource.get
 export const fetchSchedules = schedulesResource.fetch

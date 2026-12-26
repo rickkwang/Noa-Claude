@@ -48,11 +48,12 @@ ${EXTERNAL_CONTENT_RULE}
 For each durable topic, update an existing topic file or add a concise new one under 4KB with frontmatter (\`name\`, one-line \`description\`, and \`metadata.type\`: \`user\`, \`feedback\`, \`project\`, or \`reference\`).
 
 Focus on:
-- Merging new signal into existing topic files rather than creating near-duplicates, keeping each file focused and under 4KB
+- **Delete, don't archive**: directly remove resolved, expired, or useless entries (and delete obsolete topic files + their index links) rather than moving them to an archive
+- **Resolve contradictions**: when two entries disagree, fix or remove the older one based on the newest confirmed user evidence; only leave it if truly ambiguous, and flag it in your summary
+- **Merge duplicates**: consolidate overlapping notes into one focused topic file under 4KB
 - Maintaining \`[[name]]\` wikilinks across topic files: repoint broken links whose target slug changed, clean up or repoint references when deleting/merging a file, and fill in a missing linked page when multiple memories reference it and transcripts support it
-- Staying factual — record only what the user actually shared or confirmed; never store passwords, tokens, one-time codes, or unverified assumptions
+- Staying factual — record only what the user actually shared or confirmed; never store passwords, API keys, tokens, one-time codes, payment card numbers, or unverified assumptions
 - Converting relative dates ("yesterday", "next Tuesday") to absolute dates anchored to the conversation timestamp
-- Fixing or removing a memory only when newer user statements or transcripts clearly supersede it; if ambiguous, leave it and note it in your summary
 - Reconciling against \`USER.md\` so \`memory/\` complements rather than contradicts durable profile facts
 
 ## Phase 4 — Prune and index
@@ -60,12 +61,13 @@ Focus on:
 Update \`${ENTRYPOINT_NAME}\` so it stays under ${MAX_ENTRYPOINT_LINES} lines AND under ~25KB. It is an **index**, not a dump — each entry should be one line under ~150 characters: \`- [Title](file.md) — one-line hook\`.
 
 - Remove pointers to memories confirmed stale, completed, or superseded
+- Demote verbose entries: if an index line carries detail that belongs in a topic file (over ~150-200 chars), move the detail into the topic file and leave only a concise one-line pointer
 - Add pointers to newly important memories
 - Resolve contradictions cleanly based on the newest confirmed facts
 
 ---
 
-Return a brief summary of what you consolidated, updated, or pruned. If nothing changed (memories are already tight), say so.${extra ? `\n\n## Additional context\n\n${extra}` : ''}`
+Return a brief change summary grouped by **Deleted**, **Updated**, and **Added** (one concise line per change). If nothing changed (memories are already tight), say so.${extra ? `\n\n## Additional context\n\n${extra}` : ''}`
 }
 
 // Shared by auto-dream (forked, constrained tools) and the manual /dream skill
