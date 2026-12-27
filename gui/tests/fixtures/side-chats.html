@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<div id="root" style="width:640px;height:560px;margin-left:auto"></div>
+<script type="module">
+// The side panel with side chats in every state, over a scripted bridge.
+const sent = []
+const posts = []
+let answer = () => ({})
+window.WebSocket = class extends EventTarget { static OPEN = 1; readyState = 0; send(m) { sent.push(m) } close() {} }
+const realFetch = window.fetch
+window.fetch = async (url, init) => {
+  if (!String(url).startsWith("/api/")) return realFetch(url, init)
+  if (!String(url).startsWith("/api/side-chats")) return new Response("[]", { headers: { "content-type": "application/json" } })
+  const body = JSON.parse(init.body)
+  posts.push(body)
+  return new Response(JSON.stringify(answer(body)), { headers: { "content-type": "application/json" } })
+}
+await import("../../src/styles/noa.css")
+const { createElement: h, useState } = await import("react")
+const { createRoot } = await import("react-dom/client")
+const { RightPanel, SideChatsDot } = await import("../../src/components/RightPanel")
+const { default: ThemeInjector } = await import("../../src/theme/ThemeInjector")
+const { defaultSettings } = await import("../../src/theme/settings")
+const { initialState } = await import("../../src/agent/reducer")
+const { syncSideChats, sideChats } = await import("../../src/lib/sideChats")
+
+const [theme, scene] = location.search.slice(1).split("-")
+const settings = { ...defaultSettings, appearance: { ...defaultSettings.appearance, theme } }
+const host = { cwd: "/fixture", sessionId: "parent", runtimeId: "parent" }
+const now = Date.now()
+const chat = (id, title, rest = {}) => ({ id, title, createdAt: now, ...rest })
+const list = [
+  chat("run", "Port", { status: "running" }),
+  chat("ask", "Rename", { status: "waiting", waitingFor: "Run git status?" }),
+  chat("bad", "Build", { error: "Overloaded", errorAt: now + 60_000 }),
+  chat("known", "Known", { error: "Overloaded", errorAt: now - 60_000 }),
+  chat("new", "Tests", { summary: "All pass.", lastReplyAt: now + 60_000 }),
+  chat("old", "Docs", { summary: "Done.", lastReplyAt: now - 60_000 }),
+  chat("shown", "Shown", { status: "running" }),
+]
+for (const { id } of list) localStorage.setItem(`noa-agent.side-chat-seen:${id}`, String(now))
+syncSideChats(host, list)
+const selected = []
+let refreshed = 0
+let reopenedPanel = 0
+function Panel() {
+  const [tab, setTab] = useState("sidechat")
+  return [h(ThemeInjector, { key: "t", settings }), h("div", { key: "d", id: "toggle", className: "relative size-7" }, h(SideChatsDot, { host })),
+    h("div", { key: "p", style: { height: 500 } }, h(RightPanel, { state: { ...initialState, connection: "ready" }, cwd: "/fixture", tabs: [], onTabs() {}, tab, onTab: setTab, onStopTask() {}, onReference() {}, workspaceRefreshKey: 0, onWorkspaceChange: () => refreshed++, onReopened: () => reopenedPanel++, sessions: [], onSelectSession: (id) => selected.push(id), sideChat: { host, settings, projects: [], onAddToPrompt() {} } }))]
+}
+createRoot(document.getElementById("root")).render(h(Panel))
+
+const failures = []
+const check = (name, ok) => { if (!ok) failures.push(name) }
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const until = async (name, test) => { for (let i = 0; i < 100 && !test(); i++) await pause(30); check(name, test()) }
+const tab = (id) => document.querySelector(`[data-tab="sidechat:${id}"]`)
+const state = (id) => tab(id)?.querySelector('[role="img"]')?.getAttribute("aria-label")
+const button = (text) => [...document.querySelectorAll("button, [role=menuitem]")].find((b) => b.textContent.trim() === text)
+const menu = (id) => tab(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 200, clientY: 40 }))
+
+await until("tabs shown", () => !!tab("shown"))
+if (scene === "states") {
+  await pause(300)
+  check("the shown tab has no state", tab("shown").getAttribute("aria-selected") === "true" && !state("shown"))
+  const inMenu = []
+  const more = document.querySelector('[aria-label="More tabs"]')
+  check("overflow button", !!more)
+  check("overflow says the most pressing", !more || !!more.querySelector('[role="img"]') )
+  check("a closed panel's button says it needs input", document.querySelector('#toggle [role="img"]')?.getAttribute("aria-label") === "Needs input")
+  more?.click()
+  await pause(200)
+  for (const item of document.querySelectorAll("[role=menuitem]")) { const dot = item.querySelector('[role="img"]'); if (dot) inMenu.push(`${item.textContent.trim()}:${dot.getAttribute("aria-label")}`) }
+  const all = ["run", "ask", "bad", "known", "new", "old"].map((id) => tab(id) ? `${tab(id).textContent.trim()}:${state(id)}` : undefined).filter(Boolean).concat(inMenu)
+  for (const expected of ["Port:Running", "Rename:Needs input", "Build:Failed", "Tests:New reply"]) check(`${expected} in ${all}`, all.includes(expected))
+  check("a failure already seen has no state", !all.some((entry) => entry.startsWith("Known:") && !entry.endsWith("undefined")))
+  check("a reply already seen has no state", !all.some((entry) => entry.startsWith("Docs:") && !entry.endsWith("undefined")))
+} else {
+  localStorage.setItem("noa-agent.side-chat-seen:two", String(now))
+  syncSideChats(host, [chat("two", "Two", { summary: "All pass.", lastReplyAt: now + 60_000 }), chat("shown", "Shown", { summary: "Hi." })])
+  await until("tooltip has the reply", () => tab("two")?.title === "Two\nNew reply: All pass.")
+  localStorage.setItem("noa-agent.draft:/fixture:two", "typed")
+  answer = () => ({ deleted: false, unsent: ["queued one", [{ type: "text", text: "queued two" }]] })
+  menu("two")
+  await until("menu", () => !!button("Close side chat"))
+  button("Close side chat").click()
+  await until("undo offered", () => !!button("Undo"))
+  check("asked to keep the draft", posts.at(-1).keep === true && posts.at(-1).closed === true)
+  check("unsent messages are back in the draft", localStorage.getItem("noa-agent.draft:/fixture:two") === "queued one\n\nqueued two\n\ntyped")
+  check("tab closed", !tab("two"))
+  if (scene === "undo") {
+    answer = () => ({ deleted: false, unsent: [] })
+    button("Undo").click()
+    await until("tab is back and shown", () => tab("two")?.getAttribute("aria-selected") === "true")
+    check("panel reopened", reopenedPanel === 1)
+    check("undo is gone", !button("Undo"))
+    await until("draft is back in the composer", () => [...document.querySelectorAll("textarea")].some((t) => t.value.startsWith("queued one")))
+    answer = () => ({ ok: true })
+    menu("two")
+    await until("move offered", () => !!button("Move to its own task"))
+    button("Move to its own task").click()
+    await until("moved and opened", () => selected[0] === "two" && refreshed === 1)
+    check("no longer a side chat", !sideChats(host).open.some((c) => c.id === "two"))
+  }
+}
+document.documentElement.dataset.result = failures.length ? `FAIL ${failures.join("; ")}` : "PASS"
+await realFetch("/result?" + location.search.slice(1), { method: "POST", body: JSON.stringify(document.documentElement.dataset.result) })
+</script>

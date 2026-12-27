@@ -17,8 +17,12 @@ export type BtwExchange = {
 
 const MAX_EXCHANGES = 20
 
+/** A question whose panel was hidden before its answer was read. */
+export type HiddenQuestion = { abort: () => void }
+
 export class BtwHistory {
   exchanges: readonly BtwExchange[] = []
+  readonly hidden: HiddenQuestion[] = []
   /** Whether the exchanges saved in the transcript have been read in. */
   loaded = false
 
@@ -41,5 +45,6 @@ export function getBtwHistory(): BtwHistory {
 }
 
 export function resetBtwHistory(): void {
+  for (const question of history.hidden) question.abort()
   history = new BtwHistory()
 }

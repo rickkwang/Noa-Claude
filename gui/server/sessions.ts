@@ -1,6 +1,6 @@
 // Reads the agent's transcripts (<config>/projects/<sanitized cwd>/<id>.jsonl)
 // so the GUI can list past sessions and rebuild their history.
-import { closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs"
+import { closeSync, openSync, readSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createHash, type Hash } from "node:crypto"
 import { StringDecoder } from "node:string_decoder"
 import { open, type FileHandle } from "node:fs/promises"
@@ -38,6 +38,7 @@ interface SessionSummaryCacheEntry extends ReadPosition {
   stepState: StepState
   lastPromptId?: string
   lastReplyId?: string
+  lastReplyAt?: number
   pr?: SessionPullRequest
   forkedFrom?: string
   sideChatOf?: string
@@ -85,6 +86,12 @@ export interface SideChatSummary {
   // Its tab was closed; it can be reopened.
   closed?: boolean
   closedAt?: number
+  // The start of its latest reply, and when that was given.
+  summary?: string
+  lastReplyAt?: number
+  // Why its last turn failed, when it did, and when that was.
+  error?: string
+  errorAt?: number
 }
 
 const CANONICAL_CWD_TTL_MS = 30_000
@@ -187,11 +194,11 @@ export function findTurnUserMessage(cwd: string, id: string, offset: number, onl
   return firstUser(scanEntries(file, offset)) ?? (onlyAfterOffset ? undefined : firstUser(scanEntries(file)))
 }
 
-interface TurnResultRecord { index: number; userMessageId?: string; durationMs: number; error: string }
+interface TurnResultRecord { index: number; userMessageId?: string; durationMs: number; error: string; at?: number }
 export function appendTurnResult(cwd: string, id: string, record: TurnResultRecord): void {
   const file = join(projectDir(cwd), `${id}.turn-results.jsonl`)
   mkdirSync(dirname(file), { recursive: true })
-  appendJsonLine(file, record)
+  appendJsonLine(file, { ...record, at: Date.now() })
 }
 
 interface TimelineRecord { turn: number; afterUuid?: string; message: AgentMessage }
@@ -432,7 +439,7 @@ export function countUserTurns(cwd: string, id: string): number {
   return count + trailingCount
 }
 
-const turnErrorCache = new Map<string, { size: number; mtimeMs: number; promptId: string | undefined; result: { error?: string } }>()
+const turnErrorCache = new Map<string, { size: number; mtimeMs: number; promptId: string | undefined; result: { error?: string; errorAt?: number } }>()
 
 interface TranscriptFile { id: string; path: string; ino: number; size: number; updatedAt: number; birthtimeMs: number }
 
@@ -471,19 +478,22 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
   let lastPrompt: string | undefined
   let lastPromptId: string | undefined
   let lastReplyId: string | undefined
+  let lastReplyAt: number | undefined
   let foundLastPromptId = false
   let rewound = false
   for (let i = entries.length - 1; i >= 0; i--) {
     const entry = entries[i]!
+    const copied = !!sideChatOf && !!entry.forkedFrom
     if (rewinds.includes(entry)) rewound = true
     if (customTitle === undefined && entry.type === "custom-title") customTitle = entry.customTitle?.trim() || ""
     if (aiTitle === undefined && entry.type === "ai-title") aiTitle = entry.aiTitle?.trim() || ""
     if (lastPrompt === undefined && entry.type === "last-prompt") lastPrompt = entry.lastPrompt
-    if (!foundLastPromptId && !lastReplyId && !rewound && entry.type === "assistant" && !entry.isSidechain && !entry.isApiErrorMessage &&
+    if (!copied && !foundLastPromptId && !lastReplyId && !rewound && entry.type === "assistant" && !entry.isSidechain && !entry.isApiErrorMessage &&
       Array.isArray(entry.message?.content) && entry.message.content.some(block => block?.type === "text" && block.text?.trim())) {
       lastReplyId = entry.uuid
+      lastReplyAt = Date.parse(String(entry.timestamp)) || undefined
     }
-    if (!foundLastPromptId && !removed.has(entry.uuid ?? "") && userText(entry) !== null) {
+    if (!copied && !foundLastPromptId && !removed.has(entry.uuid ?? "") && userText(entry) !== null) {
       lastPromptId = entry.uuid
       foundLastPromptId = true
     }
@@ -496,7 +506,7 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
     if (!foundLastPromptId) lastPromptId = cached!.lastPromptId
   }
   const stepState: StepState = incremental ? cached!.stepState : { steps: new Map(), pending: new Map() }
-  const reply = latestReply(entries)
+  const reply = latestReply(sideChatOf ? entries.filter((entry) => !entry.forkedFrom) : entries)
   const nextSummary = reply === undefined && incremental ? cached!.summary : summaryLine(reply)
   const nextProgress = entries.length > 0 ? currentStep(entries, stepState) : (incremental ? cached!.progress : undefined)
   const nextPr = pullRequest(entries) ?? (incremental ? cached!.pr : undefined)
@@ -518,6 +528,7 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
     stepState,
     lastPromptId,
     lastReplyId: lastReplyId ?? (incremental && !foundLastPromptId ? cached!.lastReplyId : undefined),
+    lastReplyAt: lastReplyAt ?? (incremental && !foundLastPromptId ? cached!.lastReplyAt : undefined),
     pr: nextPr,
     forkedFrom,
     sideChatOf,
@@ -570,7 +581,15 @@ export function listSessions(cwd: string): SessionSummary[] {
     // One whose parent is gone is listed as a session, so it stays reachable.
     if (cached.sideChatOf && existingPaths.has(join(dir, `${cached.sideChatOf}.jsonl`))) {
       const siblings = sideChats.get(cached.sideChatOf) ?? []
-      siblings.push({ id: file.id, title: cached.title || SIDE_CHAT_TITLE, createdAt: cached.createdAt, ...(cached.sideChatClosedAt && { closed: true, closedAt: cached.sideChatClosedAt }) })
+      siblings.push({
+        id: file.id,
+        title: cached.title || SIDE_CHAT_TITLE,
+        createdAt: cached.createdAt,
+        ...(cached.summary && { summary: cached.summary }),
+        ...(cached.lastReplyAt && { lastReplyAt: cached.lastReplyAt }),
+        ...(turnResultFiles.has(`${file.id}.turn-results.jsonl`) ? turnError(dir, file.id, cached.lastPromptId) : {}),
+        ...(cached.sideChatClosedAt && { closed: true, closedAt: cached.sideChatClosedAt }),
+      })
       sideChats.set(cached.sideChatOf, siblings)
       continue
     }
@@ -626,6 +645,16 @@ export function setSideChatClosed(cwd: string, id: string, closed: boolean): voi
   appendJsonLine(transcriptPath(cwd, id), { type: "side-chat", sessionId: id, parentSessionId, ...(closed && { closedAt: Date.now() }) })
 }
 
+/** Makes a side chat a session of its own: a fork that shows the whole conversation. Its process must have ended. */
+export function detachSideChat(cwd: string, id: string): void {
+  if (!sideChatParent(cwd, id)) throw new Error("Side chat not found")
+  const file = transcriptPath(cwd, id)
+  const kept = readFileSync(file, "utf8").split("\n").filter((line) => !line.startsWith('{"type":"side-chat"'))
+  const temporary = `${file}.tmp`
+  writeFileSync(temporary, kept.join("\n"), { mode: 0o600 })
+  renameSync(temporary, file)
+}
+
 /** Whether anything was asked in a side chat, beyond what it copied from its parent. */
 export function sideChatUsed(cwd: string, id: string): boolean {
   for (const entry of scanEntries(transcriptPath(cwd, id))) if (!entry.forkedFrom && userText(entry) !== null) return true
@@ -633,7 +662,7 @@ export function sideChatUsed(cwd: string, id: string): boolean {
 }
 
 // The bridge records a failed turn against its prompt; only a failure of the latest prompt counts.
-function turnError(dir: string, id: string, promptId: string | undefined): { error?: string } {
+function turnError(dir: string, id: string, promptId: string | undefined): { error?: string; errorAt?: number } {
   if (!promptId) return {}
   const file = join(dir, `${id}.turn-results.jsonl`)
   const info = statSync(file, { throwIfNoEntry: false })
@@ -642,7 +671,7 @@ function turnError(dir: string, id: string, promptId: string | undefined): { err
   if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs && cached.promptId === promptId) {
     return cached.result
   }
-  let result: { error?: string } = {}
+  let result: { error?: string; errorAt?: number } = {}
   let lines: string[]
   try { lines = readFileSync(file, "utf8").split("\n") } catch { return result }
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -651,7 +680,7 @@ function turnError(dir: string, id: string, promptId: string | undefined): { err
     try {
       const record = JSON.parse(line) as TurnResultRecord
       if (record.error && record.userMessageId === promptId) {
-        result = { error: record.error.split("\n")[0]!.slice(0, 160) }
+        result = { error: record.error.split("\n")[0]!.slice(0, 160), ...(record.at && { errorAt: record.at }) }
         break
       }
     } catch { /* A live final line may be incomplete. */ }

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import * as React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useInterval } from 'usehooks-ts';
 import type { CommandResultDisplay } from '../../commands.js';
 import { Byline } from '../../components/design-system/Byline.js';
@@ -20,7 +20,7 @@ import { getActiveAgentForInput } from '../../state/selectors.js';
 import type { LocalJSXCommandOnDone } from '../../types/command.js';
 import type { Message } from '../../types/message.js';
 import { createAbortController } from '../../utils/abortController.js';
-import type { BtwExchange, BtwHistory } from '../../utils/btwHistory.js';
+import { type BtwExchange, type BtwHistory, getBtwHistory, type HiddenQuestion } from '../../utils/btwHistory.js';
 import { saveGlobalConfig } from '../../utils/config.js';
 import { dedupeName, forkToBackground } from '../../utils/background/fork.js';
 import { getBackgroundBlock } from '../../utils/background/gate.js';
@@ -35,10 +35,8 @@ import { asSystemPrompt } from '../../utils/systemPromptType.js';
 import { truncateToWidth } from '../../utils/truncate.js';
 import { stepBrowse, VISIBLE_HISTORY } from './browse.js';
 type BtwComponentProps = {
-  question: string;
+  asked: SideAsk;
   history: BtwHistory;
-  /** Reopening the last exchange (bare `/btw`): show it, don't ask again. */
-  initialResponse?: string;
   context: ProcessUserInputContext;
   onDone: (result?: string, options?: {
     display?: CommandResultDisplay;
@@ -48,6 +46,92 @@ type BtwComponentProps = {
 type RetryState = SideQuestionRetry & {
   retryAt: number;
 };
+/** One side question and how far it is. It goes on without the panel while it is hidden. */
+type SideAsk = HiddenQuestion & {
+  question: string;
+  response: string | null;
+  error: string | null;
+  retry: RetryState | null;
+  /** What it looked up last. */
+  activity: string | null;
+  /** Called on every change; replaced by whoever watches it now. */
+  onChange?: () => void;
+};
+const settled = (ask: SideAsk) => ask.response !== null || ask.error !== null;
+function answeredAsk({
+  question,
+  response
+}: BtwExchange): SideAsk {
+  return {
+    question,
+    response,
+    error: null,
+    retry: null,
+    activity: null,
+    abort: () => {}
+  };
+}
+function startAsk(question: string, context: ProcessUserInputContext): SideAsk {
+  const abortController = createAbortController();
+  const ask: SideAsk = {
+    question,
+    response: null,
+    error: null,
+    retry: null,
+    activity: null,
+    abort: () => abortController.abort()
+  };
+  const update = (change: Partial<SideAsk>) => {
+    if (abortController.signal.aborted) return;
+    Object.assign(ask, change);
+    ask.onChange?.();
+  };
+  void (async () => {
+    try {
+      const agent = getViewedAgent(context);
+      const result = await runSideQuestion({
+        question,
+        agentId: agent?.id,
+        cacheSafeParams: await buildCacheSafeParams(context, agent),
+        abortController,
+        onRetry: next => update({
+          retry: {
+            ...next,
+            retryAt: Date.now() + next.retryInMs
+          }
+        }),
+        onActivity: activity => update({
+          activity
+        })
+      });
+      if (result.aborted) return;
+      update(result.response ? {
+        response: result.response
+      } : {
+        error: 'No response received'
+      });
+    } catch (err) {
+      update({
+        error: errorMessage(err) || "Couldn't get a response"
+      });
+    }
+  })();
+  return ask;
+}
+/** Lets a question finish without the panel; a notice says when, and bare `/btw` shows it. */
+function hideAsk(ask: SideAsk, history: BtwHistory, context: ProcessUserInputContext) {
+  // The conversation it was asked in is gone.
+  if (getBtwHistory() !== history) return void ask.abort();
+  history.hidden.push(ask);
+  ask.onChange = () => {
+    if (!settled(ask)) return;
+    ask.onChange = undefined;
+    const name = oneLine(ask.question, 60);
+    context.appendSystemMessage?.(ask.error ? createSystemMessage(`Side question failed: ${name} · /btw to see why`, 'warning') : createSystemMessage(`Side question answered: ${name} · /btw to read it`, 'notice'));
+  };
+  // It may have finished just before.
+  ask.onChange();
+}
 const CHROME_ROWS = 4;
 const OUTER_CHROME_ROWS = 8;
 const SCROLL_LINES = 3;
@@ -55,32 +139,31 @@ const COPIED_NOTICE_MS = 2000;
 const FORK_NAME_MAX = 24;
 const AGENT_START_OMITTED = "[The start of this agent's transcript, with its prompt, is not available.]";
 function BtwSideQuestion({
-  question: firstQuestion,
+  asked,
   history,
-  initialResponse,
   context,
   onDone
 }: BtwComponentProps) {
   // The question shown last; a follow-up typed in the panel replaces it.
-  const [{
+  const [ask, setAsk] = useState(asked);
+  const askRef = useRef(ask);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const {
     question,
-    answered
-  }, setCurrent] = useState({
-    question: firstQuestion,
-    answered: initialResponse !== undefined
-  });
+    response,
+    error,
+    retry,
+    activity
+  } = ask;
   const [draft, setDraft] = useState('');
   const [cursorOffset, setCursorOffset] = useState(0);
   // After Ctrl+X the next key is a command, not text.
   const chordRef = useRef(false);
   const [chord, setChord] = useState(false);
-  const [response, setResponse] = useState<string | null>(initialResponse ?? null);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState<RetryState | null>(null);
   const [frame, setFrame] = useState(0);
   // Earlier exchanges, snapshotted at open: the answer to this question lands
   // in history while the panel is up, and must not list itself above itself.
-  const [previous, setPrevious] = useState<readonly BtwExchange[]>(() => initialResponse !== undefined ? history.exchanges.slice(0, -1) : history.exchanges);
+  const [previous, setPrevious] = useState<readonly BtwExchange[]>(() => history.exchanges.filter(e => !(e.question === asked.question && e.response === asked.response)));
   const previousRef = useRef(previous);
   const browsedRef = useRef<number | null>(null);
   const [browsed, setBrowsed] = useState<number | null>(null);
@@ -124,7 +207,7 @@ function BtwSideQuestion({
     const next = stepBrowse(previousRef.current.length, browsedRef.current, direction, wrap);
     if (next !== browsedRef.current) showBrowsed(next);
   }
-  function ask(value: string) {
+  function askNext(value: string) {
     const next = value.trim();
     if (!next) {
       close();
@@ -134,16 +217,11 @@ function BtwSideQuestion({
     if (!response && !error || forkingRef.current) return;
     previousRef.current = history.exchanges;
     setPrevious(history.exchanges);
-    setResponse(null);
-    setError(null);
-    setRetry(null);
     showBrowsed(null);
     setDraft('');
     setCursorOffset(0);
-    setCurrent({
-      question: next,
-      answered: false
-    });
+    askRef.current = startAsk(next, context);
+    setAsk(askRef.current);
   }
   // Fork the question into a background session that inherits this
   // conversation and the answer; the panel closes and a notice names the fork.
@@ -224,8 +302,15 @@ function BtwSideQuestion({
   function runCommand(key: string) {
     const browsedNow = browsedRef.current !== null ? previousRef.current[browsedRef.current] : undefined;
     const shownResponse = browsedNow ? browsedNow.response : response;
-    if (key === 'x' && previousRef.current.length > 0) {
+    if (key === 'h' && !settled(askRef.current)) {
+      // Tearing the panel down any other way than dismissing it hides the question.
+      onDone(undefined, {
+        display: 'skip'
+      });
+    } else if (key === 'x' && previousRef.current.length > 0) {
       clearBtwExchanges(previousRef.current);
+      // Answers not read yet are cleared too; questions still being answered go on.
+      history.hidden.splice(0, Infinity, ...history.hidden.filter(q => !settled(q as SideAsk)));
       previousRef.current = [];
       setPrevious([]);
       showBrowsed(null);
@@ -246,45 +331,19 @@ function BtwSideQuestion({
     }
   }
   useEffect(() => {
-    if (answered) return;
-    const abortController = createAbortController();
-    void (async () => {
-      let result;
-      try {
-        const agent = getViewedAgent(context);
-        result = await runSideQuestion({
-          question,
-          agentId: agent?.id,
-          cacheSafeParams: await buildCacheSafeParams(context, agent),
-          abortController,
-          onRetry: next => {
-            if (abortController.signal.aborted) return;
-            setRetry({
-              ...next,
-              retryAt: Date.now() + next.retryInMs
-            });
-          }
-        });
-      } catch (err) {
-        if (abortController.signal.aborted) return;
-        showBrowsed(null);
-        setError(errorMessage(err) || "Couldn't get a response");
-        return;
-      }
-      if (abortController.signal.aborted || result.aborted) return;
-      showBrowsed(null);
-      if (result.response) {
-        setResponse(result.response);
-      } else {
-        setError('No response received');
-      }
-    })();
-    return () => {
-      // Only a dismissal cancels the question. If the panel is torn down any
-      // other way, let it finish so the answer still lands in /btw history.
-      if (dismissedRef.current) abortController.abort();
+    ask.onChange = () => {
+      if (settled(ask)) showBrowsed(null);
+      refresh();
     };
-  }, [question, answered, context]);
+    // It may have changed before this effect ran.
+    refresh();
+  }, [ask]);
+  useEffect(() => () => {
+    const last = askRef.current;
+    last.onChange = undefined;
+    if (settled(last)) return;
+    if (dismissedRef.current) last.abort();else hideAsk(last, history, context);
+  }, []);
   const listed = previous.slice(-VISIBLE_HISTORY);
   const hiddenCount = previous.length - listed.length;
   const browsedExchange = browsed !== null ? previous[browsed] : null;
@@ -309,7 +368,7 @@ function BtwSideQuestion({
       </Text>
       <Box marginTop={1} marginLeft={2} maxHeight={maxContentHeight}>
         <ScrollBox ref={attachScrollBox} flexDirection="column" flexGrow={1} stickyScroll={false}>
-          {browsedExchange ? <Markdown>{browsedExchange.response}</Markdown> : error ? <Text color="error">{error}</Text> : response ? <Markdown>{response}</Markdown> : <AnsweringStatus frame={frame} retry={retry} />}
+          {browsedExchange ? <Markdown>{browsedExchange.response}</Markdown> : error ? <Text color="error">{error}</Text> : response ? <Markdown>{response}</Markdown> : <AnsweringStatus frame={frame} retry={retry} activity={activity} />}
         </ScrollBox>
       </Box>
       <Box height={1} marginLeft={2}>
@@ -317,7 +376,7 @@ function BtwSideQuestion({
       </Box>
       <Box>
         <Text dimColor={true}>{'› '}</Text>
-        <TextInput value={draft} onChange={setDraft} onSubmit={ask} inputFilter={input => chordRef.current ? '' : input} placeholder="Ask a follow-up…" multiline={false} disableCursorMovementForUpDownKeys={true} disableEscapeDoublePress={true} showCursor={true} focus={!forking} columns={questionWidth} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} />
+        <TextInput value={draft} onChange={setDraft} onSubmit={askNext} inputFilter={input => chordRef.current ? '' : input} placeholder="Ask a follow-up…" multiline={false} disableCursorMovementForUpDownKeys={true} disableEscapeDoublePress={true} showCursor={true} focus={!forking} columns={questionWidth} cursorOffset={cursorOffset} onChangeCursorOffset={setCursorOffset} />
       </Box>
       <Box marginTop={1}>
         <Text dimColor={true}>
@@ -327,6 +386,7 @@ function BtwSideQuestion({
             {(browsedExchange || response) && <KeyboardShortcutHint shortcut={`${prefix}s`} action="send to main prompt" />}
             {canFork && !browsedExchange && (forking ? <Text>Forking…</Text> : <KeyboardShortcutHint shortcut={`${prefix}f`} action="fork" />)}
             {previous.length > 0 && <KeyboardShortcutHint shortcut={`${prefix}x`} action="clear history" />}
+            {!browsedExchange && !response && !error && <KeyboardShortcutHint shortcut={`${prefix}h`} action="hide" />}
             <KeyboardShortcutHint shortcut="esc" action={browsedExchange ? "go back" : response || error ? "close" : "stop"} />
           </Byline>
         </Text>
@@ -335,16 +395,19 @@ function BtwSideQuestion({
 }
 function AnsweringStatus({
   frame,
-  retry
+  retry,
+  activity
 }: {
   frame: number;
   retry: RetryState | null;
+  activity: string | null;
 }) {
   // Once the backoff elapses the retry is in flight; back to "Answering…".
   if (!retry || retry.retryAt <= Date.now()) {
     return <Box>
         <SpinnerGlyph frame={frame} messageColor="text" />
         <Text>Answering…</Text>
+        {activity && <Text dimColor={true} wrap="truncate-end"> · {activity}</Text>}
       </Box>;
   }
   return <Box>
@@ -434,19 +497,22 @@ export async function call(onDone: LocalJSXCommandOnDone, context: ProcessUserIn
   const question = args?.trim();
   const history = await openBtwHistory();
   if (!question) {
-    // Bare /btw reopens the last answer instead of asking nothing.
+    // Bare /btw returns to a hidden question, or else to the last answer.
     const last = history.exchanges.at(-1);
-    if (!last) {
+    const asked = history.hidden.pop() as SideAsk | undefined ?? (last && answeredAsk(last));
+    if (!asked) {
       onDone('Usage: /btw <your question>', {
         display: 'system'
       });
       return null;
     }
-    return <BtwSideQuestion history={history} question={last.question} initialResponse={last.response} context={context} onDone={onDone} />;
+    // Until the panel watches it, nothing more is to be announced.
+    asked.onChange = undefined;
+    return <BtwSideQuestion history={history} asked={asked} context={context} onDone={onDone} />;
   }
   saveGlobalConfig(current => ({
     ...current,
     btwUseCount: current.btwUseCount + 1
   }));
-  return <BtwSideQuestion history={history} question={question} context={context} onDone={onDone} />;
+  return <BtwSideQuestion history={history} asked={startAsk(question, context)} context={context} onDone={onDone} />;
 }

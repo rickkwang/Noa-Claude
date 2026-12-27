@@ -1,12 +1,14 @@
 // Side chats: sessions forked from another one at some point of its conversation, which work beside it in the same folder.
 import type { UUID } from "node:crypto"
 import { existsSync } from "node:fs"
+import type { UserContent } from "../src/agent/protocol"
 import { sideChatPlanPrefix } from "../../src/utils/sideChatPlan"
-import { releaseSessionRuns, sendToSession, stopSideChat } from "./agents"
+import { externalHolder, forgetSideChat, releaseSessionRuns, sendToSession, stopSideChat } from "./agents"
 import { isPersonalCwd } from "./personal"
-import { SESSION_ID, deleteSession, setSideChatClosed, sideChatParent, sideChatUsed, transcriptPath } from "./sessions"
+import { SESSION_ID, deleteSession, detachSideChat, setSideChatClosed, sideChatParent, sideChatUsed, transcriptPath } from "./sessions"
 
-const REMINDER = `The user opened a side chat at this point, and you are talking to them in it. Continue from here on whatever they ask. The main conversation may still be working on its task, and a tool call that looks interrupted or unfinished here may still be running there: don't run that call again or carry on that task unless the user asks you to here. Its goal, loops and scheduled jobs stay with it. Nothing you say here is reported to it.`
+const REMINDER = `The user opened a side chat at this point, and you are talking to them in it. Continue from here on whatever they ask. The main conversation may still be working on its task, and a tool call that looks interrupted or unfinished here may still be running there: don't run that call again or carry on that task unless the user asks you to here. Its goal, loops and scheduled jobs stay with it. Nothing you say here reaches it by itself.`
+const messageReminder = (parent: string) => ` When the user asks you to pass something on to it, and only then, send it with SendMessage to "${parent}"; if that fails, they can use “Add to main prompt” under your answer.`
 const CODING_REMINDER = ` You share its working folders, and it may be editing too: commit only files you changed, and only if the user asks; never stash, reset or switch branches.`
 
 function planReminder(id: string, planSlug: string | undefined): string {
@@ -87,7 +89,7 @@ async function fork(cwd: string, parent: string, id: string): Promise<void> {
           sideChatStart: true,
           message: {
             role: "user",
-            content: `<system-reminder>${REMINDER}${personal ? "" : CODING_REMINDER + planReminder(id, planSlug)}${worktree ? `\n\nThe main conversation works in the worktree ${worktree.worktreePath}, but your commands start in ${last.cwd}. Use the worktree's path for its files.` : ""}</system-reminder>`,
+            content: `<system-reminder>${REMINDER}${personal ? "" : messageReminder(parent) + CODING_REMINDER + planReminder(id, planSlug)}${worktree ? `\n\nThe main conversation works in the worktree ${worktree.worktreePath}, but your commands start in ${last.cwd}. Use the worktree's path for its files.` : ""}</system-reminder>`,
           },
         }),
       })
@@ -99,15 +101,28 @@ async function fork(cwd: string, parent: string, id: string): Promise<void> {
   }
 }
 
-/** Closes a side chat's tab, stopping its work first. One that was never used is deleted instead of kept for reopening. */
-export async function closeSideChat(cwd: string, id: string): Promise<{ deleted: boolean }> {
+/**
+ * Closes a side chat's tab, stopping its work first, and returns the queued messages that were never sent. One that was
+ * never used is deleted instead of kept for reopening, unless `keep` says that something is typed in it.
+ */
+export async function closeSideChat(cwd: string, id: string, keep = false): Promise<{ deleted: boolean; unsent: UserContent[] }> {
   if (!sideChatParent(cwd, id)) throw new Error("Side chat not found")
-  await stopSideChat(id)
-  if (sideChatUsed(cwd, id)) {
+  const unsent = await stopSideChat(id)
+  if (keep || unsent.length || sideChatUsed(cwd, id)) {
     setSideChatClosed(cwd, id, true)
-    return { deleted: false }
+    return { deleted: false, unsent }
   }
   if (!await releaseSessionRuns(cwd, id)) throw new Error("Couldn’t close the side chat. Try closing it again.")
   deleteSession(cwd, id)
-  return { deleted: true }
+  return { deleted: true, unsent }
+}
+
+/** Turns a side chat into a task of its own, listed in the sidebar. */
+export async function moveSideChatOut(cwd: string, id: string): Promise<void> {
+  if (!sideChatParent(cwd, id)) throw new Error("Side chat not found")
+  if (!sideChatUsed(cwd, id)) throw new Error("Ask something in the side chat before moving it.")
+  if (externalHolder(id)) throw new Error("This side chat is open in another Noa process.")
+  if (!await releaseSessionRuns(cwd, id)) throw new Error("Wait for the side chat to finish, or stop it, before moving it.")
+  detachSideChat(cwd, id)
+  forgetSideChat(id)
 }

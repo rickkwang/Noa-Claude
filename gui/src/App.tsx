@@ -52,7 +52,7 @@ import { BriefingsPage } from "./components/PersonalUpdatesFeed"
 import { DiffActionDialog } from "./components/TurnDiffCard"
 import { PermissionCard, type QuestionDraft } from "./components/PermissionCard"
 import { QueuedMessages } from "./components/QueuedMessages"
-import { RightPanel } from "./components/RightPanel"
+import { RightPanel, SideChatsDot } from "./components/RightPanel"
 import type { PanelTab, RightTab } from "./lib/panePrefs"
 import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./components/OverviewPanel"
 import { ResizeHandle } from "./components/ResizeHandle"
@@ -496,12 +496,13 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
       type="button"
       onClick={() => activeProfile ? setProfile(profileOpen ? "collapsed" : "open") : setRightOpen((o) => !o)}
       data-right-panel-toggle=""
-      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)]"
+      className="relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-[var(--noa-highlight-radius)] text-[var(--icon-ink,#52514E)] transition-colors hover:bg-[var(--noa-highlight-fill)] hover:text-[var(--text-primary,#2D2D2B)]"
       title="Right panel"
       aria-label="Right panel"
       aria-pressed={columnToggled}
     >
       {columnToggled ? <SidebarOpen size={TITLEBAR_ACTION_ICON_SIZE} style={{ transform: "scaleX(-1)" }} /> : <SidebarClosed size={TITLEBAR_ACTION_ICON_SIZE} style={{ transform: "scaleX(-1)" }} />}
+      {!rightOpen && !activeProfile && <SideChatsDot host={sideChatHost} />}
     </button>
   )
 
@@ -2001,6 +2002,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                 tabs={rightTabs}
                 onTabs={setRightTabs}
                 onEmpty={() => setRightOpen(false)}
+                onReopened={() => setRightOpen(true)}
                 tab={rightTab}
                 onTab={setRightTab}
                 terminalFocusKey={rightTerminalFocus}
@@ -2585,6 +2587,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
                   tabs={rightTabs}
                   onTabs={setRightTabs}
                   onEmpty={() => setRightOpen(false)}
+                  onReopened={() => setRightOpen(true)}
                   tab={rightTab}
                   onTab={setRightTab}
                   terminalFocusKey={rightTerminalFocus}

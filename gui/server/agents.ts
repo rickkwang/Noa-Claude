@@ -41,7 +41,7 @@ import {
   type ChangeCollector,
   type TreeSnapshot,
 } from "./turnDiff"
-import type { AgentMessage, Envelope, Outgoing, QueuedMessage, TurnDiffActionResult } from "../src/agent/protocol"
+import type { AgentMessage, Envelope, Outgoing, QueuedMessage, TurnDiffActionResult, UserContent } from "../src/agent/protocol"
 
 // Modes the composer can start a session in; bypassPermissions is excluded because it is only entered from the menu.
 export const SPAWN_PERMISSION_MODES = new Set(["default", "acceptEdits", "plan", "auto"])
@@ -1610,6 +1610,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
     if (message.type === "assistant" && !message.parent_tool_use_id && (!current.turn || current.turn.finalizing)) { current.busy = true; cliTurns++ }
     trackTurnResult(current, message)
     trackWebSources(current, message)
+    notePeerMessage(current, message)
     if (message.type === "assistant" || message.type === "user" || message.type === "result"
       || (current.personal && message.type === "stream_event" && (message.event.type === "content_block_stop" || message.event.type === "message_stop"))) {
       emit(current, { kind: "agent", message, at: Date.now() })
@@ -2029,17 +2030,54 @@ export function interruptSession(sessionId: string): boolean {
   emit(run, { kind: "interrupt" })
   return write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
 }
-// Stops a side chat's work so its tab can close; throws when something still needs it.
-export async function stopSideChat(sessionId: string): Promise<void> {
+// Stops a side chat's work so its tab can close; throws when something still needs it. Returns the queued messages it never sent.
+export async function stopSideChat(sessionId: string): Promise<UserContent[]> {
   const run = liveRun(sessionId)
-  if (!run) return
+  if (!run) return []
+  const queued = run.queue.filter((item) => item.id !== run.startingMessageId)
+  const unsent = queued.filter((item) => !item.synthetic).map((item) => item.content)
   run.queue = []
   emit(run, queueEnvelope(run))
   interruptSession(sessionId)
   for (let waited = 0; waited < 10_000 && (run.busy || run.waiting.size) && !run.exited; waited += 50) await Bun.sleep(50)
-  if (run.exited) return
-  if (run.busy || run.waiting.size) throw new Error("Couldn’t stop the side chat. Try closing it again.")
-  if (run.activeTasks.size) throw new Error("Couldn’t close this side chat. It stays open while something still needs it, such as a background task.")
+  if (run.exited) return unsent
+  if (run.busy || run.waiting.size || run.activeTasks.size) {
+    // It stays open, and what was queued in it stays queued.
+    if (queued.length) {
+      run.queue = [...queued, ...run.queue]
+      run.queuePaused = true
+      emit(run, queueEnvelope(run))
+    }
+    throw new Error(run.busy || run.waiting.size ? "Couldn’t stop the side chat. Try closing it again." : "Couldn’t close this side chat. It stays open while something still needs it, such as a background task.")
+  }
+  return unsent
+}
+/** Forgets that a session was a side chat, so it no longer follows its parent's permission mode. */
+export function forgetSideChat(sessionId: string) {
+  sideChatParents.delete(sessionId)
+}
+// Emits a notice that is there again when the session is reopened.
+function emitKept(run: AgentRun, message: AgentMessage) {
+  emit(run, { kind: "agent", message })
+  if (!run.sessionId) return
+  try { appendTimelineEvent(run.cwd, run.sessionId, { turn: run.turn?.index ?? run.turnCounter, afterUuid: run.lastTranscriptUuid, message }) }
+  catch (error) { emit(run, { kind: "log", text: `Could not save activity: ${String(error)}` }) }
+}
+// A message from another session reaches the agent alone, or is held for an approval only a terminal can give.
+function notePeerMessage(run: AgentRun, raw: AgentMessage) {
+  const message = raw as { type: string; subtype?: string; state?: string; cause?: string; from?: string; from_name?: string; body?: string }
+  if (message.type !== "system") return
+  // The sender's address ends in its process id.
+  const pid = Number(message.from?.match(/(\d+)\.sock$/)?.[1])
+  const sideChat = [...runs.values()].find((other) => other.sideChatOf && other.sideChatOf === run.sessionId && other.proc.pid === pid)
+  const sender = sideChat ? `the side chat “${sideChat.title || "Side chat"}”` : `another session, “${message.from_name || "unknown"}”`
+  const notice = (level: "notice" | "warning", content: string) => emitKept(run, { type: "system", subtype: "informational", level, tag: "peer_message", content })
+  if (message.subtype === "peer_message_delivered") notice("notice", `From ${sender}: ${message.body}`)
+  else if (message.subtype === "peer_message_hold" && message.state === "held") {
+    notice("warning", `A message from ${sender} was not delivered, ${message.cause === "mode-mismatch" || message.cause === "no-mode-asserted"
+      ? "because only one of the two bypasses permissions. Give both the same permission mode and send it again."
+      : "because of the crossSessionInbound setting."}`)
+  }
 }
 // Writes a queued message into the running turn instead of waiting for it to finish.
 function steerQueued(run: AgentRun, id: string) {

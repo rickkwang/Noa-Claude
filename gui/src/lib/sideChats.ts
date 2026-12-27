@@ -1,7 +1,10 @@
 // The side chats of each open session. They are sessions the bridge forks from it; this keeps which tab is shown, and
 // what was changed or typed before the next session list confirms it.
-import { createSideChat, renameSession, setSideChatClosed, type SideChatSummary } from "../api"
+import { loadImageDraft, saveImageDraft } from "../agent/imageDrafts"
+import { createSideChat, moveSideChatOut, renameSession, setSideChatClosed, type SideChatSummary } from "../api"
 import { removeSessionBrowserState } from "../hooks/useSessionSync"
+import type { UserContent } from "../agent/protocol"
+import { readStorage, writeStorage } from "./storage"
 
 // Until a new session has an id, its side chat waits under the runtime's.
 export interface SideChatHost { cwd: string; sessionId?: string; runtimeId: string }
@@ -20,6 +23,8 @@ interface SideChats {
   starting: Map<string, StartingSideChat>
   changes: Map<string, Partial<Pick<SideChatSummary, "title" | "closed">>>
   errors: Map<string, string>
+  // The side chat closed last, while closing it can be undone.
+  closedLast?: SideChatSummary
   // Why a side chat could not be reopened; it has no tab to say so in.
   reopenError?: string
   active?: string
@@ -54,7 +59,7 @@ export function sideChats(target: SideChatHost) {
   // Last closed first; one closed just now has no time yet.
   const closed = all.filter((chat) => chat.closed).sort((a, b) => (b.closedAt ?? Infinity) - (a.closedAt ?? Infinity) || b.createdAt - a.createdAt)
   const active = (open.find((chat) => chat.id === host.active) ?? open.at(-1))?.id
-  return { open, closed, active, errors: host.errors, reopenError: host.reopenError, focus: host.focus }
+  return { open, closed, active, errors: host.errors, reopenError: host.reopenError, closedLast: host.closedLast, focus: host.focus }
 }
 
 /** Takes in what the session list says, and drops the local changes it confirms. */
@@ -156,10 +161,69 @@ export function closeSideChat(target: SideChatHost, id: string) {
     forgetChat(target.cwd, id)
     return changed()
   }
+  const chat = sideChats(target).open.find((item) => item.id === id)
   void update(target, id, { closed: true }, async () => {
-    // One that was never used is gone rather than closed.
-    if ((await setSideChatClosed(target.cwd, id, true)).deleted) host.created = host.created.filter((chat) => chat.id !== id)
+    // Its composer saves what is typed in it as it goes.
+    await new Promise((resolve) => setTimeout(resolve))
+    const { deleted, unsent } = await setSideChatClosed(target.cwd, id, true, await hasDraft(target.cwd, id))
+    if (deleted) {
+      // One that was never used is gone rather than closed.
+      host.created = host.created.filter((item) => item.id !== id)
+      forgetChat(target.cwd, id)
+      return
+    }
+    // Queued messages go back to the composer, for when it is reopened.
+    if (unsent.length) await addToDraft(target.cwd, id, unsent)
+    host.closedLast = chat
+    setTimeout(() => { if (host.closedLast === chat) { host.closedLast = undefined; changed() } }, UNDO_MS)
   }).then((ok) => { if (!ok) host.active = id; changed() })
+}
+
+const UNDO_MS = 10_000
+const draftKey = (cwd: string, id: string) => `noa-agent.draft:${cwd}:${id}`
+async function addToDraft(cwd: string, id: string, unsent: UserContent[]) {
+  const key = draftKey(cwd, id)
+  const blocks = unsent.flatMap((content) => typeof content === "string" ? [{ type: "text" as const, text: content }] : content)
+  const texts = blocks.flatMap((block) => block.type === "text" && block.text.trim() ? [block.text] : [])
+  if (texts.length) writeStorage(key, [...texts, readStorage(key)].filter(Boolean).join("\n\n"))
+  const images = blocks.flatMap((block, index) => block.type === "image" ? [{ id: crypto.randomUUID(), name: `Image ${index + 1}`, dataUrl: `data:${block.source.media_type};base64,${block.source.data}` }] : [])
+  if (images.length) await loadImageDraft(key).then((saved) => saveImageDraft(key, [...images, ...saved])).catch(() => {})
+}
+async function hasDraft(cwd: string, id: string): Promise<boolean> {
+  const key = draftKey(cwd, id)
+  return !!readStorage(key)?.trim() || !!readStorage(`${key}:references`) || !!readStorage(`${key}:files`) || (await loadImageDraft(key).catch(() => [])).length > 0
+}
+
+const seenKey = (id: string) => `noa-agent.side-chat-seen:${id}`
+/** Notes that the user has seen a side chat as it is now. */
+export function markSideChatSeen(id: string) {
+  writeStorage(seenKey(id), String(Date.now()))
+  changed()
+}
+/** What a side chat's tab says about it while the user is elsewhere. */
+export function sideChatState(chat: SideChatSummary): "waiting" | "running" | "failed" | "unread" | undefined {
+  if (chat.status) return chat.status === "waiting" ? "waiting" : "running"
+  // One never shown in this window has nothing to compare with.
+  const seen = Number(readStorage(seenKey(chat.id)) ?? Infinity)
+  if (chat.error) return chat.errorAt && chat.errorAt > seen ? "failed" : undefined
+  return chat.lastReplyAt && chat.lastReplyAt > seen ? "unread" : undefined
+}
+
+/** Moves a side chat out of its session, to the sidebar. */
+export async function moveSideChatToTask(target: SideChatHost, id: string): Promise<boolean> {
+  const host = hostOf(target)
+  host.errors.delete(id)
+  try {
+    await moveSideChatOut(target.cwd, id)
+  } catch (error) {
+    host.errors.set(id, (error as Error).message)
+    changed()
+    return false
+  }
+  host.listed = host.listed.filter((chat) => chat.id !== id)
+  host.created = host.created.filter((chat) => chat.id !== id)
+  changed()
+  return true
 }
 
 export async function reopenSideChat(target: SideChatHost, { id, title }: SideChatSummary) {
@@ -167,6 +231,7 @@ export async function reopenSideChat(target: SideChatHost, { id, title }: SideCh
   host.active = id
   host.focus++
   host.reopenError = undefined
+  host.closedLast = undefined
   if (await update(target, id, { closed: false }, () => setSideChatClosed(target.cwd, id, false))) return
   host.reopenError = `Couldn’t reopen “${title}”. ${host.errors.get(id)}`
   host.errors.delete(id)

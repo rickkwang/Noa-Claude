@@ -1,4 +1,5 @@
 // HTTP endpoints served by the bridge (server/main.ts).
+import type { UserContent } from "./agent/protocol"
 
 async function apiFetch<T>(url: string, init?: RequestInit, fallbackError?: string): Promise<T> {
   const response = await fetch(url, init)
@@ -59,8 +60,15 @@ export interface SideChatSummary {
   // Its tab was closed; it can be reopened.
   closed?: boolean
   closedAt?: number
-  // It is asking the user something.
-  waiting?: boolean
+  // The start of its latest reply, and when that was given.
+  summary?: string
+  lastReplyAt?: number
+  // Why its last turn failed, when it did, and when that was.
+  error?: string
+  errorAt?: number
+  status?: "running" | "waiting" | "queued"
+  // What it is asking the user.
+  waitingFor?: string
 }
 
 export interface ProjectInfo {
@@ -292,8 +300,11 @@ export const createSideChat = async (cwd: string, parent: string, chat: { id: st
     throw error
   }
 }
-export const setSideChatClosed = (cwd: string, id: string, closed: boolean) =>
-  apiFetch<{ deleted: boolean }>(`/api/side-chats${query(cwd)}`, jsonInit({ id, closed }), closed ? "Couldn’t close the side chat" : "Couldn’t reopen the side chat")
+export const moveSideChatOut = (cwd: string, id: string) =>
+  apiFetch<{ ok: true }>(`/api/side-chats${query(cwd)}`, jsonInit({ id, detach: true }), "Couldn’t move the side chat")
+// `keep` holds on to one that was never used, for what is typed in it.
+export const setSideChatClosed = (cwd: string, id: string, closed: boolean, keep?: boolean) =>
+  apiFetch<{ deleted: boolean; unsent: UserContent[] }>(`/api/side-chats${query(cwd)}`, jsonInit({ id, closed, keep }), closed ? "Couldn’t close the side chat" : "Couldn’t reopen the side chat")
 
 export type StatsRange = "7d" | "30d" | "all"
 

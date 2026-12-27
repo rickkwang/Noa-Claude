@@ -6,9 +6,24 @@ export interface PanelTab {
   key: string
   title: string
   icon: ComponentType<{ size?: IconSize; className?: string }>
-  // Something in the tab waits for the user.
-  waiting?: boolean
+  // What goes on in the tab while another is shown, and more about it for the tooltip.
+  state?: PanelTabState
+  detail?: string
 }
+export type PanelTabState = "waiting" | "running" | "failed" | "unread"
+
+const STATES: Record<PanelTabState, { label: string; dot: string }> = {
+  waiting: { label: "Needs input", dot: "size-1.5 rounded-full bg-amber-500" },
+  failed: { label: "Failed", dot: "size-1.5 rounded-full bg-[#C24444]" },
+  unread: { label: "New reply", dot: "size-1.5 rounded-full bg-[var(--accent-color)]" },
+  running: { label: "Running", dot: "noa-status-running" },
+}
+/** The most pressing of several states. */
+export const pressingState = (states: (PanelTabState | undefined)[]) => (Object.keys(STATES) as PanelTabState[]).find((state) => states.includes(state))
+export function StateDot({ state, className = "" }: { state: PanelTabState; className?: string }) {
+  return <span role="img" aria-label={STATES[state].label} className={`shrink-0 ${STATES[state].dot} ${className}`} />
+}
+const tooltip = (tab: PanelTab) => tab.state || tab.detail ? [tab.title, [tab.state && STATES[tab.state].label, tab.detail].filter(Boolean).join(": ")].join("\n") : undefined
 
 interface PanelTabStripProps {
   tabs: PanelTab[]
@@ -53,6 +68,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
   // has no title to measure, so show them all for that pass and let it recompute.
   const visible = tabs.filter((tab) => !hidden.includes(tab.key))
   const shown = visible.length > 0 || tabs.length === 0 ? visible : tabs
+  const hiddenState = pressingState(tabs.filter((tab) => hidden.includes(tab.key)).map((tab) => tab.state))
   const [moreMenu, setMoreMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
   // Pointer drag along the strip: the held tab follows the pointer, the others slide aside, and the order commits on release.
   const [drag, setDrag] = useState<{ key: string; dx: number; target: number; settling?: boolean }>()
@@ -124,7 +140,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
       if (!title || !context) return undefined
       context.font = getComputedStyle(title).font
       // A tab's floor: its whole width when that is under 7rem, else 7rem; each includes the 4px gap after it.
-      cachedLeast = tabs.map((tab) => Math.min(Math.ceil(Math.min(context.measureText(tab.title).width, TITLE_MAX)) + TAB_CHROME, TAB_FLOOR))
+      cachedLeast = tabs.map((tab) => Math.min(Math.ceil(Math.min(context.measureText(tab.title).width, TITLE_MAX)) + TAB_CHROME + (tab.state ? tab.state === "running" ? 20 : 10 : 0), TAB_FLOOR))
       return cachedLeast
     }
     let raf = 0
@@ -158,7 +174,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
     const observer = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(fit) })
     observer.observe(row)
     return () => { cancelAnimationFrame(raf); observer.disconnect() }
-  }, [activeKey, tabs.map((tab) => `${tab.key}\t${tab.title}`).join("\n")])
+  }, [activeKey, tabs.map((tab) => `${tab.key}\t${tab.title}\t${tab.state ?? ""}`).join("\n")])
   // A title cut off by its maximum width or by a shrunken tab fades out at the end.
   useLayoutEffect(() => {
     for (const title of listRef.current?.querySelectorAll<HTMLElement>(".noa-tab-title") ?? []) title.toggleAttribute("data-overflow", title.scrollWidth > title.clientWidth)
@@ -232,6 +248,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       role="tab"
                       data-tab={tab.key}
                       aria-selected={selected}
+                      title={tooltip(tab)}
                       tabIndex={selected ? 0 : -1}
                       onClick={() => onSelect(tab.key)}
                       onAuxClick={(event) => { if (event.button === 1) onClose(tab.key) }}
@@ -240,7 +257,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       <span className="flex min-w-0 flex-1 items-center gap-bind">
                         <Icon size="sm" className="shrink-0" />
                         <span className="noa-tab-title">{tab.title}</span>
-                        {tab.waiting && <span role="img" aria-label="Needs input" className="size-1.5 shrink-0 rounded-full bg-[var(--accent-color)]" />}
+                        {tab.state && <StateDot state={tab.state} />}
                       </span>
                     </button>}
                     <button
@@ -268,9 +285,10 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
               aria-expanded={!!moreMenu}
               onClick={(event) => setMoreMenu(moreMenu ? undefined : { anchor: anchorBelow(event.currentTarget), trigger: event.currentTarget })}
               style={controlStyle}
-              className="noa-terminal-action flex size-7 shrink-0 items-center justify-center rounded-[10px]"
+              className="noa-terminal-action relative flex size-7 shrink-0 items-center justify-center rounded-[10px]"
             >
               <ChevronDown size="sm" />
+              {hiddenState && hiddenState !== "running" && <StateDot state={hiddenState} className="absolute end-1 top-1" />}
             </button>
           )}
           {onNew && <button
@@ -293,7 +311,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
           label="More tabs"
           minWidth={180}
           onClose={() => setMoreMenu(undefined)}
-          entries={tabs.filter((tab) => hidden.includes(tab.key)).map((tab) => ({ key: tab.key, label: tab.title, icon: tab.icon, onSelect: () => onSelect(tab.key), onRemove: () => { if (hidden.length === 1) setMoreMenu(undefined); onClose(tab.key) }, removeLabel: `Close ${tab.title} tab` }))}
+          entries={tabs.filter((tab) => hidden.includes(tab.key)).map((tab) => ({ key: tab.key, label: tab.state ? <span className="flex items-center gap-bind"><span className="truncate">{tab.title}</span><StateDot state={tab.state} /></span> : tab.title, icon: tab.icon, onSelect: () => onSelect(tab.key), onRemove: () => { if (hidden.length === 1) setMoreMenu(undefined); onClose(tab.key) }, removeLabel: `Close ${tab.title} tab` }))}
         />
       )}
     </div>

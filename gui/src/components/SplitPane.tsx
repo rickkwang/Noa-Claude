@@ -20,7 +20,7 @@ import { OverviewPanel, OVERVIEW_DOCK_INSET } from "./OverviewPanel"
 import { PermissionCard } from "./PermissionCard"
 import { QueuedMessages } from "./QueuedMessages"
 import { ResizeHandle } from "./ResizeHandle"
-import { RightPanel } from "./RightPanel"
+import { RightPanel, SideChatsDot } from "./RightPanel"
 import type { PanelTab, RightTab } from "../lib/panePrefs"
 import { SessionTitle } from "./SessionTitle"
 import { commandCardFor } from "../agent/commandCards"
@@ -381,7 +381,7 @@ function SplitPaneView({
               <>
                 <button
                   type="button"
-                  className={button}
+                  className={`relative ${button}`}
                   onClick={() => setRightOpen(true)}
                   title="Right panel"
                   aria-label="Right panel"
@@ -389,6 +389,7 @@ function SplitPaneView({
                   aria-pressed={false}
                 >
                   <SidebarClosed size="sm" style={{ transform: "scaleX(-1)" }} />
+                  <SideChatsDot host={sideChatHost} />
                 </button>
                 <button type="button" className={button} onClick={() => onClose(cwd, id)} title="Close pane" aria-label="Close pane">
                   <X size="sm" />
@@ -601,6 +602,7 @@ function SplitPaneView({
               tabs={sideState.tabs}
               onTabs={setRightTabs}
               onEmpty={() => setRightOpen(false)}
+              onReopened={() => setRightOpen(true)}
               tab={sideState.tab}
               onTab={setRightTab}
               terminalFocusKey={rightTerminalFocus}

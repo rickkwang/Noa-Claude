@@ -82,6 +82,7 @@ export function removeSessionBrowserState(cwd: string, id: string): void {
   removeStorage(`${draftKey}:references`)
   removeStorage(`${draftKey}:files`)
   removeStorage(`noa-agent.read-reply:${id}`)
+  removeStorage(`noa-agent.side-chat-seen:${id}`)
   removeStorage(`noa-agent.bookmarks.v2.${id}`)
   void deleteImageDraft(draftKey).catch(() => {})
 }
@@ -152,11 +153,8 @@ export function useSessionSync({
 
     const updateList = (path: string, prev: SidebarSession[], base: SidebarSession[], runs: SessionRun[]) => {
       const runByKey = new Map<string, SessionRun>()
-      const waitingSideChats = new Set<string>()
-      for (const r of runs) if (r.sessionId) {
-        runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
-        if (r.sideChatOf && r.waiting) waitingSideChats.add(r.sessionId)
-      }
+      for (const r of runs) if (r.sessionId) runByKey.set(sessionUpdateKey(r.cwd, r.sessionId), r)
+      const statusOf = (r?: SessionRun) => r?.waiting ? "waiting" as const : r?.busy ? "running" as const : r?.queued ? "queued" as const : undefined
       const prevById = new Map(prev.map((s) => [s.id, s]))
       const visibleIds = new Set<string>()
       const visible: SidebarSession[] = []
@@ -168,8 +166,11 @@ export function useSessionSync({
         // A side chat has no row, so its parent's shows that it works or waits.
         const sideRuns = (session.sideChats ?? []).flatMap((chat) => runByKey.get(key(chat.id)) ?? [])
         const run = own?.waiting || own?.busy ? own : sideRuns.find((r) => r.waiting) ?? sideRuns.find((r) => r.busy) ?? own
-        const sideChats = session.sideChats?.map(({ waiting: _, ...chat }) => ({ ...chat, ...(waitingSideChats.has(chat.id) && { waiting: true }) }))
-        const nextStatus = run?.waiting ? "waiting" as const : run?.busy ? "running" as const : run?.queued ? "queued" as const : undefined
+        const sideChats = session.sideChats?.map((chat) => {
+          const sideRun = runByKey.get(key(chat.id))
+          return { ...chat, status: statusOf(sideRun), waitingFor: sideRun?.waiting ? sideRun.waitingFor : undefined }
+        })
+        const nextStatus = statusOf(run)
         const nextWaitingFor = run?.waiting ? run.waitingFor : undefined
         const candidate: SidebarSession = { ...session, ...(sideChats && { sideChats }), status: nextStatus, waitingFor: nextWaitingFor }
         const existing = prevById.get(session.id)
@@ -188,7 +189,7 @@ export function useSessionSync({
           coordinator: run.coordinator,
           updatedAt: existing?.updatedAt ?? now,
           createdAt: existing?.createdAt ?? now,
-          status: run.waiting ? "waiting" : run.busy ? "running" : run.queued ? "queued" : undefined,
+          status: statusOf(run),
           waitingFor: run.waiting ? run.waitingFor : undefined,
         }
         visible.unshift(existing && sameSession(existing, candidate) ? existing : candidate)

@@ -275,6 +275,7 @@ export async function runSideQuestion({
   cacheSafeParams,
   abortController,
   onRetry,
+  onActivity,
   threadHistory = true,
   history: exchanges,
   turnInProgress = true,
@@ -284,6 +285,8 @@ export async function runSideQuestion({
   cacheSafeParams: CacheSafeParams
   abortController?: AbortController
   onRetry?: (retry: SideQuestionRetry) => void
+  /** Told what it looks up, as it does. */
+  onActivity?: (activity: string) => void
   threadHistory?: boolean
   history?: readonly BtwExchange[]
   /** Whether the last tool calls without a result may still be running. */
@@ -312,7 +315,12 @@ export async function runSideQuestion({
       // and diverging from the main thread's config busts the prompt cache.
       // Adaptive thinking on a quick Q&A has negligible overhead.
       cacheSafeParams,
-      canUseTool: canReadOnly,
+      canUseTool: async (tool, input, ...rest) => {
+        const decision = await canReadOnly(tool, input, ...rest)
+        const activity = decision.behavior === 'allow' && tool.getActivityDescription?.(input)
+        if (activity) onActivity?.(activity)
+        return decision
+      },
       querySource: 'side_question',
       forkLabel: 'side_question',
       maxTurns: MAX_TURNS,

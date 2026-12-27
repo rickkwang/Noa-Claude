@@ -1,5 +1,6 @@
 import { defaultShortcuts, formatBinding, type ShortcutBindings } from "../lib/shortcuts"
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { isSubagentTask, type AgentState } from "../agent/reducer"
 import type { TurnDiff } from "../agent/protocol"
 import { Folder, MessageCircle, MoreHorizontal, PaneBrowser, PaneChanges, PaneSideChat, PaneSubagents, PaneTerminal, PaneThreads, PanelBottom } from "../lib/icons"
@@ -15,11 +16,11 @@ import { SubagentsPanel } from "./SubagentsPanel"
 import { ThreadsPanel } from "./ThreadsPanel"
 import type { ProjectInfo, SessionSummary } from "../api"
 import { NewTabPage, ShortcutKeys, type NewTabTool } from "./NewTabPage"
-import { PanelTabStrip } from "./PanelTabStrip"
+import { PanelTabStrip, StateDot, pressingState } from "./PanelTabStrip"
 import { TerminalView } from "./TerminalView"
 import { SideChat } from "./SideChat"
 import { ThreadPane } from "./ThreadPane"
-import { SIDE_CHAT_TITLE, closeSideChat, dismissReopenError, openSideChat, renameSideChat, reopenSideChat, selectSideChat, sideChats, sideChatsVersion, subscribeSideChats, type SideChatHost } from "../lib/sideChats"
+import { SIDE_CHAT_TITLE, closeSideChat, dismissReopenError, markSideChatSeen, moveSideChatToTask, openSideChat, renameSideChat, reopenSideChat, selectSideChat, sideChatState, sideChats, sideChatsVersion, subscribeSideChats, type SideChatHost } from "../lib/sideChats"
 import type { AppSettings } from "../types"
 import { type PanelTab, type RightTab } from "../lib/panePrefs"
 
@@ -55,6 +56,8 @@ interface RightPanelProps {
   onTabs: (tabs: PanelTab[]) => void
   // The last tab was closed.
   onEmpty?: () => void
+  // A closed tab came back, so the panel must be shown again.
+  onReopened?: () => void
   tab: RightTab
   onTab: (tab: RightTab) => void
   terminalFocusKey?: number
@@ -102,8 +105,15 @@ function extractTurnWebUrls(turn: { role: string; streaming?: boolean; blocks?: 
   return urls
 }
 
+/** On the button that opens the panel: a side chat in the closed panel wants the user's attention. */
+export function SideChatsDot({ host }: { host: SideChatHost }) {
+  useSyncExternalStore(subscribeSideChats, sideChatsVersion, sideChatsVersion)
+  const state = pressingState(sideChats(host).open.map(sideChatState))
+  return state && state !== "running" ? <StateDot state={state} className="absolute end-1 top-1" /> : null
+}
+
 // Right column: one pane under a tab strip.
-export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, onEmpty, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
+export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcuts, state, onStopTask, cwd, isPersonal = false, open = true, tabs, onTabs, onEmpty, onReopened, tab, onTab, terminalFocusKey, onBottomTerminal, onReference, onWorkspaceChange, workspaceRefreshKey, focusFile, turnDiff, focusTask, sessions, activeSessionId, onSelectSession, onRemindThread, onResolveThread, sideChat, thread, onOpenThreadFull, onCloseThread, headerActions, compactHeader = false }: RightPanelProps) {
   useSyncExternalStore(subscribeTerminals, terminalsVersion, terminalsVersion)
   useSyncExternalStore(subscribeBrowser, browserVersion, browserVersion)
   const browser = projectBrowser(cwd)
@@ -144,6 +154,23 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
     if (shownKey && shownKey !== activeKey) select(shownKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownKey, activeKey])
+  // A side chat counts as seen up to when the user left it, or the app.
+  const watched = open && shown === "sidechat" ? shownKey!.slice(SIDE_CHAT_KEY.length) : undefined
+  useEffect(() => {
+    if (!watched) return
+    const seen = () => { if (document.hasFocus()) markSideChatSeen(watched) }
+    const left = () => markSideChatSeen(watched)
+    seen()
+    window.addEventListener("focus", seen)
+    window.addEventListener("blur", left)
+    window.addEventListener("pagehide", seen)
+    return () => {
+      window.removeEventListener("focus", seen)
+      window.removeEventListener("blur", left)
+      window.removeEventListener("pagehide", seen)
+      seen()
+    }
+  }, [watched])
   function select(key: string) {
     if (key.startsWith(TERMINAL_KEY)) {
       selectTerminal(cwd, key.slice(TERMINAL_KEY.length))
@@ -293,7 +320,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           }
           if (key.startsWith(SIDE_CHAT_KEY)) {
             const chat = chats.open.find((chat) => SIDE_CHAT_KEY + chat.id === key)
-            return { key, title: chat?.title ?? SIDE_CHAT_TITLE, icon: PaneSideChat, waiting: chat?.waiting }
+            return { key, title: chat?.title ?? SIDE_CHAT_TITLE, icon: PaneSideChat, ...(chat && key !== `${SIDE_CHAT_KEY}${watched}` && { state: sideChatState(chat), detail: chat.waitingFor ?? chat.error ?? chat.summary }) }
           }
           return { key, ...TOOLS[key as PanelTab], ...(key === "thread" && thread && { title: thread.title }) }
         })}
@@ -337,10 +364,23 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           onClose={() => setTabMenu(undefined)}
           entries={tabMenu.key.startsWith(SIDE_CHAT_KEY) ? [
             { key: "rename", label: "Rename side chat", onSelect: () => setRenaming(tabMenu.key) },
+            ...(isPersonal ? [] : [{ key: "move", label: "Move to its own task", onSelect: () => {
+              const id = tabMenu.key.slice(SIDE_CHAT_KEY.length)
+              void moveSideChatToTask(sideChat.host, id).then((moved) => {
+                if (!moved) return select(SIDE_CHAT_KEY + id)
+                onWorkspaceChange?.()
+                onSelectSession?.(id)
+              })
+            } }]),
             { key: "close", label: "Close side chat", onSelect: () => close(tabMenu.key) },
           ] : [{ key: "move-bottom", label: "Move to bottom pane", icon: PanelBottom, onSelect: () => { moveTerminal(cwd, tabMenu.key.slice(TERMINAL_KEY.length), "bottom"); onBottomTerminal?.() } }]}
         />
       )}
+      {chats.closedLast && createPortal(
+        <div role="status" className="noa-floating-panel fixed end-4 top-14 z-50 flex max-w-[320px] items-center gap-related rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-3 py-2 text-caption text-[var(--text-secondary)]">
+          <span className="min-w-0 truncate">Closed “{chats.closedLast.title}”</span>
+          <button type="button" onClick={() => { void reopenSideChat(sideChat.host, chats.closedLast!); onReopened?.(); onTab("sidechat") }} className="noa-press shrink-0 rounded-md px-1 text-[var(--accent-color)] hover:bg-[var(--fill-hover)]">Undo</button>
+        </div>, document.body)}
       {chats.reopenError && (
         <div role="alert" className="flex shrink-0 items-start gap-related px-3 py-2 text-caption text-[#C24444]">
           <p className="m-0 min-w-0 flex-1 break-words">{chats.reopenError}</p>

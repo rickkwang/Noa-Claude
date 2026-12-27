@@ -1,5 +1,13 @@
 # Release Notes
 
+## Unreleased
+
+- Terminal `/btw`: `Ctrl+X` then `h` hides a question that is still being answered. A notice says when the answer is there, and `/btw` alone shows it. The panel also names the file or search it is looking at.
+- `SendMessage` also takes a full session ID as the recipient. With stream-json output, a message received from another session is reported as `system/peer_message_delivered`, and the desktop shows it in the transcript.
+- Desktop side chats: tabs show whether a chat is running, needs input, failed or has a new reply, with a preview in the tooltip. While the panel is closed, its button shows it too.
+- Desktop side chats: closing one can be undone. Its queued messages return to the composer instead of being lost, and a side chat that only holds a draft is kept.
+- Desktop side chats: ask one to pass something to the main task and it does; the main task shows what came in. A side chat can also be moved out to its own task from the tab's menu.
+
 ## 1.35.0
 
 ### CLI (v1.35.0)

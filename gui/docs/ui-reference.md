@@ -202,12 +202,21 @@ permission mode, model, effort and output style. Its goal stays with the task, a
 plan mode writes to a copy of the task's plan file. The composer takes text while
 it starts, and the bridge sends a question asked with it, so leaving the task does
 not hold it back. Lowering the task's mode lowers its side
-chats, and a notice says so. The task never sees what is said there; "Add to main
-prompt" puts an answer or a selection in its composer. Side chats have no sidebar
+chats, and a notice says so. The task does not see what is said there. "Add to main
+prompt" puts an answer or a selection in its composer, and when the user asks to
+pass something on, the side chat sends it with `SendMessage` to the task's session
+id; the task's transcript shows it as "From the side chat"
+once the CLI reports it delivered (`peer_message_delivered`), as it does messages
+from other sessions, or says that it was held. A tab that is not
+shown says whether its chat is running, needs input, failed or has a new reply,
+with the reply in its tooltip; "More tabs" and, while the panel is closed, its
+titlebar button show the most pressing of these. Side chats have no sidebar
 row: their transcripts open with a `side-chat` entry that names the parent, and
 `/api/sessions` lists them under it in `sideChats`. Closing a tab stops its work
-and keeps the chat under "Reopen closed side chat", last closed first; one that was never used is
-deleted. Deleting a task deletes its side chats. `/btw` in a project's Coordinator
+and keeps the chat under "Reopen closed side chat", last closed first, with "Undo" offered for 10 seconds;
+queued messages that were never sent go back to its composer. One that was never
+used and has no draft is deleted. "Move to its own task" in the tab's menu removes
+the `side-chat` entries, which lists the chat in the sidebar as a fork. Deleting a task deletes its side chats. `/btw` in a project's Coordinator
 sends the question to the Coordinator instead.
 
 The CLI's initialize/reload descriptors include optional type, source, aliases

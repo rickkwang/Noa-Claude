@@ -963,6 +963,7 @@ export async function runHeadless(
           message.subtype === 'task_progress' ||
           message.subtype === 'post_turn_summary' ||
           message.subtype === 'peer_message_hold' ||
+          message.subtype === 'peer_message_delivered' ||
           message.subtype === 'control_request_progress')
       ) &&
       message.type !== 'stream_event' &&

@@ -512,6 +512,16 @@ function deliver(message: HeldPeerMessage): void {
     skipSlashCommands: true,
     origin: { kind: 'peer', from: message.from, name: message.name, fromMode: message.fromMode, msg_id: message.msgId, envelope: message.envelope },
   })
+  // The sender only knows that it was sent; this says that it got in.
+  peerHoldSink?.({
+    type: 'system',
+    subtype: 'peer_message_delivered',
+    from: message.from,
+    from_name: message.name,
+    body: message.body,
+    uuid: randomUUID(),
+    session_id: getSessionId(),
+  })
 }
 
 // Why a message was held: the dialog's sentence, then the transcript note's.
@@ -577,7 +587,7 @@ function hold(message: HeldPeerMessage, cause: HoldCause): void {
 }
 
 let peerHoldSink: ((event: Record<string, unknown>) => void) | undefined
-/** Non-interactive stream-json output reports holds as system events instead of notes. */
+/** Non-interactive stream-json output reports holds and deliveries as system events instead of notes. */
 export function setPeerHoldSink(sink: ((event: Record<string, unknown>) => void) | undefined): void {
   peerHoldSink = sink
 }
@@ -843,7 +853,7 @@ export async function listPeers(): Promise<Peer[]> {
   return peers
 }
 
-/** Resolve "name", "name [ref]" or a "uds:" address to one live peer. */
+/** Resolve "name", "name [ref]", a full session id or a "uds:" address to one live peer. */
 export async function resolvePeer(to: string): Promise<{ peer?: Peer; error?: string }> {
   const peers = await listPeers()
   const target = to.trim()
@@ -856,6 +866,8 @@ export async function resolvePeer(to: string): Promise<{ peer?: Peer; error?: st
     const peer = peers.find(p => p.ref === refMatch[2] && p.name === refMatch[1])
     return peer ? { peer } : { error: `No live session matches "${target}". Run ListAgents for current names.` }
   }
+  const bySession = peers.find(p => p.sessionId && p.sessionId === target)
+  if (bySession) return { peer: bySession }
   const named = peers.filter(p => p.name === target)
   if (named.length === 1) return { peer: named[0] }
   if (named.length > 1) {
