@@ -102,6 +102,8 @@ export type ForkedAgentParams = {
   maxTurns?: number
   /** Optional callback invoked for each message as it arrives (for streaming UI) */
   onMessage?: (message: Message) => void
+  /** Called with the text of the response being streamed, from its start; empty when a new one begins. */
+  onText?: (text: string) => void
   /** Skip sidechain transcript recording (e.g., for ephemeral work) */
   skipTranscript?: boolean
   /** Skip writing new prompt cache entries on the last message. For
@@ -527,6 +529,7 @@ export async function runForkedAgent({
   maxOutputTokens,
   maxTurns,
   onMessage,
+  onText,
   skipTranscript,
   skipCacheWrite,
   modelOverride,
@@ -534,6 +537,7 @@ export async function runForkedAgent({
 }: ForkedAgentParams): Promise<ForkedAgentResult> {
   const outputMessages: Message[] = []
   let totalUsage: NonNullableUsage = { ...EMPTY_USAGE }
+  let streamedText = ''
 
   const {
     systemPrompt,
@@ -605,6 +609,12 @@ export async function runForkedAgent({
         ) {
           const turnUsage = updateUsage({ ...EMPTY_USAGE }, message.event.usage)
           totalUsage = accumulateUsage(totalUsage, turnUsage)
+        }
+        if (onText && 'event' in message) {
+          const { type, delta } = message.event ?? {}
+          if (type === 'message_start') onText((streamedText = ''))
+          else if (type === 'content_block_delta' && delta?.type === 'text_delta')
+            onText((streamedText += delta.text))
         }
         // Count streamed text into the parent's responseLength (a no-op unless
         // the caller opted into shareSetResponseLength) so the spinner's

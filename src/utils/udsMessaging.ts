@@ -417,7 +417,7 @@ function statusNotice(to: string, frame: Record<string, unknown>): string {
   const ids = `(recipient: ${to}; msg_id: ${String(frame.orig_msg_id)})`
   switch (frame.status) {
     case 'held':
-      return `[Cross-session delivery notice] Your message to another session was held by that session ${ids}. NOT delivered: its Claude has not seen it. Do not report it as delivered, do not wait for a reply, and do not resend while held. The usual cause is that the two sessions run in different permission modes: a terminal session then asks its user to approve, but a Claude Desktop or non-interactive session cannot ask, so there the hold expires undelivered unless the modes come to match. A session can also be set to hold every message. Another notice follows on release, denial or expiry. Tell your user what is held and why, or choose another approach.`
+      return `[Cross-session delivery notice] Your message to another session was held by that session ${ids}. NOT delivered: its Claude has not seen it. Do not report it as delivered, do not wait for a reply, and do not resend while held. The usual cause is that the two sessions run in different permission modes: a terminal session or the Noa desktop app then asks its user to approve, but another non-interactive session cannot ask, so there the hold expires undelivered unless the modes come to match. A session can also be set to hold every message. Another notice follows on release, denial or expiry. Tell your user what is held and why, or choose another approach.`
     case 'expired':
       return `[Cross-session delivery notice] Your message to another session was not approved before expiry ${ids}. Not delivered to that session's Claude, and nothing is waiting there. Do not wait for a reply, and do not resend unprompted: while the two sessions' permission modes differ a resend is only held again. Tell your user what was not delivered and why; send it again, edited if that helps, when they ask.`
     case 'refused':
@@ -580,7 +580,7 @@ function hold(message: HeldPeerMessage, cause: HoldCause): void {
   void sendStatus(message, 'held', 'Your message is held for the recipient user\'s approval before it reaches their Claude session (permission-mode parity).')
   const canDeliver = holdCanDeliver(cause)
   if (peerHoldSink) {
-    emitHold(entry, { state: 'held', cause, can_deliver: canDeliver, ...(canDeliver && { always_scope: 'mine' }), session_class: currentMode(), address_pid: message.pid })
+    emitHold(entry, { state: 'held', body: message.body, cause, can_deliver: canDeliver, ...(canDeliver && { always_scope: 'mine' }), session_class: currentMode(), address_pid: message.pid })
     return
   }
   notifyPeerNote(`Held peer message — from ${describePeerSender(message)}; preview: ${previewOf(message.body)} — not delivered to Claude (${held.length} held). ${HOLD_REASONS[message.reason][1]}`, 'warning')

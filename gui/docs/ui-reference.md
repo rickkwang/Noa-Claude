@@ -198,7 +198,11 @@ and "Ask in side chat" on selected text open a side chat: a tab in the right
 panel with a session of its own, forked from the task as it stands, mid-turn
 included (`gui/server/sideChats.ts`). It has the task's conversation as context
 but shows only its own, works in the same folder, and starts with the task's
-permission mode, model, effort and output style. Its goal stays with the task, and
+permission mode, model, effort and output style. "Side chat effort" in Settings can
+set another effort level for new ones. Images and files attached to a `/btw` question go with it, or wait in the new side chat's composer when there is no question yet,
+and changing the task's output style changes theirs. While the task has moved to a
+worktree, a side chat opened then can only read and search files, and a line above
+its composer says why, until the task leaves the worktree. Its goal stays with the task, and
 plan mode writes to a copy of the task's plan file. The composer takes text while
 it starts, and the bridge sends a question asked with it, so leaving the task does
 not hold it back. Lowering the task's mode lowers its side
@@ -207,16 +211,19 @@ prompt" puts an answer or a selection in its composer, and when the user asks to
 pass something on, the side chat sends it with `SendMessage` to the task's session
 id; the task's transcript shows it as "From the side chat"
 once the CLI reports it delivered (`peer_message_delivered`), as it does messages
-from other sessions, or says that it was held. A tab that is not
+from other sessions. A message the session holds, as when only one of the two bypasses permissions,
+gets an approval card with "Deliver" that holds up nothing else; one nobody answers expires, and a notice says so. A task with no window
+stays running while one of its side chats works, so that it can still receive. A tab that is not
 shown says whether its chat is running, needs input, failed or has a new reply,
-with the reply in its tooltip; "More tabs" and, while the panel is closed, its
+with the reply in a card on hover; "More tabs" and, while the panel is closed, its
 titlebar button show the most pressing of these. Side chats have no sidebar
 row: their transcripts open with a `side-chat` entry that names the parent, and
 `/api/sessions` lists them under it in `sideChats`. Closing a tab stops its work
 and keeps the chat under "Reopen closed side chat", last closed first, with "Undo" offered for 10 seconds;
-queued messages that were never sent go back to its composer. One that was never
+queued messages that were never sent go back to its composer, and reopening waits for that. One that was never
 used and has no draft is deleted. "Move to its own task" in the tab's menu removes
-the `side-chat` entries, which lists the chat in the sidebar as a fork. Deleting a task deletes its side chats. `/btw` in a project's Coordinator
+the `side-chat` entries, which lists the chat in the sidebar as a fork, and replaces what it
+was told about being a side chat, except about the task's worktree and plan file. Deleting a task deletes its side chats, and the dialog says how many; "Delete only this task" there makes the used ones tasks of their own. `/btw` in a project's Coordinator
 sends the question to the Coordinator instead.
 
 The CLI's initialize/reload descriptors include optional type, source, aliases

@@ -39,6 +39,7 @@ export const defaultSettings: AppSettings = {
   agent: {
     permissionDefault: 'inherit',
     outputStyle: 'inherit',
+    sideChatEffort: 'inherit',
   },
   notifications: { turnMode: 'unfocused', sound: 'default', permissions: true, questions: true, dot: true },
   personal: { bubblePreset: DEFAULT_PERSONAL_BUBBLE_PRESET, bubbleTail: true },

@@ -1,14 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type PointerEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { ChevronDown, Plus, X, type IconSize } from "../lib/icons"
+import { useSessionHoverCard } from "./SessionHoverCard"
 import { PopupMenu, anchorBelow, type PopupMenuAnchor } from "./PopupMenu"
 
 export interface PanelTab {
   key: string
   title: string
   icon: ComponentType<{ size?: IconSize; className?: string }>
-  // What goes on in the tab while another is shown, and more about it for the tooltip.
+  // What goes on in the tab while another is shown, and more about it for the card shown on hover.
   state?: PanelTabState
   detail?: string
+  at?: number
 }
 export type PanelTabState = "waiting" | "running" | "failed" | "unread"
 
@@ -23,7 +25,6 @@ export const pressingState = (states: (PanelTabState | undefined)[]) => (Object.
 export function StateDot({ state, className = "" }: { state: PanelTabState; className?: string }) {
   return <span role="img" aria-label={STATES[state].label} className={`shrink-0 ${STATES[state].dot} ${className}`} />
 }
-const tooltip = (tab: PanelTab) => tab.state || tab.detail ? [tab.title, [tab.state && STATES[tab.state].label, tab.detail].filter(Boolean).join(": ")].join("\n") : undefined
 
 interface PanelTabStripProps {
   tabs: PanelTab[]
@@ -69,6 +70,9 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
   const visible = tabs.filter((tab) => !hidden.includes(tab.key))
   const shown = visible.length > 0 || tabs.length === 0 ? visible : tabs
   const hiddenState = pressingState(tabs.filter((tab) => hidden.includes(tab.key)).map((tab) => tab.state))
+  const [hovered, setHovered] = useState<string>()
+  const hoveredTab = tabs.find((tab) => tab.key === hovered && (tab.state || tab.detail))
+  const hoverCard = useSessionHoverCard({ title: hoveredTab?.title ?? "", updatedAt: hoveredTab?.at, status: hoveredTab?.state && STATES[hoveredTab.state].label, detail: hoveredTab?.detail }, !editing, true)
   const [moreMenu, setMoreMenu] = useState<{ anchor: PopupMenuAnchor; trigger: Element }>()
   // Pointer drag along the strip: the held tab follows the pointer, the others slide aside, and the order commits on release.
   const [drag, setDrag] = useState<{ key: string; dx: number; target: number; settling?: boolean }>()
@@ -248,7 +252,11 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
                       role="tab"
                       data-tab={tab.key}
                       aria-selected={selected}
-                      title={tooltip(tab)}
+                      {...((tab.state || tab.detail) && {
+                        ...hoverCard.triggerProps,
+                        onPointerEnter: (event) => { if (hovered !== tab.key) hoverCard.close(); setHovered(tab.key); hoverCard.triggerProps.onPointerEnter(event) },
+                        onFocus: (event) => { setHovered(tab.key); hoverCard.triggerProps.onFocus(event) },
+                      })}
                       tabIndex={selected ? 0 : -1}
                       onClick={() => onSelect(tab.key)}
                       onAuxClick={(event) => { if (event.button === 1) onClose(tab.key) }}
@@ -304,6 +312,7 @@ export function PanelTabStrip({ tabs, activeKey, label, onSelect, onClose, onCon
         </div>
       </div>
       {trailing}
+      {hoveredTab && hoverCard.card}
       {moreMenu && (
         <PopupMenu
           anchor={moreMenu.anchor}

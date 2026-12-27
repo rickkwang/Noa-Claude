@@ -7,6 +7,8 @@ interface ConfirmOptions {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  // Another way to confirm: `choose` runs, then the promise settles as confirmed.
+  other?: { label: string; choose: () => void }
 }
 
 interface PendingConfirm extends ConfirmOptions {
@@ -51,6 +53,7 @@ function ConfirmDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   danger = false,
+  other,
   onConfirm,
   onCancel,
 }: ConfirmOptions & { onConfirm: () => void; onCancel: () => void }) {
@@ -132,6 +135,15 @@ function ConfirmDialog({
           >
             {cancelLabel}
           </button>
+          {other && (
+            <button
+              type="button"
+              onClick={() => { other.choose(); onConfirm() }}
+              className="noa-confirm-btn h-7 rounded-md border border-[var(--border-default)] px-3 text-body noa-press"
+            >
+              {other.label}
+            </button>
+          )}
           <button
             ref={confirmRef}
             type="button"

@@ -1,5 +1,5 @@
 // HTTP endpoints served by the bridge (server/main.ts).
-import type { UserContent } from "./agent/protocol"
+import type { ImageBlock, UserContent } from "./agent/protocol"
 
 async function apiFetch<T>(url: string, init?: RequestInit, fallbackError?: string): Promise<T> {
   const response = await fetch(url, init)
@@ -60,6 +60,8 @@ export interface SideChatSummary {
   // Its tab was closed; it can be reopened.
   closed?: boolean
   closedAt?: number
+  // It cannot change files: its parent had moved to a worktree when it was opened, and still works there.
+  readOnly?: true
   // The start of its latest reply, and when that was given.
   summary?: string
   lastReplyAt?: number
@@ -282,8 +284,8 @@ export async function messageCoordinator(cwd: string, text: string): Promise<str
   return body.sessionId
 }
 
-export const deleteSession = async (cwd: string, id: string): Promise<void> => {
-  await apiFetch(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}`, { method: "DELETE" }, "Could not delete task")
+export const deleteSession = async (cwd: string, id: string, keepSideChats = false): Promise<void> => {
+  await apiFetch(`/api/sessions/${encodeURIComponent(id)}${query(cwd)}${keepSideChats ? "&sideChats=keep" : ""}`, { method: "DELETE" }, "Could not delete task")
 }
 
 export const renameSession = (cwd: string, id: string, title: string) =>
@@ -291,7 +293,7 @@ export const renameSession = (cwd: string, id: string, title: string) =>
 
 const SIDE_CHAT_START_TIMEOUT_MS = 20_000
 // Asking again with the same id finds the side chat an earlier request started.
-export const createSideChat = async (cwd: string, parent: string, chat: { id: string; text?: string; focusView?: boolean }) => {
+export const createSideChat = async (cwd: string, parent: string, chat: { id: string; text?: string; images?: ImageBlock[]; focusView?: boolean; effort?: string }) => {
   const signal = AbortSignal.timeout(SIDE_CHAT_START_TIMEOUT_MS)
   try {
     return await apiFetch<{ id: string }>(`/api/side-chats${query(cwd)}`, { ...jsonInit({ parent, ...chat }), signal }, "Couldn’t start the side chat")

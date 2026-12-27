@@ -7,7 +7,7 @@ import { join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { brotliDecompress } from "node:zlib"
 import type { ServerWebSocket } from "bun"
-import { SESSION_ID, countUserTurns, deleteSession, getHistoryContextUsage, historyPage, listSessions, loadHistory, renameSession, setSideChatClosed, sideChatsOf } from "./sessions"
+import { SESSION_ID, countUserTurns, deleteSession, getHistoryContextUsage, historyPage, listSessions, loadHistory, renameSession, setSideChatClosed, sideChatsOf, sideChatUsed } from "./sessions"
 import { addProject, isPathInListedProject, listProjects, removeProject } from "./projects"
 import { isManagedWorktree, mediaResponse, projectWorktrees, workspaceRequest } from "./workspace"
 import { avatarFile, avatarRequest } from "./avatar"
@@ -17,7 +17,8 @@ import { skillAction, skillsState } from "./skills"
 import { statsSummary } from "./stats"
 import { briefingScheduleIds, initSchedule, listSchedules, markPersonalSchedulesSeen, scheduleAction } from "./schedule"
 import { closeSideChat, createSideChat, moveSideChatOut } from "./sideChats"
-import { attachAgent, agentMessage, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, sendToSession, SPAWN_PERMISSION_MODES, type SocketData } from "./agents"
+import type { ImageBlock } from "../src/agent/protocol"
+import { attachAgent, agentMessage, canRelease, detachAgent, externalHolder, listAgentRuns, releaseSessionRuns, sendToSession, SPAWN_PERMISSION_MODES, stopSideChat, type SocketData } from "./agents"
 import { coordinatorSession, ensureCoordinator, initCoordinator, messageCoordinator, reminders, resolutions, setThreadReminder, setThreadResolved } from "./coordinator"
 import { attachTerminal, detachTerminal, TERMINAL_ID, terminalMessage, terminalSize, type TerminalSocketData } from "./terminal"
 import { attachHostBridge, detachHostBridge, hostBridgeMessage, type HostBridgeSocketData } from "./hostBridge"
@@ -292,15 +293,20 @@ cwdRoutes["/api/session-history"] = {
   },
 }
 
+const isImageBlock = (block: any): block is ImageBlock =>
+  block?.type === "image" && block.source?.type === "base64" && typeof block.source.media_type === "string" && typeof block.source.data === "string"
+const SIDE_CHAT_EFFORTS = new Set(["low", "medium", "high"])
 cwdRoutes["/api/side-chats"] = {
   methods: ["POST"],
   async handler({ req, cwd }) {
-    const body = await req.json().catch(() => null) as { parent?: unknown; id?: unknown; text?: unknown; focusView?: unknown; closed?: unknown; keep?: unknown; detach?: unknown } | null
+    const body = await req.json().catch(() => null) as { parent?: unknown; id?: unknown; text?: unknown; images?: unknown; focusView?: unknown; closed?: unknown; keep?: unknown; detach?: unknown; effort?: unknown } | null
     try {
       if (typeof body?.parent === "string") return json(await createSideChat(cwd, body.parent, REPO_ROOT, {
         ...(typeof body.id === "string" && { id: body.id }),
         ...(typeof body.text === "string" && { text: body.text }),
+        ...(Array.isArray(body.images) && { images: body.images.filter(isImageBlock) }),
         focusView: body.focusView === true,
+        ...(typeof body.effort === "string" && SIDE_CHAT_EFFORTS.has(body.effort) && { effort: body.effort }),
       }))
       if (typeof body?.id === "string" && body.detach === true) {
         await moveSideChatOut(cwd, body.id)
@@ -393,12 +399,27 @@ async function sessionRequest(req: Request, cwd: string, id: string): Promise<Re
   }
   if (req.method === "DELETE") {
     if (externalHolder(id)) return json({ error: "This task is open in another Noa process. Close it there before deleting it." }, 409)
-    // Its side chats are only reachable from it, so they go with it.
+    // Its side chats are only reachable from it, so they go with it, or become tasks of their own.
     const sideChats = sideChatsOf(cwd, id)
-    for (const sideChat of sideChats) if (externalHolder(sideChat) || !await releaseSessionRuns(cwd, sideChat)) return json({ error: "Stop its side chats before deleting this task" }, 409)
-    if (!await releaseSessionRuns(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
+    if (sideChats.some((sideChat) => externalHolder(sideChat))) return json({ error: "One of its side chats is open in another Noa process. Close it there first." }, 409)
+    // Checked before anything is stopped or moved, so that a refusal leaves all of them as they were.
+    if (!canRelease(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
+    const kept = new URL(req.url).searchParams.get("sideChats") === "keep" ? sideChats.filter((sideChat) => sideChatUsed(cwd, sideChat)) : []
+    if (kept.some((sideChat) => !canRelease(cwd, sideChat))) return json({ error: "Wait for its side chats to finish, or stop them, before deleting only this task" }, 409)
+    const deleted = sideChats.filter((sideChat) => !kept.includes(sideChat))
+    if (deleted.some((sideChat) => !canRelease(cwd, sideChat, true))) return json({ error: "Stop what its side chats run in the background before deleting this task" }, 409)
     try {
-      for (const session of [...sideChats, id]) deleteSession(cwd, session)
+      for (const sideChat of deleted) {
+        await stopSideChat(sideChat)
+        if (!await releaseSessionRuns(cwd, sideChat)) return json({ error: "Stop its side chats before deleting this task" }, 409)
+      }
+      if (!await releaseSessionRuns(cwd, id)) return json({ error: "Stop the task before deleting it" }, 409)
+      for (const sideChat of kept) await moveSideChatOut(cwd, sideChat, true)
+    } catch (error) {
+      return json({ error: (error as Error).message }, 409)
+    }
+    try {
+      for (const session of [...deleted, id]) deleteSession(cwd, session)
       return json({ ok: true })
     } catch (error) {
       return json({ error: (error as Error).message }, 400)

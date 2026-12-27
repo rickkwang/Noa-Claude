@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
 import { useAgent } from "../agent/useAgent"
 import { commandCardFor } from "../agent/commandCards"
+import type { ImageBlock } from "../agent/protocol"
 import type { ProjectInfo } from "../api"
 import { useEvent } from "../hooks/useEvent"
 import { useCodingFocusMode, useThinkingDisplay } from "../hooks/useCodingFocusMode"
 import { useElementHeight } from "../hooks/usePaneHelpers"
-import { openSideChat, retrySideChat, sideChatQuote, sideChatsVersion, subscribeSideChats, takeSideChatQuote, type SideChatHost, type StartingSideChat } from "../lib/sideChats"
+import { openSideChatWith, retrySideChat, sideChatQuote, sideChatsVersion, subscribeSideChats, takeSideChatQuote, type AttachmentDraft, type SideChatHost, type StartingSideChat } from "../lib/sideChats"
 import type { AppSettings } from "../types"
 import { Composer } from "./Composer"
 import { ElicitationCard } from "./ElicitationCard"
@@ -16,7 +17,7 @@ import { QueuedMessages } from "./QueuedMessages"
 const noop = () => {}
 
 // One side chat: a session of its own that starts from its parent's conversation and works in the same folder.
-export function SideChat({ id, title, host, settings, projects, visible, focusKey, starting, error, onAddToPrompt }: {
+export function SideChat({ id, title, host, settings, projects, visible, focusKey, starting, readOnly, error, onAddToPrompt }: {
   id: string
   title: string
   host: SideChatHost
@@ -26,6 +27,8 @@ export function SideChat({ id, title, host, settings, projects, visible, focusKe
   focusKey: number
   // Set until its session is there; the composer already takes text and holds what is sent.
   starting?: StartingSideChat
+  // It cannot change files, because the main session has moved to a worktree.
+  readOnly?: boolean
   // Why its last rename or close failed.
   error?: string
   // Puts text from this side chat in the main session's composer.
@@ -74,11 +77,11 @@ export function SideChat({ id, title, host, settings, projects, visible, focusKe
   const footerHeight = useElementHeight(footerRef)
   const onSend = useEvent((content: Parameters<typeof sendMessage>[0]) =>
     canSend ? sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined) : Promise.resolve(false))
-  const onCommand = useEvent((action: string, value?: string) => {
+  const onCommand = useEvent((action: string, value?: string, images?: ImageBlock[], draft?: AttachmentDraft) => {
     if (action === "stop") interrupt()
     else if (action === "plan") setPermissionMode("plan")
     else if (action === "reload") reloadCommands()
-    else if (action === "btw") openSideChat(host, { text: value, fresh: true, focusView: transcriptView === "focus" })
+    else if (action === "btw") return openSideChatWith(host, draft, { text: value, images, fresh: true, focusView: transcriptView === "focus" })
     else if (action === "status" || action === "usage" || action === "context" || action === "stats") {
       const show = (current: typeof state) => {
         const card = commandCardFor(action, current, { title, cwd, sessionId: id })
@@ -171,6 +174,7 @@ export function SideChat({ id, title, host, settings, projects, visible, focusKe
             />
           )}
           {[error, state.turns.some((turn) => turn.role === "assistant" && turn.error === state.error) ? undefined : state.error].map((text, index) => text && <p key={index} role="alert" className="m-0 break-words px-1 text-caption text-[#C24444]">{text}</p>)}
+          {readOnly && <p className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">The main session moved into a worktree, so this side chat can’t edit files.</p>}
           {state.notice && <p role="status" className="m-0 px-1 text-caption text-[var(--sidebar-text-muted)]">{state.notice}</p>}
           <Composer
             draftKey={`noa-agent.draft:${cwd}:${id}`}

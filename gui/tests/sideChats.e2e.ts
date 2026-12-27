@@ -19,7 +19,7 @@ writeFileSync(join(config, "skills/side-skill/SKILL.md"), "---\nname: side-skill
 writeFileSync(join(config, "gui-projects.json"), JSON.stringify({ projects: [{ path: cwd }] }))
 
 // The messages of each request, by the marker of its latest prompt.
-const requests: { last: string; all: string; model: string; effort?: string; messages: any[] }[] = []
+const requests: { last: string; all: string; model: string; effort?: string; messages: any[]; system: string }[] = []
 let releaseMain = () => {}
 let calls = 0
 const provider = Bun.serve({
@@ -53,16 +53,20 @@ const provider = Bun.serve({
     const last = JSON.stringify(content)
     // Asked mid-turn, a side question reaches the model together with the prompt or tool result it was forked after.
     const hasResult = Array.isArray(content) && content.some((b: any) => b.type === "tool_result") && !last.includes("SIDE_")
-    requests.push({ last, all: JSON.stringify(body.messages), model: body.model, effort: body.output_config?.effort, messages: body.messages })
+    requests.push({ last, all: JSON.stringify(body.messages), model: body.model, effort: body.output_config?.effort, messages: body.messages, system: JSON.stringify(body.system ?? "") })
     const tool = (name: string, input: object) => reply({ type: "tool_use", id: `tool_${calls}`, name, input })
-    if (hasResult && JSON.stringify(body.messages).includes("MAIN_LONG") && !JSON.stringify(body.messages).includes("SIDE_")) {
+    if (hasResult && JSON.stringify(body.messages).includes("MAIN_LONG") && !JSON.stringify(body.messages).includes("MAIN_TELLS") && !JSON.stringify(body.messages).includes("SIDE_")) {
       await new Promise<void>((done) => { releaseMain = done })
       return reply({ type: "text", text: "MAIN_LONG_DONE" })
     }
     if (hasResult) return reply({ type: "text", text: "TOOL_DONE" })
     if (last.includes("MAIN_LONG") && !last.includes("SIDE_")) return tool("Read", { file_path: join(cwd, "seed.txt") })
+    if (last.includes("SIDE_TREE")) return tool("Read", { file_path: join(directory, "tree", "moved.txt") })
+    if (last.includes("SIDE_BACKGROUND")) return tool("Bash", { command: "sleep 4", description: "Wait", run_in_background: true })
     if (last.includes("SIDE_WRITE")) return tool("Write", { file_path: join(cwd, last.match(/SIDE_WRITE (\w+)/)![1]!), content: "from the side chat" })
-    if (last.includes("SIDE_PASS")) return tool("SendMessage", { to: JSON.stringify(body.messages).match(/SendMessage to \\"([\w-]+)\\"/)![1], summary: "The port", message: `PASSED_ON the port is ${last.includes("once more") ? 9090 : 8080}` })
+    if (last.includes("MAIN_TELLS")) return tool("SendMessage", { to: last.match(/MAIN_TELLS (\S{36})/)![1], message: "PASSED_ON to the side chat" })
+    if (last.includes("SIDE_PASS_LATE")) await Bun.sleep(2000)
+    if (last.includes("SIDE_PASS")) return tool("SendMessage", { to: JSON.stringify(body.messages).match(/SendMessage to \\"([\w-]+)\\"/)![1], summary: "The port", message: `PASSED_ON the port is ${last.match(/port (\d+)/)?.[1] ?? 8080}` })
     if (last.includes("PASSED_ON")) return reply({ type: "text", text: "MAIN_HEARD" })
     if (last.includes("SIDE_FAIL") && !last.includes("SIDE_HANG")) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "SCRIPTED_FAILURE" } }, { status: 400 })
     // An interrupted prompt with no answer reaches the model together with the next one.
@@ -72,7 +76,7 @@ const provider = Bun.serve({
 })
 writeFileSync(join(config, "settings.json"), JSON.stringify({
   model: "claude-haiku-5-5",
-  permissions: { defaultMode: "default" },
+  permissions: { defaultMode: "default", allow: ["Bash(sleep:*)"] },
   env: { ANTHROPIC_API_KEY: "local-fixture", ANTHROPIC_BASE_URL: `http://127.0.0.1:${provider.port}` },
 }))
 
@@ -97,7 +101,7 @@ const bridge = Bun.spawn([process.execPath, "run", bridgeEntry], {
   stdout: "pipe",
   stderr: "pipe",
 })
-const call = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}?${new URLSearchParams({ cwd })}`, init)
+const call = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${port}${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ cwd })}`, init)
 const post = (body: object) => call("/api/side-chats", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
 const sessions = () => call("/api/sessions").then((r) => r.json() as Promise<any[]>)
 const wait = async (predicate: () => boolean | Promise<boolean>, label: string, timeout = 15000) => {
@@ -283,12 +287,37 @@ try {
   await wait(() => requests.some((r) => r.last.includes("dropped at that session's inbox")), "a repeat is dropped")
   assert.equal(notices(main.messages()), 1, "what was not delivered is not shown")
   await main.control({ subtype: "set_permission_mode", mode: "bypassPermissions" })
-  passer.say("SIDE_PASS tell it once more")
-  await wait(() => main.messages().some((m) => m.tag === "peer_message" && m.content.includes("was not delivered")), "a held message is said to be undelivered")
-  await wait(() => passer.results() >= 2, "side chat done")
-  assert.equal(notices(main.messages()), 1, "nor what is held")
+  passer.say("SIDE_PASS tell it once more, port 9090")
+  const card = () => main.messages().find((m) => m.type === "control_request" && m.request_id.startsWith("held-message:"))
+  await wait(() => !!card(), "a held message asks the user")
+  assert.equal(card().request.input.message, "PASSED_ON the port is 9090")
+  assert.equal(notices(main.messages()), 1, "what is held is not shown as received")
+  await wait(async () => (await fetch(`http://127.0.0.1:${port}/api/runs`).then((r) => r.json() as Promise<any[]>)).some((r) => r.sessionId === parent && r.waitingFor?.startsWith("Deliver a message from")), "and its row says it needs input")
   assert.equal(main.replies().filter((t) => t === "MAIN_HEARD").length, 1)
+  main.say("MAIN_WHILE_HELD")
+  await wait(() => main.replies().some((t) => t.includes("REPLY_TO MAIN_WHILE_HELD")), "the session goes on while a message is held")
+  main.send({ type: "control_response", response: { subtype: "success", request_id: card().request_id, response: { behavior: "allow", updatedInput: {} } } } as Outgoing)
+  await wait(() => main.replies().filter((t) => t === "MAIN_HEARD").length === 2, "approved, it is delivered")
+  assert.equal(notices(main.messages()), 2)
+  passer.say("SIDE_PASS and again, port 5050")
+  const cards = () => main.messages().filter((m) => m.type === "control_request" && m.request_id.startsWith("held-message:"))
+  await wait(() => cards().length === 2, "another is held")
+  main.send({ type: "control_response", response: { subtype: "success", request_id: cards()[1].request_id, response: { behavior: "deny", message: "no" } } } as Outgoing)
+  main.say("MAIN_AFTER_DECLINE")
+  await wait(() => main.replies().some((t) => t.includes("REPLY_TO MAIN_AFTER_DECLINE")), "and after one is declined")
+  assert.equal(notices(main.messages()), 2)
+  const { id: holdingId } = await (await post({ parent: goalId })).json() as any
+  const holding = await open(holdingId)
+  main.say(`MAIN_TELLS ${holdingId}`)
+  await wait(() => holding.messages().some((m) => m.type === "control_request" && m.request_id.startsWith("held-message:")), "a side chat holds one too")
+  assert.equal((await post({ id: holdingId, closed: true, keep: true })).status, 200, "and closes all the same")
   await main.control({ subtype: "set_permission_mode", mode: "default" })
+  const refusals = () => requests.filter((r) => r.last.includes("is not accepting cross-session messages")).length
+  await main.control({ subtype: "apply_flag_settings", settings: { crossSessionInbound: "refuse" } })
+  passer.say("SIDE_PASS to one that refuses, port 6060")
+  await wait(() => refusals() > 0, "refused")
+  await main.control({ subtype: "apply_flag_settings", settings: { crossSessionInbound: null } })
+  assert.equal(notices(main.messages()), 2, "nor is what is refused")
   await wait(async () => !(await fetch(`http://127.0.0.1:${port}/api/runs`).then((r) => r.json() as Promise<any[]>)).some((r) => r.sessionId === passId && r.busy), "side chat idle")
   passer.say("SIDE_FAIL")
   await wait(async () => (await summary(passId)).error?.includes("SCRIPTED_FAILURE"), "its failure is listed")
@@ -335,15 +364,94 @@ try {
   task.say("SIDE_AGAIN_MOVED")
   await wait(() => task.replies().some((t) => t.includes("REPLY_TO SIDE_AGAIN_MOVED")), "it goes on as a task")
   assert.match(requests.find((r) => r.last.includes("SIDE_AGAIN_MOVED"))!.all, /MAIN_FIRST/)
+  const movedRequest = requests.find((r) => r.last.includes("SIDE_AGAIN_MOVED"))!.all
+  assert.ok(movedRequest.includes("split off from another one") && !movedRequest.includes("opened a side chat"), "it is no longer told that it is one")
+  assert.ok(movedRequest.includes("leave that file as it is"), "but still which plan file is not its own")
   console.log("PASS a side chat moves out to a task with the whole conversation")
+
+  await goalMain.control({ subtype: "set_permission_mode", mode: "acceptEdits" })
+  const worktree = (session: object | null) => appendFileSync(goalFile, JSON.stringify({ type: "worktree-state", sessionId: goalId, worktreeSession: session }) + "\n")
+  // Outside the project folder, as when that is a subfolder of its repository.
+  mkdirSync(join(directory, "tree"))
+  writeFileSync(join(directory, "tree", "moved.txt"), "WORKTREE_TEXT")
+  worktree({ worktreePath: join(directory, "tree") })
+  const { id: guardedId } = await (await post({ parent: goalId, effort: "medium" })).json() as any
+  const readOnly = async (id: string) => (await sessions()).find((s) => s.id === goalId).sideChats.find((c: any) => c.id === id).readOnly
+  assert.equal(await readOnly(guardedId), true)
+  const guarded = await open(guardedId)
+  guarded.say("SIDE_WRITE guarded")
+  await wait(() => guarded.results() === 1, "answers beside a parent in a worktree")
+  assert.ok(!existsSync(join(cwd, "guarded")) && !guarded.asks().length, "without changing anything or asking to")
+  assert.ok(JSON.stringify(guarded.events).includes("can only read and search files"), "and is told why")
+  assert.equal(requests.find((r) => r.last.includes("SIDE_WRITE guarded"))!.effort, "medium", "starts at the effort level asked for")
+  guarded.say("SIDE_TREE")
+  await wait(() => guarded.results() === 2, "reads the worktree")
+  const treeRequest = requests.find((r) => r.last.includes("WORKTREE_TEXT"))
+  assert.ok(treeRequest, "it can read the files its parent works on")
+  assert.ok(!treeRequest.system.includes(join(directory, "tree")), "without a change to the prompt it shares with its parent")
+  worktree(null)
+  assert.equal(await readOnly(guardedId), undefined, "no longer once it has left")
+  guarded.say("SIDE_WRITE released")
+  await wait(() => existsSync(join(cwd, "released")), "and then it can change files")
+  const now = Date.now()
+  appendFileSync(goalFile, JSON.stringify({ type: "goal-state", sessionId: goalId, timestamp: new Date().toISOString(), goal: { objective: "x", status: "active", tokenBudget: null, verifyCommand: null, tokensUsed: 0, timeUsedSeconds: 0, autoContinueTurns: 0, maxAutoContinueTurns: 5, lastEvaluatorReason: null, completedAt: null, stopReason: null, createdAt: now, updatedAt: now } }) + "\n")
+  const freeId = (await (await post({ parent: goalId })).json() as any).id
+  const free = await open(freeId)
+  free.say("SIDE_WRITE free")
+  await wait(() => free.results() === 1, "one opened after it works in the parent's mode")
+  assert.ok(existsSync(join(cwd, "free")) && !free.asks().length)
+  const styled = () => requests.filter((r) => r.last.includes("SIDE_STYLE")).at(-1)
+  free.say("SIDE_STYLE before")
+  await wait(() => free.results() === 2, "answered")
+  assert.ok(!styled()!.system.includes("Explanatory"))
+  await goalMain.control({ subtype: "apply_flag_settings", settings: { outputStyle: "Explanatory" } })
+  free.say("SIDE_STYLE after")
+  await wait(() => free.results() === 3, "answered in the new style")
+  assert.match(styled()!.last + styled()!.system, /Explanatory/, "it follows the parent's output style")
+  const { id: imageId } = await (await post({ parent: goalId, text: "SIDE_IMAGE what is this", images: [image, { type: "text", text: "no" }] })).json() as any
+  await wait(() => requests.some((r) => r.last.includes("SIDE_IMAGE")), "asked with an image")
+  assert.ok(requests.find((r) => r.last.includes("SIDE_IMAGE"))!.last.includes(image.source.data))
+  await wait(async () => (await sessions()).find((s) => s.id === goalId).sideChats.find((c: any) => c.id === imageId).lastReplyAt, "and answered")
+  console.log("PASS a side chat only reads beside a worktree, can start at an effort level of its own, and takes images and the parent's output style")
+
+  const { id: lateId } = await (await post({ parent })).json() as any
+  const late = await open(lateId)
+  late.say("SIDE_PASS_LATE port 7070")
+  await wait(() => requests.some((r) => r.last.includes("SIDE_PASS_LATE")), "working when the windows close")
+  for (const socket of sockets) socket.close()
+  await wait(async () => (await shown(parent)).includes("the port is 7070"), "its session waits for what it passes on")
+  const live = () => fetch(`http://127.0.0.1:${port}/api/runs`).then((r) => r.json() as Promise<any[]>)
+  await wait(async () => !(await live()).some((r) => [parent, lateId].includes(r.sessionId)), "and both end after it")
+  console.log("PASS a session with no window stays while its side chat works")
 
   for (const socket of sockets) socket.close()
   assert.equal((await call(`/api/sessions/${passId}`, { method: "DELETE" })).status, 200)
-  assert.equal((await call(`/api/sessions/${goalId}`, { method: "DELETE" })).status, 200)
+  const goalChats = (await sessions()).find((s) => s.id === goalId).sideChats.filter((c: any) => c.lastReplyAt).map((c: any) => c.id)
+  const { id: unusedId } = await (await post({ parent: goalId })).json() as any
+  const background = await open(freeId)
+  background.say("SIDE_BACKGROUND")
+  await wait(() => background.results() === 1, "leaves a command running")
+  const under = async () => (await sessions()).find((s) => s.id === goalId)?.sideChats.map((c: any) => c.id).sort()
+  const listedBefore = await under()
+  for (const query of ["", "?sideChats=keep"]) assert.equal((await call(`/api/sessions/${goalId}${query}`, { method: "DELETE" })).status, 409)
+  assert.deepEqual(await under(), listedBefore, "a refused deletion moves and deletes nothing")
+  let only!: Response
+  await wait(async () => (only = await call(`/api/sessions/${goalId}?sideChats=keep`, { method: "DELETE" })).status !== 409, "and once its command ends it can go")
+  assert.equal(only.status, 200, await only.text())
+  const left = (await sessions()).map((s) => s.id)
+  assert.ok(goalChats.length > 1 && goalChats.every((id: string) => left.includes(id)), "its side chats are tasks now")
+  assert.ok(!left.includes(goalId) && !left.includes(unusedId), "but not one with nothing asked in it")
+  const alone = await open(guardedId)
+  alone.say("SIDE_ALONE")
+  await wait(() => alone.results() === 1, "goes on by itself")
+  const aloneRequest = requests.find((r) => r.last.includes("SIDE_ALONE"))!.all
+  assert.ok(aloneRequest.includes("has since been deleted") && !aloneRequest.includes("may still be working"), "knowing the other task is gone")
+  alone.socket.close()
+  for (const id of goalChats) assert.equal((await call(`/api/sessions/${id}`, { method: "DELETE" })).status, 200)
   const deleted = await call(`/api/sessions/${parent}`, { method: "DELETE" })
   assert.equal(deleted.status, 200, await deleted.text())
   assert.deepEqual(await sessions(), [])
-  console.log("PASS deleting a session deletes its side chats")
+  console.log("PASS deleting a session deletes its side chats, or leaves them as tasks")
 } catch (error) {
   bridge.kill("SIGTERM")
   console.error(await new Response(bridge.stderr).text().catch(() => ""))

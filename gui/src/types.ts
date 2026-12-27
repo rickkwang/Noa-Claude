@@ -89,6 +89,8 @@ export interface AppSettings {
     permissionDefault: 'inherit' | 'default' | 'acceptEdits' | 'plan' | 'auto';
     /** Output style for new chats: 'inherit' keeps the CLI's own outputStyle setting. */
     outputStyle: string;
+    /** Effort level new side chats start at: 'inherit' takes the main session's. */
+    sideChatEffort: 'inherit' | 'low' | 'medium' | 'high';
   };
   notifications: {
     /** Finished turns: never, only while the window is not focused, or always. */

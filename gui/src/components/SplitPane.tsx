@@ -2,7 +2,7 @@ import { useCodingFocusMode, useThinkingDisplay } from "../hooks/useCodingFocusM
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
 import { useAgent } from "../agent/useAgent"
 import { isSubagentTask } from "../agent/reducer"
-import type { TurnDiff, UserContent } from "../agent/protocol"
+import type { ImageBlock, TurnDiff, UserContent } from "../agent/protocol"
 import type { ProjectInfo, SessionSummary } from "../api"
 import { useEvent } from "../hooks/useEvent"
 import { useElementHeight, useTurnDiffSync } from "../hooks/usePaneHelpers"
@@ -10,7 +10,7 @@ import { openBrowser, projectBrowser } from "../lib/browserTabs"
 import { ListDetails, SidebarClosed, SidebarOpen, X } from "../lib/icons"
 import { PANE_CHAT_OVERFLOW_MIN, PANE_LEFT_PEEK_MIN, PANE_RIGHT_MIN, loadPaneSideState, paneRightWidth, savePaneSideState } from "../lib/panePrefs"
 import { matchesShortcut } from "../lib/shortcuts"
-import { openSideChat, syncSideChats, type SideChatHost } from "../lib/sideChats"
+import { openSideChatWith, syncSideChats, type AttachmentDraft, type SideChatHost } from "../lib/sideChats"
 import { openTerminal, terminalTabs } from "../lib/terminalSessions"
 import type { AppSettings } from "../types"
 import { Composer } from "./Composer"
@@ -232,13 +232,14 @@ function SplitPaneView({
     else setOverviewPopover(true)
   }
 
-  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd, sessionId: id, runtimeId }), [cwd, id, runtimeId])
+  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd, sessionId: id, runtimeId, effort: settings.agent.sideChatEffort }), [cwd, id, runtimeId, settings.agent.sideChatEffort])
   const listedSideChats = sessions.find((item) => item.id === id)?.sideChats
   useEffect(() => syncSideChats(sideChatHost, listedSideChats), [sideChatHost, listedSideChats])
-  const showSideChat = (options?: Parameters<typeof openSideChat>[1]) => {
-    openSideChat(sideChatHost, { ...options, focusView: settings.appearance.transcriptView === "focus" })
+  const showSideChat = async (options?: Parameters<typeof openSideChatWith>[2], draft?: AttachmentDraft) => {
+    const opened = await openSideChatWith(sideChatHost, draft, { ...options, focusView: settings.appearance.transcriptView === "focus" })
     setRightOpen(true)
     setRightTab("sidechat")
+    return opened
   }
 
   // Follow live/current turn diff when Changes tab is open.
@@ -315,7 +316,7 @@ function SplitPaneView({
   const onSend = useEvent((content: UserContent) =>
     !personalMode && !codingModeSync.canSend ? Promise.resolve(false) : sendMessage(content, state.busy && settings.composer.followUpMode === "steer" ? "steer" : undefined),
   )
-  const onCommand = useEvent((action: string, value?: string) => {
+  const onCommand = useEvent((action: string, value?: string, images?: ImageBlock[], draft?: AttachmentDraft) => {
     if (action === "stop") interrupt()
     else if (action === "plan") setPermissionMode("plan")
     else if (action === "reload") reloadCommands()
@@ -328,7 +329,7 @@ function SplitPaneView({
       if (action === "stats" || state.busy) show(state)
       else afterContextRefresh(show)
     } else if (action === "btw") {
-      showSideChat({ text: value })
+      return showSideChat({ text: value, images }, draft)
     } else if (["theme", "output-style", "advisor", "rewind", "memory", "rename", "copy", "diff", "mcp", "hooks", "plugin"].includes(action)) notify(`Open this task on its own to use /${action}.`)
   })
 

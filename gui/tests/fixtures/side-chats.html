@@ -13,7 +13,7 @@ window.fetch = async (url, init) => {
   if (!String(url).startsWith("/api/side-chats")) return new Response("[]", { headers: { "content-type": "application/json" } })
   const body = JSON.parse(init.body)
   posts.push(body)
-  return new Response(JSON.stringify(answer(body)), { headers: { "content-type": "application/json" } })
+  return new Response(JSON.stringify(await answer(body)), { headers: { "content-type": "application/json" } })
 }
 await import("../../src/styles/noa.css")
 const { createElement: h, useState } = await import("react")
@@ -22,7 +22,7 @@ const { RightPanel, SideChatsDot } = await import("../../src/components/RightPan
 const { default: ThemeInjector } = await import("../../src/theme/ThemeInjector")
 const { defaultSettings } = await import("../../src/theme/settings")
 const { initialState } = await import("../../src/agent/reducer")
-const { syncSideChats, sideChats } = await import("../../src/lib/sideChats")
+const { syncSideChats, sideChats, reopenSideChat } = await import("../../src/lib/sideChats")
 
 const [theme, scene] = location.search.slice(1).split("-")
 const settings = { ...defaultSettings, appearance: { ...defaultSettings.appearance, theme } }
@@ -78,16 +78,36 @@ if (scene === "states") {
 } else {
   localStorage.setItem("noa-agent.side-chat-seen:two", String(now))
   syncSideChats(host, [chat("two", "Two", { summary: "All pass.", lastReplyAt: now + 60_000 }), chat("shown", "Shown", { summary: "Hi." })])
-  await until("tooltip has the reply", () => tab("two")?.title === "Two\nNew reply: All pass.")
+  await until("second tab", () => !!tab("two"))
+  tab("two").dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }))
+  await until("card has the reply", () => /Two[\s\S]*New reply[\s\S]*All pass\./.test(document.querySelector(".noa-session-card")?.textContent ?? ""))
+  if (scene === "card") { await realFetch("/result?" + location.search.slice(1), { method: "POST", body: JSON.stringify(failures.length ? `FAIL ${failures.join("; ")}` : "PASS") }); await new Promise(() => {}) }
+  tab("two").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" }))
   localStorage.setItem("noa-agent.draft:/fixture:two", "typed")
-  answer = () => ({ deleted: false, unsent: ["queued one", [{ type: "text", text: "queued two" }]] })
+  let release
+  const held = new Promise((resolve) => { release = resolve })
+  answer = () => held.then(() => ({ deleted: false, unsent: ["queued one", [{ type: "text", text: "queued two" }]] }))
   menu("two")
   await until("menu", () => !!button("Close side chat"))
   button("Close side chat").click()
-  await until("undo offered", () => !!button("Undo"))
+  await until("closing", () => posts.at(-1)?.closed === true)
+  let early
+  if (scene === "early") {
+    early = reopenSideChat(host, chat("two", "Two"))
+    await pause(100)
+    check("reopening waits for closing to end", posts.at(-1).closed === true && !tab("two"))
+  }
+  release()
+  if (early) {
+    await early
+    await until("reopened with all that was unsent", () => [...document.querySelectorAll("textarea")].some((t) => t.value === "queued one\n\nqueued two\n\ntyped"))
+  }
+  if (scene !== "early") await until("undo offered", () => !!button("Undo"))
+  if (scene !== "early") {
   check("asked to keep the draft", posts.at(-1).keep === true && posts.at(-1).closed === true)
   check("unsent messages are back in the draft", localStorage.getItem("noa-agent.draft:/fixture:two") === "queued one\n\nqueued two\n\ntyped")
   check("tab closed", !tab("two"))
+  }
   if (scene === "undo") {
     answer = () => ({ deleted: false, unsent: [] })
     button("Undo").click()

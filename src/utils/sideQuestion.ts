@@ -16,7 +16,9 @@ import { FILE_READ_TOOL_NAME } from '../tools/FileReadTool/prompt.js'
 import { GLOB_TOOL_NAME } from '../tools/GlobTool/prompt.js'
 import { GREP_TOOL_NAME } from '../tools/GrepTool/prompt.js'
 import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
+import type { ToolUseContext } from '../Tool.js'
 import type { Message, SystemAPIErrorMessage } from '../types/message.js'
+import { SEND_MESSAGE_TOOL_NAME } from '../tools/SendMessageTool/constants.js'
 import { type BtwExchange, type BtwHistory, getBtwHistory } from './btwHistory.js'
 import { type CacheSafeParams, runForkedAgent } from './forkedAgent.js'
 import {
@@ -221,20 +223,79 @@ export function buildInProgressToolResults(
  * Lets a side question look things up: reads and searches this session may
  * already do without asking. Everything else is refused, never prompted for.
  */
-const canReadOnly: CanUseToolFn = async (tool, input, ...rest) => {
-  if (
-    READING_TOOLS.has(tool.name) &&
-    tool.inputSchema.safeParse(input).success &&
-    tool.isReadOnly(input)
-  ) {
-    const decision = await hasPermissionsToUseTool(tool, input, ...rest)
-    if (decision.behavior === 'allow') return decision
+const canReadOnly = readOnlyGate(
+  'A side question can only read and search files this session may already read. Answer with what you have, or say it has to be asked in the main conversation.',
+  'side_question',
+)
+
+/**
+ * Whether the desktop app keeps this session, a side chat, from changing anything. The variable holds the worktree its
+ * main conversation has moved to.
+ */
+export const isReadOnlySideChat = (): boolean =>
+  !!process.env.NOA_CLAUDE_READ_ONLY_SIDE_CHAT
+
+/** What such a side chat may use: the tools stay listed, which keeps its parent's cached prompt prefix. */
+export function readOnlySideChatTools(canUseTool: CanUseToolFn): CanUseToolFn {
+  const canRead = readOnlyGate(
+    'This side chat can only read and search files in its folder and in the worktree the main conversation has moved to. Say that a change has to be asked for in the main conversation.',
+    'side_chat',
+    process.env.NOA_CLAUDE_READ_ONLY_SIDE_CHAT,
+  )
+  return (tool, ...rest) =>
+    (tool.name === SEND_MESSAGE_TOOL_NAME ? canUseTool : canRead)(tool, ...rest)
+}
+
+function readOnlyGate(message: string, reason: string, directory?: string): CanUseToolFn {
+  return async (tool, input, context, assistantMessage, toolUseID, forceDecision) => {
+    // A hook wants the user asked first, and nobody is asked here.
+    if (forceDecision && forceDecision.behavior !== 'allow') {
+      return {
+        behavior: 'deny' as const,
+        message: forceDecision.message || message,
+        decisionReason: forceDecision.decisionReason ?? { type: 'other' as const, reason },
+      }
+    }
+    if (
+      READING_TOOLS.has(tool.name) &&
+      tool.inputSchema.safeParse(input).success &&
+      tool.isReadOnly(input)
+    ) {
+      const decision = await hasPermissionsToUseTool(
+        tool,
+        input,
+        directory ? withDirectory(context, directory) : context,
+        assistantMessage,
+        toolUseID,
+      )
+      if (decision.behavior === 'allow') return decision
+    }
+    return {
+      behavior: 'deny' as const,
+      message,
+      decisionReason: { type: 'other' as const, reason },
+    }
   }
+}
+
+/** Lets one more directory be read without naming it in the prompt, which would lose the cached prefix. */
+function withDirectory(context: ToolUseContext, directory: string): ToolUseContext {
   return {
-    behavior: 'deny' as const,
-    message:
-      'A side question can only read and search files this session may already read. Answer with what you have, or say it has to be asked in the main conversation.',
-    decisionReason: { type: 'other' as const, reason: 'side_question' },
+    ...context,
+    getAppState: () => {
+      const state = context.getAppState()
+      const { additionalWorkingDirectories } = state.toolPermissionContext
+      return {
+        ...state,
+        toolPermissionContext: {
+          ...state.toolPermissionContext,
+          additionalWorkingDirectories: new Map(additionalWorkingDirectories).set(
+            directory,
+            { path: directory, source: 'session' as const },
+          ),
+        },
+      }
+    },
   }
 }
 
@@ -276,6 +337,7 @@ export async function runSideQuestion({
   abortController,
   onRetry,
   onActivity,
+  onText,
   threadHistory = true,
   history: exchanges,
   turnInProgress = true,
@@ -287,6 +349,8 @@ export async function runSideQuestion({
   onRetry?: (retry: SideQuestionRetry) => void
   /** Told what it looks up, as it does. */
   onActivity?: (activity: string) => void
+  /** Told the answer so far, as it is written. */
+  onText?: (text: string) => void
   threadHistory?: boolean
   history?: readonly BtwExchange[]
   /** Whether the last tool calls without a result may still be running. */
@@ -332,6 +396,7 @@ export async function runSideQuestion({
       skipTranscript: true,
       // A hook that approves a tool must not get around canReadOnly.
       overrides: { abortController, requireCanUseTool: true },
+      onText,
       onMessage: message => {
         if (isAPIErrorMessage(message)) {
           onRetry?.({

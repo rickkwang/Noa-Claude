@@ -1,7 +1,7 @@
 import type { ServerWebSocket, Subprocess } from "bun"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
-import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, fileContainsText, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, sideChatParent, sideChatUsed, transcriptPath } from "./sessions"
+import { SESSION_ID, configHome, appendTimelineEvent, appendTurnResult, appendTurnDiff, canonicalCwd, countUserTurns, fileContainsText, findTurnDiff, findTurnUserMessage, historyPage, loadHistory, readTurnDiffs, setTurnDiffReverted, sideChatParent, sideChatReadOnly, sideChatUsed, transcriptPath } from "./sessions"
 import { projectAdditionalDirectories } from "./projects"
 import {
   activeProviderId,
@@ -51,6 +51,9 @@ const runModes = new Map<string, string>()
 
 // Side chats started since the bridge did, with the session each was opened from.
 const sideChatParents = new Map<string, string>()
+// The effort level a new side chat starts at, when that is not its parent's.
+const sideChatEfforts = new Map<string, string>()
+export const setSideChatEffort = (sessionId: string, effort: string) => { sideChatEfforts.set(sessionId, effort) }
 const MODE_RANK: Record<string, number> = { default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 }
 const MODE_LABEL: Record<string, string> = { default: "Ask permissions", acceptEdits: "Accept edits" }
 const allowsMore = (mode: string | undefined, than: string | undefined) => (MODE_RANK[mode ?? ""] ?? 0) > (MODE_RANK[than ?? ""] ?? 0)
@@ -161,6 +164,8 @@ interface AgentRun {
   // Default-allowed web reads and command connections still being checked, so a cancelled one neither proceeds nor shows a card.
   webChecks?: Set<{ mcpRequestId?: string; cancelled?: boolean }>
   waiting: Map<string, { kind: WaitKind; text?: string }>
+  // Cards for messages held from other sessions, with their titles. Unlike `waiting`, they hold up nothing else.
+  heldMessages?: Map<string, string>
   approvals?: Map<string, HostApproval>
   // Personal runs log their connector changes to the activity list.
   personal?: boolean
@@ -198,7 +203,7 @@ const closingRuns = new Set<AgentRun>()
 
 const PERSONAL_JOURNAL_FOLD_THRESHOLD = 160
 function isRunIdle(run: AgentRun): boolean {
-  return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.loadingHistory && !closingRuns.has(run) && !run.exited
+  return !run.clients.size && !run.busy && !run.queue.length && !run.waiting.size && !run.heldMessages?.size && !run.activeTasks?.size && !run.scheduledBackgroundPending && !run.sessionAction && !run.restarting && !run.loadingHistory && !closingRuns.has(run) && !run.exited
 }
 
 function currentInitEnvelope(run: AgentRun): Envelope | undefined {
@@ -252,12 +257,19 @@ function foldPersonalJournal(run: AgentRun): void {
 
 function reclaimIfIdle(run: AgentRun): void {
   if (!isRunIdle(run)) return
+  // A working side chat may still have something to pass on to it.
+  if (run.sessionId && [...runs.values()].some((other) => other.sideChatOf === run.sessionId && !other.exited && !isRunIdle(other))) return
   runs.delete(run.id)
   closingRuns.add(run)
   // End of input rather than a signal: the CLI first finishes saving memories from the last turns (up to 60s).
   run.proc.stdin.end()
   run.killTimer = setTimeout(() => run.proc.kill(), 90_000)
   run.killTimer.unref()
+  reclaimParent(run)
+}
+function reclaimParent(run: AgentRun): void {
+  const parent = run.sideChatOf && liveRun(run.sideChatOf)
+  if (parent) reclaimIfIdle(parent)
 }
 
 // Serialize snapshots and mutations within one workspace, never across projects.
@@ -1171,7 +1183,7 @@ function computeRuntimeSignature(cwd: string, sessionId: string, mcpConfigConten
     ...(primaryTools?.appendSystemPrompt ? [primaryTools.appendSystemPrompt] : []),
     ...extraTools.flatMap((item) => (item.appendSystemPrompt ? [item.appendSystemPrompt] : [])),
   ]
-  return JSON.stringify({ mcpServerNames, initPrompts, mcpConfigContent })
+  return JSON.stringify({ mcpServerNames, initPrompts, mcpConfigContent, readOnly: sideChatReadOnly(cwd, sessionId) })
 }
 function runtimeSignatureChanged(run: AgentRun, sessionId: string): boolean {
   const content = runtimeMcpConfigContent(run.cwd)
@@ -1235,7 +1247,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
   const boundProvider = personalWorkspace ? activeProviderId() : undefined
   const model = opts.model ?? (boundProvider ? personalSessionModelFor(boundProvider, targetSessionId) ?? (sideChatOf && personalSessionModelFor(boundProvider, sideChatOf)) : parent?.model)
   if (model) args.push("--model", model)
-  const effort = sideChatOf && !personalWorkspace ? (previous ?? parent)?.effort : undefined
+  const effort = sideChatOf && !personalWorkspace ? (previous ? previous.effort : sideChatEfforts.get(opts.resume!) ?? parent?.effort) : undefined
   if (effort) args.push("--effort", effort)
   const outputStyle = parent ? parent.outputStyle : opts.outputStyle
   const restrictPersonalMemory = Boolean(personalWorkspace && startMode === "default")
@@ -1261,6 +1273,8 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       CLAUDE_CODE_EAGER_FLUSH: "1",
       // Scheduled tasks in the desktop app are owned by gui/server/schedule.ts; disable the CLI's own cron loop.
       CLAUDE_CODE_DISABLE_CRON: "1",
+      // A change of `runtimeSignature` replaces this process once the side chat may change files again.
+      NOA_CLAUDE_READ_ONLY_SIDE_CHAT: sideChatOf && sideChatReadOnly(opts.cwd, opts.resume!),
       // Per-turn file-history checkpoints back the non-git diff fallback (Coding only).
       ...(!personalWorkspace && { CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "1" }),
       // Turn-end memory extraction and background dreams, as in interactive sessions.
@@ -1675,6 +1689,7 @@ function spawnRun(opts: SpawnOptions, root: string, previous?: AgentRun): AgentR
       current.clients.clear()
     }
     emit(current, { kind: "exit", code })
+    reclaimParent(current)
     // A turn cut short by the agent exiting never reaches idle; its watchers still hear it ended.
     if (interrupted) runHooks.settled?.(runInfo(current))
   })
@@ -1929,6 +1944,11 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
       const settings = (message.request as { settings?: Record<string, unknown> }).settings
       if (!run.personal && settings && typeof settings.outputStyle === "string") {
         run.outputStyle = settings.outputStyle === "default" ? undefined : settings.outputStyle
+        // Its side chats answer in the same style.
+        for (const child of runs.values()) if (run.sessionId && child.sideChatOf === run.sessionId && !child.exited) {
+          child.outputStyle = run.outputStyle
+          write(child, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "apply_flag_settings", settings: { outputStyle: settings.outputStyle } } })
+        }
       }
       if (settings && "effortLevel" in settings) run.effort = typeof settings.effortLevel === "string" ? settings.effortLevel : undefined
     }
@@ -1961,6 +1981,11 @@ export async function agentMessage(ws: ServerWebSocket<SocketData>, raw: string 
         emit(run, queueEnvelope(run))
         finishScheduledRun(run, { state: "cancelled" })
       }
+    }
+    if (message.type === "control_response" && message.response.request_id?.startsWith(HELD_MESSAGE)) {
+      const response = message.response.response as { behavior?: unknown } | undefined
+      answerHeldMessage(run, message.response.request_id, message.response.subtype === "success" && response?.behavior === "allow")
+      return
     }
     if (message.type === "control_response") {
       const approval = run.approvals?.get(message.response.request_id)
@@ -1998,7 +2023,7 @@ function liveRun(sessionId: string): AgentRun | undefined {
   return undefined
 }
 // Sends a message to a task whether or not a window has it open, starting its CLI when none runs.
-export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string; modelWritten?: boolean; scheduledPrompt?: string; focusView?: boolean }, content: string, root: string): Promise<void> {
+export async function sendToSession(target: { cwd: string; sessionId: string; isNew?: boolean; mode?: string; model?: string; title?: string; scheduledRun?: (event: ScheduledRunEvent) => void; automaticCheckIn?: true; untrustedTrigger?: boolean; scheduledAllowedSites?: string[]; onAllowScheduledSite?: (origin: string) => void; synthetic?: boolean; messageId?: string; modelWritten?: boolean; scheduledPrompt?: string; focusView?: boolean }, content: UserContent, root: string): Promise<void> {
   let run = liveRun(target.sessionId)
   if (!run) {
     if (!target.isNew && externalHolder(target.sessionId)) throw new Error("This task is open in another Noa process.")
@@ -2039,6 +2064,7 @@ export async function stopSideChat(sessionId: string): Promise<UserContent[]> {
   run.queue = []
   emit(run, queueEnvelope(run))
   interruptSession(sessionId)
+  for (const id of [...(run.heldMessages?.keys() ?? [])]) answerHeldMessage(run, id, false)
   for (let waited = 0; waited < 10_000 && (run.busy || run.waiting.size) && !run.exited; waited += 50) await Bun.sleep(50)
   if (run.exited) return unsent
   if (run.busy || run.waiting.size || run.activeTasks.size) {
@@ -2055,6 +2081,7 @@ export async function stopSideChat(sessionId: string): Promise<UserContent[]> {
 /** Forgets that a session was a side chat, so it no longer follows its parent's permission mode. */
 export function forgetSideChat(sessionId: string) {
   sideChatParents.delete(sessionId)
+  sideChatEfforts.delete(sessionId)
 }
 // Emits a notice that is there again when the session is reopened.
 function emitKept(run: AgentRun, message: AgentMessage) {
@@ -2063,9 +2090,9 @@ function emitKept(run: AgentRun, message: AgentMessage) {
   try { appendTimelineEvent(run.cwd, run.sessionId, { turn: run.turn?.index ?? run.turnCounter, afterUuid: run.lastTranscriptUuid, message }) }
   catch (error) { emit(run, { kind: "log", text: `Could not save activity: ${String(error)}` }) }
 }
-// A message from another session reaches the agent alone, or is held for an approval only a terminal can give.
+// A message from another session reaches the agent alone, or is held until the user approves it on a card.
 function notePeerMessage(run: AgentRun, raw: AgentMessage) {
-  const message = raw as { type: string; subtype?: string; state?: string; cause?: string; from?: string; from_name?: string; body?: string }
+  const message = raw as { type: string; subtype?: string; state?: string; cause?: string; can_deliver?: boolean; hold_id?: string; from?: string; from_name?: string; body?: string }
   if (message.type !== "system") return
   // The sender's address ends in its process id.
   const pid = Number(message.from?.match(/(\d+)\.sock$/)?.[1])
@@ -2073,11 +2100,32 @@ function notePeerMessage(run: AgentRun, raw: AgentMessage) {
   const sender = sideChat ? `the side chat “${sideChat.title || "Side chat"}”` : `another session, “${message.from_name || "unknown"}”`
   const notice = (level: "notice" | "warning", content: string) => emitKept(run, { type: "system", subtype: "informational", level, tag: "peer_message", content })
   if (message.subtype === "peer_message_delivered") notice("notice", `From ${sender}: ${message.body}`)
-  else if (message.subtype === "peer_message_hold" && message.state === "held") {
-    notice("warning", `A message from ${sender} was not delivered, ${message.cause === "mode-mismatch" || message.cause === "no-mode-asserted"
-      ? "because only one of the two bypasses permissions. Give both the same permission mode and send it again."
-      : "because of the crossSessionInbound setting."}`)
+  else if (message.subtype === "peer_message_hold" && message.hold_id) {
+    const id = `${HELD_MESSAGE}${message.hold_id}`
+    if (message.state === "dropped") {
+      dropCard(run, id)
+      notice("warning", `A message from ${sender} was not delivered.`)
+    } else if (message.state === "held") {
+      const description = message.cause === "mode-mismatch" || message.cause === "no-mode-asserted"
+        ? "Only one of the two sessions bypasses permissions, so Noa asks before this one acts on it."
+        : "The crossSessionInbound setting holds messages from other sessions."
+      const title = `Deliver a message from ${sender}?`
+      ;(run.heldMessages ??= new Map()).set(id, title)
+      emit(run, { kind: "agent", message: { type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "SendMessage", tool_use_id: id, title, description, input: { message: message.body }, allow_label: "Deliver" } } })
+    }
   }
+}
+// The card for a held message has this before the message's id.
+const HELD_MESSAGE = "held-message:"
+function answerHeldMessage(run: AgentRun, id: string, approve: boolean) {
+  write(run, { type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "resolve_peer_message", hold_id: id.slice(HELD_MESSAGE.length), approve } })
+  dropCard(run, id)
+}
+function dropCard(run: AgentRun, id: string) {
+  run.heldMessages?.delete(id)
+  run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
+  emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
+  reclaimIfIdle(run)
 }
 // Writes a queued message into the running turn instead of waiting for it to finish.
 function steerQueued(run: AgentRun, id: string) {
@@ -2125,9 +2173,9 @@ export function listAgentRuns() {
       title: coordinator ? "Coordinator" : r.title,
       coordinator,
       busy: r.busy,
-      waiting: r.waiting.size > 0,
-      waitingKinds: [...new Set([...r.waiting.values()].map((wait) => wait.kind))],
-      waitingFor: [...r.waiting.values()].find((wait) => wait.text)?.text,
+      waiting: r.waiting.size > 0 || !!r.heldMessages?.size,
+      waitingKinds: [...new Set([...[...r.waiting.values()].map((wait) => wait.kind), ...(r.heldMessages?.size ? ["permission" as const] : [])])],
+      waitingFor: [...r.waiting.values()].find((wait) => wait.text)?.text ?? r.heldMessages?.values().next().value,
       interrupted: r.turn?.interrupted === true,
       failed: r.turnSucceeded === false,
       silentScheduled: Boolean(r.personal && r.scheduledRun),
@@ -2135,11 +2183,19 @@ export function listAgentRuns() {
       }
     })
 }
+function heldRuns(cwd: string, sessionId?: string, runtimeId?: string): AgentRun[] {
+  const owner = canonicalCwd(cwd)
+  return [...runs.values(), ...closingRuns].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
+}
+const isTurnActive = (run: AgentRun) => !!(run.busy || run.turn || run.queue.length || run.waiting.size)
+const hasOtherWork = (run: AgentRun) => !!(run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)
+/** Whether a session can be released now, or, when `stopping`, once its turn is stopped. */
+export const canRelease = (cwd: string, sessionId: string, stopping = false) =>
+  !heldRuns(cwd, sessionId).some((run) => isTurnActive(run) ? !stopping : hasOtherWork(run))
 // Stops the idle CLI process holding a task so its files can be deleted; false while the task is still working.
 export async function releaseSessionRuns(cwd: string, sessionId?: string, runtimeId?: string): Promise<boolean> {
-  const owner = canonicalCwd(cwd)
-  const held = [...runs.values(), ...closingRuns].filter((run) => (sessionId ? run.sessionId === sessionId : run.id === runtimeId) && !run.exited && canonicalCwd(run.cwd) === owner)
-  if (held.some((run) => run.busy || run.turn || run.queue.length || run.waiting.size || run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)) return false
+  const held = heldRuns(cwd, sessionId, runtimeId)
+  if (held.some((run) => isTurnActive(run) || hasOtherWork(run))) return false
   for (const run of held) {
     run.restarting = true
     for (const client of run.clients) client.close(1012, "Noa restarted. Reconnect to continue.")

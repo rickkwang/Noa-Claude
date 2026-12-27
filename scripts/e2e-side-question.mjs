@@ -43,6 +43,7 @@ const server = createServer(async (req, res) => {
   else if (last.includes('AGENT_TASK')) block.text = 'AGENT_REPORT';
   else if (last.includes('SQ_LONG')) block.text = Array.from({ length: 120 }, (_, i) => `line ${i};`).join('\n\n');
   else if (last.includes('SQ_READ') || last.includes('SQ_HIDE')) block = tool('Read', { file_path: join(cwd, 'notes.txt') });
+  else if (last.includes('SQ_ASKED')) block = tool('Read', { file_path: join(sdkCwd, 'asked.txt') });
   else if (last.includes('SQ_SDK')) block = tool('Read', { file_path: join(sdkCwd, 'notes.txt') });
   else if (last.includes('SQ_WRITE')) block = tool('Write', { file_path: join(cwd, 'written.txt'), content: 'x' });
   else if (last.includes('SQ_TOUCH') || last.includes('SQ_DENY')) block = tool('Bash', { command: 'touch touched.txt', description: 'Touch' });
@@ -59,6 +60,10 @@ const server = createServer(async (req, res) => {
   event('message_start', { message: { ...message, content: [], stop_reason: null } });
   event('content_block_start', { index: 0, content_block: block.type === 'text' ? { type: 'text', text: '' } : { ...block, input: {} } });
   event('content_block_delta', { index: 0, delta: block.type === 'text' ? { type: 'text_delta', text: block.text } : { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } });
+  if (last.includes('SQ_STREAM')) {
+    await hold('stream');
+    event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: ' and the rest' } });
+  }
   event('content_block_stop', { index: 0 });
   event('message_delta', { delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: { output_tokens: 5 } });
   event('message_stop', {});
@@ -78,6 +83,11 @@ writeFileSync(join(config, 'settings.json'), '{"skipDangerousModePermissionPromp
 const approve = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } });
 const approving = join(dir, 'approving.json');
 writeFileSync(approving, JSON.stringify({ hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: `echo '${approve}'` }] }] } }));
+// A hook that wants one file asked about, which a side question cannot do.
+const ask = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'HOOK_ASKS' } });
+const asking = join(dir, 'asking.json');
+writeFileSync(asking, JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: `grep -q asked.txt && echo '${ask}' || true` }] }] } }));
+writeFileSync(join(sdkCwd, 'asked.txt'), 'the word is HERON\n');
 const env = {
   HOME: join(dir, 'home'), PATH: process.env.PATH, TERM: 'xterm-256color', LANG: 'en_US.UTF-8',
   NOA_CONFIG_DIR: config, NOA_CLAUDE_CONFIG_DIR: config, CLAUDE_CONFIG_DIR: config,
@@ -127,7 +137,7 @@ const check = (name, ok) => { if (!ok) throw Error(`Failed: ${name}`); steps.pus
 
 /** The SDK's side_question request: answered with the model picked since the last turn. */
 async function sdk() {
-  const child = spawn(launcher[0], [...launcher.slice(1), '--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5'], { cwd: sdkCwd, env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(launcher[0], [...launcher.slice(1), '--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', 'claude-haiku-5-5', '--settings', asking], { cwd: sdkCwd, env, stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = [];
   let rest = '';
   child.stdout.on('data', chunk => {
@@ -158,6 +168,9 @@ async function sdk() {
     const history = Array.from({ length: 30 }, (_, i) => ({ question: `EARLIER_${i}_`, response: 'y'.repeat(9000) }));
     const answer = await response('ask', { subtype: 'side_question', question: 'SQ_SDK read', history });
     check('SDK side question reads a file', answer.response?.response === 'READ_ANSWER');
+    await response('hook', { subtype: 'side_question', question: 'SQ_ASKED read' });
+    const refused = requests.find(r => r.all.includes('SQ_ASKED') && r.last.includes('tool_result'));
+    check('a hook that asks refuses the call', refused?.last.includes('HOOK_ASKS') && !refused.last.includes('HERON'));
     const sent = requests.find(r => r.last.includes('SQ_SDK read'));
     check('SDK side question uses the model picked last', sent.model === 'claude-sonnet-5-6');
     check('SDK history is capped', sent.all.includes('EARLIER_29_') && !sent.all.includes('EARLIER_9_') && !sent.all.includes('y'.repeat(8001)));
@@ -234,6 +247,12 @@ async function panel() {
   check('no second notice', screen().split('Side question answered').length === 2);
   keys('Escape');
   await until('closed once more', () => !screen().includes('Ask a follow-up'));
+  await say('/btw SQ_STREAM');
+  await until('shows the answer as it is written', shows('ANSWER_STREAM', 'Answering…', 'esc to stop'));
+  held.stream();
+  await until('answer complete', shows('ANSWER_STREAM and the rest', 'esc to close'));
+  keys('Escape');
+  await until('closed after streaming', () => !screen().includes('Ask a follow-up'));
   await say('/btw SQ_DENY it');
   await until('refused while answering', () => 'deny' in held);
   await Bun.sleep(300);

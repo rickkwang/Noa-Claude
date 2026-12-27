@@ -4,7 +4,8 @@ import { composerCommands, findComposerCommand, filterComposerCommands, slashAtC
 import { loadImageDraft, saveImageDraft } from "../agent/imageDrafts"
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
 import { startEffortPixelGrid } from "./effortPixelGrid"
-import type { ContextUsage, ImageAttachment, RateLimitInfo, UserContent, ModelInfo, PermissionMode, ProviderInfo, SlashCommand } from "../agent/protocol"
+import type { AttachmentDraft } from "../lib/sideChats"
+import type { ContextUsage, ImageAttachment, ImageBlock, RateLimitInfo, UserContent, ModelInfo, PermissionMode, ProviderInfo, SlashCommand } from "../agent/protocol"
 import { RateLimitNotice } from "./RateLimitNotice"
 import { ComposerCaret } from "./ComposerCaret"
 import { hasUltrathink, ultrathinkNotice, UltrathinkText } from "./Ultrathink"
@@ -88,7 +89,7 @@ interface ComposerProps {
   onReconnect?: () => void
   /** Mounted by a send-triggered reconnect: hold that send until the new session is ready. */
   sendOnConnect?: boolean
-  onCommand: (action: GuiCommandAction, value?: string) => Promise<boolean> | void
+  onCommand: (action: GuiCommandAction, value?: string, images?: ImageBlock[], draft?: AttachmentDraft) => Promise<boolean> | void
   onInterrupt: () => void
   onModel: (model: string) => void
   /** Personal chats pick their own provider under the models; coding chats use the one chosen in Settings. */
@@ -915,6 +916,23 @@ export const Composer = memo(function Composer({
       setWaitingForView(true)
     } else void run()
   }
+  // What is sent along with a text: the paths go in it, the images beside it.
+  function withAttachments(text: string): { text: string; images: ImageBlock[] } {
+    return {
+      text: [
+        text,
+        references.length ? `Referenced project files:\n${references.map((path) => `- ${JSON.stringify(path)}`).join("\n")}` : "",
+        files.length ? `Attached files:\n${files.map((path) => `- ${JSON.stringify(path)}`).join("\n")}` : "",
+      ].filter(Boolean).join("\n\n"),
+      images: images.map((image) => ({ type: "image", source: { type: "base64", media_type: image.dataUrl.slice(5, image.dataUrl.indexOf(";")), data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) } })),
+    }
+  }
+  function clearSentAttachments() {
+    setImages(current => current.filter(image => !images.includes(image)))
+    setReferences(current => current.filter(path => !references.includes(path)))
+    setFiles(current => current.filter(path => !files.includes(path)))
+  }
+
   function submit(held = false) {
     if (waitingForView || (sendWhenReady && !held)) return
     const trimmed = text.trim()
@@ -933,20 +951,11 @@ export const Composer = memo(function Composer({
       if (!command) { setAttachmentError(unknownCommandError(parsed[1]!)); return }
       if (command.action) { runGuiCommand(command, parsed[2]?.trim() ?? "", true); return }
     } else if (trimmed === "/") { setMenuDismissed(false); return }
-    const prompt = [
-      trimmed,
-      references.length ? `Referenced project files:\n${references.map((path) => `- ${JSON.stringify(path)}`).join("\n")}` : "",
-      files.length ? `Attached files:\n${files.map((path) => `- ${JSON.stringify(path)}`).join("\n")}` : "",
-    ].filter(Boolean).join("\n\n")
-    const content: UserContent = images.length ? [
-      ...images.map((image) => ({ type: "image" as const, source: { type: "base64" as const, media_type: image.dataUrl.slice(5, image.dataUrl.indexOf(";")), data: image.dataUrl.slice(image.dataUrl.indexOf(",") + 1) } })),
-      ...(prompt ? [{ type: "text" as const, text: prompt }] : []),
-    ] : prompt
+    const { text: prompt, images: blocks } = withAttachments(trimmed)
+    const content: UserContent = blocks.length ? [...blocks, ...(prompt ? [{ type: "text" as const, text: prompt }] : [])] : prompt
     void send(() => onSend(content), () => {
-      setImages(current => current.filter(image => !images.includes(image)))
       replaceAcknowledgedText("")
-      setReferences(current => current.filter(path => !references.includes(path)))
-      setFiles(current => current.filter(path => !files.includes(path)))
+      clearSentAttachments()
     })
   }
 
@@ -993,10 +1002,17 @@ export const Composer = memo(function Composer({
     } else {
       if (value && !["btw", "fork", "rename", "copy", ...PICKER_ACTIONS].includes(action)) { setAttachmentError(`/${command.name} does not take arguments.`); return }
       if (action === "btw" && value) {
-        void send(() => onCommand(action, value), () => {
+        if (loadingImages || !imagesLoaded) return
+        const question = withAttachments(value)
+        void send(() => onCommand(action, question.text, question.images), () => {
+          clearSentAttachments()
           if (submitted) replaceAcknowledgedText("")
           else if (slash) replaceAcknowledgedText(text.slice(0, slash.start) + text.slice(slash.end))
         })
+      } else if (action === "btw" && (images.length || files.length || references.length)) {
+        // With no question yet, they wait in the side chat's composer.
+        if (loadingImages || !imagesLoaded) return
+        void send(() => onCommand(action, value, undefined, { images, files, references }), clearSentAttachments)
       } else onCommand(action, value)
     }
     if (slash && !(action === "btw" && value)) replaceSlash("")

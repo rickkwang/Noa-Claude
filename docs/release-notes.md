@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-- Terminal `/btw`: `Ctrl+X` then `h` hides a question that is still being answered. A notice says when the answer is there, and `/btw` alone shows it. The panel also names the file or search it is looking at.
+- Terminal `/btw`: `Ctrl+X` then `h` hides a question that is still being answered. A notice says when the answer is there, and `/btw` alone shows it. The panel also shows the answer as it is written, and names the file or search it is looking at.
 - `SendMessage` also takes a full session ID as the recipient. With stream-json output, a message received from another session is reported as `system/peer_message_delivered`, and the desktop shows it in the transcript.
-- Desktop side chats: tabs show whether a chat is running, needs input, failed or has a new reply, with a preview in the tooltip. While the panel is closed, its button shows it too.
+- Desktop side chats: tabs show whether a chat is running, needs input, failed or has a new reply, with a preview on hover. While the panel is closed, its button shows it too.
 - Desktop side chats: closing one can be undone. Its queued messages return to the composer instead of being lost, and a side chat that only holds a draft is kept.
 - Desktop side chats: ask one to pass something to the main task and it does; the main task shows what came in. A side chat can also be moved out to its own task from the tab's menu.
+- Desktop side chats: a new one can only read files while the main task is in a worktree, and says why. Images and files attached to `/btw` go with it, side chats follow a change of the main task's output style, and deleting a task says how many side chats go with it and can keep them as tasks of their own. Settings → Configuration → "Side chat effort" sets the effort level new ones start at.
+- Desktop: a message from another session that is held for approval now shows a card to deliver or decline it.
 
 ## 1.35.0
 

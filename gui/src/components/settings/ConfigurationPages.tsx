@@ -180,6 +180,13 @@ export function ConfigurationPage({
             onChange={(outputStyle) => onChange({ ...settings, agent: { ...settings.agent, outputStyle } })}
           />
         </Row>
+        <Row label="Side chat effort" description="For new Coding side chats. A lower level answers sooner, but with some providers the first answer can’t reuse the cached conversation.">
+          <Select
+            value={settings.agent.sideChatEffort}
+            options={[["inherit", "Same as main session"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]]}
+            onChange={(value) => onChange({ ...settings, agent: { ...settings.agent, sideChatEffort: value as AppSettings["agent"]["sideChatEffort"] } })}
+          />
+        </Row>
       </Section>
       <Section title="Configuration sources">
         {agent.cliSettings ? (

@@ -18,11 +18,11 @@ export function ageLabel(updatedAt: number, now = Date.now()): string {
   return days < 7 ? `${days}d` : `${Math.floor(days / 7)}w`
 }
 
-type SessionCardInfo = { title: string; updatedAt?: number; project?: string; worktree?: string }
+type SessionCardInfo = { title: string; updatedAt?: number; project?: string; worktree?: string; status?: string; detail?: string }
 
-// Hover handlers for a row plus the card they open: right of the row, top aligned, opened after a short
+// Hover handlers for a row plus the card they open: right of the row, top aligned (or under it), opened after a short
 // delay and kept open while the pointer is on the card.
-export function useSessionHoverCard(info: SessionCardInfo, enabled: boolean) {
+export function useSessionHoverCard(info: SessionCardInfo, enabled: boolean, below = false) {
   const [rect, setRect] = useState<DOMRect | null>(null)
   const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -59,26 +59,28 @@ export function useSessionHoverCard(info: SessionCardInfo, enabled: boolean) {
     onBlur: scheduleClose,
     onPointerDown: close,
   }
-  const card = rect ? <SessionHoverCard info={info} anchor={rect} onEnter={() => clearTimeout(closeTimer.current)} onLeave={scheduleClose} /> : null
-  return { triggerProps, card }
+  const card = rect ? <SessionHoverCard info={info} anchor={rect} below={below} onEnter={() => clearTimeout(closeTimer.current)} onLeave={scheduleClose} /> : null
+  return { triggerProps, card, close }
 }
 
-function SessionHoverCard({ info, anchor, onEnter, onLeave }: { info: SessionCardInfo; anchor: DOMRect; onEnter: () => void; onLeave: () => void }) {
+function SessionHoverCard({ info, anchor, below, onEnter, onLeave }: { info: SessionCardInfo; anchor: DOMRect; below: boolean; onEnter: () => void; onLeave: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number }>()
   useLayoutEffect(() => {
     const height = ref.current?.offsetHeight ?? 0
-    const top = Math.min(Math.max(anchor.top, EDGE_PADDING), window.innerHeight - height - EDGE_PADDING)
+    const top = Math.min(Math.max(below ? anchor.bottom + SIDE_OFFSET : anchor.top, EDGE_PADDING), window.innerHeight - height - EDGE_PADDING)
     const width = ref.current?.offsetWidth ?? 0
-    const left = Math.min(anchor.right + SIDE_OFFSET, window.innerWidth - width - EDGE_PADDING)
+    const left = Math.min(below ? anchor.left : anchor.right + SIDE_OFFSET, window.innerWidth - width - EDGE_PADDING)
     setPosition({ left: Math.max(EDGE_PADDING, left), top })
-  }, [anchor])
+  }, [anchor, below])
   return createPortal(
     <div ref={ref} role="tooltip" className="noa-session-card font-ui" style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? "visible" : "hidden" }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
       <div className="flex min-w-0 items-baseline gap-related">
         <span className="noa-session-card-title">{info.title}</span>
         {info.updatedAt !== undefined && <span className="shrink-0 text-caption leading-5 text-[var(--text-tertiary)]">{ageLabel(info.updatedAt)}</span>}
       </div>
+      {info.status && <div className="text-caption leading-5 text-[var(--text-tertiary)]">{info.status}</div>}
+      {info.detail && <div className="line-clamp-4 break-words leading-5">{info.detail}</div>}
       {info.project && <CardRow icon={<Folder size="sm" />}>{info.project}</CardRow>}
       {info.worktree && <CardRow icon={<GitBranch size="sm" />}>{info.worktree}</CardRow>}
     </div>,

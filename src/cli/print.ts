@@ -118,7 +118,7 @@ import { createAbortController } from 'src/utils/abortController.js'
 import { createCombinedAbortSignal } from 'src/utils/combinedAbortSignal.js'
 import { generateSessionTitle } from 'src/utils/sessionTitle.js'
 import { buildSideQuestionFallbackParams } from 'src/utils/queryContext.js'
-import { runSideQuestion } from 'src/utils/sideQuestion.js'
+import { isReadOnlySideChat, readOnlySideChatTools, runSideQuestion } from 'src/utils/sideQuestion.js'
 import {
   processSessionStartHooks,
   processSetupHooks,
@@ -236,7 +236,7 @@ import {
   getLastAssistantMessage,
   getMessagesAfterCompactBoundary,
 } from 'src/utils/messages.js'
-import { discardHeldPeerMessages, notePeerTurnStarted, notifyPeersIdle, resetPeerSendBudget, setPeerHoldSink, setPeerNoteSink } from 'src/utils/udsMessaging.js'
+import { discardHeldPeerMessages, notePeerTurnStarted, notifyPeersIdle, resetPeerSendBudget, resolveHeldPeerMessage, setPeerHoldSink, setPeerNoteSink } from 'src/utils/udsMessaging.js'
 import { updateSessionActivity } from 'src/utils/concurrentSessions.js'
 import { collectContextData } from 'src/commands/context/context-noninteractive.js'
 import { LOCAL_COMMAND_STDOUT_TAG } from 'src/constants/xml.js'
@@ -819,12 +819,15 @@ export async function runHeadless(
     notifySessionStateChanged('requires_action')
   }
 
-  const canUseTool = getCanUseToolFn(
+  const promptForTool = getCanUseToolFn(
     effectivePermissionPromptToolName,
     structuredIO,
     () => getAppState().mcp.tools,
     onPermissionPrompt,
   )
+  const canUseTool = isReadOnlySideChat()
+    ? readOnlySideChatTools(promptForTool)
+    : promptForTool
   if (options.permissionPromptToolName) {
     // Remove the permission prompt tool from the list of available tools.
     filteredTools = filteredTools.filter(
@@ -2880,6 +2883,13 @@ function runHeadlessStreaming(
           if (hasCommandsInQueue()) {
             void run()
           }
+        } else if (message.request.subtype === 'resolve_peer_message') {
+          // The host's user answers for a message this session holds.
+          resolveHeldPeerMessage(
+            message.request.hold_id,
+            message.request.approve === true,
+          )
+          sendControlResponseSuccess(message)
         } else if (message.request.subtype === 'set_permission_mode') {
           const m = message.request // for typescript (TODO: use readonly types to avoid this)
           setAppState(prev => ({

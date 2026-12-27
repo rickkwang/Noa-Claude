@@ -61,7 +61,7 @@ import { useDesktopZoomFactor } from "./hooks/useDesktopZoomFactor"
 import { TERMINAL_PANEL_DEFAULT_HEIGHT, TerminalPanel } from "./components/TerminalPanel"
 import { openTerminal, setTerminalFontFamily, terminalTabs } from "./lib/terminalSessions"
 import { openBrowser, projectBrowser } from "./lib/browserTabs"
-import { forgetSideChats, openSideChat, sessionStarted, syncSideChats, type SideChatHost } from "./lib/sideChats"
+import { forgetSideChats, openSideChatWith, sessionStarted, syncSideChats, type AttachmentDraft, type SideChatHost } from "./lib/sideChats"
 import { useAppSettings } from "./hooks/useAppSettings"
 import { isRunOnlySession, removeSessionBrowserState, useSessionSync } from "./hooks/useSessionSync"
 import { Sidebar } from "./components/Sidebar"
@@ -388,7 +388,7 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     if (session.resume && state.sessionId && state.sessionId !== session.resume) return
     savePaneSideState(session.resume ?? state.sessionId ?? session.runtimeId, { open: rightOpen, widthRatio: primarySideRatio, tabs: rightTabs, tab: rightTab })
   }, [syncedSideKey, session.key, session.resume, session.runtimeId, state.sessionId, rightOpen, primarySideRatio, rightTabs, rightTab])
-  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd: session.cwd, sessionId: activeId, runtimeId: session.runtimeId }), [session.cwd, activeId, session.runtimeId])
+  const sideChatHost = useMemo<SideChatHost>(() => ({ cwd: session.cwd, sessionId: activeId, runtimeId: session.runtimeId, effort: settings.agent.sideChatEffort }), [session.cwd, activeId, session.runtimeId, settings.agent.sideChatEffort])
   useEffect(() => {
     if (activeId) sessionStarted({ ...sideChatHost, sessionId: activeId })
   }, [sideChatHost])
@@ -823,21 +823,26 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
 
   const { confirm, dialog: confirmDialog } = useConfirm()
   async function removeSession(cwd: string, id: string, title: string) {
+    const sideChats = Object.values(sessionsByProject).flat().find((item) => item.id === id)?.sideChats ?? []
+    // The bridge keeps only those something was asked in.
+    const used = sideChats.filter((chat) => chat.lastReplyAt || chat.error || chat.status)
+    let keep = false
     const confirmed = await confirm({
       title: "Delete this task?",
-      description: `"${title}" and its conversation will be permanently removed from this computer.`,
+      description: `"${title}" and its conversation will be permanently removed from this computer${!sideChats.length ? "" : sideChats.length === 1 ? ", with its side chat" : `, with its ${sideChats.length} side chats, closed ones included`}.${sideChats.some((chat) => chat.status) ? " A side chat is still working, and deleting stops it." : ""}${!used.length ? "" : ` If you delete only this task, ${used.length === 1 ? "the side chat you used becomes a task of its own" : `the ${used.length} side chats you used become tasks of their own`}.`}`,
+      ...(used.length && { other: { label: "Delete only this task", choose: () => { keep = true } } }),
       confirmLabel: "Delete",
       danger: true,
     })
     if (!confirmed) return
     try {
-      await deleteSession(cwd, id)
+      await deleteSession(cwd, id, keep)
     } catch (error) {
       await confirm({ title: "Could not delete the task", description: (error as Error).message, confirmLabel: "OK", cancelLabel: "Close" })
       return
     }
     removeSessionBrowserState(cwd, id)
-    forgetSideChats(cwd, id)
+    forgetSideChats(cwd, id, keep ? used.map((chat) => chat.id) : [])
     setSplit((layout) => removeTasks(layout, (pane) => pane.id === id))
     const owner = projects.find((project) => sessionsByProject[project.path]?.some((item) => item.id === id))?.path ?? cwd
     const updated = await fetchSessions(owner).catch(() => undefined)
@@ -972,10 +977,15 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     setTerminalFocus(n => n + 1)
   }
 
-  function showSideChat(options?: Parameters<typeof openSideChat>[1]) {
-    openSideChat(sideChatHost, { ...options, focusView: settings.appearance.transcriptView === "focus" })
-    setRightOpen(true)
-    setRightTab("sidechat")
+  async function showSideChat(options?: Parameters<typeof openSideChatWith>[2], draft?: AttachmentDraft) {
+    const { runtimeId } = activeSessionRef.current
+    const opened = await openSideChatWith(sideChatHost, draft, { ...options, focusView: settings.appearance.transcriptView === "focus" })
+    // Another task may have been selected while its attachments were saved.
+    if (opened && activeSessionRef.current.runtimeId === runtimeId) {
+      setRightOpen(true)
+      setRightTab("sidechat")
+    }
+    return opened
   }
   const sideChatProps = { host: sideChatHost, settings, projects, onAddToPrompt: (text: string) => setQuote({ text, key: Date.now() }) }
 
@@ -1428,15 +1438,18 @@ function Workspace({ cwd, userName }: { cwd: string; userName?: string }) {
     onWorktree: useEvent((on: boolean) => toggleWorktree(on)),
     onSend: useEvent((content: UserContent) => sendComposer(content)),
     onReconnect: useEvent(() => reconnect(true)),
-    onCommand: useEvent((action: string, value?: string) => {
-      if (action === "btw" && inCoordinator && value) return sendComposer(`Side question: ${value}\n\nAnswer it in a new thread so the threads already running are not interrupted.`)
+    onCommand: useEvent((action: string, value?: string, images?: ImageBlock[], draft?: AttachmentDraft) => {
+      if (action === "btw" && inCoordinator && value) {
+        const question = `Side question: ${value}\n\nAnswer it in a new thread so the threads already running are not interrupted.`
+        return sendComposer(images?.length ? [...images, { type: "text", text: question }] : question)
+      }
       else if (action === "fork") {
         if (inCoordinator) void confirm({ title: "Open a thread to fork it", description: "/fork starts a new thread from the thread you are in. In the project chat, describe the new work instead.", confirmLabel: "OK", cancelLabel: "Close" })
         else if (!activeId) void confirm({ title: "Nothing to fork yet", description: "Send a message first, then fork the task.", confirmLabel: "OK", cancelLabel: "Close" })
         else if (coordinatorId) void forkThread(value)
         else forkOrExplain()
       } else if (action === "btw") {
-        showSideChat({ text: value })
+        return showSideChat({ text: value, images }, draft)
       } else if (action === "new") newSession()
       else if (action === "resume") {
         setSearchOpen(true)

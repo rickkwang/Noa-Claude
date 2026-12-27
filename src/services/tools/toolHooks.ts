@@ -23,6 +23,7 @@ import {
   type PermissionResult,
 } from '../../utils/permissions/PermissionResult.js'
 import { checkRuleBasedPermissions } from '../../utils/permissions/permissions.js'
+import { isReadOnlySideChat } from '../../utils/sideQuestion.js'
 import { formatError } from '../../utils/toolErrors.js'
 import { validateHookUpdatedInput } from './hookUpdatedInput.js'
 import type { McpServerType, MessageUpdateLazy } from './toolExecution.js'
@@ -280,7 +281,8 @@ export async function resolveHookPermissionDecision(
   input: Record<string, unknown>
 }> {
   const requiresInteraction = tool.requiresUserInteraction?.()
-  const requireCanUseTool = toolUseContext.requireCanUseTool
+  const requireCanUseTool =
+    toolUseContext.requireCanUseTool || isReadOnlySideChat()
 
   if (hookPermissionResult?.behavior === 'allow') {
     const hookInput = hookPermissionResult.updatedInput ?? input

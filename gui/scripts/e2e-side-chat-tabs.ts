@@ -49,7 +49,7 @@ try {
   await server.listen()
   console.log(`revision ${revision}`)
   // The first page warms Vite's dependency cache for the rest.
-  const passed = [await run("light-states"), ...await Promise.all(["dark-states", "light-closed", "dark-undo"].map(run))]
+  const passed = [await run("light-states"), ...await Promise.all(["dark-states", "light-card", "light-closed", "light-early", "dark-undo"].map(run))]
   if (passed.includes(false)) throw new Error("Side chat tabs failed")
 } finally {
   await server.close()

@@ -42,6 +42,9 @@ interface SessionSummaryCacheEntry extends ReadPosition {
   pr?: SessionPullRequest
   forkedFrom?: string
   sideChatOf?: string
+  sideChatReadOnly?: boolean
+  // The worktree it has moved to.
+  worktree?: string
   // When its tab was closed; unset while it is open.
   sideChatClosedAt?: number
 }
@@ -86,6 +89,8 @@ export interface SideChatSummary {
   // Its tab was closed; it can be reopened.
   closed?: boolean
   closedAt?: number
+  // It cannot change files: its parent had moved to a worktree when it was opened, and still works there.
+  readOnly?: true
   // The start of its latest reply, and when that was given.
   summary?: string
   lastReplyAt?: number
@@ -235,6 +240,8 @@ interface Entry {
   aiTitle?: string
   forkedFrom?: { sessionId?: string }
   parentSessionId?: string
+  worktreeSession?: { worktreePath?: string } | null
+  readOnly?: boolean
   closedAt?: number
   lastPrompt?: string
   prNumber?: number
@@ -458,6 +465,8 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
   let forkedFrom: string | undefined = incremental ? cached!.forkedFrom : undefined
   // A side chat's transcript opens with its marker; closing or reopening its tab adds another.
   const sideChatOf = incremental ? cached!.sideChatOf : entries[0]?.type === "side-chat" ? entries[0].parentSessionId : undefined
+  const worktreeState = entries.findLast((entry) => entry.type === "worktree-state")
+  const sideChatReadOnly = incremental ? cached!.sideChatReadOnly : !!sideChatOf && entries[0]!.readOnly === true
   const lastMarker = entries.findLast((entry) => entry.type === "side-chat")
   const sideChatClosedAt = lastMarker ? lastMarker.closedAt : cached?.sideChatClosedAt
   for (let i = 0; i < entries.length; i++) {
@@ -532,8 +541,25 @@ function summarizeTranscript(file: TranscriptFile, cached: SessionSummaryCacheEn
     pr: nextPr,
     forkedFrom,
     sideChatOf,
+    worktree: worktreeState ? worktreeState.worktreeSession?.worktreePath : incremental ? cached!.worktree : undefined,
+    sideChatReadOnly,
     sideChatClosedAt,
   }
+}
+
+/** The worktree a session has moved to, if any. */
+export function sessionWorktree(cwd: string, id: string): string | undefined {
+  const dir = projectDir(cwd), path = join(dir, `${id}.jsonl`)
+  const info = statSync(path, { throwIfNoEntry: false })
+  if (!info) return undefined
+  const cache = sessionSummaryCaches.get(dir) ?? new Map<string, SessionSummaryCacheEntry>()
+  sessionSummaryCaches.set(dir, cache)
+  let cached = cache.get(path)
+  if (!cached || cached.size !== info.size || cached.mtimeMs !== info.mtimeMs) {
+    cached = summarizeTranscript({ id, path, ino: info.ino, size: info.size, updatedAt: info.mtimeMs, birthtimeMs: info.birthtimeMs }, cached)
+    cache.set(path, cached)
+  }
+  return cached.worktree
 }
 
 export function listSessions(cwd: string): SessionSummary[] {
@@ -585,6 +611,7 @@ export function listSessions(cwd: string): SessionSummary[] {
         id: file.id,
         title: cached.title || SIDE_CHAT_TITLE,
         createdAt: cached.createdAt,
+        ...(cached.sideChatReadOnly && sessionWorktree(cwd, cached.sideChatOf) && { readOnly: true }),
         ...(cached.summary && { summary: cached.summary }),
         ...(cached.lastReplyAt && { lastReplyAt: cached.lastReplyAt }),
         ...(turnResultFiles.has(`${file.id}.turn-results.jsonl`) ? turnError(dir, file.id, cached.lastPromptId) : {}),
@@ -622,10 +649,18 @@ const NO_RESPONSE_REQUESTED = "No response requested."
 
 /** The session a side chat was opened from; undefined for any other session. */
 export function sideChatParent(cwd: string, id: string): string | undefined {
+  return sideChatMarker(cwd, id)?.parentSessionId
+}
+/** The worktree because of which a side chat may not change files; see `readOnly` in its summary. */
+export function sideChatReadOnly(cwd: string, id: string): string | undefined {
+  const marker = sideChatMarker(cwd, id)
+  return marker?.readOnly === true ? sessionWorktree(cwd, marker.parentSessionId!) : undefined
+}
+function sideChatMarker(cwd: string, id: string): Entry | undefined {
   const file = transcriptPath(cwd, id)
   if (!SESSION_ID.test(id) || !existsSync(file)) return undefined
   // The marker is the transcript's first line, so the rest is not read.
-  for (const entry of scanEntries(file)) return entry.type === "side-chat" ? entry.parentSessionId : undefined
+  for (const entry of scanEntries(file)) return entry.type === "side-chat" ? entry : undefined
   return undefined
 }
 
@@ -645,11 +680,18 @@ export function setSideChatClosed(cwd: string, id: string, closed: boolean): voi
   appendJsonLine(transcriptPath(cwd, id), { type: "side-chat", sessionId: id, parentSessionId, ...(closed && { closedAt: Date.now() }) })
 }
 
-/** Makes a side chat a session of its own: a fork that shows the whole conversation. Its process must have ended. */
-export function detachSideChat(cwd: string, id: string): void {
+/**
+ * Makes a side chat a session of its own: a fork that shows the whole conversation. `retell` changes what it was
+ * told as it opened. Its process must have ended.
+ */
+export function detachSideChat(cwd: string, id: string, retell: (reminder: string) => string): void {
   if (!sideChatParent(cwd, id)) throw new Error("Side chat not found")
   const file = transcriptPath(cwd, id)
-  const kept = readFileSync(file, "utf8").split("\n").filter((line) => !line.startsWith('{"type":"side-chat"'))
+  const kept = readFileSync(file, "utf8").split("\n").filter((line) => !line.startsWith('{"type":"side-chat"')).map((line) => {
+    if (!line.includes('"sideChatStart":true')) return line
+    const entry = JSON.parse(line)
+    return entry.sideChatStart === true ? JSON.stringify({ ...entry, message: { ...entry.message, content: retell(String(entry.message.content)) } }) : line
+  })
   const temporary = `${file}.tmp`
   writeFileSync(temporary, kept.join("\n"), { mode: 0o600 })
   renameSync(temporary, file)

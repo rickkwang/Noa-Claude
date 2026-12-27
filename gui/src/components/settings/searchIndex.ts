@@ -174,6 +174,7 @@ export function buildSettingsSearchIndex({
         { label: "Default permissions", keywords: ["mode", "auto", "manual", "plan"] },
         { label: "Bypass permissions", keywords: ["full access", "dangerous", "skip"] },
         { label: "Default output style" },
+        { label: "Side chat effort", keywords: ["reasoning effort", "btw"] },
         { label: "Configuration sources" },
         { label: "Permission rules", keywords: ["allow", "ask", "deny"] },
         ...(!personalMode

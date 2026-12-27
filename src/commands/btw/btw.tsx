@@ -54,6 +54,8 @@ type SideAsk = HiddenQuestion & {
   retry: RetryState | null;
   /** What it looked up last. */
   activity: string | null;
+  /** The answer so far; read when the panel next draws. */
+  partial: string;
   /** Called on every change; replaced by whoever watches it now. */
   onChange?: () => void;
 };
@@ -68,6 +70,7 @@ function answeredAsk({
     error: null,
     retry: null,
     activity: null,
+    partial: '',
     abort: () => {}
   };
 }
@@ -79,6 +82,7 @@ function startAsk(question: string, context: ProcessUserInputContext): SideAsk {
     error: null,
     retry: null,
     activity: null,
+    partial: '',
     abort: () => abortController.abort()
   };
   const update = (change: Partial<SideAsk>) => {
@@ -102,7 +106,10 @@ function startAsk(question: string, context: ProcessUserInputContext): SideAsk {
         }),
         onActivity: activity => update({
           activity
-        })
+        }),
+        onText: text => {
+          ask.partial = text;
+        }
       });
       if (result.aborted) return;
       update(result.response ? {
@@ -368,7 +375,10 @@ function BtwSideQuestion({
       </Text>
       <Box marginTop={1} marginLeft={2} maxHeight={maxContentHeight}>
         <ScrollBox ref={attachScrollBox} flexDirection="column" flexGrow={1} stickyScroll={false}>
-          {browsedExchange ? <Markdown>{browsedExchange.response}</Markdown> : error ? <Text color="error">{error}</Text> : response ? <Markdown>{response}</Markdown> : <AnsweringStatus frame={frame} retry={retry} activity={activity} />}
+          {browsedExchange ? <Markdown>{browsedExchange.response}</Markdown> : error ? <Text color="error">{error}</Text> : response ? <Markdown>{response}</Markdown> : <>
+              {ask.partial.trim() && <Markdown>{ask.partial}</Markdown>}
+              <AnsweringStatus frame={frame} retry={retry} activity={activity} />
+            </>}
         </ScrollBox>
       </Box>
       <Box height={1} marginLeft={2}>

@@ -320,7 +320,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
           }
           if (key.startsWith(SIDE_CHAT_KEY)) {
             const chat = chats.open.find((chat) => SIDE_CHAT_KEY + chat.id === key)
-            return { key, title: chat?.title ?? SIDE_CHAT_TITLE, icon: PaneSideChat, ...(chat && key !== `${SIDE_CHAT_KEY}${watched}` && { state: sideChatState(chat), detail: chat.waitingFor ?? chat.error ?? chat.summary }) }
+            return { key, title: chat?.title ?? SIDE_CHAT_TITLE, icon: PaneSideChat, ...(chat && key !== `${SIDE_CHAT_KEY}${watched}` && { state: sideChatState(chat), detail: chat.waitingFor ?? chat.error ?? chat.summary, at: chat.waitingFor ? undefined : chat.error ? chat.errorAt : chat.lastReplyAt }) }
           }
           return { key, ...TOOLS[key as PanelTab], ...(key === "thread" && thread && { title: thread.title }) }
         })}
@@ -501,7 +501,7 @@ export const RightPanel = memo(function RightPanel({ shortcuts = defaultShortcut
         const visible = shownKey === key
         return mounted(key) && (
           <div key={key} role="tabpanel" aria-label={chat.title} className="min-h-0 flex-1 flex-col overflow-hidden" style={{ display: visible ? "flex" : "none" }}>
-            <SideChat id={chat.id} title={chat.title} host={sideChat.host} settings={sideChat.settings} projects={sideChat.projects} visible={open && visible} focusKey={chats.focus} starting={chat.starting} error={chats.errors.get(chat.id)} onAddToPrompt={sideChat.onAddToPrompt} />
+            <SideChat id={chat.id} title={chat.title} host={sideChat.host} settings={sideChat.settings} projects={sideChat.projects} visible={open && visible} focusKey={chats.focus} starting={chat.starting} readOnly={chat.readOnly} error={chats.errors.get(chat.id)} onAddToPrompt={sideChat.onAddToPrompt} />
           </div>
         )
       })}
