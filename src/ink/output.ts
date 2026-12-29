@@ -169,6 +169,41 @@ type NoSelectOperation = {
   region: Rectangle
 }
 
+// Each cached character is its own object (~60 bytes), so the character total
+// decides memory. The limits apply to each of the cache's two generations.
+const MAX_CACHED_CHARS = 200_000
+const MAX_CACHED_LINES = 8_192
+
+class CharCache {
+  private lines = new Map<string, ClusteredChar[]>()
+  private older = new Map<string, ClusteredChar[]>()
+  private chars = 0
+
+  get(line: string): ClusteredChar[] | undefined {
+    const current = this.lines.get(line)
+    if (current) return current
+    const kept = this.older.get(line)
+    if (kept) this.set(line, kept)
+    return kept
+  }
+
+  set(line: string, characters: ClusteredChar[]): void {
+    this.lines.set(line, characters)
+    this.chars += characters.length
+  }
+
+  /**
+   * Called between frames. Lines unused since the previous turnover are
+   * dropped; the rest stay, so a frame larger than the limits still hits.
+   */
+  trim(): void {
+    if (this.chars <= MAX_CACHED_CHARS && this.lines.size <= MAX_CACHED_LINES) return
+    this.older = this.lines
+    this.lines = new Map()
+    this.chars = 0
+  }
+}
+
 export default class Output {
   width: number
   height: number
@@ -177,12 +212,12 @@ export default class Output {
 
   private readonly operations: Operation[] = []
 
-  private charCache: Map<string, ClusteredChar[]> = new Map()
+  private charCache = new CharCache()
 
   /**
    * Last horizontal clip slice per line. During scroll, the same line is
    * re-clipped with the same (from, to) every frame while only y changes —
-   * one entry per line hits reliably, and the map is capped with charCache.
+   * one entry per line hits reliably, and the map is capped between frames.
    */
   private sliceCache: Map<string, { from: number; to: number; out: string }> =
     new Map()
@@ -211,9 +246,7 @@ export default class Output {
     this.screen = screen
     this.operations.length = 0
     resetScreen(screen, width, height)
-    if (this.charCache.size > 16384) {
-      this.charCache.clear()
-    }
+    this.charCache.trim()
     if (this.sliceCache.size > 16384) {
       this.sliceCache.clear()
     }
@@ -674,7 +707,7 @@ function writeLineToScreen(
   y: number,
   screenWidth: number,
   stylePool: StylePool,
-  charCache: Map<string, ClusteredChar[]>,
+  charCache: CharCache,
 ): number {
   let offsetX = x
 

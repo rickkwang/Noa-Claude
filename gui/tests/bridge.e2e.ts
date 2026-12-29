@@ -219,6 +219,15 @@ const provider = Bun.serve({
     // before the final text and the turn diff.
     if (hasResult && !JSON.stringify(last).includes("GUI_WRITE_PLAIN") && JSON.stringify(body.messages).includes("GUI_WRITE"))
       await Bun.sleep(800)
+    // Streams part of a reply, then holds the stream open until the turn is stopped.
+    if (body.stream && body.tools?.length && JSON.stringify(last).includes("GUI_CUT_OFF")) {
+      const events = [
+        { type: "message_start", message: { id: `msg_${calls}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        ...Array.from({ length: 200 }, (_, i) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: `part ${i} ` } })),
+      ]
+      return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""))) }), { headers: { "content-type": "text/event-stream" } })
+    }
     if (JSON.stringify(last).includes("GUI_SLOW")) await Bun.sleep(1500)
     if (JSON.stringify(last).includes("GUI_STEER")) await Bun.sleep(10000)
     if (JSON.stringify(body.messages).includes("ADDED_SOURCE_CONTENT") && JSON.stringify(body.messages).includes("GUI_ADD_DIR"))
@@ -1802,6 +1811,21 @@ try {
   assert.equal(stopped.result?.isError, false)
   assert.ok(stopped.logs.some((line) => line.includes("[ede_diagnostic]")))
   console.log("PASS real CLI interruption terminates the active turn and pauses queued follow-ups")
+  const cutOff = connect(crypto.randomUUID())
+  await cutOff.initialize()
+  cutOff.send({ type: "user", message: { role: "user", content: "GUI_CUT_OFF" }, parent_tool_use_id: null })
+  const deltaTexts = (events: Envelope[]) => events.flatMap((e) => e.kind === "agent" && e.message.type === "stream_event" && e.message.event.type === "content_block_delta" && e.message.event.delta.type === "text_delta" ? [e.message.event.delta.text] : [])
+  await wait(() => deltaTexts(cutOff.events).length === 200, "partial reply streamed")
+  cutOff.send({ type: "control_request", request_id: crypto.randomUUID(), request: { subtype: "interrupt" } })
+  await wait(() => cutOff.results().length === 1, "partial reply stopped")
+  const cutOffRuntime = (cutOff.events.find((e) => e.kind === "attached") as Extract<Envelope, { kind: "attached" }>).runtimeId
+  const cutOffReplay = connect(cutOffRuntime)
+  await wait(() => deltaTexts(cutOffReplay.events).length > 0, "partial reply replayed")
+  await Bun.sleep(100)
+  assert.deepEqual(deltaTexts(cutOffReplay.events), [deltaTexts(cutOff.events).join("")], "A stopped reply keeps its text without keeping every delta")
+  cutOffReplay.socket.close()
+  cutOff.socket.close()
+  console.log("PASS a stopped reply replays its partial text as one delta")
   const preparing = connect(crypto.randomUUID())
   await preparing.initialize()
   preparing.send({ type: "user", message: { role: "user", content: "GUI_SLOW preparing first" }, parent_tool_use_id: null })

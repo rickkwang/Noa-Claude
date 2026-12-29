@@ -4,13 +4,16 @@ import { FileText, Folder, X } from "../lib/icons"
 type FileInfo = { directory: boolean; thumbnail?: string }
 // Drafts remount the composer on every task switch; keep thumbnails so cards don't flash back to the icon.
 const infoCache = new Map<string, Promise<FileInfo | undefined>>()
+const INFO_CACHE_MAX = 50
 
 function fileInfo(path: string) {
   let info = infoCache.get(path)
   if (!info) {
     info = window.noaDesktop?.fileInfo?.(path).catch(() => undefined) ?? Promise.resolve(undefined)
-    infoCache.set(path, info)
   }
+  infoCache.delete(path)
+  infoCache.set(path, info)
+  if (infoCache.size > INFO_CACHE_MAX) infoCache.delete(infoCache.keys().next().value!)
   return info
 }
 

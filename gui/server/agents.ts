@@ -303,6 +303,20 @@ function removeLatest(journal: Envelope[], matches: (entry: Envelope) => boolean
   if (index !== -1) journal.splice(index, 1)
 }
 
+// Consecutive deltas of one content block replay as a single delta. An interrupted message never reaches
+// message_stop, so its deltas stay in the journal for as long as the run lives.
+function mergedDelta(last: Envelope, next: Envelope): Envelope | undefined {
+  if (last.kind !== "agent" || next.kind !== "agent" || last.message.type !== "stream_event" || next.message.type !== "stream_event") return
+  const a = last.message.event, b = next.message.event
+  if (a.type !== "content_block_delta" || b.type !== "content_block_delta" || a.index !== b.index || last.message.parent_tool_use_id !== next.message.parent_tool_use_id) return
+  const x = a.delta, y = b.delta
+  const delta = x.type === "text_delta" && y.type === "text_delta" ? { ...y, text: x.text + y.text }
+    : x.type === "thinking_delta" && y.type === "thinking_delta" ? { ...y, thinking: x.thinking + y.thinking }
+      : x.type === "input_json_delta" && y.type === "input_json_delta" ? { ...y, partial_json: x.partial_json + y.partial_json }
+        : undefined
+  return delta && { ...next, message: { ...next.message, event: { ...b, delta } } }
+}
+
 function setRunMode(run: AgentRun, mode: string) {
   const previous = run.mode
   const limit = previous === "plan" ? run.modeBeforePlan : previous
@@ -344,7 +358,6 @@ export function emit(run: AgentRun, envelope: Envelope) {
   }
   if (envelope.kind === "turn-diff" && envelope.updateOnly) {
     for (const item of run.history ?? []) if (item.kind === "turn-diff" && item.diff.turnIndex === envelope.diff.turnIndex) item.diff = envelope.diff
-    for (const entry of run.journal) if (entry.kind === "history") journalRawCache.delete(entry)
   }
   const { journal } = run
   if (envelope.kind === "agent") {
@@ -387,14 +400,14 @@ export function emit(run: AgentRun, envelope: Envelope) {
   }
   const raw = JSON.stringify(envelope)
   if (envelope.kind !== "turn-diff-action") {
-    const stored = boundedForReplay(envelope, raw)
-    if (stored === envelope) journalRawCache.set(stored, raw)
-    run.journal.push(stored)
+    const last = run.journal.at(-1)
+    const merged = last && mergedDelta(last, envelope)
+    if (merged) run.journal[run.journal.length - 1] = merged
+    else run.journal.push(boundedForReplay(envelope, raw))
   }
   for (const client of run.clients) client.send(raw)
   if (finishedTask) reclaimIfIdle(run)
 }
-const journalRawCache = new WeakMap<Envelope, string>()
 function answerHostApprovals(run: AgentRun, mcpRequestId?: string): void {
   for (const check of run.webChecks ?? []) if (!mcpRequestId || check.mcpRequestId === mcpRequestId) check.cancelled = true
   for (const entry of [...(run.approvals?.values() ?? [])]) {
@@ -1739,12 +1752,7 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
     current.clients.add(ws)
     ws.send(JSON.stringify({ kind: "attached", runtimeId: current.id, mode: current.mode }))
     for (const envelope of current.journal) {
-      let cached = journalRawCache.get(envelope)
-      if (cached === undefined) {
-        cached = JSON.stringify(envelope)
-        journalRawCache.set(envelope, cached)
-      }
-      ws.send(cached)
+      ws.send(JSON.stringify(envelope))
     }
   })
 }
