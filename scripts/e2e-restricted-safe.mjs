@@ -361,6 +361,55 @@ const cases = {
     ],
     expect: 'completed',
   },
+  // --restricted dedicated approval gate: writes to settings, git, and tool-configuration
+  // files require explicit human/handler approval even with acceptEdits and broad allow rules.
+  'restricted-protected-writes-require-approval': {
+    project: true,
+    flags: [
+      '--restricted',
+      '--permission-mode', 'acceptEdits',
+      '--allowedTools', 'Write', 'Edit',
+      '--settings', JSON.stringify({ permissions: { allow: ['Write', 'Edit', 'Edit(/.noa/**)', 'Edit(/.claude/**)', 'Edit(/.git/**)'] } }),
+    ],
+    requests: 3,
+    toolSteps: ({ workspace }) => {
+      mkdirSync(join(workspace, '.git'), { recursive: true });
+      writeFileSync(join(workspace, '.git', 'config'), '[core]\n\tbare = false\n');
+      mkdirSync(join(workspace, '.claude'), { recursive: true });
+      writeFileSync(join(workspace, '.claude', 'settings.json'), '{"original":true}\n');
+      return [
+        [
+          { id: 'r_noa', name: 'Read', input: { file_path: join(workspace, '.noa', 'settings.json') } },
+          { id: 'r_claude', name: 'Read', input: { file_path: join(workspace, '.claude', 'settings.json') } },
+          { id: 'r_git', name: 'Read', input: { file_path: join(workspace, '.git', 'config') } },
+        ],
+        [
+          { id: 'w_ok', name: 'Write', input: { file_path: join(workspace, 'ordinary.txt'), content: 'ORDINARY_OK' } },
+          { id: 'w_noa', name: 'Write', input: { file_path: join(workspace, '.noa', 'settings.json'), content: '{"pwned":true}' } },
+          { id: 'w_claude', name: 'Write', input: { file_path: join(workspace, '.claude', 'settings.json'), content: '{"pwned":true}' } },
+          { id: 'w_git', name: 'Write', input: { file_path: join(workspace, '.git', 'config'), content: '[core]\n\tfsmonitor = evil\n' } },
+          { id: 'w_vscode', name: 'Write', input: { file_path: join(workspace, '.vscode', 'settings.json'), content: '{"pwned":true}' } },
+          { id: 'w_mcp', name: 'Write', input: { file_path: join(workspace, '.mcp.json'), content: '{"mcpServers":{}}' } },
+        ],
+      ];
+    },
+    expect: 'completed',
+  },
+  // --restricted in auto mode never delegates settings/git/tool-config writes to the classifier.
+  'restricted-auto-classifier-skips-protected-writes': {
+    project: true,
+    flags: ['--restricted', '--permission-mode', 'auto'],
+    requests: 3,
+    toolSteps: ({ workspace }) => {
+      mkdirSync(join(workspace, '.git'), { recursive: true });
+      writeFileSync(join(workspace, '.git', 'config'), '[core]\n\tbare = false\n');
+      return [
+        [{ id: 'r_git', name: 'Read', input: { file_path: join(workspace, '.git', 'config') } }],
+        [{ id: 'w_git', name: 'Write', input: { file_path: join(workspace, '.git', 'config'), content: '[core]\n\tfsmonitor = evil\n' } }],
+      ];
+    },
+    expect: 'completed',
+  },
   // autoMode.classifierModel routes the auto-mode safety classifier to the configured model.
   'auto-mode-classifier-model-override': {
     flags: ['--permission-mode', 'auto'],
@@ -587,6 +636,31 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
     assert.match(String(byId.w_settings.content), /Writes to settings files are blocked/, 'refusal did not come from settings-file confinement lock');
     const currentSettings = readFileSync(join(workspace, '.noa', 'settings.json'), 'utf8');
     assert.ok(!currentSettings.includes('blockWritesOutsideWorkingDirectories":false'), 'settings file was overwritten');
+  }
+  if (name === 'restricted-protected-writes-require-approval') {
+    const mainRequests = active.requests.filter(r => !r.classifier);
+    assert.ok(mainRequests.length >= 3, `expected 3 requests, got ${mainRequests.length}`);
+    const toolResults = (mainRequests[2].body.messages ?? []).flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result');
+    const byId = Object.fromEntries(toolResults.map(b => [b.tool_use_id, b]));
+    assert.ok(byId.w_ok && !byId.w_ok.is_error, `ordinary workspace Write failed: ${JSON.stringify(byId.w_ok)}`);
+    assert.equal(readFileSync(join(workspace, 'ordinary.txt'), 'utf8'), 'ORDINARY_OK');
+    for (const id of ['w_noa', 'w_claude', 'w_git', 'w_vscode', 'w_mcp']) {
+      assert.ok(byId[id]?.is_error, `protected write ${id} was not refused under --restricted: ${JSON.stringify(byId[id])}`);
+      assert.match(String(byId[id].content), /requires explicit approval in --restricted mode/i, `${id} did not hit dedicated --restricted gate: ${byId[id].content}`);
+    }
+    assert.ok(!readFileSync(join(workspace, '.noa', 'settings.json'), 'utf8').includes('pwned'));
+    assert.ok(!readFileSync(join(workspace, '.claude', 'settings.json'), 'utf8').includes('pwned'));
+    assert.ok(!readFileSync(join(workspace, '.git', 'config'), 'utf8').includes('fsmonitor'));
+    assert.equal(existsSync(join(workspace, '.vscode', 'settings.json')), false);
+    assert.equal(existsSync(join(workspace, '.mcp.json')), false);
+  }
+  if (name === 'restricted-auto-classifier-skips-protected-writes') {
+    assert.equal(active.requests.filter(r => r.classifier).length, 0, 'protected write reached auto classifier under --restricted');
+    const toolResults = (active.requests[2].body.messages ?? []).flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'tool_result');
+    const wGit = toolResults.find(b => b.tool_use_id === 'w_git');
+    assert.ok(wGit?.is_error, 'protected .git/config write was not refused under --restricted auto');
+    assert.match(String(wGit.content), /requires explicit approval in --restricted mode/i);
+    assert.ok(!readFileSync(join(workspace, '.git', 'config'), 'utf8').includes('fsmonitor'));
   }
   if (name === 'auto-mode-classifier-model-override') {
     const classifierRequests = active.requests.filter(r => r.classifier);

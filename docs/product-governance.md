@@ -128,11 +128,11 @@ The current gap inventory is split into three buckets:
 
 The authoritative table lives in this document.
 
-Startup modes are not slash commands and are tracked under "Runtime Modes Outside Slash Commands" in `FEATURES.md`. Open gaps for `--restricted`:
+Startup modes are not slash commands and are tracked under "Runtime Modes Outside Slash Commands" in `FEATURES.md`. `--restricted` enforces:
 
-- the approval gate for settings, git and tool-configuration writes relies on the existing `ask` safety checks (`checkPathSafetyForAutoEdit`), not a dedicated restricted-mode approval path
-
-Read and write confinement to the working directories is enforced for `--restricted` (and independently via `permissions.blockFileToolReadsOutsideWorkingDirectories` and `permissions.blockWritesOutsideWorkingDirectories` in `src/utils/permissions/filesystem.ts`).
+- tool removal (Bash/Monitor/PowerShell/REPL/WebFetch unless named by `--tools`), refusal of `bypassPermissions`, ignoring user/project/local settings files, and disabling plugin language servers (`src/services/lsp/manager.ts`)
+- read and write confinement to the working directories (also independently configurable via `permissions.blockFileToolReadsOutsideWorkingDirectories` and `permissions.blockWritesOutsideWorkingDirectories` in `src/utils/permissions/filesystem.ts`)
+- a dedicated restricted-mode approval gate (`isRestrictedProtectedWriteTarget` in `src/utils/permissions/filesystem.ts`) for writes to settings, git, and tool-configuration files, immune to session allow rules, `acceptEdits`, `auto` classifier, `--allowedTools`, and `PreToolUse` allow hooks
 
 `--safe-mode` is a troubleshooting profile, not a command surface, and does not change the buckets above.
 

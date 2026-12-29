@@ -37,6 +37,7 @@ import { getPlatform } from './platform.js'
 import { SandboxManager } from './sandbox/sandbox-adapter.js'
 import { invalidateSessionEnvCache } from './sessionEnvironment.js'
 import { createBashShellProvider } from './shell/bashProvider.js'
+import { prependShellGuardPath } from './shell/shellGuards.js'
 import { getCachedPowerShellPath } from './shell/powershellDetection.js'
 import { createPowerShellProvider } from './shell/powershellProvider.js'
 import type { ShellProvider, ShellType } from './shell/shellProvider.js'
@@ -327,14 +328,21 @@ export async function exec(
   }
 
   try {
+    const childEnv: Record<string, string | undefined> = {
+      ...baseEnv,
+      SHELL: shellType === 'bash' ? binShell : undefined,
+      GIT_EDITOR: 'true',
+      CLAUDECODE: '1',
+      ...envOverrides,
+    }
+    if (shellType === 'bash') {
+      const guardedPath = prependShellGuardPath(childEnv.PATH)
+      if (guardedPath !== undefined) {
+        childEnv.PATH = guardedPath
+      }
+    }
     const childProcess = spawn(spawnBinary, shellArgs, {
-      env: {
-        ...baseEnv,
-        SHELL: shellType === 'bash' ? binShell : undefined,
-        GIT_EDITOR: 'true',
-        CLAUDECODE: '1',
-        ...envOverrides,
-      },
+      env: childEnv,
       cwd,
       stdio: usePipeMode
         ? ['ignore', 'pipe', 'pipe']

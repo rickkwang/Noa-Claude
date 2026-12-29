@@ -17,6 +17,7 @@ import { getPlatform } from '../platform.js'
 import { getSessionEnvironmentScript } from '../sessionEnvironment.js'
 import { getSessionEnvVars } from '../sessionEnvVars.js'
 import { windowsPathToPosixPath } from '../windowsPaths.js'
+import { getShellGuardPathCommand } from './shellGuards.js'
 import type { ShellProvider } from './shellProvider.js'
 
 /**
@@ -169,6 +170,12 @@ export async function createBashShellProvider(
       // Defined here rather than in the snapshot so it survives a missing one;
       // a user's own find function or alias is left alone and wins.
       commandParts.push(FIND_PRUNE_DELETE_GUARD)
+
+      // Keep runtime rm/git PATH guards ahead of snapshot/profile PATH entries.
+      const shellGuardPathCmd = getShellGuardPathCommand()
+      if (shellGuardPathCmd) {
+        commandParts.push(shellGuardPathCmd)
+      }
 
       // When sourcing a file with aliases, they won't be expanded in the same command line
       // because the shell parses the entire line before execution. Using eval after

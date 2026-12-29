@@ -63,6 +63,7 @@
     "e2e:sandbox": "NODE_ENV=development bun ./scripts/e2e-sandbox-override.ts",
     "e2e:sandbox-startup": "NODE_ENV=development bun ./scripts/e2e-sandbox-shell-startup.ts",
     "e2e:removal": "NODE_ENV=development bun ./scripts/e2e-removal-permissions.ts",
+    "e2e:shell-guards": "NODE_ENV=development bun ./scripts/e2e-shell-guards.ts",
     "e2e:tool-batch": "node ./scripts/e2e-tool-batch.mjs",
     "e2e:session-safety": "node ./scripts/e2e-session-safety.mjs",
     "e2e:queue-rewind": "bun ./scripts/e2e-queue-rewind.mjs",

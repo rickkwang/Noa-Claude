@@ -644,7 +644,7 @@ export function checkPathSafetyForAutoEdit(
       return {
         safe: false,
         message: `Claude requested permissions to write to ${path}, but you haven't granted it yet.`,
-        classifierApprovable: true,
+        classifierApprovable: !isRestrictedMode(),
       }
     }
   }
@@ -655,13 +655,56 @@ export function checkPathSafetyForAutoEdit(
       return {
         safe: false,
         message: `Claude requested permissions to edit ${path} which is a sensitive file.`,
-        classifierApprovable: true,
+        classifierApprovable: !isRestrictedMode(),
+      }
+    }
+    if (isRestrictedMode() && isDotClaudeConfigPath(pathToCheck)) {
+      return {
+        safe: false,
+        message: `Writing to ${path} (settings, git, or tool configuration) requires explicit approval in --restricted mode.`,
+        classifierApprovable: false,
       }
     }
   }
 
   // All safety checks passed
   return { safe: true }
+}
+
+function isDotClaudeConfigPath(candidate: string): boolean {
+  const segments = expandPath(candidate).split(sep)
+  for (let i = 0; i < segments.length; i++) {
+    if (normalizeCaseForComparison(segments[i]!) !== '.claude') continue
+    const nextSegment = segments[i + 1]
+    if (
+      nextSegment &&
+      normalizeCaseForComparison(nextSegment) === 'worktrees'
+    ) {
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Returns true when `path` (or any symlink-resolved candidate) targets a
+ * settings, git, or tool-configuration file that requires explicit human or
+ * permission-handler approval in `--restricted` mode.
+ */
+export function isRestrictedProtectedWriteTarget(
+  path: string,
+  precomputedPathsToCheck?: readonly string[],
+): boolean {
+  const pathsToCheck =
+    precomputedPathsToCheck ?? getPathsForPermissionCheck(path)
+  if (isSettingsFileTarget(pathsToCheck)) {
+    return true
+  }
+  if (!checkPathSafetyForAutoEdit(path, pathsToCheck).safe) {
+    return true
+  }
+  return pathsToCheck.some(isDotClaudeConfigPath)
 }
 
 export function allWorkingDirectories(
@@ -1517,6 +1560,24 @@ export function checkWritePermissionForTool<Input extends AnyObject>(
         type: 'workingDir',
         reason:
           'Writes to settings files are blocked while permissions.blockWritesOutsideWorkingDirectories is on',
+      },
+    }
+  }
+
+  // Dedicated --restricted approval gate for settings, git, and tool-configuration
+  // writes. Runs before step 1.6 so session allow rules, acceptEdits, auto-mode
+  // classifier, --allowedTools, and PreToolUse allow hooks cannot silently approve
+  // these writes — only a person or configured permission handler can.
+  if (isRestrictedMode() && isRestrictedProtectedWriteTarget(path, pathsToCheck)) {
+    const restrictedMessage = `Writing to ${path} (settings, git, or tool configuration) requires explicit approval in --restricted mode.`
+    return {
+      behavior: 'ask',
+      message: restrictedMessage,
+      suggestions: [],
+      decisionReason: {
+        type: 'safetyCheck',
+        reason: restrictedMessage,
+        classifierApprovable: false,
       },
     }
   }
