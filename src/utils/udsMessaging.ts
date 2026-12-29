@@ -503,7 +503,7 @@ export function formatPeerMessage(envelope: string, midTurn: boolean): string {
     : `Another Claude session sent a message:\n${envelope}\n\n${PEER_MESSAGE_TAIL}`
 }
 
-function deliver(message: HeldPeerMessage): void {
+function deliver(message: HeldPeerMessage, holdId?: string): void {
   enqueue({
     mode: 'prompt',
     value: formatPeerMessage(message.envelope, false),
@@ -516,6 +516,7 @@ function deliver(message: HeldPeerMessage): void {
   peerHoldSink?.({
     type: 'system',
     subtype: 'peer_message_delivered',
+    ...(holdId && { hold_id: holdId }),
     from: message.from,
     from_name: message.name,
     body: message.body,
@@ -645,7 +646,7 @@ export function subscribeHeldPeerMessages(listener: () => void): () => void {
 }
 
 function release(message: HeldPeerMessage): void {
-  deliver(message)
+  deliver(message, message.id)
   void sendStatus(message, 'delivered', 'Your held message was approved by the recipient\'s user and delivered to their Claude session.')
 }
 

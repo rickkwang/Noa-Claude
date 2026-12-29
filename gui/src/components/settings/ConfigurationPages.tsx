@@ -135,20 +135,22 @@ export function ConfigurationPage({
   const [cliPatchError, setCliPatchError] = useState<string>()
   const effective = agent.cliSettings?.effective
   const userSource = agent.cliSettings?.sources?.find((s) => s.source === "userSettings")?.settings
-  const [envDraft, setEnvDraft] = useState(() => envToText(userSource?.env))
-  useEffect(() => {
-    setEnvDraft(envToText(userSource?.env))
-  }, [userSource?.env])
+  const savedEnv = envToText(userSource?.env)
+  // Unset until edited, so a refresh of the other settings leaves an unsaved edit alone.
+  const [envEdit, setEnvEdit] = useState<string>()
+  const envDraft = envEdit ?? savedEnv
 
   async function patchCliSettings(patch: Record<string, unknown>) {
-    if (!request || disconnected || agent.busy || cliPatchPending) return
+    if (!request || disconnected || agent.busy || cliPatchPending) return false
     setCliPatchPending(true)
     setCliPatchError(undefined)
     try {
       await request({ subtype: "configuration", kind: "settings", scope: "user", action: "patch", value: patch })
       await onRefreshSettings?.()
+      return true
     } catch (err) {
       setCliPatchError((err as Error).message)
+      return false
     } finally {
       setCliPatchPending(false)
     }
@@ -277,7 +279,7 @@ export function ConfigurationPage({
         const autoMemoryOverride = overrideLabel(sources, "autoMemoryEnabled")
         const autoDreamOverride = overrideLabel(sources, "autoDreamEnabled")
         const languageOverride = overrideLabel(sources, "language")
-        const attributionOverride = overrideLabel(sources, "includeCoAuthoredBy")
+        const attributionOverride = overrideLabel(sources, "attribution", "commit")
         const cleanupOverride = overrideLabel(sources, "cleanupPeriodDays")
         const gitignoreOverride = overrideLabel(sources, "respectGitignore")
         const thinkingOverride = overrideLabel(sources, "alwaysThinkingEnabled")
@@ -354,13 +356,20 @@ export function ConfigurationPage({
           </Row>
           <Row
             label="Commit attribution"
-            description={withOverrideNote("Include a Co-Authored-By trailer in git commits.", attributionOverride)}
+            description={withOverrideNote("Text added to git commit messages, such as a Co-Authored-By trailer.", attributionOverride)}
           >
-            <Toggle
+            <TextField
               label="Commit attribution"
+              placeholder="None"
               disabled={baseDisabled || Boolean(attributionOverride)}
-              checked={effective?.includeCoAuthoredBy !== false}
-              onChange={(includeCoAuthoredBy) => void patchCliSettings({ includeCoAuthoredBy })}
+              value={effective?.attribution?.commit ?? ""}
+              onChange={(commit) => void patchCliSettings({
+                attribution: {
+                  commit: commit || null,
+                  // The older setting hides the line on pull requests, but is ignored once `attribution` is set.
+                  ...(effective?.includeCoAuthoredBy !== undefined && effective.attribution === undefined && { pr: "" }),
+                },
+              })}
             />
           </Row>
           <Row
@@ -407,7 +416,7 @@ export function ConfigurationPage({
                 <Toggle
                   label="Always thinking"
                   disabled={baseDisabled || Boolean(thinkingOverride)}
-                  checked={effective?.alwaysThinkingEnabled === true}
+                  checked={effective?.alwaysThinkingEnabled !== false}
                   onChange={(alwaysThinkingEnabled) => void patchCliSettings({ alwaysThinkingEnabled })}
                 />
               </Row>
@@ -461,20 +470,17 @@ export function ConfigurationPage({
                   </div>
                   <button
                     type="button"
-                    disabled={baseDisabled || envDraft === envToText(userSource?.env)}
+                    disabled={baseDisabled || envDraft === savedEnv}
                     className={primaryButton}
-                    onClick={() => {
+                    onClick={async () => {
                       try {
                         const parsed = parseEnvText(envDraft)
-                        if (Object.keys(parsed).length === 0) {
-                          void patchCliSettings({ env: null })
-                          return
-                        }
                         const envPatch: Record<string, string | null> = { ...parsed }
                         for (const existingKey of Object.keys(userSource?.env ?? {})) {
                           if (!(existingKey in parsed)) envPatch[existingKey] = null
                         }
-                        void patchCliSettings({ env: envPatch })
+                        const saved = await patchCliSettings({ env: Object.keys(parsed).length ? envPatch : null })
+                        if (saved) setEnvEdit(undefined)
                       } catch (err) {
                         setCliPatchError((err as Error).message)
                       }
@@ -491,7 +497,7 @@ export function ConfigurationPage({
                   disabled={baseDisabled}
                   placeholder="HTTP_PROXY=http://127.0.0.1:7890"
                   className={`${fieldInput} resize-y py-2 font-mono text-caption`}
-                  onChange={(event) => setEnvDraft(event.target.value)}
+                  onChange={(event) => setEnvEdit(event.target.value)}
                 />
               </div>
             </div>

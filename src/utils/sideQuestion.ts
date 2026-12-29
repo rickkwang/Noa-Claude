@@ -19,6 +19,7 @@ import type { CanUseToolFn } from '../hooks/useCanUseTool.js'
 import type { ToolUseContext } from '../Tool.js'
 import type { Message, SystemAPIErrorMessage } from '../types/message.js'
 import { SEND_MESSAGE_TOOL_NAME } from '../tools/SendMessageTool/constants.js'
+import { TOOL_SEARCH_TOOL_NAME } from '../tools/ToolSearchTool/constants.js'
 import { type BtwExchange, type BtwHistory, getBtwHistory } from './btwHistory.js'
 import { type CacheSafeParams, runForkedAgent } from './forkedAgent.js'
 import {
@@ -45,6 +46,9 @@ const READING_TOOLS = new Set([
   GLOB_TOOL_NAME,
   BASH_TOOL_NAME,
 ])
+// SendMessage passes something on to the main conversation; its definition is
+// deferred, so it has to be loaded first.
+const MESSAGING_TOOLS = new Set([SEND_MESSAGE_TOOL_NAME, TOOL_SEARCH_TOOL_NAME])
 // Requests per question, the answer included.
 const MAX_TURNS = 12
 // How much of the earlier exchanges is replayed.
@@ -243,7 +247,7 @@ export function readOnlySideChatTools(canUseTool: CanUseToolFn): CanUseToolFn {
     process.env.NOA_CLAUDE_READ_ONLY_SIDE_CHAT,
   )
   return (tool, ...rest) =>
-    (tool.name === SEND_MESSAGE_TOOL_NAME ? canUseTool : canRead)(tool, ...rest)
+    (MESSAGING_TOOLS.has(tool.name) ? canUseTool : canRead)(tool, ...rest)
 }
 
 function readOnlyGate(message: string, reason: string, directory?: string): CanUseToolFn {

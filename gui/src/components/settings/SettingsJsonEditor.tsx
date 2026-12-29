@@ -4,7 +4,8 @@ import { useConfirm } from "../ConfirmDialog"
 import { Row, Section, Select, actionButton, fieldInput, primaryButton } from "./controls"
 
 type Scope = "user" | "project" | "local"
-type Snapshot = { value: Record<string, unknown>; revision: string; path?: string }
+// `error` says why the file could not be parsed; there is nothing to edit then.
+type Snapshot = { value: Record<string, unknown>; revision: string; path?: string; error?: string }
 
 const scopeOptions: [string, string][] = [
   ["user", "All projects"],
@@ -51,7 +52,11 @@ export function SettingsJsonEditor({
     let cancelled = false
     setError(undefined)
     void request({ subtype: "configuration", action: "get", kind: "settings", scope })
-      .then((value) => { if (!cancelled) apply(value) })
+      .then((loaded: Snapshot) => {
+        if (cancelled) return
+        if (loaded.error) setError(loaded.error)
+        else apply(loaded)
+      })
       .catch((err) => { if (!cancelled) setError((err as Error).message) })
     return () => { cancelled = true }
   }, [open, scope, request, disabled, snapshot])

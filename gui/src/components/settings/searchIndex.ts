@@ -195,7 +195,7 @@ export function buildSettingsSearchIndex({
               { label: "Auto memory", keywords: ["memory", "autoMemoryEnabled"] },
               { label: "Auto dream", keywords: ["memory", "consolidation", "autoDreamEnabled"] },
               { label: "Response language", keywords: ["language", "locale"] },
-              { label: "Commit attribution", keywords: ["git", "co-authored-by", "includeCoAuthoredBy"] },
+              { label: "Commit attribution", keywords: ["git", "co-authored-by", "attribution"] },
               { label: "Keep transcripts", keywords: ["cleanup", "retention", "cleanupPeriodDays", "archive"] },
               { label: "Advanced CLI settings", keywords: ["gitignore", "thinking", "bashOutputMaxChars", "autoCompactWindow", "env", "environment variables"] },
               { label: "settings.json", keywords: ["json", "raw", "editor", "open file"] },

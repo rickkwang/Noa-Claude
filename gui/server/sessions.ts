@@ -589,6 +589,14 @@ export function listSessions(cwd: string): SessionSummary[] {
   }
   files.sort((a, b) => b.updatedAt - a.updatedAt)
 
+  // A parent that cannot be read must not hide the rest either.
+  const parentWorktree = (id: string) => {
+    try {
+      return sessionWorktree(cwd, id)
+    } catch {
+      return cache.get(join(dir, `${id}.jsonl`))?.worktree
+    }
+  }
   const sessions: SessionSummary[] = []
   const sideChats = new Map<string, SideChatSummary[]>()
   for (const file of files) {
@@ -611,7 +619,7 @@ export function listSessions(cwd: string): SessionSummary[] {
         id: file.id,
         title: cached.title || SIDE_CHAT_TITLE,
         createdAt: cached.createdAt,
-        ...(cached.sideChatReadOnly && sessionWorktree(cwd, cached.sideChatOf) && { readOnly: true }),
+        ...(cached.sideChatReadOnly && parentWorktree(cached.sideChatOf) && { readOnly: true }),
         ...(cached.summary && { summary: cached.summary }),
         ...(cached.lastReplyAt && { lastReplyAt: cached.lastReplyAt }),
         ...(turnResultFiles.has(`${file.id}.turn-results.jsonl`) ? turnError(dir, file.id, cached.lastPromptId) : {}),

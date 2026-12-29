@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { getCurrentProjectConfig, getGlobalConfig } from '../utils/config.js'
 import { getSettingsForSource, getSettingsFilePathForSource, updateSettingsForSource } from '../utils/settings/settings.js'
+import { resetSettingsCache } from '../utils/settings/settingsCache.js'
 import { SettingsSchema, type SettingsJson } from '../utils/settings/types.js'
 import { addMcpConfig, removeMcpConfig, getProjectMcpConfigsFromCwd, doesEnterpriseMcpConfigExist } from '../services/mcp/config.js'
 import { settingsChangeDetector } from '../utils/settings/changeDetector.js'
 import { validatePermissionRule } from '../utils/settings/permissionValidation.js'
+import { errorMessage } from '../utils/errors.js'
 
 type Scope = 'user' | 'project' | 'local'
 const sources = { user: 'userSettings', project: 'projectSettings', local: 'localSettings' } as const
@@ -59,6 +62,24 @@ function validateSettingsObject(candidate: Record<string, unknown>) {
   }
 }
 
+// A file that fails validation is ignored as a whole when settings load. The editor needs what it
+// says, which is also what updateSettingsForSource merges a change into.
+function readSettings(source: (typeof sources)[Scope]): { value: Record<string, unknown>; error?: string } {
+  // The file may have been edited elsewhere since it was cached.
+  resetSettingsCache()
+  const settings = getSettingsForSource(source)
+  if (settings) return { value: settings as Record<string, unknown> }
+  const path = getSettingsFilePathForSource(source)
+  if (!path || !existsSync(path)) return { value: {} }
+  try {
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
+    if (isPlainObject(raw)) return { value: raw }
+    return { value: {}, error: `${path} must contain a JSON object.` }
+  } catch (error) {
+    return { value: {}, error: `Could not read ${path}: ${errorMessage(error)}` }
+  }
+}
+
 function mcpConfigs(scope: Scope): Record<string, unknown> {
   if (scope === 'user') return getGlobalConfig().mcpServers ?? {}
   if (scope === 'local') return getCurrentProjectConfig().mcpServers ?? {}
@@ -72,12 +93,14 @@ export async function guiConfiguration(request: {
 }) {
   const { kind, scope, action } = request
   const source = sources[scope]
-  const current =
-    kind === 'permissions'
-      ? getSettingsForSource(source)?.permissions ?? {}
-      : kind === 'settings'
-        ? (getSettingsForSource(source) ?? {}) as Record<string, unknown>
-        : mcpConfigs(scope)
+  const read = () => {
+    if (kind === 'mcp') return { value: mcpConfigs(scope) }
+    const settings = readSettings(source)
+    return kind === 'permissions' ? { ...settings, value: settings.value.permissions ?? {} } : settings
+  }
+  const { value: current, error: readError } = read()
+  // The settings editor still needs the path of a file it cannot parse, to open it elsewhere.
+  if (readError && !(kind === 'settings' && action === 'get')) throw new Error(readError)
   if (action !== 'get') {
     const requireRevision = !(kind === 'settings' && action === 'patch' && !request.revision)
     if (requireRevision && revision(current) !== request.revision) {
@@ -139,14 +162,10 @@ export async function guiConfiguration(request: {
       else await addMcpConfig(request.name, request.value, scope, true, checkRevision)
     }
   }
-  const value =
-    kind === 'permissions'
-      ? getSettingsForSource(source)?.permissions ?? {}
-      : kind === 'settings'
-        ? (getSettingsForSource(source) ?? {}) as Record<string, unknown>
-        : mcpConfigs(scope)
+  const { value, error } = read()
   return {
     value,
+    ...(error && { error }),
     revision: revision(value),
     path: kind === 'permissions' || kind === 'settings' ? getSettingsFilePathForSource(source) : undefined,
     requiresReconnect: kind === 'mcp' && action !== 'get',

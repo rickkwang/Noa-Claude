@@ -146,6 +146,7 @@ export interface CliSettings {
     autoMemoryEnabled?: boolean
     autoDreamEnabled?: boolean
     language?: string
+    attribution?: { commit?: string; pr?: string }
     includeCoAuthoredBy?: boolean
     disableAllHooks?: boolean
     cleanupPeriodDays?: number

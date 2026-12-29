@@ -255,10 +255,14 @@ function foldPersonalJournal(run: AgentRun): void {
   run.journalFoldPending = pending
 }
 
+/** A working side chat may still have something to pass on to its parent, whose CLI stays for it. */
+function hasWorkingSideChat(run: AgentRun): boolean {
+  return !!run.sessionId && [...runs.values()].some((other) => other.sideChatOf === run.sessionId && !other.exited && !isRunIdle(other))
+}
+
 function reclaimIfIdle(run: AgentRun): void {
   if (!isRunIdle(run)) return
-  // A working side chat may still have something to pass on to it.
-  if (run.sessionId && [...runs.values()].some((other) => other.sideChatOf === run.sessionId && !other.exited && !isRunIdle(other))) return
+  if (hasWorkingSideChat(run)) return
   runs.delete(run.id)
   closingRuns.add(run)
   // End of input rather than a signal: the CLI first finishes saving memories from the last turns (up to 60s).
@@ -1717,9 +1721,10 @@ export function attachAgent(ws: ServerWebSocket<SocketData>, root: string) {
     run = matches.find(
       (r) =>
         !r.exited &&
-        // A replacement can start while the previous CLI finalizes; the
+        // A replacement can start while the previous CLI only finalizes; the
         // workspace operation queue orders its snapshot after the old one.
-        (r.restarting || r.clients.size > 0 || (r.busy && !r.turn?.finalizing) || r.queue.length > 0 || r.waiting.size > 0 || r.activeTasks.size > 0 || r.scheduledBackgroundPending),
+        // Any other live CLI is joined: a second one would write the same transcript.
+        (!r.turn?.finalizing || r.restarting || r.clients.size > 0 || r.queue.length > 0 || r.waiting.size > 0 || !!r.heldMessages?.size || r.activeTasks.size > 0 || r.scheduledBackgroundPending || hasWorkingSideChat(r)),
     ) ?? matches.find(r => r.exited && r.queue.length > 0)
   }
   if (run?.restarting) {
@@ -2107,7 +2112,12 @@ function notePeerMessage(run: AgentRun, raw: AgentMessage) {
   const sideChat = [...runs.values()].find((other) => other.sideChatOf && other.sideChatOf === run.sessionId && other.proc.pid === pid)
   const sender = sideChat ? `the side chat “${sideChat.title || "Side chat"}”` : `another session, “${message.from_name || "unknown"}”`
   const notice = (level: "notice" | "warning", content: string) => emitKept(run, { type: "system", subtype: "informational", level, tag: "peer_message", content })
-  if (message.subtype === "peer_message_delivered") notice("notice", `From ${sender}: ${message.body}`)
+  if (message.subtype === "peer_message_delivered") {
+    // A settings change can release a held message without an answer on its card.
+    // The delivery starts a turn, so the CLI is not reclaimed here.
+    if (message.hold_id && run.heldMessages?.has(`${HELD_MESSAGE}${message.hold_id}`)) removeCard(run, `${HELD_MESSAGE}${message.hold_id}`)
+    notice("notice", `From ${sender}: ${message.body}`)
+  }
   else if (message.subtype === "peer_message_hold" && message.hold_id) {
     const id = `${HELD_MESSAGE}${message.hold_id}`
     if (message.state === "dropped") {
@@ -2130,10 +2140,13 @@ function answerHeldMessage(run: AgentRun, id: string, approve: boolean) {
   dropCard(run, id)
 }
 function dropCard(run: AgentRun, id: string) {
+  removeCard(run, id)
+  reclaimIfIdle(run)
+}
+function removeCard(run: AgentRun, id: string) {
   run.heldMessages?.delete(id)
   run.journal = run.journal.filter((entry) => !(entry.kind === "agent" && entry.message.type === "control_request" && entry.message.request_id === id))
   emit(run, { kind: "agent", message: { type: "control_cancel_request", request_id: id } })
-  reclaimIfIdle(run)
 }
 // Writes a queued message into the running turn instead of waiting for it to finish.
 function steerQueued(run: AgentRun, id: string) {
