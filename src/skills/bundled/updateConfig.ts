@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { toJSONSchema } from 'zod/v4'
 import memoize from 'lodash-es/memoize.js'
+import { getClaudeConfigDisplayDir } from '../../utils/envUtils.js'
 import { SettingsSchema } from '../../utils/settings/types.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { registerBundledSkill } from '../bundledSkills.js'
@@ -206,24 +207,26 @@ Hooks run commands at specific points in Noa Claude's lifecycle.
 
 **Common tool matchers:** \`Bash\`, \`Write\`, \`Edit\`, \`Read\`, \`Glob\`, \`Grep\`
 
+Matchers see only the tool name. To filter by input, add \`"if": "Bash(git commit *)"\` (permission rule syntax) to a hook on a tool event. It is a coarse filter: a Bash command too complex to parse always triggers the hook, and \`git -C dir commit\` does not match, so have the hook check \`tool_input.command\` itself.
+
 ### Hook Types
 
 **1. Command Hook** - Runs a shell command:
 \`\`\`json
-{ "type": "command", "command": "prettier --write $FILE", "timeout": 30 }
+{ "type": "command", "command": "jq -r .tool_input.file_path | { read -r f; prettier --write \\"$f\\"; }", "timeout": 30 }
 \`\`\`
 
 **2. Prompt Hook** - Evaluates a condition with LLM:
 \`\`\`json
 { "type": "prompt", "prompt": "Is this safe? $ARGUMENTS" }
 \`\`\`
-Only available for tool events: PreToolUse, PostToolUse, PermissionRequest.
+Works on tool events, UserPromptSubmit, Stop and SubagentStop. On SessionStart, Notification, PreCompact and PostCompact it does not run.
 
 **3. Agent Hook** - Runs an agent with tools:
 \`\`\`json
 { "type": "agent", "prompt": "Verify tests pass: $ARGUMENTS" }
 \`\`\`
-Only available for tool events: PreToolUse, PostToolUse, PermissionRequest.
+Works only on Stop and SubagentStop. On any other event it does not run and blocks nothing, so never use it there as a gate.
 
 ### Hook Input (stdin JSON)
 \`\`\`json
@@ -407,7 +410,7 @@ When the user's request is ambiguous, use AskUserQuestion to clarify:
 1. **Clarify intent** - Ask if the request is ambiguous
 2. **Read existing file** - Use Read tool on the target settings file
 3. **Merge carefully** - Preserve existing settings, especially arrays
-4. **Edit file** - Use Edit tool (if file doesn't exist, ask user to create it first)
+4. **Edit file** - Use Edit tool (if the file doesn't exist, create it with Write)
 5. **Confirm** - Tell user what was changed
 
 ## Merging Arrays (Important!)
@@ -517,7 +520,11 @@ export function registerUpdateConfigSkill(): void {
         return [{ type: 'text', text: prompt }]
       }
 
-      let prompt = UPDATE_CONFIG_PROMPT + formatSettingsSummary(getSettingsJsonSchema())
+      let prompt =
+        UPDATE_CONFIG_PROMPT.replaceAll(
+          '~/.noa/settings.json',
+          () => `${getClaudeConfigDisplayDir()}/settings.json`,
+        ) + formatSettingsSummary(getSettingsJsonSchema())
 
       if (args) {
         prompt += `\n\n## User Request\n\n${args}`

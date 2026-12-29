@@ -187,7 +187,7 @@ Skills add capabilities Noa Claude can use on demand without bloating every sess
 
 **First, consume \`skill\` entries from the Phase 3 preference queue.** Each queued skill preference becomes a SKILL.md tailored to what the user described. For each:
 - Name it from the preference (e.g., "verify-deep", "session-report", "deploy-sandbox")
-- Write the body using the user's own words from the interview plus whatever Phase 2 found (test commands, report format, deploy target). If the preference maps to an existing bundled skill (e.g., \`/verify\`), write a project skill that adds the user's specific constraints on top — tell the user the bundled one still exists and theirs is additive.
+- Write the body using the user's own words from the interview plus whatever Phase 2 found (test commands, report format, deploy target). If the preference maps to an existing bundled skill (e.g., \`/run\`), write a project skill that adds the user's specific constraints on top — tell the user the bundled one still exists and theirs is additive.
 - Ask a quick follow-up if the preference is underspecified (e.g., "which test command should verify-deep run?")
 
 **Then suggest additional skills** beyond the queue when you find:
@@ -231,7 +231,7 @@ Check the environment and ask about each gap you find (use AskUserQuestion):
      - "after every edit" → \`PostToolUse\` with matcher \`Write|Edit\`
      - "when Noa Claude finishes" / "before I review" → \`Stop\` event (fires at the end of every turn — including read-only ones)
      - "before running bash" → \`PreToolUse\` with matcher \`Bash\`
-     - "before committing" (literal git-commit gate) → **not a hooks.json hook.** Matchers can't filter Bash by command content, so there's no way to target only \`git commit\`. Route this to a git pre-commit hook (\`.git/hooks/pre-commit\`, husky, pre-commit framework) instead — offer to write one. If the user actually means "before I review and commit Noa Claude's output", that's \`Stop\` — probe to disambiguate.
+     - "before committing" (literal git-commit gate) → \`PreToolUse\` with matcher \`Bash\` and \`"if": "Bash(git commit *)"\` on the hook. The filter is coarse (complex commands always trigger it, \`git -C dir commit\` doesn't match) and covers only commits Noa Claude makes. If every commit must be gated, offer a git pre-commit hook (\`.git/hooks/pre-commit\`, husky, pre-commit framework) instead. If the user actually means "before I review and commit Noa Claude's output", that's \`Stop\` — probe to disambiguate.
      Probe if the preference is ambiguous.
 
   3. **Load the hook reference** (once per \`/init\` run, before the first hook): invoke the Skill tool with \`skill: 'update-config'\` and args starting with \`[hooks-only]\` followed by a one-line summary of what you're building — e.g., \`[hooks-only] Constructing a PostToolUse/Write|Edit format hook for .noa/settings.json using ruff\`. This loads the hooks schema and verification flow into context. Subsequent hooks reuse it — don't re-invoke.

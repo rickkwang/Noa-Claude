@@ -15,15 +15,16 @@ Reduce repetitive permission prompts by mining local session transcripts for saf
 ## Step 2: Mine Frequent Read-Only Tool Calls
 
 Scan recent transcripts (e.g. with a short read-only \`node\` / \`bun\` / \`python3 -I\` one-liner) for \`tool_use\` blocks:
-- **Read-only Bash commands**: group by command prefix (e.g. \`git status\`, \`git diff\`, \`git log\`, \`bun test\`, \`npm test\`, \`rg\`, \`ls\`, \`tsc --noEmit\`, \`cargo check\`).
-  - **Exclude** anything destructive, mutating, or arbitrary-code-executing: never suggest \`rm\`, \`git push\`, \`git reset\`, \`chmod\`, \`curl | sh\`, \`bash -c\`, \`node -e\`, \`python -c\`, or broad wildcards like \`Bash(*)\`.
+- **Read-only Bash commands**: group by command and first subcommand (e.g. \`brew list\`, \`kubectl get\`). Skip commands Noa Claude already allows without a prompt, such as \`ls\`, \`cat\`, \`rg\` and read-only \`git\` subcommands.
+  - **Exclude** anything destructive, mutating, or arbitrary-code-executing: never suggest \`rm\`, \`git push\`, \`git reset\`, \`chmod\`, \`curl | sh\`, \`bash -c\`, \`node -e\`, \`python -c\`, or broad wildcards like \`Bash(*)\`. Test runners, builds and package scripts (\`bun test\`, \`npm test\`, \`cargo check\`) run repository code, so they are not read-only.
+  - Use the narrowest rule that covers the observed usage: an exact rule for one common invocation, or a wildcard such as \`Bash(brew list *)\` when arguments vary and no flag of that subcommand can write or execute. \`Bash(git log *)\` fails that test: it allows \`git log --output=<file>\`.
 - **Read-only MCP tools**: group by exact tool name (e.g. \`mcp__<server>__<read_tool>\`) for clearly read-only operations (\`get_*\`, \`list_*\`, \`search_*\`, \`read_*\`, \`query_*\`).
   - **Exclude** mutating MCP tools (\`create_*\`, \`update_*\`, \`delete_*\`, \`send_*\`, \`post_*\`, \`execute_*\`).
 
 ## Step 3: Present a Prioritized Allowlist and Apply Only Approved Rules
 
 1. Rank candidate rules by observed frequency (highest first), showing:
-   - Exact rule syntax (e.g. \`Bash(git log *)\`, \`Bash(bun test *)\`, \`mcp__docs__search\`)
+   - Exact rule syntax (e.g. \`Bash(brew list *)\`, \`mcp__docs__search\`)
    - Observed count across transcripts
    - Why it is safe / read-only
 2. Ask the user which rules to add and whether to write to \`.noa/settings.json\` (shared with the repo) or \`.noa/settings.local.json\` (local-only).

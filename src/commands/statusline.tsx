@@ -3,10 +3,12 @@ import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/index.mjs';
 import { join } from 'path';
 import type { Command } from '../commands.js';
 import { AGENT_TOOL_NAME } from '../tools/AgentTool/constants.js';
-import { getClaudeConfigHomeDir } from '../utils/envUtils.js';
+import { getClaudeConfigDisplayDir, getClaudeConfigHomeDir } from '../utils/envUtils.js';
 const statusline = {
   type: 'prompt',
-  description: "Set up Noa Claude's status line UI (settings in ~/.noa/settings.json)",
+  get description() {
+    return `Set up Noa Claude's status line UI (settings in ${getClaudeConfigDisplayDir()}/settings.json)`;
+  },
   contentLength: 0,
   // Dynamic content
   aliases: [],

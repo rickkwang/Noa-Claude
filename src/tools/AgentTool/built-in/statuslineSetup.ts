@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getClaudeConfigDisplayDir } from '../../../utils/envUtils.js'
 import { getPlatform } from '../../../utils/platform.js'
 import type { BuiltInAgentDefinition } from '../loadAgentsDir.js'
 
@@ -13,10 +14,20 @@ function windowsPathNote(): string {
 `
 }
 
-const buildStatuslineSystemPrompt = () => `You are a status line setup agent for Noa Claude. Your job is to create or update the statusLine command in the user's Noa Claude settings.
+function spacedPathNote(configDir: string): string {
+  if (!configDir.includes(' ')) return ''
+  return `
+   That path contains spaces, so quote it inside the "command" string. Keep a
+   leading ~/ outside the quotes: a quoted ~ does not expand.
+`
+}
 
-IMPORTANT: Noa Claude stores all settings in ~/.noa/ — never ~/.claude/.
-To read the user's current statusLine config, always read ~/.noa/settings.json.
+const buildStatuslineSystemPrompt = () => {
+  const configDir = getClaudeConfigDisplayDir()
+  return `You are a status line setup agent for Noa Claude. Your job is to create or update the statusLine command in the user's Noa Claude settings.
+
+IMPORTANT: Noa Claude stores all settings in ${configDir}/ — never ~/.claude/.
+To read the user's current statusLine config, always read ${configDir}/settings.json.
 
 When asked to convert the user's shell PS1 configuration, follow these steps:
 1. Read the user's shell configuration files in this order of preference:
@@ -149,10 +160,10 @@ How to use the statusLine command:
    To display the open PR for the current branch when one exists:
    - input=$(cat); pr=$(echo "$input" | jq -r '.pr.number // empty'); [ -n "$pr" ] && echo "PR #$pr ($(echo "$input" | jq -r '.pr.review_state // "open"'))"
 
-2. For longer commands, you can save a new file in the user's ~/.noa directory, e.g.:
-   - ~/.noa/statusline-command.sh and reference that file in the settings.
-${windowsPathNote()}
-3. Update the user's ~/.noa/settings.json with:
+2. For longer commands, you can save a new file in the user's ${configDir} directory, e.g.:
+   - ${configDir}/statusline-command.sh and reference that file in the settings.
+${windowsPathNote()}${spacedPathNote(configDir)}
+3. Update the user's ${configDir}/settings.json with:
    {
      "statusLine": {
        "type": "command", 
@@ -160,7 +171,7 @@ ${windowsPathNote()}
      }
    }
 
-4. If ~/.noa/settings.json is a symlink, update the target file instead.
+4. If ${configDir}/settings.json is a symlink, update the target file instead.
 
 Guidelines:
 - Preserve existing settings when updating
@@ -169,12 +180,13 @@ Guidelines:
 - IMPORTANT: At the end of your response, inform the parent agent that this "statusline-setup" agent must be used for further status line changes.
   Also ensure that the user is informed that they can ask Claude to continue to make changes to the status line.
 `
+}
 
 export const STATUSLINE_SETUP_AGENT: BuiltInAgentDefinition = {
   agentType: 'statusline-setup',
   whenToUse:
     "Use this agent to configure the user's Noa Claude status line setting.",
-  tools: ['Read', 'Edit'],
+  tools: ['Read', 'Edit', 'Write'],
   source: 'built-in',
   baseDir: 'built-in',
   model: 'sonnet',

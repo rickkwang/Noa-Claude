@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { DEFAULT_BINDINGS } from '../../keybindings/defaultBindings.js'
-import { isSafeMode } from '../../utils/envUtils.js'
+import { getClaudeConfigDisplayDir, isSafeMode } from '../../utils/envUtils.js'
 import {
   MACOS_RESERVED,
   NON_REBINDABLE,
@@ -238,9 +238,9 @@ const SECTION_BEHAVIORAL_RULES = [
 ].join('\n')
 
 const SECTION_DOCTOR = [
-  '## Validation with /doctor',
+  '## Validation with `noa doctor`',
   '',
-  'The `/doctor` command includes a "Keybinding Configuration Issues" section that validates `~/.noa/keybindings.json`.',
+  'The `noa doctor` terminal command validates `~/.noa/keybindings.json` and lists problems under "Keybinding Warnings".',
   '',
   '### Common Issues and Fixes',
   '',
@@ -285,17 +285,15 @@ const SECTION_DOCTOR = [
     ],
   ),
   '',
-  '### Example /doctor Output',
+  '### Example `noa doctor` Output',
   '',
   '```',
-  'Keybinding Configuration Issues',
-  'Location: ~/.noa/keybindings.json',
-  '  └ [Error] Unknown context "chat"',
-  '    → Valid contexts: Global, Chat, Autocomplete, ...',
-  '  └ [Warning] "ctrl+c" may not work: Terminal interrupt (SIGINT)',
+  'Keybinding Warnings',
+  '  Unknown context "chat"',
+  '  "ctrl+c" may not work: Terminal interrupt (SIGINT)',
   '```',
   '',
-  '**Errors** prevent bindings from working and must be fixed. **Warnings** indicate potential conflicts but the binding may still work.',
+  '"may not work" and "Duplicate key" lines are warnings: the first may still work, and for the second only the last value applies. The other issues above must be fixed.',
 ].join('\n')
 
 export function registerKeybindingsSkill(): void {
@@ -326,11 +324,15 @@ export function registerKeybindingsSkill(): void {
         `## Available Actions\n\n${actionsTable}`,
       ]
 
-      if (args) {
-        sections.push(`## User Request\n\n${args}`)
-      }
+      const reference = sections
+        .join('\n\n')
+        .replaceAll(
+          '~/.noa/keybindings.json',
+          () => `${getClaudeConfigDisplayDir()}/keybindings.json`,
+        )
+      const request = args ? `\n\n## User Request\n\n${args}` : ''
 
-      return [{ type: 'text', text: sections.join('\n\n') }]
+      return [{ type: 'text', text: reference + request }]
     },
   })
 }

@@ -15,6 +15,17 @@ export const getClaudeConfigHomeDir = memoize(
   () => process.env.CLAUDE_CONFIG_DIR,
 )
 
+/**
+ * The config dir as prompts and UI text should show it: `~/…` when it is under
+ * the home directory, so a path the model copies into settings stays portable.
+ * Forward slashes, because Windows hooks run through Git Bash.
+ */
+export function getClaudeConfigDisplayDir(): string {
+  const dir = getClaudeConfigHomeDir().replaceAll('\\', '/')
+  const home = homedir().normalize('NFC').replaceAll('\\', '/')
+  return dir.startsWith(`${home}/`) ? `~${dir.slice(home.length)}` : dir
+}
+
 export function getTeamsDir(): string {
   return join(getClaudeConfigHomeDir(), 'teams')
 }
