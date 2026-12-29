@@ -44,12 +44,16 @@ export function buildSettingsSearchIndex({
   soundEnabled,
   supportsSidebarTranslucency,
   supportsDesktopZoom = false,
+  supportsDesktopPrefs = false,
+  supportsDesktopUpdates = false,
   providers,
   personalMode = false,
 }: {
   soundEnabled: boolean
   supportsSidebarTranslucency: boolean
   supportsDesktopZoom?: boolean
+  supportsDesktopPrefs?: boolean
+  supportsDesktopUpdates?: boolean
   providers: readonly ProviderInfo[]
   personalMode?: boolean
 }): { page: SettingsPageMeta; rows: SearchRowEntry[] }[] {
@@ -86,6 +90,15 @@ export function buildSettingsSearchIndex({
         { label: "Permission requests", keywords: ["notifications", "approval"] },
         { label: "Questions", keywords: ["notifications", "mcp"] },
         { label: "Dock badge", keywords: ["notifications", "dot"] },
+        { label: "Bounce Dock icon", keywords: ["notifications", "draw attention", "dock"] },
+        ...(supportsDesktopPrefs
+          ? [
+              { label: "Keep running in menu bar", keywords: ["tray", "desktop", "background"] },
+              { label: "Keep computer awake while working", keywords: ["sleep", "awake", "power", "desktop"] },
+              { label: "Keep awake on battery power", keywords: ["sleep", "awake", "battery", "desktop"] },
+            ]
+          : []),
+        ...(supportsDesktopUpdates ? [{ label: "Updates", keywords: ["version", "check for updates", "desktop"] }] : []),
       ],
     },
     {
@@ -175,6 +188,19 @@ export function buildSettingsSearchIndex({
         { label: "Bypass permissions", keywords: ["full access", "dangerous", "skip"] },
         { label: "Default output style" },
         { label: "Side chat effort", keywords: ["reasoning effort", "btw"] },
+        ...(!personalMode
+          ? [
+              { label: "Local sandbox", keywords: ["sandbox", "isolation", "security", "bash"] },
+              { label: "Allow unsandboxed commands", keywords: ["sandbox", "escape hatch"] },
+              { label: "Auto memory", keywords: ["memory", "autoMemoryEnabled"] },
+              { label: "Auto dream", keywords: ["memory", "consolidation", "autoDreamEnabled"] },
+              { label: "Response language", keywords: ["language", "locale"] },
+              { label: "Commit attribution", keywords: ["git", "co-authored-by", "includeCoAuthoredBy"] },
+              { label: "Keep transcripts", keywords: ["cleanup", "retention", "cleanupPeriodDays", "archive"] },
+              { label: "Advanced CLI settings", keywords: ["gitignore", "thinking", "bashOutputMaxChars", "autoCompactWindow", "env", "environment variables"] },
+              { label: "settings.json", keywords: ["json", "raw", "editor", "open file"] },
+            ]
+          : []),
         { label: "Configuration sources" },
         { label: "Permission rules", keywords: ["allow", "ask", "deny"] },
         ...(!personalMode
@@ -213,7 +239,10 @@ export function buildSettingsSearchIndex({
     },
     {
       page: pageByKey.hooks,
-      rows: [{ label: "Configured hooks" }],
+      rows: [
+        { label: "Disable all hooks", keywords: ["hooks", "disableAllHooks", "troubleshoot"] },
+        { label: "Configured hooks" },
+      ],
     },
     {
       page: pageByKey.mcp,

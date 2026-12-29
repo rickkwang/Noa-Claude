@@ -1,10 +1,11 @@
+import { useEffect, useState } from "react"
 import type { AgentState, McpAction } from "../../agent/reducer"
 import { collectAutoModeDenials } from "../../agent/autoModeDenial"
-import type { PermissionMode } from "../../agent/protocol"
+import type { ControlRequest, PermissionMode } from "../../agent/protocol"
 import { Check, ChevronDown } from "../../lib/icons"
 import { findModel } from "../../lib/models"
 import { outputStyleDescription, outputStyleOptions } from "../../lib/outputStyles"
-import { Row, Section, Select, Toggle, actionButton, settingsRowFrame, settingsRowLabel } from "./controls"
+import { Row, Section, Select, TextField, Toggle, actionButton, fieldInput, primaryButton, settingsRowFrame, settingsRowLabel } from "./controls"
 import type { AppSettings } from "../../types"
 import { useConfirm } from "../ConfirmDialog"
 
@@ -50,10 +51,67 @@ export function RefreshBar({ agent }: { agent: AgentState }) {
   )
 }
 
+const cleanupOptions: [string, string][] = [
+  ["default", "Default (30 days)"],
+  ["7", "7 days"],
+  ["14", "14 days"],
+  ["30", "30 days"],
+  ["60", "60 days"],
+  ["90", "90 days"],
+  ["365", "365 days"],
+]
+
+const envToText = (env: Record<string, string> | undefined) =>
+  Object.entries(env ?? {}).map(([k, v]) => `${k}=${v}`).join("\n")
+
+function parseEnvText(text: string): Record<string, string> {
+  return Object.fromEntries(
+    text
+      .split("\n")
+      .filter((line) => line.trim())
+      .map((line) => {
+        const at = line.indexOf("=")
+        if (at < 1 || !line.slice(0, at).trim()) {
+          throw new Error("Use KEY=value on each environment line.")
+        }
+        return [line.slice(0, at).trim(), line.slice(at + 1)]
+      }),
+  )
+}
+
+const OVERRIDE_SOURCES = ["policySettings", "flagSettings", "localSettings", "projectSettings"] as const
+
+function overrideLabel(
+  sources: AgentState["cliSettings"] extends infer T ? T extends { sources: infer S } ? S : never : never,
+  key: string,
+  nestedKey?: string,
+): string | undefined {
+  if (!sources?.length) return undefined
+  for (const sourceName of OVERRIDE_SOURCES) {
+    const entry = sources.find((s) => s.source === sourceName)
+    if (!entry) continue
+    const raw = (entry.settings as Record<string, unknown>)[key]
+    if (nestedKey) {
+      if (raw && typeof raw === "object" && (raw as Record<string, unknown>)[nestedKey] !== undefined) {
+        return sourceLabels[sourceName] ?? sourceName
+      }
+    } else if (raw !== undefined) {
+      return sourceLabels[sourceName] ?? sourceName
+    }
+  }
+  return undefined
+}
+
+function withOverrideNote(base: string, overriddenBy?: string): string {
+  return overriddenBy ? `${base} Overridden by ${overriddenBy} settings.` : base
+}
+
 export function ConfigurationPage({
   agent,
   settings,
   personalMode = false,
+  request,
+  onRefreshSettings,
   onChange,
   onModel,
   onEffort,
@@ -63,6 +121,8 @@ export function ConfigurationPage({
   agent: AgentState
   settings: AppSettings
   personalMode?: boolean
+  request?: (request: ControlRequest) => Promise<any>
+  onRefreshSettings?: () => Promise<boolean>
   onChange: (settings: AppSettings) => void
   onModel: (model: string) => void
   onEffort: (effort: string | null) => void
@@ -71,6 +131,28 @@ export function ConfigurationPage({
 }) {
   const disconnected = agent.connection !== "ready"
   const { confirm, dialog } = useConfirm()
+  const [cliPatchPending, setCliPatchPending] = useState(false)
+  const [cliPatchError, setCliPatchError] = useState<string>()
+  const effective = agent.cliSettings?.effective
+  const userSource = agent.cliSettings?.sources?.find((s) => s.source === "userSettings")?.settings
+  const [envDraft, setEnvDraft] = useState(() => envToText(userSource?.env))
+  useEffect(() => {
+    setEnvDraft(envToText(userSource?.env))
+  }, [userSource?.env])
+
+  async function patchCliSettings(patch: Record<string, unknown>) {
+    if (!request || disconnected || agent.busy || cliPatchPending) return
+    setCliPatchPending(true)
+    setCliPatchError(undefined)
+    try {
+      await request({ subtype: "configuration", kind: "settings", scope: "user", action: "patch", value: patch })
+      await onRefreshSettings?.()
+    } catch (err) {
+      setCliPatchError((err as Error).message)
+    } finally {
+      setCliPatchPending(false)
+    }
+  }
   const permissionMode = settings.agent.permissionDefault
   const setPermission = (permissionDefault: DefaultMode) =>
     onChange({ ...settings, agent: { ...settings.agent, permissionDefault } })
@@ -188,6 +270,235 @@ export function ConfigurationPage({
           />
         </Row>
       </Section>
+      {!personalMode && request && (() => {
+        const sources = agent.cliSettings?.sources ?? []
+        const sandboxOverride = overrideLabel(sources, "sandbox", "enabled")
+        const unsandboxedOverride = overrideLabel(sources, "sandbox", "allowUnsandboxedCommands")
+        const autoMemoryOverride = overrideLabel(sources, "autoMemoryEnabled")
+        const autoDreamOverride = overrideLabel(sources, "autoDreamEnabled")
+        const languageOverride = overrideLabel(sources, "language")
+        const attributionOverride = overrideLabel(sources, "includeCoAuthoredBy")
+        const cleanupOverride = overrideLabel(sources, "cleanupPeriodDays")
+        const gitignoreOverride = overrideLabel(sources, "respectGitignore")
+        const thinkingOverride = overrideLabel(sources, "alwaysThinkingEnabled")
+        const summariesOverride = overrideLabel(sources, "showThinkingSummaries")
+        const bashMaxOverride = overrideLabel(sources, "bashOutputMaxChars")
+        const compactOverride = overrideLabel(sources, "autoCompactWindow")
+        const baseDisabled = locked || cliPatchPending || !agent.cliSettings
+        return (
+        <Section title="Behavior & sandbox">
+          {cliPatchError && (
+            <p role="alert" className="mx-4 mt-3 mb-0 rounded-xl border border-[var(--text-danger)]/40 bg-[var(--text-danger)]/10 px-3 py-2 text-caption text-[var(--text-danger)]">
+              {cliPatchError}
+            </p>
+          )}
+          <Row
+            label="Local sandbox"
+            description={withOverrideNote("Run shell commands in an isolated sandbox. Applies to new sessions.", sandboxOverride)}
+          >
+            <Toggle
+              label="Local sandbox"
+              disabled={baseDisabled || Boolean(sandboxOverride)}
+              checked={effective?.sandbox?.enabled === true}
+              onChange={(enabled) => void patchCliSettings({ sandbox: { enabled } })}
+            />
+          </Row>
+          {effective?.sandbox?.enabled === true && (
+            <Row
+              label="Allow unsandboxed commands"
+              description={withOverrideNote("Let the model request running a command outside the sandbox when needed.", unsandboxedOverride)}
+            >
+              <Toggle
+                label="Allow unsandboxed commands"
+                disabled={baseDisabled || Boolean(unsandboxedOverride)}
+                checked={effective?.sandbox?.allowUnsandboxedCommands !== false}
+                onChange={(allowUnsandboxedCommands) =>
+                  void patchCliSettings({ sandbox: { allowUnsandboxedCommands } })
+                }
+              />
+            </Row>
+          )}
+          <Row
+            label="Auto memory"
+            description={withOverrideNote("Save durable facts and preferences across sessions.", autoMemoryOverride)}
+          >
+            <Toggle
+              label="Auto memory"
+              disabled={baseDisabled || Boolean(autoMemoryOverride)}
+              checked={effective?.autoMemoryEnabled !== false}
+              onChange={(autoMemoryEnabled) => void patchCliSettings({ autoMemoryEnabled })}
+            />
+          </Row>
+          <Row
+            label="Auto dream"
+            description={withOverrideNote("Consolidate and prune saved memory in the background.", autoDreamOverride)}
+          >
+            <Toggle
+              label="Auto dream"
+              disabled={baseDisabled || Boolean(autoDreamOverride)}
+              checked={effective?.autoDreamEnabled !== false}
+              onChange={(autoDreamEnabled) => void patchCliSettings({ autoDreamEnabled })}
+            />
+          </Row>
+          <Row
+            label="Response language"
+            description={withOverrideNote("Preferred language for replies (blank uses default).", languageOverride)}
+          >
+            <TextField
+              label="Response language"
+              placeholder="Default"
+              disabled={baseDisabled || Boolean(languageOverride)}
+              value={effective?.language ?? ""}
+              onChange={(language) => void patchCliSettings({ language: language || null })}
+            />
+          </Row>
+          <Row
+            label="Commit attribution"
+            description={withOverrideNote("Include a Co-Authored-By trailer in git commits.", attributionOverride)}
+          >
+            <Toggle
+              label="Commit attribution"
+              disabled={baseDisabled || Boolean(attributionOverride)}
+              checked={effective?.includeCoAuthoredBy !== false}
+              onChange={(includeCoAuthoredBy) => void patchCliSettings({ includeCoAuthoredBy })}
+            />
+          </Row>
+          <Row
+            label="Keep transcripts"
+            description={withOverrideNote("Days before old local session transcripts are cleaned up.", cleanupOverride)}
+          >
+            <Select
+              label="Keep transcripts"
+              disabled={baseDisabled || Boolean(cleanupOverride)}
+              value={
+                effective?.cleanupPeriodDays !== undefined
+                  ? String(effective.cleanupPeriodDays)
+                  : "default"
+              }
+              options={[
+                ...(effective?.cleanupPeriodDays !== undefined &&
+                !cleanupOptions.some(([v]) => v === String(effective.cleanupPeriodDays))
+                  ? [[String(effective.cleanupPeriodDays), `${effective.cleanupPeriodDays} days`] as [string, string]]
+                  : []),
+                ...cleanupOptions,
+              ]}
+              onChange={(value) =>
+                void patchCliSettings({
+                  cleanupPeriodDays: value === "default" ? null : Number(value),
+                })
+              }
+            />
+          </Row>
+          <details data-settings-label="Advanced CLI settings" className="group">
+            <summary className={settingsSummary}>
+              <span className={settingsRowLabel}>Advanced CLI settings</span>
+              <ChevronDown size="sm" className="text-[var(--sidebar-text-muted)] transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="flex flex-col divide-y divide-[var(--divider-subtle)] border-t border-[var(--divider-subtle)]">
+              <Row label="Respect .gitignore" description={withOverrideNote("Exclude gitignored files from file suggestions.", gitignoreOverride)}>
+                <Toggle
+                  label="Respect .gitignore"
+                  disabled={baseDisabled || Boolean(gitignoreOverride)}
+                  checked={effective?.respectGitignore !== false}
+                  onChange={(respectGitignore) => void patchCliSettings({ respectGitignore })}
+                />
+              </Row>
+              <Row label="Always thinking" description={withOverrideNote("Enable extended thinking by default for new turns.", thinkingOverride)}>
+                <Toggle
+                  label="Always thinking"
+                  disabled={baseDisabled || Boolean(thinkingOverride)}
+                  checked={effective?.alwaysThinkingEnabled === true}
+                  onChange={(alwaysThinkingEnabled) => void patchCliSettings({ alwaysThinkingEnabled })}
+                />
+              </Row>
+              <Row label="Show thinking summaries" description={withOverrideNote("Display reasoning summaries in the transcript.", summariesOverride)}>
+                <Toggle
+                  label="Show thinking summaries"
+                  disabled={baseDisabled || Boolean(summariesOverride)}
+                  checked={effective?.showThinkingSummaries === true}
+                  onChange={(showThinkingSummaries) => void patchCliSettings({ showThinkingSummaries })}
+                />
+              </Row>
+              <Row label="Max Bash output" description={withOverrideNote("Characters kept from command output (blank uses default).", bashMaxOverride)}>
+                <TextField
+                  label="Max Bash output"
+                  placeholder="Default"
+                  disabled={baseDisabled || Boolean(bashMaxOverride)}
+                  value={effective?.bashOutputMaxChars !== undefined ? String(effective.bashOutputMaxChars) : ""}
+                  onChange={(raw) => {
+                    if (!raw) return void patchCliSettings({ bashOutputMaxChars: null })
+                    const n = Number(raw)
+                    if (!Number.isInteger(n) || n < 1000) {
+                      setCliPatchError("Max Bash output must be a whole number of at least 1000.")
+                      return
+                    }
+                    void patchCliSettings({ bashOutputMaxChars: n })
+                  }}
+                />
+              </Row>
+              <Row label="Auto-compact window" description={withOverrideNote("Context token limit for auto-compaction (100000–1000000, blank uses default).", compactOverride)}>
+                <TextField
+                  label="Auto-compact window"
+                  placeholder="Default"
+                  disabled={baseDisabled || Boolean(compactOverride)}
+                  value={effective?.autoCompactWindow !== undefined ? String(effective.autoCompactWindow) : ""}
+                  onChange={(raw) => {
+                    if (!raw) return void patchCliSettings({ autoCompactWindow: null })
+                    const n = Number(raw)
+                    if (!Number.isInteger(n) || n < 100_000 || n > 1_000_000) {
+                      setCliPatchError("Auto-compact window must be a whole number between 100000 and 1000000.")
+                      return
+                    }
+                    void patchCliSettings({ autoCompactWindow: n })
+                  }}
+                />
+              </Row>
+              <div className="flex flex-col gap-related px-4 py-3">
+                <div className="flex items-center justify-between gap-related">
+                  <div className="flex flex-col gap-0">
+                    <span className={settingsRowLabel}>Environment variables</span>
+                    <span className="text-caption text-[var(--sidebar-text-muted)]">KEY=value, one per line, saved to user settings.json.</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={baseDisabled || envDraft === envToText(userSource?.env)}
+                    className={primaryButton}
+                    onClick={() => {
+                      try {
+                        const parsed = parseEnvText(envDraft)
+                        if (Object.keys(parsed).length === 0) {
+                          void patchCliSettings({ env: null })
+                          return
+                        }
+                        const envPatch: Record<string, string | null> = { ...parsed }
+                        for (const existingKey of Object.keys(userSource?.env ?? {})) {
+                          if (!(existingKey in parsed)) envPatch[existingKey] = null
+                        }
+                        void patchCliSettings({ env: envPatch })
+                      } catch (err) {
+                        setCliPatchError((err as Error).message)
+                      }
+                    }}
+                  >
+                    {cliPatchPending ? "Saving…" : "Save env"}
+                  </button>
+                </div>
+                <textarea
+                  aria-label="User environment variables"
+                  value={envDraft}
+                  rows={3}
+                  spellCheck={false}
+                  disabled={baseDisabled}
+                  placeholder="HTTP_PROXY=http://127.0.0.1:7890"
+                  className={`${fieldInput} resize-y py-2 font-mono text-caption`}
+                  onChange={(event) => setEnvDraft(event.target.value)}
+                />
+              </div>
+            </div>
+          </details>
+        </Section>
+        )
+      })()}
       <Section title="Configuration sources">
         {agent.cliSettings ? (
           agent.cliSettings.sources?.length ? (
@@ -408,11 +719,63 @@ export function McpPage({ agent, onChangeMcp }: { agent: AgentState; onChangeMcp
   )
 }
 
-export function HooksPage({ agent }: { agent: AgentState }) {
+export function HooksPage({
+  agent,
+  request,
+  onRefreshSettings,
+}: {
+  agent: AgentState
+  request?: (request: ControlRequest) => Promise<any>
+  onRefreshSettings?: () => Promise<boolean>
+}) {
   const hooks = agent.cliSettings?.hooks
   const disconnected = agent.connection !== "ready"
+  const locked = disconnected || agent.busy
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string>()
+  const disabledAll = agent.cliSettings?.effective.disableAllHooks === true
+  const disableAllOverride = overrideLabel(agent.cliSettings?.sources ?? [], "disableAllHooks")
+
+  async function toggleDisableAll(disableAllHooks: boolean) {
+    if (!request || locked || pending || disableAllOverride) return
+    setPending(true)
+    setError(undefined)
+    try {
+      await request({
+        subtype: "configuration",
+        kind: "settings",
+        scope: "user",
+        action: "patch",
+        value: { disableAllHooks: disableAllHooks ? true : null },
+      })
+      await onRefreshSettings?.()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setPending(false)
+    }
+  }
+
   return (
     <Section title="Configured hooks">
+      {request && (
+        <Row
+          label="Disable all hooks"
+          description={withOverrideNote("Temporarily skip all configured hooks in user settings.json.", disableAllOverride)}
+        >
+          <Toggle
+            label="Disable all hooks"
+            disabled={locked || pending || !agent.cliSettings || Boolean(disableAllOverride)}
+            checked={disabledAll}
+            onChange={(next) => void toggleDisableAll(next)}
+          />
+        </Row>
+      )}
+      {error && (
+        <p role="alert" className="mx-4 my-2 rounded-xl border border-[var(--text-danger)]/40 bg-[var(--text-danger)]/10 px-3 py-2 text-caption text-[var(--text-danger)]">
+          {error}
+        </p>
+      )}
       {hooks?.restricted && (
         <Row
           label="Custom hooks restricted"

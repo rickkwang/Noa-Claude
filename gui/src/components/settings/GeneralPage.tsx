@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import type { AppSettings } from "../../types"
+import type { AppSettings, DesktopAppInfo, DesktopPrefs } from "../../types"
 import type { AccountInfo } from "../../agent/protocol"
 import { ChevronDown } from "../../lib/icons"
 import { getCachedFontFamilies, loadFontFamilies } from "../../lib/localFonts"
@@ -34,6 +34,28 @@ export function GeneralPage({
   )
   const [fontMenu, setFontMenu] = useState<PopupMenuAnchor>()
   const fontPickerRef = useRef<HTMLButtonElement>(null)
+  const [desktopPrefs, setDesktopPrefs] = useState<DesktopPrefs>()
+  const [appInfo, setAppInfo] = useState<DesktopAppInfo>()
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
+  useEffect(() => {
+    const api = window.noaDesktop?.prefs
+    if (!api) return
+    let cancelled = false
+    api.get().then((prefs) => { if (!cancelled && prefs) setDesktopPrefs(prefs) }).catch(() => undefined)
+    const unsubscribe = api.subscribe((prefs) => setDesktopPrefs(prefs))
+    return () => { cancelled = true; unsubscribe() }
+  }, [])
+  useEffect(() => {
+    const getInfo = window.noaDesktop?.app?.getInfo
+    if (!getInfo) return
+    let cancelled = false
+    getInfo().then((info) => { if (!cancelled && info) setAppInfo(info) }).catch(() => undefined)
+    return () => { cancelled = true }
+  }, [])
+  const updateDesktopPref = (patch: Partial<DesktopPrefs>) => {
+    setDesktopPrefs((prev) => (prev ? { ...prev, ...patch } : prev))
+    window.noaDesktop?.prefs?.set(patch).then((next) => { if (next) setDesktopPrefs(next) }).catch(() => undefined)
+  }
   useEffect(() => {
     if (getCachedFontFamilies()) return
     let cancelled = false
@@ -255,7 +277,71 @@ export function GeneralPage({
             onChange={(dot) => onChange({ ...settings, notifications: { ...settings.notifications, dot } })}
           />
         </Row>
+        <Row label="Bounce Dock icon" description="When approval or a reply is needed in the background.">
+          <Toggle
+            label="Bounce Dock icon"
+            checked={settings.notifications.bounce}
+            onChange={(bounce) => onChange({ ...settings, notifications: { ...settings.notifications, bounce } })}
+          />
+        </Row>
       </Section>
+      {desktopPrefs && (
+        <Section title="Desktop app">
+          {appInfo?.traySupported !== false && (
+            <Row label="Keep running in menu bar" description="Hide the window instead of quitting when you close it.">
+              <Toggle
+                label="Keep running in menu bar"
+                checked={desktopPrefs.keepInTray}
+                onChange={(keepInTray) => updateDesktopPref({ keepInTray })}
+              />
+            </Row>
+          )}
+          <Row
+            label="Keep computer awake while working"
+            description="Prevent idle sleep while a task is running. Closing the lid still puts it to sleep."
+          >
+            <Toggle
+              label="Keep computer awake while working"
+              checked={desktopPrefs.keepAwakeWhileWorking}
+              onChange={(keepAwakeWhileWorking) => updateDesktopPref({ keepAwakeWhileWorking })}
+            />
+          </Row>
+          {desktopPrefs.keepAwakeWhileWorking && (
+            <Row label="Keep awake on battery power">
+              <Toggle
+                label="Keep awake on battery power"
+                checked={desktopPrefs.keepAwakeOnBattery}
+                onChange={(keepAwakeOnBattery) => updateDesktopPref({ keepAwakeOnBattery })}
+              />
+            </Row>
+          )}
+        </Section>
+      )}
+      {appInfo && (
+        <Section title="Updates">
+          <Row label="Updates" description={`Version ${appInfo.version}`}>
+            {appInfo.updatesEnabled && window.noaDesktop?.updates?.checkNow ? (
+              <button
+                type="button"
+                disabled={checkingUpdates}
+                className={actionButton}
+                onClick={async () => {
+                  setCheckingUpdates(true)
+                  try {
+                    await window.noaDesktop?.updates?.checkNow?.()
+                  } finally {
+                    setCheckingUpdates(false)
+                  }
+                }}
+              >
+                {checkingUpdates ? "Checking…" : "Check for updates"}
+              </button>
+            ) : (
+              <span className="shrink-0 text-caption text-[var(--sidebar-text-muted)]">Up to date</span>
+            )}
+          </Row>
+        </Section>
+      )}
     </>
   )
 }

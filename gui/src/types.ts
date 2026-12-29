@@ -102,6 +102,8 @@ export interface AppSettings {
     questions: boolean;
     /** Badge on the Dock icon while a notification is waiting and the window is not focused. */
     dot: boolean;
+    /** Bounce the Dock icon when a permission request or question arrives in the background. */
+    bounce: boolean;
   };
   personal: {
     /** Sent-message bubble color preset in Personal Agent chat. */
@@ -109,6 +111,19 @@ export interface AppSettings {
     /** Subtle bottom-right corner tail on sent messages in Personal Agent chat. */
     bubbleTail: boolean;
   };
+}
+
+export interface DesktopPrefs {
+  keepInTray: boolean;
+  keepAwakeWhileWorking: boolean;
+  keepAwakeOnBattery: boolean;
+}
+
+export interface DesktopAppInfo {
+  version: string;
+  platform: string;
+  updatesEnabled: boolean;
+  traySupported: boolean;
 }
 
 // The desktop update lifecycle the sidebar button reflects; see electron/main.cjs.
@@ -135,9 +150,16 @@ declare global {
       selectProjectDirectory?: () => Promise<string | undefined>;
       getPathForFile?: (file: File) => string;
       fileInfo?: (path: string) => Promise<{ directory: boolean; thumbnail?: string } | undefined>;
+      openPath?: (path: string) => Promise<{ ok?: boolean; error?: string } | undefined>;
       logins?: (request: LoginRequest) => Promise<{ logins?: SavedLogin[]; imported?: { logins: number; cookies: number } } & Partial<ChromeScan>>;
+      prefs?: {
+        get: () => Promise<DesktopPrefs | undefined>;
+        set: (patch: Partial<DesktopPrefs>) => Promise<DesktopPrefs | undefined>;
+        subscribe: (listener: (prefs: DesktopPrefs) => void) => () => void;
+      };
       updates?: {
         getState: () => Promise<AppUpdateState | undefined>;
+        checkNow?: () => Promise<{ enabled: boolean } | undefined>;
         install: () => Promise<void>;
         confirmLaunch?: () => void;
         subscribe: (listener: (state: AppUpdateState) => void) => () => void;
@@ -148,6 +170,7 @@ declare global {
         onAgentOpen?: (listener: (payload: { id: string; cwd: string; url: string }) => void) => () => void;
       };
       app?: {
+        getInfo?: () => Promise<DesktopAppInfo | undefined>;
         onNewPersonalChat?: (listener: () => void) => () => void;
         onOpenBriefings?: (listener: () => void) => () => void;
       };

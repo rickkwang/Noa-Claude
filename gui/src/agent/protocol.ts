@@ -142,6 +142,19 @@ export interface CliSettings {
     autoMode?: { allow?: string[]; soft_deny?: string[]; hard_deny?: string[]; environment?: string[] }
     outputStyle?: string
     enabledPlugins?: Record<string, boolean>
+    sandbox?: { enabled?: boolean; allowUnsandboxedCommands?: boolean; autoAllowBashIfSandboxed?: boolean }
+    autoMemoryEnabled?: boolean
+    autoDreamEnabled?: boolean
+    language?: string
+    includeCoAuthoredBy?: boolean
+    disableAllHooks?: boolean
+    cleanupPeriodDays?: number
+    respectGitignore?: boolean
+    alwaysThinkingEnabled?: boolean
+    showThinkingSummaries?: boolean
+    bashOutputMaxChars?: number
+    autoCompactWindow?: number
+    env?: Record<string, string>
   }
   hooks?: {
     items: { event: string; type: string; text: string; source: string; matcher?: string; timeout?: number }[]
@@ -294,7 +307,7 @@ export type Outgoing =
     }
 
 export type ControlRequest =
-  | { subtype: "configuration"; kind: "permissions" | "mcp"; scope: "user" | "project" | "local"; action: "get" | "save" | "remove"; revision?: string; name?: string; value?: Record<string, unknown> }
+  | { subtype: "configuration"; kind: "permissions" | "mcp" | "settings"; scope: "user" | "project" | "local"; action: "get" | "save" | "patch" | "remove"; revision?: string; name?: string; value?: Record<string, unknown> }
   | { subtype: "session_action"; action: "fork" | "rewind" | "undo_rewind"; user_message_id?: string; mode?: "conversation" | "files" | "both"; dry_run?: boolean; title?: string }
   | { subtype: "initialize" }
   | { subtype: "interrupt" }

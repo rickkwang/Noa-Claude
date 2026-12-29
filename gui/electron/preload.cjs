@@ -7,9 +7,20 @@ contextBridge.exposeInMainWorld('noaDesktop', {
   selectProjectDirectory: () => ipcRenderer.invoke('noa:select-project-directory'),
   getPathForFile: (file) => webUtils.getPathForFile(file),
   fileInfo: (path) => ipcRenderer.invoke('noa:file-info', path),
+  openPath: (path) => ipcRenderer.invoke('noa:open-path', path),
   logins: (request) => ipcRenderer.invoke('noa:logins', request),
+  prefs: {
+    get: () => ipcRenderer.invoke('noa:desktop-prefs-get'),
+    set: (patch) => ipcRenderer.invoke('noa:desktop-prefs-set', patch),
+    subscribe: (listener) => {
+      const receive = (_event, prefs) => listener(prefs)
+      ipcRenderer.on('noa:desktop-prefs-changed', receive)
+      return () => ipcRenderer.removeListener('noa:desktop-prefs-changed', receive)
+    },
+  },
   updates: {
     getState: () => ipcRenderer.invoke('noa:update-state'),
+    checkNow: () => ipcRenderer.invoke('noa:update-check'),
     install: () => ipcRenderer.invoke('noa:update-install'),
     confirmLaunch: () => ipcRenderer.send('noa:confirm-update-launch'),
     subscribe: (listener) => {
@@ -32,6 +43,7 @@ contextBridge.exposeInMainWorld('noaDesktop', {
     },
   },
   app: {
+    getInfo: () => ipcRenderer.invoke('noa:app-info'),
     onNewPersonalChat: (listener) => {
       const receive = () => listener()
       ipcRenderer.on('noa:new-personal-chat', receive)

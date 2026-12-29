@@ -12,6 +12,7 @@ import { AuthDialog } from "./AuthDialog"
 import { AppearancePage } from "./settings/AppearancePage"
 import { ConfigurationEditor } from "./settings/ConfigurationEditor"
 import { ConfigurationPage, HooksPage, McpPage, RefreshBar } from "./settings/ConfigurationPages"
+import { SettingsJsonEditor } from "./settings/SettingsJsonEditor"
 import { GeneralPage } from "./settings/GeneralPage"
 import { PersonalPage } from "./settings/PersonalPage"
 import { ProvidersPage } from "./settings/ProvidersPage"
@@ -120,11 +121,13 @@ export function SettingsDialog({
   const dialogRef = useRef<HTMLDivElement>(null)
   const backRef = useRef<HTMLButtonElement>(null)
   const [configurationDirty, setConfigurationDirty] = useState(false)
+  const [settingsJsonDirty, setSettingsJsonDirty] = useState(false)
   const [providersDirty, setProvidersDirty] = useState(false)
   const [mcpDirty, setMcpDirty] = useState(false)
   const { confirm: confirmClose, dialog: closeDialog } = useConfirm()
+  const anyConfigDirty = configurationDirty || settingsJsonDirty
   const dirtyPages: string[] = [
-    ...(configurationDirty ? ["Configuration"] : []),
+    ...(anyConfigDirty ? ["Configuration"] : []),
     ...(providersDirty ? ["Providers"] : []),
     ...(mcpDirty ? ["MCP servers"] : []),
   ]
@@ -145,15 +148,19 @@ export function SettingsDialog({
   }, [anyDirty])
   const sidebarTranslucencySupported = supportsSidebarTranslucency()
   const desktopZoomSupported = !!window.noaDesktop?.appearance?.zoom
+  const desktopPrefsSupported = !!window.noaDesktop?.prefs
+  const desktopUpdatesSupported = !!window.noaDesktop?.app?.getInfo
   const searchIndex = useMemo(
     () => buildSettingsSearchIndex({
       soundEnabled: settings.composer.streamSound.enabled,
       supportsSidebarTranslucency: sidebarTranslucencySupported,
       supportsDesktopZoom: desktopZoomSupported,
+      supportsDesktopPrefs: desktopPrefsSupported,
+      supportsDesktopUpdates: desktopUpdatesSupported,
       providers: agent.providers,
       personalMode,
     }),
-    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, desktopZoomSupported, agent.providers, personalMode],
+    [settings.composer.streamSound.enabled, sidebarTranslucencySupported, desktopZoomSupported, desktopPrefsSupported, desktopUpdatesSupported, agent.providers, personalMode],
   )
   const searchResults = useMemo(
     () => (query.trim() ? filterSettingsSearch(searchIndex, query) : []),
@@ -209,7 +216,7 @@ export function SettingsDialog({
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [authOpen, query, onClose, configurationDirty, providersDirty, mcpDirty, confirmClose])
+  }, [authOpen, query, onClose, configurationDirty, settingsJsonDirty, providersDirty, mcpDirty, confirmClose])
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.target instanceof Element && event.target.closest("[data-config-server]")) return
@@ -336,7 +343,7 @@ export function SettingsDialog({
           ) : (
             SETTINGS_PAGES.map((p, index) => {
               const isDirty =
-                (p.key === "configuration" && configurationDirty) ||
+                (p.key === "configuration" && anyConfigDirty) ||
                 (p.key === "providers" && providersDirty) ||
                 (p.key === "mcp" && mcpDirty)
               return (
@@ -430,6 +437,8 @@ export function SettingsDialog({
                 agent={agent}
                 settings={settings}
                 personalMode={personalMode}
+                request={request}
+                onRefreshSettings={onRefreshSettings}
                 onChange={onChange}
                 onModel={onModel}
                 onEffort={onEffort}
@@ -437,7 +446,10 @@ export function SettingsDialog({
                 onMode={onMode}
               />
               {!personalMode && (
-                <ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} />
+                <>
+                  <ConfigurationEditor kind="permissions" disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setConfigurationDirty} />
+                  <SettingsJsonEditor disabled={disconnected || agent.busy} request={request} onSaved={async () => { await onRefreshSettings() }} onDirtyChange={setSettingsJsonDirty} />
+                </>
               )}
             </div>
           )}
@@ -460,7 +472,7 @@ export function SettingsDialog({
           {visitedPages.has("mcp") && (
             <div style={{ display: page === "mcp" ? "contents" : "none" }}><McpPage agent={agent} onChangeMcp={onChangeMcp} /><ConfigurationEditor kind="mcp" disabled={disconnected || agent.busy || !!agent.queue.length || agent.tasks.some(task => task.status === "running")} request={request} onDirtyChange={setMcpDirty} onSaved={async restart => { await (restart ? onReconnect() : onRefreshMcp()) }} /></div>
           )}
-          {page === "hooks" && <HooksPage agent={agent} />}
+          {page === "hooks" && <HooksPage agent={agent} request={request} onRefreshSettings={onRefreshSettings} />}
           {page === "shortcuts" && <ShortcutsPage settings={settings} onChange={onChange} />}
         </div>
         </main>

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { getCurrentProjectConfig, getGlobalConfig } from '../utils/config.js'
 import { getSettingsForSource, getSettingsFilePathForSource, updateSettingsForSource } from '../utils/settings/settings.js'
+import { SettingsSchema, type SettingsJson } from '../utils/settings/types.js'
 import { addMcpConfig, removeMcpConfig, getProjectMcpConfigsFromCwd, doesEnterpriseMcpConfigExist } from '../services/mcp/config.js'
 import { settingsChangeDetector } from '../utils/settings/changeDetector.js'
 import { validatePermissionRule } from '../utils/settings/permissionValidation.js'
@@ -8,6 +9,55 @@ import { validatePermissionRule } from '../utils/settings/permissionValidation.j
 type Scope = 'user' | 'project' | 'local'
 const sources = { user: 'userSettings', project: 'projectSettings', local: 'localSettings' } as const
 const revision = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// Convert null markers to undefined so updateSettingsForSource removes cleared keys,
+// and compute the candidate object for schema validation before writing.
+function applyPatch(base: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...base }
+  for (const [key, val] of Object.entries(patch)) {
+    if (val === null || val === undefined) {
+      delete next[key]
+    } else if (isPlainObject(val) && isPlainObject(next[key])) {
+      const merged = applyPatch(next[key] as Record<string, unknown>, val)
+      if (Object.keys(merged).length === 0) delete next[key]
+      else next[key] = merged
+    } else if (isPlainObject(val)) {
+      const cleaned = applyPatch({}, val)
+      if (Object.keys(cleaned).length === 0) delete next[key]
+      else next[key] = cleaned
+    } else {
+      next[key] = val
+    }
+  }
+  return next
+}
+
+// Express a full document replacement as a merge payload with explicit undefined deletions.
+function diffForMerge(previous: Record<string, unknown>, next: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(previous)) {
+    if (!(key in next)) out[key] = undefined
+  }
+  for (const [key, val] of Object.entries(next)) {
+    if (isPlainObject(val) && isPlainObject(previous[key])) {
+      out[key] = diffForMerge(previous[key] as Record<string, unknown>, val)
+    } else {
+      out[key] = val
+    }
+  }
+  return out
+}
+
+function validateSettingsObject(candidate: Record<string, unknown>) {
+  const parsed = SettingsSchema().safeParse(candidate)
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]
+    const at = issue?.path?.length ? `${issue.path.join('.')}: ` : ''
+    throw new Error(`Invalid settings: ${at}${issue?.message ?? 'schema validation failed'}`)
+  }
+}
 
 function mcpConfigs(scope: Scope): Record<string, unknown> {
   if (scope === 'user') return getGlobalConfig().mcpServers ?? {}
@@ -18,13 +68,21 @@ function mcpConfigs(scope: Scope): Record<string, unknown> {
 }
 
 export async function guiConfiguration(request: {
-  kind: 'permissions' | 'mcp'; scope: Scope; action: 'get' | 'save' | 'remove'; revision?: string; name?: string; value?: Record<string, unknown>
+  kind: 'permissions' | 'mcp' | 'settings'; scope: Scope; action: 'get' | 'save' | 'patch' | 'remove'; revision?: string; name?: string; value?: Record<string, unknown>
 }) {
   const { kind, scope, action } = request
   const source = sources[scope]
-  const current = kind === 'permissions' ? getSettingsForSource(source)?.permissions ?? {} : mcpConfigs(scope)
+  const current =
+    kind === 'permissions'
+      ? getSettingsForSource(source)?.permissions ?? {}
+      : kind === 'settings'
+        ? (getSettingsForSource(source) ?? {}) as Record<string, unknown>
+        : mcpConfigs(scope)
   if (action !== 'get') {
-    if (revision(current) !== request.revision) throw new Error('Configuration changed outside this editor. Reload before saving.')
+    const requireRevision = !(kind === 'settings' && action === 'patch' && !request.revision)
+    if (requireRevision && revision(current) !== request.revision) {
+      throw new Error('Configuration changed outside this editor. Reload before saving.')
+    }
     if (kind === 'permissions') {
       if (action !== 'save' || !request.value) throw new Error('Missing permission rules.')
       const rules: Record<string, string[]> = {}
@@ -43,6 +101,34 @@ export async function guiConfiguration(request: {
       })
       if (result.error) throw result.error
       settingsChangeDetector.notifyChange(source)
+    } else if (kind === 'settings') {
+      if ((action !== 'save' && action !== 'patch') || !request.value || !isPlainObject(request.value)) {
+        throw new Error('Missing settings object.')
+      }
+      if (action === 'save') {
+        validateSettingsObject(request.value)
+        const nextDoc = request.value
+        const result = updateSettingsForSource(source, settings => {
+          if (revision(settings ?? {}) !== request.revision) {
+            throw new Error('Configuration changed outside this editor. Reload before saving.')
+          }
+          return diffForMerge((settings ?? {}) as Record<string, unknown>, nextDoc) as SettingsJson
+        })
+        if (result.error) throw result.error
+      } else {
+        const patch = request.value
+        const result = updateSettingsForSource(source, settings => {
+          const prev = (settings ?? {}) as Record<string, unknown>
+          if (request.revision && revision(prev) !== request.revision) {
+            throw new Error('Configuration changed outside this editor. Reload before saving.')
+          }
+          const nextDoc = applyPatch(prev, patch)
+          validateSettingsObject(nextDoc)
+          return diffForMerge(prev, nextDoc) as SettingsJson
+        })
+        if (result.error) throw result.error
+      }
+      settingsChangeDetector.notifyChange(source)
     } else {
       if (doesEnterpriseMcpConfigExist()) throw new Error('MCP servers are managed by your organization.')
       if (!request.name || !/^[A-Za-z0-9_-]+$/.test(request.name)) throw new Error('Use letters, numbers, hyphens or underscores for the server name.')
@@ -53,6 +139,16 @@ export async function guiConfiguration(request: {
       else await addMcpConfig(request.name, request.value, scope, true, checkRevision)
     }
   }
-  const value = kind === 'permissions' ? getSettingsForSource(source)?.permissions ?? {} : mcpConfigs(scope)
-  return { value, revision: revision(value), path: kind === 'permissions' ? getSettingsFilePathForSource(source) : undefined, requiresReconnect: kind === 'mcp' && action !== 'get' }
+  const value =
+    kind === 'permissions'
+      ? getSettingsForSource(source)?.permissions ?? {}
+      : kind === 'settings'
+        ? (getSettingsForSource(source) ?? {}) as Record<string, unknown>
+        : mcpConfigs(scope)
+  return {
+    value,
+    revision: revision(value),
+    path: kind === 'permissions' || kind === 'settings' ? getSettingsFilePathForSource(source) : undefined,
+    requiresReconnect: kind === 'mcp' && action !== 'get',
+  }
 }

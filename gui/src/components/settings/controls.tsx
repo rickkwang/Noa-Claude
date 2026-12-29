@@ -103,7 +103,7 @@ export function NumberField({
 }
 
 // Commits on blur or Enter, so a half-typed value never applies.
-export function TextField({ value, placeholder, label, onChange }: { value: string; placeholder?: string; label: string; onChange: (value: string) => void }) {
+export function TextField({ value, placeholder, label, disabled, onChange }: { value: string; placeholder?: string; label: string; disabled?: boolean; onChange: (value: string) => void }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
   return (
@@ -112,11 +112,12 @@ export function TextField({ value, placeholder, label, onChange }: { value: stri
       value={draft}
       placeholder={placeholder}
       aria-label={label}
+      disabled={disabled}
       spellCheck={false}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft.trim() !== value) onChange(draft.trim()) }}
       onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-      className="h-7 w-48 shrink-0 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)]"
+      className="h-7 w-48 shrink-0 rounded-[10px] border border-[var(--border-default)] bg-[var(--bg-card)] px-3 text-body text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-tertiary)] disabled:opacity-40"
     />
   )
 }

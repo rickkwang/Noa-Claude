@@ -1,7 +1,7 @@
 // Desktop shell: starts the Bun bridge (server/main.ts), serves the
 // built UI from it, and shows it in a native window. The bridge is the only
 // process that talks to the agent; the window is a plain client of it.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, screen, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell } = require('electron')
 const { spawn } = require('child_process')
 const { randomBytes } = require('crypto')
 const fs = require('fs')
@@ -10,6 +10,7 @@ const net = require('net')
 const os = require('os')
 const path = require('path')
 const { createNotifier } = require('./notifications.cjs')
+const { createDesktopPrefs } = require('./desktopPrefs.cjs')
 const { createWindowState } = require('./windowState.cjs')
 const { registerPreview } = require('./preview.cjs')
 const { createLogins } = require('./logins.cjs')
@@ -30,7 +31,10 @@ let tray = null
 let trayStatus = null
 let trayPollTimer = null
 let hostBridgeWs = null
-let keepInTray = process.platform === 'darwin' && process.env.NOA_DISABLE_TRAY !== '1'
+const TRAY_SUPPORTED = process.platform === 'darwin' && process.env.NOA_DISABLE_TRAY !== '1'
+let desktopPrefs = null
+let keepInTray = TRAY_SUPPORTED
+let runsBusy = false
 let windowState = null
 let quitting = false
 let userQuitRequested = false
@@ -46,13 +50,35 @@ let bridgePort
 // Every bridge request must carry this; other local processes do not know it.
 const BRIDGE_TOKEN = randomBytes(32).toString('hex')
 let sleepBlockerId = null
-function setSleepBlocked(active) {
+function syncSleepBlocker() {
+  const prefs = desktopPrefs?.get()
+  const allowAwake = prefs ? prefs.keepAwakeWhileWorking : true
+  const allowOnBattery = prefs ? prefs.keepAwakeOnBattery : true
+  const onBattery = typeof powerMonitor?.isOnBatteryPower === 'function' ? powerMonitor.isOnBatteryPower() : false
+  const active = runsBusy && allowAwake && (allowOnBattery || !onBattery)
   if (active) {
     if (sleepBlockerId === null) sleepBlockerId = powerSaveBlocker.start('prevent-app-suspension')
   } else if (sleepBlockerId !== null) {
     try { powerSaveBlocker.stop(sleepBlockerId) } catch {}
     sleepBlockerId = null
   }
+}
+function setSleepBlocked(active) {
+  runsBusy = Boolean(active)
+  syncSleepBlocker()
+}
+function applyDesktopPrefs(patch) {
+  const next = desktopPrefs ? desktopPrefs.set(patch) : {
+    keepInTray: TRAY_SUPPORTED,
+    keepAwakeWhileWorking: true,
+    keepAwakeOnBattery: true,
+    ...(patch || {}),
+  }
+  keepInTray = TRAY_SUPPORTED && next.keepInTray
+  syncSleepBlocker()
+  if (tray) updateTrayMenu()
+  if (win && !win.isDestroyed()) win.webContents.send('noa:desktop-prefs-changed', next)
+  return next
 }
 
 const notifier = createNotifier({
@@ -642,6 +668,51 @@ ipcMain.handle('noa:file-info', async (event, filePath) => {
   return { directory: false, thumbnail: image && !image.isEmpty() ? image.toDataURL() : undefined }
 })
 ipcMain.handle('noa:update-state', (event) => (win && event.sender === win.webContents ? updateState : undefined))
+ipcMain.handle('noa:update-check', async (event) => {
+  if (!win || event.sender !== win.webContents) return
+  if (!UPDATES_ENABLED) return { enabled: false }
+  await checkForUpdates({ manual: true })
+  return { enabled: true }
+})
+ipcMain.handle('noa:app-info', (event) => {
+  if (!win || event.sender !== win.webContents) return
+  return {
+    version: app.getVersion(),
+    platform: process.platform,
+    updatesEnabled: UPDATES_ENABLED,
+    traySupported: TRAY_SUPPORTED,
+  }
+})
+ipcMain.handle('noa:desktop-prefs-get', (event) => {
+  if (!win || event.sender !== win.webContents) return
+  return desktopPrefs?.get()
+})
+ipcMain.handle('noa:desktop-prefs-set', (event, patch) => {
+  if (!win || event.sender !== win.webContents) return
+  return applyDesktopPrefs(patch)
+})
+ipcMain.handle('noa:open-path', async (event, filePath) => {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
+    return { error: 'Unauthorized' }
+  }
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) {
+    return { error: 'Invalid path' }
+  }
+  const base = path.basename(filePath)
+  if (base !== 'settings.json' && base !== 'settings.local.json') {
+    return { error: 'Only settings.json files can be opened here.' }
+  }
+  try {
+    if (!fs.existsSync(filePath)) {
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, '{}\n', { encoding: 'utf8', flag: 'wx' })
+    }
+  } catch (err) {
+    if (err?.code !== 'EEXIST') return { error: err?.message ?? 'Could not create settings file.' }
+  }
+  const error = await shell.openPath(filePath)
+  return error ? { error } : { ok: true }
+})
 // Only the main frame of the active local workspace can acknowledge a trial launch.
 ipcMain.on('noa:confirm-update-launch', (event) => {
   if (!launchTrial || launchAcknowledged || quitting || !bridge || !win || win.isDestroyed()) return
@@ -848,8 +919,7 @@ function updateTrayMenu() {
       type: 'checkbox',
       checked: keepInTray,
       click: (item) => {
-        keepInTray = item.checked
-        updateTrayMenu()
+        applyDesktopPrefs({ keepInTray: item.checked })
       },
     },
     { type: 'separator' },
@@ -899,6 +969,14 @@ if (primaryInstance) app.whenReady().then(async () => {
     app.exit(0)
     return
   }
+  desktopPrefs = createDesktopPrefs(path.join(app.getPath('userData'), 'desktop-prefs.json'), {
+    keepInTray: TRAY_SUPPORTED,
+    keepAwakeWhileWorking: true,
+    keepAwakeOnBattery: true,
+  })
+  keepInTray = TRAY_SUPPORTED && desktopPrefs.get().keepInTray
+  powerMonitor.on('on-battery', syncSleepBlocker)
+  powerMonitor.on('on-ac', syncSleepBlocker)
   zoomPercent = readZoom()
   buildMenu()
   setupTray()

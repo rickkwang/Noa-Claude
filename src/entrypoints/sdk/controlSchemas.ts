@@ -402,9 +402,9 @@ export const SDKControlSessionActionRequestSchema = lazySchema(() =>
 export const SDKControlConfigurationRequestSchema = lazySchema(() =>
   z.object({
     subtype: z.literal('configuration'),
-    kind: z.enum(['permissions', 'mcp']),
+    kind: z.enum(['permissions', 'mcp', 'settings']),
     scope: z.enum(['user', 'project', 'local']),
-    action: z.enum(['get', 'save', 'remove']),
+    action: z.enum(['get', 'save', 'patch', 'remove']),
     revision: z.string().optional(),
     name: z.string().optional(),
     value: z.record(z.string(), z.unknown()).optional(),

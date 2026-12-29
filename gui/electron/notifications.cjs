@@ -24,6 +24,7 @@ function createNotifier({ listRuns, listBriefings, getPersonalCwd, getWindow, is
     permissions: true,
     questions: true,
     dot: true,
+    bounce: false,
   }
   let previous = null
   let previousBriefings = null
@@ -62,6 +63,9 @@ function createNotifier({ listRuns, listBriefings, getPersonalCwd, getWindow, is
       notification.show()
     }
     if (settings.dot && !focused && process.platform === 'darwin') app.dock?.setBadge('•')
+    if (settings.bounce && !focused && process.platform === 'darwin' && setting !== 'turnMode') {
+      app.dock?.bounce('informational')
+    }
   }
 
   function clearBadge() {
@@ -106,6 +110,7 @@ function createNotifier({ listRuns, listBriefings, getPersonalCwd, getWindow, is
         permissions: typeof next?.permissions === 'boolean' ? next.permissions : settings.permissions,
         questions: typeof next?.questions === 'boolean' ? next.questions : settings.questions,
         dot: typeof next?.dot === 'boolean' ? next.dot : settings.dot,
+        bounce: typeof next?.bounce === 'boolean' ? next.bounce : settings.bounce,
       }
       if (!settings.dot) clearBadge()
     },

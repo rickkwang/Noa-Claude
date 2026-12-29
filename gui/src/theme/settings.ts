@@ -41,7 +41,7 @@ export const defaultSettings: AppSettings = {
     outputStyle: 'inherit',
     sideChatEffort: 'inherit',
   },
-  notifications: { turnMode: 'unfocused', sound: 'default', permissions: true, questions: true, dot: true },
+  notifications: { turnMode: 'unfocused', sound: 'default', permissions: true, questions: true, dot: true, bounce: false },
   personal: { bubblePreset: DEFAULT_PERSONAL_BUBBLE_PRESET, bubbleTail: true },
 };
 
