@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { feature } from 'bun:bundle'
+import { readFileSync } from 'fs'
 import memoize from 'lodash-es/memoize.js'
-import { basename } from 'path'
+import { basename, resolve } from 'path'
 import type { SettingSource } from 'src/utils/settings/constants.js'
 import { z } from 'zod/v4'
 import { isAutoMemoryEnabled } from '../../memdir/paths.js'
@@ -18,6 +19,7 @@ import {
   parseEffortValue,
 } from '../../utils/effort.js'
 import { isEnvTruthy, isSafeMode } from '../../utils/envUtils.js'
+import { errorMessage } from '../../utils/errors.js'
 import { parsePositiveIntFromFrontmatter } from '../../utils/frontmatterParser.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import { logError } from '../../utils/log.js'
@@ -531,6 +533,38 @@ export function parseAgentsFromJson(
     logError(error)
     return []
   }
+}
+
+/**
+ * Reads the --agents value: a JSON object, or with `allowFile` the path to a
+ * file holding one. Throws a message for the user when it can't be used.
+ */
+export function readAgentsFlag(value: string, allowFile: boolean): unknown {
+  const inline = value.trimStart().startsWith('{')
+  if (!inline && !allowFile) {
+    throw new Error('--agents must be a JSON object (a file path only works with --print)')
+  }
+  let text = value
+  if (!inline) {
+    try {
+      text = readFileSync(resolve(value), 'utf8')
+    } catch (error) {
+      throw new Error(`--agents is neither a JSON object nor a readable file: ${errorMessage(error)}`)
+    }
+  }
+  const source = inline ? '--agents' : `--agents file ${value}`
+  let json: unknown
+  try {
+    json = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch (error) {
+    throw new Error(`${source} is not valid JSON: ${errorMessage(error)}`)
+  }
+  const parsed = AgentsJsonSchema().safeParse(json)
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map(i => `${i.path.join('.') || 'top level'}: ${i.message}`)
+    throw new Error(`${source} is not valid: ${issues.join('; ')}`)
+  }
+  return json
 }
 
 /**

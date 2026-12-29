@@ -90,7 +90,7 @@ import { getMcpToolsCommandsAndResources, prefetchAllMcpResources } from './serv
 import { VALID_INSTALLABLE_SCOPES, VALID_UPDATE_SCOPES } from './services/plugins/pluginCliCommands.js';
 import { initBundledSkills } from './skills/bundled/index.js';
 import type { AgentColorName } from './tools/AgentTool/agentColorManager.js';
-import { getActiveAgentsFromList, getAgentDefinitionsWithOverrides, isBuiltInAgent, isCustomAgent, parseAgentsFromJson } from './tools/AgentTool/loadAgentsDir.js';
+import { getActiveAgentsFromList, getAgentDefinitionsWithOverrides, isBuiltInAgent, isCustomAgent, parseAgentsFromJson, readAgentsFlag } from './tools/AgentTool/loadAgentsDir.js';
 import type { LogOption } from './types/logs.js';
 import type { Message as MessageType } from './types/message.js';
 import { loadConversationForResume } from './utils/conversationRecovery.js';
@@ -667,15 +667,26 @@ async function run(): Promise<CommanderCommand> {
       if (block === 'disabled') refuse('Background sessions are disabled (disableAgentView / NOA_CLAUDE_DISABLE_AGENT_VIEW).');
       if (block === 'persistence') refuse('--bg needs session persistence, which is disabled here.');
       if (process.argv.includes('-p') || process.argv.includes('--print')) refuse("--bg starts an interactive session in the background, so it can't be combined with --print. The prompt is the positional: noa --bg '<task>'");
+      const launch = options as { resume?: unknown; continue?: boolean; fromPr?: unknown; forkSession?: boolean; sessionId?: string; agents?: string; restricted?: boolean; dangerouslySkipPermissions?: boolean; allowDangerouslySkipPermissions?: boolean; permissionMode?: string };
+      const unsupported = launch.resume ? '--resume' : launch.continue ? '--continue' : launch.fromPr ? '--from-pr' : launch.forkSession ? '--fork-session' : launch.sessionId ? '--session-id' : undefined;
+      if (unsupported) refuse(`--bg starts a new session, so it can't be combined with ${unsupported}. To continue a conversation in the background, open it with \`noa --resume\` and run /background.`);
+      // The session can't show its own startup errors to anyone, so these are checked here.
+      if (isRestrictedMode() && (launch.dangerouslySkipPermissions || launch.allowDangerouslySkipPermissions || launch.permissionMode === 'bypassPermissions')) refuse('--restricted cannot be combined with bypassPermissions. Remove the bypass flag or drop --restricted.');
+      if (launch.agents) {
+        try {
+          readAgentsFlag(launch.agents, false);
+        } catch (error) {
+          refuse(`Error: ${errorMessage(error)}`);
+        }
+      }
       const argv = process.argv.slice(2);
-      const pick = (flag: string) => {
-        const i = argv.indexOf(flag);
-        return i !== -1 && i + 1 < argv.length ? [flag, argv[i + 1]!] : [];
-      };
       const {
         bgFlagHandler
       } = await import('./cli/handlers/bgCli.js');
-      await bgFlagHandler(prompt, argv, [...pick('--model'), ...pick('--effort'), ...pick('--permission-mode'), ...(argv.includes('--dangerously-skip-permissions') ? ['--dangerously-skip-permissions'] : [])]);
+      const {
+        pickValueFlags
+      } = await import('./utils/background/launchFlags.js');
+      await bgFlagHandler(prompt, argv, [...pickValueFlags(argv, ['--model', '--effort', '--permission-mode']), ...(argv.includes('--dangerously-skip-permissions') ? ['--dangerously-skip-permissions'] : [])]);
     }
 
     // --bare = one-switch minimal mode. Sets SIMPLE so all the existing
@@ -730,8 +741,16 @@ async function run(): Promise<CommanderCommand> {
       seedEarlyInput(options.prefill);
     }
 
-    // Promise for file downloads - started early, awaited before REPL renders
-    const agentsJson = options.agents;
+    // Read before setup(), which may change the directory a relative path is resolved from.
+    let agentsJson: unknown;
+    if (options.agents) {
+      try {
+        agentsJson = readAgentsFlag(options.agents, getIsNonInteractiveSession());
+      } catch (error) {
+        process.stderr.write(chalk.red(`Error: ${errorMessage(error)}\n`));
+        process.exit(1);
+      }
+    }
     const agentCli = options.agent;
 
     // NOTE: LSP manager initialization is intentionally deferred until after
@@ -1340,14 +1359,7 @@ async function run(): Promise<CommanderCommand> {
     // Parse CLI agents if provided via --agents flag
     let cliAgents: typeof agentDefinitionsResult.activeAgents = [];
     if (agentsJson) {
-      try {
-        const parsedAgents = safeParseJSON(agentsJson);
-        if (parsedAgents) {
-          cliAgents = parseAgentsFromJson(parsedAgents, 'flagSettings');
-        }
-      } catch (error) {
-        logError(error);
-      }
+      cliAgents = parseAgentsFromJson(agentsJson, 'flagSettings');
     }
 
     // Merge CLI agents with existing ones
@@ -2845,14 +2857,11 @@ async function run(): Promise<CommanderCommand> {
     // Everything after `agents` shapes the sessions it starts, bar the
     // view's own flags.
     const {
-      passthroughLaunchFlags
-    } = await import('./utils/background/fork.js');
+      passthroughLaunchFlags,
+      pickValueFlags
+    } = await import('./utils/background/launchFlags.js');
     const argv = process.argv.slice(process.argv.indexOf('agents') + 1);
-    const pick = (flag: string) => {
-      const i = argv.indexOf(flag);
-      return i !== -1 && i + 1 < argv.length ? [flag, argv[i + 1]!] : [];
-    };
-    const respawnFlags = [...passthroughLaunchFlags(argv), ...pick('--model'), ...pick('--effort'), ...pick('--permission-mode'), ...pick('--inherit-permission-mode'), ...(argv.includes('--dangerously-skip-permissions') ? ['--dangerously-skip-permissions'] : [])];
+    const respawnFlags = [...passthroughLaunchFlags(argv), ...pickValueFlags(argv, ['--model', '--effort', '--permission-mode', '--inherit-permission-mode']), ...(argv.includes('--dangerously-skip-permissions') ? ['--dangerously-skip-permissions'] : [])];
     const [{
       runAgentsView
     }, {

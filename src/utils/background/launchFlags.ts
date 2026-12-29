@@ -5,6 +5,7 @@
  * fork.ts → dispatch.ts → jobs.ts must not become a cycle.
  */
 import { logForDebugging } from '../debug.js'
+import { isRestrictedMode, isSafeMode } from '../envUtils.js'
 
 /** Flags taking one value that a relaunch of this session must keep. */
 const VALUE_FLAGS = new Set([
@@ -40,6 +41,8 @@ const BOOLEAN_FLAGS = new Set([
   '--ide',
   '--bare',
   '--local-only',
+  '--restricted',
+  '--safe-mode',
   '--brief',
   '--disable-slash-commands',
   '--allow-dangerously-skip-permissions',
@@ -50,6 +53,8 @@ const BOOLEAN_FLAGS = new Set([
  * servers, settings, extra directories, tool lists, system prompts…). The
  * model, effort and permission mode are left out: they are passed from the
  * live session state, which /model and shift+tab may have changed since.
+ * Restricted and safe mode are kept however they were turned on: a respawn
+ * from another shell does not inherit this process's environment.
  */
 export function passthroughLaunchFlags(argv: readonly string[] = process.argv.slice(2)): string[] {
   const out: string[] = []
@@ -73,7 +78,24 @@ export function passthroughLaunchFlags(argv: readonly string[] = process.argv.sl
       if (values.length) out.push(token, ...values)
     }
   }
+  if (isRestrictedMode() && !out.includes('--restricted')) out.push('--restricted')
+  if (isSafeMode() && !out.includes('--safe-mode')) out.push('--safe-mode')
   return out
+}
+
+/**
+ * The given value flags as `--flag value` pairs, from either `--flag value` or
+ * `--flag=value`. The last one wins, as when the CLI parses them.
+ */
+export function pickValueFlags(argv: readonly string[], flags: readonly string[]): string[] {
+  const end = argv.indexOf('--')
+  const args = end === -1 ? argv : argv.slice(0, end)
+  return flags.flatMap(flag => {
+    const i = args.findLastIndex(arg => arg === flag || arg.startsWith(`${flag}=`))
+    if (i === -1) return []
+    const value = args[i] === flag ? args[i + 1] : args[i]!.slice(flag.length + 1)
+    return value === undefined ? [] : [flag, value]
+  })
 }
 
 /** Value/boolean flags dispatchJob adds to launchArgs beyond respawnFlags. */

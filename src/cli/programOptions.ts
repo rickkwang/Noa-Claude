@@ -219,8 +219,8 @@ export function configureProgramOptions(program: CommanderCommand): void {
     .option('--session-id <uuid>', 'Use a specific session ID for the conversation (must be a valid UUID)')
     .option('-n, --name <name>', 'Set a display name for this session (shown in /resume and terminal title)')
     .option(
-      '--agents <json>',
-      'JSON object defining custom agents (e.g. \'{"reviewer": {"description": "Reviews code", "prompt": "You are a code reviewer"}}\')'
+      '--agents <json-or-file>',
+      'JSON object defining custom agents, or with --print the path to a file that holds one (e.g. \'{"reviewer": {"description": "Reviews code", "prompt": "You are a code reviewer"}}\')'
     )
     .option('--setting-sources <sources>', 'Comma-separated list of setting sources to load (user, project, local).')
     // <paths...> (variadic) consumed everything until the next --flag. `noa

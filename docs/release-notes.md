@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed `noa --bg` dropping `--restricted` and `--safe-mode`: the background session ran without them. They now also survive a respawn.
+- `noa --bg` and `noa agents` no longer ignore `--model=`, `--effort=` and `--permission-mode=` written with an equals sign.
+- `noa --bg` refuses `--resume`, `--continue`, `--from-pr`, `--fork-session` and `--session-id`, which it used to ignore. To continue a conversation in the background, open it and run `/background`.
+- `--agents` accepts a file path with `--print`, and a value that cannot be used now stops the launch with an error instead of being ignored.
 - Terminal `/btw`: `Ctrl+X` then `h` hides a question that is still being answered. A notice says when the answer is there, and `/btw` alone shows it. The panel also shows the answer as it is written, and names the file or search it is looking at.
 - `SendMessage` also takes a full session ID as the recipient. With stream-json output, a message received from another session is reported as `system/peer_message_delivered`, and the desktop shows it in the transcript.
 - Desktop side chats: tabs show whether a chat is running, needs input, failed or has a new reply, with a preview on hover. While the panel is closed, its button shows it too.

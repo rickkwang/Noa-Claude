@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFile, spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -83,6 +83,23 @@ const cases = {
     flags: ['--restricted', '--dangerously-skip-permissions'],
     expect: 'refused',
   },
+  // A background session keeps the mode it was launched with, also after a respawn from another shell.
+  'restricted-background-drops-bash': { args: ['--bg', '--restricted', 'Say SAFE_OK.'], background: 'restricted' },
+  'restricted-env-background-drops-bash': { args: ['--bg', 'Say SAFE_OK.'], env: { NOA_CLAUDE_RESTRICTED: '1' }, background: 'restricted' },
+  'safe-background-skips-project-rules': { project: true, args: ['--bg', '--safe-mode', 'Say SAFE_OK.'], background: 'safe' },
+  // --flag=value reaches the background session like --flag value.
+  'background-keeps-equals-flags': { args: ['--bg', '--permission-mode=plan', '--effort=low', '--model=claude-sonnet-5-6', 'Say SAFE_OK.'], env: { CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: '1' }, background: 'equals' },
+  // What a background launch cannot honor is refused, not dropped.
+  'background-refuses-restricted-bypass': { args: ['--bg', '--restricted', '--dangerously-skip-permissions', 'x'], refusal: /--restricted cannot be combined with bypassPermissions/ },
+  'background-refuses-resume': { args: ['--bg', '--resume', '11111111-1111-4111-8111-111111111111', 'x'], refusal: /can't be combined with --resume/ },
+  'background-refuses-continue': { args: ['--bg', '--continue', 'x'], refusal: /can't be combined with --continue/ },
+  'background-refuses-agents-file': { args: ['--bg', '--agents', 'agents.json', 'x'], refusal: /a file path only works with --print/ },
+  // --agents takes JSON or, with --print, a file; anything unusable stops the launch.
+  'agents-json': { flags: ['--agents', '{"probe-agent":{"description":"PROBE_AGENT_77","prompt":"p"}}'], agents: true },
+  'agents-file': { flags: ['--agents', 'agents.json'], files: { 'agents.json': '{"probe-agent":{"description":"PROBE_AGENT_77","prompt":"p"}}' }, agents: true },
+  'agents-missing-file': { flags: ['--agents', 'missing.json'], refusal: /neither a JSON object nor a readable file/ },
+  'agents-broken-json': { flags: ['--agents', '{"a":'], refusal: /--agents is not valid JSON/ },
+  'agents-invalid-definition': { flags: ['--agents', '{"a":{"description":"d"}}'], refusal: /a\.prompt/ },
   // Repository-controlled settings cannot grant bypass; trusted user/flag settings can.
   'bypass-project-default-ignored': {
     project: true,
@@ -455,8 +472,13 @@ async function run(name) {
     mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
     writeFileSync(join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify(scenario.userSettings));
   }
+  for (const [file, content] of Object.entries(scenario.files ?? {})) writeFileSync(join(workspace, file), content);
+  if (scenario.args) {
+    mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+    writeFileSync(join(env.CLAUDE_CONFIG_DIR, '.config.json'), JSON.stringify({ theme: 'dark', hasCompletedOnboarding: true, lastOnboardingVersion: '1.17.0', customApiKeyResponses: { approved: [env.ANTHROPIC_API_KEY], rejected: [] }, projects: { [realpathSync(workspace)]: { hasTrustDialogAccepted: true } } }));
+  }
   // Large prompts exceed Linux's per-argument size limit.
-  const command = ['--print', ...(scenario.prompt ? [] : ['Say SAFE_OK.']), '--output-format', 'json', '--model', scenario.model ?? 'claude-opus-5-6', ...(scenario.flags ?? [])];
+  const command = scenario.args ? ['--model', 'claude-opus-5-6', ...scenario.args] : ['--print', ...(scenario.prompt ? [] : ['Say SAFE_OK.']), '--output-format', 'json', '--model', scenario.model ?? 'claude-opus-5-6', ...(scenario.flags ?? [])];
   const [bin, binArgs] = entry.endsWith('.js') ? ['bun', [entry, ...command]] : [entry, command];
   const child = spawn(bin, binArgs, { cwd: workspace, env, stdio: [scenario.prompt ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
   if (scenario.prompt) child.stdin.end(scenario.prompt);
@@ -470,7 +492,37 @@ async function run(name) {
   writeFileSync(join(dir, 'stdout.txt'), stdout);
   writeFileSync(join(dir, 'stderr.txt'), stderr);
   assert.equal(exit.signal, null, `CLI terminated by ${exit.signal}: ${stderr.slice(0, 200)}`);
+  if (scenario.background && exit.code === 0) await respawnInBackground(stdout, workspace, env, scenario.env);
+  writeFileSync(join(dir, 'requests.json'), JSON.stringify(active.requests, null, 2));
   return { dir, exit, stdout, stderr, workspace, command };
+}
+
+const mainRequests = () => active.requests.filter(r => r.body.tools?.some(t => t.name === 'Read'));
+
+// Waits for the background session's first request, then respawns it without the launch environment and gives it another task.
+async function respawnInBackground(stdout, workspace, env, launchEnv = {}) {
+  const short = stdout.match(/backgrounded · ([0-9a-f]{8})/)?.[1];
+  assert.ok(short, `no job id in: ${stdout}`);
+  const plain = Object.fromEntries(Object.entries(env).filter(([k]) => !(k in launchEnv)));
+  const cli = args => new Promise((done, reject) => {
+    const [bin, binArgs] = entry.endsWith('.js') ? ['bun', [entry, ...args]] : [entry, args];
+    execFile(bin, binArgs, { cwd: workspace, env: plain, timeout: 15000 }, (error, out, err) => error ? reject(new Error(`${args.join(' ')}: ${err || error}`)) : done(out));
+  });
+  const until = async (label, ready) => {
+    for (let i = 0; i < 150; i++) { if (ready()) return; await new Promise(r => setTimeout(r, 100)); }
+    throw new Error(`timed out waiting for ${label}`);
+  };
+  try {
+    await until('the first background request', () => mainRequests().length >= 1);
+    await cli(['stop', short]);
+    const before = mainRequests().length;
+    await cli(['respawn', short]);
+    await cli(['reply', short, 'AGAIN_77']);
+    await until('a request after the respawn', () => mainRequests().length > before);
+  } finally {
+    await cli(['stop', short]).catch(() => {});
+    rmSync(`/tmp/noa-bg-${userInfo().uid}-${createHash('sha256').update(realpathSync(env.CLAUDE_CONFIG_DIR)).digest('hex').slice(0, 12)}`, { recursive: true, force: true });
+  }
 }
 
 // A project's .noa/scheduled_tasks.json would fire prompts unattended, so both modes turn cron off.
@@ -488,7 +540,32 @@ function check(name, { dir, exit, stdout, stderr, workspace }) {
     assert.equal(active.requests.length, 0, 'a request was sent despite the refusal');
     return;
   }
+  const { refusal, background, agents } = cases[name];
+  if (refusal) {
+    assert.equal(exit.code, 1, `expected exit 1, got ${exit.code}`);
+    assert.match(stderr, refusal);
+    assert.equal(active.requests.length, 0, 'a request was sent despite the refusal');
+    assert.equal(existsSync(join(dir, 'config', 'jobs')), false, 'a background job was created despite the refusal');
+    return;
+  }
   assert.equal(exit.code, 0, `exit ${exit.code}: ${stderr.slice(0, 300)}`);
+  if (background) {
+    const sent = mainRequests();
+    assert.ok(JSON.stringify(sent.at(-1).body.messages).includes('AGAIN_77'), 'the last request is not from the respawned session');
+    for (const { body } of sent) {
+      if (background === 'restricted') {
+        const names = body.tools.map(t => t.name);
+        assert.ok(!names.some(n => ['Bash', 'WebFetch', 'Monitor'].includes(n)), `code-running tools offered in the background under --restricted: ${names.join(', ')}`);
+      } else if (background === 'equals') {
+        assert.equal(body.model, 'claude-sonnet-5-6', '--model= was dropped');
+        // Effort reaches a custom endpoint only with the launch environment, which the respawn does not have.
+        if (body === sent[0].body) assert.equal(body.output_config?.effort, 'low', '--effort= was dropped');
+        assert.match(JSON.stringify(body.messages), /plan mode is active/i, '--permission-mode=plan was dropped');
+      } else assert.ok(!JSON.stringify(body).includes(PROJECT_RULE), 'CLAUDE.md loaded in the background under --safe-mode');
+    }
+    return;
+  }
+  if (agents) assert.ok(JSON.stringify(active.requests[0].body).includes('PROBE_AGENT_77'), 'the custom agent was not loaded');
   const result = JSON.parse(stdout);
   assert.equal(result.terminal_reason, 'completed');
   const expected = cases[name].requests ?? 1;
