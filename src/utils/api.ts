@@ -48,8 +48,13 @@ import {
 import { getPlatform } from './platform.js'
 import { jsonStringify } from './slowOperations.js'
 import type { SystemPrompt } from './systemPromptType.js'
-import { shouldUseCompactSystemPrompt } from '../constants/systemPromptCompact.js'
+import {
+  allowsWriteWithoutPriorRead,
+  shouldUseCompactSystemPrompt,
+} from '../constants/systemPromptCompact.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import { FILE_EDIT_TOOL_NAME } from '../tools/FileEditTool/constants.js'
+import { FILE_WRITE_TOOL_NAME } from '../tools/FileWriteTool/prompt.js'
 import { MONITOR_TOOL_NAME } from '../tools/MonitorTool/prompt.js'
 import { supportsBashFirst } from './bashFirst.js'
 import {
@@ -240,6 +245,11 @@ export async function toolToAPISchema(
         (options.tools.some(t => toolMatchesName(t, MONITOR_TOOL_NAME))
           ? ':M'
           : '')
+      : '') +
+    // Edit and Write describe the read-first guard, which depends on the model.
+    ((tool.name === FILE_EDIT_TOOL_NAME || tool.name === FILE_WRITE_TOOL_NAME) &&
+    allowsWriteWithoutPriorRead(options.model)
+      ? ':W'
       : '') +
     (supportsStructuredOutputs ? ':X' : '') +
     (eagerInputStreaming ? ':E' : '') +

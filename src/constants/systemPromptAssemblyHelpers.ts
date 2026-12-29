@@ -241,7 +241,8 @@ export function buildDynamicSystemPromptSections(params: {
     ...(feature('KAIROS_BRIEF')
       ? [systemPromptSection('brief', () => getBriefSection())]
       : []),
-    // Key carries the lean gate; /focus evicts both keys when it toggles.
+    // Key carries the lean gate. A later /focus is announced by a focus_mode
+    // attachment, so the section already sent never changes.
     systemPromptSection(lean ? 'focus_mode:L' : 'focus_mode', () =>
       isFocusModePromptOn()
         ? lean

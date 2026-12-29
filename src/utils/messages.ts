@@ -2359,19 +2359,10 @@ export function normalizeMessagesForAPI(
     filterWhitespaceOnlyAssistantMessages(withFilteredThinking)
   const withNonEmpty = ensureNonEmptyAssistantContent(withFilteredWhitespace)
 
-  // filterOrphanedThinkingOnlyMessages doesn't merge adjacent users (whitespace
-  // filter does, but only when IT fires). Merge here so smoosh can fold the
-  // SR-text sibling that hoistToolResults produces. The smoosh itself folds
-  // <system-reminder>-prefixed text siblings into the adjacent tool_result.
-  // Gated together: the merge exists solely to feed the smoosh; running it
-  // ungated changes VCR fixture hashes for @-mention scenarios (adjacent
-  // [prompt, attachment] users) without any benefit when the smoosh is off.
-  const smooshed = withNonEmpty
-
   // Unconditional — catches transcripts persisted before smooshIntoToolResult
   // learned to filter on is_error. Without this a resumed session with an
   // image-in-error tool_result 400s forever.
-  const sanitized = sanitizeErrorToolResultContent(smooshed)
+  const sanitized = sanitizeErrorToolResultContent(withNonEmpty)
 
   // Validate all images are within API size limits before sending
   validateImagesForAPI(sanitized)
@@ -2479,9 +2470,7 @@ function normalizeUserTextContent(
  * `"3 + 3"` would otherwise reach the model as `"2 + 23 + 3"`.
  *
  * Blocks stay separate; the `\n` goes on a's side so no block's startsWith
- * changes — smooshSystemReminderSiblings classifies via
- * `startsWith('<system-reminder>')`, and prepending to b would break that
- * when b is an SR-wrapped attachment.
+ * changes: an SR-wrapped attachment must still start with `<system-reminder>`.
  */
 function joinTextAtSeam(
   a: ContentBlockParam[],
@@ -3696,6 +3685,10 @@ Read the team config to discover your teammates' names. Check the task list peri
         }),
       ])
     }
+    case 'focus_mode':
+      return wrapMessagesInSystemReminder([
+        createUserMessage({ content: attachment.content, isMeta: true }),
+      ])
     case 'output_style_instructions': {
       const content = attachment.style === null
         ? 'The output style was reset to the default. Respond in your usual style.'
@@ -5329,9 +5322,6 @@ export function ensureToolResultPairing(
           },
         }
         i++
-        // Prepending synthetics to existing content can produce a
-        // [tool_result, text] sibling the smoosh inside normalize never saw
-        // (pairing runs after normalize). Re-smoosh just this one message.
         result.push(
           patchedNext,
         )

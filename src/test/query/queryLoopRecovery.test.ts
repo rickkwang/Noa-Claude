@@ -737,8 +737,9 @@ describe('query loop recovery', () => {
     for (const call of callMessages) {
       const goalPromptCount = call.filter(
         m =>
-          m.type === 'user' &&
-          String(m.message?.content).includes('<untrusted_objective>'),
+          m.type === 'attachment' &&
+          m.attachment.type === 'critical_system_reminder' &&
+          m.attachment.content.includes('<untrusted_objective>'),
       ).length
       expect(goalPromptCount).toBe(1)
     }

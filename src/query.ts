@@ -69,10 +69,7 @@ import { getUltrathinkEffort } from './utils/effort.js'
 import { isHumanTurn } from './utils/messagePredicates.js'
 import { generateToolUseSummary } from './services/toolUseSummary/toolUseSummaryGenerator.js'
 import { prependUserContext, appendSystemContext } from './utils/api.js'
-import {
-  shouldInjectGoalPrompt,
-  getGoalPromptForStatus,
-} from './utils/goalPrompts.js'
+import { getGoalPromptUpdate } from './utils/goalPrompts.js'
 import { accountGoalUsage } from './utils/goalAccounting.js'
 import {
   evaluateGoalCompletion,
@@ -372,10 +369,11 @@ function isWithheldMaxOutputTokens(
   return msg?.type === 'assistant' && msg.apiError === 'max_output_tokens'
 }
 
-// Verbatim upstream wording.
+// The last three sentences keep the model from calling the stop a mistake.
 const REFUSAL_RETRY_NUDGE =
   'Your response above was stopped by a safety classifier \u2014 this is not a tool or API error. ' +
-  'The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded.'
+  'The rest of it was withheld, and tool calls in it that had not finished did not run. Do not produce that content again, even reworded. ' +
+  "Assume the stop was right. Tell the person that an automated safety check stopped the response and don't guess why it happened."
 
 function isRefusalMessage(
   msg: Message | StreamEvent | undefined,
@@ -934,37 +932,38 @@ async function* queryLoop(
       : toolUseContext.setAppStateForTasks ?? toolUseContext.setAppState
     const permissionMode = appState.toolPermissionContext.mode
 
-    // Inject goal continuation prompt on the first iteration only. Gated on
-    // state.transition, not turnCount: recovery continues (stop_hook_blocking,
-    // token_budget_continuation, max_output_tokens_recovery, compact retries)
-    // re-enter the loop without bumping turnCount, and messagesForQuery
-    // already carries the injected prompt — a turnCount guard prepended a
-    // duplicate copy per continue. Must run before toolUseContext.messages is
-    // snapshotted below — otherwise tools executing this turn see a messages
-    // view missing the injected prompt.
-    if (
-      state.transition === undefined &&
-      !toolUseContext.agentId &&
-      permissionMode !== 'plan'
-    ) {
-      // Fresh user turn: refill the auto-continue allowance before the
-      // evaluator can spend it (see resetGoalAutoContinueForNewTurn).
-      resetGoalAutoContinueForNewTurn({
-        setAppState: toolUseContext.setAppState,
-        // Only the user's own prompt: task notifications are not a reply. An
-        // image/skill metadata or a compact summary must not replace the
-        // pre-compaction fact of whether the user sent a prompt.
-        resetWakeCounters: hasNewUserPrompt,
-      })
-      const goal = toolUseContext.getAppState().goal
-      if (goal && shouldInjectGoalPrompt(goal)) {
-        messagesForQuery = [
-          createUserMessage({
-            content: getGoalPromptForStatus(goal),
-            isMeta: true,
-          }),
-          ...messagesForQuery,
-        ]
+    // First iteration only. Gated on state.transition, not turnCount: recovery
+    // continues (stop_hook_blocking, token_budget_continuation,
+    // max_output_tokens_recovery, compact retries) re-enter the loop without
+    // bumping turnCount. Must run before toolUseContext.messages is snapshotted
+    // below, or tools executing this turn miss the goal prompt.
+    if (state.transition === undefined && !toolUseContext.agentId) {
+      const inPlanMode = permissionMode === 'plan'
+      if (!inPlanMode) {
+        // Fresh user turn: refill the auto-continue allowance before the
+        // evaluator can spend it (see resetGoalAutoContinueForNewTurn).
+        resetGoalAutoContinueForNewTurn({
+          setAppState: toolUseContext.setAppState,
+          // Only the user's own prompt: task notifications are not a reply. An
+          // image/skill metadata or a compact summary must not replace the
+          // pre-compaction fact of whether the user sent a prompt.
+          resetWakeCounters: hasNewUserPrompt,
+        })
+      }
+      const goalPrompt = getGoalPromptUpdate(
+        messagesForQuery,
+        toolUseContext.getAppState().goal,
+        inPlanMode,
+      )
+      if (goalPrompt !== null) {
+        const goalReminder = createAttachmentMessage({
+          type: 'critical_system_reminder',
+          ...goalPrompt,
+        })
+        messagesForQuery = [...messagesForQuery, goalReminder]
+        // Yielded so it stays in history: a request-only message would vanish
+        // from the next turn and change what was already sent.
+        yield goalReminder
       }
     }
 
@@ -2687,6 +2686,17 @@ async function* queryLoop(
     )) {
       yield attachment
       toolResults.push(attachment)
+    }
+
+    // The reply was refused after some tool calls had run, so the loop goes on.
+    // Say why the reply stopped, or the model gives its own account of it.
+    if (assistantMessages.some(isRefusalMessage)) {
+      const refusalNote = createUserMessage({
+        content: REFUSAL_RETRY_NUDGE,
+        isMeta: true,
+      })
+      yield refusalNote
+      toolResults.push(refusalNote)
     }
 
     // Memory prefetch consume: only if settled and not already consumed on

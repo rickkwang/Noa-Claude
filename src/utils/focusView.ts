@@ -20,9 +20,14 @@ export function isFocusModePromptOn(): boolean {
   return isFocusViewOn()
 }
 
-/** Drop the memoized focus section so the next request re-reads the toggle. */
-export function clearFocusModePromptSection(): void {
-  const cache = getSystemPromptSectionCache()
-  cache.delete('focus_mode')
-  cache.delete('focus_mode:L')
+/**
+ * What the system prompt already sent says about focus mode, or undefined when
+ * none has been built yet. The lean and the full prompt each keep their section
+ * as first built; a later toggle is announced by a focus_mode attachment.
+ */
+export function focusModeInSystemPrompt(lean: boolean): boolean | undefined {
+  const section = getSystemPromptSectionCache().get(
+    lean ? 'focus_mode:L' : 'focus_mode',
+  )
+  return section === undefined ? undefined : section !== null
 }

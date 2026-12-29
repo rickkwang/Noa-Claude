@@ -28,6 +28,11 @@ import type { UnknownCommandFallbackAttachment } from './processUserInput/unknow
 import { TASK_CREATE_TOOL_NAME } from '../tools/TaskCreateTool/constants.js'
 import { TASK_UPDATE_TOOL_NAME } from '../tools/TaskUpdateTool/constants.js'
 import { BASH_TOOL_NAME } from '../tools/BashTool/toolName.js'
+import {
+  FOCUS_MODE_LEAN_SECTION,
+  FOCUS_MODE_SECTION,
+} from '../constants/systemPromptCoreSections.js'
+import { focusModeInSystemPrompt, isFocusModePromptOn } from './focusView.js'
 import { SKILL_TOOL_NAME } from '../tools/SkillTool/constants.js'
 import type { TodoList } from './todo/types.js'
 import {
@@ -186,6 +191,7 @@ import {
 import {
   getEffectiveContextWindowSize,
   type AutoCompactWindowOverride,
+  isAutoCompactEnabled,
 } from '../services/compact/autoCompact.js'
 import {
   hasInstructionsLoadedHook,
@@ -524,6 +530,11 @@ export type Attachment =
       isMeta?: boolean
     }
   | {
+      type: 'focus_mode'
+      on: boolean
+      content: string
+    }
+  | {
       type: 'output_style_instructions'
       style: { name: string; prompt: string } | null
     }
@@ -570,6 +581,8 @@ export type Attachment =
   | {
       type: 'critical_system_reminder'
       content: string
+      /** Set on a thread goal's prompt: which goal it was for. */
+      goalCreatedAt?: number
     }
   | {
       type: 'plan_file_reference'
@@ -1169,7 +1182,16 @@ export async function getAttachments(
     // getAttachmentMessages runs — returning [] here silently drops them.
     // Coworker runs with --bare and depends on task-notification for
     // mid-tool-call notifications from Local*Task/Remote*Task.
-    return getQueuedCommandAttachments(queuedCommands)
+    // A /focus toggle has no other way to reach the model either.
+    return [
+      ...(await getQueuedCommandAttachments(queuedCommands)),
+      ...(toolUseContext.agentId
+        ? []
+        : getFocusModeAttachment(
+            messages ?? [],
+            toolUseContext.options.mainLoopModel,
+          )),
+    ]
   }
 
   // This will slow down submissions
@@ -1361,6 +1383,14 @@ export async function getAttachments(
             ]),
         maybe('unified_tasks', async () =>
           getUnifiedTaskAttachments(toolUseContext),
+        ),
+        maybe('focus_mode', () =>
+          Promise.resolve(
+            getFocusModeAttachment(
+              messages ?? [],
+              toolUseContext.options.mainLoopModel,
+            ),
+          ),
         ),
         maybe('token_usage', async () =>
           Promise.resolve(
@@ -1964,6 +1994,28 @@ export async function getOutputStyleInstructionsAttachment(
     return []
   }
   return [{ type: 'output_style_instructions', style: current }]
+}
+
+/** Announces a focus mode toggle made after the system prompt was sent. */
+function getFocusModeAttachment(
+  messages: Message[],
+  model: string,
+): Attachment[] {
+  const on = isFocusModePromptOn()
+  const announced =
+    messages.findLast(
+      message =>
+        message.type === 'attachment' &&
+        message.attachment.type === 'focus_mode',
+    )?.attachment.on ??
+    focusModeInSystemPrompt(shouldUseCompactSystemPrompt(model))
+  if (announced === undefined || announced === on) return []
+  const content = !on
+    ? 'Focus mode is off. The user sees your tool calls and the text between them again, so the earlier focus mode instructions no longer apply.'
+    : shouldUseCompactSystemPrompt(model)
+      ? FOCUS_MODE_LEAN_SECTION
+      : FOCUS_MODE_SECTION
+  return [{ type: 'focus_mode', on, content }]
 }
 
 async function getOutputStyleAttachment(): Promise<Attachment[]> {
@@ -3913,27 +3965,32 @@ function getTeamContextAttachment(messages: Message[]): Attachment[] {
   ]
 }
 
-const DEFAULT_TOKEN_USAGE_ATTACHMENT_THRESHOLD = 0.3
+const TOKEN_USAGE_ATTACHMENT_THRESHOLD = 0.3
 
+/**
+ * Shown only where the window is a hard limit, i.e. with auto-compact off, and
+ * from 30% used. Otherwise a shrinking count reads as a stop that compaction
+ * (which the system prompt already describes) prevents.
+ * CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT forces it on or off.
+ */
 export function getTokenUsageAttachment(
   messages: Message[],
   model: string,
   autoCompactWindow?: AutoCompactWindowOverride,
 ): Attachment[] {
   const envVal = process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT
-  if (isEnvDefinedFalsy(envVal)) {
+  const forced = isEnvTruthy(envVal)
+  if (!forced && (isEnvDefinedFalsy(envVal) || isAutoCompactEnabled())) {
     return []
   }
 
   const contextWindow = getEffectiveContextWindowSize(model, autoCompactWindow)
   const usedTokens = tokenCountFromLastAPIResponse(messages)
-  const forceEnable = isEnvTruthy(envVal)
-
   if (
-    !forceEnable &&
+    !forced &&
     (contextWindow <= 0 ||
       usedTokens <= 0 ||
-      usedTokens < contextWindow * DEFAULT_TOKEN_USAGE_ATTACHMENT_THRESHOLD)
+      usedTokens < contextWindow * TOKEN_USAGE_ATTACHMENT_THRESHOLD)
   ) {
     return []
   }

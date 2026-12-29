@@ -26,7 +26,7 @@ const { query } = await import('../src/query.js')
 const { createThreadGoal } = await import('../src/utils/goalState.js')
 const { consumeGoalWake, goalFailureCategory, applyGoalTurnFailure } = await import('../src/utils/goalRuntime.js')
 const { getAssistantMessageFromError } = await import('../src/services/api/errors.js')
-const { createAssistantMessage, createAssistantAPIErrorMessage, createUserMessage } = await import('../src/utils/messages.js')
+const { createAssistantMessage, createAssistantAPIErrorMessage, createUserMessage, normalizeMessagesForAPI } = await import('../src/utils/messages.js')
 const { getEmptyToolPermissionContext } = await import('../src/Tool.js')
 const { FileStateCache } = await import('../src/utils/fileStateCache.js')
 const { asSystemPrompt } = await import('../src/utils/systemPromptType.js')
@@ -41,7 +41,7 @@ writeFileSync(readFixture, 'READ_PROGRESS_FIXTURE')
 const evaluatorContextCases = ['evaluator-half-window', 'evaluator-overflow-retry', 'evaluator-cjk']
 const { getContextWindowForModel } = await import('../src/utils/context.js')
 const { getSmallFastModel } = await import('../src/utils/model/model.js')
-const scenarios = ['background-conflict', 'background-independent', 'background-blocked', 'background-stale-id', 'quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented', 'background-main-cap', 'background-main-pass'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
+const scenarios = ['prompt-append-only', 'background-conflict', 'background-independent', 'background-blocked', 'background-stale-id', 'quoted-verdict', ...evaluatorContextCases, ...toolProgressCases, ...abortCases, ...compactCases, 'resume-accounting', ...recoveryCases, 'background', 'background-budget', 'background-large-description', 'unrelated-background', 'background-service', 'background-starts-during-evaluation', 'stale', 'fatal', 'mapped-auth', 'provider-quota', 'transient', 'impossible', 'impossible-verify', 'no-progress', 'no-progress-user-reset', 'completion', 'verify', 'child-paused', 'stale-wake', 'restore-cache', 'restore-created-goal', 'fenced-verdict', 'evaluator-garbage', 'evaluator-garbage-print', 'stop-hook-prevented', 'background-main-cap', 'background-main-pass'].filter(name => !process.argv.includes('--case') || name === process.argv[process.argv.indexOf('--case') + 1])
 assert.ok(scenarios.length, 'unknown case')
 const results: unknown[] = []
 const originalFetch = globalThis.fetch
@@ -66,6 +66,7 @@ try {
     if(['child-paused','truncated-child-paused','abort-child-usage'].includes(scenario)){context.agentId='fixture-child' as any;context.goalAtStart=goal;context.setAppStateForTasks=context.setAppState;state.goal={...goal,status:'paused'}}
     let evaluations = 0, calls = 0, compactions = 0, permissionDenials = 0
     const events: any[] = []
+    const sent: any[][] = []
     const evaluatorSizes: number[] = []
     globalThis.fetch = (async (...args:any[]) => {
       evaluations++
@@ -136,6 +137,7 @@ try {
         stopHooks: async function* () { return { blockingErrors: [], preventContinuation: scenario === 'stop-hook-prevented' } },
         callModel: async function* (params: any) {
           calls++
+          if (scenario === 'prompt-append-only') sent.push(normalizeMessagesForAPI(params.messages, []).map((m: any) => ({ role: m.message.role, content: m.message.content })))
           if (evaluatorContextCases.includes(scenario)) yield createAssistantMessage({content:(scenario==='evaluator-cjk'?'汉':'x').repeat(1_000_000)})
           else if (toolProgressCases.includes(scenario) && calls % 2 === 1) {
             const paths = scenario==='tool-progress-mixed' ? [readFixture, join(artifacts, 'missing.txt')] : [scenario==='no-progress-tool-denied' ? readFixture : join(artifacts, 'missing.txt')]
@@ -195,6 +197,43 @@ try {
         if (scenario==='no-progress-tool-denied') {permissionDenials++;return { behavior: 'deny', message: 'Fixture permission denied', decisionReason: { type: 'other', reason: 'Fixture permission denied' } }}
         return { behavior: 'allow', updatedInput: input }
       }, toolUseContext: context, querySource: 'repl_main_thread', deps, maxTurns: 8 })) events.push(event)
+    }
+    if (scenario === 'prompt-append-only') {
+      // The goal prompt follows the goal, but no request may change what an earlier one sent.
+      const history: any[] = []
+      const turn = async (text: string) => {
+        history.push(createUserMessage({ content: text }))
+        const seen = events.length
+        await run([...history])
+        history.push(...events.slice(seen).filter(e => ['user', 'assistant', 'attachment'].includes(e.type)))
+        return JSON.stringify(sent.at(-1)!.at(-1))
+      }
+      const setMode = (mode: string) => { state = { ...state, toolPermissionContext: { ...state.toolPermissionContext, mode } } }
+      const limited = { ...goal, status: 'budget_limited' }
+      state.goal = undefined
+      assert.ok(!(await turn('No goal yet.')).includes('FIXTURE_GOAL_A'))
+      state.goal = goal
+      await turn('Goal set mid-session.')
+      assert.equal(state.goal.status, 'complete')
+      state.goal = { ...goal, createdAt: goal.createdAt + 1 }
+      const setAgain = await turn('Same goal set again.')
+      const afterCompletion = await turn('After completion.')
+      state.goal = limited
+      const budgetReached = await turn('Budget reached.')
+      const sameGoal = await turn('Same goal.')
+      setMode('plan')
+      const planned = await turn('Plan mode.')
+      const stillPlanned = await turn('Still planning.')
+      setMode('default')
+      const resumed = await turn('Back to work.')
+      sent.slice(1).forEach((request, i) => assert.deepEqual(request.slice(0, sent[i]!.length), sent[i], `request ${i + 2} rewrote messages already sent`))
+      assert.ok(JSON.stringify(sent[1]!.at(-1)).includes('Continue working toward the active thread goal'), 'new goal was not announced')
+      assert.ok(setAgain.includes('Continue working toward the active thread goal'), 'the same goal set again was not announced')
+      assert.ok(afterCompletion.includes('no longer active'), 'finished goal still reads as active')
+      assert.ok(budgetReached.includes('FIXTURE_GOAL_A') && !sameGoal.includes('FIXTURE_GOAL_A'), 'goal prompt not sent exactly once')
+      assert.ok(planned.includes('on hold while plan mode is on') && !stillPlanned.includes('on hold'), 'goal not held in plan mode')
+      assert.ok(resumed.includes('FIXTURE_GOAL_A'), 'goal not restored after plan mode')
+      results.push({ scenario, passed: true, requests: sent.length }); console.log(`PASS ${scenario}`); continue
     }
     if(scenario==='restore-created-goal') {
       const {restoreSessionStateFromLog}=await import('../src/utils/sessionRestore.js')

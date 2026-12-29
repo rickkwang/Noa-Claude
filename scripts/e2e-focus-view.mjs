@@ -57,7 +57,9 @@ const server = createServer(async (req, res) => {
   const { prompt, done } = turnStep(body);
   // Side queries (titles, suggestions) repeat the prompt but carry no tools.
   const isMain = prompt.includes('focus-turn') && (body.tools ?? []).some(t => t.name === 'Read');
-  if (isMain) requests.push({ prompt, done, focusSection: system.includes('# Focus mode') });
+  // The last word on focus mode, wherever it was said; the system prompt itself must not change.
+  const sent = system + JSON.stringify(body.messages ?? []);
+  if (isMain) requests.push({ prompt, done, focusSection: sent.lastIndexOf('# Focus mode') > sent.lastIndexOf('Focus mode is off'), focusInSystem: system.includes('# Focus mode') });
   const id = `t${requests.length}`;
   let content;
   let stop = 'tool_use';
@@ -120,6 +122,7 @@ try {
   s = await wait('turn-two-focus', s => s.includes('FINAL ANSWER for focus-turn-two') && /messages? hidden \(\/focus to show\)/.test(s), 60000);
   assert(!s.includes('MID-TURN NOTE'), 'mid-turn text shown in focus view');
   assert(requests.slice(before).every(r => r.focusSection), 'focus section missing after /focus');
+  assert(requests.slice(before).every(r => !r.focusInSystem), '/focus changed the system prompt mid-session');
 
   await submit('/focus off');
   s = await wait('focus-off', s => s.includes('Focus view disabled') && s.includes('MID-TURN NOTE'));

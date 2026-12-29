@@ -1,7 +1,6 @@
 import type { ToolUseContext } from '../../Tool.js'
 import type { LocalJSXCommandContext, LocalJSXCommandOnDone } from '../../types/command.js'
 import { saveGlobalConfig } from '../../utils/config.js'
-import { clearFocusModePromptSection } from '../../utils/focusView.js'
 import { isFullscreenEnvEnabled } from '../../utils/fullscreen.js'
 import { getInitialSettings } from '../../utils/settings/settings.js'
 
@@ -10,7 +9,6 @@ const NEEDS_FULLSCREEN = 'Focus view needs the fullscreen renderer. Run /tui ful
 function setFocusView(context: ToolUseContext & LocalJSXCommandContext, on: boolean): void {
   saveGlobalConfig(current => (current.briefTranscript === on ? current : { ...current, briefTranscript: on }))
   context.setAppState(prev => (prev.briefTranscript === on ? prev : { ...prev, briefTranscript: on }))
-  clearFocusModePromptSection()
 }
 
 export async function call(

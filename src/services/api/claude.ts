@@ -839,6 +839,42 @@ export async function* queryModelWithStreaming({
 }
 
 /**
+ * The error to show for a reply that ended early, or undefined for a normal
+ * stop. Streaming and both non-streaming paths share it.
+ */
+function getStopReasonErrorMessage(
+  stopReason: BetaStopReason | null,
+  model: string,
+  maxOutputTokens: number,
+): AssistantMessage | undefined {
+  switch (stopReason) {
+    case 'refusal':
+      return getErrorMessageIfRefusal(stopReason, model)
+    case 'schema_enforcement_failed':
+      return createSchemaEnforcementFailedMessage()
+    case 'max_tokens':
+      return createAssistantAPIErrorMessage({
+        content: `${API_ERROR_MESSAGE_PREFIX}: Noa Claude's response exceeded the ${
+          maxOutputTokens
+        } output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.`,
+        apiError: 'max_output_tokens',
+        error: 'max_output_tokens',
+      })
+    case 'model_context_window_exceeded':
+      // Reuse the max_output_tokens recovery path: from the model's
+      // perspective, both mean "response was cut off, continue from where you
+      // left off."
+      return createAssistantAPIErrorMessage({
+        content: `${API_ERROR_MESSAGE_PREFIX}: The model has reached its context window limit.`,
+        apiError: 'max_output_tokens',
+        error: 'max_output_tokens',
+      })
+    default:
+      return undefined
+  }
+}
+
+/**
  * Determines if an LSP tool should be deferred (tool appears with defer_loading: true)
  * because LSP initialization is not yet complete.
  */
@@ -2242,37 +2278,13 @@ async function* queryModelAttempt(
               apiModel,
             )
 
-            const refusalMessage = getErrorMessageIfRefusal(
-              part.delta.stop_reason,
+            const stopReasonError = getStopReasonErrorMessage(
+              stopReason,
               apiModel,
+              maxOutputTokens,
             )
-            if (refusalMessage) {
-              yield refusalMessage
-            }
-
-            if (stopReason === 'schema_enforcement_failed') {
-              yield createSchemaEnforcementFailedMessage()
-            }
-
-            if (stopReason === 'max_tokens') {
-              yield createAssistantAPIErrorMessage({
-                content: `${API_ERROR_MESSAGE_PREFIX}: Noa Claude's response exceeded the ${
-                  maxOutputTokens
-                } output token maximum. To configure this behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.`,
-                apiError: 'max_output_tokens',
-                error: 'max_output_tokens',
-              })
-            }
-
-            if (stopReason === 'model_context_window_exceeded') {
-              // Reuse the max_output_tokens recovery path — from the model's
-              // perspective, both mean "response was cut off, continue from
-              // where you left off."
-              yield createAssistantAPIErrorMessage({
-                content: `${API_ERROR_MESSAGE_PREFIX}: The model has reached its context window limit.`,
-                apiError: 'max_output_tokens',
-                error: 'max_output_tokens',
-              })
+            if (stopReasonError) {
+              yield stopReasonError
             }
             break
           }
@@ -2344,8 +2356,12 @@ async function* queryModelAttempt(
         throw new Error('Stream ended without receiving any events')
       }
 
+      // A stop reason that already yielded its own error is a finished reply:
+      // query.ts decides what to do with it. Resending it here would repeat a
+      // refused request on the same model.
       if (
         newMessages.length > 0 &&
+        !getStopReasonErrorMessage(stopReason, apiModel, maxOutputTokens) &&
         !newMessages.some(msg =>
           hasAssistantOutputContent(
             msg.message.content as Array<BetaContentBlock | ConnectorTextBlock>,
@@ -2547,8 +2563,13 @@ async function* queryModelAttempt(
         }),
       }
       fallbackMessage = m
+      const stopReasonError = getStopReasonErrorMessage(
+        result.stop_reason,
+        apiModel,
+        maxOutputTokens,
+      )
       if (result.stop_reason === 'schema_enforcement_failed') {
-        yield createSchemaEnforcementFailedMessage()
+        yield stopReasonError
       } else if (
         hasAssistantOutputContent(
           m.message.content as Array<BetaContentBlock | ConnectorTextBlock>,
@@ -2557,6 +2578,9 @@ async function* queryModelAttempt(
         newMessages.push(m)
         fallbackMessage = m
         yield m
+        if (stopReasonError) yield stopReasonError
+      } else if (stopReasonError) {
+        yield stopReasonError
       } else {
         logForDebugging(
           'Non-streaming fallback completed with thinking-only assistant output',
@@ -2642,9 +2666,14 @@ async function* queryModelAttempt(
         ...(sentPerTurnEffort !== undefined && { perTurnEffort: sentPerTurnEffort }),
           ...(advisorModel && { advisorModel }),
         }
+        const stopReasonError = getStopReasonErrorMessage(
+          result.stop_reason,
+          apiModel,
+          maxOutputTokens,
+        )
         if (result.stop_reason === 'schema_enforcement_failed') {
           fallbackMessage = m
-          yield createSchemaEnforcementFailedMessage()
+          yield stopReasonError
         } else if (
           hasAssistantOutputContent(
             m.message.content as Array<BetaContentBlock | ConnectorTextBlock>,
@@ -2653,6 +2682,10 @@ async function* queryModelAttempt(
           newMessages.push(m)
           fallbackMessage = m
           yield m
+          if (stopReasonError) yield stopReasonError
+        } else if (stopReasonError) {
+          fallbackMessage = m
+          yield stopReasonError
         } else {
           logForDebugging(
             '404 non-streaming fallback completed with thinking-only assistant output',
@@ -3093,18 +3126,10 @@ export function adjustParamsForNonStreaming<
 export function getMaxOutputTokensForModel(model: string): number {
   const maxOutputTokens = getModelMaxOutputTokens(model)
 
-  // Slot-reservation cap: drop default to 8k for all models. p99 output is
-  // about 5k tokens; 32k/64k defaults over-reserve 8-16× slot capacity.
-  // Requests hitting the cap get one clean retry at 64k (query.ts
-  // max_output_tokens_escalate). Math.min keeps models with lower native
-  // defaults (e.g. claude-3-opus at 4k) at their native value. Applied before
-  // the env-var override so CLAUDE_CODE_MAX_OUTPUT_TOKENS still wins.
-  const defaultTokens = maxOutputTokens.default
-
   const result = validateBoundedIntEnvVar(
     'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
     process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS,
-    defaultTokens,
+    maxOutputTokens.default,
     maxOutputTokens.upperLimit,
   )
   return result.effective

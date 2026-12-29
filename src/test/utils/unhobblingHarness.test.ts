@@ -12,6 +12,7 @@ const ENV_KEYS = [
   'NOA_CLAUDE_VERIFICATION_AGENT',
   'CLAUDE_CODE_VERIFICATION_AGENT',
   'CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT',
+  'DISABLE_AUTO_COMPACT',
 ] as const
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> =
@@ -64,8 +65,9 @@ describe('unhobbling harness optimizations (P0 + P1)', () => {
     expect(getLocalTimeReminder()).toBe(true)
   })
 
-  test('token_usage attachment emits by default at >= 30% usage and respects env toggle', () => {
+  test('token_usage attachment appears only with auto-compact off or when forced', () => {
     delete process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT
+    delete process.env.DISABLE_AUTO_COMPACT
 
     const makeAssistantMsg = (inputTokens: number) =>
       ({
@@ -81,42 +83,25 @@ describe('unhobbling harness optimizations (P0 + P1)', () => {
         },
       }) as any
 
-    const low = getTokenUsageAttachment(
-      [makeAssistantMsg(10_000)],
-      'claude-sonnet-4-6',
-      100_000,
-    )
-    expect(low).toEqual([])
-
-    const high = getTokenUsageAttachment(
-      [makeAssistantMsg(35_000)],
-      'claude-sonnet-4-6',
-      100_000,
-    )
-    expect(high).toHaveLength(1)
-    expect(high[0]).toMatchObject({
-      type: 'token_usage',
-      used: 35_100,
-      total: 80_000,
-      remaining: 44_900,
-    })
-
-    process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT = '0'
-    expect(
+    const usageAt = (inputTokens: number) =>
       getTokenUsageAttachment(
-        [makeAssistantMsg(80_000)],
+        [makeAssistantMsg(inputTokens)],
         'claude-sonnet-4-6',
         100_000,
-      ),
-    ).toEqual([])
+      )
+    expect(usageAt(79_000)).toEqual([])
 
+    process.env.DISABLE_AUTO_COMPACT = '1'
+    expect(usageAt(10_000)).toEqual([])
+    expect(usageAt(35_000)).toMatchObject([
+      { type: 'token_usage', used: 35_100, total: 80_000, remaining: 44_900 },
+    ])
+    process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT = '0'
+    expect(usageAt(35_000)).toEqual([])
+
+    delete process.env.DISABLE_AUTO_COMPACT
     process.env.CLAUDE_CODE_ENABLE_TOKEN_USAGE_ATTACHMENT = '1'
-    const forced = getTokenUsageAttachment(
-      [makeAssistantMsg(1_000)],
-      'claude-sonnet-4-6',
-      100_000,
-    )
-    expect(forced).toHaveLength(1)
+    expect(usageAt(1_000)).toHaveLength(1)
   })
 
   test('BashTool appends elapsed/timeout note only for slow foreground commands', () => {

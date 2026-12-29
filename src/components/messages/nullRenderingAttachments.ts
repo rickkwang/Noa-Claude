@@ -26,6 +26,7 @@ const NULL_RENDERING_TYPES = [
   'opened_file_in_ide',
   'output_style',
   'output_style_instructions',
+  'focus_mode',
   'plan_mode',
   'plan_mode_exit',
   'plan_mode_reentry',

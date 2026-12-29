@@ -255,13 +255,15 @@ export const PORTED_DIGESTS: Record<string, string> = {
   'TodoWrite lean': '863d3a2d90b3c43e',
   'Glob lean': '33fb1e4be95ad7cf',
   'Grep lean': 'dde2d0b4701de45b',
-  'Write lean': 'c5d31bd0010938b8',
-  'Edit lean': '2eaaa8e08e0b58bc',
+  // Deliberate deviation: the reference still says an unread file always fails.
+  'Write lean': '99fa4f971a86cee6',
+  'Edit lean': '0b6b9ae1a533fabf',
   OPUS5_REDUCED_DELEGATION_SECTION: '2b4ae7f4b3dfdf67',
   WRITING_FOR_USER_SECTION: '5ba735a24922bdc1',
   // Fable 5.2 / Mythos 5.2 bundle.
   ORIGINAL_GAMES_SECTION: '97215b261ddf9763',
-  FINISHING_WORK_SECTION: '95923f084c5d4125',
+  // Deliberate deviation: does not claim the Edit description demands a Read.
+  FINISHING_WORK_SECTION: '1256183480f763c6',
   NOTES_AND_FEEDBACK_SECTION: '6725e50b481e213a',
   SUBAGENT_AUTHORITY_NOTICE: '79ef93928642628c',
   'Auto mode instructions': '319d9a08b4aa02ef',
