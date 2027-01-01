@@ -19,6 +19,7 @@
 - Desktop side chats: ask one to pass something to the main task and it does; the main task shows what came in. A side chat can also be moved out to its own task from the tab's menu.
 - Desktop side chats: a new one can only read files while the main task is in a worktree, and says why. Images and files attached to `/btw` go with it, side chats follow a change of the main task's output style, and deleting a task says how many side chats go with it and can keep them as tasks of their own. Settings → Configuration → "Side chat effort" sets the effort level new ones start at.
 - Desktop: a message from another session that is held for approval now shows a card to deliver or decline it.
+- Personal: messages no longer dip for a moment when you send a long draft.
 
 ## 1.35.0
 

@@ -3051,8 +3051,9 @@ button.noa-library-control:focus-visible, .noa-library-row:focus-visible {
 [data-reduce-motion="true"] .noa-personal-typing-label,
 [data-reduce-motion="true"] .noa-personal-typing-dots > span { animation: none; }
 [data-personal-chat] .noa-conversation-column { row-gap: var(--spacing-related); }
-/* A composer that empties on send shrinks under the list; the list settles with it instead of dropping by its height. */
-[data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: padding-bottom 180ms cubic-bezier(0.65, 0, 0.35, 1); }
+/* A composer that empties on send shrinks under the list; the list settles with it instead of dropping by its height.
+   It waits a moment first, as the sent message arrives a little later and would push the list back up. */
+[data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: padding-bottom 180ms cubic-bezier(0.65, 0, 0.35, 1) 60ms; }
 @media (prefers-reduced-motion: reduce) {
   [data-personal-chat] .noa-conversation-column[data-overlay-motion] { transition: none; }
 }
