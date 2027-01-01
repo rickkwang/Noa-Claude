@@ -107,6 +107,37 @@ the declaring directory's repository has its own persisted trust
 - the helper runs in the declaring directory; a project-scope helper gets no
   credential-shaped environment variables (proxy settings are kept)
 
+### Sandbox on Linux
+
+The Bash sandbox needs bubblewrap and socat (`sudo apt install bubblewrap socat`
+on Ubuntu or Debian).
+
+On Ubuntu 24.04 and later, AppArmor limits unprivileged user namespaces, which
+the sandbox depends on. Every sandboxed command can then fail, for example with:
+
+```text
+apply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; ...): Permission denied
+```
+
+Lift the limit. If the error stays, the `bwrap-userns-restrict` profile is
+loaded as well and has to be unloaded too:
+
+```bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+```
+
+This weakens the whole machine, not just Noa: any local program can again create
+user namespaces with full capabilities inside them, a common step in kernel
+privilege escalation exploits. Avoid it on shared machines and servers. The
+commands change only the running system, so a restart brings the limits back. To
+undo them sooner:
+
+```bash
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
 ## Session Continuity
 
 Long-running work depends on these paths staying aligned:
