@@ -239,6 +239,16 @@ jobs:
               bun run e2e:goal
               bun run e2e:state
               bun run e2e:background
+          # Ubuntu's AppArmor limits user namespaces, and its bwrap profile takes away the
+          # capabilities the sandbox needs inside one. Both are lifted on this runner only.
+          - name: shell guards
+            build: |
+              sudo apt-get update -q
+              sudo apt-get install -yq bubblewrap socat
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+              profile=/etc/apparmor.d/bwrap-userns-restrict
+              if [ -f "$profile" ]; then sudo apparmor_parser -R "$profile"; fi
+            run: bun run e2e:shell-guards --require-sandbox
           # build:dev:full only proves the bundle resolves; the placeholder modules
           # behind the experimental flags have crashed it at startup before.
           # The three wall-clock cron cases (~74s + ~101s + ~131s) previously landed in

@@ -351,7 +351,7 @@ esac
 
     mkdirSync(join(workspace, 'sb-build'), { recursive: true })
     const sbRmAllowed = await runBash(`rm -rf sb-build`, { shouldUseSandbox: true })
-    assert.equal(sbRmAllowed.code, 0, `sandboxed normal rm failed: ${sbRmAllowed.stderr}`)
+    assert.equal(sbRmAllowed.code, 0, `sandboxed normal rm failed: ${sbRmAllowed.stdout} ${sbRmAllowed.stderr}`)
     assert.equal(existsSync(join(workspace, 'sb-build')), false)
 
     for (const command of [`printf PLANTED > '${guardDir}/git'`, `rm -f '${guardDir}/git'`, `/bin/rm -f '${guardDir}/git'`, `mv '${guardDir}' '${guardDir}-moved'`]) {
@@ -361,11 +361,13 @@ esac
     record('sandbox-cannot-change-guards')
 
     const sbGitRead = await runBash(`cd '${repoDir}' && git status --short && git diff`, { shouldUseSandbox: true })
-    assert.equal(sbGitRead.code, 0, `sandboxed git read failed: ${sbGitRead.stderr}`)
+    assert.equal(sbGitRead.code, 0, `sandboxed git read failed: ${sbGitRead.stdout} ${sbGitRead.stderr}`)
     assert.match(sbGitRead.stdout, /line two modified/)
     assert.equal(existsSync(join(markerDir, 'fsmonitor')), false, 'sandboxed git read triggered fsmonitor')
     assert.equal(existsSync(join(markerDir, 'diff-external')), false, 'sandboxed git read triggered diff.external')
     record('guards-work-inside-os-sandbox')
+  } else {
+    assert.ok(!process.argv.includes('--require-sandbox'), 'the OS sandbox is not available here')
   }
 
   // --- 4. Opt-out switch works ---
