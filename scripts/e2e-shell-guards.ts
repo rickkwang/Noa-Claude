@@ -461,6 +461,8 @@ esac
 
   passed = true
 } finally {
+  // Its proxy processes would keep this one running.
+  await SandboxManager.reset()
   let revision = 'unavailable'
   try {
     revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: resolve(import.meta.dir, '..'), encoding: 'utf8' }).trim()
