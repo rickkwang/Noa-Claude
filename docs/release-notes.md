@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Security: `noa mcp list` and `noa mcp get` no longer start or connect to project MCP servers you have not approved, or any project server in a folder you have not trusted. They are shown as pending approval.
+- Security: the `git` guard no longer runs commands from a repository's config when an argument contains ` -h` or ` --help`, and the `rm` and `git` guards are kept where neither another user nor a sandboxed command can replace them. A changed guard is restored before the next command.
+- The `rm` guard allows deleting a file at the top of an external drive, and many files directly in `/tmp` on Linux.
+- Guarded `git status` reports a rebase or bisect in progress, and `git status` and `git diff` name a repository filter that was not run.
+- Desktop: the settings editor shows entries Noa ignores, such as an invalid permission rule, and saving keeps them instead of deleting them.
+- Desktop: a message waiting for approval is no longer lost when a chat's tools change, and deleting a task no longer stops its side chats before refusing.
 - Fixed `noa --bg` dropping `--restricted` and `--safe-mode`: the background session ran without them. They now also survive a respawn.
 - `noa --bg` and `noa agents` no longer ignore `--model=`, `--effort=` and `--permission-mode=` written with an equals sign.
 - `noa --bg` refuses `--resume`, `--continue`, `--from-pr`, `--fork-session` and `--session-id`, which it used to ignore. To continue a conversation in the background, open it and run `/background`.

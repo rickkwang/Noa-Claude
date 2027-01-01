@@ -1,11 +1,10 @@
 import { execFileSync } from 'child_process'
-import { randomBytes } from 'crypto'
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { registerCleanup } from '../cleanupRegistry.js'
 import { logForDebugging } from '../debug.js'
-import { isEnvTruthy } from '../envUtils.js'
+import { getClaudeConfigHomeDir, isEnvTruthy } from '../envUtils.js'
 import { getPlatform } from '../platform.js'
 import { quote } from '../bash/shellQuote.js'
 
@@ -20,15 +19,40 @@ function isGitGuardEnabled(): boolean {
   return !isEnvTruthy(process.env.NOA_CLAUDE_DISABLE_GIT_GUARD)
 }
 
-function resolveGuardBaseTmpDir(): string {
-  const uid = process.getuid?.() ?? 0
-  const rawBase = join(process.env.CLAUDE_CODE_TMPDIR || '/tmp', `claude-${uid}`)
-  mkdirSync(rawBase, { recursive: true, mode: 0o700 })
-  try {
-    return realpathSync(rawBase)
-  } catch {
-    return rawBase
+/** A real directory of this user that nobody else can write to. */
+function isPrivateDir(path: string): boolean {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  return !!stat?.isDirectory() && stat.uid === process.getuid?.() && (stat.mode & 0o022) === 0
+}
+
+/** Whether nobody but this user and root can replace what is in `path`, or `path` itself. */
+function isSafeTmpRoot(path: string): boolean {
+  for (let dir = realpathSync(path); ; dir = dirname(dir)) {
+    const stat = lstatSync(dir)
+    if (stat.uid !== 0 && stat.uid !== process.getuid?.()) return false
+    // In a sticky directory such as /tmp only the owner of an entry can rename it.
+    if ((stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0) return false
+    if (dir === dirname(dir)) return true
   }
+}
+
+/**
+ * Makes the directory the wrappers go in. It is not inside `claude-<uid>`:
+ * sandboxed commands may write there, and could plant a wrapper that a later
+ * command runs outside the sandbox.
+ */
+function createGuardDir(): string {
+  const name = `claude-${process.getuid?.() ?? 0}-shell-guard-`
+  const tmpRoot = process.env.CLAUDE_CODE_TMPDIR || '/tmp'
+  try {
+    mkdirSync(tmpRoot, { recursive: true, mode: 0o700 })
+    if (isSafeTmpRoot(tmpRoot)) return realpathSync(mkdtempSync(join(tmpRoot, name)))
+  } catch (error) {
+    logForDebugging(`Shell guards can't use ${tmpRoot}: ${error}`)
+  }
+  const configHome = getClaudeConfigHomeDir()
+  mkdirSync(configHome, { recursive: true, mode: 0o700 })
+  return realpathSync(mkdtempSync(join(configHome, name)))
 }
 
 function resolveFallbackGit(): string {
@@ -270,7 +294,8 @@ worst_rank() {
     if [ -e "$full" ] || [ -L "$full" ]; then
       if { [ "$parent" = / ] || [ -z "\${p%/*}" ]; } && is_system_top_folder "$full"; then note 8; fi
     fi
-    if is_mounted_drive_root "$full"; then note 8; fi
+    # What is at the top of a drive looks like a drive of its own (/media/x/y), but a file there is not one.
+    if [ ! -f "$full" ] && is_mounted_drive_root "$full"; then note 8; fi
 
     # Track bulk removal of entries directly inside $HOME.
     if is_active_home "$parent"; then
@@ -296,7 +321,7 @@ worst_rank() {
       run_parent=$parent
       run=1
     fi
-    if [ "$run" -ge "$many" ] && is_system_folder "$parent"; then
+    if [ "$run" -ge "$many" ] && [ "$parent" != /tmp ] && is_system_folder "$parent"; then
       if [ "$parent" = / ]; then note 4; else note 1; fi
     fi
   done
@@ -368,7 +393,7 @@ fi
 
 why=
 case "$rank" in
-  8) why='the home folder, an ancestor of it, a top-level system directory, or a mounted drive root';;
+  8) why='the home folder, an ancestor of it, a top-level system directory, or a mounted drive or a folder at the top of one';;
   7) why='all or nearly all entries directly inside the home folder';;
   6) why='a relative path while the current working directory no longer exists';;
   5) why='the root directory (/)' ;;
@@ -489,6 +514,41 @@ print_setting() {
   printf '[%s]\\n%s = "%s"\\n' "$section" "$1" "$2" || exit
 }
 
+# Names the filters print_safe_settings drops that turn files into what is stored.
+list_dropped_filters() (
+  set -f
+  IFS=$newline
+  for setting in $1; do
+    value=\${setting#*\\\\}
+    case "$setting" in
+      filter.*.clean\\\\*|filter.*.process\\\\*) ;;
+      *) continue;;
+    esac
+    case "$value" in
+      ''|cat|'git-lfs clean'*|'git-lfs filter-process'|'git-lfs filter-process --skip'|*'git-crypt" clean') continue;;
+    esac
+    name=\${setting%%\\\\*}
+    name=\${name#filter.}
+    printf '%s\\n' "\${name%.*}"
+  done
+)
+
+# Without its filter a file can look changed when it is not, so say which ones were not run.
+warn_dropped_filters() {
+  case "$git_subcommand" in status|diff|diff-files|diff-index) ;; *) return 0;; esac
+  warned=' '
+  printf '%s\\n' "$dropped_filters" | while IFS= read -r name; do
+    case "$name" in ''|*[!A-Za-z0-9_-]*) continue;; esac
+    case "$warned" in *" $name "*) continue;; esac
+    warned="$warned$name "
+    for key in clean process; do
+      [ -z "$(GIT_COMMON_DIR="$view_dir" "$real_git" config --get "filter.$name.$key" 2>/dev/null)" ] || continue 2
+    done
+    [ -n "$(GIT_COMMON_DIR="$view_dir" "$real_git" ls-files -- ":(top,attr:filter=$name)" 2>/dev/null </dev/null | system_command head -n 1)" ] || continue
+    printf '%s\\n' "warning: the shell guard did not run this repository's \\"$name\\" filter, so files that use it may show as changed when they are not." >&2
+  done
+}
+
 print_safe_settings() (
   set -f
   IFS=$newline
@@ -531,21 +591,35 @@ fill_view() {
   esac
   resolve_dir "$common_dir" && common_dir=$resolved_dir || return 1
 
+  dropped_filters=''
   : >"$view_dir/config" || return 1
   for config_file in "$common_dir/config" "$GIT_DIR/config.worktree"; do
     [ -f "$config_file" ] || continue
     raw_cfg=$("$real_git" config --file "$config_file" --includes --list -z </dev/null 2>/dev/null | LC_ALL=C system_command tr '\\n\\000' '\\\\\\n')
     print_safe_settings "$raw_cfg" >>"$view_dir/config" || return 1
+    dropped_filters="$dropped_filters$newline$(list_dropped_filters "$raw_cfg")"
   done
 
   if [ -d "$common_dir/objects" ]; then
     resolve_dir "$common_dir/objects" && system_command ln -s "$resolved_dir" "$view_dir/objects" || return 1
   fi
-  for entry in HEAD info logs packed-refs refs reftable worktrees; do
+  for entry in HEAD info logs packed-refs refs reftable; do
     if [ -e "$common_dir/$entry" ]; then
       system_command ln -s "$common_dir/$entry" "$view_dir/$entry" 2>/dev/null || true
     fi
   done
+  system_command mkdir "$view_dir/worktrees" || return 1
+  for entry in "$common_dir"/worktrees/*; do
+    [ ! -d "$entry" ] || system_command ln -s "$entry" "$view_dir/worktrees/" 2>/dev/null || true
+  done
+  # Git looks for the main checkout's rebase and bisect state in the common directory. From 2.55 on it
+  # takes a git directory other than the common one for a linked worktree, and looks under its name.
+  if [ "$common_dir" = "$GIT_DIR" ]; then
+    system_command ln -s "$GIT_DIR" "$view_dir/worktrees/" 2>/dev/null || true
+    for entry in "$common_dir"/rebase-merge "$common_dir"/rebase-apply "$common_dir"/BISECT_*; do
+      [ ! -e "$entry" ] || system_command ln -s "$entry" "$view_dir/" 2>/dev/null || true
+    done
+  fi
   if [ -f "$common_dir/shallow" ]; then
     system_command head -c 50000000 "$common_dir/shallow" >"$view_dir/shallow" || return 1
   fi
@@ -631,7 +705,6 @@ override_config "'core.fsmonitor=' 'core.hooksPath=/dev/null' 'gc.auto=0' 'maint
 
 # Subcommands that report real repository paths or only inspect git internals.
 case "$git_subcommand:$*" in
-  *' --help'*|*' -h'*) exec "$real_git" "$@";;
   fsck:*|rev-parse:*|worktree:*) exec "$real_git" "$@";;
 esac
 
@@ -685,6 +758,7 @@ trap 'kill $! 2>/dev/null; wait; exit 143' HUP INT QUIT TERM
 if ! fill_view; then
   die "git refused: could not prepare sanitized repository view."
 fi
+warn_dropped_filters
 
 # Preserve stdin across the backgrounded child (POSIX sh redirects background
 # commands' stdin to /dev/null unless duplicated explicitly).
@@ -699,34 +773,24 @@ exit $code
 `
 }
 
-function ensureGuardFiles(guardDir: string): boolean {
-  const rmEnabled = isRmGuardEnabled()
-  const gitEnabled = isGitGuardEnabled()
-  if (!rmEnabled && !gitEnabled) return false
+let guardScripts: { dir: string; rm: string; git: string } | undefined
 
-  mkdirSync(guardDir, { recursive: true, mode: 0o700 })
+/** Writes a wrapper unless it is there unchanged: a command may have replaced it since. */
+function ensureGuardFile(path: string, script: string | undefined): void {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (script !== undefined && stat?.isFile() && (stat.mode & 0o777) === 0o755 && readFileSync(path, 'utf8') === script) return
+  if (stat) rmSync(path, { recursive: true, force: true })
+  if (script === undefined) return
+  writeFileSync(path, script, { mode: 0o755, flag: 'wx' })
+  chmodSync(path, 0o755)
+}
 
-  const rmPath = join(guardDir, 'rm')
-  if (rmEnabled) {
-    if (!existsSync(rmPath)) {
-      writeFileSync(rmPath, buildRmGuardScript(guardDir, homedir()), { mode: 0o755 })
-      chmodSync(rmPath, 0o755)
-    }
-  } else if (existsSync(rmPath)) {
-    rmSync(rmPath, { force: true })
+function ensureGuardFiles(guardDir: string): void {
+  if (guardScripts?.dir !== guardDir) {
+    guardScripts = { dir: guardDir, rm: buildRmGuardScript(guardDir, homedir()), git: buildGitGuardScript(guardDir, resolveFallbackGit()) }
   }
-
-  const gitPath = join(guardDir, 'git')
-  if (gitEnabled) {
-    if (!existsSync(gitPath)) {
-      writeFileSync(gitPath, buildGitGuardScript(guardDir, resolveFallbackGit()), { mode: 0o755 })
-      chmodSync(gitPath, 0o755)
-    }
-  } else if (existsSync(gitPath)) {
-    rmSync(gitPath, { force: true })
-  }
-
-  return true
+  ensureGuardFile(join(guardDir, 'rm'), isRmGuardEnabled() ? guardScripts.rm : undefined)
+  ensureGuardFile(join(guardDir, 'git'), isGitGuardEnabled() ? guardScripts.git : undefined)
 }
 
 /**
@@ -739,14 +803,9 @@ export function getShellGuardDir(): string | undefined {
   if (!isRmGuardEnabled() && !isGitGuardEnabled()) return undefined
 
   try {
-    if (!cachedGuardDir) {
-      const baseDir = resolveGuardBaseTmpDir()
-      const suffix = randomBytes(4).toString('hex')
-      cachedGuardDir = join(baseDir, `shell-guard-${process.pid}-${suffix}`)
-    }
-    if (!ensureGuardFiles(cachedGuardDir)) {
-      return undefined
-    }
+    // Also checked later on: a temp cleaner may have removed it, and its name is known by then.
+    if (!cachedGuardDir || !isPrivateDir(cachedGuardDir)) cachedGuardDir = createGuardDir()
+    ensureGuardFiles(cachedGuardDir)
     if (!cleanupRegistered) {
       cleanupRegistered = true
       registerCleanup(async () => {

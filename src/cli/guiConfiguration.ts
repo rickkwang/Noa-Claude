@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { getCurrentProjectConfig, getGlobalConfig } from '../utils/config.js'
-import { getSettingsForSource, getSettingsFilePathForSource, updateSettingsForSource } from '../utils/settings/settings.js'
-import { resetSettingsCache } from '../utils/settings/settingsCache.js'
+import { getSettingsFilePathForSource, updateSettingsForSource } from '../utils/settings/settings.js'
 import { SettingsSchema, type SettingsJson } from '../utils/settings/types.js'
 import { addMcpConfig, removeMcpConfig, getProjectMcpConfigsFromCwd, doesEnterpriseMcpConfigExist } from '../services/mcp/config.js'
 import { settingsChangeDetector } from '../utils/settings/changeDetector.js'
+import { filterInvalidPermissionRules } from '../utils/settings/validation.js'
 import { validatePermissionRule } from '../utils/settings/permissionValidation.js'
 import { errorMessage } from '../utils/errors.js'
+import { readFileSync } from '../utils/fileRead.js'
 
 type Scope = 'user' | 'project' | 'local'
 const sources = { user: 'userSettings', project: 'projectSettings', local: 'localSettings' } as const
@@ -53,7 +54,24 @@ function diffForMerge(previous: Record<string, unknown>, next: Record<string, un
   return out
 }
 
-function validateSettingsObject(candidate: Record<string, unknown>) {
+const ruleKinds = ['allow', 'ask', 'deny'] as const
+
+/** The rule as it is in `settings`, valid or not: one that was there before must not block another change. */
+function hasRule(settings: Record<string, unknown>, kind: (typeof ruleKinds)[number], rule: unknown): boolean {
+  const rules = isPlainObject(settings.permissions) ? settings.permissions[kind] : undefined
+  return Array.isArray(rules) && rules.some(existing => JSON.stringify(existing) === JSON.stringify(rule))
+}
+
+function validateSettingsObject(next: Record<string, unknown>, previous: Record<string, unknown>) {
+  const candidate = structuredClone(next)
+  if (isPlainObject(candidate.permissions)) {
+    for (const kind of ruleKinds) {
+      const rules = candidate.permissions[kind]
+      if (!Array.isArray(rules)) continue
+      candidate.permissions[kind] = rules.filter(rule =>
+        (typeof rule === 'string' && validatePermissionRule(rule, kind).valid) || !hasRule(previous, kind, rule))
+    }
+  }
   const parsed = SettingsSchema().safeParse(candidate)
   if (!parsed.success) {
     const issue = parsed.error.issues[0]
@@ -62,18 +80,19 @@ function validateSettingsObject(candidate: Record<string, unknown>) {
   }
 }
 
-// A file that fails validation is ignored as a whole when settings load. The editor needs what it
-// says, which is also what updateSettingsForSource merges a change into.
-function readSettings(source: (typeof sources)[Scope]): { value: Record<string, unknown>; error?: string } {
-  // The file may have been edited elsewhere since it was cached.
-  resetSettingsCache()
-  const settings = getSettingsForSource(source)
-  if (settings) return { value: settings as Record<string, unknown> }
+// Loading settings leaves out invalid entries, or the whole file. The editor needs what the file
+// says, which is also what `keepInvalid` merges a change into.
+function readSettings(source: (typeof sources)[Scope]): { value: Record<string, unknown>; error?: string; warnings?: string[] } {
   const path = getSettingsFilePathForSource(source)
   if (!path || !existsSync(path)) return { value: {} }
   try {
-    const raw: unknown = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
-    if (isPlainObject(raw)) return { value: raw }
+    const text = readFileSync(path).replace(/^\uFEFF/, '')
+    if (!text.trim()) return { value: {} }
+    const raw: unknown = JSON.parse(text)
+    if (isPlainObject(raw)) {
+      const warnings = filterInvalidPermissionRules(structuredClone(raw), path).map(warning => warning.message)
+      return { value: raw, ...(warnings.length && { warnings }) }
+    }
     return { value: {}, error: `${path} must contain a JSON object.` }
   } catch (error) {
     return { value: {}, error: `Could not read ${path}: ${errorMessage(error)}` }
@@ -93,10 +112,10 @@ export async function guiConfiguration(request: {
 }) {
   const { kind, scope, action } = request
   const source = sources[scope]
-  const read = () => {
+  const read = (): { value: Record<string, unknown>; error?: string; warnings?: string[] } => {
     if (kind === 'mcp') return { value: mcpConfigs(scope) }
     const settings = readSettings(source)
-    return kind === 'permissions' ? { ...settings, value: settings.value.permissions ?? {} } : settings
+    return kind === 'permissions' ? { ...settings, value: (settings.value.permissions ?? {}) as Record<string, unknown> } : settings
   }
   const { value: current, error: readError } = read()
   // The settings editor still needs the path of a file it cannot parse, to open it elsewhere.
@@ -109,11 +128,12 @@ export async function guiConfiguration(request: {
     if (kind === 'permissions') {
       if (action !== 'save' || !request.value) throw new Error('Missing permission rules.')
       const rules: Record<string, string[]> = {}
-      for (const key of ['allow', 'ask', 'deny']) {
+      for (const key of ruleKinds) {
         const value = request.value[key]
-        if (!Array.isArray(value) || !value.every(rule => typeof rule === 'string' && rule.trim() && !rule.includes('\n'))) throw new Error(`Invalid ${key} rules.`)
-        for (const rule of value as string[]) {
-          const check = validatePermissionRule(rule, key as 'allow' | 'ask' | 'deny')
+        const isNew = (rule: unknown) => !hasRule({ permissions: current }, key, rule)
+        if (!Array.isArray(value) || value.some(rule => isNew(rule) && !(typeof rule === 'string' && rule.trim() && !rule.includes('\n')))) throw new Error(`Invalid ${key} rules.`)
+        for (const rule of (value as string[]).filter(isNew)) {
+          const check = validatePermissionRule(rule, key)
           if (!check.valid) throw new Error(`Invalid ${key} rule "${rule}": ${check.error}`)
         }
         rules[key] = [...new Set(value as string[])]
@@ -121,7 +141,7 @@ export async function guiConfiguration(request: {
       const result = updateSettingsForSource(source, settings => {
         if (revision(settings.permissions ?? {}) !== request.revision) throw new Error('Configuration changed outside this editor. Reload before saving.')
         return { permissions: { ...settings.permissions, ...rules } }
-      })
+      }, { keepInvalid: true })
       if (result.error) throw result.error
       settingsChangeDetector.notifyChange(source)
     } else if (kind === 'settings') {
@@ -129,14 +149,14 @@ export async function guiConfiguration(request: {
         throw new Error('Missing settings object.')
       }
       if (action === 'save') {
-        validateSettingsObject(request.value)
+        validateSettingsObject(request.value, current)
         const nextDoc = request.value
         const result = updateSettingsForSource(source, settings => {
           if (revision(settings ?? {}) !== request.revision) {
             throw new Error('Configuration changed outside this editor. Reload before saving.')
           }
           return diffForMerge((settings ?? {}) as Record<string, unknown>, nextDoc) as SettingsJson
-        })
+        }, { keepInvalid: true })
         if (result.error) throw result.error
       } else {
         const patch = request.value
@@ -146,9 +166,9 @@ export async function guiConfiguration(request: {
             throw new Error('Configuration changed outside this editor. Reload before saving.')
           }
           const nextDoc = applyPatch(prev, patch)
-          validateSettingsObject(nextDoc)
+          validateSettingsObject(nextDoc, prev)
           return diffForMerge(prev, nextDoc) as SettingsJson
-        })
+        }, { keepInvalid: true })
         if (result.error) throw result.error
       }
       settingsChangeDetector.notifyChange(source)
@@ -162,10 +182,11 @@ export async function guiConfiguration(request: {
       else await addMcpConfig(request.name, request.value, scope, true, checkRevision)
     }
   }
-  const { value, error } = read()
+  const { value, error, warnings } = read()
   return {
     value,
     ...(error && { error }),
+    ...(warnings && { warnings }),
     revision: revision(value),
     path: kind === 'permissions' || kind === 'settings' ? getSettingsFilePathForSource(source) : undefined,
     requiresReconnect: kind === 'mcp' && action !== 'get',

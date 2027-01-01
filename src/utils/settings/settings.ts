@@ -215,7 +215,8 @@ function parseSettingsFileUncached(path: string): {
       return { settings: {}, errors: [] }
     }
 
-    const data = safeParseJSON(content, false)
+    // Cloned, as the parsed value is cached by content and filtering changes it.
+    const data = clone(safeParseJSON(content, false))
 
     // Filter invalid permission rules before schema validation so one bad
     // rule doesn't cause the entire settings file to be rejected.
@@ -456,6 +457,9 @@ export function updateSettingsForSource(
   update:
     | SettingsJson
     | ((currentSettings: SettingsJson) => SettingsJson | null),
+  // Merges into the file as written, so entries that loading leaves out (an
+  // invalid permission rule, say) reach `update` and stay in the file.
+  { keepInvalid = false }: { keepInvalid?: boolean } = {},
 ): { error: Error | null } {
   if (
     (source as unknown) === 'policySettings' ||
@@ -480,9 +484,9 @@ export function updateSettingsForSource(
     // and parsed-file caches while holding the cross-process lock. mergeWith
     // below mutates its target (including nested refs), and mutating a cached
     // object would leak unpersisted state if the write fails.
-    let existingSettings = getSettingsForSourceUncached(source, true)
+    let existingSettings = keepInvalid ? null : getSettingsForSourceUncached(source, true)
 
-    // If validation failed, check if file exists with a JSON syntax error
+    // If validation failed or was skipped, check if file exists with a JSON syntax error
     if (!existingSettings) {
       let content: string | null = null
       try {
@@ -493,7 +497,7 @@ export function updateSettingsForSource(
         }
         // File doesn't exist — fall through to merge with empty settings
       }
-      if (content !== null) {
+      if (content !== null && !(keepInvalid && content.trim() === '')) {
         const rawData = safeParseJSON(content)
         if (rawData === null) {
           // JSON syntax error - return validation error instead of overwriting
@@ -505,10 +509,13 @@ export function updateSettingsForSource(
           }
         }
         if (rawData && typeof rawData === 'object') {
-          existingSettings = rawData as SettingsJson
-          logForDebugging(
-            `Using raw settings from ${filePath} due to validation failure`,
-          )
+          // Cloned, as the parsed value is cached and mergeWith below changes it.
+          existingSettings = clone(rawData) as SettingsJson
+          if (!keepInvalid) {
+            logForDebugging(
+              `Using raw settings from ${filePath} due to validation failure`,
+            )
+          }
         }
       }
     }

@@ -40,6 +40,7 @@ import {
   getOriginalCwd,
   isPersonalSession,
 } from '../../bootstrap/state.js'
+import { getShellGuardDir } from '../shell/shellGuards.js'
 import { logForDebugging } from '../debug.js'
 import { expandPath } from '../path.js'
 import { getPlatform, type Platform } from '../platform.js'
@@ -282,6 +283,9 @@ function inheritedGrants(
   )
 }
 
+/** The shell guard directory the current config keeps sandboxed commands from writing to. */
+let deniedShellGuardDir: string | undefined
+
 /**
  * Convert Claude Code settings format to SandboxRuntimeConfig format
  * (Function exported for testing)
@@ -385,6 +389,10 @@ export function convertToSandboxRuntimeConfig(
   ).filter((p): p is string => p !== undefined)
   denyWrite.push(...settingsPaths)
   denyWrite.push(getManagedSettingsDropInDir())
+
+  // The rm and git wrappers also run for commands outside the sandbox.
+  deniedShellGuardDir = getShellGuardDir()
+  if (deniedShellGuardDir) denyWrite.push(deniedShellGuardDir)
 
   // Also block settings files in the current working directory if it differs from original
   // This handles the case where the user has cd'd to a different directory
@@ -1128,6 +1136,9 @@ async function wrapWithSandbox(
       )
     }
   }
+
+  // The wrappers move to a new directory when theirs has been removed.
+  if (getShellGuardDir() !== deniedShellGuardDir) refreshConfig()
 
   assertReadDenyTargetsAreNotHardLinked(customConfig)
 

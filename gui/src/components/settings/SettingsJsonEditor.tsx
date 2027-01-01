@@ -5,7 +5,8 @@ import { Row, Section, Select, actionButton, fieldInput, primaryButton } from ".
 
 type Scope = "user" | "project" | "local"
 // `error` says why the file could not be parsed; there is nothing to edit then.
-type Snapshot = { value: Record<string, unknown>; revision: string; path?: string; error?: string }
+// `warnings` name entries in the file that Noa ignores.
+type Snapshot = { value: Record<string, unknown>; revision: string; path?: string; error?: string; warnings?: string[] }
 
 const scopeOptions: [string, string][] = [
   ["user", "All projects"],
@@ -217,6 +218,11 @@ export function SettingsJsonEditor({
                     setNotice(undefined)
                   }}
                 />
+                {snapshot.warnings?.map((warning) => (
+                  <p key={warning} className="m-0 break-words text-caption text-[var(--text-danger)]">
+                    {warning}
+                  </p>
+                ))}
                 <div className="flex flex-wrap items-center justify-between gap-stack">
                   <p className="m-0 text-caption text-[var(--sidebar-text-muted)]">
                     Validated against the settings schema before saving.

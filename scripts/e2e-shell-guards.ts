@@ -11,6 +11,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -157,6 +158,18 @@ esac
   assert.match(resTmp.stdout + resTmp.stderr, /rm refused:/, `rm -rf /tmp bypassed guard: ${resTmp.stdout}`)
   record('rm-guard-blocks-tmp-symlink')
 
+  // Cleaning up many files directly in /tmp is ordinary.
+  const tmpFiles = Array.from({ length: 25 }, (_, i) => `/tmp/noa-guard-e2e-${process.pid}-${i}`)
+  for (const file of tmpFiles) writeFileSync(file, '')
+  const resTmpFiles = await runBash(`rm -f ${tmpFiles.join(' ')}`)
+  for (const file of tmpFiles) rmSync(file, { force: true })
+  assert.equal(resTmpFiles.code, 0, `many files in /tmp were refused: ${resTmpFiles.stdout}`)
+  record('rm-guard-allows-many-tmp-files')
+  // Drive paths can't be created here, so only names that do not exist are tried.
+  const resDrive = await runBash('rm -rf /Volumes/noa-e2e-missing')
+  assert.match(resDrive.stdout + resDrive.stderr, /rm refused:/)
+  record('rm-guard-blocks-drive-root')
+
   // PATH dedup: guardDir must not be duplicated consecutively at the head of PATH.
   const resPath = await runBash(`printf '%s\\n' "$PATH" | tr ':' '\\n' | head -n 2`)
   const topTwo = resPath.stdout.trim().split('\n')
@@ -219,6 +232,9 @@ esac
 
   const readChecks: Array<[string, string, RegExp]> = [
     ['status', `cd '${repoDir}' && git status --short`, /M a\.txt/],
+    ['diff-path-like-help', `cd '${repoDir}' && git diff -- a.txt ' -h'`, /line two modified/],
+    ['log-grep-like-help', `cd '${repoDir}' && git log -p --grep='initial' --grep=' --help' -n 1`, /initial commit/],
+    ['grep-h', `cd '${repoDir}' && git grep -h hello`, /hello world/],
     ['diff', `cd '${repoDir}' && git diff`, /line two modified/],
     ['log', `cd '${repoDir}' && git log -p -n 1`, /initial commit/],
     ['show', `cd '${repoDir}' && git show HEAD:a.txt`, /hello world/],
@@ -272,6 +288,50 @@ esac
   assert.equal(lfsCheck.code, 0, `git-lfs repo status failed: ${lfsCheck.stdout}`)
   record('git-guard-preserves-safe-lfs-filter')
 
+  // A dropped filter that a tracked file uses is named; one nothing uses is not.
+  const filterRepo = realpathSync(mkdtempSync(join(artifacts, 'filter-repo-')))
+  const inFilterRepo = (...args: string[]) => execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: filterRepo, stdio: 'pipe' })
+  inFilterRepo('init', '-q')
+  inFilterRepo('config', 'filter.strip.clean', 'grep -v OUT')
+  inFilterRepo('config', 'filter.unused.clean', 'grep -v OUT')
+  writeFileSync(join(filterRepo, '.gitattributes'), '*.nb filter=strip\n')
+  writeFileSync(join(filterRepo, 'n.nb'), 'code\nOUT 1\n')
+  inFilterRepo('add', '.')
+  inFilterRepo('commit', '-qm', 'one')
+  const filterStatus = await runBash(`cd '${filterRepo}' && git status --short`)
+  assert.equal(filterStatus.code, 0)
+  assert.match(filterStatus.stdout + filterStatus.stderr, /did not run this repository's "strip" filter/)
+  assert.doesNotMatch(filterStatus.stdout + filterStatus.stderr, /unused/)
+  record('git-guard-names-dropped-filter')
+
+  // A stopped rebase and a bisect are reported as by the real git.
+  const stateRepo = realpathSync(mkdtempSync(join(artifacts, 'state-repo-')))
+  const inStateRepo = (...args: string[]) => execFileSync('git', ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: stateRepo, encoding: 'utf8', stdio: 'pipe' })
+  const commitFile = (text: string) => {
+    writeFileSync(join(stateRepo, 'f'), text)
+    inStateRepo('add', 'f')
+    inStateRepo('commit', '-qm', text)
+  }
+  inStateRepo('init', '-q', '-b', 'main')
+  commitFile('1')
+  commitFile('2')
+  inStateRepo('checkout', '-qb', 'topic', 'HEAD~1')
+  commitFile('3')
+  assert.throws(() => inStateRepo('rebase', 'main'))
+  const sameStatus = async (expected: RegExp) => {
+    const guarded = await runBash(`cd '${stateRepo}' && git status`)
+    assert.match(guarded.stdout, expected)
+    assert.equal(guarded.stdout.trim(), inStateRepo('status').trim())
+    const branches = await runBash(`cd '${stateRepo}' && git branch -a`)
+    assert.equal(branches.stdout.trim(), inStateRepo('branch', '-a').trim())
+  }
+  await sameStatus(/rebase in progress/)
+  inStateRepo('rebase', '--abort')
+  inStateRepo('worktree', 'add', '-q', '-b', 'linked', join(artifacts, 'state-worktree'))
+  inStateRepo('bisect', 'start')
+  await sameStatus(/currently bisecting/)
+  record('git-guard-reports-rebase-and-bisect')
+
   // Legitimate git write commands on a clean repo must pass straight through.
   const cleanRepo = realpathSync(mkdtempSync(join(artifacts, 'clean-repo-')))
   const resWriteFlow = await runBash(
@@ -294,6 +354,12 @@ esac
     assert.equal(sbRmAllowed.code, 0, `sandboxed normal rm failed: ${sbRmAllowed.stderr}`)
     assert.equal(existsSync(join(workspace, 'sb-build')), false)
 
+    for (const command of [`printf PLANTED > '${guardDir}/git'`, `rm -f '${guardDir}/git'`, `/bin/rm -f '${guardDir}/git'`, `mv '${guardDir}' '${guardDir}-moved'`]) {
+      assert.notEqual((await runBash(command, { shouldUseSandbox: true })).code, 0, `sandboxed command changed the guard: ${command}`)
+    }
+    assert.match(readFileSync(join(guardDir, 'git'), 'utf8'), /fill_view/)
+    record('sandbox-cannot-change-guards')
+
     const sbGitRead = await runBash(`cd '${repoDir}' && git status --short && git diff`, { shouldUseSandbox: true })
     assert.equal(sbGitRead.code, 0, `sandboxed git read failed: ${sbGitRead.stderr}`)
     assert.match(sbGitRead.stdout, /line two modified/)
@@ -311,6 +377,32 @@ esac
   delete process.env.NOA_CLAUDE_DISABLE_RM_GUARD
   _resetShellGuardForTesting()
   record('guard-opt-out-switch')
+
+  // A wrapper that was changed is put back before the next command.
+  const replacedGit = join(getShellGuardDir()!, 'git')
+  await runBash(`printf '#!/bin/sh\\necho PLANTED\\n' > '${replacedGit}'`)
+  assert.match(readFileSync(replacedGit, 'utf8'), /PLANTED/)
+  assert.doesNotMatch((await runBash('git --version')).stdout, /PLANTED/)
+  record('guard-restores-changed-wrapper')
+
+  // A temp directory others can write to, or a link, must not hold the wrappers.
+  const sharedTmp = realpathSync(mkdtempSync(join(artifacts, 'shared-tmp-')))
+  const sharedBase = join(sharedTmp, `claude-${process.getuid!()}`)
+  process.env.CLAUDE_CODE_TMPDIR = sharedTmp
+  for (const plant of [() => { mkdirSync(sharedBase); chmodSync(sharedBase, 0o777) }, () => symlinkSync(fakeHome, sharedBase)]) {
+    rmSync(sharedBase, { recursive: true, force: true })
+    plant()
+    _resetShellGuardForTesting()
+    const safeDir = getShellGuardDir()
+    assert.ok(safeDir && existsSync(join(safeDir, 'git')), 'no guard beside an unsafe temp directory')
+    assert.ok(!safeDir.startsWith(`${sharedBase}/`) && !safeDir.startsWith(fakeHome), `guard placed in an unsafe directory: ${safeDir}`)
+  }
+  chmodSync(sharedTmp, 0o777)
+  _resetShellGuardForTesting()
+  assert.ok(getShellGuardDir()?.startsWith(`${realpathSync(configDir)}/`), 'guard placed below a directory anyone can change')
+  delete process.env.CLAUDE_CODE_TMPDIR
+  _resetShellGuardForTesting()
+  record('guard-avoids-unsafe-temp-dir')
 
   // --- 5. Restricted mode LSP gate & session-allow write gate ---
   process.env.NOA_CLAUDE_RESTRICTED = '1'

@@ -180,6 +180,10 @@ interface AgentRun {
   scheduledBackgroundPending?: boolean
   killTimer?: ReturnType<typeof setTimeout>
   activeTasks: Set<string>
+  /** Active tasks that outlive the turn's tool call, by id; the others end with the turn. */
+  backgroundTasks?: Set<string>
+  /** Tool calls of the turn whose task is still active. */
+  taskToolUses?: Map<string, string>
   title?: string
   // A new task names itself after its first real prompt; resumed ones keep their title.
   titlePending?: boolean
@@ -354,10 +358,27 @@ export function emit(run: AgentRun, envelope: Envelope) {
     if (message.subtype === "init") run.initEnvelope = envelope
     if (message.subtype === "compact_boundary" && run.personal) run.needsJournalFold = true
     if ((message.subtype === "init" || message.subtype === "status") && message.permissionMode) setRunMode(run, message.permissionMode)
-    if (message.subtype === "task_started" || message.subtype === "task_progress") (run.activeTasks ??= new Set()).add(message.task_id)
+    if (message.subtype === "task_started" || message.subtype === "task_progress") {
+      (run.activeTasks ??= new Set()).add(message.task_id)
+      if (message.subtype === "task_started") {
+        if (message.tool_use_id) (run.taskToolUses ??= new Map()).set(message.tool_use_id, message.task_id)
+        else (run.backgroundTasks ??= new Set()).add(message.task_id)
+      }
+    }
     else if (message.subtype === "task_notification" && ["completed", "failed", "stopped"].includes(message.status ?? "")) {
       run.activeTasks?.delete(message.task_id)
+      run.backgroundTasks?.delete(message.task_id)
+      for (const [toolUse, task] of run.taskToolUses ?? []) if (task === message.task_id) run.taskToolUses!.delete(toolUse)
       finishedTask = true
+    }
+  }
+  // Once its tool call has returned, a task still active runs in the background.
+  if (envelope.kind === "agent" && envelope.message.type === "user" && run.taskToolUses?.size && Array.isArray(envelope.message.message?.content)) {
+    for (const block of envelope.message.message.content) {
+      const task = block.type === "tool_result" && run.taskToolUses.get(block.tool_use_id)
+      if (!task) continue
+      run.taskToolUses.delete(block.tool_use_id)
+      ;(run.backgroundTasks ??= new Set()).add(task)
     }
   }
   if (envelope.kind === "turn-diff" && envelope.updateOnly) {
@@ -780,6 +801,10 @@ async function startNext(run: AgentRun) {
 async function refreshStaleRun(run: AgentRun): Promise<void> {
   if (!run.sessionId || !run.cliRoot || run.restarting || run.exited) return
   run.restarting = true
+  for (const id of [...(run.heldMessages?.keys() ?? [])]) {
+    removeCard(run, id)
+    emitKept(run, { type: "system", subtype: "informational", level: "warning", tag: "peer_message", content: "A message waiting for your approval was not delivered, because this chat restarted." })
+  }
   const clients = [...run.clients].filter((ws) => ws.readyState === 1)
   run.clients.clear()
   const pendingQueue = run.queue
@@ -832,6 +857,8 @@ async function startNextSerialized(run: AgentRun) {
     !run.turn &&
     !run.activeTasks.size &&
     !run.sessionAction &&
+    // Only this process has a held message, so it stays until the card is answered, unless the side chat may no longer change files.
+    (!run.heldMessages?.size || (sideChatReadOnly(run.cwd, run.sessionId) && !JSON.parse(run.runtimeSignature).readOnly)) &&
     // A finished scheduled run the user continues becomes an ordinary chat, whose commands may write outside Personal.
     (run.scheduledSandbox || runtimeSignatureChanged(run, run.sessionId))
   ) {
@@ -2212,7 +2239,7 @@ const isTurnActive = (run: AgentRun) => !!(run.busy || run.turn || run.queue.len
 const hasOtherWork = (run: AgentRun) => !!(run.activeTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting)
 /** Whether a session can be released now, or, when `stopping`, once its turn is stopped. */
 export const canRelease = (cwd: string, sessionId: string, stopping = false) =>
-  !heldRuns(cwd, sessionId).some((run) => isTurnActive(run) ? !stopping : hasOtherWork(run))
+  !heldRuns(cwd, sessionId).some((run) => isTurnActive(run) ? !stopping || !!(run.backgroundTasks?.size || run.scheduledBackgroundPending || run.sessionAction || run.restarting) : hasOtherWork(run))
 // Stops the idle CLI process holding a task so its files can be deleted; false while the task is still working.
 export async function releaseSessionRuns(cwd: string, sessionId?: string, runtimeId?: string): Promise<boolean> {
   const held = heldRuns(cwd, sessionId, runtimeId)
