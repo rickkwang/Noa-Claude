@@ -67,6 +67,7 @@
     "e2e:tool-batch": "node ./scripts/e2e-tool-batch.mjs",
     "e2e:session-safety": "node ./scripts/e2e-session-safety.mjs",
     "e2e:queue-rewind": "bun ./scripts/e2e-queue-rewind.mjs",
+    "e2e:mcp-approval": "bun ./scripts/e2e-mcp-approval.mjs",
     "e2e:mcp-oauth": "bun ./scripts/e2e-mcp-oauth-resource.ts",
     "e2e:turn-stop": "node ./scripts/e2e-turn-stop.mjs",
     "e2e:streaming-text": "bun ./scripts/e2e-streaming-text.mjs",

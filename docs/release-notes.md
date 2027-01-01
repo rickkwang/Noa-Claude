@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Security: `noa mcp list` and `noa mcp get` no longer start or connect to project MCP servers you have not approved, or any project server in a folder you have not trusted. They are shown as pending approval.
 - Fixed `noa --bg` dropping `--restricted` and `--safe-mode`: the background session ran without them. They now also survive a respawn.
 - `noa --bg` and `noa agents` no longer ignore `--model=`, `--effort=` and `--permission-mode=` written with an equals sign.
 - `noa --bg` refuses `--resume`, `--continue`, `--from-pr`, `--fork-session` and `--session-id`, which it used to ignore. To continue a conversation in the background, open it and run `/background`.

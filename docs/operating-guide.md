@@ -87,6 +87,7 @@ bloated, slow, or over-permissive.
 - direct/project/user servers use `CLAUDE_AGENT_MCP_HEALTHCHECK_TIMEOUT_MS`
 - plugin-like servers use `CLAUDE_AGENT_MCP_PLUGIN_HEALTHCHECK_TIMEOUT_MS`
 - timed out servers are marked as `timeout(degraded, Nms)` instead of blocking the whole command
+- project servers you have not approved, or in a folder you have not trusted, show as `⏸ Pending approval` and are neither started nor connected to, in `mcp get` too (`bun run e2e:mcp-approval`)
 
 Important visibility rule:
 

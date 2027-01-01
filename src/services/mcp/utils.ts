@@ -304,8 +304,13 @@ export function parseHeaders(headerArray: string[]): Record<string, string> {
   return headers
 }
 
+/**
+ * `autoApproveNonInteractive: false` ignores the non-interactive
+ * auto-approval below, for commands that only report on servers.
+ */
 export function getProjectMcpServerStatus(
   serverName: string,
+  { autoApproveNonInteractive = true }: { autoApproveNonInteractive?: boolean } = {},
 ): 'approved' | 'rejected' | 'pending' {
   const settings = getSettings_DEPRECATED()
   const normalizedName = normalizeNameForMCP(serverName)
@@ -351,6 +356,7 @@ export function getProjectMcpServerStatus(
   // 2. For SDK, projectSettings is off by default - they must explicitly enable it
   // 3. For -p mode, the help text warns to only use in trusted directories
   if (
+    autoApproveNonInteractive &&
     getIsNonInteractiveSession() &&
     isSettingSourceEnabled('projectSettings')
   ) {

@@ -13,14 +13,15 @@ import { render } from '../../ink.js';
 import { KeybindingSetup } from '../../keybindings/KeybindingProviderSetup.js';
 import { clearMcpClientConfig, clearServerTokensFromLocalStorage, getMcpClientConfig, readClientSecret, saveMcpClientSecret } from '../../services/mcp/auth.js';
 import { connectToServer, getMcpServerConnectionBatchSize } from '../../services/mcp/client.js';
-import { addMcpConfig, getAllMcpConfigs, getMcpConfigByName, getMcpConfigsByScope, removeMcpConfig } from '../../services/mcp/config.js';
+import { addMcpConfig, doesEnterpriseMcpConfigExist, filterMcpServersByPolicy, getAllMcpConfigs, getMcpConfigByName, getMcpConfigsByScope, removeMcpConfig } from '../../services/mcp/config.js';
 import type { ConfigScope, ScopedMcpServerConfig } from '../../services/mcp/types.js';
-import { describeMcpConfigFilePath, ensureConfigScope, getScopeLabel } from '../../services/mcp/utils.js';
+import { describeMcpConfigFilePath, ensureConfigScope, getProjectMcpServerStatus, getScopeLabel } from '../../services/mcp/utils.js';
 import { AppStateProvider } from '../../state/AppState.js';
-import { getCurrentProjectConfig, getGlobalConfig, saveCurrentProjectConfig } from '../../utils/config.js';
+import { checkHasTrustDialogAccepted, getCurrentProjectConfig, getGlobalConfig, saveCurrentProjectConfig } from '../../utils/config.js';
 import { isFsInaccessible } from '../../utils/errors.js';
 import { gracefulShutdown } from '../../utils/gracefulShutdown.js';
 import { safeParseJSON } from '../../utils/json.js';
+import { isRestrictedToPluginOnly } from '../../utils/settings/pluginOnlyPolicy.js';
 import { cliError, cliOk } from '../exit.js';
 
 const MCP_HEALTHCHECK_TIMEOUT_MS = Math.max(
@@ -52,7 +53,24 @@ function getMcpHealthcheckTimeoutMs(server: ScopedMcpServerConfig): number {
   return MCP_HEALTHCHECK_TIMEOUT_MS;
 }
 
+const PENDING_APPROVAL = '⏸ Pending approval';
+const PENDING_APPROVAL_HINT = 'Servers pending approval were not started or connected to. Run `noa` in this folder to review them.';
+
+/**
+ * Why a project server must not be connected to, or undefined when it may be.
+ * An untrusted folder's own settings files can approve its servers, so an
+ * approval counts only once the folder is trusted.
+ */
+function getProjectServerBlock(name: string, server: ScopedMcpServerConfig): string | undefined {
+  if (server.scope !== 'project') return undefined;
+  const status = getProjectMcpServerStatus(name, { autoApproveNonInteractive: false });
+  if (status === 'rejected') return '✗ Rejected';
+  return status === 'approved' && checkHasTrustDialogAccepted() ? undefined : PENDING_APPROVAL;
+}
+
 async function checkMcpServerHealth(name: string, server: ScopedMcpServerConfig): Promise<string> {
+  const block = getProjectServerBlock(name, server);
+  if (block) return block;
   let timeoutId: NodeJS.Timeout | undefined;
   const timeoutMs = getMcpHealthcheckTimeoutMs(server);
   try {
@@ -180,8 +198,11 @@ export async function mcpRemoveHandler(name: string, options: {
 // mcp list (lines 4641–4688)
 export async function mcpListHandler(): Promise<void> {
   const {
-    servers: configs
+    servers
   } = await getAllMcpConfigs();
+  // getAllMcpConfigs() leaves out unapproved project servers in a terminal; list them too.
+  const projectServers = doesEnterpriseMcpConfigExist() || isRestrictedToPluginOnly('mcp') ? {} : filterMcpServersByPolicy(getMcpConfigsByScope('project').servers).allowed;
+  const configs = { ...projectServers, ...servers };
   if (Object.keys(configs).length === 0) {
     // biome-ignore lint/suspicious/noConsole:: intentional console output
     console.log('No MCP servers configured. Use `noa mcp add` to add a server.');
@@ -218,6 +239,10 @@ export async function mcpListHandler(): Promise<void> {
         console.log(`${name}: ${server.command} ${args.join(' ')} - ${status}`);
       }
     }
+    if (results.some(result => result.status === PENDING_APPROVAL)) {
+      // biome-ignore lint/suspicious/noConsole:: intentional console output
+      console.log(`\n${PENDING_APPROVAL_HINT}`);
+    }
   }
   // Use gracefulShutdown to properly clean up MCP server connections
   // (process.exit bypasses cleanup handlers, leaving child processes orphaned)
@@ -239,6 +264,10 @@ export async function mcpGetHandler(name: string): Promise<void> {
   const status = await checkMcpServerHealth(name, server);
   // biome-ignore lint/suspicious/noConsole:: intentional console output
   console.log(`  Status: ${status}`);
+  if (status === PENDING_APPROVAL) {
+    // biome-ignore lint/suspicious/noConsole:: intentional console output
+    console.log(`  ${PENDING_APPROVAL_HINT}`);
+  }
 
   // Intentionally excluding sse-ide servers here since they're internal
   if (server.type === 'sse') {

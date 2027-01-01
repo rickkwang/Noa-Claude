@@ -186,6 +186,7 @@ jobs:
               bun ./scripts/e2e-agent-lifecycle.mjs || rc=1
               bun run e2e:bare || rc=1
               bun run e2e:restricted-safe || rc=1
+              bun run e2e:mcp-approval || rc=1
               wait "$p1" || rc=1
               p1=""
               exit "$rc"
